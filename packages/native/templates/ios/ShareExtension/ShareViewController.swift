@@ -39,6 +39,8 @@ final class ShareViewController: UIViewController {
   private var files: [[String: String]] = []
   private var bytes = 0
   private var started = false
+  private let spinner = UIActivityIndicatorView(style: .medium)
+  private let label = UILabel()
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -47,9 +49,8 @@ final class ShareViewController: UIViewController {
     card.backgroundColor = .secondarySystemBackground
     card.layer.cornerRadius = 16
     card.translatesAutoresizingMaskIntoConstraints = false
-    let spinner = UIActivityIndicatorView(style: .medium)
     spinner.startAnimating()
-    let label = UILabel()
+    label.numberOfLines = 0
     let appName =
       Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "the app"
     label.text = "Sending to \(appName)…"
@@ -101,32 +102,24 @@ final class ShareViewController: UIViewController {
 
     let items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
     let group = DispatchGroup()
-    var hasText = false
     for item in items {
       if sharedTitle == nil, let title = item.attributedTitle?.string, !title.isEmpty {
         sharedTitle = title
       }
       for provider in item.attachments ?? [] {
-        if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
-          && !provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
-        {
-          hasText = true
-        }
         read(provider, into: pending, group: group)
       }
     }
     group.notify(queue: queue) {
       // A share sheet that hands over text only as the item's content: a
       // page's title beside its link, as Safari's, or else a selection's
-      // text.
-      if !hasText {
-        for item in items {
-          guard let content = item.attributedContentText?.string, !content.isEmpty else { continue }
-          if self.url != nil {
-            if self.sharedTitle == nil { self.sharedTitle = content }
-          } else if self.accepts("text/plain") {
-            self.texts.append(content)
-          }
+      // text, when no attachment gave the app any.
+      for item in items {
+        guard let content = item.attributedContentText?.string, !content.isEmpty else { continue }
+        if self.url != nil {
+          if self.sharedTitle == nil { self.sharedTitle = content }
+        } else if self.texts.isEmpty, self.accepts("text/plain") {
+          self.texts.append(content)
         }
       }
       let complete = self.write(pending, as: folder.appendingPathComponent(id, isDirectory: true))
@@ -134,30 +127,26 @@ final class ShareViewController: UIViewController {
     }
   }
 
-  /// Reads one attachment: a web link, text, or a file of an accepted type.
+  /// Reads one attachment, as the first of these the app takes: a link
+  /// (`text/uri-list`), text (`text/plain`), the link as text for an app
+  /// that takes text but not links (as Android shares a link), or a file of
+  /// an accepted type. An attachment often offers several of them, such as
+  /// a page's link and its text, so one the app doesn't take falls through
+  /// to the next rather than ending the attachment.
   private func read(_ provider: NSItemProvider, into folder: URL, group: DispatchGroup) {
-    let identifiers = provider.registeredTypeIdentifiers
     let isFileURL = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+    let isLink = !isFileURL && provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+    let isText = !isFileURL && provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
 
-    if !isFileURL, provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-      guard accepts("text/uri-list") else { return }
-      group.enter()
-      provider.loadItem(forTypeIdentifier: UTType.url.identifier) { item, _ in
-        let link = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
-        self.queue.async {
-          if let link, !link.isFileURL {
-            // The first link is the share's url, as the Web Share API's
-            // ShareData has one; any more go with the text.
-            if self.url == nil { self.url = link.absoluteString } else { self.texts.append(link.absoluteString) }
-          }
-          group.leave()
-        }
+    if isLink, accepts("text/uri-list") {
+      readLink(provider, group: group) { link in
+        // The first link is the share's url, as the Web Share API's
+        // ShareData has one; any more go with the text.
+        if self.url == nil { self.url = link } else { self.texts.append(link) }
       }
       return
     }
-
-    if !isFileURL, provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-      guard accepts("text/plain") else { return }
+    if isText, accepts("text/plain") {
       group.enter()
       provider.loadItem(forTypeIdentifier: UTType.plainText.identifier) { item, _ in
         let text = (item as? String) ?? (item as? Data).flatMap { String(data: $0, encoding: .utf8) }
@@ -168,47 +157,100 @@ final class ShareViewController: UIViewController {
       }
       return
     }
+    if isLink, accepts("text/plain") {
+      readLink(provider, group: group) { link in self.texts.append(link) }
+      return
+    }
 
-    // A file: the most specific of its types that's accepted, such as
-    // public.jpeg for a photo, so the app gets image/jpeg.
-    guard
-      let identifier = identifiers.first(where: { identifier in
-        guard let type = UTType(identifier), type.conforms(to: .data) else { return false }
-        return accepts(type.preferredMIMEType ?? "application/octet-stream")
-      })
-    else { return }
-    let type = UTType(identifier)
-    group.enter()
-    _ = provider.loadFileRepresentation(forTypeIdentifier: identifier) { file, _ in
-      // The file iOS hands over is deleted once this returns, so it's copied
-      // before then.
-      var copied: [String: String]?
-      if let file {
-        let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        let name = Self.fileName(file, suggested: provider.suggestedName, type: type)
-        let path = "\(UUID().uuidString)-\(name)"
-        // Reserved under the queue, so two files can't both take the last
-        // of the limit.
-        let fits = self.queue.sync { () -> Bool in
-          guard self.bytes + size <= Self.maxBytes else { return false }
-          self.bytes += size
-          return true
+    // A file, in the first of its types that's content (not a link to it)
+    // and accepted. A provider lists its types from the richest down, such
+    // as public.heic before public.jpeg, which is the one to keep.
+    let identifier = provider.registeredTypeIdentifiers.first { identifier in
+      guard let type = UTType(identifier), type.conforms(to: .data), !type.conforms(to: .url)
+      else { return false }
+      return accepts(type.preferredMIMEType ?? "application/octet-stream")
+    }
+    if let identifier {
+      let type = UTType(identifier)
+      group.enter()
+      _ = provider.loadFileRepresentation(forTypeIdentifier: identifier) { file, _ in
+        // The file iOS hands over is deleted once this returns, so it's
+        // copied before then.
+        let copied = file.flatMap {
+          self.copy($0, named: Self.fileName($0, suggested: provider.suggestedName, type: type),
+            type: type, into: folder)
         }
-        if fits, (try? FileManager.default.copyItem(at: file, to: folder.appendingPathComponent(path))) != nil {
-          copied = [
-            "path": path,
-            "name": name,
-            "type": type?.preferredMIMEType ?? "application/octet-stream",
-          ]
-        } else if fits {
-          self.queue.sync { self.bytes -= size }
+        self.queue.async {
+          if let copied { self.files.append(copied) }
+          group.leave()
         }
       }
+      return
+    }
+
+    // A file offered only as a link to it, as some file providers share:
+    // its type comes from its extension.
+    if isFileURL {
+      group.enter()
+      provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { item, _ in
+        var copied: [String: String]?
+        if let file = (item as? URL) ?? (item as? Data).flatMap({ URL(dataRepresentation: $0, relativeTo: nil) }),
+          file.isFileURL
+        {
+          let type = UTType(filenameExtension: file.pathExtension)
+          if self.accepts(type?.preferredMIMEType ?? "application/octet-stream") {
+            let scoped = file.startAccessingSecurityScopedResource()
+            copied = self.copy(file, named: file.lastPathComponent, type: type, into: folder)
+            if scoped { file.stopAccessingSecurityScopedResource() }
+          }
+        }
+        self.queue.async {
+          if let copied { self.files.append(copied) }
+          group.leave()
+        }
+      }
+    }
+  }
+
+  /// Loads an attachment's web link and hands it to `use` on the queue.
+  private func readLink(
+    _ provider: NSItemProvider, group: DispatchGroup, _ use: @escaping (String) -> Void
+  ) {
+    group.enter()
+    provider.loadItem(forTypeIdentifier: UTType.url.identifier) { item, _ in
+      let link = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
       self.queue.async {
-        if let copied { self.files.append(copied) }
+        if let link, !link.isFileURL { use(link.absoluteString) }
         group.leave()
       }
     }
+  }
+
+  /// Copies `file` into the share, if it fits in what's left of the limit,
+  /// and returns its entry for share.json.
+  private func copy(_ file: URL, named name: String, type: UTType?, into folder: URL)
+    -> [String: String]?
+  {
+    let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+    let path = "\(UUID().uuidString)-\(name)"
+    // Reserved under the queue, so two files can't both take the last of
+    // the limit.
+    let fits = queue.sync { () -> Bool in
+      guard bytes + size <= Self.maxBytes else { return false }
+      bytes += size
+      return true
+    }
+    guard fits else { return nil }
+    guard (try? FileManager.default.copyItem(at: file, to: folder.appendingPathComponent(path))) != nil
+    else {
+      queue.sync { bytes -= size }
+      return nil
+    }
+    return [
+      "path": path,
+      "name": name,
+      "type": type?.preferredMIMEType ?? "application/octet-stream",
+    ]
   }
 
   /// The name the app sees: the one the sharing app suggests, with the
@@ -242,24 +284,44 @@ final class ShareViewController: UIViewController {
 
   // MARK: Handing it to the app
 
-  /// Opens the app, which takes the share, and closes the extension.
+  /// Opens the app, which takes the share, and closes the extension. If
+  /// the app doesn't open, the card says to open it, since the share waits
+  /// for it.
   private func finish(opening: Bool) {
-    if opening, let scheme = Bundle.main.object(forInfoDictionaryKey: "AngularLynxShareScheme") as? String,
+    guard opening, let scheme = Bundle.main.object(forInfoDictionaryKey: "AngularLynxShareScheme") as? String,
       let url = URL(string: "\(scheme)://share")
-    {
-      openApp(url)
+    else {
+      extensionContext?.completeRequest(returningItems: nil)
+      return
     }
-    extensionContext?.completeRequest(returningItems: nil)
+    openApp(url) { opened in
+      DispatchQueue.main.async {
+        guard !opened else {
+          self.extensionContext?.completeRequest(returningItems: nil)
+          return
+        }
+        let appName =
+          Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "the app"
+        self.label.text = "Saved. Open \(appName) to see it."
+        self.spinner.stopAnimating()
+        self.spinner.isHidden = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+          self.extensionContext?.completeRequest(returningItems: nil)
+        }
+      }
+    }
   }
 
   /// A Share Extension has no API to open its app: `extensionContext.open`
   /// works only in widgets, and `UIApplication.shared` isn't available to an
   /// extension. The UIApplication is in the view controller's responder
   /// chain, though, and its `open(_:options:completionHandler:)` opens the
-  /// app as a link would, so it's called through the Objective-C runtime.
-  /// If that ever stops working, the share still waits in the container, and
-  /// the app takes it the next time it comes to the front.
-  private func openApp(_ url: URL) {
+  /// app as a link would, so it's called through the Objective-C runtime,
+  /// as share extensions of apps on the App Store do. Apple doesn't support
+  /// it, so it's only a shortcut: the share waits in the App Group either
+  /// way, and the app takes it the next time it comes to the front.
+  /// `done` hears whether the app opened.
+  private func openApp(_ url: URL, done: @escaping (Bool) -> Void) {
     let selector = NSSelectorFromString("openURL:options:completionHandler:")
     var responder: UIResponder? = self
     while let current = responder {
@@ -267,14 +329,15 @@ final class ShareViewController: UIViewController {
         let implementation = current.method(for: selector)
       {
         typealias Open = @convention(c) (
-          AnyObject, Selector, NSURL, NSDictionary, AnyObject?
+          AnyObject, Selector, NSURL, NSDictionary, (@convention(block) (Bool) -> Void)?
         ) -> Void
         let open = unsafeBitCast(implementation, to: Open.self)
-        open(current, selector, url as NSURL, NSDictionary(), nil)
+        open(current, selector, url as NSURL, NSDictionary(), { opened in done(opened) })
         return
       }
       responder = current.next
     }
+    done(false)
   }
 
   // MARK: Helpers

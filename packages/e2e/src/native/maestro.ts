@@ -899,14 +899,27 @@ const latestMaestroLog = (outputDir: string): string | undefined => {
   return log && existsSync(log) ? log : undefined;
 };
 
+/** One command in a flow's `commands.json`, as far as the harness reads it. */
+type FlowCommand = {
+  command?: Record<string, unknown>;
+  metadata?: {
+    timestamp?: number;
+    duration?: number;
+    status?: string;
+    error?: { message?: string };
+  };
+};
+
 /**
- * When `flow` ran in Maestro's latest session in `outputDir`, from its first
- * command's start to its last one's end, or undefined. Maestro writes each
- * flow's commands, with when each started and how long it took, to
- * `<outputDir>/<session>/<flow>/commands.json`, a session folder named by its
- * start time.
+ * The commands `flow` ran in Maestro's latest session in `outputDir`, or
+ * undefined. Maestro writes each flow's commands, with when each started, how
+ * long it took and how it ended, to `<outputDir>/<session>/<flow>/commands.json`,
+ * a session folder named by its start time.
  */
-const flowWindow = (outputDir: string, flow: Flow): FlowWindow | undefined => {
+const flowCommands = (
+  outputDir: string,
+  flow: Flow,
+): FlowCommand[] | undefined => {
   if (!existsSync(outputDir)) {
     return undefined;
   }
@@ -920,23 +933,63 @@ const flowWindow = (outputDir: string, flow: Flow): FlowWindow | undefined => {
     return undefined;
   }
   try {
-    const commands = JSON.parse(readFileSync(file, 'utf8')) as {
-      metadata?: { timestamp?: number; duration?: number };
-    }[];
-    const times = commands.flatMap(({ metadata }) =>
-      metadata?.timestamp === undefined
-        ? []
-        : [metadata.timestamp, metadata.timestamp + (metadata.duration ?? 0)],
-    );
-    return times.length > 0
-      ? { start: Math.min(...times), end: Math.max(...times) }
-      : undefined;
+    return JSON.parse(readFileSync(file, 'utf8')) as FlowCommand[];
   } catch {
-    // A file Maestro was still writing when it stopped: no window, so a
-    // check that needs one finds no fault.
+    // A file Maestro was still writing when it stopped: no commands, so a
+    // check that needs them finds no fault.
     return undefined;
   }
 };
+
+/**
+ * When `flow` ran in Maestro's latest session in `outputDir`, from its first
+ * command's start to its last one's end, or undefined.
+ */
+const flowWindow = (outputDir: string, flow: Flow): FlowWindow | undefined => {
+  const times = (flowCommands(outputDir, flow) ?? []).flatMap(({ metadata }) =>
+    metadata?.timestamp === undefined
+      ? []
+      : [metadata.timestamp, metadata.timestamp + (metadata.duration ?? 0)],
+  );
+  return times.length > 0
+    ? { start: Math.min(...times), end: Math.max(...times) }
+    : undefined;
+};
+
+/**
+ * What simctl prints when the simulator didn't start the app it was asked to
+ * launch, and said nothing about why.
+ */
+const SIMULATOR_LAUNCH_FAULT =
+  /did not return a process handle nor launch error/;
+
+/**
+ * Says so when `flow`'s `launchApp` failed because the simulator didn't start
+ * the app; otherwise undefined. Every flow can take it, since every flow
+ * opens the app (open-app.yaml).
+ *
+ * On GitHub's macOS runners the simulator sometimes fails to start the app
+ * that Maestro has just stopped: `xcrun simctl launch` gives up after 10 to
+ * 15 seconds with "Application launch for '<app>' did not return a process
+ * handle nor launch error" (issue #987: main-thread.yaml and lazy-route.yaml
+ * on runs of 2026-11-28). The flows after it, in the same session, launched
+ * the app at once. Maestro reports these as "Unknown error", and its `retry`
+ * command can't catch them: it retries only Maestro's own failures, and a
+ * failed simctl call is an IllegalStateException. So the harness reads the
+ * error from the flow's commands, and runs the flow once more.
+ */
+const simulatorLaunchFault = (
+  outputDir: string,
+  flow: Flow,
+): string | undefined =>
+  (flowCommands(outputDir, flow) ?? []).some(
+    ({ command, metadata }) =>
+      command?.['launchAppCommand'] !== undefined &&
+      metadata?.status === 'FAILED' &&
+      SIMULATOR_LAUNCH_FAULT.test(metadata.error?.message ?? ''),
+  )
+    ? "the simulator didn't start the app"
+    : undefined;
 
 /**
  * Saves what a maintainer needs to see why Maestro hung, since the CI log
@@ -983,7 +1036,9 @@ const reportStall = async (
  *
  * A flow that ran and failed an assertion also runs again, up to
  * {@link DEVICE_FAULT_RETRIES} times, when its {@link Flow.deviceFault}
- * finds the device at fault in the app's log. And every flow that failed in
+ * finds the device at fault in the app's log, or when the simulator didn't
+ * start the app for it (see {@link simulatorLaunchFault}). And every flow
+ * that failed in
  * a session where Maestro lost the device runs again, once (see
  * {@link DEVICE_LOST_RETRIES}), after the device is brought back. Only these
  * infrastructure errors are retried: any other failed flow fails the run as
@@ -1036,10 +1091,11 @@ export const runFlows = async (
       if (outcome.status === 'failed' && retries < DEVICE_FAULT_RETRIES) {
         const fault = deviceLost
           ? 'Maestro lost the device in that session'
-          : flow.deviceFault?.(
+          : (simulatorLaunchFault(options.outputDir, flow) ??
+            flow.deviceFault?.(
               options.appLog?.().slice(appLogStart) ?? '',
               flowWindow(options.outputDir, flow),
-            );
+            ));
         if (fault) {
           deviceFaultRetries.set(flow, retries + 1);
           deviceFaultFailures.set(flow, outcome);

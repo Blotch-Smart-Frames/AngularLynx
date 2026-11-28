@@ -13,21 +13,9 @@ appId: ${APP_ID}
 # launchApp's default grants every permission the app lists, which on Android
 # Maestro reads from the APK it copies off the emulator on every launch: that
 # step sat 6 to 18 minutes in 7 of 60 CI runs (src/native/maestro.ts).
-#
-# Retried once, and only the launch: on GitHub's macOS runners the simulator
-# sometimes fails to start the app it just stopped, and Maestro reports
-# "Application launch for '<app>' did not return a process handle nor launch
-# error" (issue #987: main-thread.yaml and lazy-route.yaml on runs of
-# 2026-11-28, which then failed with "Unknown error"). The flows after them,
-# in the same session, launched the app at once. An app that can't launch
-# fails both tries, and one that starts but breaks fails the wait below,
-# which isn't retried.
-- retry:
-    maxRetries: 1
-    commands:
-      - launchApp:
-          permissions:
-            camera: allow
+- launchApp:
+    permissions:
+      camera: allow
 - runFlow:
     when:
       true: ${OPEN_WITH == 'shell'}

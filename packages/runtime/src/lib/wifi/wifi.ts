@@ -256,8 +256,12 @@ export class LynxWifi {
   }
 
   /**
-   * Joins the network, and resolves once the phone is on it (iOS, and
-   * Android with `joinOnce`) or has it (Android without `joinOnce`). Throws a
+   * Joins the network. It resolves once the phone is on it on Android with
+   * `joinOnce` and on iOS with `readCurrentNetwork` too, which lets the
+   * module check. On iOS with `join` alone it resolves once the person
+   * allowed the network, which iOS doesn't confirm it joined, and on Android
+   * without `joinOnce` once Android has the network, which the phone joins
+   * when it's in range. Throws a
    * `TypeError` for a name or password neither platform takes, and rejects
    * with a {@link WifiError} when the phone doesn't join it.
    */

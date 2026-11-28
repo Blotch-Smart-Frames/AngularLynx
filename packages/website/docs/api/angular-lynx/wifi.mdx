@@ -32,12 +32,26 @@ import { Frame } from './frame';
 @Component({
   selector: 'app-frame-setup',
   imports: [LYNX_ELEMENTS],
-  template: `<text>{{ status() }}</text>`,
+  template: `
+    <input
+      placeholder="Your Wi-Fi network"
+      [value]="network()"
+      (bindinput)="network.set($event.detail.value)"
+    />
+    <input
+      placeholder="Its password"
+      type="password"
+      (bindinput)="password.set($event.detail.value)"
+    />
+    <view (bindtap)="connect('1234')"><text>Connect</text></view>
+    <text>{{ status() }}</text>
+  `,
 })
 export class FrameSetup {
   readonly #wifi = inject(LynxWifi);
   readonly #frame = inject(Frame);
   readonly network = signal('');
+  readonly password = signal('');
   readonly status = signal('');
 
   async ngOnInit() {
@@ -50,12 +64,12 @@ export class FrameSetup {
     }
   }
 
-  async connect(code: string, password: string) {
+  async connect(code: string) {
     const frame = `Blotch-${code}`;
     try {
       // The frame's own access point, which has no internet.
       await this.#wifi.join({ ssid: frame, joinOnce: true });
-      await this.#frame.sendNetwork(this.network(), password);
+      await this.#frame.sendNetwork(this.network(), this.password());
       this.status.set('The frame is joining your network');
     } catch (error) {
       if (error instanceof WifiError && error.code === 'notFound') {
@@ -70,7 +84,7 @@ export class FrameSetup {
 }
 ```
 
-`Frame` stands for the app's own code that talks to the device.
+`Frame` stands for the app's own code that talks to the device, and `1234` for the code printed on it.
 
 ## API
 
@@ -94,7 +108,14 @@ Resolves the network the phone is on, `{ ssid, bssid? }`, or `null` when it isn'
 
 ### `join(options)`
 
-Joins the network, and resolves once the phone is on it. It throws a `TypeError`, before asking anything, for a name longer than 32 bytes of UTF-8 or a password that isn't 8 to 63 printable ASCII characters.
+Joins the network. When it resolves depends on the platform and the options, so don't take it as proof the phone is on the network unless the list below says so:
+
+- **iOS with `readCurrentNetwork`:** once the phone is on it.
+- **iOS with `join` alone:** once the person allowed the network. iOS says nothing about whether the phone then joined it.
+- **Android with `joinOnce`:** once the phone is on it.
+- **Android without `joinOnce`:** once Android has the network, which the phone joins later, when it's in range.
+
+It throws a `TypeError`, before asking anything, for a name longer than 32 bytes of UTF-8 or a password that isn't 8 to 63 printable ASCII characters.
 
 | Option     | Type      | Means                                                                                                                                 |
 | ---------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -135,6 +156,7 @@ Each test's phone starts off Wi-Fi, so `currentNetwork()` resolves `null`, and e
 
 ```typescript
 import {
+  fireEvent,
   queueWifiJoinResult,
   render,
   screen,
@@ -146,7 +168,7 @@ import {
 setWifiNetwork({ ssid: 'Home' });
 queueWifiJoinResult('notFound');
 await render(FrameSetup);
-// ...tap Connect...
+fireEvent.tap(screen.getByText('Connect'));
 await waitForUpdate();
 expect(wifiJoins()).toEqual([{ ssid: 'Blotch-1234', joinOnce: true }]);
 expect(

@@ -140,8 +140,15 @@ class WifiModule(context: Context, @Suppress("UNUSED_PARAMETER") param: Any?) :
 
         override fun onAvailable(network: Network) {
             // Android otherwise keeps the app's traffic on the network with
-            // internet, and the device would be unreachable.
-            connectivity?.bindProcessToNetwork(network)
+            // internet, and the device would be unreachable. It refuses when
+            // the network went before this ran: the app couldn't reach the
+            // device then, so the join fails rather than reporting a route it
+            // doesn't have.
+            if (connectivity?.bindProcessToNetwork(network) != true) {
+                if (requests[ssid] === this) requests.remove(ssid)
+                release("Android couldn't send the app's traffic over $ssid: the phone lost the network.")
+                return
+            }
             bound = network
             answer(JavaOnlyMap().apply { putBoolean("done", true) })
         }

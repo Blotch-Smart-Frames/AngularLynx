@@ -23,6 +23,7 @@ import {
 } from './canvas-element-factory';
 import { registerHostElement } from './host-elements';
 import { LynxDocument } from './lynx-document';
+import { registerNativeElement } from './native-elements';
 import {
   __pageElementRef,
   handOverPageToNextApp,
@@ -463,6 +464,24 @@ describe('LynxDocument', () => {
       expect(viewCallsAfter - viewCallsBefore).toBe(4);
       expect(warn).not.toHaveBeenCalled();
       warn.mockRestore();
+    });
+
+    it('hands a registered native tag to __CreateElement, and keeps its tag', () => {
+      // A LynxUI the host registered under a tag of its own, which
+      // the fallback above would draw as a view.
+      registerNativeElement('test-native-switch');
+      const viewCallsBefore = asMock(globalThis.__CreateView).mock.calls.length;
+
+      expect(doc.createElement('test-native-switch').tagName).toBe(
+        'test-native-switch',
+      );
+      expect(asMock(globalThis.__CreateElement)).toHaveBeenCalledWith(
+        'test-native-switch',
+        expect.any(Number),
+      );
+      expect(asMock(globalThis.__CreateView).mock.calls.length).toBe(
+        viewCallsBefore,
+      );
     });
 
     it('makes an HTML tag the Lynx element it renders as, without a warning', () => {

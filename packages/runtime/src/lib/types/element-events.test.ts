@@ -179,6 +179,25 @@ const cases: readonly Case[] = [
   ),
   // An event the element doesn't fire stays the DOM's Event.
   probe('<view (bindload)="$p($event)"></view>', 'Event'),
+  // An element of the app's own, declared through the public API as a
+  // host's own would be (see the fixture below).
+  probe(
+    '<native-switch (bindchange)="$p($event)" />',
+    'LynxEvent<NativeSwitchChange>',
+  ),
+  probe('<native-switch (bindtap)="$p($event)" />', 'TouchEvent'),
+  {
+    name: "an app element's attribute, with its type",
+    template: '<native-switch [checked]="on" />',
+    members: 'protected on = true;',
+    errors: [],
+  },
+  {
+    name: "an app element's attribute, with the wrong type",
+    template: '<native-switch [checked]="label" />',
+    members: "protected label = 'on';",
+    errors: [`Type 'string' is not assignable to type 'boolean | undefined'.`],
+  },
   {
     name: 'a handler declared apart from the template',
     template: '<image [src]="url" (bindload)="loaded($event)" />',
@@ -216,15 +235,31 @@ const cases: readonly Case[] = [
 ];
 
 const fixtureSource = [
-  "import { Component } from '@angular/core';",
+  "import { Component, Directive } from '@angular/core';",
   "import { LYNX_ELEMENTS } from '../lynx-elements';",
   "import type { ImageLoadDetail } from './element-events';",
   "import type { LynxEvent } from './lynx-event';",
+  "import { LynxElementAttributes, type LynxTagElement, type WithPrefixes } from '../../public-api';",
+  // A native element of the app's own, `<native-switch>`, typed as the docs
+  // say: its attributes from a directive, its events from the tag's entry.
+  `
+type NativeSwitchChange = { readonly checked: boolean };
+
+@Directive({ selector: 'native-switch', inputs: ['checked'] })
+export class NativeSwitch extends LynxElementAttributes {
+  declare checked?: boolean;
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'native-switch': LynxTagElement<WithPrefixes<{ bindchange: LynxEvent<NativeSwitchChange> }>>;
+  }
+}`,
   ...cases.map(
     ({ template, members }, index) => `
 @Component({
   selector: 'app-case-${index}',
-  imports: [LYNX_ELEMENTS],
+  imports: [LYNX_ELEMENTS${template.includes('native-switch') ? ', NativeSwitch' : ''}],
   template: \`${template}\`,
 })
 export class Case${index} {

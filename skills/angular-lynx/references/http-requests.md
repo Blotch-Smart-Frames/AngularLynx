@@ -197,6 +197,7 @@ export(): void {
 `LynxShareTarget` puts the app in other apps' share sheets ("Share to …") and hands over what the person shares. It's opt-in: set `"shareTarget": { "mimeTypes": [...] }` in the build target's options (`text/plain`, `text/uri-list`, `image/*`, `video/*`, `application/pdf`, ...). Register the handler somewhere created as the app starts, such as a root service, so the share that starts the app reaches it:
 
 ```typescript
+import { Injectable, inject, signal } from '@angular/core';
 import { LynxShareTarget, type ReceivedShare } from '@blotch/angular-lynx';
 
 @Injectable({ providedIn: 'root' })
@@ -209,10 +210,16 @@ export class Inbox {
     );
   }
 }
+
+// providedIn: 'root' makes Inbox only when something injects it: the root
+// component does, so the handler is there as the app starts.
+export class App {
+  readonly #inbox = inject(Inbox);
+}
 ```
 
-- **`ReceivedShare`** is `{ files, title?, text?, url? }`, a `ShareData` with each file `{ blob, name, type, size }`, so it uploads with `FormData` or goes on to `LynxShare` as it is.
-- **A share that arrives before any handler waits** for the first one, called after the registering code finishes. `onShare()` returns a remover, and a handler registered in an injection context goes with it.
+- **`ReceivedShare`** is `{ files, title?, text?, url? }`, a `ShareData` with each file `{ blob, name, type, size }`, so `file.blob` goes as a request body (with its `type` as the `Content-Type`; `FormData` bodies throw) or on to `LynxShare` as it is.
+- **Every handler registered when a share arrives gets it**, so handlers registered as the service starts all get the share that started the app. A share that arrives while none is registered waits for the first one alone, called after the registering code finishes. `onShare()` returns a remover, a handler registered in an injection context goes with it, and an async handler's rejection goes to `ErrorHandler`.
 - **iOS** runs a Share Extension, which can't run Angular: it copies the share to the app's App Group (`group.<appId>`) and opens the app. App Groups need `ios.teamId` with a paid team; the Simulator needs none. iOS lists apps by kind (text, link, image, video, file), so a non-media type such as `application/pdf` offers the app for any file, and the extension drops the files of other types.
 - **Android** gets intent filters. It shares a link as text: a share whose text is one link arrives as `url` when `text/uri-list` is listed.
 - **20 MiB of files per share at most**: the bytes cross as base64, and a file that doesn't fit is left out.

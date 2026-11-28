@@ -10,9 +10,12 @@ Turn it on in the `build` target's options in angular.json, with the MIME types 
 "shareTarget": { "mimeTypes": ["text/plain", "text/uri-list", "image/*"] }
 ```
 
-Then register a handler from a service or component that's created as the app starts, so the share that starts the app reaches it:
+Then register a handler from a service or component that's created as the app starts, such as a service the root component injects:
 
 ```typescript
+import { Injectable, inject, signal } from '@angular/core';
+import { LynxShareTarget, type ReceivedShare } from '@blotch/angular-lynx';
+
 @Injectable({ providedIn: 'root' })
 export class Inbox {
   readonly items = signal<readonly ReceivedShare[]>([]);
@@ -23,9 +26,15 @@ export class Inbox {
     );
   }
 }
+
+// providedIn: 'root' only makes Inbox when something injects it: the root
+// component does, so the handler is there as the app starts.
+export class App {
+  readonly #inbox = inject(Inbox);
+}
 ```
 
-A file arrives as a `Blob` with its name, the shape [`LynxFilePicker`](/api/angular-lynx/file-picker) picks files as, so it can be uploaded with `FormData` or shared on with `LynxShare` as it is.
+A file arrives as a `Blob` with its name, the shape [`LynxFilePicker`](/api/angular-lynx/file-picker) picks files as, so it can be sent as a request's body (`http.post(url, file.blob)`, which sends its `type` as the `Content-Type`) or shared on with `LynxShare` as it is.
 
 ## API
 
@@ -54,9 +63,10 @@ onShare(
 ): () => void;
 ```
 
-Calls `handler` with each share the person sends the app. Every handler registered is called, in the order they were registered. A handler that throws is reported to Angular's `ErrorHandler`, and the others are still called.
+Calls `handler` with each share the person sends the app. Every handler registered when the share arrives is called, in the order they were registered. A handler that throws, or returns a promise that rejects, is reported to Angular's `ErrorHandler`, and the others are still called.
 
-- **A share nothing handled waits.** One that arrived before any handler was registered, such as the one that started the app, goes to the first handler registered, once the code that registered it has finished.
+- **Handlers registered as the service starts all get the share that started the app.** The service takes the shares waiting on the phone a moment after it's created, so the handlers registered in the same constructor, or the same startup code, are all there.
+- **A share nothing handled waits.** One that arrives while no handler is registered goes to the first handler registered, alone, once the code that registered it has finished.
 - **The handler goes with its injection context.** Called from one, such as a constructor, the handler is removed when the component or service is destroyed. Pass `injector` to tie it to another. Outside one, it stays until it's removed.
 - **Returns** a function that removes the handler.
 
@@ -77,7 +87,7 @@ type ReceivedShareFile = {
   readonly size: number;
 };
 
-type ShareTargetHandler = (share: ReceivedShare) => void;
+type ShareTargetHandler = (share: ReceivedShare) => void | Promise<unknown>;
 ```
 
 It's a [`ShareData`](/api/angular-lynx/share#sharedata), with what the sharing app gave of it:

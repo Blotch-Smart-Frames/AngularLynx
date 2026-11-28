@@ -124,10 +124,76 @@ class WifiModule(context: Context, @Suppress("UNUSED_PARAMETER") param: Any?) :
     private val main = Handler(Looper.getMainLooper())
 
     /**
-     * The networks `join` asked for with `joinOnce`, by SSID: the callback
-     * keeps the network up until `leave` releases it.
+     * A network `join` asked for with `joinOnce`: its callback keeps the
+     * network up until `leave` releases it.
      */
-    private val requests = mutableMapOf<String, ConnectivityManager.NetworkCallback>()
+    private inner class Request(private val ssid: String, private val done: Callback) :
+        ConnectivityManager.NetworkCallback() {
+        /** Whether `join` has called back, which it does once. */
+        private var answered = false
+
+        /**
+         * The network this request bound the process to, so releasing it
+         * unbinds only its own network, not one another request bound.
+         */
+        private var bound: Network? = null
+
+        override fun onAvailable(network: Network) {
+            // Android otherwise keeps the app's traffic on the network with
+            // internet, and the device would be unreachable.
+            connectivity?.bindProcessToNetwork(network)
+            bound = network
+            answer(JavaOnlyMap().apply { putBoolean("done", true) })
+        }
+
+        override fun onLost(network: Network) {
+            unbind(network)
+        }
+
+        // Android calls it when the person closes its dialog, or when no such
+        // network is in range, and doesn't say which.
+        override fun onUnavailable() {
+            if (requests[ssid] === this) requests.remove(ssid)
+            answer(
+                error(
+                    "notFound",
+                    "The phone didn't join $ssid: it isn't in range, or the person closed Android's dialog.",
+                ),
+            )
+        }
+
+        /**
+         * Stops asking for the network and gives it up. Android calls an
+         * unregistered callback no more, so a join still waiting for the
+         * person is answered here, or its promise would never settle.
+         */
+        fun release(why: String) {
+            try {
+                connectivity?.unregisterNetworkCallback(this)
+            } catch (_: IllegalArgumentException) {
+                // Android already let it go.
+            }
+            bound?.let(::unbind)
+            answer(error("failed", why))
+        }
+
+        private fun unbind(network: Network) {
+            if (bound != network) return
+            bound = null
+            connectivity?.let {
+                if (it.boundNetworkForProcess == network) it.bindProcessToNetwork(null)
+            }
+        }
+
+        private fun answer(result: JavaOnlyMap) {
+            if (answered) return
+            answered = true
+            done.invoke(result)
+        }
+    }
+
+    /** The networks `join` asked for with `joinOnce`, by SSID. */
+    private val requests = mutableMapOf<String, Request>()
 
     /** The suggestions `join` added, by SSID, for `leave` to remove. */
     private val suggestions = mutableMapOf<String, WifiNetworkSuggestion>()
@@ -164,7 +230,7 @@ class WifiModule(context: Context, @Suppress("UNUSED_PARAMETER") param: Any?) :
     @LynxMethod
     fun leave(ssid: String, callback: Callback) {
         main.post {
-            requests.remove(ssid)?.let { release(it) }
+            requests.remove(ssid)?.release("The app left $ssid before the phone joined it.")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val added = suggestions.remove(ssid)
                 // An earlier run's suggestions are still the phone's, which
@@ -191,7 +257,7 @@ class WifiModule(context: Context, @Suppress("UNUSED_PARAMETER") param: Any?) :
             return
         }
         // A second join for the same network replaces the first.
-        requests.remove(ssid)?.let { release(it) }
+        requests.remove(ssid)?.release("Another join for $ssid replaced this one.")
         val specifier = WifiNetworkSpecifier.Builder().setSsid(ssid).apply {
             if (password != null) setWpa2Passphrase(password)
         }.build()
@@ -202,50 +268,22 @@ class WifiModule(context: Context, @Suppress("UNUSED_PARAMETER") param: Any?) :
             .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .setNetworkSpecifier(specifier)
             .build()
-        var answered = false
-        val networkCallback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                // Android otherwise keeps the app's traffic on the network
-                // with internet, and the device would be unreachable.
-                connectivity.bindProcessToNetwork(network)
-                if (!answered) {
-                    answered = true
-                    callback.invoke(JavaOnlyMap().apply { putBoolean("done", true) })
-                }
-            }
-
-            override fun onLost(network: Network) {
-                if (connectivity.boundNetworkForProcess == network) {
-                    connectivity.bindProcessToNetwork(null)
-                }
-            }
-
-            // Android calls it when the person closes its dialog, or when no
-            // such network is in range, and doesn't say which.
-            override fun onUnavailable() {
-                requests.remove(ssid)
-                if (!answered) {
-                    answered = true
-                    callback.invoke(
-                        error(
-                            "notFound",
-                            "The phone didn't join $ssid: it isn't in range, or the person closed Android's dialog.",
-                        ),
-                    )
-                }
-            }
-        }
+        val networkCallback = Request(ssid, callback)
         requests[ssid] = networkCallback
         connectivity.requestNetwork(request, networkCallback, main)
     }
 
-    private fun release(networkCallback: ConnectivityManager.NetworkCallback) {
-        try {
-            connectivity?.unregisterNetworkCallback(networkCallback)
-        } catch (_: IllegalArgumentException) {
-            // Android already let it go.
+    /**
+     * Gives up the networks the app joined once when Lynx lets the module
+     * go, as a reload of the page does: the next module has none of them to
+     * release, so they'd stay up, and the process bound, until the app ends.
+     */
+    override fun destroy() {
+        main.post {
+            for (request in requests.values) request.release("The app was reloaded.")
+            requests.clear()
         }
-        connectivity?.bindProcessToNetwork(null)
+        super.destroy()
     }
 
     private fun suggest(ssid: String, password: String?, callback: Callback) {

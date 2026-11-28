@@ -12,7 +12,8 @@ import Lynx
 /// processes can read, one folder per share, and opens the app with the
 /// share scheme. This module hands those shares to the runtime and deletes
 /// them: `take` calls back with `{ shares }`, each `{ title?, text?, url?,
-/// files: [{ base64, name, type }] }`, oldest first. A share waits in the
+/// files: [{ base64, name, type }] }`, oldest first, and `more` when some
+/// are left for another take (maxBytesPerTake). A share waits in the
 /// container until the app takes it, so one that arrives while the app
 /// isn't running, or before Angular has started, isn't lost, and none is
 /// handled twice. SceneDelegate sends the `angularLynxShare` global event
@@ -55,9 +56,16 @@ final class ShareTargetModule: NSObject, LynxModule {
     // Reading the files and encoding them is slow for a large photo, and
     // Lynx calls modules on its own thread, which mustn't wait on the disk.
     Self.queue.async {
-      callback(["shares": Self.takeWaiting()])
+      let (shares, more) = Self.takeWaiting()
+      callback(["shares": shares, "more": more])
     }
   }
+
+  /// The most bytes of files one `take` hands back: 20 MiB, a share's own
+  /// limit. Shares wait in the App Group while the app isn't running, and
+  /// reading a backlog of large ones in one go would hold all of it as
+  /// base64 at once; `more` has the runtime take again for the rest.
+  private static let maxBytesPerTake = 20 * 1024 * 1024
 
   /// The App Group container's share folder, or nil when the app has no App
   /// Group: Info.plist's `AngularLynxShareGroup` names it, which the
@@ -70,20 +78,39 @@ final class ShareTargetModule: NSObject, LynxModule {
     return container.appendingPathComponent(folderName, isDirectory: true)
   }
 
-  private static func takeWaiting() -> [[String: Any]] {
+  /// The oldest waiting shares, up to maxBytesPerTake of files (always at
+  /// least one), and whether more are waiting.
+  private static func takeWaiting() -> ([[String: Any]], Bool) {
     guard let folder = folder(),
       let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path)
-    else { return [] }
+    else { return ([], false) }
+    let waiting = names.sorted().filter { !$0.hasPrefix(".") }
     var shares: [[String: Any]] = []
-    for name in names.sorted() where !name.hasPrefix(".") {
+    var bytes = 0
+    for name in waiting {
       let share = folder.appendingPathComponent(name, isDirectory: true)
+      let size = folderSize(share)
+      if !shares.isEmpty, bytes + size > maxBytesPerTake {
+        return (shares, true)
+      }
+      bytes += size
       if let read = read(share) {
         shares.append(read)
       }
       // Taken, or unreadable: either way it mustn't come back on every take.
       try? FileManager.default.removeItem(at: share)
     }
-    return shares
+    return (shares, false)
+  }
+
+  /// The bytes of a share's files on disk.
+  private static func folderSize(_ share: URL) -> Int {
+    let files =
+      (try? FileManager.default.contentsOfDirectory(
+        at: share, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+    return files.reduce(0) { total, file in
+      total + ((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+    }
   }
 
   /// A share's `share.json`, with each file it lists read in as base64, the

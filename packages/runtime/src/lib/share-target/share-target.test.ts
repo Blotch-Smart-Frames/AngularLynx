@@ -359,6 +359,30 @@ describe('LynxShareTarget', () => {
     expect(next.mock.calls[0]![0].text).toBe('for the next app');
   });
 
+  it('takes again while the shell says more shares are left', async () => {
+    waiting.push(
+      { text: 'one', files: [] },
+      { text: 'two', files: [] },
+      { text: 'three', files: [] },
+    );
+    // A shell that hands back one share at a time, as the iOS one does for
+    // a backlog of large ones.
+    take.mockImplementation((done: (result: object) => void) =>
+      done({ shares: waiting.splice(0, 1), more: waiting.length > 0 }),
+    );
+    stubHost();
+    const handler = vi.fn();
+    start().onShare(handler);
+    await settle();
+
+    expect(handler.mock.calls.map(([received]) => received.text)).toEqual([
+      'one',
+      'two',
+      'three',
+    ]);
+    expect(take).toHaveBeenCalledTimes(3);
+  });
+
   it('receives nothing on a host without the module, such as Lynx Explorer', async () => {
     stubHost({ module: {} });
     const handler = vi.fn();

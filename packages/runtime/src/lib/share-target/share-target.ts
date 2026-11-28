@@ -63,6 +63,8 @@ export type ShareTargetHandler = (
 
 /** What the shells' `take` calls back with. */
 type TakeResult = {
+  /** True when the shell has shares left for another take. */
+  readonly more?: unknown;
   readonly shares?: readonly {
     readonly title?: unknown;
     readonly text?: unknown;
@@ -258,6 +260,9 @@ export class LynxShareTarget {
     for (const share of shares) {
       this.#deliver(toShare(share));
     }
+    // The iOS shell hands back a backlog a part at a time, so the app never
+    // holds all of a large backlog's files at once.
+    if (result?.more === true) await this.#take();
   }
 
   #deliver(share: ReceivedShare): void {

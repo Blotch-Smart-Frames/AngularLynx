@@ -130,7 +130,7 @@ export const iosGenerator: PlatformGenerator = {
     // IOS_ENTITLEMENTS): an app that doesn't offer it has neither, and
     // LynxViewController registers the module by name.
     if (!app.signInWithApple) {
-      removeTemplateFiles(dir, [IOS_APPLE_SIGN_IN_SOURCE]);
+      removeTemplateFiles(dir, IOS_APPLE_SIGN_IN_SOURCES);
     }
     // App Tracking Transparency's prompt is only for an app that says why it
     // tracks (`permissions.tracking`): iOS ends an app that asks without
@@ -176,8 +176,14 @@ export const IOS_STORE_REVIEW_SOURCE = 'App/StoreReviewModule.swift';
 /** The module behind `LynxCalendar`, which only `calendar` keeps. */
 export const IOS_CALENDAR_SOURCE = 'App/CalendarModule.swift';
 
-/** The module behind `LynxAppleSignIn`, which only `signInWithApple` keeps. */
-export const IOS_APPLE_SIGN_IN_SOURCE = 'App/AppleSignInModule.swift';
+/**
+ * The module behind `LynxAppleSignIn` and the `<apple-sign-in-button>`
+ * element, which only `signInWithApple` keeps.
+ */
+export const IOS_APPLE_SIGN_IN_SOURCES = [
+  'App/AppleSignInModule.swift',
+  'App/AppleSignInButton.swift',
+] as const;
 
 /** The module behind `LynxMotion`, which only `motion` keeps. */
 export const IOS_MOTION_SOURCE = 'App/MotionModule.swift';

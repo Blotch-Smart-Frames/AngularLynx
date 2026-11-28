@@ -399,14 +399,18 @@ describe('LynxShareTarget', () => {
     expect(waiting).toHaveLength(2);
 
     const handler = vi.fn();
+    const later = vi.fn();
     target.onShare(handler);
+    target.onShare(later);
     await settle();
 
+    // The whole backlog waited for the first handler, so it gets it alone.
     expect(handler.mock.calls.map(([received]) => received.text)).toEqual([
       'one',
       'two',
       'three',
     ]);
+    expect(later).not.toHaveBeenCalled();
   });
 
   it('receives nothing on a host without the module, such as Lynx Explorer', async () => {

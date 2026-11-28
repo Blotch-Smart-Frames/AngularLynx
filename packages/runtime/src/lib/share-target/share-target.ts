@@ -224,8 +224,10 @@ export class LynxShareTarget {
 
     if (this.#more) {
       this.#more = false;
-      // After the waiting shares below have gone to this handler.
-      queueMicrotask(() => void this.#take());
+      // After the waiting shares below have gone to this handler. The rest
+      // of the backlog arrived while no handler was registered too, so it
+      // goes to this one alone, as those do.
+      queueMicrotask(() => void this.#take(handler));
     }
     const unhandled = this.#unhandled;
     if (unhandled.length > 0) {
@@ -244,7 +246,7 @@ export class LynxShareTarget {
   /**
    * Asks the shell for the shares that arrived since the last time.
    */
-  async #take(): Promise<void> {
+  async #take(only?: ShareTargetHandler): Promise<void> {
     if (this.#destroyed) return;
     let result: TakeResult | undefined;
     try {
@@ -269,19 +271,27 @@ export class LynxShareTarget {
     // installed where it's missing.
     installBlob(globalThis as unknown as Record<string, unknown>);
     for (const share of shares) {
-      this.#deliver(toShare(share));
+      this.#deliver(toShare(share), only);
     }
     // The iOS shell hands back a backlog a part at a time, so the app never
     // holds all of a large backlog's files at once. With no handler, what
     // was taken waits in #unhandled, so the rest waits in the shell until a
     // handler is registered.
     if (result?.more === true) {
-      if (this.#handlers.size > 0) await this.#take();
+      if (this.#handlers.size > 0) await this.#take(only);
       else this.#more = true;
     }
   }
 
-  #deliver(share: ReceivedShare): void {
+  /**
+   * Hands `share` to every handler, or to `only` while it pages a backlog
+   * that waited for it (falling back to the others once it's removed).
+   */
+  #deliver(share: ReceivedShare, only?: ShareTargetHandler): void {
+    if (only && this.#handlers.has(only)) {
+      this.#call(only, share);
+      return;
+    }
     if (this.#handlers.size === 0) {
       this.#unhandled.push(share);
       return;

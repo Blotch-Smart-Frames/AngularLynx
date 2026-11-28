@@ -306,7 +306,7 @@ Angular merges a configuration into the options one key deep. So a configuration
 
 ## Eject the native projects
 
-For a native change the options don't cover, such as adding a native library, **eject** as a last resort:
+For Swift or Kotlin of your own, a native module or a native element, add a [native plugin](/guide/native-plugins): the builder keeps generating the projects. For a native change neither covers, such as adding a native library, **eject** as a last resort:
 
 ```bash
 ng generate @blotch/angular-lynx:eject                    # both platforms
@@ -327,6 +327,7 @@ To go back to the generated project, delete the folder.
 ## Related
 
 - [Publish to the app stores](/guide/publishing): sign and upload.
+- [Add native code](/guide/native-plugins): your own native modules and elements.
 - [Build your app](/guide/building-for-production): the bundle, budgets and build options.
 - [Embed in an existing native app](/guide/embedding/)
 - [`@blotch/angular-lynx-build` API](/api/build/) and the [eject schematic](/api/schematics)

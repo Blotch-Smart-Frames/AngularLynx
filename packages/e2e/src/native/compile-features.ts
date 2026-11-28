@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -12,6 +13,8 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 
 import type { NativeFeatures } from '@blotch/angular-lynx-native';
+
+import { REPO_ROOT } from '../../../release/src/packages.ts';
 
 import { CheckError, check, step } from '../process.ts';
 import {
@@ -40,6 +43,11 @@ import {
  * built without angular.json's `filePicker` too, which leaves the file picker
  * module and MainActivity's launcher for it out (#924), while the E2E app
  * sets it.
+ *
+ * The first also has a native plugin, examples/native-plugin's, so the
+ * registration the builder writes for one is compiled too: unit tests read
+ * the Swift and Kotlin it writes, but only Xcode and Gradle check the Lynx
+ * calls in it and the plugin's classes they name.
  */
 export const VARIANTS: readonly {
   readonly name: string;
@@ -47,6 +55,7 @@ export const VARIANTS: readonly {
   readonly biometrics: boolean;
   readonly filePicker: boolean;
   readonly camera: boolean;
+  readonly plugin?: boolean;
 }[] = [
   {
     name: 'no-canvas',
@@ -54,6 +63,7 @@ export const VARIANTS: readonly {
     biometrics: false,
     filePicker: false,
     camera: false,
+    plugin: true,
   },
   {
     name: 'canvas-2d',
@@ -63,6 +73,31 @@ export const VARIANTS: readonly {
     camera: true,
   },
 ];
+
+/** The plugin the first variant builds with, in the repository's checkout. */
+const PLUGIN_DIR = path.join(
+  REPO_ROOT,
+  'examples/native-plugin/native/greeter',
+);
+
+/**
+ * A file of the plugin's in the generated project, and a line of the
+ * registration that names it: whether they're there shows the plugin was
+ * built in, rather than left out by a builder that stopped reading
+ * `nativePlugins`.
+ */
+const PLUGIN_PROBES: Record<Platform, { file: string; registration: string }> =
+  {
+    ios: {
+      file: 'App/Plugins/greeter/NativeSwitch.swift',
+      registration: 'App/AngularLynxPlugins.swift',
+    },
+    android: {
+      file: 'app/src/main/java/plugins/greeter/com/example/greeter/NativeSwitch.kt',
+      registration:
+        'app/src/main/java/dev/angularlynx/shell/AngularLynxPlugins.kt',
+    },
+  };
 
 /**
  * A file of each set the builder leaves out, relative to the generated
@@ -190,7 +225,14 @@ export const compileFeatureVariants = async ({
     const appPermissions =
       (Object.values(readAngularJson(appDir).projects)[0]!.architect.build
         .options['permissions'] as Record<string, string> | undefined) ?? {};
-    for (const { name, features, biometrics, filePicker, camera } of VARIANTS) {
+    for (const {
+      name,
+      features,
+      biometrics,
+      filePicker,
+      camera,
+      plugin,
+    } of VARIANTS) {
       step(`The ${platform} project with ${name}`);
       const variantDir = path.join(root, name);
       const bundleDir = path.join(variantDir, 'dist');
@@ -229,7 +271,8 @@ export const compileFeatureVariants = async ({
           log,
           // Without storeReview, calendar, signInWithApple, tracking and nfc,
           // which the E2E app sets and most apps don't, and the app's
-          // permissions without the ones the variant leaves out.
+          // permissions without the ones the variant leaves out. The plugin
+          // is relative to the app, as angular.json would list it.
           overrides: {
             storeReview: false,
             calendar: false,
@@ -245,8 +288,24 @@ export const compileFeatureVariants = async ({
               ),
             ),
             ...(!filePicker && { filePicker: false }),
+            ...(plugin && {
+              nativePlugins: [path.relative(appDir, PLUGIN_DIR)],
+            }),
           },
         });
+        if (plugin) {
+          const { file, registration } = PLUGIN_PROBES[platform];
+          if (
+            !existsSync(path.join(projectDir, file)) ||
+            !readFileSync(path.join(projectDir, registration), 'utf8').includes(
+              'native-switch',
+            )
+          ) {
+            failures.push(
+              `${name}: the generated project lacks ${file} or the registration of <native-switch> in ${registration}, so the plugin wasn't built in.`,
+            );
+          }
+        }
         const kept = { ...features, biometrics, filePicker, camera };
         for (const [feature, file] of Object.entries(PROBES[platform]) as [
           keyof typeof kept,

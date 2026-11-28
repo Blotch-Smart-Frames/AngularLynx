@@ -12,6 +12,12 @@ import {
   shortcutIdentifier,
 } from '../options.ts';
 import { PERMISSION_MAP } from '../permissions.ts';
+import {
+  checkSwiftTypes,
+  copyPluginSources,
+  iosPluginsSwift,
+  readNativePlugins,
+} from '../plugins.ts';
 import { IOS_IMAGE_SET, writeIosSplash } from '../splash.ts';
 import { escapeXml, replaceMarker } from '../xml.ts';
 
@@ -140,6 +146,21 @@ export const iosGenerator: PlatformGenerator = {
     }
 
     writeIosSplash(dir, app, projectRoot);
+
+    iosGenerator.writePlugins(dir, app, projectRoot);
+  },
+  // The plugins' Swift, under App/ like the shell's own: App/ is a
+  // synchronized folder, which compiles every source file in it, so the
+  // project file needs no change. The registration replaces the template's,
+  // which registers nothing.
+  writePlugins: (dir, app, projectRoot) => {
+    const plugins = readNativePlugins(app.nativePlugins, projectRoot);
+    checkSwiftTypes(plugins, path.join(dir, 'App'));
+    copyPluginSources(plugins, 'ios', path.join(dir, IOS_PLUGIN_SOURCES));
+    writeFileSync(
+      path.join(dir, 'App/AngularLynxPlugins.swift'),
+      iosPluginsSwift(plugins),
+    );
   },
   leaveOut: (dir, features, app) => {
     // Face ID, Touch ID and the Keychain items behind them are only for an
@@ -254,6 +275,9 @@ export const IOS_BIOMETRICS_SOURCES = ['App/BiometricsModule.swift'] as const;
  * which only an app with `filePicker` keeps.
  */
 export const IOS_FILE_PICKER_SOURCES = ['App/FilePickerModule.swift'] as const;
+
+/** Where the plugins' Swift goes, a folder per plugin. */
+export const IOS_PLUGIN_SOURCES = 'App/Plugins';
 
 /**
  * The shell's `<canvas>`, its `AngularLynxWebGL` module and its contexts, and

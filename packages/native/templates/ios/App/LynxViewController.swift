@@ -149,6 +149,11 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     config.register(ShortcutsModule.self)
     // `ng serve --platform ios`'s live reload, in the development build.
     DevServer.shared.register(in: config)
+    // The app's native plugins' modules and elements (angular.json's
+    // `nativePlugins`), after the shell's own and the dev server's, as on
+    // Android. A module gets this controller, held weakly, in its param, to
+    // present a screen from.
+    AngularLynxPlugins.register(in: config, host: self)
     builtFontScale = textScale()
     let lynxView = LynxView { builder in
       builder.config = config

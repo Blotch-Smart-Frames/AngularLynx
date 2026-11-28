@@ -299,6 +299,7 @@ export default defineConfig({
         { sectionHeaderText: 'Ship' },
         { text: 'Build Your App', link: '/guide/building-for-production' },
         { text: 'Run on iOS and Android', link: '/guide/native-apps' },
+        { text: 'Add Native Code', link: '/guide/native-plugins' },
         { text: 'Publish to the App Stores', link: '/guide/publishing' },
         {
           text: 'Embed in a Native App',
@@ -604,6 +605,7 @@ export default defineConfig({
         { text: 'Deep Links', link: '/examples/deep-links' },
         { text: 'Linking', link: '/examples/linking' },
         { text: 'Shortcuts', link: '/examples/shortcuts' },
+        { text: 'Native Plugin', link: '/examples/native-plugin' },
         { text: 'Splash Screen', link: '/examples/splash-screen' },
         { text: 'Error Boundary', link: '/examples/error-boundary' },
         { text: 'Error Handling', link: '/examples/error-handling' },

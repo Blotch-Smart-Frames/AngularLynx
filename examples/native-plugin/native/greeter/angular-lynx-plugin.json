@@ -1,0 +1,15 @@
+{
+  "platforms": {
+    "ios": {
+      "sourceDir": "ios",
+      "modules": { "Greeter": "GreeterModule" },
+      "elements": { "native-switch": "NativeSwitch" }
+    },
+    "android": {
+      "packageName": "com.example.greeter",
+      "sourceDir": "android",
+      "modules": { "Greeter": "GreeterModule" },
+      "elements": { "native-switch": "NativeSwitch" }
+    }
+  }
+}

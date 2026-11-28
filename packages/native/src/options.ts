@@ -127,6 +127,13 @@ export type NativeAppOptions = {
    * first screen is drawn (see {@link SplashOptions}).
    */
   readonly splash?: SplashOptions;
+  /**
+   * The app's native plugins: folders, relative to the project root, each
+   * with an `angular-lynx-plugin.json` naming the Swift and Kotlin it adds
+   * to the generated projects and the modules and elements to register from
+   * them (see plugins.ts).
+   */
+  readonly nativePlugins?: readonly string[];
   readonly ios?: IosOptions;
   readonly android?: AndroidOptions;
 };
@@ -385,6 +392,8 @@ export type ResolvedApp = {
   readonly splash: ResolvedSplash;
   /** `MyApp`: the iOS product (and so .app/.ipa) name. */
   readonly productName: string;
+  /** {@link NativeAppOptions.nativePlugins}, as listed. */
+  readonly nativePlugins: readonly string[];
   /** `my-app`: the base name of Android artifacts. */
   readonly artifactName: string;
   readonly ios: IosOptions;
@@ -650,6 +659,18 @@ export const resolveAppOptions = (
     );
   }
 
+  // Only the list's shape here: the folders are read when the project is
+  // generated (readNativePlugins), which has the project root.
+  const nativePlugins = options.nativePlugins ?? [];
+  if (
+    !Array.isArray(nativePlugins) ||
+    !nativePlugins.every((entry) => typeof entry === 'string' && entry)
+  ) {
+    throw new NativeConfigError(
+      'nativePlugins must list folders relative to the project root, e.g. ["native/greeter"].',
+    );
+  }
+
   const productName = name.replace(/[^A-Za-z0-9]/g, '') || 'App';
   const artifactName =
     name
@@ -679,6 +700,7 @@ export const resolveAppOptions = (
     icon: options.icon,
     splash,
     productName,
+    nativePlugins,
     artifactName,
     ios: options.ios ?? {},
     android,

@@ -143,7 +143,7 @@ registerHostElement(CardTitle, 'text');
 function registerNativeElement(...tags: readonly string[]): void;
 ```
 
-Has the runtime create each tag as the native element the host registered under that name: a `LynxUI` of its own, such as a `<native-switch>` drawn by a `UISwitch` and Android's `Switch`. Without it, a tag the runtime doesn't know is a `<view>`, as every component's host is. Call it once, next to the element's directive or in `main.ts`.
+Has the runtime create each tag as the native element the host registered under that name: a `LynxUI` of its own, such as a [native plugin](/guide/native-plugins)'s `<native-switch>`, drawn by a `UISwitch` and Android's `Switch`. Without it, a tag the runtime doesn't know is a `<view>`, as every component's host is. Call it once, next to the element's directive or in `main.ts`.
 
 ```typescript title="src/app/native-switch.ts"
 registerNativeElement('native-switch');

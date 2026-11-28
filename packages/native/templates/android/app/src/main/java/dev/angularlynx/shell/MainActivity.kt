@@ -470,6 +470,11 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // Live reload, in the debug build: it renders the bundle again
             // after every edit.
             DevServer.register(this) { lynxView.renderTemplateUrl(bundleUrl, "") }
+            // The app's native plugins' modules and elements (angular.json's
+            // `nativePlugins`), after the shell's own and the dev server's,
+            // as on iOS. A module gets this activity as its param, as the
+            // shell's own modules that need one do.
+            AngularLynxPlugins.register(this, this@MainActivity)
         }.build(this)
         // The LynxView is focusable, so it takes focus whenever the window
         // isn't in touch mode: after any key press, from a hardware keyboard,

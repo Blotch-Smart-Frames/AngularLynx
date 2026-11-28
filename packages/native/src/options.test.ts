@@ -29,10 +29,27 @@ describe('resolveAppOptions', () => {
       icon: undefined,
       splash: { light: {}, dark: {} },
       productName: 'myapp',
+      nativePlugins: [],
       artifactName: 'my-app',
       ios: {},
       android: {},
     });
+  });
+
+  it('keeps the native plugins as listed, and rejects anything but folders', () => {
+    expect(
+      resolveAppOptions({ nativePlugins: ['native/greeter'] }, defaults)
+        .nativePlugins,
+    ).toEqual(['native/greeter']);
+    expect(() =>
+      resolveAppOptions(
+        { nativePlugins: 'native/greeter' as unknown as string[] },
+        defaults,
+      ),
+    ).toThrow('nativePlugins must list folders relative to the project root');
+    expect(() => resolveAppOptions({ nativePlugins: [''] }, defaults)).toThrow(
+      NativeConfigError,
+    );
   });
 
   it('uses package.json version unless it is the 0.0.0 from ng new', () => {

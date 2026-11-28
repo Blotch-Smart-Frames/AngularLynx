@@ -28,7 +28,9 @@ const ELEMENT_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/;
  * component's host goes through the same `createElement()`, and on Android an
  * element nothing is registered for stops the elements after it from
  * rendering. So registering a tag is a promise that the host has an element
- * of that name, which another host (Lynx Explorer) may not have. On Lynx for
+ * of that name: an app built with `ng build --platform` has its native
+ * plugins' elements (`nativePlugins`), and another host (Lynx Explorer) may
+ * not have them. On Lynx for
  * Web the tag becomes an HTML element of that name, as Lynx for Web makes any
  * tag it has no element of its own for: a plain inline element that shows
  * its children, unless the app defines a custom element of that name for the

@@ -397,6 +397,136 @@ describe('prepareProject', () => {
     expect(prepare('ios', options).regenerated).toBe(true);
   });
 
+  describe('native plugins', () => {
+    const writePlugin = (swift = 'final class GreeterModule {}') => {
+      const plugin = path.join(root, 'native/greeter');
+      mkdirSync(path.join(plugin, 'ios/Views'), { recursive: true });
+      mkdirSync(path.join(plugin, 'android/com/example'), { recursive: true });
+      writeFileSync(
+        path.join(plugin, 'angular-lynx-plugin.json'),
+        JSON.stringify({
+          platforms: {
+            ios: {
+              modules: { Greeter: 'GreeterModule' },
+              elements: { 'native-switch': 'NativeSwitch' },
+            },
+            android: {
+              packageName: 'com.example',
+              modules: { Greeter: 'GreeterModule' },
+            },
+          },
+        }),
+      );
+      writeFileSync(path.join(plugin, 'ios/GreeterModule.swift'), swift);
+      writeFileSync(
+        path.join(plugin, 'ios/Views/NativeSwitch.swift'),
+        'final class NativeSwitch {}',
+      );
+      writeFileSync(
+        path.join(plugin, 'android/com/example/GreeterModule.kt'),
+        'package com.example\nclass GreeterModule',
+      );
+    };
+    const options = { nativePlugins: ['native/greeter'] };
+
+    it("copies the plugins' Swift into App/ and registers it", () => {
+      writePlugin();
+      const project = prepare('ios', options);
+      expect(
+        readFileSync(
+          path.join(project.dir, 'App/Plugins/greeter/GreeterModule.swift'),
+          'utf8',
+        ),
+      ).toBe('final class GreeterModule {}');
+      expect(
+        existsSync(
+          path.join(
+            project.dir,
+            'App/Plugins/greeter/Views/NativeSwitch.swift',
+          ),
+        ),
+      ).toBe(true);
+      const registry = readFileSync(
+        path.join(project.dir, 'App/AngularLynxPlugins.swift'),
+        'utf8',
+      );
+      expect(registry).toContain(
+        'config.register(GreeterModule.self, withName: "Greeter", param: pluginHost)',
+      );
+      expect(registry).toContain(
+        'config.registerUI(NativeSwitch.self, withName: "native-switch")',
+      );
+    });
+
+    it("copies the plugins' Kotlin under src/main/java and registers it", () => {
+      writePlugin();
+      const project = prepare('android', options);
+      expect(
+        readFileSync(
+          path.join(
+            project.dir,
+            'app/src/main/java/plugins/greeter/com/example/GreeterModule.kt',
+          ),
+          'utf8',
+        ),
+      ).toBe('package com.example\nclass GreeterModule');
+      expect(
+        readFileSync(
+          path.join(
+            project.dir,
+            'app/src/main/java/dev/angularlynx/shell/AngularLynxPlugins.kt',
+          ),
+          'utf8',
+        ),
+      ).toContain(
+        'builder.registerModule("Greeter", com.example.GreeterModule::class.java, activity)',
+      );
+    });
+
+    it("updates only the plugins when a plugin's file changes", () => {
+      writePlugin();
+      const first = prepare('ios', options);
+      // Build state the project keeps while it's reused, as Xcode's would.
+      writeFileSync(path.join(first.dir, 'kept'), '');
+      expect(prepare('ios', options)).toMatchObject({
+        regenerated: false,
+        hash: first.hash,
+      });
+      expect(prepare('ios', options).pluginsUpdated).toBeUndefined();
+
+      writePlugin('final class GreeterModule { let edited = true }');
+      const edited = prepare('ios', options);
+      expect(edited).toMatchObject({
+        regenerated: false,
+        pluginsUpdated: true,
+      });
+      // A development build of the old plugins isn't reused.
+      expect(edited.hash).not.toBe(first.hash);
+      expect(existsSync(path.join(first.dir, 'kept'))).toBe(true);
+      expect(
+        readFileSync(
+          path.join(edited.dir, 'App/Plugins/greeter/GreeterModule.swift'),
+          'utf8',
+        ),
+      ).toContain('edited');
+
+      // A file the plugin no longer has leaves the project with it.
+      rmSync(path.join(root, 'native/greeter/ios/Views'), { recursive: true });
+      const removed = prepare('ios', options);
+      expect(removed.pluginsUpdated).toBe(true);
+      expect(
+        existsSync(path.join(removed.dir, 'App/Plugins/greeter/Views')),
+      ).toBe(false);
+    });
+
+    it('fails before generating anything for a plugin folder without a manifest', () => {
+      mkdirSync(path.join(root, 'native/empty'), { recursive: true });
+      expect(() =>
+        prepare('android', { nativePlugins: ['native/empty'] }),
+      ).toThrow(/has no angular-lynx-plugin\.json/);
+    });
+  });
+
   it('copies a fresh bundle into a reused project', () => {
     prepare('ios');
     writeFileSync(path.join(dist, 'main.lynx.bundle'), 'bundle 2');

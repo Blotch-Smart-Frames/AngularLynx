@@ -80,11 +80,23 @@ class ShareTargetModule(context: Context, param: Any?) : LynxModule(context, par
         private val waiting = mutableListOf<JavaOnlyMap>()
 
         /**
-         * Leaves the share `intent` carries for the runtime to take, and
-         * calls [arrived] on the main thread once it's waiting. Returns
-         * whether the intent was a share.
+         * Tells the runtime a share is waiting: set by the activity that's
+         * current, and called on the main thread once a share's files are
+         * read. A share is read on a worker thread, and Android may replace
+         * the activity that received it meanwhile, as on a rotation, so
+         * the event goes through the activity current then, rather than
+         * the one that started the read. Without one, the runtime takes
+         * the share as it next starts.
          */
-        fun receive(context: Context, intent: Intent, arrived: () -> Unit): Boolean {
+        @Volatile
+        var arrived: (() -> Unit)? = null
+
+        /**
+         * Leaves the share `intent` carries for the runtime to take, and
+         * calls [arrived] once it's waiting. Returns whether the intent was
+         * a share.
+         */
+        fun receive(context: Context, intent: Intent): Boolean {
             if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) {
                 return false
             }
@@ -144,7 +156,7 @@ class ShareTargetModule(context: Context, param: Any?) : LynxModule(context, par
                 }
                 share["files"] = files
                 synchronized(waiting) { waiting.add(JavaOnlyMap.from(share)) }
-                main.post(arrived)
+                main.post { arrived?.invoke() }
             }
             return true
         }

@@ -235,6 +235,13 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     }
     // /angular-lynx:calendar
 
+    // angular-lynx:share-target
+    // Tells the runtime's LynxShareTarget a share is waiting (see onCreate).
+    private val shareArrived: () -> Unit = {
+        lynxView.sendGlobalEvent(ShareTargetModule.EVENT, JavaOnlyArray())
+    }
+    // /angular-lynx:share-target
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // The splash screen (themes.xml's Theme.AngularLynxShell.Starting),
         // before anything else: it switches the activity to the app's own
@@ -271,13 +278,16 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             ShortcutsModule.run(intent)
             // angular-lynx:share-target
             // A share that started the app, from another app's share sheet,
-            // waits for the runtime's LynxShareTarget to take it. The event
-            // comes once its files are read, which is after onCreate.
-            ShareTargetModule.receive(this, intent) {
-                lynxView.sendGlobalEvent(ShareTargetModule.EVENT, JavaOnlyArray())
-            }
+            // waits for the runtime's LynxShareTarget to take it.
+            ShareTargetModule.receive(this, intent)
             // /angular-lynx:share-target
         }
+        // angular-lynx:share-target
+        // Reading a share's files takes a moment, and Android may recreate
+        // the activity meanwhile, so the event goes through whichever
+        // activity is current once they're read (ShareTargetModule.arrived).
+        ShareTargetModule.arrived = shareArrived
+        // /angular-lynx:share-target
         // A link that started the app, which the router starts at. Unlike a
         // shortcut it's read again when Android recreates the activity: the
         // app starts again then, and a link tapped after Android ended the
@@ -553,12 +563,7 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         }
         // angular-lynx:share-target
         // A share from another app's share sheet while the app is open.
-        if (ShareTargetModule.receive(this, intent) {
-                lynxView.sendGlobalEvent(ShareTargetModule.EVENT, JavaOnlyArray())
-            }
-        ) {
-            return
-        }
+        if (ShareTargetModule.receive(this, intent)) return
         // /angular-lynx:share-target
         if (intent.action != Intent.ACTION_VIEW) return
         val url = intent.data ?: return
@@ -736,6 +741,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     }
 
     override fun onDestroy() {
+        // angular-lynx:share-target
+        // Only this activity's own: a recreated one has set its own already.
+        if (ShareTargetModule.arrived === shareArrived) ShareTargetModule.arrived = null
+        // /angular-lynx:share-target
         contentResolver.unregisterContentObserver(animationScaleObserver)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             (contrastListener as UiModeManager.ContrastChangeListener?)?.let {

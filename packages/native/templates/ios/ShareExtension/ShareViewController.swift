@@ -114,11 +114,12 @@ final class ShareViewController: UIViewController {
       // A share sheet that hands over text only as the item's content: a
       // page's title beside its link, as Safari's, or else a selection's
       // text, when no attachment gave the app any.
+      let attachmentsGaveText = !self.texts.isEmpty
       for item in items {
         guard let content = item.attributedContentText?.string, !content.isEmpty else { continue }
         if self.url != nil {
           if self.sharedTitle == nil { self.sharedTitle = content }
-        } else if self.texts.isEmpty, self.accepts("text/plain") {
+        } else if !attachmentsGaveText, self.accepts("text/plain") {
           self.texts.append(content)
         }
       }

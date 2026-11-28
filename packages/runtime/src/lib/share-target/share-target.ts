@@ -248,6 +248,9 @@ export class LynxShareTarget {
    */
   async #take(only?: ShareTargetHandler): Promise<void> {
     if (this.#destroyed) return;
+    // A backlog already waits for the first handler, which resumes the take:
+    // an event before then would only read another page into memory.
+    if (this.#more && this.#handlers.size === 0) return;
     let result: TakeResult | undefined;
     try {
       // The module answers through a callback on the background thread,

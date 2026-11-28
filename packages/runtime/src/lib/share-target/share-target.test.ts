@@ -397,6 +397,12 @@ describe('LynxShareTarget', () => {
     await settle();
     expect(take).toHaveBeenCalledTimes(1);
     expect(waiting).toHaveLength(2);
+    // The shell's events, such as the app coming to the front again, don't
+    // read more of the backlog before a handler wants it.
+    listeners['angularLynxShare']!();
+    listeners['angularLynxShare']!();
+    await settle();
+    expect(take).toHaveBeenCalledTimes(1);
 
     const handler = vi.fn();
     const later = vi.fn();

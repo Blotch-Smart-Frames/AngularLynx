@@ -92,12 +92,12 @@ type ShareTargetHandler = (share: ReceivedShare) => void | Promise<unknown>;
 
 It's a [`ShareData`](/api/angular-lynx/share#sharedata), with what the sharing app gave of it:
 
-| Field   | Description                                                                                                                              |
-| ------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `files` | The shared files of the types `mimeTypes` lists, each with its name, MIME type and size. Empty for a share of text or a link             |
-| `title` | The share's subject, such as a page's title from the browser, where the sharing app gives one                                            |
-| `text`  | Shared text, such as a selection or a note. Several texts in one share arrive joined by line breaks                                      |
-| `url`   | A shared link. On Android a link comes as text: a share whose text is one link has it here instead, when `mimeTypes` has `text/uri-list` |
+| Field   | Description                                                                                                                                                                                                                                   |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `files` | The shared files of the types `mimeTypes` lists, each with its name, MIME type and size. Empty for a share of text or a link                                                                                                                  |
+| `title` | The share's subject, such as a page's title from the browser, where the sharing app gives one                                                                                                                                                 |
+| `text`  | Shared text, such as a selection or a note. Several texts in one share arrive joined by line breaks                                                                                                                                           |
+| `url`   | A shared link, when `mimeTypes` has `text/uri-list`. On Android a link comes as text: a share whose text is one link has it here instead. An app that takes `text/plain` but not `text/uri-list` gets a link as its `text`, on both platforms |
 
 All of a share's files together are at most 20 MiB, since they travel to JavaScript as base64: a file that doesn't fit is left out. Something shared that isn't of a type `mimeTypes` lists is left out too, and a share left with nothing doesn't arrive.
 

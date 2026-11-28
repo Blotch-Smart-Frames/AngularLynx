@@ -215,24 +215,30 @@ const RATING_PROMPT: SystemUi = {
  *
  * Only each app process's first request counts, up to its first start: the
  * event editor's later requests come once its process is up. The process may
- * still be starting when the session ends, so a request with no start after
- * it counts too, timed to the log's last line.
+ * still be starting when the session ends, or when a later flow's launchApp
+ * stops the app, so a request with no start after it counts too, timed to
+ * the requesting app process's own last line: it keeps logging while it waits
+ * (XCTest answers Maestro's queries in it), and another process's lines,
+ * such as a later flow's, say nothing about how long it waited.
  */
 const slowSystemUiLaunch =
   (ui: SystemUi): DeviceFaultCheck =>
   (appLog) => {
     const requested = new Map<string, number>();
     const started = new Set<string>();
-    let last: number | undefined;
+    const lastLine = new Map<string, number>();
     const slow = (seconds: number) => seconds >= SLOW_SYSTEM_UI_LAUNCH_SECONDS;
     for (const line of appLog.split('\n')) {
       const time = logLineTime(line);
       if (time === undefined) {
         continue;
       }
-      last = time;
       const process = LOG_LINE_PROCESS.exec(line)?.[1];
-      if (process === undefined || started.has(process)) {
+      if (process === undefined) {
+        continue;
+      }
+      lastLine.set(process, time);
+      if (started.has(process)) {
         continue;
       }
       if (ui.asked.test(line)) {
@@ -251,10 +257,10 @@ const slowSystemUiLaunch =
       }
     }
     for (const [process, asked] of requested) {
-      if (started.has(process) || last === undefined) {
+      if (started.has(process)) {
         continue;
       }
-      const seconds = (last - asked) / 1000;
+      const seconds = ((lastLine.get(process) ?? asked) - asked) / 1000;
       if (slow(seconds)) {
         return `the simulator hadn't started ${ui.name}'s process ${Math.round(seconds)}s after the app asked for it`;
       }

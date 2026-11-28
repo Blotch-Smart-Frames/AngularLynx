@@ -645,10 +645,13 @@ export class LynxMotion {
     make: () => Samples[S],
   ): void {
     let sample: Samples[S] | undefined;
-    // A handler may stop its own watch as it's called: a Set skips what was
-    // removed and carries on.
-    for (const watcher of this.#watchers[sensor] as Set<Watcher<Samples[S]>>) {
-      if (!due(watcher, t)) continue;
+    const watchers = this.#watchers[sensor] as Set<Watcher<Samples[S]>>;
+    // The watches there are now: a handler that stops its watch and starts
+    // another would otherwise have a Set's iterator reach the new one, due
+    // at once, and so on forever. One stopped as an earlier handler runs is
+    // skipped.
+    for (const watcher of Array.from(watchers)) {
+      if (!watchers.has(watcher) || !due(watcher, t)) continue;
       sample ??= make();
       try {
         watcher.handler(sample);
@@ -659,7 +662,10 @@ export class LynxMotion {
   }
 
   #shake(): void {
-    for (const handler of this.#shakeHandlers) {
+    // As in #emit(): a handler that stops listening and listens again isn't
+    // called again for the same shake.
+    for (const handler of Array.from(this.#shakeHandlers)) {
+      if (!this.#shakeHandlers.has(handler)) continue;
       try {
         handler();
       } catch (error) {

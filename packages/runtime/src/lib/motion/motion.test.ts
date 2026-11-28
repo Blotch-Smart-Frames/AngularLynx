@@ -299,6 +299,46 @@ describe('LynxMotion', () => {
     await settle();
   });
 
+  // Handlers that stop and start their watch as they're called would
+  // otherwise be called again, forever, for the same sample.
+  it('calls a watch or a shake handler started during a dispatch only from the next one', async () => {
+    const shell = stubShell();
+    const { motion } = createMotion();
+    let shakes = 0;
+    const listen = (): void => {
+      const stop = motion.onShake(() => {
+        shakes++;
+        stop();
+        listen();
+      });
+    };
+    listen();
+    let samples = 0;
+    const watch = (): void => {
+      const stop = motion.watchAcceleration(() => {
+        samples++;
+        stop();
+        watch();
+      });
+    };
+    watch();
+    /**
+     * One stopped by an earlier handler of the same dispatch isn't called.
+     */
+    let stopLater: () => void = () => undefined;
+    motion.onShake(() => stopLater());
+    const later = vi.fn();
+    stopLater = motion.onShake(later);
+    await settle();
+    shell.send({ shake: [1], acceleration: [1, 0, 0, 9.8] });
+    expect(shakes).toBe(1);
+    expect(samples).toBe(1);
+    expect(later).not.toHaveBeenCalled();
+    shell.send({ shake: [2000], acceleration: [2000, 0, 0, 9.8] });
+    expect(shakes).toBe(2);
+    expect(samples).toBe(2);
+  });
+
   it('reports the sensors the shell has', async () => {
     stubShell({ acceleration: true, rotation: false, heading: true });
     await expect(createMotion().motion.availability()).resolves.toEqual({

@@ -151,6 +151,12 @@ export class LynxShareTarget {
    * should get.
    */
   #destroyed = false;
+  /**
+   * Set when the shell has more shares than it handed over, while no
+   * handler was registered to take them: the first handler resumes the
+   * take, so a backlog isn't read into memory before anything wants it.
+   */
+  #more = false;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
@@ -216,6 +222,11 @@ export class LynxShareTarget {
       drop();
     };
 
+    if (this.#more) {
+      this.#more = false;
+      // After the waiting shares below have gone to this handler.
+      queueMicrotask(() => void this.#take());
+    }
     const unhandled = this.#unhandled;
     if (unhandled.length > 0) {
       this.#unhandled = [];
@@ -261,8 +272,13 @@ export class LynxShareTarget {
       this.#deliver(toShare(share));
     }
     // The iOS shell hands back a backlog a part at a time, so the app never
-    // holds all of a large backlog's files at once.
-    if (result?.more === true) await this.#take();
+    // holds all of a large backlog's files at once. With no handler, what
+    // was taken waits in #unhandled, so the rest waits in the shell until a
+    // handler is registered.
+    if (result?.more === true) {
+      if (this.#handlers.size > 0) await this.#take();
+      else this.#more = true;
+    }
   }
 
   #deliver(share: ReceivedShare): void {

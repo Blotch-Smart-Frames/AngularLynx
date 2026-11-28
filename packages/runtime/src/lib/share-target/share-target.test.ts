@@ -383,6 +383,32 @@ describe('LynxShareTarget', () => {
     expect(take).toHaveBeenCalledTimes(3);
   });
 
+  it('leaves the rest of a backlog in the shell until a handler is registered', async () => {
+    waiting.push(
+      { text: 'one', files: [] },
+      { text: 'two', files: [] },
+      { text: 'three', files: [] },
+    );
+    take.mockImplementation((done: (result: object) => void) =>
+      done({ shares: waiting.splice(0, 1), more: waiting.length > 0 }),
+    );
+    stubHost();
+    const target = start();
+    await settle();
+    expect(take).toHaveBeenCalledTimes(1);
+    expect(waiting).toHaveLength(2);
+
+    const handler = vi.fn();
+    target.onShare(handler);
+    await settle();
+
+    expect(handler.mock.calls.map(([received]) => received.text)).toEqual([
+      'one',
+      'two',
+      'three',
+    ]);
+  });
+
   it('receives nothing on a host without the module, such as Lynx Explorer', async () => {
     stubHost({ module: {} });
     const handler = vi.fn();

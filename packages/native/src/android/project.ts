@@ -390,8 +390,8 @@ const SHARE_TARGET_STRINGS = 'app/src/main/res/values/share_target.xml';
  * one for several (`ACTION_SEND_MULTIPLE`), each with every type.
  *
  * Android shares a link as text: Chrome sends a page's URL as `text/plain`,
- * and nothing sends `text/uri-list`. So `text/uri-list` also takes
- * `text/plain`, and ShareTargetModule hands the app only the shares whose
+ * and few apps send `text/uri-list`. So `text/uri-list` keeps its own type
+ * and also takes `text/plain`, and ShareTargetModule hands the app only the shares whose
  * text is one link when `text/plain` itself isn't listed.
  */
 export const shareTargetEntries = (app: ResolvedApp): string => {
@@ -399,7 +399,7 @@ export const shareTargetEntries = (app: ResolvedApp): string => {
   const types = [
     ...new Set(
       app.shareTarget.mimeTypes.flatMap((type) =>
-        type === 'text/uri-list' ? ['text/plain'] : [type],
+        type === 'text/uri-list' ? ['text/uri-list', 'text/plain'] : [type],
       ),
     ),
   ];

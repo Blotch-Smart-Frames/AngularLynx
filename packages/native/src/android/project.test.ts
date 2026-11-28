@@ -805,6 +805,7 @@ describe('shareTargetEntries', () => {
           '<intent-filter>',
           `    <action android:name="android.intent.action.${action}" />`,
           '    <category android:name="android.intent.category.DEFAULT" />',
+          '    <data android:mimeType="text/uri-list" />',
           '    <data android:mimeType="text/plain" />',
           '    <data android:mimeType="image/*" />',
           '</intent-filter>',

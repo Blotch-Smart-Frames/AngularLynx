@@ -576,6 +576,14 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
     deviceFault: slowEventEditorLaunch,
   },
+  {
+    file: 'save-photo.yaml',
+    description: 'saves a photo to the library with LynxPhotoLibrary',
+    // Only the app's own builds have the photo library module. Lynx Explorer
+    // rejects with unavailable.
+    only: { host: 'shell' },
+    deviceFault: stalledMetalCompiler,
+  },
 ];
 
 /**

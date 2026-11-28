@@ -16,9 +16,13 @@ appId: ${APP_ID}
     when:
       platform: iOS
     commands:
+      # The prompt runs in StoreKit's view service, a process the simulator
+      # can be slow to start, as it was the document picker's and the event
+      # editor's (issue #987). A stall past 30 seconds has the harness run
+      # the flow once more (slowRatingPromptLaunch in src/native/maestro.ts).
       - extendedWaitUntil:
           visible: Not Now
-          timeout: 15000
+          timeout: 60000
       - takeScreenshot: store-review-prompt
       - tapOn: Not Now
 - extendedWaitUntil:

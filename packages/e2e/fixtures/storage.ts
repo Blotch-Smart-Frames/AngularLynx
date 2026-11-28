@@ -1,12 +1,19 @@
 import { Component, inject, signal, type OnInit } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
+  AppleSignInError,
   BiometricsError,
+  CalendarError,
   LYNX_ELEMENTS,
+  LynxAppleSignIn,
   LynxBiometrics,
+  LynxCalendar,
   LynxClipboard,
+  FilePickerError,
+  LynxFilePicker,
   LynxLocalStorage,
   LynxSecureStorage,
+  LynxStoreReview,
 } from '@blotch/angular-lynx';
 
 const KEY = 'e2e';
@@ -109,6 +116,40 @@ const collectedFromArrays = async (): Promise<string> => {
  * (the E2E app asks for it). A tap asks for it and shows the answer, which on
  * a simulator nobody has enrolled is `notEnrolled`. Lynx Explorer has no
  * module: `none`, and `unavailable`.
+ *
+ * "Files", beside "Rating", opens LynxFilePicker's document picker (issue
+ * #924), from the shells' module, which only an app with angular.json's
+ * `filePicker` has (the E2E app sets it). Closing it shows "canceled", and a
+ * file picked shows its name and size. Lynx Explorer has no module:
+ * `unavailable`. It shares that row because the Android emulator's screen
+ * ends at the Biometrics row, and Maestro can't tap what's below it.
+ *
+ * "Rating", beside "Clipboard", asks for the store's rating prompt with
+ * LynxStoreReview (issue #931), which the app has because the harness sets
+ * angular.json's `storeReview`. It shows "asked" once request() resolves,
+ * which it does whether or not a prompt showed. On the iOS Simulator StoreKit
+ * shows the prompt every time, as in any development build, so the flow sees
+ * the shell's module answer. Google Play shows nothing to an app it didn't
+ * install, so on Android it only resolves.
+ *
+ * "Calendar" opens the system's event editor with LynxCalendar (issue #926),
+ * which the app has because the harness sets angular.json's `calendar`. It
+ * shows how the editor closed (`saved`, `canceled` or `unknown`), or the
+ * CalendarError's code: `unavailable` before iOS 17, on an Android phone
+ * without a calendar app, and in Lynx Explorer.
+ *
+ * "Apple", on the last row, shows whether LynxAppleSignIn has the native
+ * sheet once the page opens (issue #932): `native` in the iOS app, which has
+ * the module and its entitlement because the harness sets angular.json's
+ * `signInWithApple`, and `none` on Android and in Lynx Explorer. It's below
+ * the Android emulator's screen, where no other row has room for it: a
+ * wrapped row pushes Biometrics off the screen, and Android has no sheet to
+ * check. A tap on the `<apple-sign-in-button>` beside it (issue #977),
+ * iOS's own button in the iOS app and the one the runtime draws elsewhere,
+ * opens the sheet and shows how it ended: the error's code, with "(held)" when the
+ * request stayed open for 2 seconds or more. On a Simulator signed in to no
+ * Apple Account that's `failed (held)` once iOS's alert closes, and
+ * `unsupported` without the module.
  */
 @Component({
   selector: 'app-storage',
@@ -152,11 +193,30 @@ const collectedFromArrays = async (): Promise<string> => {
       <text flatten="false" (bindtap)="copy()"
         >Clipboard: {{ clipboard() }}</text
       >
+      <text flatten="false" style="margin-left: 16px;" (bindtap)="rate()"
+        >Rating: {{ rating() }}</text
+      >
+      <text flatten="false" style="margin-left: 16px;" (bindtap)="pickFile()"
+        >Files: {{ files() }}</text
+      >
     </view>
     <view style="display: flex; flex-direction: row; margin-top: 8px;">
       <text flatten="false" (bindtap)="authenticate()"
         >Biometrics: {{ biometrics() }}</text
       >
+      <text flatten="false" style="margin-left: 16px;" (bindtap)="addEvent()"
+        >Calendar: {{ calendar() }}</text
+      >
+    </view>
+    <view
+      style="display: flex; flex-direction: row; align-items: center; margin-top: 8px;"
+    >
+      <text flatten="false">Apple: {{ apple() }}</text>
+      <apple-sign-in-button
+        type="continue"
+        style="margin-left: 16px; width: 200px; height: 44px;"
+        (bindtap)="signInWithApple()"
+      />
     </view>
   `,
 })
@@ -165,12 +225,23 @@ export class StorageRoute implements OnInit {
   readonly #secure = inject(LynxSecureStorage);
   readonly #clipboard = inject(LynxClipboard);
   readonly #biometrics = inject(LynxBiometrics);
+  readonly #files = inject(LynxFilePicker);
+  readonly files = signal('tap');
   readonly biometrics = signal('…');
+  readonly #storeReview = inject(LynxStoreReview);
   readonly stored = signal('…');
   readonly arraySlots = signal('tap');
   readonly clipboard = signal('tap');
+  readonly rating = signal('tap');
+  readonly #calendar = inject(LynxCalendar);
+  readonly calendar = signal('tap');
+  readonly #appleSignIn = inject(LynxAppleSignIn);
+  readonly apple = signal('…');
 
   ngOnInit(): void {
+    void this.#appleSignIn
+      .isAvailable()
+      .then((available) => this.apple.set(available ? 'native' : 'none'));
     void this.#biometrics
       .availability()
       .then(({ type, enrolled }) =>
@@ -222,6 +293,63 @@ export class StorageRoute implements OnInit {
           error instanceof BiometricsError ? error.code : String(error),
         ),
     );
+  }
+
+  pickFile(): void {
+    this.files.set('…');
+    this.#files.pick().then(
+      (picked) =>
+        this.files.set(
+          picked.length === 0
+            ? 'canceled'
+            : picked.map((file) => `${file.name} ${file.size}`).join(', '),
+        ),
+      (error: unknown) =>
+        this.files.set(
+          error instanceof FilePickerError ? error.code : String(error),
+        ),
+    );
+  }
+
+  signInWithApple(): void {
+    this.apple.set('…');
+    const start = Date.now();
+    this.#appleSignIn.signIn({ scopes: ['email'] }).then(
+      () => this.apple.set('signed in'),
+      (error: unknown) => {
+        const code =
+          error instanceof AppleSignInError ? error.code : String(error);
+        // "held" when the request stayed open for a while, as it does
+        // behind iOS's alert until the flow closes it. One iOS refused at
+        // once, as it refuses an app without the entitlement, shows the
+        // code alone.
+        this.apple.set(Date.now() - start >= 2000 ? `${code} (held)` : code);
+      },
+    );
+  }
+
+  rate(): void {
+    this.rating.set('…');
+    void this.#storeReview.request().then(() => this.rating.set('asked'));
+  }
+
+  addEvent(): void {
+    this.calendar.set('…');
+    const start = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    this.#calendar
+      .addEvent({
+        title: 'E2E booking',
+        start,
+        end: new Date(start.getTime() + 60 * 60 * 1000),
+        location: '1 Main St',
+      })
+      .then(
+        (result) => this.calendar.set(result),
+        (error: unknown) =>
+          this.calendar.set(
+            error instanceof CalendarError ? error.code : String(error),
+          ),
+      );
   }
 
   async #read(): Promise<string> {

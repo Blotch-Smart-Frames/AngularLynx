@@ -16,6 +16,11 @@ describe('resolveAppOptions', () => {
       edgeToEdge: true,
       textScaling: { enabled: true },
       permissions: {},
+      filePicker: false,
+      fileSharing: false,
+      storeReview: false,
+      calendar: false,
+      signInWithApple: false,
       deepLinkSchemes: [],
       appLinkDomains: [],
       canOpenURLSchemes: ['http', 'https', 'mailto', 'tel', 'sms'],
@@ -470,6 +475,60 @@ describe('resolveAppOptions', () => {
       ).toThrow(/textScaling\.max .* is not valid/);
     },
   );
+
+  it.each(['filePicker', 'fileSharing', 'signInWithApple'] as const)(
+    'turns %s on only when it is true',
+    (name) => {
+      const resolve = (value: unknown) =>
+        resolveAppOptions({ [name]: value } as never, defaults)[name];
+      expect(resolve(undefined)).toBe(false);
+      expect(resolve(false)).toBe(false);
+      expect(resolve(true)).toBe(true);
+    },
+  );
+
+  // The generators keep the module, or the Info.plist keys, for anything
+  // truthy, so "false" would ship them.
+  it.each([
+    ['filePicker', 'false'],
+    ['filePicker', 1],
+    ['fileSharing', 'true'],
+    ['signInWithApple', 'false'],
+  ])('rejects %s %j', (name, value) => {
+    expect(() =>
+      resolveAppOptions({ [name]: value } as never, defaults),
+    ).toThrow(new RegExp(`${name} .* is not valid`));
+  });
+
+  it('keeps the store review module only when storeReview is true', () => {
+    const storeReview = (value: unknown) =>
+      resolveAppOptions({ storeReview: value } as never, defaults).storeReview;
+    expect(storeReview(undefined)).toBe(false);
+    expect(storeReview(false)).toBe(false);
+    expect(storeReview(true)).toBe(true);
+  });
+
+  // The generators keep the module for anything truthy, so "false" would
+  // ship it.
+  it.each(['false', 'true', 1])('rejects storeReview %j', (value) => {
+    expect(() =>
+      resolveAppOptions({ storeReview: value } as never, defaults),
+    ).toThrow(/storeReview .* is not valid/);
+  });
+
+  it('keeps the calendar module only when calendar is true', () => {
+    const calendar = (value: unknown) =>
+      resolveAppOptions({ calendar: value } as never, defaults).calendar;
+    expect(calendar(undefined)).toBe(false);
+    expect(calendar(false)).toBe(false);
+    expect(calendar(true)).toBe(true);
+  });
+
+  it.each(['false', 'true', 1])('rejects calendar %j', (value) => {
+    expect(() =>
+      resolveAppOptions({ calendar: value } as never, defaults),
+    ).toThrow(/calendar .* is not valid/);
+  });
 
   it('accepts the two .ipa export methods and rejects any other', () => {
     expect(

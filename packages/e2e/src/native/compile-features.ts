@@ -30,24 +30,33 @@ import {
  * The first is also built without `permissions.biometrics` and
  * `permissions.camera`, as most apps are, which leaves the biometrics module
  * (#918) and the barcode scanner's (#917) out. The E2E app asks for both, so
- * its own build has the modules.
+ * its own build has the modules. Both are built
+ * without `storeReview`, `calendar` and `permissions.tracking`, which the E2E
+ * app sets and most apps don't (#931, #926, #935), and without
+ * `signInWithApple`, which leaves the iOS shell's Sign in with Apple module
+ * and its entitlement out (#932). `no-canvas` is built without angular.json's
+ * `filePicker` too, which leaves the file picker module and MainActivity's
+ * launcher for it out (#924), while the E2E app sets it.
  */
 export const VARIANTS: readonly {
   readonly name: string;
   readonly features: NativeFeatures;
   readonly biometrics: boolean;
+  readonly filePicker: boolean;
   readonly camera: boolean;
 }[] = [
   {
     name: 'no-canvas',
     features: { canvas: false, webgl: false },
     biometrics: false,
+    filePicker: false,
     camera: false,
   },
   {
     name: 'canvas-2d',
     features: { canvas: true, webgl: false },
     biometrics: true,
+    filePicker: true,
     camera: true,
   },
 ];
@@ -60,20 +69,64 @@ export const VARIANTS: readonly {
  */
 const PROBES: Record<
   Platform,
-  { canvas: string; webgl: string; biometrics: string; camera: string }
+  {
+    canvas: string;
+    webgl: string;
+    biometrics: string;
+    filePicker: string;
+    camera: string;
+  }
 > = {
   ios: {
     canvas: 'App/AngularLynxCanvas2DContext.m',
     webgl: 'App/AngularLynxWebGLContext.m',
     biometrics: 'App/BiometricsModule.swift',
+    filePicker: 'App/FilePickerModule.swift',
     camera: 'App/BarcodeScannerModule.swift',
   },
   android: {
     canvas: 'app/src/main/java/dev/angularlynx/shell/Canvas2DContext.kt',
     webgl: 'app/src/main/java/dev/angularlynx/shell/WebGLContext.kt',
     biometrics: 'app/src/main/java/dev/angularlynx/shell/BiometricsModule.kt',
+    filePicker: 'app/src/main/java/dev/angularlynx/shell/FilePickerModule.kt',
     camera: 'app/src/main/java/dev/angularlynx/shell/BarcodeScannerModule.kt',
   },
+};
+
+/**
+ * The store review module, which the variants build without: the E2E app
+ * sets angular.json's `storeReview`, which most apps don't, so only these
+ * builds show the shells still compile once it and its registration are
+ * taken out (issue #931).
+ */
+const STORE_REVIEW_PROBES: Record<Platform, string> = {
+  ios: 'App/StoreReviewModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/StoreReviewModule.kt',
+};
+
+/**
+ * The calendar module, which the variants build without for the same reason
+ * (issue #926): on Android, MainActivity's launcher for it goes too.
+ */
+const CALENDAR_PROBES: Record<Platform, string> = {
+  ios: 'App/CalendarModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/CalendarModule.kt',
+};
+
+/**
+ * The iOS shell's Sign in with Apple module, which the variants build
+ * without, as most apps are: the E2E app sets angular.json's
+ * `signInWithApple` (issue #932).
+ */
+const APPLE_SIGN_IN_PROBE = 'App/AppleSignInModule.swift';
+
+/**
+ * The tracking module, which the variants build without for the same reason
+ * (issue #935): on Android, Play's advertising ID library goes too.
+ */
+const TRACKING_PROBES: Record<Platform, string> = {
+  ios: 'App/TrackingModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/TrackingModule.kt',
 };
 
 /**
@@ -116,7 +169,7 @@ export const compileFeatureVariants = async ({
     const appPermissions =
       (Object.values(readAngularJson(appDir).projects)[0]!.architect.build
         .options['permissions'] as Record<string, string> | undefined) ?? {};
-    for (const { name, features, biometrics, camera } of VARIANTS) {
+    for (const { name, features, biometrics, filePicker, camera } of VARIANTS) {
       step(`The ${platform} project with ${name}`);
       const variantDir = path.join(root, name);
       const bundleDir = path.join(variantDir, 'dist');
@@ -153,21 +206,25 @@ export const compileFeatureVariants = async ({
           workDir: path.join(variantDir, 'work'),
           outputDir: path.join(variantDir, 'out'),
           log,
-          // The app's permissions without the ones the variant leaves out.
-          overrides:
-            biometrics && camera
-              ? {}
-              : {
-                  permissions: Object.fromEntries(
-                    Object.entries(appPermissions).filter(
-                      ([permission]) =>
-                        (biometrics || permission !== 'biometrics') &&
-                        (camera || permission !== 'camera'),
-                    ),
-                  ),
-                },
+          // Without storeReview, calendar, signInWithApple and tracking, which
+          // the E2E app sets and most apps don't, and the app's permissions without the
+          // ones the variant leaves out.
+          overrides: {
+            storeReview: false,
+            calendar: false,
+            signInWithApple: false,
+            permissions: Object.fromEntries(
+              Object.entries(appPermissions).filter(
+                ([permission]) =>
+                  permission !== 'tracking' &&
+                  (biometrics || permission !== 'biometrics') &&
+                  (camera || permission !== 'camera'),
+              ),
+            ),
+            ...(!filePicker && { filePicker: false }),
+          },
         });
-        const kept = { ...features, biometrics, camera };
+        const kept = { ...features, biometrics, filePicker, camera };
         for (const [feature, file] of Object.entries(PROBES[platform]) as [
           keyof typeof kept,
           string,
@@ -177,6 +234,31 @@ export const compileFeatureVariants = async ({
               `${name}: the generated project ${kept[feature] ? 'has no' : 'still has'} ${file}, so it isn't the project an app with ${JSON.stringify(kept)} gets.`,
             );
           }
+        }
+        // Sign in with Apple is iOS's alone: Android has no module to probe.
+        if (
+          platform === 'ios' &&
+          (existsSync(path.join(projectDir, APPLE_SIGN_IN_PROBE)) ||
+            existsSync(path.join(projectDir, 'Config/App.entitlements')))
+        ) {
+          failures.push(
+            `${name}: the generated project still has ${APPLE_SIGN_IN_PROBE} or its entitlement, though the variant builds without signInWithApple.`,
+          );
+        }
+        if (existsSync(path.join(projectDir, STORE_REVIEW_PROBES[platform]))) {
+          failures.push(
+            `${name}: the generated project still has ${STORE_REVIEW_PROBES[platform]}, though the variant builds without storeReview.`,
+          );
+        }
+        if (existsSync(path.join(projectDir, TRACKING_PROBES[platform]))) {
+          failures.push(
+            `${name}: the generated project still has ${TRACKING_PROBES[platform]}, though the variant builds without permissions.tracking.`,
+          );
+        }
+        if (existsSync(path.join(projectDir, CALENDAR_PROBES[platform]))) {
+          failures.push(
+            `${name}: the generated project still has ${CALENDAR_PROBES[platform]}, though the variant builds without calendar.`,
+          );
         }
         check(
           artifacts.length > 0,

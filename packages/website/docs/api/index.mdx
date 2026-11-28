@@ -42,9 +42,14 @@ Exact signatures, attributes and options for every AngularLynx package and eleme
 | [Linking](/api/angular-lynx/linking)                       | `LynxLinking`: open links in the browser, a browser sheet or another app   |
 | [Shortcuts](/api/angular-lynx/shortcuts)                   | `LynxShortcuts`: hear the shortcuts run from Siri or the app icon's menu   |
 | [Splash screen](/api/angular-lynx/splash-screen)           | `LynxSplashScreen`: keep the splash screen up until the app is ready       |
+| [File picker](/api/angular-lynx/file-picker)               | `LynxFilePicker`: let someone pick a document, or save a file              |
 | [Image picker](/api/angular-lynx/image-picker)             | `LynxImagePicker`: let someone pick a photo                                |
 | [Barcode scanner](/api/angular-lynx/barcode-scanner)       | `LynxBarcodeScanner`: read a QR code or a barcode with the camera          |
 | [Share](/api/angular-lynx/share)                           | `LynxShare`: open the share sheet to send files and links, or save a photo |
+| [Store review](/api/angular-lynx/store-review)             | `LynxStoreReview`: ask for an App Store or Google Play rating in the app   |
+| [Tracking](/api/angular-lynx/tracking)                     | `LynxTracking`: ask whether the app may track, for ads and attribution     |
+| [Calendar](/api/angular-lynx/calendar)                     | `LynxCalendar`: add an event to the person's calendar                      |
+| [Sign in with Apple](/api/angular-lynx/apple-sign-in)      | `LynxAppleSignIn`: sign in with Apple's own sheet on iOS                   |
 | [Errors and logging](/api/angular-lynx/errors-and-logging) | `LynxErrorHandler`, `LynxLogger`                                           |
 | [DevTools](/api/angular-lynx/devtools)                     | `LynxDevTools`, `LynxPerformance`                                          |
 
@@ -72,25 +77,26 @@ Code that runs on the [main thread](/guide/glossary#main-thread), right inside n
 
 The native elements your templates use instead of HTML. See [Elements and layout](/guide/elements/) for how they compare with HTML.
 
-| Element                                                    | Use it for                                           |
-| ---------------------------------------------------------- | ---------------------------------------------------- |
-| [`<view>`](/api/elements/view)                             | Layout and grouping, like `<div>`                    |
-| [`<text>`](/api/elements/text)                             | All visible text                                     |
-| [`<image>`](/api/elements/image)                           | Local and remote images                              |
-| [`<scroll-view>`](/api/elements/scroll-view)               | A scrolling area                                     |
-| [`<list>`](/api/elements/list)                             | Long lists that render only the visible rows         |
-| [`<refresh>`](/api/elements/refresh)                       | Pull to refresh                                      |
-| [`<scroll-coordinator>`](/api/elements/scroll-coordinator) | Collapsing headers and sticky toolbars               |
-| [`<viewpager>`](/api/elements/viewpager)                   | Pages you swipe between                              |
-| [`<input>`](/api/elements/input)                           | Single-line text input                               |
-| [`<textarea>`](/api/elements/textarea)                     | Multi-line text input                                |
-| [`<overlay>`](/api/elements/overlay)                       | Content above the page, such as dialogs              |
-| [`<frame>`](/api/elements/frame)                           | Another Lynx bundle inside this page                 |
-| [`<block>`](/api/elements/block)                           | Grouping without a layout box, like `<ng-container>` |
-| [`<svg>`](/api/elements/svg)                               | SVG graphics                                         |
-| [`<canvas>`](/api/elements/canvas)                         | 2D drawing, and 3D with WebGL2 for three.js          |
-| [`<blur-view>`](/api/elements/blur-view)                   | Frosted, blurred backgrounds                         |
-| [`<video>`](/api/elements/video)                           | Video playback                                       |
-| [`<webview>`](/api/elements/webview)                       | Web pages inside your app                            |
-| [`<title-bar-view>`](/api/elements/title-bar-view)         | The draggable area of a desktop window's title bar   |
-| [`<cover-view>`](/api/elements/cover-view)                 | Content that draws above a desktop `<webview>`       |
+| Element                                                        | Use it for                                           |
+| -------------------------------------------------------------- | ---------------------------------------------------- |
+| [`<view>`](/api/elements/view)                                 | Layout and grouping, like `<div>`                    |
+| [`<text>`](/api/elements/text)                                 | All visible text                                     |
+| [`<image>`](/api/elements/image)                               | Local and remote images                              |
+| [`<scroll-view>`](/api/elements/scroll-view)                   | A scrolling area                                     |
+| [`<list>`](/api/elements/list)                                 | Long lists that render only the visible rows         |
+| [`<refresh>`](/api/elements/refresh)                           | Pull to refresh                                      |
+| [`<scroll-coordinator>`](/api/elements/scroll-coordinator)     | Collapsing headers and sticky toolbars               |
+| [`<viewpager>`](/api/elements/viewpager)                       | Pages you swipe between                              |
+| [`<input>`](/api/elements/input)                               | Single-line text input                               |
+| [`<textarea>`](/api/elements/textarea)                         | Multi-line text input                                |
+| [`<overlay>`](/api/elements/overlay)                           | Content above the page, such as dialogs              |
+| [`<frame>`](/api/elements/frame)                               | Another Lynx bundle inside this page                 |
+| [`<block>`](/api/elements/block)                               | Grouping without a layout box, like `<ng-container>` |
+| [`<svg>`](/api/elements/svg)                                   | SVG graphics                                         |
+| [`<canvas>`](/api/elements/canvas)                             | 2D drawing, and 3D with WebGL2 for three.js          |
+| [`<blur-view>`](/api/elements/blur-view)                       | Frosted, blurred backgrounds                         |
+| [`<video>`](/api/elements/video)                               | Video playback                                       |
+| [`<webview>`](/api/elements/webview)                           | Web pages inside your app                            |
+| [`<apple-sign-in-button>`](/api/elements/apple-sign-in-button) | The button that starts Sign in with Apple            |
+| [`<title-bar-view>`](/api/elements/title-bar-view)             | The draggable area of a desktop window's title bar   |
+| [`<cover-view>`](/api/elements/cover-view)                     | Content that draws above a desktop `<webview>`       |

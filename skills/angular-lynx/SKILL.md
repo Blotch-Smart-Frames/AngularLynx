@@ -40,7 +40,7 @@ Read [bootstrap-and-setup.md](references/bootstrap-and-setup.md)
 
 ## Lynx Elements
 
-All available native elements: `view`, `text`, `image`, `scroll-view`, `list`, `list-item`, `input`, `textarea`, `overlay`, `blur-view`, `frame`, `svg`, `canvas`, `block`, `raw-text`. Includes attributes, the `LYNX_ELEMENTS` import, setting a field's text with `[value]` and calling UI methods with `invoke()`, the `page` root element, the HTML tags that render as Lynx elements (`<div>` as `<view>`, `<p>` as `<text>`, `<img>` as `<image>`), and drawing in a `<canvas>`: 2D, and 3D with WebGL2, three.js and angular-three.
+All available native elements: `view`, `text`, `image`, `scroll-view`, `list`, `list-item`, `input`, `textarea`, `overlay`, `blur-view`, `frame`, `svg`, `canvas`, `apple-sign-in-button`, `block`, `raw-text`. Includes attributes, the `LYNX_ELEMENTS` import, setting a field's text with `[value]` and calling UI methods with `invoke()`, the `page` root element, the HTML tags that render as Lynx elements (`<div>` as `<view>`, `<p>` as `<text>`, `<img>` as `<image>`), and drawing in a `<canvas>`: 2D, and 3D with WebGL2, three.js and angular-three.
 
 Read [lynx-elements.md](references/lynx-elements.md)
 
@@ -94,7 +94,7 @@ Read [threading-model.md](references/threading-model.md)
 
 ## HTTP Requests
 
-`provideHttpClient()`, `HttpClient`, `httpResource` and `fetch()` work on the main thread: the runtime relays each request to the background thread's `fetch`. URLs must be absolute, except a file the app bundles in an `ng build --platform` app; no `FormData` bodies; `Blob` bodies go with their type. OAuth sign-in through a web page with `LynxWebAuthSession`; photos from the phone's picker as a `Blob` with `LynxImagePicker`; the share sheet (files, text, links, Save Image) with `LynxShare`; a QR code or a barcode from the camera with `LynxBarcodeScanner`, opt-in with `permissions.camera`. Links out of the app (browser, browser sheet, mail, other apps) with `LynxLinking`, which also hears the links that open the app (see routing).
+`provideHttpClient()`, `HttpClient`, `httpResource` and `fetch()` work on the main thread: the runtime relays each request to the background thread's `fetch`. URLs must be absolute, except a file the app bundles in an `ng build --platform` app; no `FormData` bodies; `Blob` bodies go with their type. OAuth sign-in through a web page with `LynxWebAuthSession`; photos from the phone's picker as a `Blob` with `LynxImagePicker`; documents picked, and files saved where the person chooses, with `LynxFilePicker` (needs `"filePicker": true` in angular.json); the share sheet (files, text, links, Save Image) with `LynxShare`; a QR code or a barcode from the camera with `LynxBarcodeScanner`, opt-in with `permissions.camera`. The App Store or Google Play rating prompt with `LynxStoreReview`, opt-in with `"storeReview": true`. Whether the app may track the person for ads or attribution (App Tracking Transparency on iOS, Android's `AD_ID`) with `LynxTracking`, opt-in with `permissions.tracking`. An event added to the person's calendar through the system's editor with `LynxCalendar`, opt-in with `"calendar": true`. Sign in with Apple's native sheet on iOS with `LynxAppleSignIn`, opt-in with `"signInWithApple": true` (a paid team signs its entitlement; on Android, Apple's web flow through `LynxWebAuthSession`). Links out of the app (browser, browser sheet, mail, other apps) with `LynxLinking`, which also hears the links that open the app (see routing).
 
 Read [http-requests.md](references/http-requests.md)
 

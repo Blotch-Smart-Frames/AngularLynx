@@ -9,8 +9,8 @@ import type { NativeAppOptions } from './options.ts';
 
 const render = (
   platform: 'ios' | 'android',
-  options: Omit<NativeAppOptions, 'appId'> = {},
   features?: NativeFeatures,
+  options: Omit<NativeAppOptions, 'appId'> = {},
 ) =>
   renderEjectedProject({
     platform,
@@ -59,7 +59,9 @@ describe('renderEjectedProject', () => {
     ] as const) {
       expect(render(platform).has(module)).toBe(false);
       expect(
-        render(platform, { permissions: { bluetooth: 'x' } }).has(module),
+        render(platform, undefined, { permissions: { bluetooth: 'x' } }).has(
+          module,
+        ),
       ).toBe(true);
     }
   });
@@ -82,7 +84,7 @@ describe('renderEjectedProject', () => {
   // app's generated shell leaves out (issue #858).
   it('leaves out what `features` says the app never uses, as a generated project does', () => {
     const none = { canvas: false, webgl: false };
-    const ios = render('ios', {}, none);
+    const ios = render('ios', none);
     for (const file of IOS_CANVAS_SOURCES) {
       expect(ios.has(file), file).toBe(false);
     }
@@ -91,12 +93,82 @@ describe('renderEjectedProject', () => {
     expect(project).toContain('Lynx.xcframework in Embed Frameworks');
     expect(ios.has(EJECT_MARKER)).toBe(true);
 
-    const android = render('android', {}, none);
+    const android = render('android', none);
     for (const file of ANDROID_CANVAS_SOURCES) {
       expect(android.has(`${ANDROID_SHELL_SOURCES}/${file}`), file).toBe(false);
     }
     expect(
       android.get(`${ANDROID_SHELL_SOURCES}/MainActivity.kt`)?.toString(),
     ).not.toContain('angular-lynx:canvas');
+  });
+
+  // angular.json no longer applies to an ejected project, so one ejected
+  // without filePicker has no module to turn on later: it's added by hand,
+  // from the template.
+  it('has the file picker module only when the app sets filePicker', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/FilePickerModule.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/FilePickerModule.kt`],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(
+        render(platform, undefined, { filePicker: true }).has(module),
+      ).toBe(true);
+    }
+  });
+
+  // angular.json no longer applies to an ejected project, so one ejected
+  // without storeReview has no module to turn on later: it's added by hand,
+  // from the template.
+  it('has the store review module only when the app sets storeReview', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/StoreReviewModule.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/StoreReviewModule.kt`],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(
+        render(platform, undefined, { storeReview: true }).has(module),
+      ).toBe(true);
+    }
+  });
+
+  it('has the tracking module only when the app asks for tracking', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/TrackingModule.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/TrackingModule.kt`],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(
+        render(platform, undefined, {
+          permissions: { tracking: 'Shows you ads' },
+        }).has(module),
+      ).toBe(true);
+    }
+  });
+
+  it('has the calendar module only when the app sets calendar', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/CalendarModule.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/CalendarModule.kt`],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(render(platform, undefined, { calendar: true }).has(module)).toBe(
+        true,
+      );
+    }
+  });
+
+  // Sign in with Apple is iOS's alone: the Android shell has no module.
+  it('has the Sign in with Apple module and its entitlement only when the app sets signInWithApple', () => {
+    const ejected = render('ios');
+    expect(ejected.has('App/AppleSignInModule.swift')).toBe(false);
+    expect(ejected.has('App/AppleSignInButton.swift')).toBe(false);
+    expect(ejected.has('Config/App.entitlements')).toBe(false);
+    const signingIn = render('ios', undefined, { signInWithApple: true });
+    expect(signingIn.has('App/AppleSignInModule.swift')).toBe(true);
+    expect(signingIn.has('App/AppleSignInButton.swift')).toBe(true);
+    expect(signingIn.get('Config/App.entitlements')?.toString()).toContain(
+      '<key>com.apple.developer.applesignin</key>',
+    );
   });
 });

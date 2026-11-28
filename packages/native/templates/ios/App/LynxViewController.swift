@@ -72,6 +72,11 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let biometrics = NSClassFromString("AngularLynxBiometricsModule") as? LynxModule.Type {
       config.register(biometrics)
     }
+    // The document picker behind LynxFilePicker (FilePickerModule), which
+    // only an app with angular.json's filePicker keeps: by name too.
+    if let filePicker = NSClassFromString("AngularLynxFilePickerModule") as? LynxModule.Type {
+      config.register(filePicker)
+    }
     // The camera's code scanner behind LynxBarcodeScanner
     // (BarcodeScannerModule), by name: the generator leaves its source out
     // of an app whose angular.json doesn't set permissions.camera, since App
@@ -94,6 +99,31 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     // code uses CoreBluetooth without a Bluetooth usage description.
     if let bluetooth = NSClassFromString("AngularLynxBluetoothModule") as? LynxModule.Type {
       config.register(bluetooth)
+    }
+    // StoreKit's rating prompt behind LynxStoreReview (StoreReviewModule), by
+    // name too: the generator leaves its source out of an app whose
+    // angular.json doesn't set storeReview.
+    if let storeReview = NSClassFromString("AngularLynxStoreReviewModule") as? LynxModule.Type {
+      config.register(storeReview)
+    }
+    // The event editor behind LynxCalendar (CalendarModule), by name too:
+    // the generator leaves its source out of an app whose angular.json
+    // doesn't set calendar.
+    if let calendar = NSClassFromString("AngularLynxCalendarModule") as? LynxModule.Type {
+      config.register(calendar)
+    }
+    // Sign in with Apple's sheet behind LynxAppleSignIn (AppleSignInModule),
+    // by name too: the generator leaves its source out of an app whose
+    // angular.json doesn't set signInWithApple, with the entitlement it needs.
+    if let appleSignIn = NSClassFromString("AngularLynxAppleSignInModule") as? LynxModule.Type {
+      config.register(appleSignIn)
+    }
+    // App Tracking Transparency's prompt behind LynxTracking (TrackingModule),
+    // by name too: the generator leaves its source out of an app whose
+    // angular.json doesn't set permissions.tracking, since iOS ends an app
+    // that asks without NSUserTrackingUsageDescription.
+    if let tracking = NSClassFromString("AngularLynxTrackingModule") as? LynxModule.Type {
+      config.register(tracking)
     }
     // Bundled files for the main thread's fetch and Image (AssetsModule).
     config.register(AssetsModule.self)

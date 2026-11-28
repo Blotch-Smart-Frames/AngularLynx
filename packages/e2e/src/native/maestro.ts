@@ -364,6 +364,40 @@ export const FLOWS: readonly Flow[] = [
     only: { host: 'shell' },
   },
   {
+    file: 'file-picker.yaml',
+    description: "opens the platform's document picker and closes it",
+    // Only the app's own builds have the file picker module, and only with
+    // angular.json's filePicker, which the harness sets. In Lynx Explorer,
+    // pick() rejects with unavailable.
+    only: { host: 'shell' },
+  },
+  {
+    file: 'store-review.yaml',
+    description: "asks for the store's rating prompt, which iOS shows",
+    // Only the app's own builds have the store review module, and only
+    // with angular.json's storeReview, which the harness sets. Lynx
+    // Explorer has none, and request() resolves without a prompt.
+    only: { host: 'shell' },
+  },
+  {
+    file: 'apple-sign-in.yaml',
+    description:
+      "opens Sign in with Apple's sheet, which iOS answers with its Apple Account alert",
+    // Only the app's own iOS build has the module, and only with
+    // angular.json's signInWithApple, which the harness sets. Lynx Explorer
+    // and Android have none.
+    only: { platform: 'ios', host: 'shell' },
+  },
+  {
+    file: 'tracking.yaml',
+    description:
+      "asks whether the app may track, through iOS's App Tracking Transparency prompt",
+    // Only the app's own builds have the tracking module, and only with
+    // permissions.tracking, which the harness asks for. Lynx Explorer has
+    // none, and answers unsupported.
+    only: { host: 'shell' },
+  },
+  {
     file: 'linking.yaml',
     description:
       'says which apps it can open, and on Android opens a link in a browser tab',
@@ -445,6 +479,14 @@ export const FLOWS: readonly Flow[] = [
     // download (see scanner.yaml).
     only: { platform: 'ios', host: 'shell' },
     deviceFault: stalledMetalCompiler,
+  },
+  {
+    file: 'calendar.yaml',
+    description: "opens LynxCalendar's event editor and cancels it",
+    // Only the app's own iOS build: Lynx Explorer has no calendar module,
+    // and CI's Android emulator has no calendar app with an account to
+    // open the editor in.
+    only: { platform: 'ios', host: 'shell' },
   },
 ];
 

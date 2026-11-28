@@ -176,6 +176,19 @@ dependencies {
     // angular-lynx:barcode-scanner
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     // /angular-lynx:barcode-scanner
+    // Google Play's In-App Review API, which StoreReviewModule asks for the
+    // rating prompt. Only an app whose angular.json sets storeReview keeps
+    // these lines (@blotch/angular-lynx-native's android/project.ts).
+    // angular-lynx:store-review
+    implementation("com.google.android.play:review:2.0.2")
+    // /angular-lynx:store-review
+    // Google Play's advertising ID library, which TrackingModule asks whether
+    // the person has opted out of personalized ads or deleted their ID. It
+    // also declares AD_ID, which the manifest does too. Only an app whose
+    // angular.json sets permissions.tracking keeps these lines.
+    // angular-lynx:tracking
+    implementation("com.google.android.gms:play-services-ads-identifier:18.3.0")
+    // /angular-lynx:tracking
 
     // The Lynx engine, its JavaScript runtime (PrimJS) and its JS SDK.
     implementation("org.lynxsdk.lynx:lynx:$lynxVersion")

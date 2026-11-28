@@ -17,8 +17,12 @@ import { TEMPLATES_DIR } from '../generate.ts';
 import { resolveAppOptions } from '../options.ts';
 import {
   ANDROID_BIOMETRICS_SOURCES,
+  ANDROID_FILE_PICKER_SOURCES,
   ANDROID_BARCODE_SCANNER_SOURCE,
   ANDROID_CANVAS_SOURCES,
+  ANDROID_STORE_REVIEW_SOURCE,
+  ANDROID_CALENDAR_SOURCE,
+  ANDROID_TRACKING_SOURCE,
   ANDROID_WEBGL_SOURCES,
   androidGenerator,
   biometricsStringsXml,
@@ -99,6 +103,14 @@ describe('permissionEntries', () => {
       ].join('\n'),
     );
     expect(permissionEntries(app())).toBe('');
+  });
+
+  it('declares AD_ID for tracking', () => {
+    expect(
+      permissionEntries(app({ permissions: { tracking: 'Shows you ads' } })),
+    ).toBe(
+      '<uses-permission android:name="com.google.android.gms.permission.AD_ID" />',
+    );
   });
 
   it('declares USE_BIOMETRIC for biometrics', () => {
@@ -232,6 +244,50 @@ describe('androidGenerator and biometrics', () => {
         .replace(/\/\*[\s\S]*?\*\//g, '');
       expect(source, file).not.toMatch(
         /\bBiometricsModule\b|androidx\.biometric|angular_lynx_biometrics_reason/,
+      );
+    }
+  });
+});
+
+describe('androidGenerator and the file picker', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(os.tmpdir(), 'angular-lynx-android-'));
+    cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const shell = path.join('app/src/main/java/dev/angularlynx/shell');
+  const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+
+  it('keeps the module, its launcher and its registration in an app with filePicker', () => {
+    const withFiles = app({ filePicker: true });
+    androidGenerator.configure(dir, withFiles, dir);
+    androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, withFiles);
+    for (const file of ANDROID_FILE_PICKER_SOURCES) {
+      expect(existsSync(path.join(dir, shell, file))).toBe(true);
+    }
+    const activity = read(`${shell}/MainActivity.kt`);
+    expect(activity).toContain('registerModule(FilePickerModule.NAME');
+    expect(activity).toContain('FilePickerModule.Host');
+  });
+
+  it('takes them all out of an app without filePicker', () => {
+    androidGenerator.configure(dir, app(), dir);
+    androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, app());
+    for (const file of ANDROID_FILE_PICKER_SOURCES) {
+      expect(existsSync(path.join(dir, shell, file))).toBe(false);
+    }
+    const activity = read(`${shell}/MainActivity.kt`);
+    expect(activity).not.toContain('angular-lynx:file-picker');
+    // The Photo Picker's launcher, beside it, stays.
+    expect(activity).toContain('registerModule(ImagePickerModule.NAME');
+    for (const file of readdirSync(path.join(dir, shell))) {
+      const source = read(path.join(shell, file))
+        .replace(/\/\/.*$/gm, '')
+        .replace(/\/\*[\s\S]*?\*\//g, '');
+      expect(source, file).not.toMatch(
+        /\bFilePickerModule\b|filePickerHost|documentLauncher/,
       );
     }
   });
@@ -468,6 +524,105 @@ describe('androidGenerator', () => {
     expect(activity).not.toContain('BarcodeScannerModule::class');
   });
 
+  it("keeps the store review module, its registration and Play's review library only in an app with storeReview", () => {
+    const module = path.join(dir, ANDROID_STORE_REVIEW_SOURCE);
+    const activity = path.join(
+      dir,
+      'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+    );
+    const gradle = path.join(dir, 'app/build.gradle.kts');
+    /**
+     * Generates from a fresh copy of the template, as prepareProject does.
+     */
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+    };
+
+    generate({ storeReview: true });
+    expect(existsSync(module)).toBe(true);
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'registerModule(StoreReviewModule.NAME',
+    );
+    expect(readFileSync(gradle, 'utf8')).toContain(
+      'com.google.android.play:review:',
+    );
+
+    generate({});
+    expect(existsSync(module)).toBe(false);
+    const kept = readFileSync(activity, 'utf8');
+    expect(kept).not.toContain('StoreReviewModule::class');
+    expect(kept).not.toContain('angular-lynx:store-review');
+    expect(readFileSync(gradle, 'utf8')).not.toContain(
+      'com.google.android.play',
+    );
+    // The canvas's marked lines are another feature's, kept with the canvas.
+    expect(kept).toContain('// angular-lynx:canvas');
+  });
+
+  it('keeps the tracking module, its registration and the advertising ID library only in an app with permissions.tracking', () => {
+    const module = path.join(dir, ANDROID_TRACKING_SOURCE);
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+    };
+
+    generate({ permissions: { tracking: 'Shows you ads' } });
+    expect(existsSync(module)).toBe(true);
+    expect(read(activity)).toContain('registerModule(TrackingModule.NAME');
+    expect(read('app/build.gradle.kts')).toContain(
+      'play-services-ads-identifier',
+    );
+    expect(read('app/src/main/AndroidManifest.xml')).toContain(
+      'com.google.android.gms.permission.AD_ID',
+    );
+
+    generate({});
+    expect(existsSync(module)).toBe(false);
+    expect(read(activity)).not.toMatch(/TrackingModule|angular-lynx:tracking/);
+    expect(read(activity)).toContain('// angular-lynx:canvas');
+    expect(read('app/build.gradle.kts')).not.toMatch(
+      /play-services-ads-identifier|angular-lynx:tracking/,
+    );
+    expect(read('app/src/main/AndroidManifest.xml')).not.toContain('AD_ID');
+  });
+
+  it('keeps the calendar module, its launcher and its registration only in an app with calendar', () => {
+    const module = path.join(dir, ANDROID_CALENDAR_SOURCE);
+    const activity = path.join(
+      dir,
+      'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+    );
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+    };
+
+    generate({ calendar: true });
+    expect(existsSync(module)).toBe(true);
+    const withCalendar = readFileSync(activity, 'utf8');
+    expect(withCalendar).toContain('registerModule(CalendarModule.NAME');
+    expect(withCalendar).toContain('CalendarModule.Host');
+
+    generate({});
+    expect(existsSync(module)).toBe(false);
+    const kept = readFileSync(activity, 'utf8');
+    expect(kept).not.toContain('CalendarModule');
+    expect(kept).not.toContain('angular-lynx:calendar');
+    expect(kept).toContain('// angular-lynx:canvas');
+  });
+
   it("writes the shortcuts' resources, which the launcher activity points Android to", () => {
     const xml = path.join(dir, 'app/src/main/res/xml/shortcuts.xml');
     const strings = path.join(dir, 'app/src/main/res/values/shortcuts.xml');
@@ -574,8 +729,14 @@ describe('androidGenerator.leaveOut', () => {
 
   const shell = (main = 'main') =>
     path.join(dir, `app/src/${main}/java/dev/angularlynx/shell`);
-  // So MainActivity changes only where the canvas code goes.
-  const withBiometrics = app({ permissions: { biometrics: 'Unlock' } });
+  // The optional modules an app turns on keep their MainActivity lines, so
+  // those don't change with the canvas's.
+  const withEveryModule = app({
+    permissions: { biometrics: 'Unlock', tracking: 'Shows you ads' },
+    filePicker: true,
+    storeReview: true,
+    calendar: true,
+  });
   const mainActivity = () =>
     readFileSync(path.join(shell(), 'MainActivity.kt'), 'utf8');
 
@@ -584,7 +745,7 @@ describe('androidGenerator.leaveOut', () => {
     androidGenerator.leaveOut(
       dir,
       { canvas: true, webgl: true },
-      withBiometrics,
+      withEveryModule,
     );
     expect(mainActivity()).toBe(before);
     for (const file of ANDROID_CANVAS_SOURCES) {
@@ -596,7 +757,7 @@ describe('androidGenerator.leaveOut', () => {
     androidGenerator.leaveOut(
       dir,
       { canvas: false, webgl: false },
-      withBiometrics,
+      withEveryModule,
     );
     for (const file of ANDROID_CANVAS_SOURCES) {
       expect(existsSync(path.join(shell(), file))).toBe(false);
@@ -628,7 +789,7 @@ describe('androidGenerator.leaveOut', () => {
     androidGenerator.leaveOut(
       dir,
       { canvas: false, webgl: false },
-      withBiometrics,
+      withEveryModule,
     );
     const names = new RegExp(`\\b(${[...declared].join('|')})\\b`);
     for (const main of ['main', 'debug', 'release']) {
@@ -651,7 +812,7 @@ describe('androidGenerator.leaveOut', () => {
       androidGenerator.leaveOut(
         dir,
         { canvas: true, webgl: false },
-        withBiometrics,
+        withEveryModule,
       );
       for (const file of ANDROID_WEBGL_SOURCES) {
         expect(existsSync(path.join(shell(), file)), file).toBe(false);
@@ -668,7 +829,7 @@ describe('androidGenerator.leaveOut', () => {
       androidGenerator.leaveOut(
         dir,
         { canvas: true, webgl: false },
-        withBiometrics,
+        withEveryModule,
       );
       const source = module();
       expect(source).not.toMatch(/^\s*\/\/ \/?angular-lynx:webgl$/m);
@@ -700,7 +861,7 @@ describe('androidGenerator.leaveOut', () => {
       androidGenerator.leaveOut(
         dir,
         { canvas: true, webgl: false },
-        withBiometrics,
+        withEveryModule,
       );
       const names = new RegExp(`\\b(${[...declared].join('|')})\\b`);
       for (const main of ['main', 'debug', 'release']) {

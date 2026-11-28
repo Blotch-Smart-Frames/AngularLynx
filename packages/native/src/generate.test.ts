@@ -155,6 +155,79 @@ describe('prepareProject', () => {
     }
   });
 
+  it('brings the store review module back once the app sets storeReview, and drops it once it stops', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/StoreReviewModule.swift'],
+      [
+        'android',
+        'app/src/main/java/dev/angularlynx/shell/StoreReviewModule.kt',
+      ],
+    ] as const) {
+      const file = path.join(workDir, platform, module);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      // The options are inputs, so the project is generated again from the
+      // template, which has the module.
+      expect(prepare(platform, { storeReview: true }).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
+  it('brings the tracking module back once the app asks for tracking, and drops it once it stops', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/TrackingModule.swift'],
+      ['android', 'app/src/main/java/dev/angularlynx/shell/TrackingModule.kt'],
+    ] as const) {
+      const file = path.join(workDir, platform, module);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      expect(
+        prepare(platform, { permissions: { tracking: 'Shows you ads' } })
+          .regenerated,
+      ).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
+  it('brings the calendar module back once the app sets calendar, and drops it once it stops', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/CalendarModule.swift'],
+      ['android', 'app/src/main/java/dev/angularlynx/shell/CalendarModule.kt'],
+    ] as const) {
+      const file = path.join(workDir, platform, module);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      expect(prepare(platform, { calendar: true }).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
+  it('brings the Sign in with Apple module and its entitlement back once the app sets signInWithApple, and drops them once it stops', () => {
+    const module = path.join(workDir, 'ios', 'App/AppleSignInModule.swift');
+    const entitlements = path.join(workDir, 'ios', 'Config/App.entitlements');
+    expect(prepare('ios').regenerated).toBe(true);
+    expect([existsSync(module), existsSync(entitlements)]).toEqual([
+      false,
+      false,
+    ]);
+    expect(prepare('ios', { signInWithApple: true }).regenerated).toBe(true);
+    expect([existsSync(module), existsSync(entitlements)]).toEqual([
+      true,
+      true,
+    ]);
+    expect(prepare('ios').regenerated).toBe(true);
+    expect([existsSync(module), existsSync(entitlements)]).toEqual([
+      false,
+      false,
+    ]);
+  });
+
   it('leaves out the canvas code for an app that never draws, and puts it back when it does', () => {
     const generate = (canvas: boolean) =>
       prepareProject({

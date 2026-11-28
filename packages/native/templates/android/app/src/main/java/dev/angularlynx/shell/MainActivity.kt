@@ -205,6 +205,56 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         }
     }
 
+    // The document picker and save screen behind LynxFilePicker (see
+    // FilePickerModule), and who to tell what came back. Registered as the
+    // activity is created, as the Photo Picker is above. Only an app with
+    // angular.json's filePicker keeps these lines (@blotch/angular-lynx-native's
+    // android/project.ts).
+    // angular-lynx:file-picker
+    private var documentDone: ((Int, Intent?) -> Unit)? = null
+    private val documentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val done = documentDone ?: return@registerForActivityResult
+        documentDone = null
+        done(result.resultCode, result.data)
+    }
+    private val filePickerHost = object : FilePickerModule.Host {
+        override fun startDocumentActivity(intent: Intent, done: (Int, Intent?) -> Unit): Boolean {
+            if (documentDone != null) return false
+            documentDone = done
+            try {
+                documentLauncher.launch(intent)
+            } catch (error: ActivityNotFoundException) {
+                documentDone = null
+                throw error
+            }
+            return true
+        }
+    }
+    // /angular-lynx:file-picker
+
+    // angular-lynx:calendar
+    // The calendar app's editor (see CalendarModule), and who to tell how it
+    // closed. Registered as the activity is created, as the image picker's
+    // launcher is. Only an app whose angular.json sets calendar keeps these
+    // lines and the module (@blotch/angular-lynx-native's android/project.ts).
+    private var calendarEditorClosed: ((Int) -> Unit)? = null
+    private val calendarEditor = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val done = calendarEditorClosed ?: return@registerForActivityResult
+        calendarEditorClosed = null
+        done(result.resultCode)
+    }
+    private val calendarHost = object : CalendarModule.Host {
+        override fun openCalendarEditor(intent: Intent, done: (Int) -> Unit): Boolean {
+            if (calendarEditorClosed != null) return false
+            // Throws ActivityNotFoundException before anything is kept, so a
+            // phone without a calendar app can try again.
+            calendarEditor.launch(intent)
+            calendarEditorClosed = done
+            return true
+        }
+    }
+    // /angular-lynx:calendar
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // The splash screen (themes.xml's Theme.AngularLynxShell.Starting),
         // before anything else: it switches the activity to the app's own
@@ -293,6 +343,12 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // The photo picker behind LynxImagePicker (ImagePickerModule.kt), which
             // this activity launches.
             registerModule(ImagePickerModule.NAME, ImagePickerModule::class.java, imagePickerHost)
+            // The document picker behind LynxFilePicker (FilePickerModule.kt),
+            // which this activity launches. Only an app with filePicker keeps
+            // these lines and the module.
+            // angular-lynx:file-picker
+            registerModule(FilePickerModule.NAME, FilePickerModule::class.java, filePickerHost)
+            // /angular-lynx:file-picker
             // The share sheet behind LynxShare (ShareModule.kt), which it opens
             // from this activity.
             registerModule(ShareModule.NAME, ShareModule::class.java, this@MainActivity)
@@ -317,6 +373,27 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             optionalModule(BARCODE_SCANNER_MODULE_CLASS)?.let {
                 registerModule(BARCODE_SCANNER_MODULE, it, this@MainActivity)
             }
+            // Google Play's rating prompt behind LynxStoreReview
+            // (StoreReviewModule.kt), which it shows over this activity. An
+            // app whose angular.json doesn't set storeReview is built without
+            // the module, these lines and Play's review library
+            // (@blotch/angular-lynx-native's android/project.ts).
+            // angular-lynx:store-review
+            registerModule(StoreReviewModule.NAME, StoreReviewModule::class.java, this@MainActivity)
+            // /angular-lynx:store-review
+            // angular-lynx:calendar
+            // The calendar app's editor behind LynxCalendar (CalendarModule.kt),
+            // which this activity opens. An app whose angular.json doesn't set
+            // calendar is built without the module and these lines.
+            registerModule(CalendarModule.NAME, CalendarModule::class.java, calendarHost)
+            // /angular-lynx:calendar
+            // angular-lynx:tracking
+            // The advertising ID's opt-out behind LynxTracking
+            // (TrackingModule.kt). An app whose angular.json doesn't set
+            // permissions.tracking is built without the module, these lines
+            // and Play's advertising ID library.
+            registerModule(TrackingModule.NAME, TrackingModule::class.java, null)
+            // /angular-lynx:tracking
             // The shortcuts the person runs from the app icon's menu, which
             // LynxShortcuts takes (ShortcutsModule.kt).
             registerModule(ShortcutsModule.NAME, ShortcutsModule::class.java, null)

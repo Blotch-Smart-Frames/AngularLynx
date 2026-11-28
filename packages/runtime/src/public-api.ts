@@ -61,6 +61,17 @@ export { LynxHaptics } from './lib/haptics';
 export type { HapticImpactStyle, HapticNotificationType } from './lib/haptics';
 export { reportFullyDrawn } from './lib/fully-drawn';
 export {
+  FILE_PICKER_MAX_BYTES,
+  FilePickerError,
+  LynxFilePicker,
+} from './lib/file-picker';
+export type {
+  FilePickerErrorCode,
+  FilePickerOptions,
+  PickedFile,
+  SaveFile,
+} from './lib/file-picker';
+export {
   BARCODE_FORMATS,
   BarcodeScannerError,
   LynxBarcodeScanner,
@@ -120,6 +131,7 @@ export {
   LYNX_ELEMENTS,
   LYNX_FORM_ACCESSORS,
   LynxAccessibilityTraits,
+  LynxAppleSignInButton,
   LynxBlock,
   LynxBlurView,
   LynxCoverView,
@@ -272,6 +284,25 @@ export { LynxSessionStorage } from './lib/session-storage';
 export type { SessionStorageSubscription } from './lib/session-storage';
 export { LynxShare, ShareError } from './lib/share';
 export type { ShareData, ShareErrorCode, ShareFile } from './lib/share';
+export { LynxStoreReview } from './lib/store-review';
+export { LynxTracking } from './lib/tracking';
+export type { TrackingStatus } from './lib/tracking';
+export { CalendarError, LynxCalendar } from './lib/calendar';
+export type {
+  CalendarErrorCode,
+  CalendarEvent,
+  CalendarSheetResult,
+} from './lib/calendar';
+export { AppleSignInError, LynxAppleSignIn } from './lib/apple-sign-in';
+export type {
+  AppleCredentialState,
+  AppleRealUserStatus,
+  AppleSignInErrorCode,
+  AppleSignInFullName,
+  AppleSignInOptions,
+  AppleSignInResult,
+  AppleSignInScope,
+} from './lib/apple-sign-in';
 export { LynxBackButton } from './lib/back-button';
 export { BiometricsError, LynxBiometrics } from './lib/biometrics';
 export type {

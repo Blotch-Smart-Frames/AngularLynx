@@ -37,6 +37,48 @@ export type NativeAppOptions = {
   readonly textScaling?: boolean | TextScaling;
   /** Each permission the app uses, with the reason shown to the user. */
   readonly permissions?: Partial<Record<Permission, string>>;
+  /**
+   * Whether the app lets the person pick documents and save files with the
+   * runtime's `LynxFilePicker`: `UIDocumentPickerViewController` on iOS, and
+   * the system's document picker and save screen on Android. Neither needs a
+   * permission. Off by default, which leaves the native module out of both
+   * apps.
+   */
+  readonly filePicker?: boolean;
+  /**
+   * Whether the iOS Files app lists the app's Documents folder, under On My
+   * iPhone (Info.plist's `UIFileSharingEnabled` and
+   * `LSSupportsOpeningDocumentsInPlace`), so the person can save a file
+   * there with `LynxFilePicker.save()` and pick it again later. Off by
+   * default. Android has no equivalent: its document picker already shows
+   * Downloads.
+   */
+  readonly fileSharing?: boolean;
+  /**
+   * Whether the app asks for a rating in the app with the runtime's
+   * `LynxStoreReview`: StoreKit's review prompt on iOS, and Google Play's
+   * In-App Review API on Android. Off by default, which leaves the native
+   * module out of both apps, and Play's review library out of the Android
+   * one.
+   */
+  readonly storeReview?: boolean;
+  /**
+   * Whether the app adds events to the person's calendar with the runtime's
+   * `LynxCalendar`, through the system's own event editor: EventKitUI's on
+   * iOS 17 and later, and the calendar app's on Android. Neither needs a
+   * calendar permission. Off by default, which leaves the native module out
+   * of both apps.
+   */
+  readonly calendar?: boolean;
+  /**
+   * Whether the app offers Sign in with Apple's native sheet with the
+   * runtime's `LynxAppleSignIn` (`ASAuthorizationAppleIDProvider`). iOS only:
+   * Android has no native sheet, and signs in with Apple's web flow through
+   * `LynxWebAuthSession`. Off by default, which leaves the native module and
+   * the `com.apple.developer.applesignin` entitlement out of the app: a free
+   * Personal Team can't sign that entitlement.
+   */
+  readonly signInWithApple?: boolean;
   /** Custom URL schemes that open the app, e.g. `["myapp"]`. */
   readonly deepLinkSchemes?: readonly string[];
   /**
@@ -196,7 +238,8 @@ export type Permission =
   | 'notifications'
   | 'localNetwork'
   | 'biometrics'
-  | 'bluetooth';
+  | 'bluetooth'
+  | 'tracking';
 
 /**
  * How the `.ipa` is signed, as Xcode's export methods name it:
@@ -296,6 +339,11 @@ export type ResolvedApp = {
   readonly edgeToEdge: boolean;
   readonly textScaling: ResolvedTextScaling;
   readonly permissions: Partial<Record<Permission, string>>;
+  readonly filePicker: boolean;
+  readonly fileSharing: boolean;
+  readonly storeReview: boolean;
+  readonly calendar: boolean;
+  readonly signInWithApple: boolean;
   readonly deepLinkSchemes: readonly string[];
   /** {@link NativeAppOptions.appLinkDomains} in lowercase, each once. */
   readonly appLinkDomains: readonly string[];
@@ -385,6 +433,7 @@ const PERMISSIONS: readonly Permission[] = [
   'localNetwork',
   'biometrics',
   'bluetooth',
+  'tracking',
 ];
 
 /**
@@ -448,6 +497,44 @@ export const resolveAppOptions = (
       );
     }
   }
+
+  // Checked here because the generators keep the module, or the Info.plist
+  // keys, for any truthy value, so a string such as "false" would quietly
+  // ship them.
+  const filePicker = resolveSwitch(
+    'filePicker',
+    options.filePicker,
+    'to let the person pick and save files with LynxFilePicker',
+  );
+  const fileSharing = resolveSwitch(
+    'fileSharing',
+    options.fileSharing,
+    "to list the app's Documents folder in the iOS Files app",
+  );
+
+  // Checked here because the generators keep the module for any truthy
+  // value, so a string such as "false" would quietly ship it.
+  const storeReview = options.storeReview ?? false;
+  if (typeof storeReview !== 'boolean') {
+    throw new NativeConfigError(
+      `storeReview ${JSON.stringify(storeReview)} is not valid. Use true to ask for ratings in the app with LynxStoreReview, or false.`,
+    );
+  }
+
+  // Checked for the same reason as filePicker.
+  const calendar = resolveSwitch(
+    'calendar',
+    options.calendar,
+    'to add events to the calendar with LynxCalendar',
+  );
+
+  // An entitlement too, so a string such as "false" would also make a
+  // Personal Team's signing fail.
+  const signInWithApple = resolveSwitch(
+    'signInWithApple',
+    options.signInWithApple,
+    "to offer Sign in with Apple's native sheet with LynxAppleSignIn",
+  );
 
   const deepLinkSchemes = options.deepLinkSchemes ?? [];
   for (const scheme of deepLinkSchemes) {
@@ -550,6 +637,11 @@ export const resolveAppOptions = (
     edgeToEdge: options.edgeToEdge ?? true,
     textScaling,
     permissions,
+    filePicker,
+    fileSharing,
+    storeReview,
+    calendar,
+    signInWithApple,
     deepLinkSchemes,
     appLinkDomains,
     canOpenURLSchemes,
@@ -561,6 +653,24 @@ export const resolveAppOptions = (
     ios: options.ios ?? {},
     android,
   };
+};
+
+/**
+ * A boolean option that's off by default, checked so that anything but
+ * `true` or `false`, such as the string "false", is an error naming it.
+ */
+const resolveSwitch = (
+  name: string,
+  value: unknown,
+  purpose: string,
+): boolean => {
+  if (value === undefined) return false;
+  if (typeof value !== 'boolean') {
+    throw new NativeConfigError(
+      `${name} ${JSON.stringify(value)} is not valid. Use true ${purpose}, or false.`,
+    );
+  }
+  return value;
 };
 
 /**

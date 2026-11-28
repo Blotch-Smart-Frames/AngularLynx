@@ -64,6 +64,11 @@
       "default": "safe",
       "description": "How much of the app's own code the background thread's script keeps. safe runs every top-level statement of the files the background thread loads (those that define a backgroundFn() or a MainThreadRef, and their imports). aggressive drops the app's module-level values that nothing on the background thread reads, which makes that script smaller, but such a declaration no longer runs there even when its initializer does something on purpose, such as subscribing to a global event emitter."
     },
+    "eagerImports": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the main thread's script compiles the app's import()s, such as a lazy route's loadComponent: () => import('./x'), as static imports. The script is then smaller, because rspack can concatenate the modules a lazy route shares with the rest of the app (24 kB of the benchmark app's 625 kB). But each module an import() loads then runs when the app starts, as a static import does: its top-level code runs at launch even when the route is never shown, and an import cycle through the routes file, which the import() broke, can make a top-level read of an export a used-before-defined error. @defer blocks' imports stay lazy. Has no effect with experimental_isLazyBundle."
+    },
     "browser": {
       "type": "string",
       "description": "Angular: the app's entry point. Read by @blotch/rsbuild-plugin-angular-lynx and `ng test`, and rspeedy's `source.entry` unless lynx.config.ts sets one."
@@ -280,8 +285,37 @@
         "biometrics": {
           "type": "string",
           "description": "Why the app asks for Face ID, Touch ID or a fingerprint (LynxBiometrics, and LynxSecureStorage's requireBiometrics): iOS shows it the first time the app uses Face ID, and it's the prompt's default reason on both platforms. Without it, the app has no biometrics module."
+        },
+        "tracking": {
+          "type": "string",
+          "description": "Why the app tracks the person across other companies' apps and websites, as an ad or attribution SDK does with the advertising ID (LynxTracking): iOS shows it in App Tracking Transparency's prompt (NSUserTrackingUsageDescription), and Android declares the AD_ID permission. Without it, the app has no tracking module."
         }
       }
+    },
+    "filePicker": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the app lets the person pick documents and save files with LynxFilePicker: UIDocumentPickerViewController on iOS, the system's document picker and save screen on Android. Neither asks for a permission. false leaves the native module out of both apps."
+    },
+    "fileSharing": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the iOS Files app lists the app's Documents folder under On My iPhone (UIFileSharingEnabled and LSSupportsOpeningDocumentsInPlace), where LynxFilePicker can save a file and pick it again. iOS only."
+    },
+    "storeReview": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the app asks for an App Store or Google Play rating in the app with LynxStoreReview: StoreKit's review prompt on iOS, Google Play's In-App Review API on Android. false leaves the native module out of both apps, and Play's review library out of the Android one."
+    },
+    "calendar": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the app adds events to the person's calendar with LynxCalendar, through the system's event editor (EventKitUI's on iOS 17 and later, the calendar app's on Android), which needs no calendar permission. false leaves the native module out of both apps."
+    },
+    "signInWithApple": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the app offers Sign in with Apple's native sheet with LynxAppleSignIn (ASAuthorizationAppleIDProvider). iOS only: on Android, sign in with Apple's web flow through LynxWebAuthSession. true adds the com.apple.developer.applesignin entitlement, which a free Personal Team can't sign; false leaves it and the native module out of the app."
     },
     "deepLinkSchemes": {
       "type": "array",

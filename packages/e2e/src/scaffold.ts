@@ -169,7 +169,12 @@ export const scaffoldApp = async (
   await addIntl(appDir, pm, exec);
   addShortcut(appDir);
   addBiometrics(appDir);
+  addFilePicker(appDir);
   addCameraPermission(appDir);
+  addStoreReview(appDir);
+  addCalendar(appDir);
+  addSignInWithApple(appDir);
+  addTracking(appDir);
   step('Layer 2: compile a prebuilt library');
   await addPrebuiltLibrary(appDir, pm, exec);
 
@@ -1439,6 +1444,141 @@ const addBiometrics = (appDir: string) => {
     ...(options['permissions'] as Record<string, string> | undefined),
     biometrics: 'Checks that the E2E app reaches Face ID',
   };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Asks for tracking, so the native builds keep the shells' tracking module
+ * and the Android one Google Play's advertising ID library (#935), which
+ * only a build shows still compiles and links. native/tracking.yaml shows
+ * App Tracking Transparency's prompt. compile-features.ts builds the shells
+ * without it, as most apps get them.
+ */
+const addTracking = (appDir: string) => {
+  step('Layer 2: ask for tracking, so the native builds keep their module');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addTracking() in packages/e2e/src/scaffold.ts.",
+  );
+  options['permissions'] = {
+    ...(options['permissions'] as Record<string, string> | undefined),
+    tracking: 'Checks that the E2E app reaches the tracking prompt',
+  };
+  writeFileSync(
+    workspacePath,
+    `${JSON.stringify(workspace, null, 2)}
+`,
+  );
+};
+
+/**
+ * Turns on angular.json's `filePicker`, so the native builds keep the
+ * shells' file picker module (#924), which only a build shows still
+ * compiles, and native/file-picker.yaml opens its picker. compile-features.ts
+ * builds the shells without it, as most apps get them.
+ */
+const addFilePicker = (appDir: string) => {
+  step('Layer 2: let the person pick files, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addFilePicker() in packages/e2e/src/scaffold.ts.",
+  );
+  options['filePicker'] = true;
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Turns on angular.json's `storeReview`, so the native builds keep the store
+ * review module, and the Android one Google Play's review library, which only
+ * a build shows still compiles and links. native/store-review.yaml asks for
+ * the prompt. compile-features.ts builds the shells without it, as most apps
+ * get them.
+ */
+const addStoreReview = (appDir: string) => {
+  step('Layer 2: ask for ratings in the app, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addStoreReview() in packages/e2e/src/scaffold.ts.",
+  );
+  options['storeReview'] = true;
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Turns on angular.json's `calendar`, so the native builds keep the calendar
+ * module, which only a build shows still compiles. native/calendar.yaml opens
+ * the event editor. compile-features.ts builds the shells without it, as most
+ * apps get them.
+ */
+const addCalendar = (appDir: string) => {
+  step('Layer 2: add events to the calendar, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addCalendar() in packages/e2e/src/scaffold.ts.",
+  );
+  options['calendar'] = true;
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Turns on angular.json's `signInWithApple`, so the iOS build keeps the Sign
+ * in with Apple module and writes its entitlement (#932): only a build shows
+ * the module compiles and that the Simulator app still signs with the
+ * entitlement and no team. native/apple-sign-in.yaml opens the sheet.
+ * compile-features.ts builds the shells without it, as most apps get them.
+ */
+const addSignInWithApple = (appDir: string) => {
+  step('Layer 2: offer Sign in with Apple, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addSignInWithApple() in packages/e2e/src/scaffold.ts.",
+  );
+  options['signInWithApple'] = true;
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 

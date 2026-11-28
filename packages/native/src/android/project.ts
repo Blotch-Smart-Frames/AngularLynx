@@ -50,7 +50,9 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * splash becomes the splash theme's color and image. The barcode scanner's
  * module and the library behind it stay only in an app with the `camera`
  * permission, and the Bluetooth module only in an app with the `bluetooth`
- * permission.
+ * permission. The store review module stays only in an app with
+ * `storeReview`, the calendar module only in one with `calendar`, and the
+ * tracking module only in one with `permissions.tracking`.
  */
 export const androidGenerator: PlatformGenerator = {
   configure: (dir, app, projectRoot) => {
@@ -126,6 +128,51 @@ export const androidGenerator: PlatformGenerator = {
         removeMarkedLines(path.join(dir, file), 'biometrics');
       }
     }
+    // The document picker is only for an app that turns it on with
+    // `filePicker`: the module, and MainActivity's lines that launch the
+    // pickers and register it.
+    if (!app.filePicker) {
+      removeTemplateFiles(
+        dir,
+        ANDROID_FILE_PICKER_SOURCES.map((file) =>
+          path.join(SHELL_SOURCES, file),
+        ),
+      );
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'file-picker',
+      );
+    }
+    // As on iOS, an app that doesn't ask for ratings in the app leaves the
+    // module out, with the lines that register it and Google Play's review
+    // library (`// angular-lynx:store-review`), so its APK carries none of
+    // Play's review code.
+    if (!app.storeReview) {
+      removeTemplateFiles(dir, [ANDROID_STORE_REVIEW_SOURCE]);
+      for (const file of ANDROID_STORE_REVIEW_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'store-review');
+      }
+    }
+    // An app that doesn't add events to the calendar (angular.json's
+    // `calendar`) leaves out the module and MainActivity's lines that open
+    // the calendar app's editor for it (`// angular-lynx:calendar`).
+    if (!app.calendar) {
+      removeTemplateFiles(dir, [ANDROID_CALENDAR_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'calendar',
+      );
+    }
+    // As on iOS, an app that doesn't say why it tracks
+    // (`permissions.tracking`) leaves out the module, the lines that register
+    // it and Play's advertising ID library (`// angular-lynx:tracking`),
+    // which would otherwise declare AD_ID for it.
+    if (!app.permissions.tracking) {
+      removeTemplateFiles(dir, [ANDROID_TRACKING_SOURCE]);
+      for (const file of ANDROID_TRACKING_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'tracking');
+      }
+    }
     leaveOutCanvas(dir, features);
   },
   bundleDir: (dir) => path.join(dir, 'app/src/main/assets'),
@@ -156,12 +203,48 @@ const leaveOutCanvas = (dir: string, features: NativeFeatures): void => {
 
 const SHELL_SOURCES = 'app/src/main/java/dev/angularlynx/shell';
 
+/** The module behind `LynxStoreReview`, which only `storeReview` keeps. */
+export const ANDROID_STORE_REVIEW_SOURCE = `${SHELL_SOURCES}/StoreReviewModule.kt`;
+
+/** The module behind `LynxCalendar`, which only `calendar` keeps. */
+export const ANDROID_CALENDAR_SOURCE = `${SHELL_SOURCES}/CalendarModule.kt`;
+
+/**
+ * The module behind `LynxTracking`, which only an app with
+ * `permissions.tracking` keeps.
+ */
+export const ANDROID_TRACKING_SOURCE = `${SHELL_SOURCES}/TrackingModule.kt`;
+
+/**
+ * The files with lines for the tracking module: MainActivity registers it,
+ * and app/build.gradle.kts adds Google Play's advertising ID library.
+ */
+const ANDROID_TRACKING_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+];
+
+/**
+ * The files with lines for the store review module: MainActivity registers
+ * it, and app/build.gradle.kts adds Google Play's review library.
+ */
+const ANDROID_STORE_REVIEW_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+];
+
 /**
  * The shell's biometrics module, `AngularLynxBiometrics` (LynxBiometrics, and
  * the values LynxSecureStorage keeps behind a fingerprint or a face), which
  * only an app with `permissions.biometrics` keeps.
  */
 export const ANDROID_BIOMETRICS_SOURCES = ['BiometricsModule.kt'] as const;
+
+/**
+ * The shell's file picker module, `AngularLynxFilePicker` (LynxFilePicker),
+ * which only an app with `filePicker` keeps.
+ */
+export const ANDROID_FILE_PICKER_SOURCES = ['FilePickerModule.kt'] as const;
 
 /** The prompt's default reason, from `permissions.biometrics`. */
 const BIOMETRICS_STRINGS = `${RESOURCES}/values/biometrics.xml`;

@@ -18,12 +18,20 @@ import {
   appShortcutsSwift,
   entitlementsPlist,
   infoPlistEntries,
+  IOS_APPLE_SIGN_IN_SOURCES,
   IOS_BIOMETRICS_SOURCES,
+  IOS_ENTITLEMENTS,
+  iosEntitlements,
+  IOS_FILE_PICKER_SOURCES,
   IOS_BARCODE_SCANNER_SOURCE,
   IOS_CANVAS_SOURCES,
+  IOS_STORE_REVIEW_SOURCE,
+  IOS_CALENDAR_SOURCE,
+  IOS_TRACKING_SOURCE,
   IOS_WEBGL_SOURCES,
   iosGenerator,
   LOCAL_NETWORK_REASON,
+  mergeEntitlements,
   withoutFrameworks,
   xcconfig,
 } from './project.ts';
@@ -74,11 +82,65 @@ describe('xcconfig', () => {
 });
 
 describe('entitlements', () => {
-  it('points the target at them only with app link domains', () => {
+  it('points the target at them only when an option adds one', () => {
     expect(xcconfig(app())).not.toContain('CODE_SIGN_ENTITLEMENTS');
-    expect(xcconfig(app({ appLinkDomains: ['example.com'] }))).toContain(
-      'CODE_SIGN_ENTITLEMENTS = Config/App.entitlements\n',
+    for (const options of [
+      { appLinkDomains: ['example.com'] },
+      { signInWithApple: true },
+    ]) {
+      expect(xcconfig(app(options))).toContain(
+        'CODE_SIGN_ENTITLEMENTS = Config/App.entitlements\n',
+      );
+    }
+  });
+
+  it('adds none for the options left at their defaults', () => {
+    expect(iosEntitlements(app())).toEqual({});
+  });
+
+  it("adds Sign in with Apple's entitlement with signInWithApple", () => {
+    expect(entitlementsPlist(app({ signInWithApple: true }))).toContain(
+      [
+        '\t<key>com.apple.developer.applesignin</key>',
+        '\t<array>',
+        '\t\t<string>Default</string>',
+        '\t</array>',
+      ].join('\n'),
     );
+  });
+
+  // Each option's keys go in the one file, so a second capability doesn't
+  // drop the first.
+  it("merges every option's entitlements into one file, its keys sorted", () => {
+    const plist = entitlementsPlist(
+      app({ appLinkDomains: ['example.com'], signInWithApple: true }),
+    );
+    expect(plist).toContain(
+      '<!-- Written by @blotch/angular-lynx-native from appLinkDomains, signInWithApple in angular.json. -->',
+    );
+    expect(plist).toContain(
+      [
+        '<dict>',
+        '\t<key>com.apple.developer.applesignin</key>',
+        '\t<array>',
+        '\t\t<string>Default</string>',
+        '\t</array>',
+        '\t<key>com.apple.developer.associated-domains</key>',
+        '\t<array>',
+        '\t\t<string>applinks:example.com</string>',
+        '\t</array>',
+        '</dict>',
+      ].join('\n'),
+    );
+  });
+
+  it('names a capability for each option, which build.ts matches signing errors against', () => {
+    expect(
+      IOS_ENTITLEMENTS.map(({ option, capability }) => [option, capability]),
+    ).toEqual([
+      ['appLinkDomains', 'Associated Domains'],
+      ['signInWithApple', 'Sign In with Apple'],
+    ]);
   });
 
   it('associate the app with each domain', () => {
@@ -93,6 +155,65 @@ describe('entitlements', () => {
         '\t</array>',
       ].join('\n'),
     );
+  });
+});
+
+describe('mergeEntitlements', () => {
+  it("joins two options' lists under one key, each value once", () => {
+    expect(
+      mergeEntitlements([
+        {
+          option: 'appLinkDomains',
+          entitlements: {
+            'com.apple.developer.associated-domains': [
+              'applinks:example.com',
+              'applinks:example.com',
+            ],
+          },
+        },
+        {
+          option: 'passwordAutofill',
+          entitlements: {
+            'com.apple.developer.associated-domains': [
+              'webcredentials:example.com',
+              'applinks:example.com',
+            ],
+            'aps-environment': 'production',
+          },
+        },
+      ]),
+    ).toEqual({
+      'aps-environment': 'production',
+      'com.apple.developer.associated-domains': [
+        'applinks:example.com',
+        'webcredentials:example.com',
+      ],
+    });
+  });
+
+  it('keeps a flag or a string two options agree on', () => {
+    expect(
+      mergeEntitlements([
+        { option: 'a', entitlements: { flag: true, mode: 'x' } },
+        { option: 'b', entitlements: { flag: true, mode: 'x' } },
+      ]),
+    ).toEqual({ flag: true, mode: 'x' });
+  });
+
+  // Only one value can be signed, and picking one would quietly break the
+  // other option's feature.
+  it.each([
+    [true, false],
+    ['development', 'production'],
+    [['a'], 'a'],
+    ['a', ['a']],
+  ])('rejects two options setting one key to %j and %j', (first, second) => {
+    expect(() =>
+      mergeEntitlements([
+        { option: 'first', entitlements: { key: first } },
+        { option: 'second', entitlements: { key: second } },
+      ]),
+    ).toThrow(/^first and second set the key entitlement to different values/);
   });
 });
 
@@ -362,6 +483,129 @@ describe('iosGenerator', () => {
     expect(controller).not.toContain('BarcodeScannerModule.self');
   });
 
+  it('keeps the store review module only in an app with storeReview', () => {
+    /**
+     * Generates from a fresh copy of the template, as prepareProject does.
+     */
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      return existsSync(path.join(dir, IOS_STORE_REVIEW_SOURCE));
+    };
+    expect(generate({ storeReview: true })).toBe(true);
+    expect(generate({})).toBe(false);
+    // LynxViewController registers it by the name the module gives itself.
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_STORE_REVIEW_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxStoreReviewModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxStoreReviewModule")');
+  });
+
+  it('keeps the tracking module only in an app with permissions.tracking, with its usage description', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      return existsSync(path.join(dir, IOS_TRACKING_SOURCE));
+    };
+    expect(generate({ permissions: { tracking: 'Shows you ads' } })).toBe(true);
+    expect(readFileSync(path.join(dir, 'App/Info.plist'), 'utf8')).toContain(
+      '<key>NSUserTrackingUsageDescription</key>\n\t<string>Shows you ads</string>',
+    );
+    expect(generate({})).toBe(false);
+    expect(
+      readFileSync(path.join(dir, 'App/Info.plist'), 'utf8'),
+    ).not.toContain('NSUserTrackingUsageDescription');
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_TRACKING_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxTrackingModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxTrackingModule")');
+  });
+
+  it('keeps the calendar module only in an app with calendar', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      return existsSync(path.join(dir, IOS_CALENDAR_SOURCE));
+    };
+    expect(generate({ calendar: true })).toBe(true);
+    expect(generate({})).toBe(false);
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_CALENDAR_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxCalendarModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxCalendarModule")');
+  });
+
+  it('keeps the Sign in with Apple module and button only in an app with signInWithApple', () => {
+    /**
+     * Generates from a fresh copy of the template, as prepareProject does.
+     */
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      return {
+        module: IOS_APPLE_SIGN_IN_SOURCES.every((file) =>
+          existsSync(path.join(dir, file)),
+        ),
+        gone: IOS_APPLE_SIGN_IN_SOURCES.every(
+          (file) => !existsSync(path.join(dir, file)),
+        ),
+        entitlements: existsSync(path.join(dir, 'Config/App.entitlements')),
+      };
+    };
+    // The module and the entitlement go together: the sheet fails without
+    // the entitlement, and a Personal Team can't sign it.
+    expect(generate({ signInWithApple: true })).toEqual({
+      module: true,
+      gone: false,
+      entitlements: true,
+    });
+    expect(generate({})).toEqual({
+      module: false,
+      gone: true,
+      entitlements: false,
+    });
+    // LynxViewController registers the module, and XElementRegistry the
+    // button, by the names they give themselves.
+    const [moduleSource, buttonSource] = IOS_APPLE_SIGN_IN_SOURCES.map((file) =>
+      readFileSync(path.join(TEMPLATES_DIR, 'ios', file), 'utf8'),
+    );
+    expect(moduleSource).toContain('@objc(AngularLynxAppleSignInModule)');
+    expect(buttonSource).toContain('@objc(AngularLynxAppleSignInButton)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxAppleSignInModule")');
+    expect(
+      readFileSync(path.join(dir, 'App/XElementRegistry.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxAppleSignInButton")');
+  });
+
   it('writes the entitlements beside the xcconfig, only with app link domains', () => {
     const entitlements = path.join(dir, 'Config/App.entitlements');
     iosGenerator.configure(dir, app(), dir);
@@ -564,6 +808,53 @@ describe('iosGenerator and biometrics', () => {
         /\bBiometricsModule\b|import LocalAuthentication/,
       );
     }
+  });
+});
+
+describe('iosGenerator and the file picker', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(os.tmpdir(), 'angular-lynx-ios-'));
+    cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('keeps the module in an app with filePicker, registered by its own name', () => {
+    const withFiles = app({ filePicker: true });
+    iosGenerator.configure(dir, withFiles, dir);
+    iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, withFiles);
+    for (const file of IOS_FILE_PICKER_SOURCES) {
+      expect(readFileSync(path.join(dir, file), 'utf8')).toContain(
+        '@objc(AngularLynxFilePickerModule)',
+      );
+    }
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxFilePickerModule")');
+  });
+
+  it('takes the module out of an app without filePicker, which names it only by name', () => {
+    iosGenerator.configure(dir, app(), dir);
+    iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, app());
+    for (const file of IOS_FILE_PICKER_SOURCES) {
+      expect(existsSync(path.join(dir, file))).toBe(false);
+    }
+    const app_ = path.join(dir, 'App');
+    for (const file of readdirSync(app_).filter((f) => f.endsWith('.swift'))) {
+      // What a comment names isn't code.
+      const source = readFileSync(path.join(app_, file), 'utf8').replace(
+        /\/\/.*$/gm,
+        '',
+      );
+      expect(source, file).not.toMatch(/\bFilePickerModule\b/);
+    }
+  });
+
+  it("lists the app's Documents folder in Files only with fileSharing", () => {
+    const keys =
+      '<key>UIFileSharingEnabled</key>\n<true/>\n<key>LSSupportsOpeningDocumentsInPlace</key>\n<true/>';
+    expect(infoPlistEntries(app({ fileSharing: true }))).toContain(keys);
+    expect(infoPlistEntries(app())).not.toContain('UIFileSharingEnabled');
   });
 });
 

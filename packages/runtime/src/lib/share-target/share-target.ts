@@ -281,8 +281,13 @@ export class LynxShareTarget {
       this.#taking = false;
     }
     if (more || this.#again) {
+      // A backlog that waited for the first handler goes to it alone (see
+      // onShare()), but an event during the take may be a new share, which
+      // goes to every handler, and the shell doesn't mark where the backlog
+      // ends. So once an event has come in, the rest goes to everyone.
+      const owner = this.#again ? undefined : only;
       this.#again = false;
-      await this.#take(only);
+      await this.#take(owner);
     }
   }
 

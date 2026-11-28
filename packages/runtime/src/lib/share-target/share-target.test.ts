@@ -479,6 +479,43 @@ describe('LynxShareTarget', () => {
     ]);
   });
 
+  it('gives a share that arrives while a backlog drains to every handler registered by then', async () => {
+    waiting.push({ text: 'one', files: [] }, { text: 'two', files: [] });
+    let answer: (() => void) | undefined;
+    take.mockImplementation((done: (result: object) => void) => {
+      answer = () =>
+        done({ shares: waiting.splice(0, 1), more: waiting.length > 0 });
+    });
+    stubHost();
+    const target = start();
+    await settle();
+    answer!(); // 'one' waits for a handler; 'two' stays in the shell.
+    await settle();
+
+    const first = vi.fn();
+    const second = vi.fn();
+    target.onShare(first);
+    await settle(); // The first handler resumes the take for 'two'.
+    target.onShare(second);
+    // A new share arrives while that take hasn't answered.
+    waiting.push({ text: 'new', files: [] });
+    listeners['angularLynxShare']!();
+    await settle();
+    answer!(); // 'two', the backlog, with more for 'new'.
+    await settle();
+    answer!(); // 'new'
+    await settle();
+
+    expect(first.mock.calls.map(([received]) => received.text)).toEqual([
+      'one',
+      'two',
+      'new',
+    ]);
+    expect(second.mock.calls.map(([received]) => received.text)).toEqual([
+      'new',
+    ]);
+  });
+
   it('receives nothing on a host without the module, such as Lynx Explorer', async () => {
     stubHost({ module: {} });
     const handler = vi.fn();

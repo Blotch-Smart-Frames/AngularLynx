@@ -67,6 +67,12 @@ final class ShareTargetModule: NSObject, LynxModule {
   /// base64 at once; `more` has the runtime take again for the rest.
   private static let maxBytesPerTake = 20 * 1024 * 1024
 
+  /// The shares already handed to the runtime in this process. Each is
+  /// deleted once read, but one that can't be deleted mustn't come back on
+  /// every take, or a `more` drain would hand over the same share forever.
+  /// Only `queue` touches it.
+  private static var taken = Set<String>()
+
   /// The App Group container's share folder, or nil when the app has no App
   /// Group: Info.plist's `AngularLynxShareGroup` names it, which the
   /// generator writes with the entitlement.
@@ -84,7 +90,7 @@ final class ShareTargetModule: NSObject, LynxModule {
     guard let folder = folder(),
       let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path)
     else { return ([], false) }
-    let waiting = names.sorted().filter { !$0.hasPrefix(".") }
+    let waiting = names.sorted().filter { !$0.hasPrefix(".") && !taken.contains($0) }
     var shares: [[String: Any]] = []
     var bytes = 0
     for name in waiting {
@@ -94,6 +100,7 @@ final class ShareTargetModule: NSObject, LynxModule {
         return (shares, true)
       }
       bytes += size
+      taken.insert(name)
       if let read = read(share) {
         shares.append(read)
       }

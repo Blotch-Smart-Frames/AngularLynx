@@ -331,6 +331,8 @@ export type {
   AppleSignInResult,
   AppleSignInScope,
 } from './lib/apple-sign-in';
+export { LynxWifi, WifiError } from './lib/wifi';
+export type { WifiErrorCode, WifiJoinOptions, WifiNetwork } from './lib/wifi';
 export { LynxBackButton } from './lib/back-button';
 export { BiometricsError, LynxBiometrics } from './lib/biometrics';
 export type {

@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -41,6 +42,12 @@ import {
  * built without angular.json's `filePicker` too, which leaves the file picker
  * module and MainActivity's launcher for it out (#924), while the E2E app
  * sets it.
+ *
+ * The E2E app turns on both parts of angular.json's `wifi` (#923). `no-canvas`
+ * is built without it, which leaves the Wi-Fi module out, and `canvas-2d`
+ * with `"join": true` alone, which keeps the module without its location
+ * code (`// angular-lynx:wifi-read`): only a build shows the module still
+ * compiles once those lines are taken out.
  */
 export const VARIANTS: readonly {
   readonly name: string;
@@ -49,6 +56,8 @@ export const VARIANTS: readonly {
   readonly filePicker: boolean;
   readonly camera: boolean;
   readonly savePhotos: boolean;
+  /** Whether it sets `"wifi": { "join": true }`, and no more of `wifi`. */
+  readonly wifiJoin: boolean;
 }[] = [
   {
     name: 'no-canvas',
@@ -57,6 +66,7 @@ export const VARIANTS: readonly {
     filePicker: false,
     camera: false,
     savePhotos: false,
+    wifiJoin: false,
   },
   {
     name: 'canvas-2d',
@@ -65,6 +75,7 @@ export const VARIANTS: readonly {
     filePicker: true,
     camera: true,
     savePhotos: true,
+    wifiJoin: true,
   },
 ];
 
@@ -158,6 +169,15 @@ const NFC_PROBES: Record<Platform, string> = {
 };
 
 /**
+ * The Wi-Fi module, which a variant keeps only with `wifiJoin`, and then
+ * without the lines that read the network (issue #923).
+ */
+const WIFI_PROBES: Record<Platform, string> = {
+  ios: 'App/WifiModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/WifiModule.kt',
+};
+
+/**
  * Compiles the app's native project once per VARIANTS entry, without
  * running it, with the native builder in `nativeDir`.
  *
@@ -204,6 +224,7 @@ export const compileFeatureVariants = async ({
       filePicker,
       camera,
       savePhotos,
+      wifiJoin,
     } of VARIANTS) {
       step(`The ${platform} project with ${name}`);
       const variantDir = path.join(root, name);
@@ -249,6 +270,7 @@ export const compileFeatureVariants = async ({
             calendar: false,
             signInWithApple: false,
             shareTarget: false,
+            wifi: wifiJoin ? { join: true } : {},
             permissions: Object.fromEntries(
               Object.entries(appPermissions).filter(
                 ([permission]) =>
@@ -280,10 +302,14 @@ export const compileFeatureVariants = async ({
           }
         }
         // Sign in with Apple is iOS's alone: Android has no module to probe.
+        // Its entitlement is in Config/App.entitlements, which a variant
+        // with wifiJoin has for Hotspot Configuration's.
+        const entitlements = path.join(projectDir, 'Config/App.entitlements');
         if (
           platform === 'ios' &&
           (existsSync(path.join(projectDir, APPLE_SIGN_IN_PROBE)) ||
-            existsSync(path.join(projectDir, 'Config/App.entitlements')))
+            (existsSync(entitlements) &&
+              readFileSync(entitlements, 'utf8').includes('applesignin')))
         ) {
           failures.push(
             `${name}: the generated project still has ${APPLE_SIGN_IN_PROBE} or its entitlement, though the variant builds without signInWithApple.`,
@@ -311,6 +337,22 @@ export const compileFeatureVariants = async ({
         if (existsSync(path.join(projectDir, NFC_PROBES[platform]))) {
           failures.push(
             `${name}: the generated project still has ${NFC_PROBES[platform]}, though the variant builds without permissions.nfc.`,
+          );
+        }
+        const wifiModule = path.join(projectDir, WIFI_PROBES[platform]);
+        if (existsSync(wifiModule) !== wifiJoin) {
+          failures.push(
+            `${name}: the generated project ${wifiJoin ? 'has no' : 'still has'} ${WIFI_PROBES[platform]}, though the variant builds ${wifiJoin ? 'with' : 'without'} wifi.`,
+          );
+        } else if (
+          wifiJoin &&
+          // A marker line, not the doc comment that names it.
+          /^\s*\/\/ angular-lynx:wifi-read$/m.test(
+            readFileSync(wifiModule, 'utf8'),
+          )
+        ) {
+          failures.push(
+            `${name}: ${WIFI_PROBES[platform]} still has the lines that read the network, though the variant builds without wifi.readCurrentNetwork.`,
           );
         }
         if (existsSync(path.join(projectDir, CALENDAR_PROBES[platform]))) {

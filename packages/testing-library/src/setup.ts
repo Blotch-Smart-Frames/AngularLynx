@@ -40,6 +40,7 @@ import {
   installAppleSignInModule,
 } from './apple-sign-in.js';
 import { installTrackingModule } from './tracking.js';
+import { installWifiModule } from './wifi.js';
 
 // ─── CSS fetch intercept ─────────────────────────────────────────────────────
 
@@ -150,6 +151,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxNfc's sessions, which tapNfcTag() brings tags to and nfcWrites()
   // lists the writes of (see nfc.ts).
   installNfcModule(threadGlobals);
+  // LynxWifi's network and joins, which setWifiNetwork() and
+  // queueWifiJoinResult() steer and wifiJoins() lists (see wifi.ts).
+  installWifiModule(threadGlobals);
   // LynxAppleSignIn's sign-ins, which setAppleSignInResult() and the other
   // setters in apple-sign-in.ts steer.
   installAppleSignInModule(threadGlobals);

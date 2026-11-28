@@ -387,6 +387,65 @@ await waitForUpdate();
 expect(screen.getByText('Email me the booking')).toBeInTheDocument();
 ```
 
+### `setWifiNetwork()`
+
+```typescript
+function setWifiNetwork(network: { ssid: string; bssid?: string } | null): void;
+```
+
+Puts the spec's phone on `network`, which [`LynxWifi.currentNetwork()`](/api/angular-lynx/wifi) resolves from then on, or off Wi-Fi with `null`. Each test starts off Wi-Fi. A successful `join()` puts the phone on the network it joined, and `leave()` puts it back where it was.
+
+```typescript
+setWifiNetwork({ ssid: 'Home' });
+await render(FrameSetup);
+await waitForUpdate();
+
+expect(screen.getByText('Home')).toBeInTheDocument();
+```
+
+### `denyWifiNetworkRead()`
+
+```typescript
+function denyWifiNetworkRead(
+  code?: 'denied' | 'notFound' | 'canceled' | 'unavailable' | 'failed',
+  message?: string,
+): void;
+```
+
+Makes `currentNetwork()` reject with a `WifiError` of `code` from then on: `denied` by default, with the message an Android app without the location permission gets. `allowWifiNetworkRead()` lets it read the network again.
+
+### `queueWifiJoinResult()`
+
+```typescript
+function queueWifiJoinResult(
+  result:
+    'joined' | 'denied' | 'notFound' | 'canceled' | 'unavailable' | 'failed',
+  message?: string,
+): void;
+```
+
+Answers the next `LynxWifi.join()` with `result`: `joined`, which puts the phone on the network, or a `WifiError` of that code. Each call answers one join, in order. Without one, a join succeeds.
+
+```typescript
+queueWifiJoinResult('notFound');
+fireEvent.tap(screen.getByText('Connect'));
+await waitForUpdate();
+
+expect(screen.getByText('Is the frame switched on?')).toBeInTheDocument();
+```
+
+### `wifiJoins()`
+
+```typescript
+function wifiJoins(): readonly {
+  ssid: string;
+  password?: string;
+  joinOnce: boolean;
+}[];
+```
+
+The networks the app joined through `LynxWifi.join()` in this test, oldest first, answered or not. `wifiLeaves()` lists the names the app left. Each test starts with none.
+
 ### `setAppleSignInResult()`
 
 ```typescript

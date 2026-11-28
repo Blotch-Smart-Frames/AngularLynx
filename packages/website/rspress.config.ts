@@ -432,6 +432,7 @@ export default defineConfig({
               link: '/api/angular-lynx/apple-sign-in',
             },
             { text: 'LynxNfc', link: '/api/angular-lynx/nfc' },
+            { text: 'LynxWifi', link: '/api/angular-lynx/wifi' },
           ],
         },
         {

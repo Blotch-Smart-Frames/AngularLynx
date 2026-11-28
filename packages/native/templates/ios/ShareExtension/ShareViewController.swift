@@ -35,6 +35,9 @@ final class ShareViewController: UIViewController {
 
   private var sharedTitle: String?
   private var texts: [String] = []
+  /// The items (by index) whose attachments gave text, whose content text
+  /// is then left out (see receive()).
+  private var itemsWithText = Set<Int>()
   private var url: String?
   private var files: [[String: String]] = []
   private var bytes = 0
@@ -102,24 +105,23 @@ final class ShareViewController: UIViewController {
 
     let items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
     let group = DispatchGroup()
-    for item in items {
+    for (index, item) in items.enumerated() {
       if sharedTitle == nil, let title = item.attributedTitle?.string, !title.isEmpty {
         sharedTitle = title
       }
       for provider in item.attachments ?? [] {
-        read(provider, into: pending, group: group)
+        read(provider, of: index, into: pending, group: group)
       }
     }
     group.notify(queue: queue) {
       // A share sheet that hands over text only as the item's content: a
       // page's title beside its link, as Safari's, or else a selection's
-      // text, when no attachment gave the app any.
-      let attachmentsGaveText = !self.texts.isEmpty
-      for item in items {
+      // text, when the item's attachments gave the app none.
+      for (index, item) in items.enumerated() {
         guard let content = item.attributedContentText?.string, !content.isEmpty else { continue }
         if self.url != nil {
           if self.sharedTitle == nil { self.sharedTitle = content }
-        } else if !attachmentsGaveText, self.accepts("text/plain") {
+        } else if !self.itemsWithText.contains(index), self.accepts("text/plain") {
           self.texts.append(content)
         }
       }
@@ -134,7 +136,14 @@ final class ShareViewController: UIViewController {
   /// an accepted type. An attachment often offers several of them, such as
   /// a page's link and its text, so one the app doesn't take falls through
   /// to the next rather than ending the attachment.
-  private func read(_ provider: NSItemProvider, into folder: URL, group: DispatchGroup) {
+  private func read(
+    _ provider: NSItemProvider, of itemIndex: Int, into folder: URL, group: DispatchGroup
+  ) {
+    /// Called on the queue.
+    let addText = { (text: String) in
+      self.texts.append(text)
+      self.itemsWithText.insert(itemIndex)
+    }
     let isFileURL = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
     let isLink = !isFileURL && provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
     let isText = !isFileURL && provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
@@ -143,7 +152,7 @@ final class ShareViewController: UIViewController {
       readLink(provider, group: group) { link in
         // The first link is the share's url, as the Web Share API's
         // ShareData has one; any more go with the text.
-        if self.url == nil { self.url = link } else { self.texts.append(link) }
+        if self.url == nil { self.url = link } else { addText(link) }
       }
       return
     }
@@ -152,14 +161,14 @@ final class ShareViewController: UIViewController {
       provider.loadItem(forTypeIdentifier: UTType.plainText.identifier) { item, _ in
         let text = (item as? String) ?? (item as? Data).flatMap { String(data: $0, encoding: .utf8) }
         self.queue.async {
-          if let text, !text.isEmpty { self.texts.append(text) }
+          if let text, !text.isEmpty { addText(text) }
           group.leave()
         }
       }
       return
     }
     if isLink, accepts("text/plain") {
-      readLink(provider, group: group) { link in self.texts.append(link) }
+      readLink(provider, group: group) { link in addText(link) }
       return
     }
 

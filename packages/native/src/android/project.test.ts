@@ -736,6 +736,33 @@ describe('androidGenerator', () => {
     );
   });
 
+  it("gives plugins an element that keeps its children's touches outside the LynxView", () => {
+    androidGenerator.configure(dir, app(), dir);
+    // LynxView's dispatchTouchEvent hit-tests from the page's root, so a
+    // child moved into a BottomSheetDialog drew but got no taps. The element
+    // moves its own view into a frame that dispatches from the element, as
+    // Lynx's <overlay> does for its dialog, and lays the children out, which
+    // the LynxView's layout pass no longer reaches.
+    const kotlin = readFileSync(
+      path.join(
+        dir,
+        'app/src/main/java/dev/angularlynx/shell/HostElementUI.kt',
+      ),
+      'utf8',
+    );
+    expect(kotlin).toContain(
+      'open class HostElementUI(context: LynxContext) : UIView(context)',
+    );
+    expect(kotlin).toContain('fun showChildren(container: ViewGroup)');
+    expect(kotlin).toContain('fun returnChildren()');
+    expect(kotlin).toContain(
+      'TouchEventDispatcher(host.lynxContext.lynxUIOwner)',
+    );
+    expect(kotlin).toContain('dispatcher.onTouchEvent(ev, host)');
+    expect(kotlin).toContain('host.layoutChildren()');
+    expect(kotlin).toContain('override fun handleLayout()');
+  });
+
   it("leaves Lynx's INFO lines out of a release build's Android log", () => {
     androidGenerator.configure(dir, app(), dir);
     const application = readFileSync(

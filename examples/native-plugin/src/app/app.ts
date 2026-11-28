@@ -5,15 +5,17 @@ import {
   LynxNativeModule,
 } from '@blotch/angular-lynx';
 import './greeter';
+import { NativeSheet } from './native-sheet';
 import { NativeSwitch, type NativeSwitchChange } from './native-switch';
 
 /**
- * A native module and a native element of the app's own, from the plugin in
- * native/greeter, which angular.json's `nativePlugins` lists.
+ * A native module and native elements of the app's own, from the plugin in
+ * native/greeter, which angular.json's `nativePlugins` lists: a switch, and a
+ * system sheet that shows Angular's elements and keeps them interactive.
  */
 @Component({
   selector: 'app-root',
-  imports: [LYNX_ELEMENTS, NativeSwitch],
+  imports: [LYNX_ELEMENTS, NativeSheet, NativeSwitch],
   template: `
     <view class="h-full bg-zinc-50 px-6 pt-24">
       <text class="text-2xl font-semibold text-zinc-900">Native plugin</text>
@@ -46,6 +48,42 @@ import { NativeSwitch, type NativeSwitchChange } from './native-switch';
       >
         <text class="text-base text-white">Turn it off from Angular</text>
       </view>
+
+      <text class="mt-8 text-base text-zinc-500">native-sheet element</text>
+      <view
+        class="mt-2 h-12 items-center rounded-lg bg-zinc-900 justify-center"
+        accessibility-label="open sheet"
+        (bindtap)="sheetOpen.set(true)"
+      >
+        <text class="text-base text-white">Open the sheet</text>
+      </view>
+
+      <!--
+        The sheet's content is laid out here, full width and below the page,
+        and shown in the system's sheet while it's open.
+      -->
+      <native-sheet
+        class="w-full px-6 pt-8 absolute left-0"
+        style="top: 100%"
+        [open]="sheetOpen()"
+        (bindclose)="sheetOpen.set(false)"
+      >
+        <text class="text-2xl font-semibold text-zinc-900">A system sheet</text>
+        <view
+          class="mt-6 h-12 items-center rounded-lg bg-zinc-900 justify-center"
+          accessibility-label="sheet counter"
+          (bindtap)="taps.set(taps() + 1)"
+        >
+          <text class="text-base text-white">Tapped {{ taps() }} times</text>
+        </view>
+        <view
+          class="mt-4 h-12 items-center rounded-lg bg-zinc-200 justify-center"
+          accessibility-label="close sheet"
+          (bindtap)="sheetOpen.set(false)"
+        >
+          <text class="text-base text-zinc-900">Close</text>
+        </view>
+      </native-sheet>
     </view>
   `,
 })
@@ -54,6 +92,8 @@ export class App {
 
   protected readonly greeting = signal('Asking the Greeter module…');
   protected readonly on = signal(true);
+  protected readonly sheetOpen = signal(false);
+  protected readonly taps = signal(0);
 
   constructor() {
     void this.#greet();

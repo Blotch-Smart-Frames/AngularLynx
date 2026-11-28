@@ -255,6 +255,106 @@ Import the directive where you use the element. `ng test` then checks the bindin
 />
 ```
 
+### Show its children somewhere else
+
+An element can show the Angular elements inside it in a view of the platform's own outside the page, such as a system sheet, a popover or a dialog. Lynx sends a touch to the elements it finds from the page's root view, though, so children whose views you move out draw but never get a tap.
+
+Subclass `HostElementUI` instead of `LynxUI`:
+
+- `showChildren(in:)` moves the element's view, with its children, into your container, and dispatches their touches from there.
+- `returnChildren()` puts it back.
+
+In between, `bindtap`, `bindtouchmove` and gestures on the children work as they do on the page.
+
+```swift title="native/greeter/ios/NativeSheet.swift"
+import Lynx
+import UIKit
+
+final class NativeSheet: HostElementUI, UISheetPresentationControllerDelegate {
+  private var sheet: UIViewController?
+
+  @objc static func propSetterLookUp() -> [[String]] {
+    [["open", NSStringFromSelector(#selector(setOpen(_:requestReset:)))]]
+  }
+
+  @objc func setOpen(_ value: Any?, requestReset: Bool) {
+    let open = requestReset ? false : (value as? Bool ?? false)
+    if open, sheet == nil {
+      present()
+    } else if !open, let sheet {
+      sheet.dismiss(animated: true) { [weak self] in self?.closed() }
+    }
+  }
+
+  private func present() {
+    guard var top = view().window?.rootViewController else { return }
+    while let presented = top.presentedViewController { top = presented }
+    let sheet = UIViewController()
+    sheet.view.backgroundColor = .systemBackground
+    sheet.sheetPresentationController?.detents = [.medium(), .large()]
+    sheet.sheetPresentationController?.delegate = self
+    showChildren(in: sheet.view)
+    top.present(sheet, animated: true)
+    self.sheet = sheet
+  }
+
+  private func closed() {
+    guard sheet != nil else { return }
+    sheet = nil
+    returnChildren()
+  }
+
+  // A swipe down closed it: tell the app, whose `open` is still true.
+  func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+    closed()
+    context?.eventEmitter?.send(LynxDetailEvent(name: "close", targetSign: sign, detail: [:]))
+  }
+}
+```
+
+On Android, `HostElementUI` is a `UIView` (Lynx's), and `showChildren(container)` takes a `ViewGroup`:
+
+```kotlin title="native/greeter/android/com/example/greeter/NativeSheet.kt"
+class NativeSheet(context: LynxContext) : HostElementUI(context) {
+    private var dialog: BottomSheetDialog? = null
+
+    @LynxProp(name = "open")
+    fun setOpen(open: Boolean) {
+        if (open && dialog == null) show() else if (!open) dialog?.dismiss()
+    }
+
+    private fun show() {
+        val sheet = BottomSheetDialog(mView.context)
+        val content = FrameLayout(sheet.context)
+        showChildren(content)
+        sheet.setContentView(content)
+        sheet.setOnDismissListener {
+            dialog = null
+            returnChildren()
+        }
+        sheet.show()
+        dialog = sheet
+    }
+}
+```
+
+The element is laid out on the page like any other, and keeps the width and height it has there:
+
+- **Give it the container's width**, and keep it out of the way: below the page, or `position: absolute` off screen.
+- **Style its children, not the element itself.** Its own background and border stay behind on the page.
+
+```html
+<native-sheet
+  class="absolute left-0 w-full"
+  style="top: 100%"
+  [open]="open()"
+  (bindclose)="open.set(false)"
+>
+  <text>Tapped {{ taps() }} times</text>
+  <view (bindtap)="taps.set(taps() + 1)"><text>Tap me</text></view>
+</native-sheet>
+```
+
 ## Build and run
 
 ```bash

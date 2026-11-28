@@ -1,0 +1,54 @@
+package com.example.greeter
+
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.lynx.tasm.behavior.LynxContext
+import com.lynx.tasm.behavior.LynxProp
+import com.lynx.tasm.event.LynxDetailEvent
+import dev.angularlynx.shell.HostElementUI
+
+/**
+ * `<native-sheet>`: Material's own BottomSheetDialog, showing the element's Lynx children while
+ * `open` is true. A swipe down, a tap outside or the back gesture closes it and sends `close`.
+ *
+ * It's a [HostElementUI], which moves the element's view into the dialog and keeps the children's
+ * taps reaching Lynx there.
+ */
+class NativeSheet(context: LynxContext) : HostElementUI(context) {
+    private var dialog: BottomSheetDialog? = null
+
+    /** Whether the app is closing the sheet, which mustn't come back to it as an event. */
+    private var closing = false
+
+    @LynxProp(name = "open")
+    fun setOpen(open: Boolean) {
+        val dialog = dialog
+        if (open && dialog == null) {
+            show()
+        } else if (!open && dialog != null) {
+            closing = true
+            dialog.dismiss()
+            closing = false
+        }
+    }
+
+    private fun show() {
+        val sheet =
+            BottomSheetDialog(
+                mView.context,
+                com.google.android.material.R.style.Theme_Material3_DayNight_BottomSheetDialog,
+            )
+        val content = android.widget.FrameLayout(sheet.context)
+        showChildren(content)
+        sheet.setContentView(content)
+        sheet.setOnDismissListener {
+            this.dialog = null
+            returnChildren()
+            if (!closing) {
+                // A map Lynx can add to: it puts the event's own keys in the detail.
+                lynxContext.eventEmitter.sendCustomEvent(LynxDetailEvent(sign, "close", hashMapOf<String, Any>()))
+            }
+        }
+        sheet.show()
+        dialog = sheet
+    }
+}

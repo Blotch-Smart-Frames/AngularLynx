@@ -775,6 +775,40 @@ describe('iosGenerator', () => {
     );
   });
 
+  it("gives plugins an element that keeps its children's touches outside the LynxView", () => {
+    iosGenerator.configure(dir, app(), dir);
+    // Lynx hit-tests from the LynxView, so a child moved into a system sheet
+    // drew but got no taps. HostElementUI moves its own view, with Lynx's
+    // views in it, and roots an event handler of its own at it while it's
+    // elsewhere, as Lynx's <overlay> does, and only then: in the LynxView,
+    // two handlers would send each event twice.
+    const swift = readFileSync(
+      path.join(dir, 'App/HostElementUI.swift'),
+      'utf8',
+    );
+    expect(swift).toContain('class HostElementUI: LynxUI<UIView>');
+    expect(swift).toContain(
+      'LynxEventHandler(rootView: view, withRootUI: self)',
+    );
+    expect(swift).toContain('func showChildren(in container: UIView)');
+    expect(swift).toContain('func returnChildren()');
+    const back = swift.slice(swift.indexOf('func returnChildren()'));
+    expect(back.slice(0, back.indexOf('\n  }'))).toContain(
+      'handler.removeEventGestures()',
+    );
+    // The handler finds a touch's target while UIKit hit-tests, from its root
+    // view, as a LynxView's does; without it every tap was dropped.
+    const hitTest = swift.slice(swift.indexOf('override func hitTest('));
+    expect(hitTest.slice(0, hitTest.indexOf('\n  }'))).toContain(
+      'findTouchTarget',
+    );
+    // Lynx's layout moves the view to the element's place on the page, which
+    // means nothing in the container.
+    expect(swift).toMatch(
+      /override func frameDidChange\(\) \{\s*super\.frameDidChange\(\)[^}]*pinToContainer\(\)/,
+    );
+  });
+
   it("writes the shortcuts' App Intents where Xcode compiles them, and none for an app without shortcuts", () => {
     const file = path.join(dir, 'App/AppShortcuts.swift');
     iosGenerator.configure(dir, app(), dir);

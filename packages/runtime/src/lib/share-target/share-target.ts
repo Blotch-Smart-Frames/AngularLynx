@@ -152,11 +152,16 @@ export class LynxShareTarget {
    */
   #destroyed = false;
   /**
-   * Set when the shell has more shares than it handed over, while no
-   * handler was registered to take them: the first handler resumes the
-   * take, so a backlog isn't read into memory before anything wants it.
+   * Set when shares wait in the shell for the first handler: a share is
+   * already waiting here for one, and the shell has more, or has sent an
+   * event since. The first handler resumes the take. Until then, nothing
+   * more is read into memory: one page waits here, the rest in the shell.
    */
   #more = false;
+  /** A take is under way: another waits for it rather than overlapping. */
+  #taking = false;
+  /** Something asked for a take while one was under way. */
+  #again = false;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
@@ -248,9 +253,44 @@ export class LynxShareTarget {
    */
   async #take(only?: ShareTargetHandler): Promise<void> {
     if (this.#destroyed) return;
-    // A backlog already waits for the first handler, which resumes the take:
-    // an event before then would only read another page into memory.
-    if (this.#more && this.#handlers.size === 0) return;
+    // With no handler, the first take brings what's waiting, such as the
+    // share that started the app. Once something waits here, or the shell
+    // has said there's more, the rest stays in the shell until a handler is
+    // registered, which resumes the take: an event before then, such as
+    // each share that arrives one at a time, would only read more into
+    // memory.
+    if (
+      this.#handlers.size === 0 &&
+      (this.#more || this.#unhandled.length > 0)
+    ) {
+      this.#more = true;
+      return;
+    }
+    // One take at a time: an event while one is under way, before it has
+    // answered, takes once it has, rather than a second take reading
+    // alongside it.
+    if (this.#taking) {
+      this.#again = true;
+      return;
+    }
+    this.#taking = true;
+    let more: boolean;
+    try {
+      more = await this.#takeOnce(only);
+    } finally {
+      this.#taking = false;
+    }
+    if (more || this.#again) {
+      this.#again = false;
+      await this.#take(only);
+    }
+  }
+
+  /**
+   * One take from the shell, delivered. Returns whether the shell said it
+   * has more.
+   */
+  async #takeOnce(only?: ShareTargetHandler): Promise<boolean> {
     let result: TakeResult | undefined;
     try {
       // The module answers through a callback on the background thread,
@@ -265,10 +305,11 @@ export class LynxShareTarget {
     } catch {
       // A host without the module, such as Lynx Explorer, the web, or an
       // app without `shareTarget`, receives no shares.
-      return;
+      return false;
     }
     const shares = Array.isArray(result?.shares) ? result.shares : [];
-    if (shares.length === 0) return;
+    // An empty answer ends a drain even if it says there's more.
+    if (shares.length === 0) return false;
     // Not every app's main thread has a Blob (network/enable.ts), and an app
     // that receives files needn't name it, so this brings it. It's only
     // installed where it's missing.
@@ -277,13 +318,9 @@ export class LynxShareTarget {
       this.#deliver(toShare(share), only);
     }
     // The iOS shell hands back a backlog a part at a time, so the app never
-    // holds all of a large backlog's files at once. With no handler, what
-    // was taken waits in #unhandled, so the rest waits in the shell until a
-    // handler is registered.
-    if (result?.more === true) {
-      if (this.#handlers.size > 0) await this.#take(only);
-      else this.#more = true;
-    }
+    // holds all of a large backlog's files at once. #take() asks for the
+    // next part, or, with no handler, leaves it in the shell.
+    return result?.more === true;
   }
 
   /**

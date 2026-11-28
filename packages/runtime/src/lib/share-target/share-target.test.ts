@@ -419,6 +419,66 @@ describe('LynxShareTarget', () => {
     expect(later).not.toHaveBeenCalled();
   });
 
+  it('leaves shares that arrive one at a time in the shell while one waits for a handler', async () => {
+    waiting.push({ text: 'one', files: [] });
+    stubHost();
+    const target = start();
+    await settle();
+    expect(take).toHaveBeenCalledTimes(1);
+
+    // Each arrives on its own, with an event, and the shell has no more.
+    await share({ text: 'two', files: [] });
+    await share({ text: 'three', files: [] });
+    expect(take).toHaveBeenCalledTimes(1);
+    expect(waiting).toHaveLength(2);
+
+    const handler = vi.fn();
+    target.onShare(handler);
+    await settle();
+    expect(handler.mock.calls.map(([received]) => received.text)).toEqual([
+      'one',
+      'two',
+      'three',
+    ]);
+  });
+
+  it('never takes twice at once, and takes again for an event that came during a take', async () => {
+    let answer: (() => void) | undefined;
+    let inFlight = 0;
+    let most = 0;
+    take.mockImplementation((done: (result: object) => void) => {
+      inFlight++;
+      most = Math.max(most, inFlight);
+      answer = () => {
+        inFlight--;
+        done({ shares: waiting.splice(0) });
+      };
+    });
+    stubHost();
+    const handler = vi.fn();
+    start().onShare(handler);
+    await settle();
+    expect(take).toHaveBeenCalledTimes(1);
+
+    // The shell's events while the startup take hasn't answered.
+    waiting.push({ text: 'one', files: [] });
+    listeners['angularLynxShare']!();
+    listeners['angularLynxShare']!();
+    await settle();
+    expect(take).toHaveBeenCalledTimes(1);
+
+    answer!();
+    await settle();
+    answer!();
+    await settle();
+
+    expect(most).toBe(1);
+    expect(take).toHaveBeenCalledTimes(2);
+    expect(handler.mock.calls.map(([received]) => received.text)).toEqual([
+      'one',
+    ]);
+  });
+
   it('receives nothing on a host without the module, such as Lynx Explorer', async () => {
     stubHost({ module: {} });
     const handler = vi.fn();

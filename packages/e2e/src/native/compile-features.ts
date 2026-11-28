@@ -31,12 +31,13 @@ import {
  * `permissions.camera`, as most apps are, which leaves the biometrics module
  * (#918) and the barcode scanner's (#917) out. The E2E app asks for both, so
  * its own build has the modules. Both are built
- * without `storeReview`, `calendar`, `motion` and `permissions.tracking`,
- * which the E2E app sets and most apps don't (#931, #926, #920, #935), and without
- * `signInWithApple`, which leaves the iOS shell's Sign in with Apple module
- * and its entitlement out (#932). `no-canvas` is built without angular.json's
- * `filePicker` too, which leaves the file picker module and MainActivity's
- * launcher for it out (#924), while the E2E app sets it.
+ * without `storeReview`, `calendar`, `motion`, `permissions.tracking` and
+ * `permissions.nfc`, which the E2E app sets and most apps don't (#931, #926,
+ * #920, #935, #921), and without `signInWithApple`, which leaves the iOS shell's
+ * Sign in with Apple module and its entitlement out (#932). `no-canvas` is
+ * built without angular.json's `filePicker` too, which leaves the file picker
+ * module and MainActivity's launcher for it out (#924), while the E2E app
+ * sets it.
  */
 export const VARIANTS: readonly {
   readonly name: string;
@@ -130,6 +131,15 @@ const TRACKING_PROBES: Record<Platform, string> = {
 };
 
 /**
+ * The NFC module, which the variants build without, as most apps are: the
+ * E2E app sets angular.json's `permissions.nfc` (issue #921).
+ */
+const NFC_PROBES: Record<Platform, string> = {
+  ios: 'App/NfcModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/NfcModule.kt',
+};
+
+/**
  * The motion module, which the variants build without, as for
  * STORE_REVIEW_PROBES (issue #920).
  */
@@ -215,9 +225,9 @@ export const compileFeatureVariants = async ({
           workDir: path.join(variantDir, 'work'),
           outputDir: path.join(variantDir, 'out'),
           log,
-          // Without storeReview, calendar, signInWithApple, tracking and motion,
-          // which the E2E app sets and most apps don't, and the app's permissions
-          // without the ones the variant leaves out.
+          // Without storeReview, calendar, signInWithApple, tracking, nfc and
+          // motion, which the E2E app sets and most apps don't, and the app's
+          // permissions without the ones the variant leaves out.
           overrides: {
             storeReview: false,
             calendar: false,
@@ -227,6 +237,7 @@ export const compileFeatureVariants = async ({
               Object.entries(appPermissions).filter(
                 ([permission]) =>
                   permission !== 'tracking' &&
+                  permission !== 'nfc' &&
                   (biometrics || permission !== 'biometrics') &&
                   (camera || permission !== 'camera'),
               ),
@@ -263,6 +274,11 @@ export const compileFeatureVariants = async ({
         if (existsSync(path.join(projectDir, TRACKING_PROBES[platform]))) {
           failures.push(
             `${name}: the generated project still has ${TRACKING_PROBES[platform]}, though the variant builds without permissions.tracking.`,
+          );
+        }
+        if (existsSync(path.join(projectDir, NFC_PROBES[platform]))) {
+          failures.push(
+            `${name}: the generated project still has ${NFC_PROBES[platform]}, though the variant builds without permissions.nfc.`,
           );
         }
         if (existsSync(path.join(projectDir, CALENDAR_PROBES[platform]))) {

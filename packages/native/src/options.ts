@@ -246,7 +246,8 @@ export type Permission =
   | 'notifications'
   | 'localNetwork'
   | 'biometrics'
-  | 'tracking';
+  | 'tracking'
+  | 'nfc';
 
 /**
  * How the `.ipa` is signed, as Xcode's export methods name it:
@@ -441,6 +442,7 @@ const PERMISSIONS: readonly Permission[] = [
   'localNetwork',
   'biometrics',
   'tracking',
+  'nfc',
 ];
 
 /**

@@ -13,8 +13,9 @@ import {
 /**
  * How long the photo page waits for LynxPhotoLibrary.save() before it shows
  * "Not saved", within native/save-photo.yaml's wait for the button to change.
+ * A save that answers does so within a second.
  */
-const SAVE_LIMIT_MS = 45_000;
+const SAVE_LIMIT_MS = 20_000;
 
 /**
  * An 8x8 red PNG for "Save": the photo library takes only an image it can

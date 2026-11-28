@@ -13,26 +13,32 @@ appId: ${APP_ID}
 - tapOn: Open storage
 - tapOn: Open canvas
 - tapOn: Open photo
-- tapOn: Save
-# iOS's add-only prompt, in case the grant didn't take: a local run against a
-# simulator someone answered "Don't Allow" on still fails below, with the
-# error on screen.
-- runFlow:
-    when:
-      platform: iOS
+# GitHub's iOS 27.2 Simulator's Photos daemon has taken an add and never
+# answered it, with access granted before the app ran and no prompt shown
+# (runs 46191432671 and 46200203580, 2026-11-28): one add in about two. A
+# local Simulator answers in under a second. So the page gives up on a save
+# after 20 seconds and shows "Not saved", with the reason on the "Saved:"
+# line, and the flow saves again with a new request, up to three in all:
+# each must still be answered with the new photo's ID.
+- retry:
+    maxRetries: 2
     commands:
-      - tapOn:
-          text: 'Allow( Access)?|OK'
-          optional: true
-# The page gives up on a save after 45 seconds and shows "Not saved", with
-# the reason on the "Saved:" line: GitHub's iOS 27.2 Simulator's Photos daemon
-# has taken an add and never answered it. A local Simulator answers in under
-# a second.
-- extendedWaitUntil:
-    notVisible: Saving
-    timeout: 60000
-    label: Wait for LynxPhotoLibrary.save() to answer or give up after 45s
-- assertVisible:
-    text: Saved
-    label: 'The save succeeded (on failure the "Saved:" line in the screenshot says why)'
+      - tapOn: 'Save|Not saved'
+      # iOS's add-only prompt, in case the grant didn't take: a local run
+      # against a simulator someone answered "Don't Allow" on still fails
+      # below, with the error on screen.
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - tapOn:
+                text: 'Allow( Access)?|OK'
+                optional: true
+      - extendedWaitUntil:
+          notVisible: Saving
+          timeout: 30000
+          label: Wait for LynxPhotoLibrary.save() to answer or give up after 20s
+      - assertVisible:
+          text: Saved
+          label: 'The save succeeded (on failure the "Saved:" line in the screenshot says why)'
 - takeScreenshot: save-photo

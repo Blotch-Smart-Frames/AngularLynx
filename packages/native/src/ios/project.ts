@@ -740,7 +740,12 @@ export const shareActivationRule = (
       (type) =>
         type === '*/*' || type === `${kind}/*` || type.startsWith(`${kind}/`),
     );
-  const rule: Record<string, boolean | number> = {};
+  // Version 2 shows the app when the share holds one thing it takes. The
+  // first version asks that it take everything shared, and Safari shares a
+  // page as both a link and text, so a text-only app wasn't listed there.
+  const rule: Record<string, boolean | number> = {
+    NSExtensionActivationDictionaryVersion: 2,
+  };
   // The most of each kind one share hands over, as Apple's own extensions
   // allow: enough for a selection of photos.
   const most = 10;
@@ -751,9 +756,16 @@ export const shareActivationRule = (
   ) {
     rule['NSExtensionActivationSupportsText'] = true;
   }
+  // Links for text/plain too, as Android shares them: iOS doesn't count a
+  // page's link as text, and the extension hands a link to an app that
+  // takes only text as its text.
   if (
     mimeTypes.some(
-      (type) => type === '*/*' || type === 'text/*' || type === 'text/uri-list',
+      (type) =>
+        type === '*/*' ||
+        type === 'text/*' ||
+        type === 'text/uri-list' ||
+        type === 'text/plain',
     )
   ) {
     rule['NSExtensionActivationSupportsWebURLWithMaxCount'] = 1;

@@ -965,7 +965,14 @@ describe('the Share Extension', () => {
   });
 
   it.each([
-    [['text/plain'], { NSExtensionActivationSupportsText: true }],
+    [
+      ['text/plain'],
+      {
+        NSExtensionActivationSupportsText: true,
+        NSExtensionActivationSupportsWebPageWithMaxCount: 1,
+        NSExtensionActivationSupportsWebURLWithMaxCount: 1,
+      },
+    ],
     [
       ['text/uri-list'],
       {
@@ -1006,7 +1013,10 @@ describe('the Share Extension', () => {
       },
     ],
   ])('shows the app in share sheets for %j with %j', (mimeTypes, rule) => {
-    expect(shareActivationRule(mimeTypes)).toEqual(rule);
+    expect(shareActivationRule(mimeTypes)).toEqual({
+      NSExtensionActivationDictionaryVersion: 2,
+      ...rule,
+    });
   });
 
   it("writes the extension's Info.plist entries", () => {
@@ -1028,10 +1038,14 @@ describe('the Share Extension', () => {
     );
     expect(entries).toContain(
       [
+        '\t\t\t<key>NSExtensionActivationDictionaryVersion</key>',
+        '\t\t\t<integer>2</integer>',
         '\t\t\t<key>NSExtensionActivationSupportsImageWithMaxCount</key>',
         '\t\t\t<integer>10</integer>',
         '\t\t\t<key>NSExtensionActivationSupportsText</key>',
         '\t\t\t<true/>',
+        '\t\t\t<key>NSExtensionActivationSupportsWebPageWithMaxCount</key>',
+        '\t\t\t<integer>1</integer>',
       ].join('\n'),
     );
     expect(entries).toContain('<string>com.apple.share-services</string>');

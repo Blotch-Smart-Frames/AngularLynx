@@ -38,6 +38,11 @@ const stubShell = (
   },
 ) => {
   const listeners: ((batch: unknown) => void)[] = [];
+  const removeListener = vi.fn(
+    (event: string, listener: (b: unknown) => void) => {
+      if (event === EVENT) listeners.splice(listeners.indexOf(listener), 1);
+    },
+  );
   const module = {
     start: vi.fn(),
     stop: vi.fn(),
@@ -51,12 +56,14 @@ const stubShell = (
             addListener: (event: string, listener: (b: unknown) => void) => {
               if (event === EVENT) listeners.push(listener);
             },
+            removeListener,
           }
         : undefined,
   });
   return {
     module,
     listeners,
+    removeListener,
     send: (batch: object) => listeners.forEach((listener) => listener(batch)),
   };
 };
@@ -258,6 +265,38 @@ describe('LynxMotion', () => {
     stopShake();
     motion.watchRotation(() => undefined);
     expect(shell.module.start).not.toHaveBeenCalled();
+  });
+
+  it("removes its listener from the shell's event when the app is destroyed", async () => {
+    const shell = stubShell();
+    const { motion, injector } = createMotion();
+    motion.onShake(() => undefined);
+    await settle();
+    expect(shell.listeners).toHaveLength(1);
+    (injector as unknown as { destroy(): void }).destroy();
+    await settle();
+    expect(shell.removeListener).toHaveBeenCalledOnce();
+    expect(shell.listeners).toHaveLength(0);
+  });
+
+  it('removes nothing when the app never listened', async () => {
+    const shell = stubShell();
+    const { injector } = createMotion();
+    (injector as unknown as { destroy(): void }).destroy();
+    await settle();
+    expect(shell.removeListener).not.toHaveBeenCalled();
+  });
+
+  it('carries on when removing the listener fails', async () => {
+    const shell = stubShell();
+    shell.removeListener.mockImplementation(() => {
+      throw new Error('No background thread');
+    });
+    const { motion, injector } = createMotion();
+    motion.onShake(() => undefined);
+    await settle();
+    (injector as unknown as { destroy(): void }).destroy();
+    await settle();
   });
 
   it('reports the sensors the shell has', async () => {

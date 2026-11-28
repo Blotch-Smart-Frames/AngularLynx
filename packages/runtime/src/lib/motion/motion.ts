@@ -175,6 +175,10 @@ type Samples = {
 
 type GlobalEventEmitter = {
   addListener(name: string, listener: (batch?: MotionBatch) => void): unknown;
+  removeListener(
+    name: string,
+    listener: (batch?: MotionBatch) => void,
+  ): unknown;
 };
 
 /** The part of a browser window the web preview's sensors use. */
@@ -299,6 +303,15 @@ export class LynxMotion {
   readonly #running = new Map<Sensor, number>();
   /** Whether the global event has a listener yet. */
   #listening = false;
+  /**
+   * The emitter and the listener added to it, to remove when the service is
+   * destroyed: the emitter would otherwise keep the service for as long as
+   * the page runs, and hand each batch to it.
+   */
+  #subscription?: {
+    readonly emitter: GlobalEventEmitter | undefined;
+    readonly listener: (batch?: MotionBatch) => void;
+  };
   /** The web preview's listeners, while they're added. */
   #web?: { remove(): void };
   /** The app is gone, so nothing may start a sensor again. */
@@ -315,6 +328,21 @@ export class LynxMotion {
       // A Map carries on past the entries deleted as it goes.
       for (const sensor of this.#running.keys()) this.#stop(sensor);
       this.#web?.remove();
+      const subscription = this.#subscription;
+      if (subscription) {
+        // The same function as was added: the relay to the background thread
+        // keeps one stand-in per function, so this reaches the one it added.
+        Promise.resolve()
+          .then(() =>
+            subscription.emitter?.removeListener(
+              MOTION_EVENT,
+              subscription.listener,
+            ),
+          )
+          .catch(() => {
+            // Without a background thread nothing was added.
+          });
+      }
     });
   }
 
@@ -547,10 +575,10 @@ export class LynxMotion {
     this.#listening = true;
     const emitter =
       this.#modules.getJSModule<GlobalEventEmitter>('GlobalEventEmitter');
+    const listener = (batch?: MotionBatch) => this.#receive(batch);
+    this.#subscription = { emitter, listener };
     Promise.resolve()
-      .then(() =>
-        emitter?.addListener(MOTION_EVENT, (batch) => this.#receive(batch)),
-      )
+      .then(() => emitter?.addListener(MOTION_EVENT, listener))
       .catch(() => {
         // Without a background thread there are no global events to hear.
       });

@@ -11,6 +11,12 @@ import {
 } from '@blotch/angular-lynx';
 
 /**
+ * How long the photo page waits for LynxPhotoLibrary.save() before it shows
+ * "Not saved", within native/save-photo.yaml's wait for the button to change.
+ */
+const SAVE_LIMIT_MS = 45_000;
+
+/**
  * An 8x8 red PNG for "Save": the photo library takes only an image it can
  * read, and the fixture has no canvas to make one with.
  */
@@ -159,10 +165,21 @@ export class PhotoRoute {
   async save(): Promise<void> {
     this.saved.set('…');
     try {
-      const id = await this.#photos.save({
-        blob: new Blob([RED_PNG], { type: 'image/png' }),
-        name: 'e2e-red.png',
-      });
+      // Bounded, so a save the phone never answers fails the flow with a
+      // message on screen rather than leaving the button on "Saving": GitHub's
+      // iOS 27.2 Simulator's Photos daemon has taken an add and never answered.
+      const id = await Promise.race([
+        this.#photos.save({
+          blob: new Blob([RED_PNG], { type: 'image/png' }),
+          name: 'e2e-red.png',
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(
+            () => reject(new Error(`no answer in ${SAVE_LIMIT_MS / 1000}s`)),
+            SAVE_LIMIT_MS,
+          ),
+        ),
+      ]);
       this.saved.set(id ? 'yes' : 'no ID');
     } catch (error) {
       this.saved.set(

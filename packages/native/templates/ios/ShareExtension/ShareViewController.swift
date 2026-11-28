@@ -38,6 +38,9 @@ final class ShareViewController: UIViewController {
   /// The items (by index) whose attachments gave text, whose content text
   /// is then left out (see receive()).
   private var itemsWithText = Set<Int>()
+  /// The item (by index) whose attachment gave the share's url: its content
+  /// text is the page's title, as Safari gives it.
+  private var urlItem: Int?
   private var url: String?
   private var files: [[String: String]] = []
   private var bytes = 0
@@ -114,12 +117,13 @@ final class ShareViewController: UIViewController {
       }
     }
     group.notify(queue: queue) {
-      // A share sheet that hands over text only as the item's content: a
-      // page's title beside its link, as Safari's, or else a selection's
-      // text, when the item's attachments gave the app none.
+      // A share sheet that hands over text only as the item's content: the
+      // page's title beside the link of the item that gave the url, as
+      // Safari's, or else a selection's text, when the item's attachments
+      // gave the app none.
       for (index, item) in items.enumerated() {
         guard let content = item.attributedContentText?.string, !content.isEmpty else { continue }
-        if self.url != nil {
+        if index == self.urlItem {
           if self.sharedTitle == nil { self.sharedTitle = content }
         } else if !self.itemsWithText.contains(index), self.accepts("text/plain") {
           self.texts.append(content)
@@ -152,7 +156,12 @@ final class ShareViewController: UIViewController {
       readLink(provider, group: group) { link in
         // The first link is the share's url, as the Web Share API's
         // ShareData has one; any more go with the text.
-        if self.url == nil { self.url = link } else { addText(link) }
+        if self.url == nil {
+          self.url = link
+          self.urlItem = itemIndex
+        } else {
+          addText(link)
+        }
       }
       return
     }

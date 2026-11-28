@@ -103,11 +103,13 @@ export const slowWebKitLaunch = (appLog: string): string | undefined => {
 };
 
 /**
- * A photo picker process that took this long to start was held up by the
- * simulator rather than the app. It starts in under a second on GitHub's
- * macOS runners (0.2 to 0.6s on the passing runs of 2026-11-26).
+ * A system UI process that took this long to start was held up by the
+ * simulator rather than the app. Each starts in under a second on GitHub's
+ * macOS runners: the photo picker in 0.2 to 0.6s on the passing runs of
+ * 2026-11-26, the document picker and the event editor in 0.1 to 0.5s, and
+ * the rating prompt in 0.2s, on those of 2026-11-28.
  */
-const SLOW_PHOTOS_PICKER_LAUNCH_SECONDS = 30;
+const SLOW_SYSTEM_UI_LAUNCH_SECONDS = 30;
 
 /**
  * The time at the start of a `log stream` line, such as
@@ -117,14 +119,6 @@ const SLOW_PHOTOS_PICKER_LAUNCH_SECONDS = 30;
  */
 const LOG_LINE_TIME =
   /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d\.\d{3})\d*([+-]\d\d)(\d\d)/;
-
-/**
- * What PlugInKit logs in the app when the app asks for the photo picker's
- * process (PHPickerViewController runs in
- * com.apple.mobileslideshow.photospicker), and when that process has started.
- */
-const PHOTOS_PICKER_LAUNCH_LINE =
-  /\[com\.apple\.mobileslideshow\.photospicker\([^)]*\)\] (activating plugin|got pid from ready request)/;
 
 /**
  * The time of a `log stream` line, in milliseconds, or undefined.
@@ -139,48 +133,139 @@ const logLineTime = (line: string): number | undefined => {
 };
 
 /**
- * Says so when the simulator took over
- * {@link SLOW_PHOTOS_PICKER_LAUNCH_SECONDS} to start the photo picker's
- * process in `appLog`, or hadn't started it that long after the app asked;
- * otherwise undefined. On GitHub's macOS runners the simulator sometimes
- * stalls starting it as it does WebKit's (issue #672: 132s on a PR's run of
- * 2026-11-26), and the picker shows only "Loading..." until then. Closing
- * and reopening the picker, which photo.yaml does, doesn't help: the app asks
- * for the process once, and every picker it opens waits for that one. The
- * process may still be starting when the session ends, since photo.yaml is
- * the last flow, so a request with no start after it counts too, timed to the
- * log's last line.
+ * The ID of the process that logged a `log stream` line: the column after
+ * the activity ID ("0x5a3b24a            75118  0    myapp: ...").
  */
-export const slowPhotosPickerLaunch = (appLog: string): string | undefined => {
-  let requested: number | undefined;
-  let last: number | undefined;
-  const slow = (seconds: number) =>
-    seconds >= SLOW_PHOTOS_PICKER_LAUNCH_SECONDS;
-  for (const line of appLog.split('\n')) {
-    const time = logLineTime(line);
-    if (time === undefined) {
-      continue;
-    }
-    last = time;
-    const event = PHOTOS_PICKER_LAUNCH_LINE.exec(line)?.[1];
-    if (event === 'activating plugin') {
-      requested ??= time;
-    } else if (event !== undefined && requested !== undefined) {
-      const seconds = (time - requested) / 1000;
-      if (slow(seconds)) {
-        return `the simulator took ${Math.round(seconds)}s to start the photo picker's process`;
-      }
-      requested = undefined;
-    }
-  }
-  if (requested !== undefined && last !== undefined) {
-    const seconds = (last - requested) / 1000;
-    if (slow(seconds)) {
-      return `the simulator hadn't started the photo picker's process ${Math.round(seconds)}s after the app asked for it`;
-    }
-  }
-  return undefined;
+const LOG_LINE_PROCESS = /^\S+ \S+\s+\S+\s+\S+\s+\S+\s+(\d+)\s/;
+
+/**
+ * A screen iOS draws in a process of its own, which the app hosts: what the
+ * app logs when it asks the simulator for that process, and when the process
+ * has started. Until it starts, the app shows the sheet empty, or nothing.
+ */
+type SystemUi = {
+  /** What it is, for the message. */
+  readonly name: string;
+  readonly asked: RegExp;
+  readonly started: RegExp;
 };
+
+/**
+ * PHPickerViewController runs in com.apple.mobileslideshow.photospicker,
+ * which PlugInKit starts for the app.
+ */
+const PHOTOS_PICKER: SystemUi = {
+  name: 'the photo picker',
+  asked:
+    /\[com\.apple\.mobileslideshow\.photospicker\([^)]*\)\] activating plugin/,
+  started:
+    /\[com\.apple\.mobileslideshow\.photospicker\([^)]*\)\] got pid from ready request/,
+};
+
+/**
+ * UIDocumentPickerViewController runs in
+ * com.apple.DocumentManagerUICore.Service, which PlugInKit starts for the
+ * app, as it does the photo picker's.
+ */
+const DOCUMENT_PICKER: SystemUi = {
+  name: 'the document picker',
+  asked:
+    /\[com\.apple\.DocumentManagerUICore\.Service\([^)]*\)\] activating plugin/,
+  started:
+    /\[com\.apple\.DocumentManagerUICore\.Service\([^)]*\)\] got pid from ready request/,
+};
+
+/**
+ * EKEventEditViewController runs in the EventKitUIRemoteUIExtension
+ * extension, which RunningBoard launches for the app. The app asks for it
+ * three times as it sets up the editor; the first is the one that starts it.
+ */
+const EVENT_EDITOR: SystemUi = {
+  name: 'the event editor',
+  asked:
+    /Sending launch request: <RBSLaunchRequest\| extension<com\.apple\.calendar\.EventKitUIRemoteUIExtension\b/,
+  started:
+    /Starting death monitoring for handle \[extension<com\.apple\.calendar\.EventKitUIRemoteUIExtension\b/,
+};
+
+/**
+ * SKStoreReviewController's prompt runs in the StoreKitUIService view
+ * service, which the app asks the system's shell to open.
+ */
+const RATING_PROMPT: SystemUi = {
+  name: 'the rating prompt',
+  asked:
+    /Asking defaultShell to open app \w+ com\.apple\.ios\.StoreKitUIService\b/,
+  started: /Linking to pid=\d+ for com\.apple\.ios\.StoreKitUIService\b/,
+};
+
+/**
+ * A {@link Flow.deviceFault} that says so when the simulator took over
+ * {@link SLOW_SYSTEM_UI_LAUNCH_SECONDS} to start `ui`'s process in `appLog`,
+ * or hadn't started it that long after the app asked; otherwise undefined.
+ *
+ * On GitHub's macOS runners the simulator sometimes stalls starting these
+ * processes, as it does WebKit's: the photo picker's for 132s on a PR's run
+ * of 2026-11-26 (issue #672), the document picker's for 22s and the event
+ * editor's for 15s on runs of 2026-11-28 (issue #987), each starting in under
+ * a second on the job's other attempts. The app shows the sheet empty or not
+ * at all until then, and the flows waiting on it failed. Closing and reopening
+ * it doesn't help: the app asks for the process once, and every sheet it opens
+ * waits for that one.
+ *
+ * Only each app process's first request counts, up to its first start: the
+ * event editor's later requests come once its process is up. The process may
+ * still be starting when the session ends, so a request with no start after
+ * it counts too, timed to the log's last line.
+ */
+const slowSystemUiLaunch =
+  (ui: SystemUi): DeviceFaultCheck =>
+  (appLog) => {
+    const requested = new Map<string, number>();
+    const started = new Set<string>();
+    let last: number | undefined;
+    const slow = (seconds: number) => seconds >= SLOW_SYSTEM_UI_LAUNCH_SECONDS;
+    for (const line of appLog.split('\n')) {
+      const time = logLineTime(line);
+      if (time === undefined) {
+        continue;
+      }
+      last = time;
+      const process = LOG_LINE_PROCESS.exec(line)?.[1];
+      if (process === undefined || started.has(process)) {
+        continue;
+      }
+      if (ui.asked.test(line)) {
+        if (!requested.has(process)) {
+          requested.set(process, time);
+        }
+      } else if (ui.started.test(line)) {
+        const asked = requested.get(process);
+        if (asked !== undefined) {
+          const seconds = (time - asked) / 1000;
+          if (slow(seconds)) {
+            return `the simulator took ${Math.round(seconds)}s to start ${ui.name}'s process`;
+          }
+          started.add(process);
+        }
+      }
+    }
+    for (const [process, asked] of requested) {
+      if (started.has(process) || last === undefined) {
+        continue;
+      }
+      const seconds = (last - asked) / 1000;
+      if (slow(seconds)) {
+        return `the simulator hadn't started ${ui.name}'s process ${Math.round(seconds)}s after the app asked for it`;
+      }
+    }
+    return undefined;
+  };
+
+export const slowPhotosPickerLaunch = slowSystemUiLaunch(PHOTOS_PICKER);
+export const slowDocumentPickerLaunch = slowSystemUiLaunch(DOCUMENT_PICKER);
+export const slowEventEditorLaunch = slowSystemUiLaunch(EVENT_EDITOR);
+export const slowRatingPromptLaunch = slowSystemUiLaunch(RATING_PROMPT);
 
 /**
  * A Metal compiler the simulator hadn't started this long after the app
@@ -202,12 +287,6 @@ const STALLED_METAL_COMPILER_SECONDS = 10;
 const METAL_COMPILE_REQUEST_LINE = /: \(Metal\) Metal Compiling Shader$/;
 const METAL_COMPILE_BEGIN_LINE =
   /Compilation BEGIN \(ParentProcessName=[^)]*_(\d+)\)/;
-
-/**
- * The ID of the process that logged a `log stream` line: the column after
- * the activity ID ("0x5a3b24a            75118  0    myapp: ...").
- */
-const LOG_LINE_PROCESS = /^\S+ \S+\s+\S+\s+\S+\s+\S+\s+(\d+)\s/;
 
 /**
  * Says so when an app process in `appLog` asked the simulator's Metal
@@ -370,6 +449,7 @@ export const FLOWS: readonly Flow[] = [
     // angular.json's filePicker, which the harness sets. In Lynx Explorer,
     // pick() rejects with unavailable.
     only: { host: 'shell' },
+    deviceFault: slowDocumentPickerLaunch,
   },
   {
     file: 'store-review.yaml',
@@ -378,6 +458,7 @@ export const FLOWS: readonly Flow[] = [
     // with angular.json's storeReview, which the harness sets. Lynx
     // Explorer has none, and request() resolves without a prompt.
     only: { host: 'shell' },
+    deviceFault: slowRatingPromptLaunch,
   },
   {
     file: 'apple-sign-in.yaml',
@@ -487,6 +568,7 @@ export const FLOWS: readonly Flow[] = [
     // and CI's Android emulator has no calendar app with an account to
     // open the editor in.
     only: { platform: 'ios', host: 'shell' },
+    deviceFault: slowEventEditorLaunch,
   },
 ];
 

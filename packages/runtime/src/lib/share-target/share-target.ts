@@ -319,8 +319,11 @@ export class LynxShareTarget {
     // that receives files needn't name it, so this brings it. It's only
     // installed where it's missing.
     installBlob(globalThis as unknown as Record<string, unknown>);
+    // An event while the shell answered may be a share in this very page:
+    // then the page goes to every handler too (see #take()).
+    const owner = this.#again ? undefined : only;
     for (const share of shares) {
-      this.#deliver(toShare(share), only);
+      this.#deliver(toShare(share), owner);
     }
     // The iOS shell hands back a backlog a part at a time, so the app never
     // holds all of a large backlog's files at once. #take() asks for the

@@ -511,7 +511,57 @@ describe('LynxShareTarget', () => {
       'two',
       'new',
     ]);
+    // 'two' came in the page the event arrived during, and the shell doesn't
+    // mark where the backlog ends, so that page goes to both.
     expect(second.mock.calls.map(([received]) => received.text)).toEqual([
+      'two',
+      'new',
+    ]);
+  });
+
+  it('gives every handler the page a take brings when an event came while the shell answered', async () => {
+    // The shell answers each take with the page it's told to, when told.
+    const pages: object[] = [
+      { shares: [{ text: 'one', files: [] }], more: true },
+      // The backlog's 'two', and 'new', which arrived during the take.
+      {
+        shares: [
+          { text: 'two', files: [] },
+          { text: 'new', files: [] },
+        ],
+      },
+      { shares: [] },
+    ];
+    let answer: (() => void) | undefined;
+    take.mockImplementation((done: (result: object) => void) => {
+      const page = pages.shift();
+      answer = () => done(page!);
+    });
+    stubHost();
+    const target = start();
+    await settle();
+    answer!(); // 'one' waits for a handler, the rest in the shell.
+    await settle();
+
+    const first = vi.fn();
+    const second = vi.fn();
+    target.onShare(first); // Resumes the take for the backlog.
+    await settle();
+    target.onShare(second);
+    listeners['angularLynxShare']!(); // 'new' arrives during the take.
+    await settle();
+    answer!();
+    await settle();
+    answer!();
+    await settle();
+
+    expect(first.mock.calls.map(([received]) => received.text)).toEqual([
+      'one',
+      'two',
+      'new',
+    ]);
+    expect(second.mock.calls.map(([received]) => received.text)).toEqual([
+      'two',
       'new',
     ]);
   });

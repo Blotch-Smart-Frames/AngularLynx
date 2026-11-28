@@ -257,7 +257,7 @@ An app whose login is a third-party service (Google, Facebook) must also offer a
 
 ### No `DeviceMotionEvent` or `DeviceOrientationEvent`: use `LynxMotion`
 
-Read the accelerometer, the gyroscope, the orientation and the compass, and hear a shake, with `LynxMotion`, after setting `"motion": true` in the `build` target's options (no permission; without it the native module is left out, nothing is sampled and `availability()` reports no sensors). Call it from an injection context, such as a constructor, so each watch stops with the component, or keep the function it returns:
+Read the accelerometer, the gyroscope, the orientation and the compass, and hear a shake, with `LynxMotion`, after setting `"motion": true` in the `build` target's options (no permission; without it the native module is left out of the iOS and Android apps, which then sample nothing and whose `availability()` reports no sensors; the web preview reads the browser's events either way). Call it from an injection context, such as a constructor, so each watch stops with the component, or keep the function it returns:
 
 ```typescript
 readonly #motion = inject(LynxMotion);

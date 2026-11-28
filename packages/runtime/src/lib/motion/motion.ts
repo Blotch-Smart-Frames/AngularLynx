@@ -258,8 +258,9 @@ const RADIANS = Math.PI / 180;
  * stop while the app is in the background.
  *
  * The native module is only in apps whose angular.json build options set
- * `"motion": true`. Without it, nothing is ever sampled, and
- * {@link availability} reports no sensors. None of the sensors here needs a
+ * `"motion": true`. Without it, those apps never sample anything, and
+ * {@link availability} reports no sensors there; the web preview reads the
+ * browser's events either way. None of the sensors here needs a
  * permission.
  *
  * Under the testing library, `emitMotion()`, `setHeading()` and

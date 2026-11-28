@@ -14,7 +14,7 @@ Set `motion` in your build options:
 }
 ```
 
-None of the sensors needs a permission or a reason string. Without `motion`, the native code is left out of both apps: nothing is ever sampled, and [`availability()`](#availability) reports no sensors.
+None of the sensors needs a permission or a reason string. Without `motion`, the native code is left out of both apps: they never sample anything, and [`availability()`](#availability) reports no sensors there. The [web preview](/guide/glossary#web-preview) reads the browser's events either way.
 
 ## Usage
 

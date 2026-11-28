@@ -32,7 +32,11 @@ import { installLinkingModule } from './linking.js';
 import { installShortcutsModule } from './shortcuts.js';
 import { installShareTargetModule } from './share-target.js';
 import { installStoreReviewModule } from './store-review.js';
-import { installAppleSignInModule } from './apple-sign-in.js';
+import {
+  answerAppleSignInButtonOnMainThread,
+  installAppleSignInModule,
+} from './apple-sign-in.js';
+import { installTrackingModule } from './tracking.js';
 
 // ─── CSS fetch intercept ─────────────────────────────────────────────────────
 
@@ -114,6 +118,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
 (globalThis as any).onInjectMainThreadGlobals = (threadGlobals: any) => {
   returnOnWarnings(threadGlobals);
   frameOnInstalledTimers(threadGlobals);
+  // <apple-sign-in-button> is iOS's while the fake Sign in with Apple module
+  // is there (see apple-sign-in.ts).
+  answerAppleSignInButtonOnMainThread(threadGlobals);
 };
 (globalThis as any).onInjectBackgroundThreadGlobals = (threadGlobals: any) => {
   returnOnWarnings(threadGlobals);
@@ -131,6 +138,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxStoreReview's requests, which reviewRequests() counts (see
   // store-review.ts).
   installStoreReviewModule(threadGlobals);
+  // LynxTracking's status and prompt, which setTrackingStatus() and
+  // setTrackingAnswer() steer and trackingPrompts() counts (see tracking.ts).
+  installTrackingModule(threadGlobals);
   // LynxCalendar's events, which calendarEvents() lists and
   // answerCalendarSheet() closes the editor for (see calendar.ts).
   installCalendarModule(threadGlobals);

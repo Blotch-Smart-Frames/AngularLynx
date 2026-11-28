@@ -18,7 +18,7 @@ import {
   appShortcutsSwift,
   entitlementsPlist,
   infoPlistEntries,
-  IOS_APPLE_SIGN_IN_SOURCE,
+  IOS_APPLE_SIGN_IN_SOURCES,
   IOS_BIOMETRICS_SOURCES,
   IOS_ENTITLEMENTS,
   iosEntitlements,
@@ -29,6 +29,7 @@ import {
   IOS_CALENDAR_SOURCE,
   IOS_SHARE_EXTENSION_DIR,
   IOS_SHARE_TARGET_SOURCE,
+  IOS_TRACKING_SOURCE,
   IOS_WEBGL_SOURCES,
   iosGenerator,
   LOCAL_NETWORK_REASON,
@@ -520,6 +521,34 @@ describe('iosGenerator', () => {
     ).toContain('NSClassFromString("AngularLynxStoreReviewModule")');
   });
 
+  it('keeps the tracking module only in an app with permissions.tracking, with its usage description', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      return existsSync(path.join(dir, IOS_TRACKING_SOURCE));
+    };
+    expect(generate({ permissions: { tracking: 'Shows you ads' } })).toBe(true);
+    expect(readFileSync(path.join(dir, 'App/Info.plist'), 'utf8')).toContain(
+      '<key>NSUserTrackingUsageDescription</key>\n\t<string>Shows you ads</string>',
+    );
+    expect(generate({})).toBe(false);
+    expect(
+      readFileSync(path.join(dir, 'App/Info.plist'), 'utf8'),
+    ).not.toContain('NSUserTrackingUsageDescription');
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_TRACKING_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxTrackingModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxTrackingModule")');
+  });
+
   it('keeps the calendar module only in an app with calendar', () => {
     const generate = (options: object) => {
       rmSync(dir, { recursive: true, force: true });
@@ -542,7 +571,7 @@ describe('iosGenerator', () => {
     ).toContain('NSClassFromString("AngularLynxCalendarModule")');
   });
 
-  it('keeps the Sign in with Apple module only in an app with signInWithApple', () => {
+  it('keeps the Sign in with Apple module and button only in an app with signInWithApple', () => {
     /**
      * Generates from a fresh copy of the template, as prepareProject does.
      */
@@ -553,7 +582,12 @@ describe('iosGenerator', () => {
       iosGenerator.configure(dir, resolved, dir);
       iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
       return {
-        module: existsSync(path.join(dir, IOS_APPLE_SIGN_IN_SOURCE)),
+        module: IOS_APPLE_SIGN_IN_SOURCES.every((file) =>
+          existsSync(path.join(dir, file)),
+        ),
+        gone: IOS_APPLE_SIGN_IN_SOURCES.every(
+          (file) => !existsSync(path.join(dir, file)),
+        ),
         entitlements: existsSync(path.join(dir, 'Config/App.entitlements')),
       };
     };
@@ -561,19 +595,27 @@ describe('iosGenerator', () => {
     // the entitlement, and a Personal Team can't sign it.
     expect(generate({ signInWithApple: true })).toEqual({
       module: true,
+      gone: false,
       entitlements: true,
     });
-    expect(generate({})).toEqual({ module: false, entitlements: false });
-    // LynxViewController registers it by the name the module gives itself.
-    expect(
-      readFileSync(
-        path.join(TEMPLATES_DIR, 'ios', IOS_APPLE_SIGN_IN_SOURCE),
-        'utf8',
-      ),
-    ).toContain('@objc(AngularLynxAppleSignInModule)');
+    expect(generate({})).toEqual({
+      module: false,
+      gone: true,
+      entitlements: false,
+    });
+    // LynxViewController registers the module, and XElementRegistry the
+    // button, by the names they give themselves.
+    const [moduleSource, buttonSource] = IOS_APPLE_SIGN_IN_SOURCES.map((file) =>
+      readFileSync(path.join(TEMPLATES_DIR, 'ios', file), 'utf8'),
+    );
+    expect(moduleSource).toContain('@objc(AngularLynxAppleSignInModule)');
+    expect(buttonSource).toContain('@objc(AngularLynxAppleSignInButton)');
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxAppleSignInModule")');
+    expect(
+      readFileSync(path.join(dir, 'App/XElementRegistry.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxAppleSignInButton")');
   });
 
   it('writes the entitlements beside the xcconfig, only with app link domains', () => {

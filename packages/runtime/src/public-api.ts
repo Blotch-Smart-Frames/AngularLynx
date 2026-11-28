@@ -113,6 +113,7 @@ export {
   LYNX_ELEMENTS,
   LYNX_FORM_ACCESSORS,
   LynxAccessibilityTraits,
+  LynxAppleSignInButton,
   LynxBlock,
   LynxBlurView,
   LynxCoverView,
@@ -272,6 +273,8 @@ export type {
   ShareTargetHandler,
 } from './lib/share-target';
 export { LynxStoreReview } from './lib/store-review';
+export { LynxTracking } from './lib/tracking';
+export type { TrackingStatus } from './lib/tracking';
 export { CalendarError, LynxCalendar } from './lib/calendar';
 export type {
   CalendarErrorCode,

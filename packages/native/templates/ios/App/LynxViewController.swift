@@ -118,6 +118,13 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let shareTarget = NSClassFromString("AngularLynxShareTargetModule") as? LynxModule.Type {
       config.register(shareTarget)
     }
+    // App Tracking Transparency's prompt behind LynxTracking (TrackingModule),
+    // by name too: the generator leaves its source out of an app whose
+    // angular.json doesn't set permissions.tracking, since iOS ends an app
+    // that asks without NSUserTrackingUsageDescription.
+    if let tracking = NSClassFromString("AngularLynxTrackingModule") as? LynxModule.Type {
+      config.register(tracking)
+    }
     // Bundled files for the main thread's fetch and Image (AssetsModule).
     config.register(AssetsModule.self)
     // The full collections the runtime asks for after screens go

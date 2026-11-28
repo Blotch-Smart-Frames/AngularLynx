@@ -37,6 +37,12 @@ export { receiveShare } from './share-target.js';
 export type { FakeShare } from './share-target.js';
 export { reviewRequests } from './store-review.js';
 export {
+  setTrackingAnswer,
+  setTrackingStatus,
+  trackingPrompts,
+} from './tracking.js';
+export type { FakeTrackingStatus } from './tracking.js';
+export {
   answerCalendarSheet,
   calendarEvents,
   failCalendarSheet,

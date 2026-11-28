@@ -52,8 +52,14 @@ export type ReceivedShare = {
   readonly url?: string;
 };
 
-/** What a handler registered with {@link LynxShareTarget.onShare} is called with. */
-export type ShareTargetHandler = (share: ReceivedShare) => void;
+/**
+ * What a handler registered with {@link LynxShareTarget.onShare} is called
+ * with. It may be async, such as one that saves the share: a rejection goes
+ * to Angular's `ErrorHandler`, as a throw does.
+ */
+export type ShareTargetHandler = (
+  share: ReceivedShare,
+) => void | Promise<unknown>;
 
 /** What the shells' `take` calls back with. */
 type TakeResult = {
@@ -135,8 +141,19 @@ export class LynxShareTarget {
   /** The shares that arrived before any handler was registered. */
   #unhandled: ReceivedShare[] = [];
   readonly #errorHandler = inject(ErrorHandler);
+  /**
+   * Set once the injector that made the service is destroyed, such as when
+   * the testing library renders another app. The global event's listener
+   * can't be taken off (the relay keeps its callback), so it stays, and this
+   * keeps it from taking shares from the shell that the new app's service
+   * should get.
+   */
+  #destroyed = false;
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => {
+      this.#destroyed = true;
+    });
     // The shell keeps each share until it's taken, and sends the event when
     // one arrives. Listening before the first take means none is missed:
     // one that arrives in between is taken by whichever call comes next, and
@@ -158,11 +175,14 @@ export class LynxShareTarget {
   }
 
   /**
-   * Calls `handler` with each share the person sends the app.
+   * Calls `handler` with each share the person sends the app. Each share
+   * goes to every handler registered when it arrives.
    *
-   * A share that arrived before any handler was registered, such as the one
-   * that started the app, goes to the first handler registered, once the
-   * code registering it has finished.
+   * The service takes the shares waiting in the shell a moment after it's
+   * created, so handlers registered as it starts, such as in the same
+   * constructor, all get the share that started the app. A share that
+   * arrives while no handler is registered waits for the first one, and
+   * goes to that one alone, once the code registering it has finished.
    *
    * Called from an injection context, such as a constructor, the handler is
    * removed when the component or service is destroyed; pass an `injector`
@@ -212,6 +232,7 @@ export class LynxShareTarget {
    * Asks the shell for the shares that arrived since the last time.
    */
   async #take(): Promise<void> {
+    if (this.#destroyed) return;
     let result: TakeResult | undefined;
     try {
       // The module answers through a callback on the background thread,
@@ -256,7 +277,11 @@ export class LynxShareTarget {
    */
   #call(handler: ShareTargetHandler, share: ReceivedShare): void {
     try {
-      handler(share);
+      const result = handler(share);
+      // Not awaited: the other handlers get the share at once.
+      if (result instanceof Promise) {
+        result.catch((error: unknown) => this.#errorHandler.handleError(error));
+      }
     } catch (error) {
       this.#errorHandler.handleError(error);
     }

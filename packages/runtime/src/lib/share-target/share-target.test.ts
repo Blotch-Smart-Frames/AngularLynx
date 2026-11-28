@@ -309,6 +309,56 @@ describe('LynxShareTarget', () => {
     expect(second).toHaveBeenCalledTimes(1);
   });
 
+  it("reports an async handler's rejection without holding up the others", async () => {
+    stubHost();
+    const handleError = vi.fn();
+    const error = new Error('save failed');
+    const second = vi.fn();
+    const target = start({ provide: ErrorHandler, useValue: { handleError } });
+    target.onShare(() => Promise.reject(error));
+    target.onShare(second);
+    await settle();
+
+    await share({ text: 'one', files: [] });
+
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(handleError.mock.calls).toEqual([[error]]);
+  });
+
+  it('gives every handler registered as it starts the share that started the app', async () => {
+    waiting.push({ text: 'one', files: [] });
+    stubHost();
+    const first = vi.fn();
+    const second = vi.fn();
+    const target = start();
+    target.onShare(first);
+    target.onShare(second);
+    await settle();
+
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the shares in the shell once its injector is destroyed, for the next app to take', async () => {
+    stubHost();
+    const handler = vi.fn();
+    start().onShare(handler);
+    await settle();
+    const stale = listeners['angularLynxShare']!;
+    TestBed.resetTestingModule();
+
+    waiting.push({ text: 'for the next app', files: [] });
+    stale();
+    await settle();
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(waiting).toHaveLength(1);
+    const next = vi.fn();
+    start().onShare(next);
+    await settle();
+    expect(next.mock.calls[0]![0].text).toBe('for the next app');
+  });
+
   it('receives nothing on a host without the module, such as Lynx Explorer', async () => {
     stubHost({ module: {} });
     const handler = vi.fn();

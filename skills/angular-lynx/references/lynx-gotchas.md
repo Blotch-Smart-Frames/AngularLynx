@@ -239,6 +239,32 @@ Tap the phone with `LynxHaptics`: `haptics.impact('light' | 'medium' | 'heavy' |
 
 Confirm the person on the phone with `LynxBiometrics`, a local check, not WebAuthn (Lynx has none, and this signs no server challenge, so it can't stand in for a passkey sign-in): `await biometrics.availability()` gives `{ type, enrolled, deviceCredential }`, `type` being `faceID`, `touchID`, `opticID`, `fingerprint`, `face`, `iris` or `none` (Android counts strong biometrics only), and never rejects; `await biometrics.authenticate({ reason, allowDeviceCredential?, title?, cancelLabel? })` shows `LAContext` or AndroidX's `BiometricPrompt` and rejects with a `BiometricsError` whose `code` is `canceled`, `lockout`, `notEnrolled`, `unavailable` or `failed`. The native module is only in apps with `"permissions": { "biometrics": "<reason>" }` in angular.json (iOS's `NSFaceIDUsageDescription`, Android's `USE_BIOMETRIC`); without it, and in Lynx Explorer and the web preview, `availability()` says `none`. The testing library stands for a phone with Face ID set up: `setBiometrics({ type, enrolled, deviceCredential })` changes it, `queueBiometricResult('canceled')` ends the next prompt that way, and `biometricPrompts()` lists the prompts shown.
 
+### No `navigator.bluetooth`
+
+Find and talk to Bluetooth LE devices with `LynxBluetooth`, after adding `"bluetooth": "<reason>"` to angular.json's `permissions` (without it the app has no Bluetooth module, and every call rejects with a `BluetoothError` whose `code` is `unavailable`, as in Lynx Explorer and the web preview, where `state()` is `unsupported`):
+
+```typescript
+const bluetooth = inject(LynxBluetooth);
+
+// One scan at a time; it stops when the injection context it started in is destroyed.
+const scan = await bluetooth.scan({ services: [SETUP] }, (device) =>
+  found.update((devices) => new Map(devices).set(device.id, device)),
+);
+// …the person picks one of found(), `picked`…
+await scan.stop();
+const frame = await bluetooth.connect(picked.id); // every service and characteristic discovered
+const stop = await frame.subscribe(SETUP, STATUS, (value) => status.set(value));
+await frame.write(SETUP, CREDENTIALS, bytes); // with a response, up to 512 bytes
+```
+
+- **It's a scan, not Web Bluetooth's chooser.** `scan()` streams each device it sees, about once a second while in range, and the app lists them itself. `connect()` takes the `id` (iOS: a UUID iOS makes up for the app; Android: the address).
+- **UUIDs come back as 128-bit lowercase.** Every call takes `'180f'` too; compare with `canonicalBluetoothUUID()`.
+- **`state()` never prompts.** `scan()` and `connect()` ask for permission themselves; call `requestPermission()` to ask after a screen of your own. Android 12+ asks for "Nearby devices", earlier Android for location.
+- **A dropped connection stays dropped.** `connected()` turns `false` and its calls reject with `notConnected`; `connect()` again for a new one. There's no pairing call: a device that needs an encrypted link for a characteristic makes the system pair, with its own prompt, the first time the app uses it.
+- **No background mode.** iOS pauses a scan in the background, but Android keeps scanning: stop it when `LynxAppState`'s `active()` turns `false`.
+- **An advertisement proves nothing.** Anything nearby can advertise the same name and services: before writing a secret such as a Wi-Fi password, check the device holds a key only yours has, and encrypt the secret for it.
+- **Specs** add devices with `addBluetoothDevice()` and change the radio with `setBluetoothState()` (see [build-configuration.md](build-configuration.md)).
+
 ### Ask for a store rating with `LynxStoreReview`, not a link
 
 Both stores require their own rating prompt (Apple's guideline 5.6.1 forbids a custom one), and opening the store page with `LynxLinking` leaves the app. Set `"storeReview": true` in the `build` target's options, inject it in a field (`readonly #storeReview = inject(LynxStoreReview);`, since a method has no injection context) and call `await this.#storeReview.request()` after a success moment (an order placed, a level won), never from a button or behind a "Do you like the app?" question, which both stores forbid. It uses StoreKit's `requestReview(in:)` on iOS and Google Play's In-App Review API on Android. The store decides whether to show anything (iOS: 3 times in 365 days in App Store builds, never in TestFlight, always in development builds and the Simulator; Play: within a quota, only once the account has installed the app from Google Play, such as from an internal test track or internal app sharing; a local build installs over it only when its signing certificate is compatible with Play's), and never says, so `request()` resolves with nothing either way and never rejects. Without `storeReview` the native module is left out of both apps and `request()` resolves without a prompt, as in Lynx Explorer and the web preview. In specs, `reviewRequests()` from the testing library returns how many times the app asked in this test.

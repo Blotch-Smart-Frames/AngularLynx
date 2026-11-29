@@ -750,6 +750,15 @@ describe('checkIosResources', () => {
     expect(() => checkIosResources(read('native/f'), appDir())).toThrow(
       'is copied into the app as PrivacyInfo.xcprivacy, as the shell file PrivacyInfo.xcprivacy is.',
     );
+
+    // A Mac's volume is case-insensitive, where Logo.png and logo.png are
+    // one file.
+    plugin('native/g', only('ios', {}), { 'ios/Fonts/source.TTF': '' });
+    expect(() =>
+      checkIosResources(read('native/a', 'native/g'), appDir()),
+    ).toThrow(
+      'The native plugin file g/ios/Fonts/source.TTF is copied into the app as source.TTF, as the plugin file a/ios/Fonts/Source.ttf is.',
+    );
   });
 
   it("refuses an image in a sprite atlas of the same name as another plugin's", () => {

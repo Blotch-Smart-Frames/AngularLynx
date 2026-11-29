@@ -9,7 +9,7 @@ import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
 import { REPO_ROOT } from '../../../release/src/packages.ts';
-import { runAllowFailure, type RunResult } from '../process.ts';
+import { CheckError, runAllowFailure, type RunResult } from '../process.ts';
 
 export type Platform = 'ios' | 'android';
 
@@ -145,7 +145,7 @@ const logLineTime = (line: string): number | undefined => {
  * The ID of the process that logged a `log stream` line: the column after
  * the activity ID ("0x5a3b24a            75118  0    myapp: ...").
  */
-const LOG_LINE_PROCESS = /^\S+ \S+\s+\S+\s+\S+\s+\S+\s+(\d+)\s/;
+export const LOG_LINE_PROCESS = /^\S+ \S+\s+\S+\s+\S+\s+\S+\s+(\d+)\s/;
 
 /**
  * A screen iOS draws in a process of its own, which the app hosts: what the
@@ -568,6 +568,10 @@ export const FLOWS: readonly Flow[] = [
     // permissions.tracking, which the harness asks for. Lynx Explorer has
     // none, and answers unsupported.
     only: { host: 'shell' },
+    // Through the canvas page, as linking.yaml. It can be the first flow
+    // there on its shard: on run 46230656420 (#1041) the simulator took 22s
+    // to start the Metal compiler, so "Open linking" did nothing.
+    deviceFault: stalledMetalCompiler,
   },
   {
     file: 'wifi.yaml',
@@ -706,6 +710,45 @@ export const FLOWS: readonly Flow[] = [
     deviceFault: anyDeviceFault(unansweredPhotoSave, stalledMetalCompiler),
   },
 ];
+
+/**
+ * A made-up app log in which a process asked the Metal compiler for shaders
+ * and was still waiting 12 seconds later, for {@link checkCanvasFlows}.
+ */
+const METAL_STALL_LOG = [
+  '2026-11-29 06:25:19.647066+0000 0x1e686    Default     0x0                  47366  0    myapp: (Metal) Metal Compiling Shader',
+  '2026-11-29 06:25:31.647066+0000 0x1e686    Default     0x0                  47366  0    myapp: (Lynx) still waiting',
+].join('\n');
+
+/**
+ * Fails the run when a flow that opens the canvas page can't tell a Metal
+ * compiler the simulator never started from the app's own failure (see
+ * {@link stalledMetalCompiler}). Whichever such flow comes first on a shard
+ * makes the app's first WebGL context, so each needs the check: tracking.yaml
+ * went without it, and failed now and then on a tap the stall swallowed
+ * (#1041). Checking here, before any flow runs, catches a new flow that leaves
+ * it out on its first run rather than as a flake weeks later.
+ */
+const checkCanvasFlows = (flows: readonly Flow[]) => {
+  const ran = {
+    start: Date.parse('2026-11-29T06:25:00Z'),
+    end: Date.parse('2026-11-29T06:26:00Z'),
+  };
+  const unguarded = flows.filter(
+    (flow) =>
+      /tapOn: Open canvas$/m.test(
+        readFileSync(
+          path.join(REPO_ROOT, 'packages/e2e/native', flow.file),
+          'utf8',
+        ),
+      ) && !flow.deviceFault?.(METAL_STALL_LOG, ran),
+  );
+  if (unguarded.length > 0) {
+    throw new CheckError(
+      `${unguarded.map((flow) => `native/${flow.file}`).join(', ')} open${unguarded.length === 1 ? 's' : ''} the canvas page without stalledMetalCompiler in its deviceFault (src/native/maestro.ts). Add it, as linking.yaml has.`,
+    );
+  }
+};
 
 /**
  * The photo native/photo.yaml picks, which the harness adds to the device's
@@ -1213,6 +1256,7 @@ export const runFlows = async (
   flows: readonly Flow[],
   options: FlowRunOptions,
 ): Promise<Map<Flow, FlowOutcome>> => {
+  checkCanvasFlows(flows);
   const outcomes = new Map<Flow, FlowOutcome>();
   let driverRetries = 0;
   let stallRetries = 0;

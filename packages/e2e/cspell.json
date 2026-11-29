@@ -2,6 +2,7 @@
   "import": ["../../cspell.json"],
   "words": [
     "addmedia",
+    "assetsd",
     "bootstatus",
     "devicetypes",
     "htpasswd",

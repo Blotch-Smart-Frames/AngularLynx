@@ -1031,9 +1031,7 @@ describe('androidGenerator', () => {
     );
     expect(kotlin).toContain('fun showChildren(container: ViewGroup)');
     expect(kotlin).toContain('fun returnChildren()');
-    expect(kotlin).toContain(
-      'TouchEventDispatcher(host.lynxContext.lynxUIOwner)',
-    );
+    expect(kotlin).toContain('HostedTouchEventDispatcher(host.lynxContext)');
     expect(kotlin).toContain('dispatcher.onTouchEvent(ev, host)');
     expect(kotlin).toContain('host.layoutChildren()');
     expect(kotlin).toContain('override fun handleLayout()');
@@ -1106,6 +1104,65 @@ describe('androidGenerator', () => {
       'mView.layout(left, top, left + width, top + height)',
     );
     expect(kotlin).toContain('host.outerView.layoutParams');
+  });
+
+  it("cancels a hosted child's tap when a scroll-view outside the LynxView starts scrolling", () => {
+    androidGenerator.configure(dir, app(), dir);
+    // A scroll-view that starts scrolling tells the LynxContext, which tells
+    // only the dispatcher it holds: the frame's own never heard, and a short
+    // drag in a sheet's list also tapped the row. While a touch in the frame
+    // lasts, the frame's dispatcher is the context's, passing each call on to
+    // the one it replaced, so the LynxView's and another host's hear it too.
+    const kotlin = readFileSync(
+      path.join(
+        dir,
+        'app/src/main/java/dev/angularlynx/shell/HostElementUI.kt',
+      ),
+      'utf8',
+    );
+    const dispatcher = kotlin.slice(
+      kotlin.indexOf('private class HostedTouchEventDispatcher'),
+    );
+    expect(dispatcher).toContain('TouchEventDispatcher(context.lynxUIOwner)');
+    for (const call of [
+      'onGestureRecognized()',
+      'onGestureRecognized(ui)',
+      'onGestureRecognized(sign)',
+      'onPropsChanged(ui)',
+      'reset()',
+    ]) {
+      expect(dispatcher).toContain(`super.${call}\n`);
+      expect(dispatcher).toContain(`below?.${call}\n`);
+    }
+    expect(dispatcher).toContain(
+      'super.isTouchMoving() || below?.isTouchMoving() == true',
+    );
+    // It takes itself out of the chain wherever it is, since two frames'
+    // touches can end in either order, rather than putting back what it
+    // found, which may be a dispatcher whose touch has ended.
+    const end = dispatcher.slice(dispatcher.indexOf('fun endTouch()'));
+    expect(end).toContain('context.touchEventDispatcher = next');
+    expect(end).toContain('above.below = next');
+    // It's the context's from DOWN, and leaves on UP or CANCEL even if the
+    // dispatch throws, or when the window goes without either.
+    const frame = kotlin.slice(
+      kotlin.indexOf('override fun dispatchTouchEvent'),
+      kotlin.indexOf('private class HostedTouchEventDispatcher'),
+    );
+    expect(frame).toMatch(
+      /action == MotionEvent\.ACTION_DOWN\) \{[^}]*dispatcher\.beginTouch\(\)/,
+    );
+    expect(frame).toMatch(
+      /\} finally \{[^}]*ACTION_CANCEL\) \{\s*dispatcher\.endTouch\(\)/,
+    );
+    expect(frame).toMatch(
+      /override fun onDetachedFromWindow\(\) \{\s*dispatcher\.endTouch\(\)/,
+    );
+    // A DOWN neither Lynx nor a view in the frame takes sends the frame no
+    // UP or CANCEL, so it leaves then.
+    expect(frame).toContain(
+      'if (!handled && action == MotionEvent.ACTION_DOWN) dispatcher.endTouch()',
+    );
   });
 
   it("leaves Lynx's INFO lines out of a release build's Android log", () => {

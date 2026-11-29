@@ -173,7 +173,7 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
     @SuppressLint("ViewConstructor")
     private class HostedFrame(context: Context, private val host: HostElementUI) :
         FrameLayout(context) {
-        private val dispatcher = TouchEventDispatcher(host.lynxContext.lynxUIOwner)
+        private val dispatcher = HostedTouchEventDispatcher(host.lynxContext)
 
         /** Whether an element took this touch's moves for itself (`consume-slide-event`). */
         private var slideConsumed = false
@@ -204,14 +204,128 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
         // element took the slide. The element's view is at the frame's top left, so the event's
         // coordinates are the element's own, which Lynx hit-tests from.
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-            if (ev.actionMasked == MotionEvent.ACTION_DOWN) slideConsumed = false
-            val consumed = dispatcher.onTouchEvent(ev, host)
-            if (!consumed) return super.dispatchTouchEvent(ev)
-            if (dispatcher.blockNativeEvent(ev)) parent?.requestDisallowInterceptTouchEvent(true)
-            if (!slideConsumed) slideConsumed = dispatcher.consumeSlideEvent(ev)
-            if (!slideConsumed) super.dispatchTouchEvent(ev)
-            // Claimed either way, so the rest of the touch comes here too.
-            return true
+            val action = ev.actionMasked
+            if (action == MotionEvent.ACTION_DOWN) {
+                slideConsumed = false
+                dispatcher.beginTouch()
+            }
+            try {
+                val consumed = dispatcher.onTouchEvent(ev, host)
+                if (!consumed) {
+                    val handled = super.dispatchTouchEvent(ev)
+                    // A DOWN nothing takes makes this frame no touch target, and the touch's UP
+                    // or CANCEL go elsewhere: the dispatcher leaves the context now instead.
+                    if (!handled && action == MotionEvent.ACTION_DOWN) dispatcher.endTouch()
+                    return handled
+                }
+                if (dispatcher.blockNativeEvent(ev)) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                if (!slideConsumed) slideConsumed = dispatcher.consumeSlideEvent(ev)
+                if (!slideConsumed) super.dispatchTouchEvent(ev)
+                // Claimed either way, so the rest of the touch comes here too.
+                return true
+            } finally {
+                // In a finally, so a throw on the way can't leave this dispatcher in the context.
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    dispatcher.endTouch()
+                }
+            }
+        }
+
+        // A window that goes, such as a sheet dismissed with a finger still down, may never send
+        // the frame its UP or CANCEL.
+        override fun onDetachedFromWindow() {
+            dispatcher.endTouch()
+            super.onDetachedFromWindow()
+        }
+    }
+
+    /**
+     * The frame's [TouchEventDispatcher], which also hears what Lynx's elements tell the
+     * LynxContext about the touch in the frame.
+     *
+     * A `<scroll-view>`, a `<list>` or a swiper that starts scrolling calls
+     * `LynxContext.onGestureRecognized`, and an element that moves under the finger calls
+     * `onPropsChanged`: that's what stops the touch's tap. The context passes them to the one
+     * dispatcher it holds, the LynxView's, so a dispatcher of the frame's own never heard them,
+     * and a short drag that scrolled a list in a sheet also tapped the row under the finger.
+     *
+     * While a touch in the frame lasts, from [beginTouch] to [endTouch], this dispatcher is the
+     * context's, and it passes each of those calls on to the dispatcher it took the place of. Each
+     * dispatcher is told then, whichever owns the element's touch: a frame's, the LynxView's under
+     * it, or another frame's when two hosts have a touch at once. A dispatcher that has no touch
+     * under the element is unaffected, since each starts its touch afresh, and Lynx checks the
+     * gesture's element against the touched element's ancestors.
+     */
+    private class HostedTouchEventDispatcher(private val context: LynxContext) :
+        TouchEventDispatcher(context.lynxUIOwner) {
+        /** The dispatcher the context held when this one took its place, until [endTouch]. */
+        private var below: TouchEventDispatcher? = null
+
+        /** Whether this dispatcher is the context's, or under another frame's that is. */
+        private var inContext = false
+
+        /** Makes this dispatcher the context's, with the one it held under it. */
+        fun beginTouch() {
+            if (inContext) return
+            inContext = true
+            below = context.touchEventDispatcher
+            context.touchEventDispatcher = this
+        }
+
+        /**
+         * Takes this dispatcher out of the context's, leaving the rest as they are. The touches of
+         * two frames can end in either order, and Lynx may have given the context the LynxView's
+         * dispatcher again meanwhile (`LynxUIRenderer` does when the page's config changes), so it
+         * takes itself out of the chain wherever it is, rather than putting back what it found.
+         */
+        fun endTouch() {
+            if (!inContext) return
+            inContext = false
+            val next = below
+            below = null
+            var above = context.touchEventDispatcher
+            if (above === this) {
+                context.touchEventDispatcher = next
+                return
+            }
+            while (above is HostedTouchEventDispatcher) {
+                if (above.below === this) {
+                    above.below = next
+                    return
+                }
+                above = above.below
+            }
+        }
+
+        override fun onGestureRecognized() {
+            super.onGestureRecognized()
+            below?.onGestureRecognized()
+        }
+
+        override fun onGestureRecognized(ui: LynxBaseUI) {
+            super.onGestureRecognized(ui)
+            below?.onGestureRecognized(ui)
+        }
+
+        override fun onGestureRecognized(sign: Int) {
+            super.onGestureRecognized(sign)
+            below?.onGestureRecognized(sign)
+        }
+
+        override fun onPropsChanged(ui: LynxBaseUI) {
+            super.onPropsChanged(ui)
+            below?.onPropsChanged(ui)
+        }
+
+        override fun isTouchMoving(): Boolean =
+            super.isTouchMoving() || below?.isTouchMoving() == true
+
+        // LynxContext.reset(), when the page is loaded again, is meant for the LynxView's.
+        override fun reset() {
+            super.reset()
+            below?.reset()
         }
     }
 }

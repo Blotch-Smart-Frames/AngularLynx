@@ -5,6 +5,7 @@ table, from one or more of the harness's CSVs.
     python3 summarize.py ../results/ios/launch-*.csv
     python3 summarize.py ../results/ios/scroll-*.csv
     python3 summarize.py ../results/android-emulator/launch-*.csv
+    python3 summarize.py ../results/android-pixel-9-pro-fold/scroll-*.csv
 
 Each app's launches are split by what ran before: "again" right after its
 own last launch (iOS still has its files in memory, about 80 ms faster) and
@@ -17,7 +18,8 @@ each row's timestamp.
 A scroll CSV (ios_scroll.py, a row per swipe) is summed per launch first,
 as the website charts it: hitch milliseconds per second scrolled, frames
 per second scrolled, CPU milliseconds per swipe, and the memory after the
-last swipe. Its launches aren't split by what ran before: each run starts a
+last swipe. An Android scroll CSV (android_scroll.py) has no CPU column and
+adds fast_fps, each launch's median over its swipes. Its launches aren't split by what ran before: each run starts a
 new process and measures only after the list has loaded.
 
 Percentiles use linear interpolation between the closest ranks, as numpy's
@@ -44,7 +46,9 @@ def percentile(values, p):
     return values[low] + (values[high] - values[low]) * (rank - low)
 
 
-SCROLL_METRICS = ["hitch_ratio", "fps", "cpu_ms_per_swipe", "memory_mb"]
+# fast_fps is android_scroll.py's (the first 400 ms of each swipe), and
+# cpu_ms ios_scroll.py's: a table leaves out a column no run has.
+SCROLL_METRICS = ["hitch_ratio", "fps", "fast_fps", "cpu_ms_per_swipe", "memory_mb"]
 
 
 def scroll_runs(rows):
@@ -67,10 +71,12 @@ def scroll_runs(rows):
             return sum(weight(s) for s in measured) / seconds if measured else None
 
         cpu = having("cpu_ms")
+        fast = sorted(float(s["fast_fps"]) for s in having("fast_fps"))
         last = max(swipes, key=lambda s: int(s["swipe"]))
         yield app, {
             "hitch_ratio": per_second("hitch_ms", lambda s: float(s["hitch_ms"])),
             "fps": per_second("fps", lambda s: float(s["fps"]) * float(s["scroll_ms"]) / 1000),
+            "fast_fps": percentile(fast, 0.5) if fast else None,
             "cpu_ms_per_swipe": sum(float(s["cpu_ms"]) for s in cpu) / len(cpu) if cpu else None,
             "memory_mb": float(last["memory_mb"]) if last.get("memory_mb") else None,
         }
@@ -146,7 +152,11 @@ def main(paths):
     ):
         if not order:
             continue
-        metrics = [m for m in metrics if m != "mount_ms" or any(samples[app][m] for app in order)]
+        metrics = [
+            m
+            for m in metrics
+            if m not in ("mount_ms", "fast_fps", "cpu_ms_per_swipe") or any(samples[app][m] for app in order)
+        ]
         if both:
             print(f"\n{title}\n")
         table(order, samples, metrics, failed, runs)

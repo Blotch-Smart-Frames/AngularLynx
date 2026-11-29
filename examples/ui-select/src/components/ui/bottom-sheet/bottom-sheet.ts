@@ -502,9 +502,16 @@ export class UiBottomSheet implements OnDestroy {
   protected readonly dragOffset = signal(0);
   // The height and drag offset while the finger moves, which the sheet draws
   // itself on every move (see #moveDrag), and which #height and dragOffset
-  // take once it lets go. Null outside a drag.
-  #live: { readonly height: number | null; readonly offset: number } | null =
-    null;
+  // take once it lets go, with the height it's drawn at while it's laid out
+  // taller (see #startDrag), which #visibleHeight takes. Null outside a drag.
+  #live: {
+    readonly height: number | null;
+    readonly offset: number;
+    readonly visible: number | null;
+  } | null = null;
+  // While a drag can resize the sheet, the height it's laid out at: the
+  // tallest detent's (see #startDrag). Null otherwise.
+  #dragLayout: number | null = null;
   // The styles #paint last wrote on each element, which it alone writes.
   readonly #painted = new WeakMap<object, Map<string, string>>();
   // Screen Y where the current drag began; the delta from here drives the
@@ -818,14 +825,28 @@ export class UiBottomSheet implements OnDestroy {
   protected readonly paintFrame = effect(() => {
     const height = this.#height();
     const offset = this.dragOffset();
+    const visible = this.#visibleHeight();
     const live = this.#live;
-    this.#paintFrame(live ? live.height : height, live ? live.offset : offset);
+    if (live) {
+      this.#paintFrame(live.height, live.offset, live.visible);
+    } else {
+      this.#paintFrame(height, offset, visible);
+    }
   });
 
-  #paintFrame(height: number | null, offset: number): void {
+  /**
+   * Draws the panel laid out at `height`, `offset` below its place, and at
+   * `visible` when that's set (see #transformAt); the backdrop's dim; and a
+   * glass sheet's opaque layer.
+   */
+  #paintFrame(
+    height: number | null,
+    offset: number,
+    visible: number | null,
+  ): void {
     this.#paint(
       this.panelRef().nativeElement,
-      this.#panelFrame(height, offset),
+      this.#panelFrame(height, offset, visible),
     );
     this.#paint(this.backdropRef().nativeElement, {
       'background-color': this.#backdropColor(offset),
@@ -833,7 +854,7 @@ export class UiBottomSheet implements OnDestroy {
     });
     const opaque = this.opaqueRef()?.nativeElement;
     if (opaque) {
-      const shown = this.#visibleHeight() ?? height;
+      const shown = visible ?? height;
       this.#paint(opaque, { opacity: String(this.#progressAt(shown)) });
     }
   }
@@ -848,6 +869,7 @@ export class UiBottomSheet implements OnDestroy {
   #panelFrame(
     height: number | null,
     offset: number,
+    visible: number | null,
   ): Record<string, string | null> {
     const source = this.#sourceFrame();
     if (source) {
@@ -865,7 +887,7 @@ export class UiBottomSheet implements OnDestroy {
       bottom: `${inset}px`,
       left: `${inset}px`,
       right: `${inset}px`,
-      transform: this.#transformAt(height, offset),
+      transform: this.#transformAt(height, offset, visible),
       height: height === null ? null : `${height - inset}px`,
       opacity: this.#panelOpacity(),
     };
@@ -884,14 +906,17 @@ export class UiBottomSheet implements OnDestroy {
    * size the panel's background and its glass at once, and the content
    * stays laid out to the bottom of the screen as it goes.
    */
-  #transformAt(height: number | null, offset: number): string {
+  #transformAt(
+    height: number | null,
+    offset: number,
+    visible: number | null,
+  ): string {
     if (!this.#presented()) return 'translateY(110%)';
     if (this.#leaving() && !this.#calm()) {
       return offset > 0
         ? `translateY(${Math.max(DISMISS_TRANSLATE, this.#screenHeight())}px)`
         : 'translateY(110%)';
     }
-    const visible = this.#visibleHeight();
     if (visible === null || height === null) return `translateY(${offset}px)`;
     const moved = `translateY(${height - visible + offset}px)`;
     const width = this.#screenWidth();
@@ -1167,10 +1192,18 @@ export class UiBottomSheet implements OnDestroy {
     }
     this.#settleRun++;
     this.#motion.set('drag');
+    // A drag that can resize the sheet is laid out once, at the tallest
+    // detent, from its first move, and follows the finger by its transform,
+    // as #settle moves it: following it by its height laid the panel, its
+    // content and its glass out again on every move.
+    const ordered = this.#ordered();
+    const tallest = this.#detentHeight(ordered[ordered.length - 1]);
+    this.#dragLayout =
+      tallest > this.#detentHeight(ordered[0]) ? tallest : null;
   }
 
   /**
-   * Between the shortest and the tallest detent the sheet's height follows
+   * Between the shortest and the tallest detent the sheet's top follows
    * the finger. Below the shortest it rests there and moves down instead,
    * toward dismissal. It doesn't go above the tallest.
    */
@@ -1179,16 +1212,27 @@ export class UiBottomSheet implements OnDestroy {
     const shortest = this.#detentHeight(ordered[0]);
     const tallest = this.#detentHeight(ordered[ordered.length - 1]);
     const target = this.#dragFrom - (y - this.#dragStartY);
-    this.#live =
-      target > shortest && tallest > shortest
-        ? { height: Math.min(target, tallest), offset: 0 }
-        : {
-            height: this.#restingHeight(ordered[0]),
-            offset: Math.max(0, shortest - target),
-          };
+    const layout = this.#dragLayout;
+    if (layout !== null) {
+      // Laid out at the tallest detent (see #startDrag): only the
+      // transform follows the finger.
+      this.#live = {
+        height: layout,
+        offset: Math.max(0, shortest - target),
+        visible: Math.min(Math.max(target, shortest), tallest),
+      };
+    } else {
+      // A sheet with one height: it rests there and only moves down,
+      // toward dismissal.
+      this.#live = {
+        height: this.#restingHeight(ordered[0]),
+        offset: Math.max(0, shortest - target),
+        visible: null,
+      };
+    }
     // Drawn now, in this move's frame, rather than through #height and
     // dragOffset: Angular would check the sheet for every move, a task later.
-    this.#paintFrame(this.#live.height, this.#live.offset);
+    this.#paintFrame(this.#live.height, this.#live.offset, this.#live.visible);
   }
 
   /**
@@ -1198,9 +1242,20 @@ export class UiBottomSheet implements OnDestroy {
    */
   #commitDrag(): void {
     const live = this.#live;
+    const layout = this.#dragLayout;
+    this.#dragLayout = null;
     if (!live) return;
     this.#live = null;
-    this.#height.set(live.height);
+    if (layout !== null && live.offset > 0) {
+      // Below the shortest detent, toward dismissal: laid out at that
+      // detent again, as the sheet is when it springs back or slides away.
+      this.#height.set(this.#restingHeight(this.#ordered()[0]));
+      this.#visibleHeight.set(null);
+    } else {
+      this.#height.set(live.height);
+      // At the tallest detent it's drawn where it's laid out.
+      this.#visibleHeight.set(live.visible === layout ? null : live.visible);
+    }
     this.dragOffset.set(live.offset);
   }
 
@@ -1276,7 +1331,12 @@ export class UiBottomSheet implements OnDestroy {
     this.detent.set(detent);
     const target = this.#restingHeight(detent);
     const run = ++this.#settleRun;
-    if (this.#reduceMotion() || this.#height() === target) {
+    // At once only when it's drawn there already: a drag up to the tallest
+    // detent leaves it laid out there, but drawn lower (#visibleHeight).
+    if (
+      this.#reduceMotion() ||
+      (this.#height() === target && this.#visibleHeight() === null)
+    ) {
       this.#height.set(target);
       this.#visibleHeight.set(null);
       this.#motion.set('rest');

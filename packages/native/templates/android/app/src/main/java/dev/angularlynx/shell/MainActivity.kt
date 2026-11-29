@@ -190,6 +190,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     private val imagePickerHost = object : ImagePickerModule.Host {
         override fun pickImage(done: (Uri?) -> Unit): Boolean {
             if (imagePicked != null) return false
+            // angular-lynx:image-picker-camera
+            // One of the two at a time, as takePicture checks the other way.
+            if (photoTaken != null) return false
+            // /angular-lynx:image-picker-camera
             imagePicked = done
             imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             return true

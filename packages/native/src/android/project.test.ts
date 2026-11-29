@@ -884,6 +884,10 @@ describe('androidGenerator', () => {
     expect(readFileSync(activity, 'utf8')).toContain(
       'ActivityResultContracts.TakePicture()',
     );
+    // The library picker waits for the camera too.
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'if (photoTaken != null) return false',
+    );
     expect(readFileSync(paths, 'utf8')).toContain('angular-lynx-camera/');
 
     generate({});

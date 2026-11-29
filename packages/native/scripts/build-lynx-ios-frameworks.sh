@@ -135,9 +135,14 @@ for sdk in iphoneos iphonesimulator; do
   destination="generic/platform=iOS"
   [ "$sdk" = iphonesimulator ] && destination="generic/platform=iOS Simulator"
   echo "Building for $sdk"
+  # ENABLE_USER_SCRIPT_SANDBOXING=NO: the host project turns sandboxing on,
+  # as Xcode's template does, and the sandbox stops CocoaPods' "Embed Pods
+  # Frameworks" script from copying the frameworks into Host.app (rsync:
+  # "Operation not permitted" on the CI runner). Host.app is never shipped.
   xcodebuild build -workspace Host.xcworkspace -scheme Host -configuration Release \
     -sdk "$sdk" -destination "$destination" -derivedDataPath dd \
     CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO DEBUG_INFORMATION_FORMAT=dwarf-with-dsym \
+    ENABLE_USER_SCRIPT_SANDBOXING=NO \
     > "build-$sdk.log" 2>&1 || { tail -50 "build-$sdk.log"; exit 1; }
 done
 

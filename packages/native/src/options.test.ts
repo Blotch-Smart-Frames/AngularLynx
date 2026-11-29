@@ -52,6 +52,11 @@ describe('resolveAppOptions', () => {
     expect(() => resolveAppOptions({ nativePlugins: [''] }, defaults)).toThrow(
       NativeConfigError,
     );
+    // Read as given: compact() drops an empty object, which would then pass
+    // as no plugins rather than be rejected.
+    expect(() =>
+      resolveAppOptions({ nativePlugins: {} as unknown as string[] }, defaults),
+    ).toThrow('nativePlugins must list folders relative to the project root');
   });
 
   it('uses package.json version unless it is the 0.0.0 from ng new', () => {

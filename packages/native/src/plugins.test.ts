@@ -239,6 +239,17 @@ describe('readNativePlugins', () => {
     expect(() => read('native/number')).toThrow(/"1" is not a folder inside/);
   });
 
+  it('takes a folder inside the plugin whose name starts with two dots', () => {
+    plugin('native/dots', only('ios', { sourceDir: '..shared' }), {
+      '..shared/Dots.swift': '',
+    });
+    expect(read('native/dots')[0]!.ios!.sourceDir).toBe(
+      path.join(root, 'native/dots/..shared'),
+    );
+    plugin('native/up', only('ios', { sourceDir: '../dots/..shared' }));
+    expect(() => read('native/up')).toThrow(/is not a folder inside/);
+  });
+
   it('rejects a map whose values are not class names', () => {
     plugin('native/values', only('ios', { modules: { Greeter: 1 } }));
     expect(() => read('native/values')).toThrow(
@@ -877,6 +888,23 @@ describe('iosPluginsSwift', () => {
       'config.registerUI(NativeSwitch.self, withName: "native-switch")',
     );
     expect(swift).toContain('  weak var viewController: UIViewController?');
+  });
+
+  it('puts a class named for a Swift keyword in backticks, as its declaration is', () => {
+    plugin(
+      'native/keywords',
+      only('ios', {
+        modules: { Switch: 'switch' },
+        elements: { 'native-in': 'in' },
+      }),
+    );
+    const swift = iosPluginsSwift(read('native/keywords'));
+    expect(swift).toContain(
+      'config.register(`switch`.self, withName: "Switch", param: pluginHost)',
+    );
+    expect(swift).toContain(
+      'config.registerUI(`in`.self, withName: "native-in")',
+    );
   });
 
   it('makes no host for elements alone', () => {

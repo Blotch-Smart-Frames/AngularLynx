@@ -69,7 +69,7 @@ Lynx has no `Intl` on the main thread, where Angular runs, nor on the background
 - With no locale, they use the phone's language (`appLocale`) when the app has its data, and dates are in the phone's time zone, named by `appTimeZone`.
 - The web bundle gets none of it: the browser has `Intl`.
 
-See [Internationalization](https://angularlynx.js.org/guide/i18n#use-intl) for what's approximate and what it adds to the bundle.
+See [Internationalization](https://angularlynx.js.org/guide/i18n/intl) for what's approximate and what it adds to the bundle.
 
 ## Documentation
 

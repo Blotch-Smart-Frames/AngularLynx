@@ -1,6 +1,8 @@
 # Open the app from a link
 
-A deep link is a link that opens your app on a screen: `tickets://events/jazz-night` in a message, an email or a QR code opens the Tickets app on Jazz Night. You give the app a URL scheme in angular.json, and the router does the rest. A link opens the app on its route whether the app was closed or already open.
+A **deep link** is a link that opens your app on a screen. `tickets://events/jazz-night` in a message, an email or a QR code opens the Tickets app on Jazz Night.
+
+You give the app a URL scheme in angular.json, and the router does the rest. A link opens the app on its route whether the app was closed or already open.
 
 <Go example="deep-links" defaultFile="src/app/app.routes.ts" />
 
@@ -20,7 +22,12 @@ List the schemes that open the app in `deepLinkSchemes`, in the `build` target's
 }
 ```
 
-`ng build --platform` registers each one with the phone: as a URL type in Info.plist on iOS, and as an intent filter on the app's activity on Android. Pick a scheme no other app is likely to use, such as your app's name. When two apps claim one, the phone picks either.
+`ng build --platform` registers each one with the phone:
+
+- **iOS:** as a URL type in Info.plist.
+- **Android:** as an intent filter on the app's activity.
+
+Pick a scheme no other app is likely to use, such as your app's name. When two apps claim one, the phone picks either.
 
 ## Links open their route
 
@@ -49,7 +56,7 @@ export class EventDetail {
 }
 ```
 
-- **A link that starts the app** makes its route the first screen, as an address does when you open a page in a browser. The app doesn't draw the home screen first, and there's nothing under the link's screen: back leaves the app, as it does from any first screen.
+- **A link that starts the app** makes its route the first screen, as an address does when you open a page in a browser. The app doesn't draw the home screen first. There's nothing under the link's screen, so back leaves the app, as it does from any first screen.
 - **A link while the app is open,** in front or in the background, navigates there from wherever the app is, as a `routerLink` does. Back goes to where the person was.
 - **A link no route matches** leaves the app where it is. If it started the app, the app starts at `/` instead, and logs a warning that names the link. Add a `**` route to show a page of your own for these.
 
@@ -81,7 +88,18 @@ The phone only trusts the domain once the domain names the app. `ng build --plat
 | iOS      | `dist/ios/.well-known/apple-app-site-association` | `ios.teamId` and `appId`                                                   |
 | Android  | `dist/android/.well-known/assetlinks.json`        | `appId` and the SHA-256 fingerprint of the certificate that signed the app |
 
-Serve each one at that path on every domain (for `*.example.com`, on `example.com`), over https, as `application/json` and with no redirect. iOS fetches it through Apple's servers when the app is installed, so a change can take a day to reach phones. Without `ios.teamId`, the iOS file has `TEAM_ID` where the team goes. The Android build reads the fingerprint from the app with the Android SDK's `apksigner`. An app installed from Google Play is signed with Google's key instead of your upload key, so add that key's fingerprint too, from Play Console → Test and release → App integrity → App signing.
+Serve each one at that path on every domain (for `*.example.com`, on `example.com`):
+
+- over https
+- as `application/json`
+- with no redirect
+
+Some details per platform:
+
+- **iOS fetches the file through Apple's servers** when the app is installed, so a change can take a day to reach phones.
+- **Without `ios.teamId`**, the iOS file has `TEAM_ID` where the team goes.
+- **The Android build reads the fingerprint** from the app with the Android SDK's `apksigner`.
+- **Google Play signs the app with Google's key**, not your upload key. Add that key's fingerprint too, from Play Console → Test and release → App integrity → App signing.
 
 Every path on the domain opens the app. To leave some to the browser, narrow `components` in the iOS file on your site, or send those links back out with `provideDeepLinkRoute()` and [`LynxLinking.openURL()`](/api/angular-lynx/linking).
 
@@ -139,7 +157,11 @@ export class App {
 }
 ```
 
-They're React Native's `Linking.getInitialURL()` and `url` event. `getInitialURL()` answers straight away, since the app is given the link before it starts, and stays the same for as long as the app runs. `onURL()` never gets that first link. A link that arrives while the app is still starting waits for the first `onURL()` handler, so none is lost. A handler registered in a constructor goes when its component or service is destroyed, and `onURL()` returns a function that removes it sooner.
+They're React Native's `Linking.getInitialURL()` and `url` event.
+
+- **`getInitialURL()` answers straight away**, since the app is given the link before it starts. It stays the same for as long as the app runs.
+- **`onURL()` never gets that first link.** A link that arrives while the app is still starting waits for the first `onURL()` handler, so none is lost.
+- **A handler registered in a constructor goes** when its component or service is destroyed. `onURL()` returns a function that removes it sooner.
 
 Both work without the router too. With it, the router still navigates: return `null` from `provideDeepLinkRoute()` for the links you handle yourself.
 
@@ -155,7 +177,10 @@ ng build --platform android --run
 adb shell am start -a android.intent.action.VIEW -d 'tickets://events/jazz-night?seat=4'
 ```
 
-The Simulator may ask "Open in Tickets?" before handing the link over. Run the command with the app closed to see a link start it, and again with it open. On a phone, send yourself the link in a message, or open it from a QR code. After changing `deepLinkSchemes`, build the app again: the schemes are compiled into it.
+- The Simulator may ask "Open in Tickets?" before handing the link over.
+- Run the command with the app closed to see a link start it, and again with it open.
+- On a phone, send yourself the link in a message, or open it from a QR code.
+- After changing `deepLinkSchemes`, build the app again: the schemes are compiled into it.
 
 ## In the web preview, Lynx Explorer and tests
 
@@ -193,6 +218,6 @@ it('shows the event a link opens while the app is open', async () => {
 ## Related
 
 - [`LynxLinking` reference](/api/angular-lynx/linking)
-- [`provideDeepLinkRoute()` reference](/api/angular-lynx/routing#providedeeplinkroute)
+- [`provideDeepLinkRoute()` reference](/api/angular-lynx/routing/#providedeeplinkroute)
 - [Open links outside the app](/guide/open-links)
 - [Build options](/api/build/#native-app-options)

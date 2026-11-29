@@ -93,10 +93,10 @@ Lynx has its own CSS engine. It supports most layout CSS, but its defaults diffe
 - **Elements stack vertically** by default (`display: linear`). Add `display: flex` (Tailwind's `flex`) for flexbox.
 - **`box-sizing` is `border-box`**, and margins don't collapse.
 - **Only `font-size` is inherited.** A `font-size` on a `<view>` reaches the `<text>` inside it, but a `color` there doesn't color it.
-- **`rem` is 14px**, not 16px.
+- **`rem` is 14px**, not 16px. The [UI components' theme](/dolan/theming) makes it 16px.
 - **Some features are missing:** `:hover`, `::before`, `@media` and `!important`.
 
-[CSS on Lynx](/guide/styling) covers every difference. [Tailwind CSS](/guide/tailwindcss) 4 works as on the web: the build adapts its CSS for Lynx.
+[CSS on Lynx](/guide/styling/) covers every difference. [Tailwind CSS](/guide/tailwindcss) 4 works as on the web: the build adapts its CSS for Lynx.
 
 ## The JavaScript environment
 
@@ -115,18 +115,18 @@ Libraries that touch the DOM, or depend on browser APIs, won't work. That includ
 | `input()`, `output()`, `model()`, queries                           |   ✅   |                                                                                                                                                                                   |
 | `@if`, `@for`, `@switch`, `@let`                                    |   ✅   |                                                                                                                                                                                   |
 | Pipes                                                               |   ✅   |                                                                                                                                                                                   |
-| Libraries that use `Intl`                                           |   ⚠️   | Add `Intl` with the [`intl` build option](/guide/i18n#use-intl)                                                                                                                   |
+| Libraries that use `Intl`                                           |   ⚠️   | Add `Intl` with the [`intl` build option](/guide/i18n/intl)                                                                                                                       |
 | Content projection (`<ng-content>`)                                 |   ✅   | [Content projection](/guide/content-projection)                                                                                                                                   |
 | `ViewContainerRef.createComponent()`                                |   ✅   |                                                                                                                                                                                   |
 | Change detection                                                    |   ⚠️   | Zoneless only. Use signals, `toSignal()` or the `async` pipe                                                                                                                      |
 | HTML tags                                                           |   ⚠️   | Render as a `<view>`, `<text>` or `<image>`, with the browser's styles for inline text tags (`<b>`, `<code>`, `<a href>`…) but no others. [HTML tags](/guide/elements/#html-tags) |
 | Event bindings                                                      |   ⚠️   | `bind*`/`catch*` names, and DOM names Lynx also sends. [Events](/guide/elements/event-handling)                                                                                   |
-| Component styles                                                    |   ✅   | Scoped as on the web. `ShadowDom` falls back to `None`, and stylesheets must be plain CSS. [CSS on Lynx](/guide/styling#component-styles)                                         |
-| Router                                                              |   ⚠️   | No URL bar. `routerLink` works on any element. [Routing](/guide/routing)                                                                                                          |
+| Component styles                                                    |   ✅   | Scoped as on the web. `ShadowDom` falls back to `None`, and stylesheets must be plain CSS. [CSS on Lynx](/guide/styling/component-styles)                                         |
+| Router                                                              |   ⚠️   | No URL bar. `routerLink` works on any element. [Routing](/guide/routing/)                                                                                                         |
 | Lazy routes and `@defer`                                            |   ⚠️   | Code isn't split into separate files. Every `@defer` trigger works. [`@defer`](/guide/defer)                                                                                      |
 | Reactive, template-driven and signal forms                          |   ⚠️   | On `<input>` and `<textarea>`. No native checkbox, radio or select. [Forms](/guide/forms)                                                                                         |
 | `@boundary` error boundaries (Angular 22.2)                         |   ✅   | [Handling errors](/guide/error-handling)                                                                                                                                          |
-| `i18n` attributes and `$localize`                                   |   ⚠️   | Translations load at runtime, not at build time. [Internationalization](/guide/i18n)                                                                                              |
+| `i18n` attributes and `$localize`                                   |   ⚠️   | Translations load at runtime, not at build time. [Internationalization](/guide/i18n/)                                                                                             |
 | `@angular/animations`                                               |   ❌   | Use CSS transitions or `LynxTransition`. [Animations](/guide/animations/)                                                                                                         |
 | `HttpClient`, `httpResource`, `fetch`                               |   ⚠️   | Absolute URLs only, and no `Blob` or `FormData` bodies. [HTTP requests](/guide/http)                                                                                              |
 | Zone.js, `NgZone`                                                   |   ❌   |                                                                                                                                                                                   |

@@ -86,7 +86,15 @@ export default defineConfig({
         { text: 'Overview', link: '/dolan/' },
         { text: 'Theming', link: '/dolan/theming' },
         { text: 'Dynamic Color', link: '/dolan/dynamic-color' },
-        { text: 'CLI', link: '/dolan/cli' },
+        {
+          text: 'CLI',
+          collapsed: true,
+          items: [
+            { text: 'Overview', link: '/dolan/cli/' },
+            { text: 'Components', link: '/dolan/cli/components' },
+            { text: 'Updates', link: '/dolan/cli/updates' },
+          ],
+        },
         { dividerType: 'solid' },
         { sectionHeaderText: 'General' },
         { text: 'Button', link: '/dolan/button' },
@@ -190,13 +198,33 @@ export default defineConfig({
         { text: 'Elements and Layout', link: '/guide/elements/' },
         { text: 'Taps and Events', link: '/guide/elements/event-handling' },
         { text: 'Gestures', link: '/guide/gestures/' },
+        {
+          text: 'Canvas',
+          collapsed: true,
+          items: [
+            { text: 'Draw on a Canvas', link: '/guide/canvas/' },
+            { text: 'Draw in 3D', link: '/guide/canvas/3d' },
+            { text: 'Images, Videos and Saving', link: '/guide/canvas/media' },
+          ],
+        },
         { text: 'Content Projection', link: '/guide/content-projection' },
         { text: 'Dialogs and Overlays', link: '/guide/overlays' },
         { text: 'Forms', link: '/guide/forms' },
         { text: 'Accessibility', link: '/guide/accessibility' },
         { dividerType: 'solid' },
         { sectionHeaderText: 'Style' },
-        { text: 'CSS on Lynx', link: '/guide/styling' },
+        {
+          text: 'CSS on Lynx',
+          collapsed: true,
+          items: [
+            { text: 'Overview', link: '/guide/styling/' },
+            { text: 'Text Inheritance', link: '/guide/styling/inheritance' },
+            {
+              text: 'Component Styles',
+              link: '/guide/styling/component-styles',
+            },
+          ],
+        },
         { text: 'Tailwind CSS', link: '/guide/tailwindcss' },
         { text: 'CSS Modules', link: '/guide/css-modules' },
         { text: 'Dark Mode', link: '/guide/dark-mode' },
@@ -219,7 +247,15 @@ export default defineConfig({
         },
         { dividerType: 'solid' },
         { sectionHeaderText: 'App Features' },
-        { text: 'Routing', link: '/guide/routing' },
+        {
+          text: 'Routing',
+          collapsed: true,
+          items: [
+            { text: 'Overview', link: '/guide/routing/' },
+            { text: 'Slide Screens In and Out', link: '/guide/routing/stack' },
+            { text: 'Keep Each Tab Alive', link: '/guide/routing/tabs' },
+          ],
+        },
         { text: 'HTTP Requests', link: '/guide/http' },
         { text: 'Sign In with a Web Page', link: '/guide/web-sign-in' },
         { text: 'Open Links Outside the App', link: '/guide/open-links' },
@@ -236,7 +272,15 @@ export default defineConfig({
         { text: 'Share Files and Links', link: '/guide/share' },
         { text: '@defer', link: '/guide/defer' },
         { text: 'Visibility Detection', link: '/guide/exposure' },
-        { text: 'Internationalization', link: '/guide/i18n' },
+        {
+          text: 'Internationalization',
+          collapsed: true,
+          items: [
+            { text: 'Overview', link: '/guide/i18n/' },
+            { text: 'Read and Switch the Locale', link: '/guide/i18n/locale' },
+            { text: 'Use Intl', link: '/guide/i18n/intl' },
+          ],
+        },
         { dividerType: 'solid' },
         { sectionHeaderText: 'Debug & Test' },
         { text: 'Debugging', link: '/guide/debugging' },
@@ -261,6 +305,14 @@ export default defineConfig({
           collapsed: true,
           items: [
             { text: 'Overview', link: '/guide/embedding/' },
+            {
+              text: 'Back Button, Memory and Splash',
+              link: '/guide/embedding/shell-module',
+            },
+            {
+              text: 'Connect Native Features',
+              link: '/guide/embedding/app-features',
+            },
             {
               text: 'Pass Data from Native',
               link: '/guide/embedding/host-data',
@@ -288,7 +340,25 @@ export default defineConfig({
           collapsed: false,
           items: [
             { text: 'Bootstrap', link: '/api/angular-lynx/bootstrap' },
-            { text: 'Routing', link: '/api/angular-lynx/routing' },
+            {
+              text: 'Routing',
+              collapsed: true,
+              items: [
+                { text: 'Overview', link: '/api/angular-lynx/routing/' },
+                {
+                  text: 'Stack Outlet',
+                  link: '/api/angular-lynx/routing/stack-outlet',
+                },
+                {
+                  text: 'Tab Outlet',
+                  link: '/api/angular-lynx/routing/tab-outlet',
+                },
+                {
+                  text: 'Location and Route Reuse',
+                  link: '/api/angular-lynx/routing/location',
+                },
+              ],
+            },
             { text: 'Elements', link: '/api/angular-lynx/elements' },
             {
               text: 'Element Events',

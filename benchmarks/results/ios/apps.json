@@ -1,7 +1,7 @@
 {
   "angular-lynx": {
     "label": "AngularLynx",
-    "versions": "AngularLynx master (22.2.26 + #438, #439 on 17 November; 22.3.1 at a5854d36 on 27 and 28 November, at 85eaa27e for Ionic Angular on 28 and 29 November), Angular 22.2.6 then 22.3.0, Lynx 4.1.0",
+    "versions": "AngularLynx master (22.2.26 + #438, #439 on 17 November; 22.3.1 at a5854d36 on 27 and 28 November, at 85eaa27e for Ionic Angular on 28 and 29 November, at 67dae6dd for Flutter on 29 November), Angular 22.2.6 then 22.3.0, Lynx 4.1.0",
     "notes": "The port, built with ng build --platform ios"
   },
   "react-lynx": {
@@ -33,5 +33,10 @@
     "label": "Ionic Angular",
     "versions": "@ionic/angular 9.0.14, Capacitor 8.6.3, Angular 22.3.0, WKWebView",
     "notes": "The port, made with ionic start (Angular, standalone) and built with Capacitor"
+  },
+  "flutter": {
+    "label": "Flutter",
+    "versions": "Flutter 3.50.1 (Impeller), Dart 3.14.0, material_ui 1.11.1, cupertino_ui 1.1.7",
+    "notes": "The port, made with flutter create; Flutter draws every widget itself, including its Material and Cupertino ones"
   }
 }

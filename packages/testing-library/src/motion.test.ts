@@ -165,7 +165,9 @@ describe('LynxMotion under the testing library', () => {
     const { componentRef } = await render(Host);
     await settle();
     const env = (globalThis as any).lynxTestingEnv;
-    /** The listeners on the shells' event, on the background thread. */
+    /**
+     * The listeners on the shells' event, on the background thread.
+     */
     const listeners = (): unknown[] =>
       env.backgroundThread.globalThis.lynx.getJSModule('GlobalEventEmitter')
         .listeners['angularLynxMotion'] ?? [];

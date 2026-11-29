@@ -772,6 +772,23 @@ describe('LynxGeolocation', () => {
       expect(listeners.size).toBe(0);
     });
 
+    it('hands no position the browser had queued to a watch whose owner went', async () => {
+      const { watchers } = stubBrowser();
+      const { geolocation } = await create();
+      const parent = TestBed.inject(EnvironmentInjector);
+      const injector = createEnvironmentInjector([], parent);
+      const positions: unknown[] = [];
+      const started = runInInjectionContext(injector, () =>
+        geolocation.watchPosition({}, (p) => positions.push(p)),
+      );
+      // The browser's callback, saved before the watch is cleared.
+      const [, watcher] = [...watchers][0]!;
+      injector.destroy();
+      await started;
+      watcher.ok(browserPosition);
+      expect(positions).toEqual([]);
+    });
+
     it('hands a stopped watch no position the browser still calls it with', async () => {
       const { watchers } = stubBrowser();
       const { geolocation } = await create();

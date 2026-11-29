@@ -35,7 +35,7 @@ import { Shops, type Shop } from './shops';
   template: `
     <view (bindtap)="find()"><text>Find shops near me</text></view>
     @if (problem() === 'denied') {
-      <text>Allow location in Settings to see shops near you.</text>
+      <text>Allow location to see shops near you.</text>
     }
     @for (shop of shops(); track shop.id) {
       <text>{{ shop.name }}</text>

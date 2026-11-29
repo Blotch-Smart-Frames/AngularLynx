@@ -165,7 +165,13 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
             }
             try {
                 val consumed = dispatcher.onTouchEvent(ev, host)
-                if (!consumed) return super.dispatchTouchEvent(ev)
+                if (!consumed) {
+                    val handled = super.dispatchTouchEvent(ev)
+                    // A DOWN nothing takes makes this frame no touch target, and the touch's UP
+                    // or CANCEL go elsewhere: the dispatcher leaves the context now instead.
+                    if (!handled && action == MotionEvent.ACTION_DOWN) dispatcher.endTouch()
+                    return handled
+                }
                 if (dispatcher.blockNativeEvent(ev)) {
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }

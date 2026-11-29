@@ -1117,6 +1117,11 @@ describe('androidGenerator', () => {
     expect(frame).toMatch(
       /override fun onDetachedFromWindow\(\) \{\s*dispatcher\.endTouch\(\)/,
     );
+    // A DOWN neither Lynx nor a view in the frame takes sends the frame no
+    // UP or CANCEL, so it leaves then.
+    expect(frame).toContain(
+      'if (!handled && action == MotionEvent.ACTION_DOWN) dispatcher.endTouch()',
+    );
   });
 
   it("leaves Lynx's INFO lines out of a release build's Android log", () => {

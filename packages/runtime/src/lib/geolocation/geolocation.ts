@@ -46,8 +46,8 @@ const UNAVAILABLE_MESSAGE =
  *   yet, a moment after the service is created).
  *   {@link LynxGeolocation.requestPermission} asks.
  * - `denied`: the person refused, or a policy such as parental controls
- *   forbids it. The system doesn't ask again: the person has to allow it in
- *   Settings.
+ *   forbids it. iOS doesn't ask again, and Android stops asking after a
+ *   second refusal: the person then has to allow it in Settings.
  * - `approximate`: allowed, but only to within a few kilometers (iOS's
  *   Precise Location turned off, or Android 12's "Approximate" choice).
  * - `precise`: allowed, as closely as the phone can tell.
@@ -582,9 +582,12 @@ export class LynxGeolocation {
 
   /**
    * Asks the person whether the app may find the phone, if they haven't been
-   * asked, and resolves with the {@link state} after they answer. Once
-   * they've refused, the system doesn't ask again: it stays `denied` until
-   * they allow it in Settings.
+   * asked, and resolves with the {@link state} after they answer. iOS asks
+   * once; Android asks again after a first refusal, and stops after a
+   * second, when it stays `denied` until the person allows it in Settings.
+   * In the web preview it reads the location, since a browser asks only
+   * then: it can take up to 10 seconds even once the browser has its
+   * answer, so show the app as busy meanwhile.
    *
    * {@link getCurrentPosition} and {@link watchPosition} ask by themselves.
    * Call this first to ask at a moment of the app's choosing, such as after

@@ -562,9 +562,9 @@ export const TapCaption = () => {
     <p className={styles['caption']}>
       {devices.join(', ')}, iOS {builds.join(', ')},{' '}
       {dateRange(taps.map((tap) => tap.timestamp))}. Median / p90 of every tap
-      the app answered, in milliseconds unless it says frames, with how many taps
-      that was; a tap that never changed the screen is counted as missed. Each row is one session, the two
-      apps launched in turn. Release builds.{' '}
+      the app answered, in milliseconds unless it says frames, with how many
+      taps that was; a tap that never changed the screen is counted as missed.
+      Each row is one session, the two apps launched in turn. Release builds.{' '}
       <a href="/guide/benchmarks#responding-to-a-tap">How we measured</a>
     </p>
   );

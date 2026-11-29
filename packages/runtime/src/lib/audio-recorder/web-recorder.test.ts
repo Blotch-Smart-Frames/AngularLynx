@@ -41,6 +41,8 @@ const fakeWindow = (
     failingClose?: boolean;
     noPermissions?: boolean;
     noMediaRecorder?: boolean;
+    noDocument?: boolean;
+    brokenRecorder?: 'constructor' | 'start' | 'silent';
   } = {},
 ) => {
   class FakeMediaRecorder implements Recorder {
@@ -53,6 +55,9 @@ const fakeWindow = (
       _stream: unknown,
       readonly options?: { mimeType?: string },
     ) {
+      if (overrides.brokenRecorder === 'constructor') {
+        throw new Error('Not this stream');
+      }
       this.mimeType = options?.mimeType ?? '';
       recorders.push(this);
     }
@@ -60,6 +65,9 @@ const fakeWindow = (
       ? undefined
       : (type: string) => (overrides.supported ?? ['audio/mp4']).includes(type);
     start() {
+      if (overrides.brokenRecorder === 'start') throw new Error('No encoder');
+      // oxlint-disable-next-line no-throw-literal -- a browser can throw anything
+      if (overrides.brokenRecorder === 'silent') throw undefined;
       this.state = 'recording';
     }
     pause() {
@@ -106,6 +114,8 @@ const fakeWindow = (
     ...(!overrides.noMediaRecorder && { MediaRecorder: FakeMediaRecorder }),
     ...(!overrides.noAudioContext && { AudioContext: FakeAudioContext }),
     URL: { createObjectURL: () => `blob:recording-${++urls}` },
+    performance: { now: () => Date.now() },
+    ...(!overrides.noDocument && { document: page }),
     setInterval: (handler: () => void) => {
       const id = ++nextInterval;
       intervals.set(id, handler);
@@ -113,6 +123,19 @@ const fakeWindow = (
     },
     clearInterval: (id: number) => void intervals.delete(id),
   };
+};
+
+/** The page's document, whose visibility a spec changes with hide(). */
+let page: {
+  hidden: boolean;
+  listeners: Set<() => void>;
+  addEventListener(type: string, listener: () => void): void;
+  removeEventListener(type: string, listener: () => void): void;
+};
+
+const hide = () => {
+  page.hidden = true;
+  for (const listener of page.listeners) listener();
 };
 
 const tick = () => {
@@ -130,6 +153,12 @@ const sink = () => {
 };
 
 beforeEach(() => {
+  page = {
+    hidden: false,
+    listeners: new Set(),
+    addEventListener: (_type, listener) => page.listeners.add(listener),
+    removeEventListener: (_type, listener) => page.listeners.delete(listener),
+  };
   recorders = [];
   tracksStopped = 0;
   intervals = new Map();
@@ -286,7 +315,10 @@ describe('the web preview recorder', () => {
   });
 
   it('says so when the recorder fails as it stops', async () => {
-    stopRecorder = (recorder) => recorder.onerror?.({});
+    stopRecorder = (recorder) => {
+      recorder.onerror?.({});
+      recorder.onstop?.();
+    };
     const host = browserHost(fakeWindow() as never);
     const { sink: s, events } = sink();
     await host.start(1, { maxDuration: 100 }, s);
@@ -302,8 +334,10 @@ describe('the web preview recorder', () => {
         }),
       },
     ]);
-    stopRecorder = (recorder) =>
+    stopRecorder = (recorder) => {
       recorder.onerror?.({ error: { message: 'Disk full' } });
+      recorder.onstop?.();
+    };
     const other = browserHost(fakeWindow() as never);
     await other.start(1, {}, sink().sink);
     await expect(other.stop()).rejects.toMatchObject({ message: 'Disk full' });
@@ -441,13 +475,160 @@ describe('the web preview recorder', () => {
       }) as never,
     );
     expect(await refused.requestPermission()).toBe('denied');
-    expect(await refused.permission()).toBe('denied');
+    // The browser's own answer wins, since the person can change it there.
+    expect(await refused.permission()).toBe('undetermined');
+    const firefox = browserHost(
+      fakeWindow({
+        noPermissions: true,
+        getUserMedia: () =>
+          Promise.reject(
+            Object.assign(new Error('no'), { name: 'NotAllowedError' }),
+          ),
+      }) as never,
+    );
+    expect(await firefox.requestPermission()).toBe('denied');
+    expect(await firefox.permission()).toBe('denied');
+  });
+
+  it("doesn't take a microphone in use for a refusal", async () => {
+    const host = browserHost(
+      fakeWindow({
+        noPermissions: true,
+        getUserMedia: () =>
+          Promise.reject(
+            Object.assign(new Error('In use'), { name: 'NotReadableError' }),
+          ),
+      }) as never,
+    );
+    expect(await host.requestPermission()).toBe('undetermined');
+    await expect(host.start(1, {}, sink().sink)).rejects.toMatchObject({
+      code: 'failed',
+    });
+    expect(await host.permission()).toBe('undetermined');
+  });
+
+  it("lets go of the microphone when the recorder can't start", async () => {
+    for (const brokenRecorder of ['constructor', 'start'] as const) {
+      tracksStopped = 0;
+      const host = browserHost(fakeWindow({ brokenRecorder }) as never);
+      await expect(host.start(1, {}, sink().sink)).rejects.toMatchObject({
+        code: 'failed',
+        message: brokenRecorder === 'start' ? 'No encoder' : 'Not this stream',
+      });
+      expect(tracksStopped).toBe(1);
+      expect(intervals.size).toBe(0);
+      expect(page.listeners.size).toBe(0);
+    }
+    const silent = browserHost(
+      fakeWindow({ brokenRecorder: 'silent' }) as never,
+    );
+    await expect(silent.start(1, {}, sink().sink)).rejects.toMatchObject({
+      message: "The browser couldn't start recording.",
+    });
+  });
+
+  it('pauses when the page goes to the background, and resumes when asked', async () => {
+    const host = browserHost(fakeWindow() as never);
+    const { sink: s, events } = sink();
+    await host.start(1, {}, s);
+    vi.setSystemTime(300);
+    hide();
+    expect(events).toEqual(['paused']);
+    expect(recorders[0]!.state).toBe('paused');
+    // Hidden again while paused tells nobody.
+    hide();
+    expect(events).toEqual(['paused']);
+    page.hidden = false;
+    for (const listener of page.listeners) listener();
+    vi.setSystemTime(5000);
+    await host.resume();
+    vi.setSystemTime(5200);
+    expect((await host.stop()).durationMs).toBe(500);
+    expect(page.listeners.size).toBe(0);
+  });
+
+  it('starts paused in a page that went to the background meanwhile', async () => {
+    page.hidden = true;
+    const host = browserHost(fakeWindow() as never);
+    const { sink: s, events } = sink();
+    await host.start(1, {}, s);
+    expect(events).toEqual(['paused']);
+    expect(recorders[0]!.state).toBe('paused');
+  });
+
+  it('records without a page document to watch', async () => {
+    const host = browserHost(fakeWindow({ noDocument: true }) as never);
+    await host.start(1, {}, sink().sink);
+    expect((await host.stop()).mimeType).toBe('audio/mp4');
+  });
+
+  it('ends when the browser stops the recorder by itself', async () => {
+    const host = browserHost(fakeWindow() as never);
+    const { sink: s, events } = sink();
+    await host.start(1, {}, s);
+    vi.setSystemTime(700);
+    // The microphone's track ending, as unplugging it does.
+    recorders[0]!.state = 'inactive';
+    stopRecorder(recorders[0]!);
+    expect(events).toEqual([
+      { clip: expect.objectContaining({ durationMs: 700, size: 2 }) },
+    ]);
+    expect(tracksStopped).toBe(1);
+    expect((await host.stop()).durationMs).toBe(700);
+    // A late tick sends nothing.
+    tick();
+    expect(events).toHaveLength(1);
+  });
+
+  it('ends with the error the recorder gave, whether asked to stop or not', async () => {
+    const host = browserHost(fakeWindow() as never);
+    const { sink: s, events } = sink();
+    await host.start(1, {}, s);
+    recorders[0]!.onerror?.({ error: { message: 'Encoder failed' } });
+    recorders[0]!.state = 'inactive';
+    recorders[0]!.onstop?.();
+    expect(events).toEqual([
+      { error: expect.objectContaining({ message: 'Encoder failed' }) },
+    ]);
+    await expect(host.stop()).rejects.toMatchObject({
+      message: 'Encoder failed',
+    });
+  });
+
+  it('keeps no clip of a recording canceled while it stopped at maxDuration', async () => {
+    let stopNow: (() => void) | undefined;
+    stopRecorder = (recorder) => {
+      stopNow = () => {
+        recorder.ondataavailable?.({ data: new Blob([new Uint8Array([1])]) });
+        recorder.onstop?.();
+      };
+    };
+    const host = browserHost(fakeWindow() as never);
+    const { sink: s, events } = sink();
+    await host.start(1, { maxDuration: 100 }, s);
+    vi.setSystemTime(200);
+    tick();
+    const canceled = host.cancel();
+    stopNow!();
+    await canceled;
+    expect(events).toEqual([]);
+    expect(urls).toBe(0);
+    // The next recording hears none of the canceled one's ticks.
+    const next = sink();
+    stopRecorder = (recorder) => recorder.onstop?.();
+    await host.start(2, {}, next.sink);
+    vi.setSystemTime(300);
+    tick();
+    expect(next.events).toEqual([
+      { level: expect.any(Number), durationMs: 100 },
+    ]);
   });
 
   it('rejects a start the person refuses with denied', async () => {
     for (const name of ['NotAllowedError', 'SecurityError']) {
       const host = browserHost(
         fakeWindow({
+          noPermissions: true,
           getUserMedia: () =>
             Promise.reject(Object.assign(new Error('no'), { name })),
         }) as never,

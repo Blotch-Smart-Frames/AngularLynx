@@ -64,6 +64,14 @@ type WebWindow = {
   };
   readonly AudioContext?: new () => WebAudioContext;
   readonly URL: { createObjectURL(blob: Blob): string };
+  /** The page's own document, whose visibility pauses a recording. */
+  readonly document?: {
+    readonly hidden: boolean;
+    addEventListener(type: 'visibilitychange', listener: () => void): void;
+    removeEventListener(type: 'visibilitychange', listener: () => void): void;
+  };
+  /** A clock the system's time changes can't move, for a recording's length. */
+  readonly performance: { now(): number };
   setInterval(handler: () => void, ms: number): number;
   clearInterval(id: number): void;
 };
@@ -146,6 +154,31 @@ export const webRecorderHost = (): WebRecorderHost | undefined => {
   return web ? browserHost(web) : undefined;
 };
 
+/** A recording in the page, from its microphone to its clip. */
+type Session = {
+  readonly recorder: WebMediaRecorder;
+  readonly stream: WebMediaStream;
+  readonly context: WebAudioContext | undefined;
+  readonly chunks: Blob[];
+  readonly sink: RecordingSink;
+  readonly maxDuration: number | undefined;
+  timer: number | undefined;
+  /** How long it recorded before its latest start or resume. */
+  recorded: number;
+  /** When it last started or resumed, or undefined while paused. */
+  since: number | undefined;
+  /** Whether stop() or cancel() asked it to end, rather than it ending itself. */
+  requested: boolean;
+  canceled: boolean;
+  /** Why the browser ended it, once its recorder failed. */
+  error?: AudioRecorderError;
+  /** Settles with the clip once the recorder has stopped, for any reason. */
+  readonly done: Promise<RawClip>;
+  settled: boolean;
+  settle(result: { clip: RawClip } | { error: AudioRecorderError }): void;
+  readonly hidden: () => void;
+};
+
 /** The recorder of the page `web` is, exported for its tests. */
 export const browserHost = (web: WebWindow): RecorderHost => {
   const unavailable = () =>
@@ -155,92 +188,198 @@ export const browserHost = (web: WebWindow): RecorderHost => {
     );
   const supported = () =>
     web.MediaRecorder !== undefined && web.navigator.mediaDevices !== undefined;
-  /** Whether the person refused when this page asked. */
+  /**
+   * Whether the person refused when this page asked, for a browser that
+   * can't say (Firefox has no microphone permission to query).
+   */
   let refused = false;
-  let session:
-    | {
-        readonly recorder: WebMediaRecorder;
-        readonly stream: WebMediaStream;
-        readonly context?: WebAudioContext;
-        readonly chunks: Blob[];
-        readonly sink: RecordingSink;
-        readonly maxDuration?: number;
-        readonly timer: number;
-        /** How long it recorded before its latest start or resume. */
-        recorded: number;
-        /** When it last started or resumed, or undefined while paused. */
-        since: number | undefined;
-        /** Settles with the clip once the recorder stops. */
-        finished?: Promise<RawClip>;
-      }
-    | undefined;
+  let session: Session | undefined;
 
   /** The clips' bytes, by their blob: URL. */
   const blobs = new Map<string, Blob>();
 
-  const elapsed = (s: NonNullable<typeof session>): number =>
-    s.recorded + (s.since === undefined ? 0 : Date.now() - s.since);
+  const now = () => web.performance.now();
 
-  const release = (s: NonNullable<typeof session>) => {
-    web.clearInterval(s.timer);
+  const elapsed = (s: Session): number =>
+    s.recorded + (s.since === undefined ? 0 : now() - s.since);
+
+  /** Lets go of the microphone, the meter and the visibility listener. */
+  const release = (s: Session) => {
+    if (s.timer !== undefined) web.clearInterval(s.timer);
+    s.timer = undefined;
+    web.document?.removeEventListener('visibilitychange', s.hidden);
     for (const track of s.stream.getTracks()) track.stop();
     void s.context?.close().catch(() => {});
   };
 
-  /**
-   * Stops the recorder, and resolves with the clip it made.
-   */
-  const finish = (): Promise<RawClip> => {
-    const s = session!;
-    if (s.finished) return s.finished;
-    const durationMs = Math.round(elapsed(s));
+  const pause = (s: Session) => {
+    if (s.since === undefined || s.requested || s.settled) return;
+    s.recorder.pause();
+    s.recorded = elapsed(s);
     s.since = undefined;
-    s.recorded = durationMs;
-    s.finished = new Promise<RawClip>((resolve, reject) => {
-      s.recorder.onstop = () => {
-        release(s);
-        const mimeType = baseType(
-          s.recorder.mimeType || s.chunks[0]?.type || '',
-        );
-        const blob = new Blob(s.chunks, { type: mimeType });
-        const uri = web.URL.createObjectURL(blob);
-        // blob() hands back the bytes themselves: they're the page's already.
-        blobs.set(uri, blob);
-        resolve({
-          uri,
-          name: `recording-${Date.now()}.${EXTENSIONS[mimeType] ?? 'webm'}`,
-          durationMs,
-          mimeType,
-          size: blob.size,
-        });
-      };
-      s.recorder.onerror = (event) =>
-        reject(
-          new AudioRecorderError(
-            'failed',
-            event.error?.message ?? "The browser couldn't record.",
-          ),
-        );
+  };
+
+  /** Asks the recorder to stop, and resolves with the clip it made. */
+  const finish = (s: Session): Promise<RawClip> => {
+    if (!s.settled && s.recorder.state !== 'inactive') {
+      s.recorded = elapsed(s);
+      s.since = undefined;
       s.recorder.stop();
+    }
+    return s.done;
+  };
+
+  /** Microphone access the person refused, as getUserMedia() names it. */
+  const isRefusal = (error: unknown) => {
+    const name = (error as { name?: string } | undefined)?.name;
+    return name === 'NotAllowedError' || name === 'SecurityError';
+  };
+
+  const permission = async (): Promise<MicrophonePermission> => {
+    if (!supported()) return 'unsupported';
+    try {
+      // The browser's answer first: the person can change it in the
+      // browser's settings after refusing here.
+      const status = await web.navigator.permissions?.query({
+        name: 'microphone',
+      });
+      if (status?.state === 'granted') return 'granted';
+      if (status?.state === 'denied') return 'denied';
+      if (status?.state === 'prompt') return 'undetermined';
+    } catch {
+      // Firefox doesn't know the microphone's permission name.
+    }
+    return refused ? 'denied' : 'undetermined';
+  };
+
+  /** Starts `recorder`, after which the session is the page's. */
+  const begin = (
+    stream: WebMediaStream,
+    maxDuration: number | undefined,
+    sink: RecordingSink,
+  ): Session => {
+    const Recorder = web.MediaRecorder!;
+    const mimeType = PREFERRED_TYPES.find(
+      (type) => Recorder.isTypeSupported?.(type) ?? false,
+    );
+    const recorder = new Recorder(stream, mimeType ? { mimeType } : {});
+    // The level, from the loudness of the microphone's latest samples.
+    let context: WebAudioContext | undefined;
+    let analyzer: WebAnalyzer | undefined;
+    try {
+      context = web.AudioContext ? new web.AudioContext() : undefined;
+      analyzer = context?.createAnalyser();
+      if (context && analyzer) {
+        context.createMediaStreamSource(stream).connect(analyzer);
+      }
+    } catch {
+      // A meter that stays at 0 is better than no recording.
+    }
+    const samples = new Float32Array(analyzer?.fftSize ?? 0);
+    let settle!: Session['settle'];
+    const done = new Promise<RawClip>((resolve, reject) => {
+      // Only the recorder's one stop event settles it.
+      settle = (result) => {
+        s.settled = true;
+        release(s);
+        if ('clip' in result) resolve(result.clip);
+        else reject(result.error);
+        // A recording that ended by itself (its maxDuration, the browser
+        // ending the microphone's track, or an error) tells its handle; a
+        // canceled one tells nobody, and keeps no clip.
+        if (!s.requested) s.sink.ended(result);
+      };
     });
-    return s.finished;
+    // stop() and cancel() hand the rejection on; nobody else waits on it.
+    done.catch(() => {});
+    const s: Session = {
+      recorder,
+      stream,
+      context,
+      chunks: [],
+      sink,
+      maxDuration,
+      timer: undefined,
+      recorded: 0,
+      since: now(),
+      requested: false,
+      canceled: false,
+      done,
+      settled: false,
+      settle: (result) => settle(result),
+      // The page going to the background, as the app does on a phone: the
+      // recording pauses, and the person resumes it.
+      hidden: () => {
+        if (!web.document?.hidden || s.since === undefined) return;
+        pause(s);
+        s.sink.paused();
+      },
+    };
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) s.chunks.push(event.data);
+    };
+    recorder.onerror = (event) => {
+      s.error = new AudioRecorderError(
+        'failed',
+        event.error?.message ?? "The browser couldn't record.",
+      );
+    };
+    // From the start, so a recording the browser ends by itself (its
+    // microphone unplugged, an encoder error) ends its handle too.
+    recorder.onstop = () => {
+      if (s.canceled) {
+        s.settle({
+          error: new AudioRecorderError(
+            'failed',
+            'The recording was canceled.',
+          ),
+        });
+        return;
+      }
+      if (s.error) {
+        s.settle({ error: s.error });
+        return;
+      }
+      const type = baseType(recorder.mimeType || s.chunks[0]?.type || '');
+      const blob = new Blob(s.chunks, { type });
+      const uri = web.URL.createObjectURL(blob);
+      // blob() hands back the bytes themselves: they're the page's already.
+      blobs.set(uri, blob);
+      s.settle({
+        clip: {
+          uri,
+          name: `recording-${Date.now()}.${EXTENSIONS[type] ?? 'webm'}`,
+          durationMs: Math.round(elapsed(s)),
+          mimeType: type,
+          size: blob.size,
+        },
+      });
+    };
+    recorder.start();
+    // Each tick reads its own session, so a recording that's ending can't
+    // send its level to the next one.
+    s.timer = web.setInterval(() => {
+      if (s.settled || s.since === undefined) return;
+      const durationMs = Math.round(elapsed(s));
+      if (s.maxDuration !== undefined && durationMs >= s.maxDuration) {
+        void finish(s);
+        return;
+      }
+      let level = 0;
+      if (analyzer) {
+        analyzer.getFloatTimeDomainData(samples);
+        let sum = 0;
+        for (const sample of samples) sum += sample * sample;
+        level = levelOf(Math.sqrt(sum / samples.length));
+      }
+      s.sink.level(level, durationMs);
+    }, LEVEL_INTERVAL);
+    web.document?.addEventListener('visibilitychange', s.hidden);
+    return s;
   };
 
   return {
-    permission: async () => {
-      if (!supported()) return 'unsupported';
-      if (refused) return 'denied';
-      try {
-        const status = await web.navigator.permissions?.query({
-          name: 'microphone',
-        });
-        if (status?.state === 'granted') return 'granted';
-        if (status?.state === 'denied') return 'denied';
-      } catch {
-        // Firefox doesn't know the microphone's permission name.
-      }
-      return 'undetermined';
-    },
+    permission,
     requestPermission: async (): Promise<MicrophonePermission> => {
       if (!supported()) return 'unsupported';
       try {
@@ -249,14 +388,19 @@ export const browserHost = (web: WebWindow): RecorderHost => {
         });
         for (const track of stream.getTracks()) track.stop();
         return 'granted';
-      } catch {
-        refused = true;
-        return 'denied';
+      } catch (error) {
+        if (isRefusal(error)) {
+          refused = true;
+          return 'denied';
+        }
+        // The microphone in use elsewhere, or none plugged in: the person
+        // hasn't refused anything.
+        return permission();
       }
     },
     start: async (_id, { maxDuration }, sink) => {
       if (!supported()) throw unavailable();
-      if (session && !session.finished) {
+      if (session && !session.settled && !session.requested) {
         throw new AudioRecorderError('busy', 'Another recording is open.');
       }
       let stream: WebMediaStream;
@@ -265,8 +409,7 @@ export const browserHost = (web: WebWindow): RecorderHost => {
           audio: true,
         });
       } catch (error) {
-        const name = (error as { name?: string })?.name;
-        if (name === 'NotAllowedError' || name === 'SecurityError') {
+        if (isRefusal(error)) {
           refused = true;
           throw new AudioRecorderError(
             'denied',
@@ -275,91 +418,53 @@ export const browserHost = (web: WebWindow): RecorderHost => {
         }
         throw new AudioRecorderError(
           'failed',
-          (error as { message?: string })?.message ??
+          (error as { message?: string } | undefined)?.message ??
             "The browser couldn't open the microphone.",
         );
       }
-      const Recorder = web.MediaRecorder!;
-      const mimeType = PREFERRED_TYPES.find(
-        (type) => Recorder.isTypeSupported?.(type) ?? false,
-      );
-      const recorder = new Recorder(stream, mimeType ? { mimeType } : {});
-      const chunks: Blob[] = [];
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) chunks.push(event.data);
-      };
-      // The level, from the loudness of the microphone's latest samples.
-      let context: WebAudioContext | undefined;
-      let analyzer: WebAnalyzer | undefined;
       try {
-        context = web.AudioContext ? new web.AudioContext() : undefined;
-        analyzer = context?.createAnalyser();
-        if (context && analyzer) {
-          context.createMediaStreamSource(stream).connect(analyzer);
-        }
-      } catch {
-        // A meter that stays at 0 is better than no recording.
+        session = begin(stream, maxDuration, sink);
+      } catch (error) {
+        // The recorder refused this stream: let go of the microphone.
+        for (const track of stream.getTracks()) track.stop();
+        throw new AudioRecorderError(
+          'failed',
+          (error as { message?: string } | undefined)?.message ??
+            "The browser couldn't start recording.",
+        );
       }
-      const samples = new Float32Array(analyzer?.fftSize ?? 0);
-      const timer = web.setInterval(() => {
-        const s = session;
-        if (!s || s.finished || s.since === undefined) return;
-        const durationMs = Math.round(elapsed(s));
-        if (s.maxDuration !== undefined && durationMs >= s.maxDuration) {
-          finish().then(
-            (clip) => s.sink.ended({ clip }),
-            (error: AudioRecorderError) => s.sink.ended({ error }),
-          );
-          return;
-        }
-        let level = 0;
-        if (analyzer) {
-          analyzer.getFloatTimeDomainData(samples);
-          let sum = 0;
-          for (const sample of samples) sum += sample * sample;
-          level = levelOf(Math.sqrt(sum / samples.length));
-        }
-        s.sink.level(level, durationMs);
-      }, LEVEL_INTERVAL);
-      session = {
-        recorder,
-        stream,
-        context,
-        chunks,
-        sink,
-        maxDuration,
-        timer,
-        recorded: 0,
-        since: Date.now(),
-      };
-      recorder.start();
+      // Started while the page was in the background, as a slow prompt
+      // allows: paused at once, as the phones would.
+      session.hidden();
     },
     pause: async () => {
-      if (!session || session.finished || session.since === undefined) return;
-      session.recorder.pause();
-      session.recorded = elapsed(session);
-      session.since = undefined;
+      // The runtime pauses only the recording it has open.
+      pause(session!);
     },
     resume: async () => {
-      if (!session || session.finished || session.since !== undefined) return;
-      session.recorder.resume();
-      session.since = Date.now();
+      const s = session;
+      if (!s || s.settled || s.requested || s.since !== undefined) return;
+      s.recorder.resume();
+      s.since = now();
     },
     stop: async () => {
-      if (!session) {
-        throw new AudioRecorderError('failed', 'Nothing is recording.');
-      }
-      const clip = await finish();
-      return clip;
+      const s = session;
+      if (!s) throw new AudioRecorderError('failed', 'Nothing is recording.');
+      s.requested = true;
+      return finish(s);
     },
     cancel: async () => {
-      if (!session) return;
       const s = session;
+      if (!s) return;
       session = undefined;
-      if (!s.finished) {
-        s.recorder.onstop = () => release(s);
-        s.recorder.stop();
-      }
+      s.requested = true;
+      s.canceled = true;
+      if (s.settled) return;
+      // Running until it settles, which it hasn't.
+      web.clearInterval(s.timer!);
+      s.timer = undefined;
+      // Settled once the recorder has let go of the microphone.
+      await finish(s).catch(() => {});
     },
     blob: async (clip) => {
       const blob = blobs.get(clip.uri);

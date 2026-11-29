@@ -89,7 +89,9 @@ class VoiceNote {
   }
 }
 
-/** Stops a note without reading it, so a spec can read it later. */
+/**
+ * Stops a note without reading it, so a spec can read it later.
+ */
 @Component({
   selector: 'kept-note',
   imports: [LYNX_ELEMENTS],

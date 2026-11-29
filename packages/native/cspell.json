@@ -145,6 +145,7 @@
     "subspecs",
     "Subview",
     "Subviews",
+    "superlayer",
     "superview",
     "surfaceless",
     "swiftc",

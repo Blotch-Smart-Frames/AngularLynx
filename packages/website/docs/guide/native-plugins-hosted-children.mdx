@@ -6,7 +6,7 @@ A [native element](/guide/native-plugins#write-an-element) of a plugin can show 
 
 Subclass `HostElementUI` instead of `LynxUI`:
 
-- `showChildren(in:)` moves the element's view, with its children, into your container, and dispatches their touches from there.
+- `showChildren(in:)` moves the element's view, with its children and its own background, border and shadow, into your container, and dispatches their touches from there.
 - `returnChildren()` puts it back.
 
 In between, `bindtap`, `bindtouchmove` and gestures on the children work as they do on the page.
@@ -161,7 +161,7 @@ The element is laid out on the page like any other, and keeps the width and heig
 - **Give it the container's width**, and keep it out of the way: below the page, or `position: absolute` off screen.
 - **Close your container when the element goes.** Lynx removes the element's view, but knows nothing of your sheet or dialog: on iOS when `willMove(toSuperComponent:)` gets `nil`, and on Android in `destroy()`, as above. Lynx tells only the element it removes, so before removing an ancestor of an open sheet, set `open` to false.
 - **Present once there's somewhere to present.** Lynx sets props while it creates the element, before its view is on the page: on iOS, `viewDidMoveToWindow()` says when it's in a window.
-- **Style its children, not the element itself, on iOS.** There its own background, border and box shadow stay behind on the page. On Android they go into the container with it, and so does an `outline`, so an element shown only on Android can be styled as it would be on the page.
+- **Style the element as you would on the page.** On iOS and Android its background, border, box shadow and `outline` go into the container with it, and on iOS they follow a change of style while it's there.
 - **Read taps there, not positions, on Android.** A touch's `pageX` and `pageY` in the container are measured from the element, and its `x` and `y` are off by the element's place on the page. Which child it reaches is right.
 
 ```html

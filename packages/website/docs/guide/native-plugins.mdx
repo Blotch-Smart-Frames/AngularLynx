@@ -315,7 +315,7 @@ That's true for [`ng serve --platform`](/guide/native-apps#develop-in-the-real-a
 
 **Elsewhere, your plugin isn't there.** Lynx Explorer and the web preview don't have it:
 
-- `getNativeModule()` still gives you the module, from Angular's code, and each call rejects, as for any module the host lacks, so catch it.
+- `getNativeModule()` gives you `undefined` in the web preview, which isn't Lynx, and in a Lynx host either `undefined` or a module whose calls reject, as for any module the host lacks. Handle both, as the example does.
 - On Android, a registered tag with no element behind it stops the elements after it from rendering.
 - On the web, it's a plain inline element that shows its children.
 

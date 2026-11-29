@@ -742,6 +742,7 @@ describe('prepareProject', () => {
       expect(() =>
         prepare('android', { nativePlugins: ['native/empty'] }),
       ).toThrow(/has no angular-lynx-plugin\.json/);
+      expect(existsSync(path.join(workDir, 'android'))).toBe(false);
     });
   });
 

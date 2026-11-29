@@ -354,6 +354,7 @@ describe('UiBarScroll', () => {
     await update(() => state.topBar.set(topBar('Inbox')));
     const title = getByRole('heading', { name: 'Inbox' });
     expect(title.className).toContain('text-[34px]');
+    expect(title.getAttribute('accessibility-heading')).toBe('true');
     expect(title.parentElement?.className).toContain('h-[52px]');
 
     scrollTo(20);
@@ -615,6 +616,7 @@ describe('UiBarScroll under a bar whose title opens a menu', () => {
     const button = getByRole('button', { name: 'Inbox' });
     // One element for screen readers, still the screen's heading.
     expect(getByRole('heading', { name: 'Inbox' })).toBe(button);
+    expect(button.getAttribute('accessibility-heading')).toBe('true');
     // It keeps the title's type and band, and to the title's own width.
     const [text, chevron] = Array.from(button.children) as HTMLElement[];
     expect(text?.textContent).toBe('Inbox');

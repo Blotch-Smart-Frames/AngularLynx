@@ -228,6 +228,9 @@ describe('UiNavigationBar on iOS 26 and later', () => {
     // One line, ending with "…" (issue #437).
     expect(title()?.getAttribute('text-maxline')).toBe('1');
     expect(title()?.className).toContain('text-ellipsis');
+    // A heading on Android too, which reads one trait, so TalkBack's
+    // headings navigation finds it.
+    expect(title()?.getAttribute('accessibility-heading')).toBe('true');
     const ends = Array.from(row().children);
     expect(ends.indexOf(leading())).toBeLessThan(ends.indexOf(trailing()));
 

@@ -389,6 +389,7 @@ const LIST_SCROLL_THROTTLE = 16;
               accessibility-traits="button"
               [accessibility-label]="title"
               [lynxAccessibilityTraits]="{ header: true }"
+              accessibility-heading="true"
               (bindtouchstart)="pressTitle(true)"
               (bindtouchend)="pressTitle(false)"
               (bindtouchcancel)="pressTitle(false)"
@@ -412,6 +413,7 @@ const LIST_SCROLL_THROTTLE = 16;
                  would wrap out of its band. It ends with "…" instead. -->
             <text
               accessibility-traits="header"
+              accessibility-heading="true"
               [text-maxline]="1"
               [class]="plainTitleClass()"
               >{{ title }}</text

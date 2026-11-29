@@ -1,6 +1,7 @@
 import Foundation
 import ObjectiveC
 import QuartzCore
+import UIKit
 
 /// Asks iOS to run the app's Core Animation transitions at up to 120 fps on a
 /// ProMotion iPhone.
@@ -175,6 +176,71 @@ final class LynxAnimatorFrameRate: NSObject {
     if idle {
       link.isPaused = true
     }
+  }
+}
+
+/// Asks iOS for fast motion's rate while a finger moves in the app's window.
+///
+/// A page that follows the finger isn't animated: `<lynx-stack-outlet>`'s
+/// swipe back and `ui-sheet`'s drag set a transform from each `touchmove`,
+/// as an app's own drag does. So nothing above asks for a rate, and iOS draws
+/// the drag at 60 fps, where UIKit's interactive pop and sheet drag draw at
+/// 120. On an iPhone 17 Pro the stack's swipe back drew a frame every 16.7 ms
+/// until the finger lifted, and the settle animation then drew one every
+/// 8.3 ms.
+///
+/// The window hands it every touch event it sends (`ShellWindow`), so a touch
+/// in a system sheet or a popover that shows Lynx content counts too. It
+/// reads the events after the window has sent them and takes part in nothing:
+/// a gesture recognizer on the window would, and Lynx's touch handler waits
+/// for every recognizer outside the LynxView to fail before it recognizes,
+/// which one that only watches never does, so the stack's swipe back stopped
+/// working. It asks only while a finger moves, and for a few frames after: a
+/// finger resting on the screen moves nothing.
+final class TouchFrameRate: NSObject {
+  static let shared = TouchFrameRate()
+
+  /// How long the rate is asked for after a finger last moved: a few frames,
+  /// so a frame Angular's work delays doesn't drop it mid-drag, and the
+  /// animation a release starts asks for its own.
+  static let linger: CFTimeInterval = 0.1
+
+  private var lastMove: CFTimeInterval = 0
+  /// Runs, asking for `AnimationFrameRate.fastMotion`, while a finger moves.
+  /// Only the main thread, where the window sends events, touches it.
+  private var link: CADisplayLink?
+
+  /// Called with each event the window has sent.
+  func windowSent(_ event: UIEvent) {
+    guard event.type == .touches,
+      event.allTouches?.contains(where: { $0.phase == .moved }) == true
+    else { return }
+    lastMove = CACurrentMediaTime()
+    let link: CADisplayLink
+    if let existing = self.link {
+      link = existing
+    } else {
+      link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+      link.preferredFrameRateRange = AnimationFrameRate.fastMotion
+      // `.common`, so it keeps running while a scroll view tracks the touch.
+      link.add(to: .main, forMode: .common)
+      self.link = link
+    }
+    link.isPaused = false
+  }
+
+  @objc private func tick(_ link: CADisplayLink) {
+    if link.timestamp - lastMove > Self.linger {
+      link.isPaused = true
+    }
+  }
+}
+
+/// The app's window, which shows `TouchFrameRate` the touch events it sends.
+final class ShellWindow: UIWindow {
+  override func sendEvent(_ event: UIEvent) {
+    super.sendEvent(event)
+    TouchFrameRate.shared.windowSent(event)
   }
 }
 

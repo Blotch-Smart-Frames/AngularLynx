@@ -498,6 +498,12 @@ describe('UiDock on iOS 26 and later', () => {
   it('marks the selected item with a capsule that slides to the item tapped', async () => {
     const { item, capsule, isSelected, page, labelOf, iconOf } =
       await renderDock(IOS_26);
+    // VoiceOver read the capsule as an unlabeled button over the selected
+    // item, and the label as a second element after the item on Android.
+    expect(capsule().getAttribute('accessibility-elements-hidden')).toBe(
+      'true',
+    );
+    expect(labelOf('Home').getAttribute('accessibility-element')).toBe('false');
 
     // Three items share the row, so the capsule is a third of it, and moves
     // by its own width per item.
@@ -984,6 +990,8 @@ describe('UiDockItem', () => {
     expect(badge()?.textContent).toBe('3');
     expect(badge()?.parentElement?.classList).toContain('bg-destructive');
     expect(item('Inbox').getAttribute('accessibility-label')).toBe('Inbox, 3');
+    // In the item's own label, so not read again after it on Android.
+    expect(badge()?.getAttribute('accessibility-element')).toBe('false');
 
     for (const empty of [0, '', null, undefined]) {
       host.badge.set(empty);

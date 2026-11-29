@@ -75,15 +75,15 @@ import { type IconName, injectIconMarkup, paintIcon } from '../icon/icons';
   // to the bottom edge, as a native tab bar's does. Lynx reports no insets on
   // Android, nor does the web preview have any, so it's 0 there.
   //
-  // `tabbar` is UIKit's tab bar trait (UIAccessibilityTraitTabBar), the one a
-  // native tab bar's container has: it tells VoiceOver that the buttons in it
-  // are tabs. Android reads a single trait and has no tab bar trait, so there
-  // the row stays a plain container.
-  //
   // The tabs sit in a row of their own inside the bar, which stops their
-  // taps while the bar is away.
+  // taps while the bar is away. The row has `tabbar`, UIKit's tab bar trait
+  // (UIAccessibilityTraitTabBar), the one a native tab bar's container has:
+  // it tells VoiceOver that the buttons in it are tabs. It's the row's, not
+  // the host's: VoiceOver takes each view directly inside a tab bar for a tab,
+  // so on the host it read the row itself as one more, unlabeled button.
+  // Android reads a single trait and has no tab bar trait, so there the row
+  // stays a plain container.
   host: {
-    'accessibility-traits': 'tabbar',
     '[class]': 'barClass()',
     '[style.transform]': 'stackLook().transform',
     '[style.transition]': 'stackLook().transition',
@@ -91,6 +91,7 @@ import { type IconName, injectIconMarkup, paintIcon } from '../icon/icons';
   },
   template: `<view
     class="flex-1 flex-row flex"
+    accessibility-traits="tabbar"
     [user-interaction-enabled]="!stackHidden()"
   >
     <ng-content />
@@ -300,12 +301,19 @@ const round = (value: number): number => Math.round(value * 100) / 100;
         >
           <text
             class="text-[10px] font-semibold leading-4 text-destructive-foreground"
+            accessibility-element="false"
             >{{ badgeText() }}</text
           >
         </view>
       }
     </view>
-    <text [class]="labelClass()">{{ label() }}</text>
+    <!-- The label and the badge are in the host's accessibility label,
+         and not elements of their own: on Android, where a screen reader
+         doesn't take an element's children as its own, they'd each be
+         read again after the tab. -->
+    <text [class]="labelClass()" accessibility-element="false">{{
+      label()
+    }}</text>
   `,
 })
 export class UiTabBarItem {

@@ -77,7 +77,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       (connectionOptions.urlContexts.lazy.map(\.url).first { !Self.isShareLink($0) }
       ?? connectionOptions.userActivities.lazy.compactMap(Self.universalLink).first)?
       .absoluteString
-    let window = UIWindow(windowScene: windowScene)
+    // A ShellWindow, so a drag that moves the app's content asks for 120
+    // fps, as an animation does (TouchFrameRate in AnimationFrameRate.swift).
+    let window = ShellWindow(windowScene: windowScene)
     window.rootViewController = LynxViewController()
     window.makeKeyAndVisible()
     self.window = window

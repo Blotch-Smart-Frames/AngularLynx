@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -22,10 +28,30 @@ export type RunContext = {
   readonly logFile: string;
 };
 
+/**
+ * Creates `dir` if it's missing and returns its real path, refusing one with
+ * anything in it.
+ */
+const emptyDirectory = (dir: string): string => {
+  if (existsSync(dir) && readdirSync(dir).length > 0) {
+    throw new Error(`--work-dir ${dir} isn't empty.`);
+  }
+  mkdirSync(dir, { recursive: true });
+  return realpathSync(dir);
+};
+
 export const createRunContext = ({
+  workDir: workDirOption,
   tarballDir,
   artifactsDir,
 }: {
+  /**
+   * Work here instead of a fresh temporary directory, so a later CI step can
+   * find the app (`<workDir>/my-app`) when the run keeps it. It must be
+   * empty or not exist yet: a stale app left in it would be tested instead
+   * of this run's.
+   */
+  workDir?: string;
   tarballDir?: string;
   artifactsDir?: string;
 }): RunContext => {
@@ -34,7 +60,9 @@ export const createRunContext = ({
   // that compare paths (Angular CLI's workspace lookup among them) can
   // otherwise disagree about whether two paths are the same directory.
   const tempRoot = realpathSync(process.env['RUNNER_TEMP'] ?? os.tmpdir());
-  const workDir = mkdtempSync(path.join(tempRoot, 'angular-lynx-e2e-'));
+  const workDir = workDirOption
+    ? emptyDirectory(workDirOption)
+    : mkdtempSync(path.join(tempRoot, 'angular-lynx-e2e-'));
   const resolvedTarballDir = path.resolve(
     tarballDir ?? path.join(workDir, 'tarballs'),
   );

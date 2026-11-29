@@ -295,14 +295,21 @@ jobs:
   # than in the Android job so the emulator only boots once there's an app to
   # run. Gradle needs only what ubuntu-latest already has: JDK 17 (the
   # default) and the Android SDK with platform 36.
+  #
+  # The app goes up before the APK builds. The iOS jobs wait for it partway
+  # through and need only its bundle, which is ready about 4 minutes in:
+  # uploaded after the APK, it kept them waiting for Gradle's 3 minutes too.
+  # So the harness keeps the app in a folder of its own (--work-dir with
+  # --keep), and the step after the upload builds the APK there, where the
+  # app's node_modules are still installed.
   build-app:
     needs: [setup, package-contract]
     if: >-
       always() && needs.setup.outputs.native == 'true'
       && (needs.package-contract.result == 'success' || needs.package-contract.result == 'skipped')
     runs-on: ubuntu-latest
-    # Usually 3 to 6 minutes; Gradle's first build adds about 8.
-    timeout-minutes: 30
+    # Usually 6 to 8 minutes; Gradle's first build adds about 8.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -340,33 +347,51 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ hashFiles('packages/native/templates/android/**/*.kts', 'packages/native/templates/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
-      - name: Build the app and its Android shell
-        timeout-minutes: 20
+      # Usually about 4 minutes: 2.5 to scaffold the app, the rest its
+      # production build.
+      - name: Build the app
+        timeout-minutes: 15
         env:
           REGISTRY: ${{ needs.setup.outputs.registry }}
           VERSION: ${{ inputs.version }}
-          # One Gradle build per job, so a daemon would only linger, still
-          # able to write to ~/.gradle while actions/cache saves it.
-          GRADLE_OPTS: -Dorg.gradle.daemon=false
         run: |
           args=(--layers 2 --build-only --registry "$REGISTRY"
             --storage "$RUNNER_TEMP/verdaccio-storage"
             --artifacts-dir "$RUNNER_TEMP/e2e-artifacts"
-            --build-native android
+            --work-dir "$RUNNER_TEMP/e2e-work" --keep
             --export-app "$RUNNER_TEMP/app")
           if [ "$REGISTRY" = local ]; then args+=(--tarballs "$RUNNER_TEMP/tarballs"); fi
           if [ -n "$VERSION" ] && [ "$REGISTRY" = public ]; then args+=(--version "$VERSION"); fi
           node packages/e2e/src/run.ts "${args[@]}"
-      # The app without node_modules: angular.json (for the app id), dist/
-      # with the bundle Explorer loads, and the APK. Not the AAB, which is for
-      # Google Play. The ios job waits for this step by its name.
+      # The app without node_modules: angular.json (for the app id),
+      # package-lock.json (for the native builder's version) and dist/ with
+      # the bundle the iOS shell embeds and Explorer loads. The ios job waits
+      # for this step by its name.
       - name: Upload the app
         uses: actions/upload-artifact@v7
         with:
           name: e2e-app-${{ needs.setup.outputs.registry }}
+          path: ${{ runner.temp }}/app
+          if-no-files-found: error
+      # The command the harness's --build-native runs, in the app it kept.
+      # Usually about 3 minutes, and 11 when Gradle's cache misses.
+      - name: Build the Android shell
+        timeout-minutes: 15
+        working-directory: ${{ runner.temp }}/e2e-work/my-app
+        env:
+          # One Gradle build per job, so a daemon would only linger, still
+          # able to write to ~/.gradle while actions/cache saves it.
+          GRADLE_OPTS: -Dorg.gradle.daemon=false
+        run: npx ng build --platform android
+      # dist/android, which the android job puts back in the app's dist/. Not
+      # the AAB, which is for Google Play.
+      - name: Upload the APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-apk-${{ needs.setup.outputs.registry }}
           path: |
-            ${{ runner.temp }}/app
-            !${{ runner.temp }}/app/dist/android/*.aab
+            ${{ runner.temp }}/e2e-work/my-app/dist/android
+            !${{ runner.temp }}/e2e-work/my-app/dist/android/*.aab
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: failure()
@@ -515,6 +540,10 @@ jobs:
       # wait also needs that step done. On a re-run that didn't re-run
       # build-app, the jobs API answers with build-app's latest attempt,
       # whose upload is done.
+      #
+      # build-app keeps going after that step, to build the APK, so the wait
+      # reads the step's conclusion rather than the job's. That also lets the
+      # iOS flows run when only the Android build fails.
       - name: Wait for build-app's app
         timeout-minutes: 25
         env:
@@ -651,6 +680,11 @@ jobs:
         with:
           name: e2e-app-${{ needs.setup.outputs.registry }}
           path: ${{ runner.temp }}/app
+      # Back where `ng build --platform android` wrote it, for --prebuilt.
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-apk-${{ needs.setup.outputs.registry }}
+          path: ${{ runner.temp }}/app/dist/android
       - name: Lynx Explorer version
         id: explorer
         run: |

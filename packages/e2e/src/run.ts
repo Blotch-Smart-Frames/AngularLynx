@@ -50,11 +50,13 @@ Options:
   --build-only           Layer 2 only scaffolds the app and builds it for
                          production (CI uses this to feed the native jobs)
   --build-native <name>  After the production build, also run
-                         \`ng build --platform <name>\` (android or ios; CI
-                         builds the Android app on Linux this way)
+                         \`ng build --platform <name>\` (android or ios)
   --export-app <dir>     Copy the app, without node_modules and Angular's
-                         cache, here (CI hands it, with its native build, to
-                         the Android emulator job)
+                         cache, here (CI hands it to the native jobs)
+  --work-dir <dir>       Work in <dir>, empty or new, instead of a temporary
+                         directory. With --keep, the app stays in
+                         <dir>/my-app (CI builds its APK there in a later
+                         step, after handing the iOS jobs the app)
   --ios                  Also run Layer 6 on the iOS Simulator (needs Xcode)
   --shell                With --ios, test the app's own build from
                          \`ng build --platform ios\` instead of Lynx Explorer
@@ -81,6 +83,7 @@ const { values: args } = parseArgs({
     'build-only': { type: 'boolean', default: false },
     'build-native': { type: 'string' },
     'export-app': { type: 'string' },
+    'work-dir': { type: 'string' },
     ios: { type: 'boolean', default: false },
     shell: { type: 'boolean', default: false },
     explorer: { type: 'boolean', default: false },
@@ -129,6 +132,7 @@ const artifactsDir =
   args['artifacts-dir'] ?? path.join(import.meta.dirname, '../artifacts');
 rmSync(artifactsDir, { recursive: true, force: true });
 const context = createRunContext({
+  workDir: args['work-dir'],
   tarballDir: args['tarball-dir'],
   artifactsDir,
 });

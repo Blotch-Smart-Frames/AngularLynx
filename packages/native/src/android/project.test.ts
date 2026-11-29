@@ -1290,3 +1290,30 @@ describe('shareTargetStringsXml', () => {
     );
   });
 });
+
+describe('EdgeToEdgeOverlay', () => {
+  const overlay = () =>
+    readFileSync(
+      path.join(
+        TEMPLATES_DIR,
+        'android/app/src/main/java/dev/angularlynx/shell/EdgeToEdgeOverlay.kt',
+      ),
+      'utf8',
+    );
+
+  // With predictive back (enableOnBackInvokedCallback), Android 13 and later
+  // send back to the overlay Dialog's OnBackInvokedCallback, never as the
+  // KEYCODE_BACK XElement listens for, and the Dialog cancels itself: the
+  // sheet vanished without its animation and `requestclose` never came, so
+  // the app still thought it open and couldn't open it again.
+  it('hands the back gesture to the overlay as requestclose, ahead of the Dialog', () => {
+    const source = overlay();
+    expect(source).toContain(
+      'onBackInvokedDispatcher.registerOnBackInvokedCallback(',
+    );
+    expect(source).toContain('OnBackInvokedDispatcher.PRIORITY_OVERLAY');
+    expect(source).toMatch(/LynxDetailEvent\(sign, "requestclose"\)/);
+    // Only where the callback exists: below Android 13 the key still comes.
+    expect(source).toContain('Build.VERSION_CODES.TIRAMISU');
+  });
+});

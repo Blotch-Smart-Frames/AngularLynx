@@ -1075,6 +1075,8 @@ Each `<text>{{ value }}</text>` cost AngularLynx both elements, so a screen of 5
 
 An empty value measures the same either way: both paths hand iOS's `handleRawTextValue` the empty string.
 
+The text node itself goes too (#1013). The build plugin compiles a `<text>` whose only child is an interpolation (`<text>{{ value }}</text>`, with whitespace at most around the value) to an attribute binding of `ng-lynx-text` on the `<text>` (`lone-texts.ts`): the `ɵɵtext` instruction goes, its slot stays empty as a static block's do, and the `ɵɵtextInterpolate` becomes an `ɵɵattribute` with the advance before it one shorter and the one after it one longer, one binding for one. The runtime draws the value as the `<text>`'s `text` attribute with no child at all (`LynxElement`'s `#loneText`), and makes it the folded run above the moment that couldn't be drawn (a child put in, the `<text>` going in another text, Lynx for Web), so everything after sees what a text node would have made. A `<text>` a directive or component of the template could match keeps its text node, as a component would project it, and so does every text of an app rendered on the server. On the iOS 27 Simulator, the 15,000-text screen mounted in 806 ms against 868 ms (medians of 10 launches each, taken in turn; 780 ms against 853 ms fastest), within the 790 ms the attribute written by hand took; in Node (`node-mount.mjs --jitless`, 5,000 texts) in 48.6 ms against 55.0 ms, with the same native calls.
+
 ---
 
 ## `overflow: scroll` does not work on `<x-view>` — only `<x-scroll-view>` and `<x-list>` scroll

@@ -247,7 +247,10 @@ export const prepareIos = async (
     await new Promise((resolve) => setTimeout(resolve, CAPTURE_SETTLE_MS));
     await simctl(['shutdown', udid], logFile);
     await captureWarmSimulator(udid, warmSimulator.dir, logFile);
-    await bootSimulator(logFile, { wait: false });
+    // This device by its UDID: bootSimulator() would try the runtimes in
+    // order again, and if the first boot fell back from one, start a new
+    // device on it.
+    await simctl(['boot', udid], logFile);
     startAddingLibraryPhoto(udid, logFile, { present: true });
   } else {
     udid = await bootSimulator(logFile, { wait: false });

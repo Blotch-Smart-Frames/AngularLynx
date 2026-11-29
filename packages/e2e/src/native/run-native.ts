@@ -13,7 +13,7 @@ import { CheckError, check, run, step } from '../process.ts';
 import { HTTP_DATA, serveStatic } from '../static-server.ts';
 import { runOnAndroidEmulator } from './android.ts';
 import { prepareIos, runOnIosSimulator } from './ios.ts';
-import type { NativeHost } from './maestro.ts';
+import { type NativeHost, parseShard, type Shard } from './maestro.ts';
 import {
   buildFromBundle,
   loadNativePackage,
@@ -120,16 +120,18 @@ const runFlows = (
     logFile,
     port,
     keepRunning,
+    shard,
   }: {
     artifactsDir: string;
     logFile: string;
     port: number;
     keepRunning: boolean;
+    shard: Shard | undefined;
   },
 ) =>
   platform === 'ios'
-    ? runOnIosSimulator({ host, artifactsDir, logFile, keepRunning })
-    : runOnAndroidEmulator({ host, port, artifactsDir, logFile });
+    ? runOnIosSimulator({ host, artifactsDir, logFile, keepRunning, shard })
+    : runOnAndroidEmulator({ host, port, artifactsDir, logFile, shard });
 
 /**
  * Lynx Explorer opening the app's bundle from the local static server
@@ -235,6 +237,7 @@ export const runNative = async ({
   artifactsDir,
   port,
   keepRunning = false,
+  shard,
 }: {
   platform: Platform;
   /** The built app's dist/, which Explorer loads. Defaults to `<appDir>/dist`. */
@@ -256,6 +259,11 @@ export const runNative = async ({
   artifactsDir: string;
   port: number;
   keepRunning?: boolean;
+  /**
+   * Run only this part of each host's flows, so CI can split them across
+   * machines (see {@link Shard}).
+   */
+  shard?: Shard;
 }) => {
   mkdirSync(artifactsDir, { recursive: true });
   const logFile = path.join(artifactsDir, `${platform}-commands.log`);
@@ -283,6 +291,7 @@ export const runNative = async ({
         port,
         // The next host reuses the booted simulator instead of booting it again.
         keepRunning: keepRunning || index < hosts.length - 1,
+        shard,
       };
       try {
         const hostFailures =
@@ -312,7 +321,7 @@ export const runNative = async ({
   } finally {
     stopServers();
   }
-  const tested = hosts.map((kind) => HOST_NAMES[kind]).join(' and ');
+  const tested = `${hosts.map((kind) => HOST_NAMES[kind]).join(' and ')}${shard ? `, shard ${shard.index} of ${shard.count}` : ''}`;
   check(
     failures.length === 0,
     `Layer 6 (${platform}, ${tested}) failed:\n  - ${failures.join('\n  - ')}\nScreenshots and logs are in ${artifactsDir}.`,
@@ -340,6 +349,9 @@ if (import.meta.main) {
       // Start the simulator booting and download Explorer, then exit. A later
       // run with --dist finds the simulator booted or booting.
       prepare: { type: 'boolean', default: false },
+      // Run only <index>/<count> of each host's flows, such as 1/2: CI runs
+      // each part on its own machine.
+      shard: { type: 'string' },
     },
   });
   try {
@@ -374,6 +386,11 @@ if (import.meta.main) {
         !values.native || !values.prebuilt,
         '--native builds the app; --prebuilt uses one already built. Pass one.',
       );
+      const shard = values.shard && parseShard(values.shard);
+      check(
+        values.shard === undefined || shard,
+        `--shard must be <index>/<count>, such as 1/2, with the index from 1 to the count; got ${values.shard}`,
+      );
       await runNative({
         platform: values.platform,
         distDir: values.dist,
@@ -383,6 +400,7 @@ if (import.meta.main) {
         nativeDir: values.native,
         artifactsDir,
         port: Number(values.port),
+        shard: shard || undefined,
       });
     }
   } catch (error) {

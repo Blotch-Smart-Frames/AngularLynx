@@ -232,6 +232,7 @@
     "angularlynx",
     "appleid",
     "applesignin",
+    "codesign",
     "Formatable",
     "NFCNDEF",
     "NTAG",
@@ -548,6 +549,7 @@
     "Worklet",
     "worklets",
     "wvid",
+    "xcprivacy",
     "yalc",
     "zoneless",
     "zoomable"

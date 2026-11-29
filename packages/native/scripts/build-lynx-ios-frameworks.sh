@@ -20,12 +20,24 @@ set -euo pipefail
 
 LYNX_VERSION=4.1.0
 # Counts rebuilds of one Lynx version whose frameworks changed (2 added
-# XElement, 3 ANGLE). It goes into the zip's name, and so into the release
+# XElement, 3 ANGLE, 4 SDWebImage's signed build). It goes into the zip's name, and so into the release
 # tag and the builder's cache folder; bump it with LYNX_IOS.build in
 # src/ios/frameworks.ts, and reset it to 1 for a new Lynx version.
-BUILD=3
+BUILD=4
 PRIMJS_VERSION=4.1.1
-SDWEBIMAGE_VERSION=5.15.5
+# SDWebImage is on Apple's list of commonly used third-party SDKs, so App
+# Store Connect rejects an app whose copy has no privacy manifest (ITMS-91061)
+# or isn't signed by its publisher (ITMS-91065). A framework compiled from the
+# pod has neither, and signing it ourselves isn't the publisher's signature,
+# so the zip ships the XCFramework SDWebImage releases on GitHub, signed with
+# its "SDWebImage Signing Certificate" and with PrivacyInfo.xcprivacy at each
+# framework's root. Its releases have had one since 5.19; 5.21.5 is the last
+# with one so far (5.21.6 and 5.21.7 have none). LynxService pins 5.15.5, so
+# its podspec is patched to build against this version's headers.
+SDWEBIMAGE_VERSION=5.21.5
+SDWEBIMAGE_XCFRAMEWORK_URL="https://github.com/SDWebImage/SDWebImage/releases/download/$SDWEBIMAGE_VERSION/SDWebImage-dynamic.xcframework.zip"
+SDWEBIMAGE_XCFRAMEWORK_SHA256=c50cd3100144b4629f1bfadfa338c9388aafd62dd80b1b73eda217f2dfc602d7
+SDWEBIMAGE_SIGNER="SDWebImage Signing Certificate"
 SDWEBIMAGE_WEBP_VERSION=0.11.0
 # XElement's <svg> and <refresh> need these; its podspec gives only a
 # minimum, so pin what was tested.
@@ -45,6 +57,24 @@ work="$(cd "$work" && pwd)"
 cd "$work"
 
 specs=https://raw.githubusercontent.com/lynx-family/Specs/master
+
+# LynxService's Image subspec pins SDWebImage to exactly 5.15.5, which has no
+# signed release. SDWebImage keeps its API within 5.x, so build LynxService
+# against SDWEBIMAGE_VERSION: then its headers match the signed binary the zip
+# ships, rather than an older version's.
+curl -fsSL "$specs/LynxService/$LYNX_VERSION/LynxService.podspec.json" -o LynxService.upstream.podspec.json
+SDWEBIMAGE_VERSION="$SDWEBIMAGE_VERSION" node --input-type=module -e "
+  import { readFileSync, writeFileSync } from 'node:fs';
+  const spec = JSON.parse(readFileSync('LynxService.upstream.podspec.json', 'utf8'));
+  const image = spec.subspecs.find((subspec) => subspec.name === 'Image');
+  // Fail loudly if a new Lynx version moves the dependency, rather than
+  // building against a different SDWebImage than the one the zip ships.
+  if (!image?.dependencies?.SDWebImage) {
+    throw new Error('LynxService/Image no longer depends on SDWebImage');
+  }
+  image.dependencies.SDWebImage = [process.env.SDWEBIMAGE_VERSION];
+  writeFileSync('LynxService.podspec.json', JSON.stringify(spec, null, 2));
+"
 
 # CocoaPods needs a host app target to install into. It is never shipped.
 # HOST_PROJECT in generate-ios-project.ts describes it.
@@ -72,7 +102,7 @@ target 'Host' do
   pod 'LynxBase', :podspec => '$specs/LynxBase/$LYNX_VERSION/LynxBase.podspec.json'
   pod 'Lynx', :podspec => '$specs/Lynx/$LYNX_VERSION/Lynx.podspec.json', :subspecs => ['Framework']
   pod 'PrimJS', '$PRIMJS_VERSION', :subspecs => ['quickjs', 'napi']
-  pod 'LynxService', :podspec => '$specs/LynxService/$LYNX_VERSION/LynxService.podspec.json', :subspecs => ['Image', 'Log', 'Http']
+  pod 'LynxService', :podspec => './LynxService.podspec.json', :subspecs => ['Image', 'Log', 'Http']
   pod 'SDWebImage', '$SDWEBIMAGE_VERSION'
   pod 'SDWebImageWebPCoder', '$SDWEBIMAGE_WEBP_VERSION'
   # XElement holds <input>, <textarea>, <overlay>, <svg>, <blur-view> and the
@@ -130,6 +160,34 @@ for name in "${FRAMEWORKS[@]}"; do
   xcodebuild -create-xcframework "${args[@]}" -output "$out/$name.xcframework" > /dev/null
 done
 
+# Swap the SDWebImage just built for its publisher's signed build of the same
+# version (see SDWEBIMAGE_VERSION). It has the same install name
+# (@rpath/SDWebImage.framework/SDWebImage), so LynxService and
+# SDWebImageWebPCoder load it as they would the one built here. It keeps the
+# other platforms' slices: removing any would break the signature, and Xcode
+# embeds only the app's.
+echo "Replacing SDWebImage with its signed $SDWEBIMAGE_VERSION XCFramework"
+signed="$work/sdwebimage-signed"
+rm -rf "$signed"
+mkdir -p "$signed"
+curl -fsSL "$SDWEBIMAGE_XCFRAMEWORK_URL" -o "$signed/SDWebImage.zip"
+echo "$SDWEBIMAGE_XCFRAMEWORK_SHA256  $signed/SDWebImage.zip" | shasum -a 256 -c -
+ditto -x -k "$signed/SDWebImage.zip" "$signed"
+codesign --verify --strict "$signed/SDWebImage.xcframework"
+codesign -dvv "$signed/SDWebImage.xcframework" 2>&1 | grep -qx "Authority=$SDWEBIMAGE_SIGNER" \
+  || { echo "SDWebImage.xcframework isn't signed by $SDWEBIMAGE_SIGNER"; exit 1; }
+for slice in ios-arm64 ios-arm64_x86_64-simulator; do
+  [ -f "$signed/SDWebImage.xcframework/$slice/SDWebImage.framework/PrivacyInfo.xcprivacy" ] \
+    || { echo "SDWebImage.xcframework's $slice slice has no privacy manifest"; exit 1; }
+done
+rm -rf "$out/SDWebImage.xcframework"
+# ditto, not cp: it keeps the macOS slices' symlinks, which the signature
+# covers.
+ditto "$signed/SDWebImage.xcframework" "$out/SDWebImage.xcframework"
+# The dSYMs built here don't match the signed binary, so they'd only mislead
+# whoever reads a crash report with them.
+rm -rf "$symbols"/*/SDWebImage.framework.dSYM
+
 # ANGLE, built in a folder of its own: its checkout is most of the 5 GB.
 "$here/build-angle-ios-frameworks.sh" "$work/angle"
 angle_out="$work/angle/out"
@@ -143,6 +201,7 @@ lynx=$LYNX_VERSION
 build=$BUILD
 primjs=$PRIMJS_VERSION
 sdwebimage=$SDWEBIMAGE_VERSION
+sdwebimage-signer=$SDWEBIMAGE_SIGNER
 sdwebimage-webp=$SDWEBIMAGE_WEBP_VERSION
 serval-svg=$SERVAL_SVG_VERSION
 mj-refresh=$MJ_REFRESH_VERSION

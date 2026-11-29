@@ -11,12 +11,11 @@ Android has the number.
 
 Each run starts the app from a stopped process (`am start -S -W`), waits
 --settle seconds for the list, then records SurfaceFlinger's frame timeline
-(Perfetto's `android.surfaceflinger.frametimeline`) while `input swipe`
-flings the list up half the screen in 150 ms (--swipe-distance,
---swipe-ms), eleven times, --gap seconds
-apart, always further into rows not yet shown. The first swipe is a warm-up,
-as XCTest's first measure pass is in ios_scroll.py, and the next ten are
-measured.
+(Perfetto's `android.surfaceflinger.frametimeline`) and atrace's `input`
+category while `input swipe` flings the list up half the screen in 150 ms
+(--swipe-distance, --swipe-ms), eleven times, --gap seconds apart, always
+further into rows not yet shown. The first swipe is a warm-up, as XCTest's
+first measure pass is in ios_scroll.py, and the next ten are measured.
 
 From the trace, each of the app's frames on its window's layer (the layer
 with the most frames) is its expected present time and when the app had it
@@ -25,27 +24,46 @@ frame timeline (`expected_frame_timeline_slice` and
 `actual_frame_timeline_slice`, joined by their token), not when the screen
 showed it: it measures the app's frames against their deadlines, which is
 where the apps differ, as both share the phone's SurfaceFlinger. A frame
-SurfaceFlinger dropped for a newer one was never shown, and isn't counted. The frames are split into motions where nothing is
-presented for over 250 ms; a motion under 150 ms or 15 frames is dropped
-(a caret, the status bar). A swipe that reaches the end of the rows loaded
-so far stops there, so its row is short: it's kept, as the same swipe is in
-every app. For each swipe's motion:
+SurfaceFlinger dropped for a newer one was never shown, and isn't counted.
+
+Each swipe is bounded by its finger: InputDispatcher, in system_server,
+traces each touch event it sends the app's window
+(`publishMotionEvent(inputChannel=<the app's window>, action=DOWN)`, and
+UP), so a swipe's frames are those from its finger landing to the next
+swipe's, whatever the app's own threads were doing. Within that, the motion
+ends with the last run of frames, split where nothing is presented for over
+250 ms, of at least 150 ms and 15 frames: a list at rest draws nothing, and
+a smaller run after the fling is a caret or the status bar. A stall inside
+a swipe stays in it. If the trace's swipes aren't the ones sent, a swipe
+drew no motion, or the list moved before the first swipe, the run isn't
+written, and the script exits with an error at the end. A swipe that
+reaches the end of the rows loaded so far stops there, so its row is
+short: it's kept, as the same swipe is in every app. For each swipe:
 
 - scroll_ms: from when the app had its first frame ready to its last, the
   drag and the fling until the list stops drawing.
 - fps: the app's frames per second over scroll_ms, as XCTest's scroll
   metric counts the whole drag and deceleration.
-- fast_fps: its frames per second over the first 400 ms from the drag's
-  start, the part of a swipe where the list moves fast. A display with a
-  variable rate lowers it as the fling slows, so fps measures the
-  deceleration's curve as much as the app; fast_fps doesn't.
+- fast_fps: its frames per second over the 400 ms from its first frame, the
+  part of a swipe where the list moves fast. A display with a variable rate
+  lowers it as the fling slows, so fps measures the deceleration's curve as
+  much as the app; fast_fps doesn't. If the first frame came more than
+  50 ms after the finger landed, the 400 ms start at 50 ms instead, so a
+  stall before it counts.
 - median_instant_fps: the median of 1 / the interval between the app's
   frames over the same 400 ms, which one long frame doesn't move.
-- hitches: how many frames the app had ready after their expected present
-  time; hitch_ms their total lateness, and hitch_ratio that per second of
-  scroll_ms, after Apple's measure (under 5 ms/s is good, over 10 is bad).
-  A miss on SurfaceFlinger's side, after the app's frame was ready, isn't
-  in them.
+- hitches: how many frames were late, and hitch_ms by how much in all, and
+  hitch_ratio that per second of scroll_ms, after Apple's measure (under
+  5 ms/s is good, over 10 is bad). A frame is late by how long after its
+  expected present the app had it ready; plus, when its expected present
+  is more than 2.5 vsyncs after the frame before's (the app missed two or
+  more, as when its threads stall), that interval less one vsync; plus, for
+  a swipe's first frame, how long after 50 ms from the finger landing it
+  came. A single missed vsync isn't counted: both apps' lists miss one or
+  two in nearly every swipe on a Pixel 9 Pro Fold, with no late frame. Nor
+  is the wait before a motion's last frame, as the list comes to rest. A
+  miss on SurfaceFlinger's side, after the app's frame was ready, isn't in
+  them.
 
 memory_mb is `dumpsys meminfo`'s total PSS after the last swipe. There's no
 cpu_ms or instructions_m column: simpleperf isn't read yet (issue #842).
@@ -99,27 +117,11 @@ FIELDS = [
     "host_load",
 ]
 
-# Nothing presented for longer than this ends a motion: a fling's frames come
-# back to back, and a list at rest draws none.
-MOTION_GAP_NS = 250_000_000
-# A motion shorter than this, or with fewer frames, isn't a swipe (a caret,
-# the status bar, a row's pressed state). On a Pixel 9 Pro Fold a fling of
-# the Lynx apps' list lasts about 1.5 s, but one that reaches the end of the
-# rows loaded so far stops there after 250-300 ms, so iOS's floor of a
-# second would drop it.
-MIN_MOTION_NS = 150_000_000
-MIN_MOTION_FRAMES = 15
-FAST_WINDOW_NS = 400_000_000
-# The drag starts at the first frame after the last gap over DRAG_GAP_NS in
-# a motion's first DRAG_SEARCH_NS: frames drawn as the finger lands (a row's
-# pressed state) aren't the drag's.
-DRAG_GAP_NS = 100_000_000
-DRAG_SEARCH_NS = 500_000_000
-
 TRACE_CONFIG = """
 buffers {{ size_kb: 65536 fill_policy: RING_BUFFER }}
 data_sources {{ config {{ name: "android.surfaceflinger.frametimeline" }} }}
 data_sources {{ config {{ name: "linux.process_stats" target_buffer: 0 process_stats_config {{ scan_all_processes_on_start: true }} }} }}
+data_sources {{ config {{ name: "linux.ftrace" ftrace_config {{ atrace_categories: "input" }} }} }}
 duration_ms: {duration}
 """
 DEVICE_TRACE = "/data/misc/perfetto-traces/android-scroll.pftrace"
@@ -131,51 +133,140 @@ join process p on a.upid = p.upid
 where p.name = '{package}' or p.name like '{package}:%'
 order by a.ts
 """
+# InputDispatcher, in system_server, names a slice for each touch event it
+# sends a window, with the window's input channel and the event's action.
+GESTURES_QUERY = """
+select ts, name from slice
+where name like 'publishMotionEvent(inputChannel=%{package}%, action=DOWN)'
+   or name like 'publishMotionEvent(inputChannel=%{package}%, action=UP)'
+order by ts
+"""
 
 
-def motions(frames):
-    """Splits frames, (expected_ns, actual_ns) pairs, into motions by their
-    actual presents, keeping those of at least MIN_MOTION_NS and
-    MIN_MOTION_FRAMES."""
+# Within a swipe's slot (from its finger down to the next swipe's), frames
+# are split into runs where nothing is presented for longer than this, and
+# the motion ends with the last run of at least MIN_MOTION_NS and
+# MIN_MOTION_FRAMES: a list at rest draws nothing, and a later run that small
+# is a caret, the status bar or a row's pressed state, not the fling. The
+# runs before it are kept, whatever their size, as part of the motion.
+MOTION_GAP_NS = 250_000_000
+# On a Pixel 9 Pro Fold a fling of the Lynx apps' list lasts about 1.5 s,
+# but one that reaches the end of the rows loaded so far stops there after
+# 250-300 ms, so iOS's floor of a second would drop it.
+MIN_MOTION_NS = 150_000_000
+MIN_MOTION_FRAMES = 15
+FAST_WINDOW_NS = 400_000_000
+# The app has its first frame of a swipe ready this soon after the finger
+# lands (15-39 ms in both apps on a Pixel 9 Pro Fold), or the wait past it is
+# a stall: it counts as a hitch, and the swipe's 400 ms window starts here
+# instead of at the first frame.
+FIRST_FRAME_NS = 50_000_000
+# A frame meant for a vsync more than this many vsyncs (the median interval
+# between the motion's expected presents) after the one before it came after
+# missed ones: it's a hitch, late by that interval less one vsync. A single
+# missed vsync isn't counted: on a Pixel 9 Pro Fold both apps' lists miss
+# one or two in nearly every swipe, with no late frame, so counting them
+# would count the phone's scheduling in every swipe rather than a stall. Nor
+# is the wait before a motion's last frame: the list is coming to rest, and
+# nothing moves meanwhile.
+MISSED_FRAME_PERIODS = 2.5
+
+
+class SwipeMismatch(RuntimeError):
+    """The trace's swipes and the app's motions don't pair up, so the run
+    can't be measured."""
+
+
+def gestures(events):
+    """The trace's swipes, (down_ns, up_ns) pairs, from its touch events,
+    (ts_ns, action) with action "down" or "up", in any order."""
+    found, down = [], None
+    for ts, action in sorted(events):
+        if action == "down":
+            if down is not None:
+                raise SwipeMismatch(f"a finger landed at {ts} ns before the one at {down} ns lifted")
+            down = ts
+        elif action == "up":
+            if down is None:
+                raise SwipeMismatch(f"a finger lifted at {ts} ns that never landed")
+            found.append((down, ts))
+            down = None
+    if down is not None:
+        raise SwipeMismatch(f"the finger that landed at {down} ns never lifted")
+    return found
+
+
+def runs(frames):
+    """Splits frames, sorted by their actual present, where nothing is
+    presented for over MOTION_GAP_NS."""
     groups, current = [], []
-    for frame in sorted(frames, key=lambda f: f[1]):
+    for frame in frames:
         if current and frame[1] - current[-1][1] > MOTION_GAP_NS:
             groups.append(current)
             current = []
         current.append(frame)
     if current:
         groups.append(current)
-    return [g for g in groups if g[-1][1] - g[0][1] >= MIN_MOTION_NS and len(g) >= MIN_MOTION_FRAMES]
+    return groups
 
 
-def drag_start(motion):
-    """The present time the motion's drag starts at."""
+def is_motion(run):
+    """Whether a run of frames is long enough to be a list moving."""
+    return run[-1][1] - run[0][1] >= MIN_MOTION_NS and len(run) >= MIN_MOTION_FRAMES
+
+
+def motions(frames, swipes):
+    """Each swipe's motion: its frames, (expected_ns, actual_ns) pairs, from
+    its finger down to the end of the last run of frames in its slot that is
+    a motion (is_motion), so a stall inside a swipe stays in it. Raises
+    SwipeMismatch when a swipe drew no motion or the list moved before the
+    first one."""
+    ordered = sorted(frames, key=lambda f: f[1])
+    downs = [down for down, _ in swipes]
+    if any(is_motion(run) for run in runs([f for f in ordered if f[1] < downs[0]])):
+        raise SwipeMismatch("the list moved before the first swipe")
+    found = []
+    for i, down in enumerate(downs):
+        end = downs[i + 1] if i + 1 < len(downs) else float("inf")
+        slot = runs([f for f in ordered if down <= f[1] < end])
+        last = max((j for j, run in enumerate(slot) if is_motion(run)), default=None)
+        if last is None:
+            raise SwipeMismatch(f"swipe {i + 1} of {len(downs)} drew no motion")
+        found.append([frame for run in slot[: last + 1] for frame in run])
+    return found
+
+
+def measure(motion, down):
+    """One motion's CSV cells, for a swipe whose finger landed at down."""
     times = [actual for _, actual in motion]
-    start = times[0]
-    for previous, current in zip(times, times[1:]):
-        if current - times[0] > DRAG_SEARCH_NS:
-            break
-        if current - previous > DRAG_GAP_NS:
-            start = current
-    return start
-
-
-def measure(motion):
-    """One motion's CSV cells."""
-    first, last = motion[0][1], motion[-1][1]
+    first, last = times[0], times[-1]
     seconds = (last - first) / 1e9
-    late = [actual - expected for expected, actual in motion if actual > expected]
+    expected = [e for e, _ in motion]
+    vsyncs = [b - a for a, b in zip(expected, expected[1:])]
+    period = median(vsyncs) if vsyncs else 0
+    # How late each frame was: after its expected present, or for the first,
+    # after FIRST_FRAME_NS from the finger landing if that's later still;
+    # plus, but for the last, how long its vsync came after the frames it
+    # took the place of, counted from the frame before's expected present,
+    # or from when that frame was ready if it was late, as that frame's
+    # lateness already counts the wait until then.
+    late = [max(actual - e, 0) for e, actual in motion]
+    late[0] = max(late[0], first - down - FIRST_FRAME_NS)
+    for i in range(1, len(motion) - 1):
+        interval = expected[i] - max(motion[i - 1])
+        if interval > MISSED_FRAME_PERIODS * period:
+            late[i] += interval - period
     hitch_ms = sum(late) / 1e6
-    drag = drag_start(motion)
-    fast = [actual for _, actual in motion if drag <= actual <= drag + FAST_WINDOW_NS]
-    fast_fps = (len(fast) - 1) / ((fast[-1] - fast[0]) / 1e9) if len(fast) > 1 and fast[-1] > fast[0] else 0.0
-    intervals = [b - a for a, b in zip(fast, fast[1:]) if b > a]
+    start = min(first, down + FIRST_FRAME_NS)
+    fast = [actual for actual in times if start < actual <= start + FAST_WINDOW_NS]
+    fast_fps = len(fast) / ((fast[-1] - start) / 1e9) if fast else 0.0
+    fast_intervals = [b - a for a, b in zip([start, *fast], fast) if b > a]
     return {
         "scroll_ms": f"{seconds * 1000:.1f}",
         "fps": f"{(len(motion) - 1) / seconds:.1f}",
         "fast_fps": f"{fast_fps:.1f}",
-        "median_instant_fps": f"{median(1e9 / i for i in intervals):.1f}" if intervals else "",
-        "hitches": str(len(late)),
+        "median_instant_fps": f"{median(1e9 / i for i in fast_intervals):.1f}" if fast_intervals else "",
+        "hitches": str(sum(1 for lateness in late if lateness > 0)),
         "hitch_ms": f"{hitch_ms:.1f}",
         "hitch_ratio": f"{hitch_ms / seconds:.1f}",
     }
@@ -227,14 +318,36 @@ def find_trace_processor(given):
     )
 
 
-def read_frames(trace_processor, trace, package):
-    output = subprocess.run(
-        [trace_processor, "-Q", FRAMES_QUERY.format(package=package), trace],
+def query(trace_processor, trace, sql):
+    """trace_processor_shell's CSV output for one query of the trace."""
+    return subprocess.run(
+        [trace_processor, "-Q", sql, trace],
         check=True,
         capture_output=True,
         text=True,
     ).stdout
-    return app_frames(parse_query_output(output))
+
+
+def parse_gestures_output(text):
+    """GESTURES_QUERY's CSV output as (ts_ns, "down" or "up") events."""
+    reader = csv.DictReader(io.StringIO(text))
+    return [(int(row["ts"]), "down" if row["name"].endswith("action=DOWN)") else "up") for row in reader]
+
+
+def read_frames(trace_processor, trace, package):
+    """The app's frames in the trace, (expected_ns, actual_ns) pairs."""
+    return app_frames(parse_query_output(query(trace_processor, trace, FRAMES_QUERY.format(package=package))))
+
+
+def read_swipes(trace_processor, trace, package):
+    """Each swipe in the trace measured, as CSV cells, warm-up included.
+    Raises SwipeMismatch when its swipes and the app's motions don't pair
+    up."""
+    swipes = gestures(parse_gestures_output(query(trace_processor, trace, GESTURES_QUERY.format(package=package))))
+    if not swipes:
+        raise SwipeMismatch("no swipe reached the app in the trace")
+    found = motions(read_frames(trace_processor, trace, package), swipes)
+    return [measure(motion, down) for motion, (down, _) in zip(found, swipes)]
 
 
 def screen_size(device):
@@ -277,15 +390,13 @@ def run_once(device, trace_processor, package, activity, args, keep):
     device.run("pull", DEVICE_TRACE, local)
     device.shell("rm", "-f", DEVICE_TRACE, check=False)
     try:
-        found = motions(read_frames(trace_processor, local, package))
+        measured = read_swipes(trace_processor, local, package)
     finally:
         if not args.keep_traces:
             os.remove(local)
-    if len(found) < 2:
-        raise RuntimeError(f"{len(found)} swipes found in the trace: is the app on its list?")
-    if len(found) != swipes:
-        print(f"  {len(found)} motions for {swipes} swipes", file=sys.stderr, flush=True)
-    return [measure(m) for m in found[1:]], f"{memory[0] / 1024:.1f}" if memory else ""
+    if len(measured) != swipes:
+        raise SwipeMismatch(f"{len(measured)} swipes reached the app for the {swipes} sent")
+    return measured[1:], f"{memory[0] / 1024:.1f}" if memory else ""
 
 
 def main():
@@ -322,6 +433,7 @@ def main():
     os.makedirs(keep, exist_ok=True)
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    failed = []
     new_file = not os.path.exists(args.out) or os.path.getsize(args.out) == 0
     with open(args.out, "a", newline="") as out:
         writer = csv.DictWriter(out, fieldnames=FIELDS)
@@ -344,7 +456,8 @@ def main():
                 try:
                     swipes, memory = run_once(device, trace_processor, package, activities[package], args, keep)
                 except (RuntimeError, subprocess.CalledProcessError) as error:
-                    print(f"{app} run {run}: {error}", file=sys.stderr, flush=True)
+                    print(f"{app} run {run} not written: {error}", file=sys.stderr, flush=True)
+                    failed.append(f"{app} run {run}")
                     continue
                 row["thermal_state"] = device.thermal()
                 for i, values in enumerate(swipes, start=1):
@@ -359,6 +472,8 @@ def main():
                     flush=True,
                 )
                 time.sleep(args.rest)
+    if failed:
+        raise SystemExit(f"{len(failed)} runs not written: {', '.join(failed)}")
 
 
 if __name__ == "__main__":

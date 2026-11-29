@@ -25,9 +25,19 @@ def frames(period, count, start=0, late=None):
     return [(start + i * period, start + i * period + late.get(i, 0)) for i in range(count)]
 
 
+# The app's first frame of a swipe comes this long after the finger lands.
+LATENCY = 20_000_000
+
+
+def measure(motion):
+    """measure() for a motion whose finger landed LATENCY before its first
+    frame."""
+    return android_scroll.measure(motion, motion[0][1] - LATENCY)
+
+
 class MeasureTest(unittest.TestCase):
     def test_120hz_reads_120_with_no_hitch(self):
-        m = android_scroll.measure(frames(P120, 241))
+        m = measure(frames(P120, 241))
         self.assertEqual(m["fps"], "120.0")
         self.assertEqual(m["fast_fps"], "120.0")
         self.assertEqual(m["median_instant_fps"], "120.0")
@@ -36,51 +46,168 @@ class MeasureTest(unittest.TestCase):
         self.assertEqual(m["scroll_ms"], "2000.0")
 
     def test_60hz_reads_60(self):
-        m = android_scroll.measure(frames(P60, 121))
+        m = measure(frames(P60, 121))
         self.assertEqual(m["fps"], "60.0")
         self.assertEqual(m["fast_fps"], "60.0")
+        self.assertEqual(m["hitches"], "0")
 
     def test_a_fling_that_slows_reads_fast_at_its_start(self):
         # 120 Hz for the first 600 ms, then 60 Hz for 1.4 s as it decelerates:
         # the whole motion averages under 120, its first 400 ms don't.
         fast = frames(P120, 73)
         slow = frames(P60, 85, start=fast[-1][1] + P60)
-        m = android_scroll.measure(fast + slow)
+        m = measure(fast + slow)
         self.assertEqual(m["fast_fps"], "120.0")
         self.assertLess(float(m["fps"]), 90)
 
     def test_a_late_frame_counts_its_lateness(self):
-        m = android_scroll.measure(frames(P120, 241, late={10: P120}))
+        m = measure(frames(P120, 241, late={10: P120}))
         self.assertEqual(m["hitches"], "1")
         self.assertEqual(m["hitch_ms"], "8.3")
         self.assertEqual(m["hitch_ratio"], "4.2")
 
     def test_an_early_frame_is_not_a_hitch(self):
-        m = android_scroll.measure(frames(P120, 241, late={10: -2_000_000}))
+        m = measure(frames(P120, 241, late={10: -2_000_000}))
         self.assertEqual(m["hitches"], "0")
 
-    def test_the_drag_starts_after_the_touch_down(self):
-        # Two frames as the finger lands, a 160 ms pause, then the drag.
-        touch = frames(P60, 2)
-        drag = frames(P120, 200, start=touch[-1][1] + 160_000_000)
-        self.assertEqual(android_scroll.measure(touch + drag)["fast_fps"], "120.0")
+    def test_a_stall_in_the_drag_is_a_hitch_and_slows_its_first_400_ms(self):
+        # The drag draws for 100 ms, nothing comes until 250 ms, then it runs
+        # at 120 Hz: frames on time for their vsync, but 150 ms missing.
+        before = frames(P120, 13)
+        after = frames(P120, 200, start=250_000_000)
+        m = measure(before + after)
+        self.assertEqual(m["hitches"], "1")
+        self.assertEqual(m["hitch_ms"], f"{(250_000_000 - before[-1][1] - P120) / 1e6:.1f}")
+        # After the first frame, 12 more in the first 100 ms and 19 from
+        # 250 ms to 400 ms.
+        self.assertEqual(m["fast_fps"], f"{(12 + 19) / (after[18][1] / 1e9):.1f}")
+        self.assertLess(float(m["fast_fps"]), 80)
+
+    def test_one_missed_vsync_is_not_a_hitch(self):
+        motion = frames(P120, 100) + frames(P120, 100, start=101 * P120)
+        self.assertEqual(measure(motion)["hitches"], "0")
+
+    def test_two_missed_vsyncs_are_a_hitch(self):
+        motion = frames(P120, 100) + frames(P120, 100, start=102 * P120)
+        m = measure(motion)
+        self.assertEqual(m["hitches"], "1")
+        self.assertEqual(m["hitch_ms"], f"{2 * P120 / 1e6:.1f}")
+
+    def test_a_frozen_frame_is_counted_once(self):
+        # The app freezes for 200 ms with a frame in flight: that frame is
+        # late by 200 ms, and the next is meant for the vsync after it.
+        before = frames(P120, 50, late={49: 200_000_000})
+        after = frames(P120, 150, start=before[-1][1] + P120)
+        m = measure(before + after)
+        self.assertEqual(m["hitches"], "1")
+        self.assertEqual(m["hitch_ms"], "200.0")
+
+    def test_the_wait_before_the_list_comes_to_rest_is_not_a_hitch(self):
+        # A fling's last frame, 60 ms after the one before it.
+        motion = frames(P120, 100) + [(99 * P120 + 60_000_000, 99 * P120 + 60_000_000)]
+        self.assertEqual(measure(motion)["hitches"], "0")
+
+    def test_a_stall_before_the_first_frame_is_a_hitch(self):
+        # The finger lands and the app draws nothing for 150 ms.
+        motion = frames(P120, 200, start=150_000_000)
+        m = android_scroll.measure(motion, 0)
+        self.assertEqual(m["hitches"], "1")
+        self.assertEqual(m["hitch_ms"], "100.0")
+        # The 400 ms window runs from 50 ms, so its first 100 ms are empty.
+        self.assertEqual(m["fast_fps"], f"{37 / ((motion[36][1] - 50_000_000) / 1e9):.1f}")
+        self.assertLess(float(m["fast_fps"]), 100)
+
+    def test_a_first_frame_frozen_in_flight_is_counted_once(self):
+        # The first frame was meant for 20 ms but was ready at 150 ms.
+        motion = frames(P120, 200, start=20_000_000, late={0: 130_000_000})
+        m = android_scroll.measure(motion, 0)
+        self.assertEqual(m["hitches"], "1")
+        self.assertEqual(m["hitch_ms"], "130.0")
+
+    def test_a_first_frame_within_50_ms_is_not_a_hitch(self):
+        m = android_scroll.measure(frames(P120, 241, start=49_000_000), 0)
+        self.assertEqual(m["hitches"], "0")
+        self.assertEqual(m["fast_fps"], "120.0")
+
+
+def swipe(down, motion):
+    """A swipe's (down, up): its finger lands at down and lifts 150 ms later."""
+    return (down, down + 150_000_000)
 
 
 class MotionsTest(unittest.TestCase):
-    def test_a_gap_splits_swipes_and_short_motions_are_dropped(self):
-        found = android_scroll.motions(
-            frames(P120, 150) + frames(P120, 150, start=3_000_000_000) + frames(P60, 10, start=6_000_000_000)
-        )
-        self.assertEqual([len(m) for m in found], [150, 150])
+    def test_each_swipe_is_its_own_motion(self):
+        first = frames(P120, 150, start=LATENCY)
+        second = frames(P120, 150, start=3_000_000_000 + LATENCY)
+        found = android_scroll.motions(first + second, [swipe(0, first), swipe(3_000_000_000, second)])
+        self.assertEqual(found, [first, second])
 
-    def test_a_short_fling_is_a_swipe_and_a_few_frames_are_not(self):
-        # A 700 ms fling at 120 Hz, then three frames of a caret.
-        found = android_scroll.motions(frames(P120, 85) + frames(P60, 3, start=3_000_000_000))
-        self.assertEqual([len(m) for m in found], [85])
+    def test_a_stall_in_a_swipe_keeps_it_one_motion(self):
+        # 600 ms of frames, 400 ms of none, then 600 ms more, in one swipe:
+        # without the swipe's bounds it would be two motions.
+        motion = frames(P120, 73, start=LATENCY) + frames(P120, 73, start=1_000_000_000)
+        (found,) = android_scroll.motions(motion, [swipe(0, motion)])
+        self.assertEqual(found, motion)
+        m = android_scroll.measure(found, 0)
+        self.assertEqual(m["hitches"], "1")
+        self.assertGreater(float(m["hitch_ms"]), 350)
+        self.assertLess(float(m["fps"]), 100)
+
+    def test_a_swipe_that_drew_nothing_fails_the_run(self):
+        first = frames(P120, 150, start=LATENCY)
+        swipes = [swipe(0, first), swipe(3_000_000_000, []), swipe(6_000_000_000, [])]
+        third = frames(P120, 150, start=6_000_000_000 + LATENCY)
+        with self.assertRaisesRegex(android_scroll.SwipeMismatch, "swipe 2 of 3 drew no motion"):
+            android_scroll.motions(first + third, swipes)
+
+    def test_a_few_frames_are_not_a_swipes_motion(self):
+        # A swipe that drew only a caret's three frames.
+        first = frames(P120, 150, start=LATENCY)
+        caret = frames(P60, 3, start=3_000_000_000 + LATENCY)
+        with self.assertRaises(android_scroll.SwipeMismatch):
+            android_scroll.motions(first + caret, [swipe(0, first), swipe(3_000_000_000, caret)])
+
+    def test_a_list_moving_before_the_first_swipe_fails_the_run(self):
+        early = frames(P120, 150)
+        motion = frames(P120, 150, start=3_000_000_000 + LATENCY)
+        with self.assertRaisesRegex(android_scroll.SwipeMismatch, "before the first swipe"):
+            android_scroll.motions(early + motion, [swipe(3_000_000_000, motion)])
+
+    def test_stray_frames_after_the_fling_are_left_out(self):
+        # A 700 ms fling, then a caret's three frames a second later.
+        fling = frames(P120, 85, start=LATENCY)
+        caret = frames(P60, 3, start=2_000_000_000)
+        (found,) = android_scroll.motions(fling + caret, [swipe(0, fling)])
+        self.assertEqual(found, fling)
+
+    def test_a_short_fling_is_a_swipe(self):
+        # A fling that stops at the end of the rows loaded so far.
+        fling = frames(P120, 25, start=LATENCY)
+        (found,) = android_scroll.motions(fling, [swipe(0, fling)])
+        self.assertEqual(found, fling)
 
     def test_frames_are_sorted_by_their_present(self):
-        found = android_scroll.motions(list(reversed(frames(P120, 150))))
-        self.assertEqual(found[0][0], (0, 0))
+        motion = frames(P120, 150, start=LATENCY)
+        (found,) = android_scroll.motions(list(reversed(motion)), [swipe(0, motion)])
+        self.assertEqual(found, motion)
+
+
+class GesturesTest(unittest.TestCase):
+    def test_downs_and_ups_pair_into_swipes(self):
+        events = [(30, "up"), (10, "down"), (50, "down"), (70, "up")]
+        self.assertEqual(android_scroll.gestures(events), [(10, 30), (50, 70)])
+
+    def test_a_finger_that_never_lifts_fails(self):
+        with self.assertRaises(android_scroll.SwipeMismatch):
+            android_scroll.gestures([(10, "down"), (30, "up"), (50, "down")])
+
+    def test_a_second_finger_down_fails(self):
+        with self.assertRaises(android_scroll.SwipeMismatch):
+            android_scroll.gestures([(10, "down"), (20, "down"), (30, "up")])
+
+    def test_a_lift_with_no_landing_fails(self):
+        with self.assertRaises(android_scroll.SwipeMismatch):
+            android_scroll.gestures([(10, "up")])
 
 
 class QueryTest(unittest.TestCase):
@@ -101,6 +228,17 @@ class QueryTest(unittest.TestCase):
     def test_a_dropped_frame_is_not_counted(self):
         text = '"layer","expected","actual","present"\n"TX - App",10,12,"Dropped Frame"\n"TX - App",20,21,"On-time Present"\n'
         self.assertEqual(android_scroll.parse_query_output(text), [("TX - App", 20, 21)])
+
+    def test_the_apps_touch_events(self):
+        channel = "5958a0e com.example/dev.angularlynx.shell.MainActivity"
+        text = (
+            '"ts","name"\n'
+            f'117379948960430,"publishMotionEvent(inputChannel={channel}, action=DOWN)"\n'
+            f'117380100206767,"publishMotionEvent(inputChannel={channel}, action=UP)"\n'
+        )
+        self.assertEqual(
+            android_scroll.parse_gestures_output(text), [(117379948960430, "down"), (117380100206767, "up")]
+        )
 
     def test_the_trace_lasts_through_every_swipe(self):
         # Eleven swipes of a second each, 4 s apart: 1.5 s to start, 55 s of
@@ -123,7 +261,7 @@ class SummarizeTest(unittest.TestCase):
         for swipe in (1, 2):
             writer.writerow({
                 "timestamp": "2026-11-28T00:00:00+00:00", "app": "angular-lynx", "run": 1, "swipe": swipe,
-                **android_scroll.measure(frames(P120, 241)), "memory_mb": "100.0" if swipe == 2 else "",
+                **measure(frames(P120, 241)), "memory_mb": "100.0" if swipe == 2 else "",
             })
         rows = list(csv.DictReader(io.StringIO(out.getvalue())))
         ((app, values),) = list(summarize.scroll_runs(rows))
@@ -143,7 +281,7 @@ class SummarizeTest(unittest.TestCase):
             writer.writeheader()
             writer.writerow({
                 "timestamp": "2026-11-28T00:00:00+00:00", "app": "angular-lynx", "run": 1, "swipe": 1,
-                **android_scroll.measure(frames(P120, 241)), "memory_mb": "100.0",
+                **measure(frames(P120, 241)), "memory_mb": "100.0",
             })
         printed = io.StringIO()
         with redirect_stdout(printed):

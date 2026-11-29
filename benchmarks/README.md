@@ -355,17 +355,24 @@ is still recorded with every run.
 
 `android_scroll.py` is the Android counterpart of `ios_scroll.py`. Each run
 starts the app, waits for its list, and records SurfaceFlinger's frame
-timeline with Perfetto while `input swipe` flings the list up eleven times,
-four seconds apart; the first swipe is a warm-up. For each of the app's
-frames it reads when it was expected on screen and when the app had it
-ready for SurfaceFlinger (the app's side of the frame timeline, not when the
-screen showed it; a frame SurfaceFlinger dropped isn't counted), and splits
-them into swipes where nothing is drawn for 250 ms. Each swipe's row
-has its duration (`scroll_ms`), frames per second over it (`fps`), frames
-per second over its first 400 ms (`fast_fps`, while the list moves fast,
-before a variable refresh rate slows the display as the fling decelerates),
-and the frames the app had ready late and by how much (`hitches`,
-`hitch_ms`, `hitch_ratio`). The PSS after the last swipe is on the last
+timeline and atrace's `input` category with Perfetto while `input swipe`
+flings the list up eleven times, four seconds apart; the first swipe is a
+warm-up. For each of the app's frames it reads when it was expected on
+screen and when the app had it ready for SurfaceFlinger (the app's side of
+the frame timeline, not when the screen showed it; a frame SurfaceFlinger
+dropped isn't counted). Each swipe is bounded by its finger, from the
+system's touch down for the app's window to the next swipe's, so a stall
+inside a swipe stays in it; a run whose swipes and motions don't pair up
+isn't written, and the script exits with an error. Each swipe's row has its
+duration (`scroll_ms`), frames per second over it (`fps`), frames per
+second over the 400 ms from its first frame (`fast_fps`, while the list
+moves fast, before a variable refresh rate slows the display as the fling
+decelerates), and the frames that were late and by how much in all
+(`hitches`, `hitch_ms`, `hitch_ratio`): late to their deadline, after two
+or more missed vsyncs (a stall; one missed vsync, which both apps have in
+nearly every swipe, isn't counted, nor the wait before the list's last
+frame as it comes to rest), or a first frame more than 50 ms after the
+finger landed, which also moves `fast_fps`'s window to start at 50 ms. The PSS after the last swipe is on the last
 row. It reads the trace with Perfetto's `trace_processor_shell`
 (`--trace-processor`, the PATH, or the copy Perfetto's Python package
 downloads), and deletes it once read unless `--keep-traces` names a folder.

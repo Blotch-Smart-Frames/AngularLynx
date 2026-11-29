@@ -69,17 +69,21 @@ export class VoiceNote {
   // Also after maxDuration stopped it: stop() resolves with that clip, and
   // again with the same clip when an upload is tried again.
   async send() {
-    const clip = await this.recording()!.stop();
-    this.status.set(`Sending ${Math.round(clip.durationMs / 1000)} s`);
+    const note = this.recording()!;
     try {
-      // A Blob body is sent with its type, audio/mp4. Lynx has no FormData.
+      const clip = await note.stop();
+      this.status.set(`Sending ${Math.round(clip.durationMs / 1000)} s`);
+      // A Blob body is sent with the clip's type: audio/mp4 on a phone, and
+      // whatever the browser records in the web preview (often audio/webm).
+      // Lynx has no FormData.
       const response = await fetch(`https://example.com/notes/${clip.name}`, {
         method: 'PUT',
         body: await clip.blob(),
       });
       if (!response.ok) throw new Error(`The server said ${response.status}`);
-      // Kept until it's sent, so Send can try again.
-      this.recording.set(undefined);
+      // Kept until it's sent, so Send can try again. Only this note: the
+      // person may have discarded it and started another meanwhile.
+      if (this.recording() === note) this.recording.set(undefined);
       this.status.set('Sent');
     } catch (error) {
       this.status.set(`Not sent: ${(error as Error).message}`);

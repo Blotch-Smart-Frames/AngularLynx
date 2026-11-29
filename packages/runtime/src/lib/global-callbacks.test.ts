@@ -666,6 +666,17 @@ describe('global-callbacks', () => {
       // The main thread's context listened as the module loaded.
       expect(added.mock.calls).toEqual([['Lynx.Worklet.runOnBackground']]);
     });
+
+    it("doesn't answer in place in an app's bundle, where the build says it never runs in one", async () => {
+      // So the background thread's half isn't in the main-thread script.
+      vi.stubGlobal('__LYNX_TESTING_ENV__', false);
+      const { background } = await loadInEnvironment();
+      globalThis.registerWorklet('background', 'double', (n: number) => n * 2);
+
+      void (globalThis as any).runOnBackground({ _wkltId: 'double' }, 21);
+
+      expect(background.listeners).toEqual({});
+    });
   });
 
   describe('background-thread cross-thread RPC', () => {

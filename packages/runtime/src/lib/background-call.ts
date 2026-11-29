@@ -5,6 +5,7 @@ import {
   type RelayedRequest,
   type RelayedResponse,
 } from './network/background-fetch';
+import { MAY_BE_TESTING, testingEnvironment } from './testing-environment';
 
 /**
  * Some Lynx APIs exist only on the background thread's `lynx` object. The main
@@ -744,7 +745,8 @@ const listenOnBackgroundThread = (context: any): void => {
  * and a call to a missing module or API rejects.
  */
 const listenInTestingEnvironment = (): void => {
-  const env = (globalThis as any).lynxTestingEnv;
+  if (!MAY_BE_TESTING) return;
+  const env = testingEnvironment();
   if (!env) return;
   try {
     listenOnMainThread((lynx as any).getJSContext());

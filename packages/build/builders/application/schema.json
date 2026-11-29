@@ -341,6 +341,23 @@
         }
       ]
     },
+    "wifi": {
+      "type": "object",
+      "description": "Which parts of LynxWifi the app uses. Each adds an iOS capability a free Personal Team can't sign. Without it, the native module, its entitlements and its Android permissions are left out of both apps.",
+      "additionalProperties": false,
+      "properties": {
+        "join": {
+          "type": "boolean",
+          "default": false,
+          "description": "join() and leave(): the Hotspot Configuration entitlement on iOS (NEHotspotConfigurationManager), and CHANGE_WIFI_STATE and CHANGE_NETWORK_STATE on Android (WifiNetworkSpecifier, WifiNetworkSuggestion)."
+        },
+        "readCurrentNetwork": {
+          "type": "boolean",
+          "default": false,
+          "description": "currentNetwork(): the Access WiFi Information entitlement on iOS (NEHotspotNetwork), and ACCESS_WIFI_STATE on Android. Both give the network's name only to an app with the person's location, so it needs permissions.location too."
+        }
+      }
+    },
     "deepLinkSchemes": {
       "type": "array",
       "items": {

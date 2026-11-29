@@ -25,6 +25,7 @@ import {
   ANDROID_SHARE_TARGET_SOURCE,
   ANDROID_TRACKING_SOURCE,
   ANDROID_NFC_SOURCE,
+  ANDROID_WIFI_SOURCE,
   ANDROID_WEBGL_SOURCES,
   androidGenerator,
   biometricsStringsXml,
@@ -664,6 +665,71 @@ describe('androidGenerator', () => {
     expect(read('app/src/main/AndroidManifest.xml')).not.toContain('AD_ID');
   });
 
+  it('keeps the Wi-Fi module, its registration and its permissions only in an app with wifi, and only the parts it turns on', () => {
+    const module = path.join(dir, ANDROID_WIFI_SOURCE);
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
+    const manifest = 'app/src/main/AndroidManifest.xml';
+    const location = { location: 'Find your Wi-Fi network' };
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+    };
+
+    generate({
+      permissions: location,
+      wifi: { join: true, readCurrentNetwork: true },
+    });
+    expect(read(ANDROID_WIFI_SOURCE)).toContain('fun currentNetwork(');
+    expect(read(ANDROID_WIFI_SOURCE)).toContain('fun join(');
+    expect(read(activity)).toContain('registerModule(WifiModule.NAME');
+    for (const permission of [
+      'ACCESS_WIFI_STATE',
+      'CHANGE_WIFI_STATE',
+      'ACCESS_NETWORK_STATE',
+      'CHANGE_NETWORK_STATE',
+      'ACCESS_FINE_LOCATION',
+    ]) {
+      expect(read(manifest)).toContain(`android.permission.${permission}"`);
+    }
+    // Once, though both parts need it.
+    expect(read(manifest).match(/ACCESS_WIFI_STATE/g)).toHaveLength(1);
+    expect(read(manifest)).toContain(
+      '<uses-feature android:name="android.hardware.wifi" android:required="false" />',
+    );
+
+    // Joining only: no location code, which needs a permission it hasn't.
+    generate({ wifi: { join: true } });
+    const joinOnly = read(ANDROID_WIFI_SOURCE);
+    expect(joinOnly).toContain('fun join(');
+    expect(joinOnly).not.toMatch(
+      /fun currentNetwork|LocationManager\b|Manifest\.permission|^\s*\/\/ angular-lynx:wifi-read/m,
+    );
+    expect(read(manifest)).toContain('CHANGE_WIFI_STATE');
+    expect(read(manifest)).not.toContain('LOCATION');
+
+    // Reading only: nothing that changes the phone's networks.
+    generate({ permissions: location, wifi: { readCurrentNetwork: true } });
+    const readOnly = read(ANDROID_WIFI_SOURCE);
+    expect(readOnly).toContain('fun currentNetwork(');
+    expect(readOnly).not.toMatch(
+      /fun join|fun leave|WifiNetworkSpecifier\.Builder|^\s*\/\/ angular-lynx:wifi-join/m,
+    );
+    expect(read(manifest)).toContain('ACCESS_WIFI_STATE');
+    expect(read(manifest)).not.toMatch(
+      /CHANGE_WIFI_STATE|CHANGE_NETWORK_STATE/,
+    );
+
+    generate({});
+    expect(existsSync(module)).toBe(false);
+    expect(read(activity)).not.toMatch(/WifiModule|angular-lynx:wifi/);
+    expect(read(activity)).toContain('// angular-lynx:canvas');
+    expect(read(manifest)).not.toMatch(/WIFI|NETWORK_STATE|hardware\.wifi/);
+  });
+
   it('keeps the calendar module, its launcher and its registration only in an app with calendar', () => {
     const module = path.join(dir, ANDROID_CALENDAR_SOURCE);
     const activity = path.join(
@@ -879,6 +945,7 @@ describe('androidGenerator.leaveOut', () => {
     storeReview: true,
     calendar: true,
     shareTarget: { mimeTypes: ['text/plain'] },
+    wifi: { join: true },
   });
   const mainActivity = () =>
     readFileSync(path.join(shell(), 'MainActivity.kt'), 'utf8');

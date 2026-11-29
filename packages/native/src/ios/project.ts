@@ -1,7 +1,11 @@
 import { copyFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { removeMarkedLines, removeTemplateFiles } from '../features.ts';
+import {
+  leaveOutWifi,
+  removeMarkedLines,
+  removeTemplateFiles,
+} from '../features.ts';
 import type { PlatformGenerator } from '../generate.ts';
 import { ANGLE_IOS_FRAMEWORKS } from './frameworks.ts';
 import { readPngSize } from '../png.ts';
@@ -40,8 +44,9 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `storeReview`, the calendar module only in one with `calendar`, the
  * Sign in with Apple module only in one with `signInWithApple`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
- * only in one with `permissions.nfc`, and the Share Extension, its target
- * and its module only in one with `shareTarget`.
+ * only in one with `permissions.nfc`, the Share Extension, its target and
+ * its module only in one with `shareTarget`, and the Wi-Fi module only in
+ * one with `wifi`, with only the parts it turns on.
  */
 /** LynxBarcodeScanner's module, which needs the `camera` permission. */
 export const IOS_BARCODE_SCANNER_SOURCE = 'App/BarcodeScannerModule.swift';
@@ -199,6 +204,12 @@ export const iosGenerator: PlatformGenerator = {
     if (!app.permissions.savePhotos) {
       removeTemplateFiles(dir, IOS_PHOTO_LIBRARY_SOURCES);
     }
+    // The Wi-Fi module goes with its entitlements (see IOS_ENTITLEMENTS),
+    // each part with its own: an app keeps only the code of the parts it
+    // turns on (`// angular-lynx:wifi-read`, `// angular-lynx:wifi-join`).
+    // The location code especially, which App Store Connect flags in an app
+    // without a location usage description.
+    leaveOutWifi(dir, app.wifi, IOS_WIFI_SOURCE);
     if (features.webgl) return;
     if (features.canvas) {
       // A 2D canvas keeps the module and the canvas's view, without the
@@ -242,6 +253,9 @@ export const IOS_APPLE_SIGN_IN_SOURCES = [
 
 /** The module behind `LynxNfc`, which only `permissions.nfc` keeps. */
 export const IOS_NFC_SOURCE = 'App/NfcModule.swift';
+
+/** The module behind `LynxWifi`, which only `wifi` keeps. */
+export const IOS_WIFI_SOURCE = 'App/WifiModule.swift';
 
 /**
  * The module behind `LynxTracking`, which only an app with
@@ -414,6 +428,26 @@ export const IOS_ENTITLEMENTS: readonly {
     entitlements: (app): Entitlements =>
       app.permissions.nfc
         ? { 'com.apple.developer.nfc.readersession.formats': ['TAG'] }
+        : {},
+  },
+  {
+    // NEHotspotConfigurationManager's apply fails without it, behind
+    // LynxWifi.join().
+    option: 'wifi.join',
+    capability: 'Hotspot Configuration',
+    entitlements: (app): Entitlements =>
+      app.wifi.join
+        ? { 'com.apple.developer.networking.HotspotConfiguration': true }
+        : {},
+  },
+  {
+    // NEHotspotNetwork.fetchCurrent answers nil without it, behind
+    // LynxWifi.currentNetwork().
+    option: 'wifi.readCurrentNetwork',
+    capability: 'Access WiFi Information',
+    entitlements: (app): Entitlements =>
+      app.wifi.readCurrentNetwork
+        ? { 'com.apple.developer.networking.wifi-info': true }
         : {},
   },
 ];

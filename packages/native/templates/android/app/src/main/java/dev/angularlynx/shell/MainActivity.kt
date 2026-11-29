@@ -425,6 +425,12 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // without the module and these lines.
             registerModule(NfcModule.NAME, NfcModule::class.java, this@MainActivity)
             // /angular-lynx:nfc
+            // angular-lynx:wifi
+            // The Wi-Fi network reads and joins behind LynxWifi
+            // (WifiModule.kt). An app whose angular.json doesn't set wifi is
+            // built without the module and these lines.
+            registerModule(WifiModule.NAME, WifiModule::class.java, null)
+            // /angular-lynx:wifi
             // The shortcuts the person runs from the app icon's menu, which
             // LynxShortcuts takes (ShortcutsModule.kt).
             registerModule(ShortcutsModule.NAME, ShortcutsModule::class.java, null)

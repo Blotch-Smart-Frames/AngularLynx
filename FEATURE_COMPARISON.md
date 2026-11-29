@@ -82,6 +82,7 @@
 | Persistent and secure storage | ✅ (`LynxLocalStorage`, `LynxSecureStorage`) |           ❌            |    ❌    |
 | Biometrics                    |            ✅ (`LynxBiometrics`)             |           ❌            |    ❌    |
 | Tracking permission (ATT)     |             ✅ (`LynxTracking`)              |           ❌            |    ❌    |
+| Wi-Fi network read and join   |               ✅ (`LynxWifi`)                |           ❌            |    ❌    |
 | Document picker and file save |            ✅ (`LynxFilePicker`)             |           ❌            |    ❌    |
 | Save to the photo library     |           ✅ (`LynxPhotoLibrary`)            |           ❌            |    ❌    |
 | System info service           |         ✅ (`LynxSystemInfoService`)         |      ❌ (raw API)       |    ❌    |

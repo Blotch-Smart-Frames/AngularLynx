@@ -237,6 +237,8 @@
     "NTAG",
     "readersession",
     "vcard",
+    "bssid",
+    "Hotspot",
     "privaterelay",
     "Supabase",
     "animationcancel",

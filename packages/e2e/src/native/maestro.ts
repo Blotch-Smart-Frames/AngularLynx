@@ -436,13 +436,13 @@ const PHOTO_CHANGE_REPLIED =
  * VideoToolbox tile decompression session, which never finished, and each
  * answered add came without one (#1041). That happened on the first boot in
  * 21 of 33 iOS jobs from 2026-11-27 to 2026-11-29, and on the restarted one in
- * 3 of 21, so save-photo.yaml runs again up to twice. Restarting only the daemon
- * didn't help: it began the same rebuild.
+ * 3 of 21. Restarting only the daemon didn't help: it began the same rebuild.
  *
  * The rebuild came from the runtime's sample photos, whose thumbnails iOS 27
  * migrates and rebuilds on the first boot, HEIC included, so the harness now
  * empties a new simulator's library before it boots (emptySamplePhotoLibrary
- * in ios.ts, #1053). This check stays for a stall that has another cause.
+ * in ios.ts, #1053). Since then no shard has restarted for it. This check
+ * stays for a stall that has another cause.
  */
 export const unansweredPhotoSave: DeviceFaultCheck = (appLog, ran) => {
   const sent = new Map<string, { time: number; process: string }>();
@@ -790,10 +790,10 @@ export const FLOWS: readonly Flow[] = [
     // Only the app's own builds have the photo library module. Lynx Explorer
     // rejects with unavailable.
     only: { host: 'shell' },
+    // Once, as for every flow: it ran again twice while the sample photos'
+    // thumbnail rebuild could outlast a reboot, which emptying a new
+    // simulator's library stopped (see unansweredPhotoSave).
     deviceFault: anyDeviceFault(unansweredPhotoSave, stalledMetalCompiler),
-    // Twice: a restarted simulator's Photos daemon still left the add
-    // unanswered 3 times in 21 (see unansweredPhotoSave).
-    deviceFaultRetries: 2,
   },
 ];
 

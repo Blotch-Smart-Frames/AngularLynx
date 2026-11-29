@@ -25,16 +25,16 @@
       "dir": "examples/hello-world",
       "sizes": {
         "main-thread": {
-          "raw": 291842,
-          "gzip": 93482
+          "raw": 301860,
+          "gzip": 97147
         },
         "background": {
           "raw": 48119,
           "gzip": 16686
         },
         "bundle": {
-          "raw": 389730,
-          "gzip": 177713
+          "raw": 398907,
+          "gzip": 182148
         }
       }
     }

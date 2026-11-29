@@ -7,6 +7,12 @@ import {
   type RecordingSink,
 } from './audio-recorder';
 
+/**
+ * Ignores a rejection someone else hands on. Not Promise.allSettled(), which
+ * is ES2020: Lynx's main thread runs ES2019.
+ */
+const ignore = (): void => {};
+
 /** How often the web preview measures the level, as the shells send it. */
 const LEVEL_INTERVAL = 100;
 
@@ -211,20 +217,26 @@ export const browserHost = (web: WebWindow): RecorderHost => {
     s.timer = undefined;
     web.document?.removeEventListener('visibilitychange', s.hidden);
     for (const track of s.stream.getTracks()) track.stop();
-    void s.context?.close().catch(() => {});
+    void s.context?.close().catch(ignore);
   };
 
-  const pause = (s: Session) => {
-    if (s.since === undefined || s.requested || s.settled) return;
-    // At its maxDuration already, before the tick that would have ended it:
-    // it ends, rather than pausing past its limit.
+  /**
+   * Pauses the recording, and says whether it did. At its maxDuration
+   * already, before the tick that would have ended it, it ends instead of
+   * pausing past its limit: `ending`, which settles once the recorder stops.
+   */
+  const pause = (s: Session): 'paused' | 'ending' | 'not recording' => {
+    if (s.since === undefined || s.requested || s.settled) {
+      return 'not recording';
+    }
     if (s.maxDuration !== undefined && elapsed(s) >= s.maxDuration) {
       void finish(s);
-      return;
+      return 'ending';
     }
     s.recorder.pause();
     s.recorded = elapsed(s);
     s.since = undefined;
+    return 'paused';
   };
 
   /**
@@ -305,7 +317,7 @@ export const browserHost = (web: WebWindow): RecorderHost => {
       };
     });
     // stop() and cancel() hand the rejection on; nobody else waits on it.
-    done.catch(() => {});
+    done.catch(ignore);
     const s: Session = {
       recorder,
       stream,
@@ -324,9 +336,9 @@ export const browserHost = (web: WebWindow): RecorderHost => {
       // The page going to the background, as the app does on a phone: the
       // recording pauses, and the person resumes it.
       hidden: () => {
-        if (!web.document?.hidden || s.since === undefined) return;
-        pause(s);
-        s.sink.paused();
+        if (!web.document?.hidden) return;
+        // A recording that ends instead tells its handle through ended.
+        if (pause(s) === 'paused') s.sink.paused();
       },
     };
     recorder.ondataavailable = (event) => {
@@ -373,7 +385,7 @@ export const browserHost = (web: WebWindow): RecorderHost => {
       recorder.start();
     } catch (error) {
       // The caller stops the stream's tracks; the meter's context is this one's.
-      void context?.close().catch(() => {});
+      void context?.close().catch(ignore);
       throw error;
     }
     // Each tick reads its own session, so a recording that's ending can't
@@ -462,7 +474,10 @@ export const browserHost = (web: WebWindow): RecorderHost => {
     },
     pause: async () => {
       // The runtime pauses only the recording it has open.
-      pause(session!);
+      const s = session!;
+      // One that ends instead has told its handle it ended by the time this
+      // resolves, so the handle doesn't report it paused.
+      if (pause(s) === 'ending') await s.done.catch(ignore);
     },
     resume: async () => {
       const s = session;
@@ -494,7 +509,7 @@ export const browserHost = (web: WebWindow): RecorderHost => {
       web.clearInterval(s.timer!);
       s.timer = undefined;
       // Settled once the recorder has let go of the microphone.
-      await finish(s).catch(() => {});
+      await finish(s).catch(ignore);
     },
     blob: async (clip) => {
       const blob = blobs.get(clip.uri);

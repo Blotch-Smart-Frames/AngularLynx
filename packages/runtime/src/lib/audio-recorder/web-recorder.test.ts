@@ -600,7 +600,22 @@ describe('the web preview recorder', () => {
     const { sink: s, events } = sink();
     await host.start(1, { maxDuration: 500 }, s);
     vi.setSystemTime(520);
+    // Asynchronous, as a browser's stop event is: pause() waits for it.
+    const stop = stopRecorder;
+    stopRecorder = (recorder) =>
+      void Promise.resolve().then(() => stop(recorder));
     await host.pause();
+    expect(events).toEqual([
+      { clip: expect.objectContaining({ durationMs: 520 }) },
+    ]);
+  });
+
+  it("ends a recording hidden past its maxDuration, without saying it's paused", async () => {
+    const host = browserHost(fakeWindow() as never);
+    const { sink: s, events } = sink();
+    await host.start(1, { maxDuration: 500 }, s);
+    vi.setSystemTime(520);
+    hide();
     await Promise.resolve();
     expect(events).toEqual([
       { clip: expect.objectContaining({ durationMs: 520 }) },

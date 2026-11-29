@@ -242,6 +242,14 @@ const due = <T>(watcher: Watcher<T>, t: number): boolean => {
 const RADIANS = Math.PI / 180;
 
 /**
+ * Milliseconds on a clock that only goes forward, for spacing the web
+ * preview's samples. `performance.now()` is on the main thread, where this
+ * runs; `Date.now()` stands in where it isn't.
+ */
+const monotonic = (): number =>
+  typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+/**
  * The phone's motion sensors and compass, and its shakes: the accelerometer,
  * the gyroscope, the orientation the two make together, and the heading.
  * Lynx has no `DeviceMotionEvent` or `DeviceOrientationEvent`.
@@ -303,6 +311,17 @@ export class LynxMotion {
   readonly #running = new Map<Sensor, number>();
   /** Whether the global event has a listener yet. */
   #listening = false;
+  /**
+   * The calls to the shells, one after another: the listener is added
+   * before the first `start`, so no sample comes before something hears it,
+   * and a `stop` never overtakes the `start` before it.
+   */
+  #native: Promise<unknown> = Promise.resolve();
+  /**
+   * The web preview's shake detector, made again each time something starts
+   * listening for shakes, so samples from before it can't finish a shake.
+   */
+  #shakes = new ShakeDetector();
   /**
    * The emitter and the listener added to it, to remove when the service is
    * destroyed: the emitter would otherwise keep the service for as long as
@@ -536,6 +555,9 @@ export class LynxMotion {
       this.#stop(sensor);
       return;
     }
+    if (sensor === 'shake' && running === undefined) {
+      this.#shakes = new ShakeDetector();
+    }
     this.#running.set(sensor, interval);
     const page = inTestingEnvironment() ? undefined : pageWindow();
     if (page) {
@@ -543,13 +565,20 @@ export class LynxMotion {
       return;
     }
     this.#listen();
-    callOnBackground('callModule', 'native', MOTION_MODULE, 'start', [
-      sensor,
-      interval,
-    ]).catch(() => {
-      // A host without the module (Lynx Explorer, an app built without
-      // `motion`) never samples: the watch just stays quiet.
-    });
+    // A host without the module (Lynx Explorer, an app built without
+    // `motion`) never samples: the watch just stays quiet.
+    this.#callShell('start', [sensor, interval]);
+  }
+
+  /**
+   * Calls the shells' module after the calls before, ignoring a refusal.
+   */
+  #callShell(method: 'start' | 'stop', args: unknown[]): void {
+    this.#native = this.#native
+      .then(() =>
+        callOnBackground('callModule', 'native', MOTION_MODULE, method, args),
+      )
+      .catch(() => undefined);
   }
 
   #stop(sensor: Sensor): void {
@@ -561,11 +590,7 @@ export class LynxMotion {
       }
       return;
     }
-    callOnBackground('callModule', 'native', MOTION_MODULE, 'stop', [
-      sensor,
-    ]).catch(() => {
-      // Nothing to stop without the module.
-    });
+    this.#callShell('stop', [sensor]);
   }
 
   /**
@@ -591,7 +616,7 @@ export class LynxMotion {
       listener,
       detach: () => (held.service = undefined),
     };
-    Promise.resolve()
+    this.#native = this.#native
       .then(() => emitter?.addListener(MOTION_EVENT, listener))
       .catch(() => {
         // Without a background thread there are no global events to hear.
@@ -694,18 +719,21 @@ export class LynxMotion {
    */
   #listenOnWeb(page: BrowserWindow): void {
     if (this.#web) return;
-    const shakes = new ShakeDetector();
     const onMotion = (event: any): void => {
+      // The epoch time for the sample, and a clock that never goes back for
+      // spacing them: a change of the system's time would otherwise skip
+      // samples until the clock caught up.
       const t = Date.now();
+      const m = monotonic();
       const a = event?.accelerationIncludingGravity;
       if (numbers(a?.x, a?.y, a?.z)) {
-        this.#emit('acceleration', t, () => ({
+        this.#emit('acceleration', m, () => ({
           x: a.x,
           y: a.y,
           z: a.z,
           timestamp: t,
         }));
-        if (this.#running.has('shake') && shakes.add(t, a.x, a.y, a.z)) {
+        if (this.#running.has('shake') && this.#shakes.add(m, a.x, a.y, a.z)) {
           this.#shake();
         }
       }
@@ -713,7 +741,7 @@ export class LynxMotion {
       // gamma around y.
       const r = event?.rotationRate;
       if (numbers(r?.alpha, r?.beta, r?.gamma)) {
-        this.#emit('rotation', t, () => ({
+        this.#emit('rotation', m, () => ({
           x: r.beta * RADIANS,
           y: r.gamma * RADIANS,
           z: r.alpha * RADIANS,
@@ -723,13 +751,14 @@ export class LynxMotion {
     };
     const onOrientation = (event: any): void => {
       const t = Date.now();
+      const m = monotonic();
       // Most browsers send this relative to where the phone faced at the
       // start, as the shells do, and absolute orientation as its own event.
       // A browser without the relative one sends the absolute one here
       // (absolute: true), whose alpha counts from north: still the phone's
       // orientation, which a watch gets rather than nothing.
       if (numbers(event?.alpha, event?.beta, event?.gamma)) {
-        this.#emit('orientation', t, () => ({
+        this.#emit('orientation', m, () => ({
           alpha: event.alpha,
           beta: event.beta,
           gamma: event.gamma,
@@ -742,7 +771,7 @@ export class LynxMotion {
         typeof event?.webkitCompassHeading === 'number' &&
         event.webkitCompassHeading >= 0
       ) {
-        this.#emit('heading', t, () => ({
+        this.#emit('heading', m, () => ({
           magneticHeading: event.webkitCompassHeading,
           trueHeading: null,
           accuracy:
@@ -763,7 +792,8 @@ export class LynxMotion {
     const onAbsolute = (event: any): void => {
       if (!numbers(event?.alpha, event?.beta, event?.gamma)) return;
       const t = Date.now();
-      this.#emit('heading', t, () => ({
+      const m = monotonic();
+      this.#emit('heading', m, () => ({
         magneticHeading: headingFromOrientation(
           event.alpha,
           event.beta,

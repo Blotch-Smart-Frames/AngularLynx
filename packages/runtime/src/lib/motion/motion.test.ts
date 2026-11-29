@@ -78,6 +78,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 describe('LynxMotion', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('starts the accelerometer at the interval asked for, and hands over its samples', async () => {
@@ -101,13 +102,17 @@ describe('LynxMotion', () => {
     const shell = stubShell();
     const { motion } = createMotion();
     const stop = motion.watchRotation(() => undefined);
+    await settle();
     expect(shell.module.start).toHaveBeenLastCalledWith('rotation', 16);
     motion.watchRotation({ interval: 1 }, () => undefined);
+    await settle();
     expect(shell.module.start).toHaveBeenLastCalledWith('rotation', 5);
     stop();
+    await settle();
     // The other watch keeps the sensor at its own interval.
     expect(shell.module.stop).not.toHaveBeenCalled();
     motion.watchHeading({ interval: Number.NaN }, () => undefined);
+    await settle();
     expect(shell.module.start).toHaveBeenLastCalledWith('heading', 16);
   });
 
@@ -132,11 +137,14 @@ describe('LynxMotion', () => {
     expect(slow).toEqual([0, 60, 121]);
 
     stopFast();
+    await settle();
     expect(shell.module.start).toHaveBeenLastCalledWith('rotation', 60);
     stopSlow();
+    await settle();
     expect(shell.module.stop).toHaveBeenCalledWith('rotation');
     // Stopping twice is harmless.
     stopSlow();
+    await settle();
     expect(shell.module.stop).toHaveBeenCalledTimes(1);
   });
 
@@ -236,6 +244,7 @@ describe('LynxMotion', () => {
     motion.watchAcceleration({ injector: child }, handler);
     motion.onShake(handler, { injector: child });
     child.destroy();
+    await settle();
     expect(shell.module.stop).toHaveBeenCalledWith('acceleration');
     expect(shell.module.stop).toHaveBeenCalledWith('shake');
   });
@@ -246,6 +255,7 @@ describe('LynxMotion', () => {
     motion.watchAcceleration(() => undefined);
     motion.watchHeading(() => undefined);
     (injector as unknown as { destroy(): void }).destroy();
+    await settle();
     expect(shell.module.stop).toHaveBeenCalledWith('acceleration');
     expect(shell.module.stop).toHaveBeenCalledWith('heading');
   });
@@ -363,6 +373,45 @@ describe('LynxMotion', () => {
     expect(samples).toBe(2);
   });
 
+  it("adds its listener to the shell's event before it starts a sensor", async () => {
+    const order: string[] = [];
+    const shell = stubShell();
+    shell.module.start.mockImplementation(() => order.push('start'));
+    const lynxStub = (
+      globalThis as unknown as { lynx: { getJSModule(n: string): any } }
+    ).lynx;
+    const emitter = lynxStub.getJSModule('GlobalEventEmitter');
+    vi.stubGlobal('lynx', {
+      getJSModule: () => ({
+        ...emitter,
+        addListener: (event: string, listener: (b: unknown) => void) => {
+          order.push('addListener');
+          emitter.addListener(event, listener);
+        },
+      }),
+    });
+    createMotion().motion.watchHeading(() => undefined);
+    await settle();
+    expect(order).toEqual(['addListener', 'start']);
+  });
+
+  // A stop sent before the start it follows would leave the sensor on.
+  it("sends the shells' starts and stops in order", async () => {
+    const shell = stubShell();
+    const calls: string[] = [];
+    shell.module.start.mockImplementation((s: string) =>
+      calls.push(`start ${s}`),
+    );
+    shell.module.stop.mockImplementation((s: string) =>
+      calls.push(`stop ${s}`),
+    );
+    const { motion } = createMotion();
+    const stop = motion.watchAcceleration(() => undefined);
+    stop();
+    await settle();
+    expect(calls).toEqual(['start acceleration', 'stop acceleration']);
+  });
+
   it('reports the sensors the shell has', async () => {
     stubShell({ acceleration: true, rotation: false, heading: true });
     await expect(createMotion().motion.availability()).resolves.toEqual({
@@ -395,6 +444,7 @@ describe('LynxMotion', () => {
       undefined as unknown as object,
       () => undefined,
     );
+    await settle();
     expect(shell.module.start).toHaveBeenCalledWith('acceleration', 16);
   });
 
@@ -419,6 +469,7 @@ describe('LynxMotion', () => {
     vi.stubGlobal('lynxTestingEnv', {});
     const { motion } = createMotion();
     motion.watchAcceleration(() => undefined);
+    await settle();
     expect(shell.module.start).toHaveBeenCalledWith('acceleration', 16);
     await expect(motion.availability()).resolves.toEqual({
       acceleration: true,
@@ -445,6 +496,9 @@ describe('LynxMotion', () => {
       };
       vi.stubGlobal('SystemInfo', { platform: 'web' });
       vi.stubGlobal('parent', page);
+      // The web preview spaces samples by performance.now(): the tests move
+      // both clocks together through Date.now().
+      vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
       const module = { start: vi.fn(), stop: vi.fn() };
       vi.stubGlobal('NativeModules', { AngularLynxMotion: module });
       return {
@@ -529,6 +583,8 @@ describe('LynxMotion', () => {
         beta: null,
         gamma: 0,
       });
+      expect(rotation).toHaveBeenCalledOnce();
+      expect(orientation).toHaveBeenCalledOnce();
       page.fire('deviceorientation', { alpha: null });
       // Safari's accuracy is -1 while the compass is uncalibrated.
       vi.spyOn(Date, 'now').mockReturnValue(3000);
@@ -568,6 +624,67 @@ describe('LynxMotion', () => {
       expect([...page.listeners.values()].every((set) => set.size === 0)).toBe(
         true,
       );
+    });
+
+    it('starts a fresh shake detector for each new listener', () => {
+      const page = stubPage();
+      let now = 0;
+      vi.spyOn(Date, 'now').mockImplementation(() => now);
+      const { motion } = createMotion();
+      // The acceleration watch keeps the page's events on throughout.
+      motion.watchAcceleration(() => undefined);
+      const stopFirst = motion.onShake(() => undefined);
+      const fast = () =>
+        page.fire('devicemotion', {
+          accelerationIncludingGravity: { x: 20, y: 0, z: 9 },
+        });
+      for (now = 0; now <= 200; now += 100) fast();
+      stopFirst();
+      now = 240;
+      const shaken = vi.fn();
+      motion.onShake(shaken);
+      // One sample after it started: the three before were the old
+      // listener's, and can't make this a shake.
+      now = 260;
+      fast();
+      expect(shaken).not.toHaveBeenCalled();
+    });
+
+    it("spaces the page's samples by a clock the system's time can't move back", () => {
+      const page = stubPage();
+      let wall = 100_000;
+      let mono = 0;
+      vi.spyOn(Date, 'now').mockImplementation(() => wall);
+      vi.spyOn(performance, 'now').mockImplementation(() => mono);
+      const { motion } = createMotion();
+      const samples: number[] = [];
+      motion.watchAcceleration(({ timestamp }) => samples.push(timestamp));
+      const sample = () =>
+        page.fire('devicemotion', {
+          accelerationIncludingGravity: { x: 0, y: 0, z: 9.8 },
+        });
+      sample();
+      // The system's time goes back a minute; 20 ms pass.
+      wall = 40_000;
+      mono = 20;
+      sample();
+      expect(samples).toEqual([100_000, 40_000]);
+    });
+
+    it('spaces samples by Date.now() where there is no performance clock', () => {
+      const page = stubPage();
+      vi.stubGlobal('performance', undefined);
+      let now = 0;
+      vi.spyOn(Date, 'now').mockImplementation(() => now);
+      const { motion } = createMotion();
+      const samples: number[] = [];
+      motion.watchAcceleration(({ timestamp }) => samples.push(timestamp));
+      for (; now <= 40; now += 20) {
+        page.fire('devicemotion', {
+          accelerationIncludingGravity: { x: 0, y: 0, z: 9.8 },
+        });
+      }
+      expect(samples).toEqual([0, 20, 40]);
     });
 
     it("hears a shake in the page's motion", () => {

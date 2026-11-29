@@ -249,9 +249,9 @@ async saveEdit(blob: Blob): Promise<void> {
 
 - **What it takes:** `{ blob, name? }`, an image or a video by the Blob's `type`, or the name's extension when the Blob has none. A `PickedImage` and a canvas's `toBlob()` Blob both work. Anything else rejects with `unsupported-type`.
 - **iOS** asks for add-only access the first time, with the `savePhotos` reason; the app can't read the library with it. The ID is the `PHAsset`'s local identifier.
-- **Android 10 and later** need no permission: it goes into `Pictures/<app name>` or `Movies/<app name>`, and the ID is a `content://` URI. **Android 7 to 9 aren't supported yet:** `save()` rejects with `unavailable` there.
+- **Android 10 and later** need no permission: it goes into `Pictures/<app name>` or `Movies/<app name>`, and the ID is a `content://` URI. **Android 7 to 9** need `READ_EXTERNAL_STORAGE` and `WRITE_EXTERNAL_STORAGE`, which `savePhotos` declares for them only: the first `save()` asks with Android's prompt, then writes into the same folders. A refusal they can still change their mind on leaves `addPermission` `undetermined`, so the next save asks again; it's `denied` after "Don't ask again".
 - **`addPermission`** is a signal of `granted`, `limited`, `denied`, `undetermined` or `unsupported`, read when the service is first injected and after each save. Use it to show a Settings hint after a no; `save()` asks by itself when it's `undetermined`.
-- **Rejects with `PhotoLibraryError`**, `code` `permission-denied`, `unsupported-type`, `unavailable` (no `savePhotos`, Android before 10, Lynx Explorer) or `failed` (couldn't write, such as a full phone).
+- **Rejects with `PhotoLibraryError`**, `code` `permission-denied`, `unsupported-type`, `unavailable` (no `savePhotos`, Lynx Explorer) or `failed` (couldn't write, such as a full phone).
 - **Web preview:** downloads the file. Call it from a tap handler.
 - **Specs:** the testing library's `savedPhotos()` lists what was saved (`{ id, name, type, bytes }`), and `setPhotoLibraryPermission('denied')`, before `render()`, makes the person say no. Each test starts `undetermined`, and the first save is allowed.
 - **`permissions.photos`** (reading the whole library) is iOS only, and neither this nor `LynxImagePicker` needs it. Android declares nothing for it, since Google Play rejects `READ_MEDIA_IMAGES` without a core need.

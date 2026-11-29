@@ -57,7 +57,7 @@ class LynxPhotoLibrary {
 ```
 
 - **iOS:** `PHPhotoLibrary` with add-only access, the access the share sheet's Save Image uses: the app can add photos and videos but can't see the library. iOS asks the first time, with `permissions.savePhotos`'s reason.
-- **Android:** MediaStore, into `Pictures/<app name>` for a photo and `Movies/<app name>` for a video, where the gallery and Google Photos find them. Android 10 and later need no permission. **Android 7 to 9 aren't supported yet:** there `save()` rejects with `unavailable` and `addPermission` is `unsupported`, since saving there needs a storage permission the app would have to ask for while it runs.
+- **Android:** MediaStore, into `Pictures/<app name>` for a photo and `Movies/<app name>` for a video, where the gallery and Google Photos find them. Android 10 and later need no permission. Android 7 to 9 need the storage permission (`READ_EXTERNAL_STORAGE` and `WRITE_EXTERNAL_STORAGE`, which `permissions.savePhotos` declares for those versions only): the first `save()` there asks for it with Android's own message, and saves once the person allows it.
 - **Web preview:** downloads the file, as a browser has no photo library. Call `save()` from the tap's handler, as for `LynxShare`.
 
 Only the apps `--platform` builds, with `ng build` or `ng serve`, have it; elsewhere, such as Lynx Explorer, `save()` rejects with `unavailable`. Under the testing library, [`savedPhotos()`](/api/testing-library#savedphotos) lists what was saved and `setPhotoLibraryPermission()` sets what the person answers.
@@ -100,7 +100,9 @@ Whether the app may add to the photo library, read from the phone when the servi
 | `limited`      | iOS's limited library access. Adding still works                                                    |
 | `denied`       | The person said no, or a restriction such as Screen Time blocks it. Only Settings can change it     |
 | `undetermined` | The app hasn't asked yet; the first `save()` asks. Also what it holds until the phone first answers |
-| `unsupported`  | The host has no photo library module: no `permissions.savePhotos`, Android 7 to 9, Lynx Explorer    |
+| `unsupported`  | The host has no photo library module: no `permissions.savePhotos`, Lynx Explorer                    |
+
+On Android 7 to 9, a person who refused the storage prompt without ticking "Don't ask again" can still be asked, so `addPermission` stays `undetermined` and the next `save()` asks again. It's `denied` once only Settings can change it.
 
 ### `PhotoLibraryError`
 
@@ -117,7 +119,7 @@ type PhotoLibraryErrorCode =
 | ------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `permission-denied` | The person didn't let the app add to the library, now or before. Send them to Settings to change it                  |
 | `unsupported-type`  | The file isn't an image or a video, by its Blob's type or its name's extension, or the library can't read its format |
-| `unavailable`       | The host has no photo library: no `permissions.savePhotos`, Android 7 to 9, or not a `--platform` app                |
+| `unavailable`       | The host has no photo library: no `permissions.savePhotos`, or not a `--platform` app                                |
 | `failed`            | The file couldn't be written to the library, such as when the phone is out of space                                  |
 
 ## Reading the library

@@ -203,6 +203,8 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             permissionPrompt.launch(names)
             return true
         }
+
+        override fun canAskAgain(name: String): Boolean = shouldShowRequestPermissionRationale(name)
     }
 
     // The document picker and save screen behind LynxFilePicker (see
@@ -379,11 +381,12 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             registerModule(BiometricsModule.NAME, BiometricsModule::class.java, this@MainActivity)
             // /angular-lynx:biometrics
             // Saving to the photo library behind LynxPhotoLibrary
-            // (PhotoLibraryModule.kt). Only an app with permissions.savePhotos
-            // keeps these lines and the module (@blotch/angular-lynx-native's
-            // android/project.ts).
+            // (PhotoLibraryModule.kt), which asks for the storage permission
+            // through this activity on Android 7 to 9. Only an app with
+            // permissions.savePhotos keeps these lines and the module
+            // (@blotch/angular-lynx-native's android/project.ts).
             // angular-lynx:photo-library
-            registerModule(PhotoLibraryModule.NAME, PhotoLibraryModule::class.java, null)
+            registerModule(PhotoLibraryModule.NAME, PhotoLibraryModule::class.java, permissionHost)
             // /angular-lynx:photo-library
             // The code scanner behind LynxBarcodeScanner
             // (BarcodeScannerModule.kt), which opens over this activity. Only

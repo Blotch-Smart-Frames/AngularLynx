@@ -483,6 +483,57 @@ describe('prepareProject', () => {
       );
     });
 
+    it("copies the plugins' Android resources to a resource folder of their own", () => {
+      writePlugin();
+      const res = path.join(root, 'native/greeter/android/res/values-night');
+      mkdirSync(res, { recursive: true });
+      writeFileSync(
+        path.join(res, 'colors.xml'),
+        '<resources><color name="greeter_tone">#fff</color></resources>',
+      );
+      const project = prepare('android', options);
+      expect(
+        readFileSync(
+          path.join(
+            project.dir,
+            'app/src/main/plugin-res/greeter/values-night/colors.xml',
+          ),
+          'utf8',
+        ),
+      ).toContain('greeter_tone');
+      // Not with the Kotlin, where Gradle reads no resources.
+      expect(
+        existsSync(
+          path.join(project.dir, 'app/src/main/java/plugins/greeter/res'),
+        ),
+      ).toBe(false);
+      expect(
+        readFileSync(path.join(project.dir, 'app/build.gradle.kts'), 'utf8'),
+      ).toContain('file("src/main/plugin-res")');
+
+      // One of the shell's names is refused, rather than failing in Gradle.
+      writeFileSync(
+        path.join(res, 'colors.xml'),
+        '<resources><color name="window_background">#fff</color></resources>',
+      );
+      expect(() => prepare('android', options)).toThrow(
+        /defines the color window_background, which the shell defines too \(src\/main\/res\/values-night\/colors\.xml\)/,
+      );
+    });
+
+    it("refuses an iOS asset of the same name as one of the shell's", () => {
+      writePlugin();
+      const color = path.join(
+        root,
+        'native/greeter/ios/Greeter.xcassets/LaunchBackground.colorset',
+      );
+      mkdirSync(color, { recursive: true });
+      writeFileSync(path.join(color, 'Contents.json'), '{}');
+      expect(() => prepare('ios', options)).toThrow(
+        /names the asset LaunchBackground, which the shell names too \(Assets\.xcassets\/LaunchBackground\.colorset\)/,
+      );
+    });
+
     it("updates only the plugins when a plugin's file changes", () => {
       writePlugin();
       const first = prepare('ios', options);

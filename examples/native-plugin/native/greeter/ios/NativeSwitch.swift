@@ -3,7 +3,8 @@ import UIKit
 
 /// `<native-switch>`: UIKit's own UISwitch, which the plugin's manifest
 /// registers under that tag. `checked` sets it, and a flip sends `change`
-/// with `{ checked }`.
+/// with `{ checked }`. It's on in the plugin's own color, from its asset
+/// catalog (Greeter.xcassets), which is compiled with the app's.
 final class NativeSwitch: LynxUI<UISwitch> {
   /// The attributes, as Lynx finds a Swift element's: an Objective-C one
   /// declares them with LYNX_PROP_SETTER.
@@ -13,6 +14,7 @@ final class NativeSwitch: LynxUI<UISwitch> {
 
   override func createView() -> UISwitch? {
     let control = UISwitch()
+    control.onTintColor = UIColor(named: "GreeterAccent")
     control.addTarget(self, action: #selector(flipped), for: .valueChanged)
     return control
   }

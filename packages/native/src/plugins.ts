@@ -37,6 +37,14 @@ export type NativePluginManifest = {
        * `packageName`. A class named without one is in this package.
        */
       readonly packageName?: string;
+      /**
+       * The plugin's Android resources (`values/`, `values-night/`,
+       * `drawable/`, `font/`, …), relative to the manifest, as a module's
+       * `src/main/res` is laid out. Defaults to `res` in the source folder
+       * when that folder is there. Autolink has no key for it: an Autolink
+       * library is a Gradle module with resources of its own.
+       */
+      readonly resDir?: string;
     };
   };
 };
@@ -74,6 +82,11 @@ export type ResolvedPluginPlatform = {
   }[];
 };
 
+/** A plugin's Android platform, checked, with its folders as absolute paths. */
+export type ResolvedAndroidPlatform = ResolvedPluginPlatform & {
+  readonly resDir?: string;
+};
+
 /** A plugin as the generators use it. */
 export type NativePlugin = {
   /**
@@ -84,7 +97,7 @@ export type NativePlugin = {
   /** The plugin's folder. */
   readonly dir: string;
   readonly ios: ResolvedPluginPlatform;
-  readonly android: ResolvedPluginPlatform;
+  readonly android: ResolvedAndroidPlatform;
 };
 
 type PlatformName = 'ios' | 'android';
@@ -96,7 +109,7 @@ const PLATFORM_LABEL: Record<PlatformName, string> = {
 
 const PLATFORM_KEYS: Record<PlatformName, readonly string[]> = {
   ios: ['sourceDir', 'modules', 'elements'],
-  android: ['packageName', 'sourceDir', 'modules', 'elements'],
+  android: ['packageName', 'sourceDir', 'resDir', 'modules', 'elements'],
 };
 
 /**
@@ -319,7 +332,7 @@ const readPlatform = (
   value: unknown,
   dir: string,
   label: string,
-): ResolvedPluginPlatform => {
+): ResolvedAndroidPlatform => {
   if (value === undefined) return { modules: [], elements: [] };
   const field = `platforms.${platform}`;
   if (!isObject(value)) {
@@ -334,6 +347,10 @@ const readPlatform = (
   }
 
   const sourceDir = readSourceDir(value['sourceDir'], platform, dir, label);
+  const resDir =
+    platform === 'android'
+      ? readResDir(value['resDir'], sourceDir, dir, label)
+      : undefined;
 
   const packageName = value['packageName'];
   if (
@@ -413,6 +430,7 @@ const readPlatform = (
 
   return {
     ...(sourceDir !== undefined && { sourceDir }),
+    ...(resDir !== undefined && { resDir }),
     modules,
     elements,
   };
@@ -431,28 +449,53 @@ const readSourceDir = (
 ): string | undefined => {
   if (sourceDir === undefined) {
     const fallback = path.join(dir, platform);
-    return existsSync(fallback) && statSync(fallback).isDirectory()
-      ? fallback
-      : undefined;
+    return isFolder(fallback) ? fallback : undefined;
   }
+  return readFolder(sourceDir, `platforms.${platform}.sourceDir`, dir, label);
+};
+
+/**
+ * The Android resource folder: the one `resDir` names, or else `res` in the
+ * source folder when it's there, beside the Kotlin, as the iOS catalogs are
+ * beside the Swift.
+ */
+const readResDir = (
+  resDir: unknown,
+  sourceDir: string | undefined,
+  dir: string,
+  label: string,
+): string | undefined => {
+  if (resDir === undefined) {
+    const fallback = sourceDir && path.join(sourceDir, 'res');
+    return fallback && isFolder(fallback) ? fallback : undefined;
+  }
+  return readFolder(resDir, 'platforms.android.resDir', dir, label);
+};
+
+/**
+ * A folder a manifest names, which must be inside the plugin.
+ */
+const readFolder = (
+  value: unknown,
+  field: string,
+  dir: string,
+  label: string,
+): string => {
   const resolved =
-    typeof sourceDir === 'string' && !path.isAbsolute(sourceDir)
-      ? path.resolve(dir, sourceDir)
+    typeof value === 'string' && !path.isAbsolute(value)
+      ? path.resolve(dir, value)
       : undefined;
   const inside = resolved && path.relative(dir, resolved);
-  if (
-    !resolved ||
-    !inside ||
-    inside.startsWith('..') ||
-    !existsSync(resolved) ||
-    !statSync(resolved).isDirectory()
-  ) {
+  if (!resolved || !inside || inside.startsWith('..') || !isFolder(resolved)) {
     throw new NativeConfigError(
-      `${label}: platforms.${platform}.sourceDir "${String(sourceDir)}" is not a folder inside the plugin.`,
+      `${label}: ${field} "${String(value)}" is not a folder inside the plugin.`,
     );
   }
   return resolved;
 };
+
+const isFolder = (file: string): boolean =>
+  existsSync(file) && statSync(file).isDirectory();
 
 const readMap = (
   value: unknown,
@@ -511,10 +554,14 @@ export const copyPluginSources = (
   rmSync(into, { recursive: true, force: true });
   for (const plugin of plugins) {
     const { sourceDir } = plugin[platform];
+    // Android's resources go to a folder of their own (copyPluginResources):
+    // under src/main/java, Gradle reads none of them.
+    const { resDir } = plugin.android;
     if (sourceDir) {
       cpSync(sourceDir, path.join(into, plugin.name), {
         recursive: true,
         dereference: true,
+        filter: (source) => platform !== 'android' || source !== resDir,
       });
     }
   }
@@ -602,6 +649,433 @@ export const checkJvmPackages = (plugins: readonly NativePlugin[]): void => {
         );
       }
     }
+  }
+};
+
+/** A resource a plugin or the shell defines, as `R` names it. */
+export type AndroidResource = {
+  /** `R`'s inner class: `color`, `style`, `drawable`, … */
+  readonly type: string;
+  /** `R`'s field, with a style's dots as underscores (`R.style.Theme_App`). */
+  readonly name: string;
+  /** The file that defines it, as messages name it. */
+  readonly file: string;
+};
+
+/**
+ * The folders Android reads resources from, before any qualifier
+ * (`values-night`, `drawable-hdpi`). A folder of any other name is skipped
+ * by Gradle without a word.
+ */
+const ANDROID_RESOURCE_FOLDERS: ReadonlySet<string> = new Set([
+  'anim',
+  'animator',
+  'color',
+  'drawable',
+  'font',
+  'interpolator',
+  'layout',
+  'menu',
+  'mipmap',
+  'navigation',
+  'raw',
+  'transition',
+  'values',
+  'xml',
+]);
+
+/** The values elements whose `R` class has another name than the element's. */
+const VALUE_TYPES: Readonly<Record<string, string>> = {
+  'declare-styleable': 'styleable',
+  'string-array': 'array',
+  'integer-array': 'array',
+};
+
+/**
+ * Values elements that define no resource of their own, and ids, which
+ * Android merges rather than refuses: two layouts that both say `@+id/title`
+ * share one.
+ */
+const NOT_DEFINED: ReadonlySet<string> = new Set([
+  'eat-comment',
+  'skip',
+  'public',
+  'public-group',
+  'staging-public-group',
+  'overlayable',
+  'id',
+]);
+
+/**
+ * Every resource in an Android resource folder, as Gradle's merger and
+ * `R` see them: a file's by its folder's type and its name before the
+ * first dot (`drawable-hdpi/photo.9.png` is `drawable/photo`), and each
+ * value in a values file by its element. What Gradle would skip or refuse is
+ * refused here, with the file's name.
+ *
+ * @param resDir - The resource folder, laid out as `src/main/res`.
+ * @param label - The folder as messages name it.
+ * @throws NativeConfigError for a file or folder Android reads no
+ *   resources from.
+ */
+export const androidResources = (
+  resDir: string,
+  label: string,
+): readonly AndroidResource[] =>
+  visibleEntries(resDir).flatMap((folderName) => {
+    const folder = path.join(resDir, folderName);
+    const folderLabel = path.posix.join(label, folderName);
+    if (!isFolder(folder)) {
+      throw new NativeConfigError(
+        `${folderLabel} is not in a resource folder, such as values/ or drawable/.`,
+      );
+    }
+    const type = folderName.split('-')[0]!;
+    if (!ANDROID_RESOURCE_FOLDERS.has(type)) {
+      throw new NativeConfigError(
+        `${folderLabel} is not a folder Android reads resources from, such as values/, values-night/, drawable/ or font/.`,
+      );
+    }
+    return visibleEntries(folder).flatMap((fileName) => {
+      const file = path.join(folder, fileName);
+      const fileLabel = path.posix.join(folderLabel, fileName);
+      if (isFolder(file)) {
+        throw new NativeConfigError(
+          `${fileLabel}: Android reads no folders inside a resource folder. Put its files in ${type}/ itself.`,
+        );
+      }
+      if (type !== 'values') {
+        return [{ type, name: fileName.split('.')[0]!, file: fileLabel }];
+      }
+      if (!fileName.endsWith('.xml')) {
+        throw new NativeConfigError(
+          `${fileLabel}: a values folder holds XML files.`,
+        );
+      }
+      return valueResources(readFileSync(file, 'utf8'), fileLabel);
+    });
+  });
+
+/**
+ * A folder's entries, sorted, without the hidden ones (`.DS_Store`), which
+ * Gradle skips too.
+ */
+const visibleEntries = (dir: string): readonly string[] =>
+  readdirSync(dir)
+    .filter((name) => !name.startsWith('.'))
+    .sort((a, b) => a.localeCompare(b));
+
+/**
+ * The resources a values file defines: each element of `<resources>`, and
+ * each attribute a `<declare-styleable>` declares with its format or values
+ * (one without is a use of an attribute defined elsewhere). A style's items,
+ * an array's and a plural's are not resources, so only those two depths
+ * count. Comments, CDATA and the XML declaration are taken out first, as
+ * they may hold anything.
+ */
+const valueResources = (
+  xml: string,
+  file: string,
+): readonly AndroidResource[] => {
+  const text = xml.replace(
+    /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g,
+    '',
+  );
+  const found: AndroidResource[] = [];
+  const open: string[] = [];
+  for (const [, closing, tag, attributes, selfClosing] of text.matchAll(
+    /<(\/?)([A-Za-z][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g,
+  )) {
+    if (closing) {
+      open.pop();
+      continue;
+    }
+    const attribute = (name: string): string | undefined =>
+      new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`)
+        .exec(attributes!)
+        ?.slice(1)
+        .find((value) => value !== undefined);
+    const type =
+      open.length === 1
+        ? tag === 'item'
+          ? attribute('type')
+          : (VALUE_TYPES[tag!] ?? tag)
+        : open.length === 2 &&
+            open[1] === 'declare-styleable' &&
+            tag === 'attr' &&
+            (attribute('format') !== undefined || !selfClosing)
+          ? 'attr'
+          : undefined;
+    const name = attribute('name');
+    // A name with a package (`android:text`) is that package's resource.
+    if (
+      type !== undefined &&
+      !NOT_DEFINED.has(type) &&
+      name !== undefined &&
+      !name.includes(':')
+    ) {
+      found.push({ type, name: name.replace(/[.-]/g, '_'), file });
+    }
+    if (!selfClosing) open.push(tag!);
+  }
+  return found;
+};
+
+/**
+ * Checks that no plugin's Android resources define one the shell or another
+ * plugin defines. Gradle merges every resource folder of the app into one
+ * `R`, so the same name would fail the build as a duplicate, or, across
+ * qualifiers (`values` and `values-night`), quietly give the app one
+ * plugin's resource in the other's place. A plugin may define a resource
+ * again under its own qualifiers, which is how it has a night color.
+ *
+ * @param plugins - From readNativePlugins.
+ * @param appDir - The generated project's `app/` folder, with the shell's
+ *   resources (`src/main/res`, `src/debug/res`) and the `resValue`s in its
+ *   `build.gradle.kts`.
+ * @throws NativeConfigError naming the plugin's file and the resource.
+ */
+export const checkAndroidResources = (
+  plugins: readonly NativePlugin[],
+  appDir: string,
+): void => {
+  const defined = new Map<
+    string,
+    { readonly owner: string; readonly by: string }
+  >();
+  const key = ({ type, name }: AndroidResource) => `${type}/${name}`;
+  for (const set of ['main', 'debug', 'release']) {
+    const res = path.join(appDir, 'src', set, 'res');
+    if (!isFolder(res)) continue;
+    for (const resource of androidResources(res, `src/${set}/res`)) {
+      defined.set(key(resource), {
+        owner: '',
+        by: `the shell defines too (${resource.file})`,
+      });
+    }
+  }
+  const gradle = path.join(appDir, 'build.gradle.kts');
+  if (existsSync(gradle)) {
+    for (const [, type, name] of readFileSync(gradle, 'utf8').matchAll(
+      /resValue\(\s*"(\w+)",\s*"(\w+)"/g,
+    )) {
+      defined.set(`${type}/${name}`, {
+        owner: '',
+        by: 'the shell defines too (build.gradle.kts)',
+      });
+    }
+  }
+  for (const plugin of plugins) {
+    const { resDir } = plugin.android;
+    if (!resDir) continue;
+    const label = path.posix.join(
+      plugin.name,
+      path.relative(plugin.dir, resDir).split(path.sep).join('/'),
+    );
+    for (const resource of androidResources(resDir, label)) {
+      const other = defined.get(key(resource));
+      if (other === undefined) {
+        defined.set(key(resource), {
+          owner: plugin.name,
+          by: `the plugin file ${resource.file} defines too`,
+        });
+      } else if (other.owner !== plugin.name) {
+        throw new NativeConfigError(
+          `The native plugin file ${resource.file} defines the ${resource.type} ${resource.name}, which ${other.by}, and an app has one R. Give the plugin's resources a prefix of its own, e.g. ${plugin.name.replace(/[^A-Za-z0-9]+/g, '_')}_${resource.name}.`,
+        );
+      }
+    }
+  }
+};
+
+/**
+ * Copies each plugin's Android resource folder to `<into>/<name>`, after
+ * deleting what an earlier copy left there. Each is a resource folder of the
+ * app module of its own (the template's `build.gradle.kts` adds every folder
+ * in `into`), so a plugin's `values/colors.xml` sits beside the shell's file
+ * of that name rather than over it. Links are copied as the files they
+ * point at.
+ *
+ * @param plugins - From readNativePlugins and checkAndroidResources.
+ * @param into - The folder, inside the generated project, Gradle reads the
+ *   plugins' resource folders from.
+ */
+export const copyPluginResources = (
+  plugins: readonly NativePlugin[],
+  into: string,
+): void => {
+  rmSync(into, { recursive: true, force: true });
+  for (const plugin of plugins) {
+    const { resDir } = plugin.android;
+    if (resDir) {
+      cpSync(resDir, path.join(into, plugin.name), {
+        recursive: true,
+        dereference: true,
+      });
+    }
+  }
+};
+
+/** The source files Xcode compiles rather than copies into the app. */
+const IOS_SOURCE = /\.(swift|m|mm|c|cc|cpp|cxx|h|hh|hpp|metal)$/;
+
+/**
+ * Checks that no plugin's iOS resources take a name the shell's or another
+ * plugin's have. App/ is a synchronized folder, so Xcode builds whatever the
+ * plugins' folders hold: their asset catalogs (`.xcassets`) are compiled
+ * with the shell's into the app's one `Assets.car`, where two assets of a
+ * name leave one, with only a warning; and every other file that isn't a
+ * source (a font, a JSON file, a `.lproj` folder's strings) is copied to the
+ * top of the app, out of its folders, where two files of a name fail the
+ * build with "Multiple commands produce".
+ *
+ * @param plugins - From readNativePlugins.
+ * @param appDir - The generated project's App/ folder. Only its own catalogs
+ *   and files are the shell's: a copy of the plugins may be in App/Plugins.
+ * @throws NativeConfigError naming the plugin's file and the name.
+ */
+export const checkIosResources = (
+  plugins: readonly NativePlugin[],
+  appDir: string,
+): void => {
+  const assets = new Map<
+    string,
+    { readonly owner: string; readonly by: string }
+  >();
+  const files = new Map<
+    string,
+    { readonly owner: string; readonly by: string }
+  >();
+  for (const name of visibleEntries(appDir)) {
+    const file = path.join(appDir, name);
+    if (name.endsWith('.xcassets')) {
+      for (const asset of catalogAssets(file, name)) {
+        assets.set(asset.name, {
+          owner: '',
+          by: `the shell names too (${asset.file})`,
+        });
+      }
+    } else if (
+      !isFolder(file) &&
+      !IOS_SOURCE.test(name) &&
+      // The target leaves it out of its resources (membershipExceptions).
+      name !== 'Info.plist'
+    ) {
+      files.set(name, { owner: '', by: `the shell file ${name}` });
+    }
+  }
+  for (const plugin of plugins) {
+    const { sourceDir } = plugin.ios;
+    if (!sourceDir) continue;
+    const label = path.posix.join(
+      plugin.name,
+      path.relative(plugin.dir, sourceDir).split(path.sep).join('/'),
+    );
+    const catalogs = new Set<string>();
+    for (const { relative } of listFiles(sourceDir)) {
+      const parts = relative.split('/');
+      const catalog = parts.findIndex((part) => part.endsWith('.xcassets'));
+      if (catalog !== -1) {
+        catalogs.add(parts.slice(0, catalog + 1).join('/'));
+        continue;
+      }
+      const name = bundledName(parts);
+      if (name === undefined) continue;
+      const file = path.posix.join(label, relative);
+      const other = files.get(name);
+      if (other === undefined) {
+        files.set(name, {
+          owner: plugin.name,
+          by: `the plugin file ${file}`,
+        });
+      } else if (other.owner !== plugin.name || !name.endsWith('.bundle')) {
+        throw new NativeConfigError(
+          `The native plugin file ${file} is copied into the app as ${name}, as ${other.by} is. Xcode copies a plugin's resources to the top of the app, out of their folders: give the file a name of its own.`,
+        );
+      }
+    }
+    for (const catalog of catalogs) {
+      for (const asset of catalogAssets(
+        path.join(sourceDir, catalog),
+        path.posix.join(label, catalog),
+      )) {
+        const other = assets.get(asset.name);
+        if (other !== undefined) {
+          throw new NativeConfigError(
+            `The native plugin file ${asset.file} names the asset ${asset.name}, which ${other.by}. The app compiles every catalog into one, where Xcode keeps one of the two and only warns: give the plugin's assets a prefix of its own, e.g. ${pascal(plugin.name)}${asset.name}.`,
+          );
+        }
+        assets.set(asset.name, {
+          owner: plugin.name,
+          by: `the plugin file ${asset.file} names too`,
+        });
+      }
+    }
+  }
+};
+
+/**
+ * What a file in a plugin's iOS folder is called at the top of the app, or
+ * undefined for a source file or a hidden one: its name alone, a
+ * `.lproj` folder's file inside that folder, the whole of a `.bundle`, and
+ * an Interface Builder file under its compiled name.
+ */
+const bundledName = (parts: readonly string[]): string | undefined => {
+  const name = parts.at(-1)!;
+  if (parts.some((part) => part.startsWith('.')) || IOS_SOURCE.test(name)) {
+    return undefined;
+  }
+  const bundle = parts.find((part) => part.endsWith('.bundle'));
+  if (bundle !== undefined) return bundle;
+  const compiled = name
+    .replace(/\.storyboard$/, '.storyboardc')
+    .replace(/\.xib$/, '.nib');
+  const localized = parts.findLast((part) => part.endsWith('.lproj'));
+  return localized === undefined ? compiled : `${localized}/${compiled}`;
+};
+
+/**
+ * The assets an asset catalog holds, by the name an app loads them with
+ * (`UIColor(named:)`, `UIImage(named:)`): each folder with an asset type's
+ * extension (`.colorset`, `.imageset`, `.dataset`, …), after the names of
+ * the folders above it that provide a namespace.
+ */
+const catalogAssets = (
+  dir: string,
+  label: string,
+  namespace = '',
+): readonly { readonly name: string; readonly file: string }[] =>
+  visibleEntries(dir).flatMap((entry) => {
+    const folder = path.join(dir, entry);
+    if (!isFolder(folder)) return [];
+    const file = path.posix.join(label, entry);
+    const extension = path.extname(entry);
+    if (extension !== '') {
+      return [{ name: namespace + entry.slice(0, -extension.length), file }];
+    }
+    return catalogAssets(
+      folder,
+      file,
+      providesNamespace(folder) ? `${namespace}${entry}/` : namespace,
+    );
+  });
+
+/**
+ * Whether a catalog's folder puts its name before its assets'.
+ */
+const providesNamespace = (folder: string): boolean => {
+  const contents = path.join(folder, 'Contents.json');
+  if (!existsSync(contents)) return false;
+  try {
+    const json: unknown = JSON.parse(readFileSync(contents, 'utf8'));
+    return (
+      isObject(json) &&
+      isObject(json['properties']) &&
+      json['properties']['provides-namespace'] === true
+    );
+  } catch {
+    // actool reports a broken Contents.json itself, with the folder's name.
+    return false;
   }
 };
 

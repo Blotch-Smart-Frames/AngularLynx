@@ -157,6 +157,8 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
       ) { [weak self] _ in
         self?.queue.async {
           self?.inBackground = true
+          // Samples from before the app left aren't sent after it.
+          self?.batch.removeAll()
           self?.apply()
         }
       },

@@ -99,7 +99,14 @@ class MotionModule : LynxContextModule {
             }
 
             override fun onActivityPaused(paused: Activity) {
-                if (paused === activity) handler.post { this@MotionModule.paused = true; apply() }
+                if (paused === activity) {
+                    handler.post {
+                        this@MotionModule.paused = true
+                        // Samples from before the pause aren't sent after it.
+                        batch.clear()
+                        apply()
+                    }
+                }
             }
 
             override fun onActivityCreated(created: Activity, state: Bundle?) = Unit
@@ -183,15 +190,19 @@ class MotionModule : LynxContextModule {
     private fun set(type: Int, interval: Int?) {
         if (registered[type] == interval) return
         val sensor = sensors.getDefaultSensor(type) ?: return
-        if (registered.containsKey(type)) {
-            sensors.unregisterListener(listener, sensor)
-            registered.remove(type)
-        }
+        val previous = registered.remove(type)
+        if (previous != null) sensors.unregisterListener(listener, sensor)
         if (interval == null) return
         // The interval is a hint: Android may sample faster, which keep()
         // throttles. Recorded only when Android took it, so a later start()
-        // tries again rather than finding it already registered.
-        if (sensors.registerListener(listener, sensor, interval, handler)) registered[type] = interval
+        // tries again rather than finding it already registered. If Android
+        // refuses the new rate, the watches that were running keep the old
+        // one rather than getting nothing.
+        if (sensors.registerListener(listener, sensor, interval, handler)) {
+            registered[type] = interval
+        } else if (previous != null && sensors.registerListener(listener, sensor, previous, handler)) {
+            registered[type] = previous
+        }
     }
 
     private fun sample(event: SensorEvent) {

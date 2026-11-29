@@ -73,6 +73,17 @@ type LynxEventTarget = {
 
 Plain data, not the element: it has no methods. `id` is the element's `id` attribute, `uid` Lynx's internal number for it, and `dataset` its `data-*` attributes without the `data-` prefix. A `dataset` value is `unknown` because a property binding, such as `[data-item]="item"`, keeps its value's type.
 
+### `WithPrefixes`
+
+```typescript
+type WithPrefixes<Events> = {
+  /* each `bind<name>` in Events, also as `catch<name>`, `capture-bind<name>`,
+     `capture-catch<name>` and `global-bind<name>` */
+};
+```
+
+An element's events under every prefix Lynx binds them with, from their `bind` names. Use it with [`LynxTagElement`](/api/angular-lynx/elements#lynxtagelement) to type the events of a native element of your own.
+
 ## Events every element fires
 
 | Event                                                                                            | `$event`                                |

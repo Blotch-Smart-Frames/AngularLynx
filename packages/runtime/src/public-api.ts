@@ -163,6 +163,9 @@ export {
   LynxAccessibilityTraits,
   LynxAppleSignInButton,
   LynxBlock,
+  // The attributes every element has, as a directive to extend for an
+  // element of the host's own; BaseLynxElement is the element itself.
+  LynxElementBase as LynxElementAttributes,
   LynxBlurView,
   LynxCoverView,
   LynxFor,
@@ -238,6 +241,7 @@ export type {
   LynxEvent,
   LynxEventTarget,
   UIAppearanceDetail,
+  WithPrefixes,
 } from './lib/types/lynx-event';
 export type {
   FrameLoadDetail,
@@ -271,6 +275,8 @@ export type {
   WebViewErrorDetail,
   WebViewMessageDetail,
   WebViewUrlDetail,
+  // For an element of the app's own, as the template checker sees it.
+  LynxTagElement,
 } from './lib/types/element-events';
 export { LynxLogger } from './lib/lynx-logger';
 export { LinkingError, LynxLinking } from './lib/linking';
@@ -414,6 +420,7 @@ export type {
 } from './lib/web-auth-session';
 export { provideRenderer } from './lib/renderer/providers';
 export { registerHostElement } from './lib/lynx-document/host-elements';
+export { registerNativeElement } from './lib/lynx-document/native-elements';
 export type { HostElementTag } from './lib/lynx-document/host-elements';
 export { LynxLocationStrategy } from './lib/router/lynx-location-strategy';
 export { LynxPlatformLocation } from './lib/router/lynx-platform-location';

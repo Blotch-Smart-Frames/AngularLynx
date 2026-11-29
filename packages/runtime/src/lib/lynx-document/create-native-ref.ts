@@ -41,6 +41,7 @@ import {
   createViewPagerItemElement,
 } from './element-creators/create-viewpager-element';
 import { createWebViewElement } from './element-creators/create-webview-element';
+import { isNativeElement } from './native-elements';
 
 /**
  * Creates a raw native ElementRef for a logical tag, WITHOUT wrapping it in a
@@ -136,8 +137,11 @@ export const createNativeRefByTag = (
     // Lynx has no native UI registered for arbitrary selector names. React has
     // no host elements, so it can afford the pass-through. The cost is that
     // every native Lynx tag needs an explicit case above, or it silently
-    // degrades to a view.
+    // degrades to a view. A tag the app says the host draws itself
+    // (registerNativeElement) goes to __CreateElement as React Lynx's would.
     default:
-      return createDefaultElement(tag, pageId);
+      return isNativeElement(tag)
+        ? __CreateElement(tag, pageId)
+        : createDefaultElement(tag, pageId);
   }
 };

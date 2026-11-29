@@ -137,6 +137,55 @@ export class CardTitle {}
 registerHostElement(CardTitle, 'text');
 ```
 
+### `registerNativeElement()`
+
+```typescript
+function registerNativeElement(...tags: readonly string[]): void;
+```
+
+Has the runtime create each tag as the native element the host registered under that name: a `LynxUI` of its own, such as a `<native-switch>` drawn by a `UISwitch` and Android's `Switch`. Without it, a tag the runtime doesn't know is a `<view>`, as every component's host is. Call it once, next to the element's directive or in `main.ts`.
+
+```typescript title="src/app/native-switch.ts"
+registerNativeElement('native-switch');
+```
+
+It throws for:
+
+- a name without a hyphen. Custom elements' names have one, so a tag can't be one of Lynx's own, such as `view`, or an HTML tag the runtime maps, such as `div`. Any hyphens HTML allows are fine (`native--switch`).
+- a name that doesn't start with a lowercase letter, or has anything but lowercase letters, digits and hyphens, which the tag's class and CSS type selectors would need escaped.
+- the tags the runtime creates itself (`blur-view`, `scroll-view`, …).
+- a component's host that [`registerHostElement()`](#registerhostelement) made another element.
+
+Where the host has no such element:
+
+- **Register only tags the host has.** On Android, an element nothing is registered for stops the elements after it from rendering. So a bundle that registers a tag shows less of the page in a host without that element, such as Lynx Explorer.
+- **On Lynx for Web**, the tag becomes an HTML element of that name: a plain inline element that shows its children, unless you define a custom element of that name for the web preview.
+
+### `LynxElementAttributes`
+
+```typescript
+@Directive()
+class LynxElementAttributes implements OnChanges {}
+```
+
+What every element directive in `LYNX_ELEMENTS` extends:
+
+- the [attributes every element has](#attributes-on-every-element), as inputs
+- `ngOnChanges()`, which sets each input on the element
+
+Extend it to declare a native element of your own, so the template checker knows its attributes:
+
+```typescript title="src/app/native-switch.ts"
+@Directive({ selector: 'native-switch', inputs: ['checked'] })
+export class NativeSwitch extends LynxElementAttributes {
+  declare checked?: boolean;
+}
+
+registerNativeElement('native-switch');
+```
+
+Declare each attribute with `declare`, as the runtime's elements do, so the class has no field of its own: the input sets it, and `ngOnChanges()` sends it to the element. Its events go in [`LynxTagElement`](#lynxtagelement).
+
 ### `LYNX_FORM_ACCESSORS`
 
 ```typescript
@@ -219,6 +268,24 @@ type HostElementTag =
 ```
 
 The elements `registerHostElement()` can make a host.
+
+### `LynxTagElement`
+
+```typescript
+interface LynxTagElement<Events> extends HTMLElement {}
+```
+
+A Lynx tag as Angular's template checker sees it: an `HTMLElement` whose listeners also know `Events`, so `$event` has the event's type. Give a native element of your own its events by adding its tag to `HTMLElementTagNameMap`, with `WithPrefixes` (see [Element events](/api/angular-lynx/element-events)) adding the `catch`, `capture-` and `global-` forms of each `bind` name:
+
+```typescript
+declare global {
+  interface HTMLElementTagNameMap {
+    'native-switch': LynxTagElement<
+      WithPrefixes<{ bindchange: LynxEvent<{ readonly checked: boolean }> }>
+    >;
+  }
+}
+```
 
 ### `BaseLynxElement`
 

@@ -192,7 +192,7 @@ Write `xmlns="http://www.w3.org/2000/svg"` on the root of an `<svg content>` str
 
 ### No `<input type="file">`
 
-Pick photos with `LynxImagePicker`, which opens the phone's picker and resolves with a `Blob`. Show it with `<image [src]>` and `URL.createObjectURL()`. See [http-requests.md](http-requests.md#pick-a-photo-to-upload). For any other file (a PDF, a CSV) use `LynxFilePicker`, which also saves a file where the person chooses, as a download does; it needs `"filePicker": true` in angular.json. See [http-requests.md](http-requests.md#pick-a-document-or-save-a-file).
+Pick photos with `LynxImagePicker`, which opens the phone's picker, or its camera with `source: 'camera'` (needs `permissions.camera`), and resolves with a `Blob`. Show it with `<image [src]>` and `URL.createObjectURL()`. See [http-requests.md](http-requests.md#pick-a-photo-to-upload). For any other file (a PDF, a CSV) use `LynxFilePicker`, which also saves a file where the person chooses, as a download does; it needs `"filePicker": true` in angular.json. See [http-requests.md](http-requests.md#pick-a-document-or-save-a-file).
 
 ### No camera or `BarcodeDetector`
 
@@ -204,7 +204,7 @@ Lynx has no date field and no date picker. Don't build a calendar by hand: `npx 
 
 ### No `navigator.share()` or `File`
 
-Share with `LynxShare`: `await sharing.share({ files: [{ blob, name: 'photo.jpg' }], title, text, url })` opens the phone's share sheet and resolves `true`, or `false` when closed (on Android, `true` once the person picks an app). Only the `--platform` apps (`ng build` and `ng serve`) and the web preview have it; Lynx Explorer and specs reject with `unavailable`. See [http-requests.md](http-requests.md#share-files-and-links).
+Share with `LynxShare`: `await sharing.share({ files: [{ blob, name: 'photo.jpg' }], title, text, url })` opens the phone's share sheet and resolves `true`, or `false` when closed (on Android, `true` once the person picks an app). Only the `--platform` apps (`ng build` and `ng serve`) and the web preview have it; Lynx Explorer and specs reject with `unavailable`. See [http-requests.md](http-requests.md#share-files-and-links). To save an image or a video to Photos in one tap, use `LynxPhotoLibrary.save({ blob, name })`, turned on with `permissions.savePhotos` (Android 10 and later only); see [http-requests.md](http-requests.md#save-to-the-photo-library).
 
 ### No `<select>`, `<input type="checkbox">`, `<input type="radio">`
 
@@ -265,6 +265,34 @@ await frame.write(SETUP, CREDENTIALS, bytes); // with a response, up to 512 byte
 - **An advertisement proves nothing.** Anything nearby can advertise the same name and services: before writing a secret such as a Wi-Fi password, check the device holds a key only yours has, and encrypt the secret for it.
 - **Specs** add devices with `addBluetoothDevice()` and change the radio with `setBluetoothState()` (see [build-configuration.md](build-configuration.md)).
 
+### No `navigator.geolocation`
+
+Find the phone with `LynxGeolocation`, after adding `"location": "<reason>"` to angular.json's `permissions` (without it the app has no geolocation module: `state()` is `unsupported` and every call rejects with a `GeolocationError` whose `code` is `unavailable`, as in Lynx Explorer; the web preview uses the browser's `navigator.geolocation`):
+
+```typescript
+readonly #geolocation = inject(LynxGeolocation);
+
+async findShops() {
+  // Asks first if the person hasn't been asked; rejects with denied, off or timeout.
+  const { latitude, longitude, accuracy } =
+    await this.#geolocation.getCurrentPosition({ accuracy: 'approximate', timeout: 10_000 });
+}
+
+constructor() {
+  // Stops when the injection context it started in is destroyed.
+  this.#geolocation
+    .watchPosition({ distanceFilter: 20 }, (position) => this.route.update((r) => [...r, position]))
+    .catch((error: GeolocationError) => this.problem.set(error.code));
+}
+```
+
+- **`state()` never prompts**: `unknown`, `denied`, `approximate`, `precise`, `off` (Location off for the whole phone) or `unsupported`. `getCurrentPosition()` and `watchPosition()` ask themselves; call `requestPermission()` to ask after a screen of your own.
+- **`approximate` is an answer, not a refusal.** iOS's Precise Location switch and Android 12's "Approximate" choice give positions kilometers off (`accuracy` says how far).
+- **In a simulator or emulator, pass `maximumAge`** (such as `60_000`): a location set there is one fix stamped when it was set, never renewed while it stays put, so the default of 0 times out.
+- **Positions are flat**, not `coords`: `{ latitude, longitude, accuracy, altitude, altitudeAccuracy, heading, speed, timestamp }`, with `null` for what the platform doesn't know.
+- **While the app is in use only.** iOS stops a watch in the background and Android slows it to a few an hour: stop it when `LynxAppState`'s `active()` turns `false`. No background location, nor alerts as the phone enters or leaves an area.
+- **Specs** put the phone somewhere with `setLocation()` and set the permission with `setLocationPermission()` (see [build-configuration.md](build-configuration.md)).
+
 ### Ask for a store rating with `LynxStoreReview`, not a link
 
 Both stores require their own rating prompt (Apple's guideline 5.6.1 forbids a custom one), and opening the store page with `LynxLinking` leaves the app. Set `"storeReview": true` in the `build` target's options, inject it in a field (`readonly #storeReview = inject(LynxStoreReview);`, since a method has no injection context) and call `await this.#storeReview.request()` after a success moment (an order placed, a level won), never from a button or behind a "Do you like the app?" question, which both stores forbid. It uses StoreKit's `requestReview(in:)` on iOS and Google Play's In-App Review API on Android. The store decides whether to show anything (iOS: 3 times in 365 days in App Store builds, never in TestFlight, always in development builds and the Simulator; Play: within a quota, only once the account has installed the app from Google Play, such as from an internal test track or internal app sharing; a local build installs over it only when its signing certificate is compatible with Play's), and never says, so `request()` resolves with nothing either way and never rejects. Without `storeReview` the native module is left out of both apps and `request()` resolves without a prompt, as in Lynx Explorer and the web preview. In specs, `reviewRequests()` from the testing library returns how many times the app asked in this test.
@@ -284,6 +312,34 @@ An app whose login is a third-party service (Google, Facebook) must also offer a
 ### Read and write NFC tags with `LynxNfc`
 
 Lynx has no Web NFC. Set `"permissions": { "nfc": "<reason>" }` in the `build` target's options (iOS also needs `ios.teamId` of a paid team: a Personal Team can't sign the NFC Tag Reading entitlement), inject `LynxNfc` in a field and call `await this.#nfc.read({ alertMessage })`. It resolves `{ records, writable, capacity, id? }` (`id`, the tag's serial in hex, is Android's only), each record `{ type: 'text', value, lang }`, `{ type: 'url', value }`, `{ type: 'mime', mediaType, data }` or `{ type: 'other', tnf, recordType, data }`. `write(records, { alertMessage, successMessage })` replaces the next tag's records (a text record's `lang` defaults to `en`), and `await scan(options, onTag)` calls back with each tag until `scan.stop()`, with `scanning()` and `error()` signals. `write()` rejects with a `TypeError`, before anything opens, for no records or an invalid one (a `mime` record without a media type, a text `lang` over 63 characters); records too big for the tag reject later with the `NfcError` `tooLarge`. `scan()` also ends by itself when iOS's sheet closes or times out, with the reason in `error()`. One call is open at a time. iOS shows its scan sheet with `alertMessage` and closes it after a minute; Android shows nothing, so show your own prompt while a call is open. Calls reject with an `NfcError`: `unsupported` (no reader, the Simulator, an emulator, the web preview, Lynx Explorer, or no `permissions.nfc`), `disabled` (Android's NFC off), `canceled`, `timeout`, `busy`, `tagNotNdef`, `readOnly`, `tooLarge` or `failed`. `state()` is `ready`, `disabled`, `unsupported` or `unknown`, read again each time the app comes back. In specs, `tapNfcTag({ records })` brings a tag near the phone.
+
+### Record audio with `LynxAudioRecorder`
+
+Lynx has no `MediaRecorder` or `getUserMedia`. Set `"permissions": { "microphone": "<reason>" }` in the `build` target's options (without it the app has no recorder module, and `start()` rejects with `unavailable`), inject `LynxAudioRecorder` in a field and call `const recording = await this.#recorder.start({ maxDuration: 120_000 })`, which asks for the microphone the first time (`requestPermission()` asks earlier; `permission()` is `granted`, `denied`, `undetermined` or `unsupported`, read again each time the app comes back). The recording has `state()` (`recording`, `paused`, `stopped`), `level()` (0..1, -60 to 0 dBFS, about ten times a second, for a meter), `durationMs()` and `error()` signals, and `pause()`, `resume()`, `stop()` and `cancel()` (which deletes the file). `stop()` resolves `{ uri, name, durationMs, mimeType, size, blob() }`: AAC in an `.m4a` (`audio/mp4`) in the app's temporary folder on a phone, so keep `await clip.blob()` somewhere or upload it (`fetch(url, { method: 'PUT', body: await clip.blob() })`, since there's no `FormData`), or share it with `LynxShare.share({ files: [{ blob, name: clip.name }] })`. At `maxDuration` the recording stops by itself and `stop()` resolves with that clip. One recording is open at a time: another `start()` rejects with `AudioRecorderError` `busy`; the other codes are `denied`, `unavailable` and `failed`. It records in the foreground only: going to the background (and on iOS a call or Siri) turns it `paused`, so show a Resume button. The web preview records with the browser's `MediaRecorder` (`audio/webm` in Chrome). In specs, `setMicrophonePermission()`, `setRecordedAudio({ bytes, durationMs })` and `emitAudioLevel(level)` steer it.
+
+### Read and join Wi-Fi with `LynxWifi`
+
+Lynx has no Wi-Fi API. Set `"wifi": { "join": true, "readCurrentNetwork": true }` in the `build` target's options (only the parts you call: each adds an iOS capability a free Personal Team can't sign), with `"permissions": { "location": "Find your Wi-Fi network" }` for `readCurrentNetwork`. Inject `LynxWifi` in a field. `await this.#wifi.currentNetwork()` resolves `{ ssid, bssid? }` or `null` off Wi-Fi; the first call asks for the person's location, which both platforms need (precise, not approximate) to give the name. It rejects with `WifiError` `denied` when the person refuses, and on Android also when Location is off; Android stops asking after the second refusal (only Settings can grant it then), so let the person type the name when it's `denied`. `await this.#wifi.join({ ssid: 'Blotch-1234', password: 'correct horse', joinOnce: true })` joins (`password` left out for an open network, `joinOnce` `false` by default; a `TypeError` for a name over 32 bytes or a password not 8 to 63 printable ASCII characters): iOS asks the person first; Android 10+ shows its picker dialog with `joinOnce` and then sends all the app's traffic, `fetch()` included, over that network, which usually has no internet, so `await this.#wifi.leave(ssid)` when done with the device; without `joinOnce` Android adds a suggestion the phone joins later, and `join()` resolves before it does. On iOS with `join` alone, `join()` resolves once the person allows the network, which iOS doesn't confirm the phone joined; with `readCurrentNetwork` too it checks. Errors: `denied`, `notFound` (out of range, wrong password, or Android's dialog closed), `canceled`, `unavailable` (the part isn't turned on, `join()` on Android 9 or earlier, the web preview, Lynx Explorer), `failed`.
+
+### No `DeviceMotionEvent` or `DeviceOrientationEvent`: use `LynxMotion`
+
+Read the accelerometer, the gyroscope, the orientation and the compass, and hear a shake, with `LynxMotion`, after setting `"motion": true` in the `build` target's options (no permission; without it the native module is left out of the iOS and Android apps, which then sample nothing and whose `availability()` reports no sensors; the web preview reads the browser's events either way). Call it from an injection context, such as a constructor, so each watch stops with the component, or keep the function it returns:
+
+```typescript
+readonly #motion = inject(LynxMotion);
+readonly tilt = signal(0);
+
+constructor() {
+  this.#motion.watchOrientation({ interval: 50 }, ({ gamma }) => this.tilt.set(gamma));
+  this.#motion.onShake(() => this.undo());
+}
+```
+
+- `watchAcceleration()` gives `{ x, y, z, timestamp }` in m/s² with gravity (face up: z ≈ 9.81, on iOS too), `watchRotation()` rad/s around each axis, `watchOrientation()` `DeviceOrientationEvent`'s `alpha`/`beta`/`gamma` in degrees (`alpha` from where the phone faced at the start, not north, in the shells; in the web preview, a browser that sends only absolute orientation gives an `alpha` from north), and `watchHeading()` `{ magneticHeading, trueHeading, accuracy }` (`trueHeading` only on iOS with location access, otherwise `null`). Each takes `{ interval, injector }` first or the handler alone; `interval` defaults to 16 ms and is at least 5.
+- **Every sample is main-thread work.** Ask for the slowest interval the screen can use (50–100 ms for a level or a compass). The shells batch samples at most every 16 ms and hear shakes natively, so `onShake()` costs nothing until one comes.
+- `await motion.availability()` gives `{ acceleration, rotation, orientation, heading }`; the iOS Simulator has no sensors, the Android emulator does (extended controls → Virtual sensors). In the web preview it reads the page's `DeviceMotionEvent` and `DeviceOrientationEvent`, which Safari sends only after `DeviceMotionEvent.requestPermission()` from a tap.
+- In specs, `emitMotion({ acceleration, rotation, orientation })`, `setHeading(90)` and `shakeDevice()` from the testing library send samples to the watches the app has; each sample counts as a second after the last unless you pass `timestamp` (do, a watch's `interval` apart, for a watch slower than a second).
+- Step counting (`CMPedometer`, `TYPE_STEP_COUNTER`) isn't there yet.
 
 ### Bundled images need `baseHref` on the web
 

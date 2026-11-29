@@ -21,6 +21,18 @@ export {
 } from './file-picker.js';
 export type { FakePickedFile, SavedFile } from './file-picker.js';
 export {
+  failImagePicker,
+  imagePickerRequests,
+  setPickedImage,
+  setTakenPhoto,
+} from './image-picker.js';
+export type {
+  FakeImage,
+  FakeImageSource,
+  ImagePickerRequest,
+  ImagePickFailure,
+} from './image-picker.js';
+export {
   cancelBarcodeScan,
   failBarcodeScan,
   queueBarcodeScan,
@@ -29,6 +41,14 @@ export type {
   BarcodeScanFailure,
   QueuedBarcodeScan,
 } from './barcode-scanner.js';
+export {
+  locationPrompts,
+  setLocation,
+  setLocationAnswer,
+  setLocationEnabled,
+  setLocationPermission,
+} from './geolocation.js';
+export type { FakeLocation, FakeLocationPermission } from './geolocation.js';
 export { addBluetoothDevice, setBluetoothState } from './bluetooth.js';
 export type {
   FakeBluetoothCharacteristic,
@@ -37,7 +57,14 @@ export type {
   FakeBluetoothWrite,
 } from './bluetooth.js';
 export { fireEvent, eventMap } from './fire-event.js';
+export { savedPhotos, setPhotoLibraryPermission } from './photo-library.js';
+export type {
+  FakePhotoLibraryPermission,
+  SavedPhoto,
+} from './photo-library.js';
 export { openedURLs, openLink } from './linking.js';
+export { emitMotion, setHeading, shakeDevice } from './motion.js';
+export type { EmittedHeading, EmittedMotion, MotionVector } from './motion.js';
 export type { OpenedURL } from './linking.js';
 export { runShortcut } from './shortcuts.js';
 export { receiveShare } from './share-target.js';
@@ -60,6 +87,19 @@ export type {
   CalendarSheetFailure,
 } from './calendar.js';
 export {
+  audioRecording,
+  emitAudioLevel,
+  failAudioRecording,
+  interruptAudioRecording,
+  setMicrophonePermission,
+  setRecordedAudio,
+} from './audio-recorder.js';
+export type {
+  FakeAudioRecordingInfo,
+  FakeMicrophonePermission,
+  FakeRecordedAudio,
+} from './audio-recorder.js';
+export {
   failNfcSession,
   nfcSession,
   nfcWrites,
@@ -67,6 +107,19 @@ export {
   tapNfcTag,
 } from './nfc.js';
 export type { FakeNfcTag, NfcSessionFailure, NfcSessionInfo } from './nfc.js';
+export {
+  allowWifiNetworkRead,
+  denyWifiNetworkRead,
+  queueWifiJoinResult,
+  setWifiNetwork,
+  wifiJoins,
+  wifiLeaves,
+} from './wifi.js';
+export type {
+  FakeWifiFailure,
+  FakeWifiNetwork,
+  WifiJoinRequest,
+} from './wifi.js';
 export {
   appleSignInRequests,
   setAppleCredentialState,

@@ -134,6 +134,8 @@ Copy it from the generated apps:
 
 Without the module, `pick()` rejects with `unavailable`.
 
+For `pick({ source: 'camera' })`, add a `takePhoto(options, callback)` method that opens the camera, with the same `options` and answers. Re-encode the photo as an upright JPEG, and answer `{ error: "unavailable", message }` on a device without a camera or `{ error: "denied", message }` when the person doesn't allow it. The generated apps have it in an app with `permissions.camera`: `UIImagePickerController` on iOS (your Info.plist needs `NSCameraUsageDescription`), and `ActivityResultContracts.TakePicture` on Android, after asking for `CAMERA` if your manifest declares it. Without `takePhoto`, the camera rejects with `unavailable`.
+
 ## Open the share sheet
 
 [`LynxShare`](/guide/share) calls a native module named `AngularLynxShare`. Register one with a `share(request, callback)` method:

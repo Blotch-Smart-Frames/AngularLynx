@@ -122,3 +122,27 @@ export const removeMarkedLines = (file: string, name: string): void => {
   }
   writeFileSync(file, kept.join('\n'));
 };
+
+/**
+ * Takes out of the Wi-Fi module (`source`, the Swift or Kotlin file) what
+ * angular.json's `wifi` doesn't turn on: the whole file without either part,
+ * or the lines of the part that's off, between `// angular-lynx:wifi-read`
+ * (currentNetwork, and the location code behind it) or
+ * `// angular-lynx:wifi-join` (join and leave) markers. Each module's
+ * `methodLookup` or `@LynxMethod`s are in those lines too, so the runtime
+ * rejects a part that's off with `unavailable`.
+ */
+export const leaveOutWifi = (
+  dir: string,
+  wifi: { readonly join: boolean; readonly readCurrentNetwork: boolean },
+  source: string,
+): void => {
+  if (!wifi.join && !wifi.readCurrentNetwork) {
+    removeTemplateFiles(dir, [source]);
+    return;
+  }
+  if (!wifi.readCurrentNetwork) {
+    removeMarkedLines(path.join(dir, source), 'wifi-read');
+  }
+  if (!wifi.join) removeMarkedLines(path.join(dir, source), 'wifi-join');
+};

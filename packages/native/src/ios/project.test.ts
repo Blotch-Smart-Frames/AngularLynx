@@ -23,7 +23,9 @@ import {
   IOS_ENTITLEMENTS,
   iosEntitlements,
   IOS_FILE_PICKER_SOURCES,
+  IOS_PHOTO_LIBRARY_SOURCES,
   IOS_BARCODE_SCANNER_SOURCE,
+  IOS_MOTION_SOURCE,
   IOS_CANVAS_SOURCES,
   IOS_STORE_REVIEW_SOURCE,
   IOS_CALENDAR_SOURCE,
@@ -31,6 +33,10 @@ import {
   IOS_SHARE_TARGET_SOURCE,
   IOS_TRACKING_SOURCE,
   IOS_NFC_SOURCE,
+  IOS_IMAGE_PICKER_SOURCE,
+  IOS_AUDIO_RECORDER_SOURCE,
+  IOS_WIFI_SOURCE,
+  IOS_GEOLOCATION_SOURCE,
   IOS_WEBGL_SOURCES,
   iosGenerator,
   LOCAL_NETWORK_REASON,
@@ -147,6 +153,31 @@ describe('entitlements', () => {
     );
   });
 
+  it("adds each of wifi's parts' entitlement, only for the parts it turns on", () => {
+    const permissions = { location: 'Find your Wi-Fi network' };
+    expect(iosEntitlements(app({ wifi: { join: true } }))).toEqual({
+      'com.apple.developer.networking.HotspotConfiguration': true,
+    });
+    expect(
+      iosEntitlements(app({ permissions, wifi: { readCurrentNetwork: true } })),
+    ).toEqual({ 'com.apple.developer.networking.wifi-info': true });
+    const plist = entitlementsPlist(
+      app({ permissions, wifi: { join: true, readCurrentNetwork: true } }),
+    );
+    expect(plist).toContain(
+      '<!-- Written by @blotch/angular-lynx-native from wifi.join, wifi.readCurrentNetwork in angular.json. -->',
+    );
+    expect(plist).toContain(
+      [
+        '\t<key>com.apple.developer.networking.HotspotConfiguration</key>',
+        '\t<true/>',
+        '\t<key>com.apple.developer.networking.wifi-info</key>',
+        '\t<true/>',
+      ].join('\n'),
+    );
+    expect(iosEntitlements(app({ wifi: {} }))).toEqual({});
+  });
+
   // Each option's keys go in the one file, so a second capability doesn't
   // drop the first.
   it("merges every option's entitlements into one file, its keys sorted", () => {
@@ -180,6 +211,8 @@ describe('entitlements', () => {
       ['signInWithApple', 'Sign In with Apple'],
       ['shareTarget', 'App Groups'],
       ['permissions.nfc', 'NFC Tag Reading'],
+      ['wifi.join', 'Hotspot Configuration'],
+      ['wifi.readCurrentNetwork', 'Access WiFi Information'],
     ]);
   });
 
@@ -501,6 +534,37 @@ describe('iosGenerator', () => {
     expect(iosGenerator.bundleDir(dir)).toBe(path.join(dir, 'LynxBundle'));
   });
 
+  it('keeps the motion module only in an app with motion', () => {
+    const module = path.join(dir, IOS_MOTION_SOURCE);
+    // In the template, so a renamed file can't stay in every app unnoticed.
+    expect(existsSync(module)).toBe(true);
+    const withMotion = app({ motion: true });
+    iosGenerator.configure(dir, withMotion, dir);
+    iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, withMotion);
+    expect(existsSync(module)).toBe(true);
+
+    // A fresh copy of the template, as prepareProject generates from.
+    rmSync(dir, { recursive: true, force: true });
+    cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+    const without = app();
+    iosGenerator.configure(dir, without, dir);
+    iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, without);
+    expect(existsSync(module)).toBe(false);
+    // LynxViewController registers it by the name the module gives itself,
+    // so the shell builds without it.
+    expect(
+      readFileSync(path.join(TEMPLATES_DIR, 'ios', IOS_MOTION_SOURCE), 'utf8'),
+    ).toContain('@objc(AngularLynxMotionModule)');
+    const controller = readFileSync(
+      path.join(dir, 'App/LynxViewController.swift'),
+      'utf8',
+    );
+    expect(controller).toContain(
+      'NSClassFromString("AngularLynxMotionModule")',
+    );
+    expect(controller).not.toContain('MotionModule.self');
+  });
+
   it("keeps the barcode scanner's module only with the camera permission", () => {
     const module = path.join(dir, IOS_BARCODE_SCANNER_SOURCE);
     // In the template, so a renamed file can't stay in every app unnoticed.
@@ -678,6 +742,136 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxNfcModule")');
+  });
+
+  it("keeps LynxImagePicker's camera only in an app with permissions.camera", () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      return readFileSync(path.join(dir, IOS_IMAGE_PICKER_SOURCE), 'utf8');
+    };
+
+    const withCamera = generate({ permissions: { camera: 'Takes a photo' } });
+    expect(withCamera).toContain('methods["takePhoto"]');
+    expect(withCamera).toContain('import AVFoundation');
+    expect(withCamera).toContain('sourceType = .camera');
+
+    const without = generate({});
+    // No camera code at all, for App Store Connect's ITMS-90683 check.
+    expect(without).not.toMatch(
+      /func takePhoto|"takePhoto"|import AVFoundation|AVCaptureDevice|UIImagePickerController|\/\/ angular-lynx:image-picker-camera/,
+    );
+    expect(without).toContain('PHPickerViewController');
+    expect(without).toContain('"pick": NSStringFromSelector');
+  });
+
+  it('keeps the audio recorder and its usage description only in an app with permissions.microphone', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      return {
+        module: existsSync(path.join(dir, IOS_AUDIO_RECORDER_SOURCE)),
+        reason:
+          /<key>NSMicrophoneUsageDescription<\/key>\s*<string>Records voice notes<\/string>/.test(
+            readFileSync(path.join(dir, 'App/Info.plist'), 'utf8'),
+          ),
+      };
+    };
+    expect(
+      generate({ permissions: { microphone: 'Records voice notes' } }),
+    ).toEqual({ module: true, reason: true });
+    expect(generate({})).toEqual({ module: false, reason: false });
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_AUDIO_RECORDER_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxAudioRecorderModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxAudioRecorderModule")');
+  });
+
+  it('keeps the Wi-Fi module only in an app with wifi, with only the parts it turns on', () => {
+    const permissions = { location: 'Find your Wi-Fi network' };
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      const module = path.join(dir, IOS_WIFI_SOURCE);
+      return existsSync(module) ? readFileSync(module, 'utf8') : undefined;
+    };
+
+    const both = generate({
+      permissions,
+      wifi: { join: true, readCurrentNetwork: true },
+    });
+    expect(both).toContain('import CoreLocation');
+    expect(both).toContain('NEHotspotConfigurationManager.shared.apply');
+    expect(both).toContain('checkJoined');
+
+    // App Store Connect flags location code without a usage description,
+    // so an app that only joins has none, and trusts apply.
+    const joinOnly = generate({ wifi: { join: true } })!;
+    expect(joinOnly).toContain('methods["join"]');
+    expect(joinOnly).not.toMatch(
+      /import CoreLocation|CLLocationManager\b|func currentNetwork|checkJoined\(|^\s*\/\/ angular-lynx:wifi-read/m,
+    );
+
+    const readOnly = generate({
+      permissions,
+      wifi: { readCurrentNetwork: true },
+    })!;
+    expect(readOnly).toContain('methods["currentNetwork"]');
+    expect(readOnly).not.toMatch(
+      /NEHotspotConfigurationManager\.shared|methods\["join"\]|^\s*\/\/ angular-lynx:wifi-join/m,
+    );
+
+    expect(generate({})).toBeUndefined();
+    expect(
+      readFileSync(path.join(TEMPLATES_DIR, 'ios', IOS_WIFI_SOURCE), 'utf8'),
+    ).toContain('@objc(AngularLynxWifiModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxWifiModule")');
+  });
+
+  it('keeps the geolocation module only in an app with permissions.location, with its usage description', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      return {
+        module: existsSync(path.join(dir, IOS_GEOLOCATION_SOURCE)),
+        reason:
+          /<key>NSLocationWhenInUseUsageDescription<\/key>\s*<string>Shows shops near you<\/string>/.test(
+            readFileSync(path.join(dir, 'App/Info.plist'), 'utf8'),
+          ),
+      };
+    };
+    expect(
+      generate({ permissions: { location: 'Shows shops near you' } }),
+    ).toEqual({ module: true, reason: true });
+    expect(generate({})).toEqual({ module: false, reason: false });
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_GEOLOCATION_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxGeolocationModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxGeolocationModule")');
   });
 
   it('writes the entitlements beside the xcconfig, only with app link domains', () => {
@@ -1294,6 +1488,45 @@ describe('the Share Extension', () => {
       ).toContain('NSClassFromString("AngularLynxShareTargetModule")');
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('iosGenerator and the photo library', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(os.tmpdir(), 'angular-lynx-ios-'));
+    cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('keeps the module for an app with savePhotos, with its reason', () => {
+    const withSave = app({ permissions: { savePhotos: 'Save your edits' } });
+    iosGenerator.configure(dir, withSave, dir);
+    iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, withSave);
+    for (const file of IOS_PHOTO_LIBRARY_SOURCES) {
+      expect(existsSync(path.join(dir, file))).toBe(true);
+    }
+    expect(readFileSync(path.join(dir, 'App/Info.plist'), 'utf8')).toMatch(
+      /<key>NSPhotoLibraryAddUsageDescription<\/key>\s*<string>Save your edits<\/string>/,
+    );
+  });
+
+  it('takes the module out of an app without savePhotos, which names it only by name', () => {
+    iosGenerator.configure(dir, app(), dir);
+    iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, app());
+    for (const file of IOS_PHOTO_LIBRARY_SOURCES) {
+      expect(existsSync(path.join(dir, file))).toBe(false);
+    }
+    const app_ = path.join(dir, 'App');
+    for (const file of readdirSync(app_).filter((f) => f.endsWith('.swift'))) {
+      const source = readFileSync(path.join(app_, file), 'utf8').replace(
+        /\/\/.*$/gm,
+        '',
+      );
+      expect(source, file).not.toMatch(
+        /\bPhotoLibraryModule\b|import Photos\b/,
+      );
     }
   });
 });

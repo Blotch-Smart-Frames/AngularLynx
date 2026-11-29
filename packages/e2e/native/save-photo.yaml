@@ -1,0 +1,40 @@
+# Layer 6, the app's own builds only: LynxPhotoLibrary (issue #927). The
+# harness gives the app permissions.savePhotos (addSavePhotosPermission in
+# src/scaffold.ts), which keeps the photo library module in the shells. The
+# photo page's "Save" (fixtures/photo.ts) adds an 8x8 PNG to the library, and
+# the button reads "Saved" once the module answers with the new photo's ID: a
+# PHAsset's local identifier on iOS, a MediaStore content:// URI on Android.
+# On iOS the harness grants add-only access before the flows (runOnIosSimulator
+# in src/native/ios.ts), so no prompt shows; Android (CI's emulator is Android
+# 14) asks nothing. Lynx Explorer has no module.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open storage
+- tapOn: Open canvas
+- tapOn: Open photo
+- tapOn: Save
+# iOS's add-only prompt, in case the grant didn't take: a local run against a
+# simulator someone answered "Don't Allow" on still fails below, with the
+# error on screen.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: 'Allow( Access)?|OK'
+          optional: true
+# The page gives up on a save after 20 seconds and shows "Not saved", with
+# the reason on the "Saved:" line. GitHub's iOS 27.2 Simulator's Photos
+# daemon sometimes takes an add and never answers it, nor any add after it
+# until the simulator restarts; the harness then restarts the simulator and
+# runs this flow again (unansweredPhotoSave in src/native/maestro.ts). A local
+# Simulator answers in under a second.
+- extendedWaitUntil:
+    notVisible: Saving
+    timeout: 30000
+    label: Wait for LynxPhotoLibrary.save() to answer or give up after 20s
+- assertVisible:
+    text: Saved
+    label: 'The save succeeded (on failure the "Saved:" line in the screenshot says why)'
+- takeScreenshot: save-photo

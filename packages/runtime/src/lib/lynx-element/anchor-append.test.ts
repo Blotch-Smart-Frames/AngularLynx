@@ -718,3 +718,113 @@ describe('inserts before the anchors that end a parent (issue #444)', () => {
     expect(calls).toEqual(['insert run']);
   });
 });
+
+// A new element going in before a displaced tail's anchor takes a shorter
+// path than other inserts (see LynxElement's #appendRow): every row of a
+// screen an `@for` builds does, and the calls of the general path cost the
+// main thread more than the insert itself (issue #1012).
+describe("a new row's insert before the anchors (issue #1012)", () => {
+  let parent: LynxElement;
+  let forAnchor: LynxElement;
+  let caseAnchor: LynxElement;
+
+  beforeEach(() => {
+    installNativeFakes();
+    // The anonymous <text> loose text is regrouped into (see #regroup).
+    const g = globalThis as Record<string, unknown>;
+    g['__CreateText'] = () => makeEl('text', 'anonymous-text');
+    g['__SetAttribute'] = () => {};
+    parent = element('view', 'container');
+    caseAnchor = anchor('case-anchor');
+    forAnchor = anchor('for-anchor');
+    parent.appendChild(caseAnchor);
+    parent.insertBefore(forAnchor, caseAnchor);
+    calls = [];
+    setInsideChangeDetection(true);
+  });
+
+  afterEach(() => {
+    setInsideChangeDetection(false);
+  });
+
+  const row = (name: string): LynxElement => {
+    const el = element('view', name);
+    parent.insertBefore(el, forAnchor);
+    return el;
+  };
+
+  it("keeps Angular's order of the rows and the anchors", () => {
+    const rows = ['row1', 'row2', 'row3'].map(row);
+
+    expect(calls).toEqual(['append row1', 'append row2', 'append row3']);
+    expect(rows.map((el) => el.parentNode())).toEqual([parent, parent, parent]);
+    expect(rows.map((el) => el.nextSibling())).toEqual([
+      rows[1],
+      rows[2],
+      forAnchor,
+    ]);
+    expect(forAnchor.nextSibling()).toBe(caseAnchor);
+    endCycle();
+
+    expect(native(parent)).toEqual([
+      'row1',
+      'row2',
+      'row3',
+      'for-anchor',
+      'case-anchor',
+    ]);
+  });
+
+  it('puts in a row whose removal Angular asked for before', () => {
+    row('row1');
+    const row2 = element('view', 'row2');
+    row2.remove();
+
+    parent.insertBefore(row2, forAnchor);
+    endCycle();
+
+    expect(native(parent)).toEqual([
+      'row1',
+      'row2',
+      'for-anchor',
+      'case-anchor',
+    ]);
+  });
+
+  it('puts in a row with an element in it as any insert does', () => {
+    row('row1');
+    const row2 = element('view', 'row2');
+    row2.appendChild(element('view', 'cell'));
+
+    parent.insertBefore(row2, forAnchor);
+    endCycle();
+
+    expect(native(parent)).toEqual([
+      'row1',
+      'row2',
+      'for-anchor',
+      'case-anchor',
+    ]);
+    expect(native(row2)).toEqual(['cell']);
+  });
+
+  it('regroups the loose text beside the rows at the end of the cycle', () => {
+    row('row1');
+    parent.insertBefore(LynxElement.rawText('note'), forAnchor);
+
+    row('row2');
+    LynxElement.commitPendingFlow();
+    endCycle();
+
+    expect(native(parent)).toEqual([
+      'row1',
+      'anonymous-text',
+      'row2',
+      'for-anchor',
+      'case-anchor',
+    ]);
+    expect(fake(parent).children[1]!.children.map((c) => c.name)).toEqual([
+      'raw-text',
+    ]);
+  });
+});

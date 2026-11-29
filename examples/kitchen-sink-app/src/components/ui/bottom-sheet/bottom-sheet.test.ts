@@ -648,6 +648,14 @@ const renderDetents = async (
 type Rendered = Awaited<ReturnType<typeof renderDetents>>;
 
 /**
+ * The transform of a glass sheet laid out at the large detent and drawn at
+ * `visible`, with the `inset` it has at that height: moved down by the
+ * difference, and narrowed to the inset (see #transformAt).
+ */
+const drawnAt = (visible: number, inset: number) =>
+  `translateY(${LARGE - visible}px) scaleX(${Math.round(((WIDTH - 2 * inset) / WIDTH) * 10000) / 10000})`;
+
+/**
  * Lays the screen out as Lynx reports it after the first frame: the screen,
  * the part below the status bar, and the panel at its content's height.
  */
@@ -774,14 +782,20 @@ describe('UiBottomSheet detents and glass variant', () => {
       fireEvent.touchstart(sheet.handle, touchAt(MEDIUM));
       fireEvent.touchmove(sheet.handle, touchAt(MEDIUM - halfway));
       await waitForUpdate();
-      expect(style(sheet.panel, 'left')).toBe('4px');
-      expect(style(sheet.panel, 'height')).toBe(`${MEDIUM + halfway - 4}px`);
+      // Laid out at the large detent from the first move, and drawn at the
+      // finger by its transform, narrowed to the 4px inset it has there.
+      expect(style(sheet.panel, 'left')).toBe('0px');
+      expect(style(sheet.panel, 'height')).toBe(`${LARGE}px`);
+      expect(style(sheet.panel, 'transform')).toBe(
+        drawnAt(MEDIUM + halfway, 4),
+      );
       expect(style(sheet.opaque(), 'opacity')).toBe('0.5');
       expect(style(sheet.panel, 'transition')).toBe('');
       // It goes no higher than the large detent.
       fireEvent.touchmove(sheet.handle, touchAt(0));
       await waitForUpdate();
       expect(style(sheet.panel, 'height')).toBe(`${LARGE}px`);
+      expect(style(sheet.panel, 'transform')).toBe('translateY(0px)');
 
       // Let go past the threshold: on to the large detent.
       fireEvent.touchend(sheet.handle, { eventType: 'catchEvent' });
@@ -920,6 +934,11 @@ describe('UiBottomSheet detents and glass variant', () => {
       await waitForUpdate();
       expect(style(sheet.panel, 'transition')).toBe('');
       expect(style(sheet.panel, 'height')).toBe(`${MEDIUM - 8}px`);
+      // Nor once the drag moves it: it's where the finger has it.
+      fireEvent.touchmove(sheet.handle, touchAt(MEDIUM));
+      await waitForUpdate();
+      expect(style(sheet.panel, 'transition')).toBe('');
+      expect(style(sheet.panel, 'transform')).toBe(drawnAt(MEDIUM, 8));
     });
 
     it("keeps a drag that interrupts a settle going when the settle's time is up", async () => {
@@ -938,7 +957,8 @@ describe('UiBottomSheet detents and glass variant', () => {
       fireEvent.touchmove(sheet.handle, touchAt(100 + halfway));
       await waitForUpdate();
       expect(style(sheet.panel, 'transition')).toBe('');
-      expect(style(sheet.panel, 'height')).toBe(`${LARGE - halfway - 4}px`);
+      expect(style(sheet.panel, 'height')).toBe(`${LARGE}px`);
+      expect(style(sheet.panel, 'transform')).toBe(drawnAt(LARGE - halfway, 4));
     });
 
     it('fits its content at a fit detent, and transitions from it', async () => {
@@ -1027,6 +1047,57 @@ describe('UiBottomSheet detents and glass variant', () => {
       await waitForUpdate();
       expect(style(sheet.panel, 'transition')).toBe('');
       expect(style(sheet.panel, 'height')).toBe(`${FIT}px`);
+      // Its first move lays it out at the large detent, drawn at its
+      // content's height, where the finger has it.
+      fireEvent.touchmove(sheet.handle, touchAt(500));
+      await waitForUpdate();
+      expect(style(sheet.panel, 'transition')).toBe('');
+      expect(style(sheet.panel, 'height')).toBe(`${LARGE}px`);
+      expect(style(sheet.panel, 'transform')).toBe(drawnAt(FIT + 8, 8));
+    });
+
+    it('lays the panel out once for a drag between detents, and moves only its transform', async () => {
+      const sheet = await renderDetents();
+      await layOut(sheet);
+      await openSheet(sheet.host);
+
+      const heights: string[] = [];
+      const transforms = new Set<string>();
+      fireEvent.touchstart(sheet.handle, touchAt(MEDIUM));
+      for (let y = MEDIUM - 20; y > MEDIUM - 200; y -= 20) {
+        fireEvent.touchmove(sheet.handle, touchAt(y));
+        await waitForUpdate();
+        heights.push(style(sheet.panel, 'height'));
+        transforms.add(style(sheet.panel, 'transform'));
+      }
+      expect(new Set(heights)).toEqual(new Set([`${LARGE}px`]));
+      expect(transforms.size).toBe(heights.length);
+
+      // Let go past the threshold: on up to the large detent, where it's
+      // laid out already.
+      fireEvent.touchend(sheet.handle, { eventType: 'catchEvent' });
+      await waitForUpdate();
+      expect(sheet.host.detent()).toBe('large');
+      await settled();
+      expect(style(sheet.panel, 'height')).toBe(`${LARGE}px`);
+      expect(style(sheet.panel, 'transform')).toBe('translateY(0px)');
+    });
+
+    it('lays a drag toward dismissal out at the shortest detent once it lets go', async () => {
+      const sheet = await renderDetents();
+      await layOut(sheet);
+      await openSheet(sheet.host);
+
+      fireEvent.touchstart(sheet.handle, touchAt(MEDIUM));
+      fireEvent.touchmove(sheet.handle, touchAt(MEDIUM + 40));
+      await waitForUpdate();
+      // Laid out at the large detent while the finger moves it.
+      expect(style(sheet.panel, 'height')).toBe(`${LARGE}px`);
+      expect(style(sheet.panel, 'transform')).toBe(drawnAt(MEDIUM - 40, 8));
+      fireEvent.touchend(sheet.handle, { eventType: 'catchEvent' });
+      await waitForUpdate();
+      expect(style(sheet.panel, 'height')).toBe(`${MEDIUM - 8}px`);
+      expect(style(sheet.panel, 'transform')).toBe('translateY(0px)');
     });
 
     it('waits for the screen to be laid out before opening at a detent', async () => {

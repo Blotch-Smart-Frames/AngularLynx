@@ -37,9 +37,12 @@ git -C <main> worktree add --detach <scratchpad>/parity/src origin/master
 ```
 
 Keep everything else the check writes (notes, the findings table, scratch apps) in
-`<scratchpad>/parity`, outside the worktree. If the check turns into docs or code changes, make
-them on a branch in its own worktree (`git worktree add -b <branch> <path> origin/master`), not in
-the detached one.
+`<scratchpad>/parity`, outside the worktree. If the check turns into docs or code changes:
+
+- **Branch scope:** make them on the audited branch, in its checkout or worktree, so they land in
+  its PR. A branch off master wouldn't have the APIs or pages the branch adds.
+- **Otherwise:** make them on a new branch in its own worktree
+  (`git worktree add -b <branch> <path> origin/master`), not in the detached one.
 
 ## 1. List what to check
 

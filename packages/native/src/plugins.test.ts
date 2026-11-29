@@ -587,6 +587,53 @@ describe('swiftTypes', () => {
     ).toEqual([]);
   });
 
+  it("takes a /* in a line comment or a string as text, not a block comment's start", () => {
+    expect(
+      swiftTypes(
+        [
+          '// See /* the shell',
+          'struct AfterLineComment {}',
+          'let path = "/*"',
+          'struct AfterString {}',
+          'let quoted = "a \\" /* b"',
+          'struct AfterEscape {}',
+          'let open = "unclosed /*',
+          'struct AfterUnclosed {}',
+          'let text = """',
+          'class InMultilineString {}',
+          '/*',
+          '"""',
+          'struct AfterMultiline {}',
+          '/* // */ struct AfterBlock {}',
+          "let quote = '\"'; /*",
+          'class InCommentAfterCharacter {}',
+          "*/ let escaped = '\\''",
+          'struct AfterCharacter {}',
+          'let rest = """',
+          'class InUnclosedMultiline {}',
+        ].join('\n'),
+      ),
+    ).toEqual([
+      { name: 'AfterLineComment', fileLocal: false },
+      { name: 'AfterString', fileLocal: false },
+      { name: 'AfterEscape', fileLocal: false },
+      { name: 'AfterUnclosed', fileLocal: false },
+      { name: 'AfterMultiline', fileLocal: false },
+      { name: 'AfterCharacter', fileLocal: false },
+    ]);
+    expect(swiftTypes('struct Last {} // no line break')).toEqual([
+      { name: 'Last', fileLocal: false },
+    ]);
+  });
+
+  it("reads Objective-C's block comments as C's, which don't nest", () => {
+    const source = ['/* /* */', '@interface Sneaky : NSObject'].join('\n');
+    expect(swiftTypes(source, { nested: false })).toEqual([
+      { name: 'Sneaky', fileLocal: false },
+    ]);
+    expect(swiftTypes(source)).toEqual([]);
+  });
+
   it('finds a type once when a file declares it in each branch of an #if', () => {
     expect(
       swiftTypes(
@@ -652,6 +699,15 @@ describe('checkSwiftTypes', () => {
       ].join('\n'),
     });
     expect(() => checkSwiftTypes(read('native/objc'), appDir())).not.toThrow();
+  });
+
+  it("refuses an Objective-C class after a comment C's rules end early", () => {
+    plugin('native/objc', only('ios', {}), {
+      'ios/Sneaky.m': '/* /* */\n@interface HapticsModule : NSObject\n@end',
+    });
+    expect(() => checkSwiftTypes(read('native/objc'), appDir())).toThrow(
+      'The native plugin file objc/Sneaky.m declares HapticsModule, which the shell declares too',
+    );
   });
 
   it('passes private types of one name in different files, as Swift does', () => {
@@ -771,6 +827,22 @@ describe('checkJvmPackages', () => {
     });
     expect(() => checkJvmPackages(read('native/java'))).toThrow(
       "The native plugin file java/Sneaky.java is in the shell's package",
+    );
+  });
+
+  it('reads a /* in a line comment or a string as text, so the package after it counts', () => {
+    plugin('native/line', only('android', {}), {
+      'android/Helper.kt': '// See /* the docs\npackage dev.angularlynx.shell',
+    });
+    expect(() => checkJvmPackages(read('native/line'))).toThrow(
+      "The native plugin file line/Helper.kt is in the shell's package",
+    );
+    plugin('native/string', only('android', {}), {
+      'android/Helper.kt':
+        '@file:JvmName("Paths/*")\npackage dev.angularlynx.shell',
+    });
+    expect(() => checkJvmPackages(read('native/string'))).toThrow(
+      "The native plugin file string/Helper.kt is in the shell's package",
     );
   });
 

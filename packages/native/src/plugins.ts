@@ -559,12 +559,17 @@ export type SwiftType = {
  * compiler on its own, which names the file.
  *
  * @param source - The file's text.
+ * @param options - Whether the language's block comments nest: Swift's do,
+ *   and Objective-C's, which are C's, don't.
  */
-export const swiftTypes = (source: string): readonly SwiftType[] => {
+export const swiftTypes = (
+  source: string,
+  { nested = true }: { readonly nested?: boolean } = {},
+): readonly SwiftType[] => {
   const types = new Map<string, boolean>();
   const add = (name: string, fileLocal: boolean) =>
     types.set(name, (types.get(name) ?? true) && fileLocal);
-  const code = withoutBlockComments(source, { nested: true });
+  const code = withoutCommentsAndStrings(source, { nested });
   for (const [, modifiers, name] of code.matchAll(
     /^((?:@\w+(?:\([^)]*\))?\s+|(?:public|internal|private|fileprivate|open|final)\s+)*)(?:class|struct|enum|protocol|actor|typealias)\s+([A-Za-z_]\w*)/gm,
   )) {
@@ -579,33 +584,61 @@ export const swiftTypes = (source: string): readonly SwiftType[] => {
 };
 
 /**
- * The source without its block comments, each replaced by the line breaks
- * in it, so a declaration in an example in a comment isn't read as one. A
- * nested comment (`nested`, as Swift's and Kotlin's are) ends at the `*\/`
- * that matches its own `/*`. Strings aren't read, so a `/*` in one starts a
- * comment here: the checks then miss a name rather than refuse a plugin.
+ * The source without its comments and string literals, each replaced by the
+ * line breaks in it, so a declaration in an example in a comment or a string
+ * isn't read as one, and a `/*` in a line comment or a string doesn't start
+ * a block comment. A nested block comment (`nested`, as Swift's and Kotlin's
+ * are) ends at the `*\/` that matches its own `/*`; Java's and C's end at the
+ * first. A `"""` string runs to the next `"""`, as Swift's, Kotlin's and
+ * Java's multiline strings do; a string in `"` or a character in `'` ends at
+ * its unescaped quote or the end of the line, so one this misreads, such as a
+ * raw string's backslash, hides no more than its line.
  *
  * @param source - The file's text.
  * @param options - Whether the language's block comments nest.
  */
-const withoutBlockComments = (
+const withoutCommentsAndStrings = (
   source: string,
   { nested }: { readonly nested: boolean },
 ): string => {
+  const lineBreaks = (text: string) => text.replaceAll(/[^\n]/g, '');
   let code = '';
   let depth = 0;
   let index = 0;
   while (index < source.length) {
-    const pair = source.slice(index, index + 2);
-    if (pair === '/*' && (depth === 0 || nested)) {
-      depth += 1;
+    if (depth > 0) {
+      if (nested && source.startsWith('/*', index)) {
+        depth += 1;
+        index += 2;
+      } else if (source.startsWith('*/', index)) {
+        depth -= 1;
+        index += 2;
+      } else {
+        if (source.charAt(index) === '\n') code += '\n';
+        index += 1;
+      }
+    } else if (source.startsWith('/*', index)) {
+      depth = 1;
       index += 2;
-    } else if (pair === '*/' && depth > 0) {
-      depth -= 1;
-      index += 2;
+    } else if (source.startsWith('//', index)) {
+      const end = source.indexOf('\n', index);
+      index = end === -1 ? source.length : end;
+    } else if (source.startsWith('"""', index)) {
+      const close = source.indexOf('"""', index + 3);
+      const end = close === -1 ? source.length : close + 3;
+      code += lineBreaks(source.slice(index, end));
+      index = end;
+    } else if (source.charAt(index) === '"' || source.charAt(index) === "'") {
+      const quote = source.charAt(index);
+      index += 1;
+      while (index < source.length) {
+        const char = source.charAt(index);
+        if (char === '\n') break;
+        index += char === '\\' ? 2 : 1;
+        if (char === quote) break;
+      }
     } else {
-      const char = source.charAt(index);
-      if (depth === 0 || char === '\n') code += char;
+      code += source.charAt(index);
       index += 1;
     }
   }
@@ -643,6 +676,7 @@ export const checkSwiftTypes = (
     if (/\.(swift|h|m)$/.test(file)) {
       for (const type of swiftTypes(
         readFileSync(path.join(appDir, file), 'utf8'),
+        { nested: file.endsWith('.swift') },
       )) {
         declare(type, 'the shell');
       }
@@ -654,7 +688,9 @@ export const checkSwiftTypes = (
     for (const { relative, absolute } of listFiles(sourceDir)) {
       if (!/\.(swift|h|m)$/.test(relative)) continue;
       const file = path.posix.join(plugin.name, relative);
-      for (const type of swiftTypes(readFileSync(absolute, 'utf8'))) {
+      for (const type of swiftTypes(readFileSync(absolute, 'utf8'), {
+        nested: relative.endsWith('.swift'),
+      })) {
         const other = declare(type, `the plugin file ${file}`);
         if (other !== undefined) {
           throw new NativeConfigError(
@@ -726,7 +762,7 @@ export const checkJvmPackages = (plugins: readonly NativePlugin[]): void => {
       // Kotlin's block comments nest, as Swift's do; Java's end at the
       // first */.
       const declared = /^\s*package\s+([\w.]+)/m.exec(
-        withoutBlockComments(readFileSync(absolute, 'utf8'), {
+        withoutCommentsAndStrings(readFileSync(absolute, 'utf8'), {
           nested: relative.endsWith('.kt'),
         }),
       )?.[1];

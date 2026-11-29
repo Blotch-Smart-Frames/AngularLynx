@@ -41,6 +41,7 @@ import {
 } from './apple-sign-in.js';
 import { installTrackingModule } from './tracking.js';
 import { installWifiModule } from './wifi.js';
+import { installMotionModule } from './motion.js';
 
 // ─── CSS fetch intercept ─────────────────────────────────────────────────────
 
@@ -160,6 +161,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxPhotoLibrary saves into the library savedPhotos() lists, with the
   // permission setPhotoLibraryPermission() sets (see photo-library.ts).
   installPhotoLibraryModule(threadGlobals);
+  // LynxMotion's sensors, which emitMotion(), setHeading() and
+  // shakeDevice() sample (see motion.ts).
+  installMotionModule(threadGlobals);
   // LynxBackButton enables the back handler pressBackButton() checks (see
   // back-button.ts).
   installShellModule(threadGlobals);

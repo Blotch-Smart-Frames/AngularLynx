@@ -72,15 +72,32 @@ class HostElementUI: LynxUI<UIView> {
     eventHandler = nil
     arenaIndex = -1
     if let parent {
-      // Lynx keeps its children's views in the order of its children.
-      let index = parent.children.index(of: self)
-      parent.view().insertSubview(
-        view(), at: index == NSNotFound ? parent.view().subviews.count : index)
+      returnView(to: parent)
     } else {
       view().removeFromSuperview()
     }
     // Back to the frame Lynx's layout gives the element.
     frameDidChange()
+  }
+
+  /// Puts the element's view back in `parent`'s, in the order of `parent`'s
+  /// children, as Lynx keeps their views: below the next sibling whose view
+  /// is there, or else above the one before it. Not at the element's index
+  /// among the children, which counts siblings shown elsewhere too, and the
+  /// parent's views that aren't an element's, such as a scroll view's
+  /// indicators.
+  private func returnView(to parent: LynxUI<UIView>) {
+    let container = parent.view()
+    let siblings = parent.children.compactMap { ($0 as? LynxUI<UIView>)?.view() }
+    let index = siblings.firstIndex { $0 === view() } ?? siblings.count
+    let attached = { (sibling: UIView) in sibling.superview === container }
+    if let sibling = siblings[(min(index + 1, siblings.count))...].first(where: attached) {
+      container.insertSubview(view(), belowSubview: sibling)
+    } else if let sibling = siblings[..<index].last(where: attached) {
+      container.insertSubview(view(), aboveSubview: sibling)
+    } else {
+      container.addSubview(view())
+    }
   }
 
   override func frameDidChange() {

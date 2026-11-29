@@ -796,6 +796,19 @@ describe('iosGenerator', () => {
     expect(back.slice(0, back.indexOf('\n  }'))).toContain(
       'handler.removeEventGestures()',
     );
+    // Back beside the nearest sibling still in the parent's view, rather than
+    // at the element's index among its siblings, which counts the ones shown
+    // elsewhere too and the parent's views that aren't elements'.
+    expect(back.slice(0, back.indexOf('\n  }'))).toContain(
+      'returnView(to: parent)',
+    );
+    const returnView = swift.slice(swift.indexOf('func returnView('));
+    expect(returnView.slice(0, returnView.indexOf('\n  }'))).toContain(
+      'belowSubview: sibling',
+    );
+    expect(returnView.slice(0, returnView.indexOf('\n  }'))).toContain(
+      'aboveSubview: sibling',
+    );
     // The handler finds a touch's target while UIKit hit-tests, from its root
     // view, as a LynxView's does; without it every tap was dropped.
     const hitTest = swift.slice(swift.indexOf('override func hitTest('));

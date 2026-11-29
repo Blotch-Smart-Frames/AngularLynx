@@ -1367,6 +1367,7 @@ describe('unit-test builder', () => {
       'deepLinkSchemes',
       'appLinkDomains',
       'canOpenURLSchemes',
+      'nativePlugins',
       'shortcuts',
       'ios',
       'android',

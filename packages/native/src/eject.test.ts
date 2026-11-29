@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { ANDROID_CANVAS_SOURCES } from './android/project.ts';
@@ -24,6 +27,41 @@ const render = (
 const ANDROID_SHELL_SOURCES = 'app/src/main/java/dev/angularlynx/shell';
 
 describe('renderEjectedProject', () => {
+  it("hands over the plugins' files and their registration", () => {
+    const projectRoot = mkdtempSync(
+      path.join(os.tmpdir(), 'angular-lynx-eject-'),
+    );
+    try {
+      const plugin = path.join(projectRoot, 'native/greeter');
+      mkdirSync(path.join(plugin, 'ios'), { recursive: true });
+      writeFileSync(
+        path.join(plugin, 'angular-lynx-plugin.json'),
+        JSON.stringify({
+          platforms: { ios: { modules: { Greeter: 'GreeterModule' } } },
+        }),
+      );
+      writeFileSync(
+        path.join(plugin, 'ios/GreeterModule.swift'),
+        'final class GreeterModule {}',
+      );
+      const files = renderEjectedProject({
+        platform: 'ios',
+        projectRoot,
+        projectName: 'my-app',
+        app: { nativePlugins: ['native/greeter'] },
+        generatorVersion: '1.2.3',
+      });
+      expect(
+        files.get('App/Plugins/greeter/GreeterModule.swift')?.toString(),
+      ).toBe('final class GreeterModule {}');
+      expect(files.get('App/AngularLynxPlugins.swift')?.toString()).toContain(
+        'config.register(GreeterModule.self, withName: "Greeter", param: pluginHost)',
+      );
+    } finally {
+      rmSync(projectRoot, { recursive: true, force: true });
+    }
+  });
+
   it('renders the configured iOS project with the eject marker', () => {
     const files = render('ios');
     expect(files.get('Config/App.xcconfig')?.toString()).toContain(

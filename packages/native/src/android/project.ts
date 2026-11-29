@@ -21,6 +21,12 @@ import {
   shortcutIdentifier,
 } from '../options.ts';
 import { type AndroidPermission, PERMISSION_MAP } from '../permissions.ts';
+import {
+  androidPluginsKotlin,
+  checkJvmPackages,
+  copyPluginSources,
+  readNativePlugins,
+} from '../plugins.ts';
 import { writeAndroidSplash } from '../splash.ts';
 import { writeAndroidIcon } from './icon.ts';
 import { escapeXml, replaceMarker } from '../xml.ts';
@@ -127,6 +133,22 @@ export const androidGenerator: PlatformGenerator = {
         biometricsStringsXml(reason),
       );
     }
+  },
+  // The plugins' Kotlin and Java: Gradle compiles everything under
+  // src/main/java, whatever its package. The registration replaces the
+  // template's, which registers nothing.
+  writePlugins: (dir, app, projectRoot) => {
+    const plugins = readNativePlugins(app.nativePlugins, projectRoot);
+    checkJvmPackages(plugins);
+    copyPluginSources(
+      plugins,
+      'android',
+      path.join(dir, ANDROID_PLUGIN_SOURCES),
+    );
+    writeFileSync(
+      path.join(dir, SHELL_SOURCES, 'AngularLynxPlugins.kt'),
+      androidPluginsKotlin(plugins),
+    );
   },
   leaveOut: (dir, features, app) => {
     // The biometrics module, AndroidX Biometric and the lines that register
@@ -426,6 +448,9 @@ export const biometricsStringsXml = (reason: string): string =>
     '</resources>',
     '',
   ].join('\n');
+
+/** Where the plugins' Kotlin and Java go, a folder per plugin. */
+export const ANDROID_PLUGIN_SOURCES = 'app/src/main/java/plugins';
 
 /**
  * The shell's `<canvas>`, its `AngularLynxWebGL` module and its contexts, and

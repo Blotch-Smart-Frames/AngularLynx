@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 
 import { ALL_NATIVE_FEATURES, type NativeFeatures } from './features.ts';
 import { ICON_BACKGROUND_COLOR, type ResolvedApp } from './options.ts';
+import { listFiles } from './files.ts';
+import { pluginInputFiles, readNativePlugins } from './plugins.ts';
 
 export type Platform = 'ios' | 'android';
 
@@ -30,6 +32,7 @@ export const TEMPLATES_DIR = fileURLToPath(
 export const EJECT_MARKER = '.angular-lynx-ejected';
 
 const HASH_FILE = '.angular-lynx-hash';
+const PLUGINS_HASH_FILE = '.angular-lynx-plugins-hash';
 
 export type PlatformGenerator = {
   /**
@@ -55,6 +58,18 @@ export type PlatformGenerator = {
     features: NativeFeatures,
     app: ResolvedApp,
   ) => void;
+  /**
+   * Copies the app's native plugins (`nativePlugins`) into the project and
+   * writes their registration, replacing what an earlier call wrote. It
+   * comes after `leaveOut`, so a plugin is checked against the shell's
+   * sources the app keeps, and prepareProject calls it alone when only a
+   * plugin's files changed.
+   */
+  readonly writePlugins: (
+    dir: string,
+    app: ResolvedApp,
+    projectRoot: string,
+  ) => void;
   /** Where the Lynx bundle and its assets go inside the native project. */
   readonly bundleDir: (dir: string) => string;
 };
@@ -66,6 +81,11 @@ export type PreparedProject = {
   readonly ejected: boolean;
   /** False when the cached project matched the inputs and was reused. */
   readonly regenerated: boolean;
+  /**
+   * True when the cached project was reused with its plugins written again,
+   * because only a plugin's files changed.
+   */
+  readonly pluginsUpdated?: boolean;
   /**
    * The hash of the generated project's inputs, or undefined for an ejected
    * project, whose inputs are the user's own files.
@@ -79,8 +99,10 @@ export type PreparedProject = {
  *
  * Generation is skipped when a hash of every input (this package's version,
  * the template files, the app options and the icon and splash images) matches the last run, so
- * Xcode and Gradle keep their incremental state between builds. The bundle is
- * copied in on every build, because it changes on every build.
+ * Xcode and Gradle keep their incremental state between builds. When only a
+ * native plugin's files changed, the project is kept and its plugins written
+ * again. The bundle is copied in on every build, because it changes on every
+ * build.
  *
  * `ng serve --platform`'s development app is generated in a folder of its
  * own, `<workDir>/<platform>-dev`, so it and `ng build --platform`'s app each
@@ -127,16 +149,25 @@ export const prepareProject = ({
   }
 
   const dir = path.join(workDir, development ? `${platform}-dev` : platform);
-  const hash = inputHash({
+  // Before anything is generated, so a broken manifest leaves the last
+  // project as it was.
+  readNativePlugins(app.nativePlugins, projectRoot);
+  const projectHash = inputHash({
     platform,
     app,
     projectRoot,
     packageVersion,
     features,
   });
+  const plugins = pluginsHash(app, projectRoot);
   const hashFile = path.join(dir, HASH_FILE);
+  const pluginsHashFile = path.join(dir, PLUGINS_HASH_FILE);
   const upToDate =
-    existsSync(hashFile) && readFileSync(hashFile, 'utf8') === hash;
+    existsSync(hashFile) && readFileSync(hashFile, 'utf8') === projectHash;
+  const pluginsUpToDate =
+    upToDate &&
+    existsSync(pluginsHashFile) &&
+    readFileSync(pluginsHashFile, 'utf8') === plugins;
 
   if (!upToDate) {
     rmSync(dir, { recursive: true, force: true });
@@ -144,15 +175,31 @@ export const prepareProject = ({
     cpSync(path.join(TEMPLATES_DIR, platform), dir, { recursive: true });
     generator.configure(dir, app, projectRoot, development);
     generator.leaveOut(dir, features, app);
-    writeFileSync(hashFile, hash);
+    writeFileSync(hashFile, projectHash);
   }
+  if (!pluginsUpToDate) {
+    // First, so a write that fails partway, after deleting the last copy,
+    // leaves no hash that inputs restored to the last copy's would match.
+    rmSync(pluginsHashFile, { force: true });
+    generator.writePlugins(dir, app, projectRoot);
+    writeFileSync(pluginsHashFile, plugins);
+  }
+  const hash = createHash('sha256')
+    .update(`${projectHash}\n${plugins}`)
+    .digest('hex');
   // Generated projects are build output. `ng new` already ignores Angular's
   // cache, but a moved cache (`cli.cache.path`) or an edited .gitignore may
   // not be: keep them out of the user's git without asking them to edit it.
   writeFileSync(path.join(workDir, '.gitignore'), '*\n');
 
   if (bundleDir) copyBundle(bundleDir, generator.bundleDir(dir));
-  return { dir, ejected: false, regenerated: !upToDate, hash };
+  return {
+    dir,
+    ejected: false,
+    regenerated: !upToDate,
+    ...(upToDate && !pluginsUpToDate && { pluginsUpdated: true }),
+    hash,
+  };
 };
 
 /**
@@ -247,18 +294,19 @@ const inputHash = ({
 };
 
 /**
- * Every file under `dir`, sorted, so the hash doesn't depend on fs order.
+ * A hash of the plugins' manifests and sources, by path relative to the
+ * project root and contents. Apart from inputHash, so an edit to a plugin
+ * updates only the plugins in the project (`writePlugins`), and Xcode and
+ * Gradle keep the rest of their incremental state. Each path ends in a NUL,
+ * which no path has, and each file's contents start with their length, so
+ * the end of one file can't be read as the next one's path.
  */
-const listFiles = (
-  dir: string,
-  prefix = '',
-): { relative: string; absolute: string }[] =>
-  readdirSync(dir, { withFileTypes: true })
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .flatMap((entry) => {
-      const relative = path.posix.join(prefix, entry.name);
-      const absolute = path.join(dir, entry.name);
-      return entry.isDirectory()
-        ? listFiles(absolute, relative)
-        : [{ relative, absolute }];
-    });
+const pluginsHash = (app: ResolvedApp, projectRoot: string): string => {
+  const hash = createHash('sha256');
+  for (const file of pluginInputFiles(app.nativePlugins, projectRoot)) {
+    const contents = readFileSync(file);
+    hash.update(`${path.relative(projectRoot, file)}\0${contents.length}\0`);
+    hash.update(contents);
+  }
+  return hash.digest('hex');
+};

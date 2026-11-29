@@ -14,6 +14,8 @@ import { parseArgs } from 'node:util';
 
 import type { NativeFeatures } from '@blotch/angular-lynx-native';
 
+import { REPO_ROOT } from '../../../release/src/packages.ts';
+
 import { CheckError, check, step } from '../process.ts';
 import {
   buildFromBundle,
@@ -44,6 +46,11 @@ import {
  * module and MainActivity's launcher for it out (#924), while the E2E app
  * sets it.
  *
+ * The first also has a native plugin, examples/native-plugin's, so the
+ * registration the builder writes for one is compiled too: unit tests read
+ * the Swift and Kotlin it writes, but only Xcode and Gradle check the Lynx
+ * calls in it and the plugin's classes they name.
+ *
  * The E2E app turns on both parts of angular.json's `wifi` (#923). `no-canvas`
  * is built without it, which leaves the Wi-Fi module out, and `canvas-2d`
  * with `"join": true` alone, which keeps the module without its location
@@ -59,6 +66,7 @@ export const VARIANTS: readonly {
   readonly savePhotos: boolean;
   /** Whether it sets `"wifi": { "join": true }`, and no more of `wifi`. */
   readonly wifiJoin: boolean;
+  readonly plugin?: boolean;
 }[] = [
   {
     name: 'no-canvas',
@@ -68,6 +76,7 @@ export const VARIANTS: readonly {
     camera: false,
     savePhotos: false,
     wifiJoin: false,
+    plugin: true,
   },
   {
     name: 'canvas-2d',
@@ -79,6 +88,41 @@ export const VARIANTS: readonly {
     wifiJoin: true,
   },
 ];
+
+/** The plugin the first variant builds with, in the repository's checkout. */
+const PLUGIN_DIR = path.join(
+  REPO_ROOT,
+  'examples/native-plugin/native/greeter',
+);
+
+/**
+ * A file of the plugin's in the generated project, and the calls in the
+ * registration file that register its module and its element: whether
+ * they're there shows the plugin was built in, rather than left out by a
+ * builder that stopped reading `nativePlugins`.
+ */
+const PLUGIN_PROBES: Record<
+  Platform,
+  { file: string; registration: string; calls: readonly string[] }
+> = {
+  ios: {
+    file: 'App/Plugins/greeter/NativeSwitch.swift',
+    registration: 'App/AngularLynxPlugins.swift',
+    calls: [
+      'config.register(GreeterModule.self, withName: "Greeter"',
+      'config.registerUI(NativeSwitch.self, withName: "native-switch")',
+    ],
+  },
+  android: {
+    file: 'app/src/main/java/plugins/greeter/com/example/greeter/NativeSwitch.kt',
+    registration:
+      'app/src/main/java/dev/angularlynx/shell/AngularLynxPlugins.kt',
+    calls: [
+      'builder.registerModule("Greeter", com.example.greeter.GreeterModule::class.java',
+      'builder.addBehavior(object : Behavior("native-switch")',
+    ],
+  },
+};
 
 /**
  * A file of each set the builder leaves out, relative to the generated
@@ -243,9 +287,14 @@ export const compileFeatureVariants = async ({
   );
   const failures: string[] = [];
   try {
+    const project = Object.values(readAngularJson(appDir).projects)[0]!;
     const appPermissions =
-      (Object.values(readAngularJson(appDir).projects)[0]!.architect.build
-        .options['permissions'] as Record<string, string> | undefined) ?? {};
+      (project.architect.build.options['permissions'] as
+        | Record<string, string>
+        | undefined) ?? {};
+    // The folder the builder resolves nativePlugins from, as buildFromBundle
+    // gives it.
+    const projectRoot = path.join(appDir, project.root ?? '');
     for (const {
       name,
       features,
@@ -254,6 +303,7 @@ export const compileFeatureVariants = async ({
       camera,
       savePhotos,
       wifiJoin,
+      plugin,
     } of VARIANTS) {
       step(`The ${platform} project with ${name}`);
       const variantDir = path.join(root, name);
@@ -294,7 +344,8 @@ export const compileFeatureVariants = async ({
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
           // microphone, motion and location, which the E2E app sets and most
           // apps don't, and the app's permissions without the ones the variant
-          // leaves out.
+          // leaves out. The plugin is relative to the project's root, as
+          // angular.json would list it.
           overrides: {
             storeReview: false,
             calendar: false,
@@ -315,8 +366,31 @@ export const compileFeatureVariants = async ({
               ),
             ),
             ...(!filePicker && { filePicker: false }),
+            ...(plugin && {
+              nativePlugins: [path.relative(projectRoot, PLUGIN_DIR)],
+            }),
           },
         });
+        if (plugin) {
+          const { file, registration, calls } = PLUGIN_PROBES[platform];
+          if (!existsSync(path.join(projectDir, file))) {
+            failures.push(
+              `${name}: the generated project lacks ${file}, so the plugin wasn't built in.`,
+            );
+          }
+          // The module's and the element's, each on a line of code: the
+          // file's comments mention the plugins too.
+          const code = readFileSync(path.join(projectDir, registration), 'utf8')
+            .split('\n')
+            .filter((line) => !line.trim().startsWith('//'));
+          for (const call of calls) {
+            if (!code.some((line) => line.includes(call))) {
+              failures.push(
+                `${name}: ${registration} lacks \`${call}\`, so the plugin isn't registered.`,
+              );
+            }
+          }
+        }
         const kept = {
           ...features,
           biometrics,

@@ -196,8 +196,17 @@ export const buildNativeApp = async (
       ? `Using the ejected ${platform}/ project`
       : project.regenerated
         ? `Generated the ${platform} project`
-        : `Reusing the generated ${platform} project (no config changes)`,
+        : project.pluginsUpdated
+          ? `Updated the native plugins in the generated ${platform} project`
+          : `Reusing the generated ${platform} project (no config changes)`,
   );
+  // An ejected project has the plugins' files and registration eject wrote,
+  // and builds as it is.
+  if (project.ejected && app.nativePlugins.length > 0) {
+    (options.warn ?? log)(
+      `nativePlugins doesn't apply to the ejected ${platform}/ project: it builds with the plugins' files and registration eject wrote into it. Change those in ${platform}/ itself.`,
+    );
+  }
   // On every build, not only when the project is generated, so a warning
   // isn't lost once the project is reused. An ejected project draws its
   // splash from its own files.

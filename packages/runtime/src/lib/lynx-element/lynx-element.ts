@@ -205,6 +205,77 @@ const LIST_ITEM_LAYOUT: {
   recyclable: listItemFlag,
 };
 
+/**
+ * What setAttribute does with an attribute's name, whatever its value:
+ * `PLAIN_ATTRIBUTE` for a name none of its checks take, which goes straight
+ * to __SetAttribute (an image's `mode`); `URL_ATTRIBUTE` for one that does
+ * only that after an `<image>`'s object URL is read (`src`, `placeholder`);
+ * and `SPECIAL_ATTRIBUTE` for the rest, which go through its checks.
+ */
+const SPECIAL_ATTRIBUTE = 0;
+const PLAIN_ATTRIBUTE = 1;
+const URL_ATTRIBUTE = 2;
+type AttributeKind =
+  | typeof SPECIAL_ATTRIBUTE
+  | typeof PLAIN_ATTRIBUTE
+  | typeof URL_ATTRIBUTE;
+
+/**
+ * The names setAttribute does something with besides __SetAttribute, on some
+ * element: each has a check in it, and a name a new check reads goes here
+ * too, or the check never sees it (the tests of each name's check fail
+ * without it here). The names of ATTRIBUTE_STYLED_TAGS, LIST_ITEM_LAYOUT and
+ * BLUR_MATERIAL_ATTRIBUTES, and every `data-*`, are special as well (see
+ * attributeKind).
+ */
+const SPECIAL_ATTRIBUTE_NAMES: ReadonlySet<string> = new Set([
+  'text',
+  'hidden',
+  'alt',
+  'lang',
+  'enable-new-animator',
+  'class',
+  'style',
+  'id',
+  'content',
+  'accessibility-traits',
+]);
+
+/**
+ * Each name's AttributeKind, once it has been asked for. setAttribute asked
+ * every write fifteen questions of its name before it reached
+ * __SetAttribute, a function's call among them for some, and every element
+ * Angular makes has its static attributes and its bound ones written there:
+ * the questions were about 3% of the JavaScript mounting a screen of 15,000
+ * images, which write two each (issue #1031, under `node --jitless`
+ * benchmarks/harness/node-mount.mjs). A template's attribute names are few,
+ * so they're asked once each. Names made up as the app runs (an
+ * ElementRef's setAttribute() with a name from data) could grow it without
+ * end, so it stops keeping them at MAX_ATTRIBUTE_KINDS, and asks the
+ * questions of each name after that on each write.
+ */
+const attributeKinds = new Map<string, AttributeKind>();
+const MAX_ATTRIBUTE_KINDS = 1024;
+
+/**
+ * Works out `name`'s AttributeKind, for a name attributeKinds doesn't have,
+ * and keeps it there.
+ */
+const attributeKind = (name: string): AttributeKind => {
+  const kind: AttributeKind =
+    SPECIAL_ATTRIBUTE_NAMES.has(name) ||
+    ATTRIBUTE_STYLED_TAGS.has(name) ||
+    BLUR_MATERIAL_ATTRIBUTES.has(name) ||
+    name in LIST_ITEM_LAYOUT ||
+    name.startsWith('data-')
+      ? SPECIAL_ATTRIBUTE
+      : name === 'src' || name === 'placeholder'
+        ? URL_ATTRIBUTE
+        : PLAIN_ATTRIBUTE;
+  if (attributeKinds.size < MAX_ATTRIBUTE_KINDS) attributeKinds.set(name, kind);
+  return kind;
+};
+
 const HIDDEN_STYLE = 'display: none; overflow: hidden';
 
 /**
@@ -2263,8 +2334,42 @@ export class LynxElement implements BaseLynxElement {
   }
   setAttribute(name: string, value: any): void {
     // A class, id, data-* or `hidden` asks for no flush itself (see
-    // nativeWriteEpoch). Noted where it is once, for every path below.
-    this.#wrote();
+    // nativeWriteEpoch). Noted where it is once, for every path below: as
+    // #wrote() does, written out, as a call for each attribute of each
+    // element mounted is one too many (issue #1031).
+    nativeWriteEpoch++;
+    if (isBindingListItem()) LynxElement.#noteBindingWrite(this);
+    // A name none of the checks below take, as most are (an image's `mode`
+    // and `src`), goes straight to native (see attributeKind). A removal
+    // goes the long way, as does every write to an apple-sign-in-button,
+    // which draws each of its attributes itself.
+    if (value != null && this.tagName !== 'apple-sign-in-button') {
+      // The cache read here, and the write below rather than
+      // #writePlainAttribute's: each call is one more for each attribute of
+      // each element mounted.
+      const kind = attributeKinds.get(name) ?? attributeKind(name);
+      if (kind !== SPECIAL_ATTRIBUTE) {
+        // An object URL (`URL.createObjectURL(blob)`) names a Blob that
+        // only this thread holds (network/blob.ts), which the native <image>
+        // can't load: it gets the Blob's bytes as a data: URL instead. The
+        // web preview's object URLs are the browser's own, and stay as they
+        // are. (An apple-sign-in-button's `src` is no image's.)
+        if (
+          kind === URL_ATTRIBUTE &&
+          this.tagName === 'image' &&
+          typeof value === 'string' &&
+          value.startsWith('blob:')
+        ) {
+          value = dataURLForObjectURL(value) ?? value;
+        }
+        this.#removedAttributes?.delete(name);
+        __SetAttribute(this.element, name, value);
+        // See #writePlainAttribute.
+        if (!isInsideChangeDetection()) requestSettleFlush();
+        (this.#attrs ??= new Map()).set(name, value);
+        return;
+      }
+    }
     // A raw-text's text (renderer.setValue), the commonest write there is:
     // none of the names below is `text`, so it skips their checks.
     if (name === 'text' && this.tagName === 'raw-text') {
@@ -2430,17 +2535,6 @@ export class LynxElement implements BaseLynxElement {
       ) {
         value = sanitizeSvgContent(value);
       }
-      // An object URL (`URL.createObjectURL(blob)`) names a Blob that only
-      // this thread holds (network/blob.ts), which the native <image> can't
-      // load: it gets the Blob's bytes as a data: URL instead. The web
-      // preview's object URLs are the browser's own, and stay as they are.
-      if (
-        this.tagName === 'image' &&
-        (name === 'src' || name === 'placeholder') &&
-        typeof value === 'string'
-      ) {
-        value = dataURLForObjectURL(value) ?? value;
-      }
       if (name === 'accessibility-traits') {
         this.#ownTraits = value ?? null;
         value = withAddedTraits(this.#ownTraits, this.#addedTraits);
@@ -2450,20 +2544,12 @@ export class LynxElement implements BaseLynxElement {
         (this.#removedAttributes ??= new Set()).add(name);
         LynxElement.#pendingAttributeRemovals.add(this);
         requestSettleFlush();
-      } else {
-        this.#removedAttributes?.delete(name);
-        __SetAttribute(this.element, name, value);
-        // Set outside change detection (from a timer, a promise, a gesture),
-        // it reaches native only with a flush (see scheduleSettleFlush).
-        // setAttribute() noted where the write was.
-        requestSettleFlush();
-      }
-      // Mirror for recreation. removeAttribute() funnels here with value=null,
-      // so drop the key then rather than replaying a cleared attribute.
-      if (value == null) {
+        // Mirror for recreation. removeAttribute() funnels here with
+        // value=null, so drop the key then rather than replaying a cleared
+        // attribute.
         this.#attrs?.delete(name);
       } else {
-        (this.#attrs ??= new Map()).set(name, value);
+        this.#writePlainAttribute(name, value);
       }
       if (this.tagName === 'blur-view' && BLUR_MATERIAL_ATTRIBUTES.has(name)) {
         this.updateBlurMaterial();
@@ -2474,6 +2560,22 @@ export class LynxElement implements BaseLynxElement {
         updateAppleSignInButton(this.element, this.#attrs);
       }
     }
+  }
+
+  /**
+   * Writes an attribute native takes as it is, and keeps it for a recreated
+   * element (see #recreateSubtree).
+   */
+  #writePlainAttribute(name: string, value: unknown): void {
+    this.#removedAttributes?.delete(name);
+    __SetAttribute(this.element, name, value);
+    // Set outside change detection (from a timer, a promise, a gesture), it
+    // reaches native only with a flush (see scheduleSettleFlush), which
+    // requestSettleFlush asks for. Inside one, as most writes are, end()
+    // flushes, and setAttribute() counted the write already: so it isn't
+    // called, a call for each attribute of each element mounted.
+    if (!isInsideChangeDetection()) requestSettleFlush();
+    (this.#attrs ??= new Map()).set(name, value);
   }
 
   /**

@@ -193,6 +193,27 @@ describe('LynxElement setAttribute id / data- branches', () => {
     expect(calls.filter(([, name]) => name === 'bar')).toHaveLength(1);
   });
 
+  // setAttribute keeps what each name is, to skip its checks for the plain
+  // ones, and stops keeping them at a limit (issue #1031).
+  it('still reads each name of an app that sets more names than it keeps', () => {
+    const el = new LynxElement(makeRef() as unknown as ElementRef);
+    for (let i = 0; i < 1100; i++) el.setAttribute(`made-up-${i}`, 'x');
+    vi.mocked(globalThis.__SetAttribute).mockClear();
+
+    el.setAttribute('made-up-1099', 'y');
+    el.setAttribute('data-late', 'z');
+
+    expect(globalThis.__SetAttribute).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      'made-up-1099',
+      'y',
+    );
+    expect(globalThis.__SetDataset).toHaveBeenLastCalledWith(
+      expect.anything(),
+      { late: 'z' },
+    );
+  });
+
   it('mirrors raw-text "text" attribute and stashes the raw source for normalization', () => {
     const el = new LynxElement(makeRef() as unknown as ElementRef);
     el.tagName = 'raw-text';

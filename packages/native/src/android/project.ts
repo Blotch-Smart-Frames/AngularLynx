@@ -55,8 +55,9 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * `storeReview`, the calendar module only in one with `calendar`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
  * only in one with `permissions.nfc`, the geolocation module only in one
- * with `permissions.location`, and the Wi-Fi module only in one with
- * `wifi`, with only the parts it turns on.
+ * with `permissions.location`, the motion module only in one with `motion`,
+ * and the Wi-Fi module only in one with `wifi`, with only the parts it turns
+ * on.
  */
 export const androidGenerator: PlatformGenerator = {
   configure: (dir, app, projectRoot) => {
@@ -246,6 +247,16 @@ export const androidGenerator: PlatformGenerator = {
       );
     }
     leaveOutWifi(dir, app.wifi, ANDROID_WIFI_SOURCE);
+    // As on iOS, an app that doesn't read the motion sensors leaves the
+    // module out, with the lines in MainActivity that register it
+    // (`// angular-lynx:motion`).
+    if (!app.motion) {
+      removeTemplateFiles(dir, [ANDROID_MOTION_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'motion',
+      );
+    }
     leaveOutCanvas(dir, features);
   },
   bundleDir: (dir) => path.join(dir, 'app/src/main/assets'),
@@ -317,6 +328,9 @@ const ANDROID_STORE_REVIEW_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   'app/build.gradle.kts',
 ];
+
+/** The module behind `LynxMotion`, which only `motion` keeps. */
+export const ANDROID_MOTION_SOURCE = `${SHELL_SOURCES}/MotionModule.kt`;
 
 /**
  * The shell's biometrics module, `AngularLynxBiometrics` (LynxBiometrics, and

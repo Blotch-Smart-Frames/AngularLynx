@@ -86,6 +86,7 @@
 | Geolocation                   |            ✅ (`LynxGeolocation`)            |           ❌            |    ❌    |
 | Document picker and file save |            ✅ (`LynxFilePicker`)             |           ❌            |    ❌    |
 | Save to the photo library     |           ✅ (`LynxPhotoLibrary`)            |           ❌            |    ❌    |
+| Motion sensors and compass    |              ✅ (`LynxMotion`)               |           ❌            |    ❌    |
 | System info service           |         ✅ (`LynxSystemInfoService`)         |      ❌ (raw API)       |    ❌    |
 
 ## Lazy Loading / Code Splitting

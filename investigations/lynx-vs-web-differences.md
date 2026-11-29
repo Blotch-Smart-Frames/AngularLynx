@@ -1057,6 +1057,26 @@ The anonymous `<text>` sits between the parent and the inline tags in it, so Lyn
 
 ---
 
+## A `<text>` draws its own `text` attribute while it has no children, which costs native one element where a raw-text child costs two
+
+### What you'd expect (web)
+
+Text is a node of its own, a child of its element, and an element's text has no other place to live.
+
+### What Lynx does
+
+A raw-text is a native element like any other: made, appended and given its text, with a shadow node of its own on iOS and Android. A `<text>` with no children draws its own `text` attribute instead, as if it were a raw-text inside it (`LynxBaseTextShadowNode`'s `generateAttributedString` on iOS and `TextShadowNode` on Android read it only while the text has no children, Lynx 4.1). Once the text has a child, the platforms ignore the attribute, and Lynx's core passes a later `text` to the first raw-text child instead (`TextElement::ProcessAttributeForNormalLayoutMode`). React Lynx compiles `<text>{value}</text>` to the attribute since engine 3.1. Lynx for Web's `<x-text>` doesn't draw it: only `<raw-text>` reads a `text` attribute there (web-elements 0.12).
+
+Each `<text>{{ value }}</text>` cost AngularLynx both elements, so a screen of 5,000 texts took two to three times as long to mount on an iPhone 14 Pro as Flutter's (#1002). On the iOS 27 Simulator, a screen of 15,000 `<text class="text">{{ i }}</text>` mounted in 853 ms with the fix below against 950 ms (medians of 10 launches each, taken in turn), in 56 MB less memory. In another session with the same 950 ms baseline, writing the attribute from the template (`<text [attr.text]="…">`, no text node at all) mounted in 790 ms: what's left between the two is the JavaScript of Angular's text node and its wrapper on PrimJS.
+
+### The fix
+
+`LynxDocument.createText()` makes a raw-text's wrapper without its native element, and the raw-text folds into the first parent it goes in when that's a `<text>` it's alone in, which isn't in another text (an inline text draws only children on Android), a `<q>` or a static block (`LynxElement`'s `#folded`). It stays the `<text>`'s child for Angular and the runtime, and its text goes to the `<text>`'s attribute. It gets a native raw-text, and the attribute is reset, as soon as it wouldn't be alone: a sibling goes in, its `<text>` goes in another text, it moves, or something reads its native element. A static block's `<text>` holding only text gets the attribute too (`static-block.ts`). Neither folds on Lynx for Web or in an app rendered on the server, whose snapshot has a raw-text for each.
+
+An empty value measures the same either way: both paths hand iOS's `handleRawTextValue` the empty string.
+
+---
+
 ## `overflow: scroll` does not work on `<x-view>` — only `<x-scroll-view>` and `<x-list>` scroll
 
 ### What you'd expect (web)
@@ -3608,6 +3628,8 @@ None of these web APIs exist in Lynx:
 - **Bluetooth** — no `navigator.bluetooth`. `LynxBluetooth` calls the shells' `AngularLynxBluetooth` module (Core Bluetooth, `android.bluetooth`), which an app gets only when angular.json's `permissions` list `bluetooth`: App Store Connect rejects an app whose code uses Core Bluetooth without `NSBluetoothAlwaysUsageDescription`, so the generator leaves the module's source out of every other app. Its shape differs from Web Bluetooth's on purpose: a browser hands the page one device the person picked in its own chooser (`requestDevice()`), while a phone app scans and lists the devices itself, so `scan()` streams sightings and `connect()` takes a device id. Values cross the threads as base64, since the relay carries only JSON. The web preview has no module.
 - **Geolocation** — no `navigator.geolocation`. `LynxGeolocation` (issue #916) calls the shells' `AngularLynxGeolocation` module (Core Location, Android's `LocationManager` without Play services), which an app gets only when angular.json's `permissions` list `location`: App Store Connect flags Core Location code without `NSLocationWhenInUseUsageDescription` (ITMS-90683). Its shape follows the web's, with a `state` signal that never prompts (the web needs `navigator.permissions.query()`) and an `approximate` state, since iOS's Precise Location switch and Android 12's approximate choice give an app a position kilometers off that the web has no word for. A watch's positions arrive as a global event tagged with the watch's id, and a start waits until the service hears those events, since a shell that knows the position can send it as soon as the start answers. In the web preview it uses the `navigator.geolocation` of the page around web-core's main-thread iframe, as the clipboard does, and filters a watch by distance itself, since the browser has no distance filter.
 - **File system** — no File API, no `<input type="file">`, no `showOpenFilePicker()`, no downloads. File access requires a native bridge: `LynxFilePicker` (issue #924) calls the shells' `AngularLynxFilePicker` module, which opens `UIDocumentPickerViewController` on iOS and `ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT` on Android, only in an app with angular.json's `filePicker`. Its bytes cross as base64 like a picked photo's (see [There's no `<input type="file">`](#theres-no-input-typefile-a-photo-comes-from-a-native-picker-and-reaches-the-main-thread-as-base64)), so a pick or a save is capped at 20 MiB (`FILE_PICKER_MAX_BYTES`), refused from the file's size before it's read. In the web preview it's an `<input type="file">` and a download through the page's window, as `LynxShare`'s download is.
+- **Motion sensors** — no `DeviceMotionEvent`, `DeviceOrientationEvent` or Generic Sensor API (`Accelerometer`, `Gyroscope`), and no compass. `LynxMotion` (issue #920) calls the shells' `AngularLynxMotion` module (Core Motion and `CLLocationManager`'s heading on iOS, `SensorManager` on Android), only in an app with angular.json's `motion`. Its samples reach Angular through a global event, which crosses the background thread, so each shell samples at the rate asked for, sends what it gathered at most every 16 ms, and hears shakes itself rather than sending every accelerometer sample. iOS's Core Motion measures in g with the opposite sign, so the shell converts it to the web's m/s² (face up: z = 9.81), and gives the attitude as the matrix Android's `getRotationMatrixFromVector()` makes, which the runtime turns into `DeviceOrientationEvent`'s `alpha`/`beta`/`gamma` with the W3C's own conversion. In the web preview it reads the page's `devicemotion` and `deviceorientation` events, as the clipboard reaches the page.
+- **File system** — no File API, no `<input type="file">`, no `showOpenFilePicker()`. File access requires native bridge.
 - **Web Workers** — not supported. Lynx already has a dual-thread model (main + background), but you cannot spawn additional threads from JS. Use the built-in background thread instead.
 - **SharedWorker / ServiceWorker** — not supported. No offline caching, no background sync.
 

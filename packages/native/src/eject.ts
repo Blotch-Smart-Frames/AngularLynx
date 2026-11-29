@@ -87,6 +87,7 @@ export const renderEjectedProject = ({
     const generator = platform === 'ios' ? iosGenerator : androidGenerator;
     generator.configure(dir, resolved, projectRoot);
     generator.leaveOut(dir, features, resolved);
+    generator.writePlugins(dir, resolved, projectRoot);
     writeFileSync(path.join(dir, '.gitignore'), GITIGNORE[platform]);
     writeFileSync(
       path.join(dir, EJECT_MARKER),

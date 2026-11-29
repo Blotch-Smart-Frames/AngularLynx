@@ -41,8 +41,29 @@ describe('registerNativeElement', () => {
     );
   });
 
+  it('takes any hyphen a custom element name may have, as HTML does', () => {
+    registerNativeElement('test--double', 'test-trailing-', 'test-2d');
+
+    expect(isNativeElement('test--double')).toBe(true);
+    expect(isNativeElement('test-trailing-')).toBe(true);
+    expect(isNativeElement('test-2d')).toBe(true);
+  });
+
   it('refuses a name without a hyphen, as the HTML tags the runtime maps have', () => {
     for (const tag of ['view', 'div', 'switch', 'Native-Switch']) {
+      expect(() => registerNativeElement(tag)).toThrow(
+        `registerNativeElement: "${tag}" isn't a custom element's name, such as 'native-switch': lowercase, with a hyphen.`,
+      );
+    }
+  });
+
+  it("refuses a name that doesn't start with a letter, or has a character a class or type selector would need escaped", () => {
+    for (const tag of [
+      '-test',
+      '2d-test',
+      'test_under-score',
+      'test.dot-ted',
+    ]) {
       expect(() => registerNativeElement(tag)).toThrow(
         `registerNativeElement: "${tag}" isn't a custom element's name, such as 'native-switch': lowercase, with a hyphen.`,
       );

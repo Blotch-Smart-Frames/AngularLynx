@@ -570,6 +570,116 @@ describe('prepareProject', () => {
       ).toBe(false);
     });
 
+    it("writes the plugins again after a write that failed, whatever the plugins' files are then", () => {
+      writePlugin();
+      const first = prepare('ios', options);
+
+      // A write that fails once it has deleted the last copy, as a copy that
+      // can't read a file would.
+      writePlugin('final class GreeterModule { let edited = true }');
+      const failing = {
+        ...iosGenerator,
+        writePlugins: (dir: string) => {
+          rmSync(path.join(dir, 'App/Plugins'), { recursive: true });
+          throw new Error('copy failed');
+        },
+      };
+      expect(() =>
+        prepareProject({
+          platform: 'ios',
+          generator: failing,
+          projectRoot: root,
+          workDir,
+          app: app(options),
+          bundleDir: dist,
+          packageVersion: '1.0.0',
+        }),
+      ).toThrow('copy failed');
+
+      // Back to the files the project last had its plugins from.
+      writePlugin();
+      expect(prepare('ios', options)).toMatchObject({
+        pluginsUpdated: true,
+        hash: first.hash,
+      });
+      expect(
+        existsSync(
+          path.join(first.dir, 'App/Plugins/greeter/GreeterModule.swift'),
+        ),
+      ).toBe(true);
+    });
+
+    it("tells a file's end from the next file's path", () => {
+      const ios = path.join(root, 'native/greeter/ios');
+      mkdirSync(ios, { recursive: true });
+      writeFileSync(
+        path.join(root, 'native/greeter/angular-lynx-plugin.json'),
+        '{}',
+      );
+      writeFileSync(
+        path.join(ios, 'A.swift'),
+        ['hello', 'native/greeter/ios/B.swift'].join(''),
+      );
+      prepare('ios', options);
+
+      // The same bytes in a row, as two files.
+      writeFileSync(path.join(ios, 'A.swift'), 'hello');
+      writeFileSync(path.join(ios, 'B.swift'), '');
+      expect(prepare('ios', options).pluginsUpdated).toBe(true);
+    });
+
+    it("checks a plugin against the shell's sources an app keeps, fresh or not", () => {
+      // Without storeReview, the shell's StoreReviewModule.swift is left out.
+      writePlugin();
+      writeFileSync(
+        path.join(root, 'native/greeter/ios/Views/Review.swift'),
+        'final class StoreReviewModule {}',
+      );
+      const fresh = prepare('ios', options);
+      expect(fresh.regenerated).toBe(true);
+      expect(
+        existsSync(path.join(fresh.dir, 'App/StoreReviewModule.swift')),
+      ).toBe(false);
+      writePlugin('final class GreeterModule { let edited = true }');
+      expect(prepare('ios', options).pluginsUpdated).toBe(true);
+
+      expect(() => prepare('ios', { ...options, storeReview: true })).toThrow(
+        'The native plugin file greeter/Views/Review.swift declares StoreReviewModule, which the shell declares too',
+      );
+    });
+
+    it("checks a plugin's resources against the shell's an app keeps", () => {
+      // Without permissions.biometrics, the shell's values/biometrics.xml is
+      // left out with the module.
+      writePlugin();
+      const res = path.join(root, 'native/greeter/android/res/values');
+      mkdirSync(res, { recursive: true });
+      writeFileSync(
+        path.join(res, 'strings.xml'),
+        '<resources><string name="angular_lynx_biometrics_reason">Hi</string></resources>',
+      );
+      expect(prepare('android', options).regenerated).toBe(true);
+      expect(() =>
+        prepare('android', {
+          ...options,
+          permissions: { biometrics: 'Unlock' },
+        }),
+      ).toThrow(
+        'defines the string angular_lynx_biometrics_reason, which the shell defines too',
+      );
+    });
+
+    it("refuses a plugin's Swift file of the same name as one of the shell's", () => {
+      writePlugin();
+      writeFileSync(
+        path.join(root, 'native/greeter/ios/Views/AppDelegate.swift'),
+        'final class GreeterAppDelegate {}',
+      );
+      expect(() => prepare('ios', options)).toThrow(
+        "The native plugin file greeter/Views/AppDelegate.swift has the name of the shell's App/AppDelegate.swift",
+      );
+    });
+
     it('fails before generating anything for a plugin folder without a manifest', () => {
       mkdirSync(path.join(root, 'native/empty'), { recursive: true });
       expect(() =>

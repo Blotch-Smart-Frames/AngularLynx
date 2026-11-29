@@ -8,12 +8,16 @@ import { hostElementOf } from './host-elements';
 const nativeElements = new Set<string>();
 
 /**
- * A custom element's name: lowercase, starting with a letter, with a hyphen.
+ * A custom element's name: lowercase, starting with a letter, with a hyphen
+ * anywhere after it, as HTML allows (`native--switch`, `native-`).
  * The hyphen keeps it apart from Lynx's own tags without one (`view`,
  * `image`) and from the HTML tags the runtime maps (`div`, `span`), which
  * `createElement()` turns into another element before it would look here.
+ * Of the characters HTML allows, it takes letters, digits and hyphens only,
+ * so the tag's `_ngtag-` class and a CSS type selector naming it need no
+ * escaping.
  */
-const ELEMENT_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/;
+const ELEMENT_NAME = /^[a-z][a-z0-9-]*-[a-z0-9-]*$/;
 
 /**
  * Has the runtime create each tag as the native element the host registered

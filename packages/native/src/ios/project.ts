@@ -14,6 +14,7 @@ import {
 import { PERMISSION_MAP } from '../permissions.ts';
 import {
   checkIosResources,
+  checkSwiftFileNames,
   checkSwiftTypes,
   copyPluginSources,
   iosPluginsSwift,
@@ -147,8 +148,6 @@ export const iosGenerator: PlatformGenerator = {
     }
 
     writeIosSplash(dir, app, projectRoot);
-
-    iosGenerator.writePlugins(dir, app, projectRoot);
   },
   // The plugins' Swift, under App/ like the shell's own: App/ is a
   // synchronized folder, which compiles every source file in it, so the
@@ -158,6 +157,7 @@ export const iosGenerator: PlatformGenerator = {
   // nothing.
   writePlugins: (dir, app, projectRoot) => {
     const plugins = readNativePlugins(app.nativePlugins, projectRoot);
+    checkSwiftFileNames(plugins, path.join(dir, 'App'));
     checkSwiftTypes(plugins, path.join(dir, 'App'));
     checkIosResources(plugins, path.join(dir, 'App'));
     copyPluginSources(plugins, 'ios', path.join(dir, IOS_PLUGIN_SOURCES));

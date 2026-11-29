@@ -306,7 +306,11 @@ export class LynxMotion {
     orientation: new Set(),
     heading: new Set(),
   };
-  readonly #shakeHandlers = new Set<() => void>();
+  /**
+   * Each shake handler, with when it started listening (`Date.now()`): a
+   * shake heard before that, still on its way from the shell, isn't its.
+   */
+  readonly #shakeHandlers = new Map<() => void, number>();
   /** The interval each sensor runs at, for those running. */
   readonly #running = new Map<Sensor, number>();
   /** Whether the global event has a listener yet. */
@@ -436,11 +440,13 @@ export class LynxMotion {
    */
   onShake(handler: () => void, options?: LynxShakeOptions): () => void {
     const entry = () => handler();
-    this.#shakeHandlers.add(entry);
+    // Tied to its injector first: one already destroyed throws, and leaves
+    // no handler behind.
     const remove = this.#tieToDestroy(options?.injector, () => {
       this.#shakeHandlers.delete(entry);
       this.#update('shake');
     });
+    this.#shakeHandlers.set(entry, Date.now());
     this.#update('shake');
     return remove;
   }
@@ -504,11 +510,13 @@ export class LynxMotion {
       last: -Infinity,
     };
     const watchers = this.#watchers[sensor] as Set<Watcher<Samples[S]>>;
-    watchers.add(watcher);
+    // Tied to its injector first: one already destroyed throws, and leaves
+    // no watch behind to be called.
     const remove = this.#tieToDestroy(options.injector, () => {
       watchers.delete(watcher);
       this.#update(sensor);
     });
+    watchers.add(watcher);
     this.#update(sensor);
     return remove;
   }
@@ -658,8 +666,8 @@ export class LynxMotion {
         timestamp: s[i]!,
       })),
     );
-    for (const _ of Array.isArray(batch.shake) ? batch.shake : []) {
-      this.#shake();
+    for (const t of Array.isArray(batch.shake) ? batch.shake : []) {
+      this.#shake(t);
     }
   }
 
@@ -700,11 +708,14 @@ export class LynxMotion {
     }
   }
 
-  #shake(): void {
+  /**
+   * Calls the handlers listening when the shake at `t` was heard.
+   */
+  #shake(t: number): void {
     // As in #emit(): a handler that stops listening and listens again isn't
     // called again for the same shake.
-    for (const handler of Array.from(this.#shakeHandlers)) {
-      if (!this.#shakeHandlers.has(handler)) continue;
+    for (const [handler, since] of Array.from(this.#shakeHandlers)) {
+      if (!this.#shakeHandlers.has(handler) || t < since) continue;
       try {
         handler();
       } catch (error) {
@@ -734,7 +745,7 @@ export class LynxMotion {
           timestamp: t,
         }));
         if (this.#running.has('shake') && this.#shakes.add(m, a.x, a.y, a.z)) {
-          this.#shake();
+          this.#shake(t);
         }
       }
       // The web gives degrees a second, as alpha around z, beta around x and

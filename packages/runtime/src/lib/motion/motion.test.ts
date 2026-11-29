@@ -195,6 +195,8 @@ describe('LynxMotion', () => {
 
   it('hears shakes from the shell, and stops listening once nothing does', async () => {
     const shell = stubShell();
+    // Handlers listen from time 0, before every shake the test sends.
+    vi.spyOn(Date, 'now').mockReturnValue(0);
     const { motion } = createMotion();
     const first = vi.fn();
     const second = vi.fn();
@@ -217,6 +219,8 @@ describe('LynxMotion', () => {
 
   it("hands a handler's error to the ErrorHandler and calls the others", async () => {
     const shell = stubShell();
+    // Handlers listen from time 0, before every shake the test sends.
+    vi.spyOn(Date, 'now').mockReturnValue(0);
     const handleError = vi.fn();
     const { motion } = createMotion({ handleError } as ErrorHandler);
     const after = vi.fn();
@@ -271,11 +275,14 @@ describe('LynxMotion', () => {
     motion.watchAcceleration({ interval: 50 }, () => undefined);
     const stopShake = motion.onShake(() => undefined);
     motion.onShake(() => undefined);
+    await settle();
     (injector as unknown as { destroy(): void }).destroy();
+    await settle();
     shell.module.start.mockClear();
     stopFirst();
     stopShake();
     motion.watchRotation(() => undefined);
+    await settle();
     expect(shell.module.start).not.toHaveBeenCalled();
   });
 
@@ -337,6 +344,8 @@ describe('LynxMotion', () => {
   // otherwise be called again, forever, for the same sample.
   it('calls a watch or a shake handler started during a dispatch only from the next one', async () => {
     const shell = stubShell();
+    // Handlers listen from time 0, before every shake the test sends.
+    vi.spyOn(Date, 'now').mockReturnValue(0);
     const { motion } = createMotion();
     let shakes = 0;
     const listen = (): void => {
@@ -410,6 +419,46 @@ describe('LynxMotion', () => {
     stop();
     await settle();
     expect(calls).toEqual(['start acceleration', 'stop acceleration']);
+  });
+
+  it('hands a shake only to the handlers listening when it was heard', async () => {
+    const shell = stubShell();
+    let now = 1000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const { motion } = createMotion();
+    const early = vi.fn();
+    motion.onShake(early);
+    await settle();
+    // A handler that starts after the shake was heard, before it arrives.
+    now = 2000;
+    const late = vi.fn();
+    motion.onShake(late);
+    shell.send({ shake: [1500] });
+    expect(early).toHaveBeenCalledOnce();
+    expect(late).not.toHaveBeenCalled();
+    shell.send({ shake: [2500] });
+    expect(late).toHaveBeenCalledOnce();
+  });
+
+  it('adds no watch or shake handler for an injector already destroyed', async () => {
+    const shell = stubShell();
+    const { motion, injector } = createMotion();
+    const child: EnvironmentInjector = createEnvironmentInjector(
+      [],
+      injector as EnvironmentInjector,
+    );
+    child.destroy();
+    const handler = vi.fn();
+    expect(() =>
+      motion.watchAcceleration({ injector: child }, handler),
+    ).toThrow();
+    expect(() => motion.onShake(handler, { injector: child })).toThrow();
+    // Started for another watch: a batch must not reach the failed ones.
+    motion.watchAcceleration(() => undefined);
+    motion.onShake(() => undefined);
+    await settle();
+    shell.send({ acceleration: [Date.now(), 0, 0, 9.8], shake: [Date.now()] });
+    expect(handler).not.toHaveBeenCalled();
   });
 
   it('reports the sensors the shell has', async () => {

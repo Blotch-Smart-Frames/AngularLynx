@@ -151,7 +151,8 @@ registerNativeElement('native-switch');
 
 It throws for:
 
-- a name without a hyphen. Custom elements' names have one, so a tag can't be one of Lynx's own, such as `view`, or an HTML tag the runtime maps, such as `div`.
+- a name without a hyphen. Custom elements' names have one, so a tag can't be one of Lynx's own, such as `view`, or an HTML tag the runtime maps, such as `div`. Any hyphens HTML allows are fine (`native--switch`).
+- a name that doesn't start with a lowercase letter, or has anything but lowercase letters, digits and hyphens, which the tag's class and CSS type selectors would need escaped.
 - the tags the runtime creates itself (`blur-view`, `scroll-view`, …).
 - a component's host that [`registerHostElement()`](#registerhostelement) made another element.
 

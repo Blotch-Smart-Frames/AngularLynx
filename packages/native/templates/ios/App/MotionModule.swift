@@ -122,6 +122,10 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
     queue.async {
       self.requested.removeValue(forKey: sensor)
       self.lastSample.removeValue(forKey: sensor)
+      // Samples still waiting for the next event were for the watches that
+      // just stopped: a shake heard before a new listener came mustn't reach
+      // it.
+      self.batch.removeValue(forKey: sensor)
       self.apply()
     }
   }

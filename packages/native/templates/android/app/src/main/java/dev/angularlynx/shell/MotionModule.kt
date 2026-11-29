@@ -127,6 +127,10 @@ class MotionModule : LynxContextModule {
         handler.post {
             requested.remove(sensor)
             lastSample.remove(sensor)
+            // Samples still waiting for the next event were for the watches
+            // that just stopped: a shake heard before a new listener came
+            // mustn't reach it.
+            batch.remove(sensor)
             apply()
         }
     }

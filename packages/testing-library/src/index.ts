@@ -37,7 +37,14 @@ export type {
   FakeBluetoothWrite,
 } from './bluetooth.js';
 export { fireEvent, eventMap } from './fire-event.js';
+export { savedPhotos, setPhotoLibraryPermission } from './photo-library.js';
+export type {
+  FakePhotoLibraryPermission,
+  SavedPhoto,
+} from './photo-library.js';
 export { openedURLs, openLink } from './linking.js';
+export { emitMotion, setHeading, shakeDevice } from './motion.js';
+export type { EmittedHeading, EmittedMotion, MotionVector } from './motion.js';
 export type { OpenedURL } from './linking.js';
 export { runShortcut } from './shortcuts.js';
 export { receiveShare } from './share-target.js';
@@ -67,6 +74,19 @@ export {
   tapNfcTag,
 } from './nfc.js';
 export type { FakeNfcTag, NfcSessionFailure, NfcSessionInfo } from './nfc.js';
+export {
+  allowWifiNetworkRead,
+  denyWifiNetworkRead,
+  queueWifiJoinResult,
+  setWifiNetwork,
+  wifiJoins,
+  wifiLeaves,
+} from './wifi.js';
+export type {
+  FakeWifiFailure,
+  FakeWifiNetwork,
+  WifiJoinRequest,
+} from './wifi.js';
 export {
   appleSignInRequests,
   setAppleCredentialState,

@@ -22,6 +22,8 @@ describe('resolveAppOptions', () => {
       calendar: false,
       signInWithApple: false,
       shareTarget: undefined,
+      wifi: { join: false, readCurrentNetwork: false },
+      motion: false,
       deepLinkSchemes: [],
       appLinkDomains: [],
       canOpenURLSchemes: ['http', 'https', 'mailto', 'tel', 'sms'],
@@ -495,10 +497,56 @@ describe('resolveAppOptions', () => {
     ['filePicker', 1],
     ['fileSharing', 'true'],
     ['signInWithApple', 'false'],
+    ['signInWithApple', {}],
+    ['fileSharing', {}],
   ])('rejects %s %j', (name, value) => {
     expect(() =>
       resolveAppOptions({ [name]: value } as never, defaults),
     ).toThrow(new RegExp(`${name} .* is not valid`));
+  });
+
+  it("turns wifi's parts on one by one", () => {
+    const location = { location: 'Find your Wi-Fi network' };
+    const wifi = (value: unknown) =>
+      resolveAppOptions(
+        { wifi: value, permissions: location } as never,
+        defaults,
+      ).wifi;
+    expect(wifi(undefined)).toEqual({ join: false, readCurrentNetwork: false });
+    expect(wifi({})).toEqual({ join: false, readCurrentNetwork: false });
+    expect(wifi({ join: true })).toEqual({
+      join: true,
+      readCurrentNetwork: false,
+    });
+    expect(wifi({ readCurrentNetwork: true, join: false })).toEqual({
+      join: false,
+      readCurrentNetwork: true,
+    });
+  });
+
+  it.each([true, 'join', null, ['join']])('rejects wifi %j', (value) => {
+    expect(() => resolveAppOptions({ wifi: value } as never, defaults)).toThrow(
+      /wifi .* is not valid\. Use an object/,
+    );
+  });
+
+  it('rejects an unknown wifi option, and a part that is not a boolean', () => {
+    expect(() =>
+      resolveAppOptions({ wifi: { scan: true } } as never, defaults),
+    ).toThrow(
+      'Unknown wifi option "scan". Supported: join, readCurrentNetwork.',
+    );
+    expect(() =>
+      resolveAppOptions({ wifi: { join: 'false' } } as never, defaults),
+    ).toThrow(/wifi\.join "false" is not valid/);
+  });
+
+  // Both platforms give the network's name only to an app with the person's
+  // location, and iOS asks with permissions.location's reason.
+  it('rejects wifi.readCurrentNetwork without permissions.location', () => {
+    expect(() =>
+      resolveAppOptions({ wifi: { readCurrentNetwork: true } }, defaults),
+    ).toThrow(/wifi\.readCurrentNetwork needs permissions\.location too/);
   });
 
   it('keeps the store review module only when storeReview is true', () => {
@@ -511,7 +559,7 @@ describe('resolveAppOptions', () => {
 
   // The generators keep the module for anything truthy, so "false" would
   // ship it.
-  it.each(['false', 'true', 1])('rejects storeReview %j', (value) => {
+  it.each(['false', 'true', 1, {}])('rejects storeReview %j', (value) => {
     expect(() =>
       resolveAppOptions({ storeReview: value } as never, defaults),
     ).toThrow(/storeReview .* is not valid/);
@@ -525,7 +573,7 @@ describe('resolveAppOptions', () => {
     expect(calendar(true)).toBe(true);
   });
 
-  it.each(['false', 'true', 1])('rejects calendar %j', (value) => {
+  it.each(['false', 'true', 1, {}])('rejects calendar %j', (value) => {
     expect(() =>
       resolveAppOptions({ calendar: value } as never, defaults),
     ).toThrow(/calendar .* is not valid/);
@@ -571,6 +619,22 @@ describe('resolveAppOptions', () => {
       ).toThrow(/is not a MIME type/);
     },
   );
+
+  it('keeps the motion module only when motion is true', () => {
+    const motion = (value: unknown) =>
+      resolveAppOptions({ motion: value } as never, defaults).motion;
+    expect(motion(undefined)).toBe(false);
+    expect(motion(false)).toBe(false);
+    expect(motion(true)).toBe(true);
+  });
+
+  // The generators keep the module for anything truthy, so "false" would
+  // ship it.
+  it.each(['false', 'true', 1, {}])('rejects motion %j', (value) => {
+    expect(() =>
+      resolveAppOptions({ motion: value } as never, defaults),
+    ).toThrow(/motion .* is not valid/);
+  });
 
   it('accepts the two .ipa export methods and rejects any other', () => {
     expect(

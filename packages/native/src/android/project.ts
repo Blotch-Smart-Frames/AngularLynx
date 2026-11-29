@@ -10,6 +10,7 @@ import path from 'node:path';
 
 import {
   type NativeFeatures,
+  leaveOutWifi,
   removeMarkedLines,
   removeTemplateFiles,
 } from '../features.ts';
@@ -52,8 +53,10 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * permission, and the Bluetooth module only in an app with the `bluetooth`
  * permission. The store review module stays only in an app with
  * `storeReview`, the calendar module only in one with `calendar`, the
- * tracking module only in one with `permissions.tracking`, and the NFC
- * module only in one with `permissions.nfc`.
+ * tracking module only in one with `permissions.tracking`, the NFC module
+ * only in one with `permissions.nfc`, the motion module only in one with
+ * `motion`, and the Wi-Fi module only in one with `wifi`, with only the parts
+ * it turns on.
  */
 export const androidGenerator: PlatformGenerator = {
   configure: (dir, app, projectRoot) => {
@@ -208,6 +211,40 @@ export const androidGenerator: PlatformGenerator = {
         'nfc',
       );
     }
+    // The photo library module, and the lines that register it, are only
+    // for an app that asks for savePhotos.
+    if (!app.permissions.savePhotos) {
+      removeTemplateFiles(
+        dir,
+        ANDROID_PHOTO_LIBRARY_SOURCES.map((file) =>
+          path.join(SHELL_SOURCES, file),
+        ),
+      );
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'photo-library',
+      );
+    }
+    // As on iOS, an app keeps only the Wi-Fi code of the parts of `wifi` it
+    // turns on, and none, nor MainActivity's lines that register the module
+    // (`// angular-lynx:wifi`), without either.
+    if (!app.wifi.join && !app.wifi.readCurrentNetwork) {
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'wifi',
+      );
+    }
+    leaveOutWifi(dir, app.wifi, ANDROID_WIFI_SOURCE);
+    // As on iOS, an app that doesn't read the motion sensors leaves the
+    // module out, with the lines in MainActivity that register it
+    // (`// angular-lynx:motion`).
+    if (!app.motion) {
+      removeTemplateFiles(dir, [ANDROID_MOTION_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'motion',
+      );
+    }
     leaveOutCanvas(dir, features);
   },
   bundleDir: (dir) => path.join(dir, 'app/src/main/assets'),
@@ -241,6 +278,9 @@ const SHELL_SOURCES = 'app/src/main/java/dev/angularlynx/shell';
 /** The module behind `LynxStoreReview`, which only `storeReview` keeps. */
 export const ANDROID_STORE_REVIEW_SOURCE = `${SHELL_SOURCES}/StoreReviewModule.kt`;
 
+/** The module behind `LynxWifi`, which only `wifi` keeps. */
+export const ANDROID_WIFI_SOURCE = `${SHELL_SOURCES}/WifiModule.kt`;
+
 /** The module behind `LynxCalendar`, which only `calendar` keeps. */
 export const ANDROID_CALENDAR_SOURCE = `${SHELL_SOURCES}/CalendarModule.kt`;
 
@@ -271,6 +311,9 @@ const ANDROID_STORE_REVIEW_MARKED = [
   'app/build.gradle.kts',
 ];
 
+/** The module behind `LynxMotion`, which only `motion` keeps. */
+export const ANDROID_MOTION_SOURCE = `${SHELL_SOURCES}/MotionModule.kt`;
+
 /**
  * The shell's biometrics module, `AngularLynxBiometrics` (LynxBiometrics, and
  * the values LynxSecureStorage keeps behind a fingerprint or a face), which
@@ -283,6 +326,12 @@ export const ANDROID_BIOMETRICS_SOURCES = ['BiometricsModule.kt'] as const;
  * which only an app with `filePicker` keeps.
  */
 export const ANDROID_FILE_PICKER_SOURCES = ['FilePickerModule.kt'] as const;
+
+/**
+ * The shell's photo library module, `AngularLynxPhotoLibrary`
+ * (LynxPhotoLibrary), which only an app with `permissions.savePhotos` keeps.
+ */
+export const ANDROID_PHOTO_LIBRARY_SOURCES = ['PhotoLibraryModule.kt'] as const;
 
 /** The prompt's default reason, from `permissions.biometrics`. */
 const BIOMETRICS_STRINGS = `${RESOURCES}/values/biometrics.xml`;
@@ -374,15 +423,47 @@ export const properties = (app: ResolvedApp): string =>
     '',
   ].join('\n');
 
+/**
+ * The manifest permissions `LynxWifi`'s parts need, all granted at install:
+ * reading the network (`WifiManager.getConnectionInfo`, with the location
+ * permission `permissions.location` adds) and joining one
+ * (`WifiNetworkSuggestion`, and `ConnectivityManager.requestNetwork` for a
+ * `WifiNetworkSpecifier`).
+ */
+const wifiPermissions = (app: ResolvedApp): readonly string[] => [
+  ...(app.wifi.readCurrentNetwork
+    ? [
+        'android.permission.ACCESS_WIFI_STATE',
+        'android.permission.ACCESS_NETWORK_STATE',
+      ]
+    : []),
+  ...(app.wifi.join
+    ? [
+        'android.permission.ACCESS_WIFI_STATE',
+        'android.permission.CHANGE_WIFI_STATE',
+        'android.permission.ACCESS_NETWORK_STATE',
+        'android.permission.CHANGE_NETWORK_STATE',
+      ]
+    : []),
+];
+
 export const permissionEntries = (app: ResolvedApp): string => {
   const entries = Object.keys(app.permissions).map(
     (permission) => PERMISSION_MAP[permission as keyof typeof PERMISSION_MAP],
   );
   const features = [
-    ...new Set(entries.flatMap((entry) => entry.androidFeatures ?? [])),
+    ...new Set([
+      ...entries.flatMap((entry) => entry.androidFeatures ?? []),
+      ...(app.wifi.join || app.wifi.readCurrentNetwork
+        ? ['android.hardware.wifi']
+        : []),
+    ]),
   ];
   return [
-    ...usesPermissions(entries.flatMap((entry) => entry.android)),
+    ...usesPermissions([
+      ...entries.flatMap((entry) => entry.android),
+      ...wifiPermissions(app),
+    ]),
     ...features.map(
       (name) =>
         `<uses-feature android:name="${escapeXml(name)}" android:required="false" />`,

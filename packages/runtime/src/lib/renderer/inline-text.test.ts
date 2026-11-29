@@ -164,20 +164,26 @@ const installNativeFakes = (): void => {
  * __SetAttribute (→ attrs) only when it changes, else the collapsed baked value
  * (→ text) stands — mirroring that both target the same native text property.
  */
+const drawsOwnText = (el: FakeEl): boolean =>
+  el.tag === 'text' && el.children.length === 0 && el.attrs.has('text');
+
 const leafText = (el: FakeEl): string =>
   (el.attrs.has('text') ? (el.attrs.get('text') as string) : (el.text ?? '')) ??
   '';
 
 /**
  * Raw-text leaves under `el`, in document order, through LIVE painting nodes
- * only (a dead subtree is invisible on-device).
+ * only (a dead subtree is invisible on-device). A `<text>` with no children
+ * draws its own `text` attribute, as iOS and Android do, which a raw-text
+ * alone in it folds into (see LynxElement's #folded).
  */
 const rawTextLeaves = (el: FakeEl): FakeEl[] => {
+  if (drawsOwnText(el)) return [el];
   const out: FakeEl[] = [];
   const walk = (n: FakeEl): void => {
     for (const c of n.children) {
       if (!c.hasPaintingNode) continue;
-      if (c.tag === 'raw-text') out.push(c);
+      if (c.tag === 'raw-text' || drawsOwnText(c)) out.push(c);
       else walk(c);
     }
   };
@@ -480,7 +486,11 @@ describe('inline text whitespace normalization', () => {
     vi.stubGlobal(
       '__SetAttribute',
       (n: FakeEl, name: string, value: unknown) => {
-        if (n.tag === 'raw-text' && name === 'text') writes.push(value);
+        // The run's own, or its <text>'s, which it's folded into (see
+        // LynxElement's #folded).
+        if (name === 'text' && (n.tag === 'raw-text' || n.tag === 'text')) {
+          writes.push(value);
+        }
         set(n, name, value);
       },
     );
@@ -515,8 +525,9 @@ describe('inline text whitespace normalization', () => {
     it('gives back its trailing space when a run is put after it in the same cycle', () => {
       const { doc, textRoot, run } = build();
 
+      // Trimmed as its whole line, written at the end of the cycle (see
+      // LynxElement's #pendingFoldedText).
       run.setAttribute('text', ' a ');
-      expect(renderedText('solo')).toBe('a');
       textRoot.appendChild(doc.createText(' b'));
       processPendingTextNormalization();
 
@@ -538,7 +549,24 @@ describe('inline text whitespace normalization', () => {
     });
 
     it('is taken off native when its text is removed', () => {
-      const { run } = build();
+      const { textRoot, run } = build();
+      run.setAttribute('text', ' a ');
+
+      run.removeAttribute('text');
+      // In end()'s order.
+      processPendingAttributeRemovals();
+      processPendingTextNormalization();
+
+      // Alone in its <text>, the run is the <text>'s `text` attribute (see
+      // LynxElement's #folded), which shows nothing, as a removed raw-text's
+      // text did.
+      expect((textRoot.element as FakeEl).attrs.get('text')).toBe('');
+      expect(renderedText('solo')).toBe('');
+    });
+
+    it('is taken off native when its text is removed beside another run', () => {
+      const { doc, textRoot, run } = build();
+      textRoot.appendChild(doc.createText('b'));
       run.setAttribute('text', ' a ');
 
       run.removeAttribute('text');
@@ -604,6 +632,282 @@ describe('inline text whitespace normalization', () => {
       (globalThis as any).__FlushElementTree();
 
       expect(renderedText('wrap')).toBe('One two');
+    });
+  });
+
+  describe('a run alone in its <text> (folded into its text attribute)', () => {
+    // A raw-text alone in a <text> is drawn as the <text>'s `text`
+    // attribute, with no native raw-text (see LynxElement's #folded), as
+    // React Lynx compiles `<text>{value}</text>`. It takes a native raw-text
+    // as soon as it isn't alone: these check the native tree stays what
+    // Angular's tree says it is through each way that happens.
+
+    /**
+     * A `<text>` on the page holding one run, ` hello `, folded into it.
+     */
+    const setup = () => {
+      const doc = new LynxDocument();
+      doc.createRootElement();
+      const textRoot = doc.createElement('text') as any;
+      textRoot.setAttribute('class', 'solo');
+      const run = doc.createText(' hello ') as any;
+      textRoot.appendChild(run);
+      doc.page.appendChild(textRoot);
+      processPendingTextNormalization();
+      return { doc, textRoot, run, native: textRoot.element as FakeEl };
+    };
+    const cycle = () => {
+      processPendingRemovals();
+      processPendingAttributeRemovals();
+      processPendingTextNormalization();
+      (globalThis as any).__FlushElementTree();
+    };
+    const childTexts = (el: FakeEl) =>
+      el.children.map((c) => `${c.tag}:${leafText(c)}`);
+
+    it('makes no native raw-text, and gives the <text> the trimmed text', () => {
+      const created = vi.fn(globalThis.__CreateRawText);
+      vi.stubGlobal('__CreateRawText', created);
+      const { native } = setup();
+
+      expect(created).not.toHaveBeenCalled();
+      expect(native.children).toEqual([]);
+      expect(native.attrs.get('text')).toBe('hello');
+      expect(renderedText('solo')).toBe('hello');
+    });
+
+    it('is folded by an insert before nothing too', () => {
+      const doc = new LynxDocument();
+      doc.createRootElement();
+      const textRoot = doc.createElement('text') as any;
+      textRoot.insertBefore(doc.createText(' end '), null);
+      doc.page.appendChild(textRoot);
+      cycle();
+      const native = textRoot.element as FakeEl;
+      expect(native.children).toEqual([]);
+      expect(native.attrs.get('text')).toBe('end');
+    });
+
+    it('is folded again when Angular puts it back in the cycle it took it out', () => {
+      const doc = new LynxDocument();
+      doc.createRootElement();
+      const textRoot = doc.createElement('text') as any;
+      const run = doc.createText('back') as any;
+      run.remove();
+      textRoot.appendChild(run);
+      doc.page.appendChild(textRoot);
+      cycle();
+      const native = textRoot.element as FakeEl;
+      expect(native.children).toEqual([]);
+      expect(native.attrs.get('text')).toBe('back');
+    });
+
+    it('writes a new value to the <text>', () => {
+      const { run, native } = setup();
+      run.setAttribute('text', ' bye ');
+      cycle();
+      expect(native.attrs.get('text')).toBe('bye');
+      expect(native.children).toEqual([]);
+    });
+
+    it('takes a native raw-text, before it, when a run is appended after it', () => {
+      const { doc, textRoot, native } = setup();
+      textRoot.appendChild(doc.createText(' world'));
+      cycle();
+      expect(native.attrs.get('text')).toBeNull();
+      // The pass moves the space between them to the first.
+      expect(childTexts(native)).toEqual(['raw-text:hello ', 'raw-text:world']);
+      expect(renderedText('solo')).toBe('hello world');
+    });
+
+    it('gives its <text> no text in a flush where it unfolds', () => {
+      // Lynx keeps an element's attribute writes until the flush, a reset
+      // doesn't take a value out, and at the flush a <text> with children
+      // hands its `text` to its first raw-text: a value written while the
+      // run was folded would overwrite the run put before it (see
+      // LynxElement's #pendingFoldedText).
+      const writes: unknown[] = [];
+      const set = (globalThis as any).__SetAttribute;
+      vi.stubGlobal(
+        '__SetAttribute',
+        (n: FakeEl, name: string, value: unknown) => {
+          if (n.tag === 'text' && name === 'text') writes.push(value);
+          set(n, name, value);
+        },
+      );
+      const doc = new LynxDocument();
+      doc.createRootElement();
+      const textRoot = doc.createElement('text') as any;
+      textRoot.setAttribute('class', 'solo');
+      const run = doc.createText('hello') as any;
+      textRoot.appendChild(run);
+      run.setAttribute('text', 'hello');
+      doc.page.appendChild(textRoot);
+      textRoot.insertBefore(doc.createText('say '), run);
+      cycle();
+
+      expect(writes.filter((value) => value != null)).toEqual([]);
+      expect(renderedText('solo')).toBe('say hello');
+    });
+
+    it('takes a native raw-text, after it, when a run is inserted before it', () => {
+      const { doc, textRoot, run, native } = setup();
+      textRoot.insertBefore(doc.createText('say '), run);
+      cycle();
+      expect(childTexts(native)).toEqual(['raw-text:say ', 'raw-text:hello']);
+      expect(renderedText('solo')).toBe('say hello');
+    });
+
+    it('takes a native raw-text when its <text> goes in another text', () => {
+      const { doc, textRoot, native } = setup();
+      const outer = doc.createElement('text') as any;
+      outer.setAttribute('class', 'outer');
+      doc.page.appendChild(outer);
+      outer.appendChild(textRoot);
+      cycle();
+      // An inline text draws its children, and not a `text` attribute, on
+      // Android.
+      expect(native.attrs.get('text')).toBeNull();
+      expect(childTexts(native)).toEqual(['raw-text:hello']);
+      expect(renderedText('outer')).toBe('hello');
+    });
+
+    it('stays folded in a <text> put in a <view>', () => {
+      const { doc, textRoot, native } = setup();
+      const box = doc.createElement('view') as any;
+      doc.page.appendChild(box);
+      box.appendChild(textRoot);
+      cycle();
+      expect(native.children).toEqual([]);
+      expect(native.attrs.get('text')).toBe('hello');
+    });
+
+    it('moves to another <text> as a native raw-text', () => {
+      const { doc, run, native } = setup();
+      const other = doc.createElement('text') as any;
+      other.setAttribute('class', 'other');
+      doc.page.appendChild(other);
+      other.appendChild(run);
+      cycle();
+      expect(native.attrs.get('text')).toBeNull();
+      expect(native.children).toEqual([]);
+      expect(renderedText('solo')).toBe('');
+      expect(renderedText('other')).toBe('hello');
+    });
+
+    it('empties the <text> when it is removed, and is drawn again when it comes back', () => {
+      const { textRoot, run, native } = setup();
+      run.remove();
+      cycle();
+      expect(native.attrs.get('text')).toBeNull();
+      expect(native.children).toEqual([]);
+
+      textRoot.appendChild(run);
+      cycle();
+      expect(renderedText('solo')).toBe('hello');
+    });
+
+    it('is rebuilt as a native raw-text when its <text> comes back after a removal', () => {
+      const { doc, textRoot } = setup();
+      textRoot.remove();
+      cycle();
+      doc.page.appendChild(textRoot);
+      cycle();
+      const fresh = textRoot.element as FakeEl;
+      expect(childTexts(fresh)).toEqual(['raw-text:hello']);
+      expect(renderedText('solo')).toBe('hello');
+    });
+
+    it('takes a native raw-text when something reads its native element', () => {
+      const { run, native } = setup();
+      const ref = run.element as FakeEl;
+      expect(ref.tag).toBe('raw-text');
+      expect(native.attrs.get('text')).toBeNull();
+      expect(native.children).toEqual([ref]);
+      expect(run.uniqueId).toBe(ref.id);
+      expect(renderedText('solo')).toBe('hello');
+    });
+
+    it('keeps a text set before it goes in a parent for the parent', () => {
+      const doc = new LynxDocument();
+      doc.createRootElement();
+      const run = doc.createText('') as any;
+      run.setAttribute('text', ' early ');
+      const textRoot = doc.createElement('text') as any;
+      textRoot.setAttribute('class', 'early');
+      textRoot.appendChild(run);
+      doc.page.appendChild(textRoot);
+      cycle();
+      expect((textRoot.element as FakeEl).attrs.get('text')).toBe('early');
+    });
+
+    it('takes a native raw-text when something asks for its unique id', () => {
+      const { run, native } = setup();
+      const id = run.uniqueId;
+      expect(native.children.map((c) => c.id)).toEqual([id]);
+    });
+
+    it('folds and is made with no text once its text was removed', () => {
+      const doc = new LynxDocument();
+      doc.createRootElement();
+      const textRoot = doc.createElement('text') as any;
+      const run = doc.createText('gone') as any;
+      run.setAttribute('text', null);
+      textRoot.appendChild(run);
+      doc.page.appendChild(textRoot);
+      cycle();
+      const native = textRoot.element as FakeEl;
+      // Its removal reached the <text> at the end of the cycle, and the
+      // normalization pass shows nothing for it.
+      expect(native.attrs.get('text')).toBe('');
+      expect((run.element as FakeEl).text).toBe('');
+    });
+
+    it('is made with no text in no tree once its text was removed', () => {
+      const run = new LynxDocument().createText('gone') as any;
+      run.setAttribute('text', null);
+      expect((run.element as FakeEl).text).toBe('');
+    });
+
+    it('has no next sibling', () => {
+      const { run } = setup();
+      expect(run.nextSibling()).toBeNull();
+      expect(run.parentNode()).not.toBeNull();
+    });
+
+    it('is not folded into a <text> that holds a run already', () => {
+      const doc = new LynxDocument();
+      doc.createRootElement();
+      const textRoot = doc.createElement('text') as any;
+      textRoot.setAttribute('class', 'two');
+      textRoot.appendChild(doc.createText('a'));
+      textRoot.appendChild(doc.createText('b'));
+      doc.page.appendChild(textRoot);
+      cycle();
+      const native = textRoot.element as FakeEl;
+      // The first was folded until the second came.
+      expect(native.attrs.get('text')).toBeNull();
+      expect(childTexts(native)).toEqual(['raw-text:a', 'raw-text:b']);
+    });
+
+    it('is taken out of no tree when it was never put in one', () => {
+      const created = vi.fn(globalThis.__CreateRawText);
+      vi.stubGlobal('__CreateRawText', created);
+      const doc = new LynxDocument();
+      doc.createRootElement();
+      const run = doc.createText('loose') as any;
+      run.remove();
+      cycle();
+      expect(created).not.toHaveBeenCalled();
+    });
+
+    it("draws an Angular interpolation as its <text>'s attribute", () => {
+      const fixture = TestBed.createComponent(InterpHost);
+      fixture.componentInstance.label.set(' hi ');
+      fixture.detectChanges();
+      const native = descendants().find((n) => n.classes.has('interp'))!;
+      expect(native.children).toEqual([]);
+      expect(native.attrs.get('text')).toBe('hi');
     });
   });
 });

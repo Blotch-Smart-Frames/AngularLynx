@@ -77,6 +77,14 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let filePicker = NSClassFromString("AngularLynxFilePickerModule") as? LynxModule.Type {
       config.register(filePicker)
     }
+    // Saving to the photo library behind LynxPhotoLibrary
+    // (PhotoLibraryModule), which only an app with permissions.savePhotos
+    // keeps: by name, so the shell builds without it.
+    if let photoLibrary = NSClassFromString("AngularLynxPhotoLibraryModule")
+      as? LynxModule.Type
+    {
+      config.register(photoLibrary)
+    }
     // The camera's code scanner behind LynxBarcodeScanner
     // (BarcodeScannerModule), by name: the generator leaves its source out
     // of an app whose angular.json doesn't set permissions.camera, since App
@@ -86,6 +94,12 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
       as? LynxModule.Type
     {
       config.register(barcodeScanner)
+    }
+    // The motion sensors, the compass and shakes behind LynxMotion
+    // (MotionModule), by name too: the generator leaves its source out of an
+    // app whose angular.json doesn't set motion.
+    if let motion = NSClassFromString("AngularLynxMotionModule") as? LynxModule.Type {
+      config.register(motion)
     }
     // <canvas>'s WebGL (AngularLynxWebGL.h), which the runtime calls from
     // the main thread. It's Objective-C, which Swift reaches without a
@@ -138,6 +152,12 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     // needs.
     if let nfc = NSClassFromString("AngularLynxNfcModule") as? LynxModule.Type {
       config.register(nfc)
+    }
+    // The Wi-Fi network reads and joins behind LynxWifi (WifiModule), by
+    // name too: the generator leaves its source out of an app whose
+    // angular.json doesn't set wifi, with the entitlements it needs.
+    if let wifi = NSClassFromString("AngularLynxWifiModule") as? LynxModule.Type {
+      config.register(wifi)
     }
     // Bundled files for the main thread's fetch and Image (AssetsModule).
     config.register(AssetsModule.self)

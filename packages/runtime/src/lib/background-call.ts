@@ -61,8 +61,29 @@ const relayedSubscriptions = new Map<
 /** A function argument as it crosses threads: the ID to call it back by. */
 type FunctionMarker = { __angularLynxCallback: number };
 
+/** Main thread: a function sent with a relayed call, and who holds it. */
+type RelayedFunction = {
+  /** The function as it was sent, to forget its ID by. */
+  readonly source: Function;
+  /** Calls it, on the object it came from. */
+  readonly call: (...args: unknown[]) => unknown;
+  /**
+   * Whether it went somewhere the relay can't tell when it's let go, such as
+   * a native method's callback, a registered JS module's method or
+   * `NativeModules.bridge.on()`. Such a function is kept for the page's
+   * lifetime, since the background thread may call it at any time.
+   */
+  pinned: boolean;
+  /**
+   * How many times each module's emitter holds it as a listener, by
+   * {@link listenerKey}. It's let go once the last is removed, unless it's
+   * pinned.
+   */
+  readonly listening: Map<string, number>;
+};
+
 /** Main thread: each function sent with a relayed call, by ID. */
-const relayedFunctions = new Map<number, (...args: unknown[]) => unknown>();
+const relayedFunctions = new Map<number, RelayedFunction>();
 /** Main thread: the ID each function was sent with, so it keeps one. */
 const relayedFunctionIds = new WeakMap<object, number>();
 let nextFunctionId = 0;
@@ -82,16 +103,144 @@ const isFunctionMarker = (value: unknown): value is FunctionMarker =>
  * Main thread: the marker for a function, registered so the background
  * thread's stand-in can call it. A function keeps its ID, so passing the same
  * listener again, to remove it, reaches the same stand-in there. `owner` is the
- * object a method came from, which it's called on.
+ * object a method came from, which it's called on. `pin` is false only for a
+ * listener given to an emitter, which relayModuleCall() counts so it can let
+ * go of it; once pinned, a function stays pinned.
  */
-const markFunction = (fn: Function, owner?: object): FunctionMarker => {
+const markFunction = (
+  fn: Function,
+  owner?: object,
+  pin = true,
+): FunctionMarker => {
   let id = relayedFunctionIds.get(fn);
   if (id === undefined) {
     id = nextFunctionId++;
     relayedFunctionIds.set(fn, id);
-    relayedFunctions.set(id, (...args) => fn.apply(owner, args));
+    relayedFunctions.set(id, {
+      source: fn,
+      call: (...args) => fn.apply(owner, args),
+      pinned: pin,
+      listening: new Map(),
+    });
+  } else if (pin) {
+    relayedFunctions.get(id)!.pinned = true;
   }
   return { __angularLynxCallback: id };
+};
+
+/**
+ * The methods of an emitter, such as `GlobalEventEmitter`, that add and
+ * remove a listener. Lynx's EventEmitter (lynx-core's eventEmitter.ts) holds a
+ * listener once for each `addListener(event, listener)`, and each
+ * `removeListener(event, listener)` lets go of one of them, so the relay
+ * counts them the same way. Counting more adds than the emitter holds, as
+ * with an emitter that ignores a repeated add, only keeps a function longer;
+ * so the relay never lets go of a function the emitter still calls.
+ */
+const ADD_LISTENER = 'addListener';
+const REMOVE_LISTENER = 'removeListener';
+const REMOVE_ALL_LISTENERS = 'removeAllListeners';
+
+/**
+ * Where a listener is held: a module's event.
+ */
+const listenerKey = (kind: ModuleKind, name: string, event: string): string =>
+  JSON.stringify([kind, name, event]);
+
+/**
+ * Main thread: forgets a function nothing on the background thread holds any
+ * more, so it, and what it closes over, can be collected (issue #995). Passed
+ * again, it gets a new ID, and a new stand-in there.
+ */
+const forgetFunction = (id: number, entry: RelayedFunction): void => {
+  relayedFunctions.delete(id);
+  relayedFunctionIds.delete(entry.source);
+};
+
+/**
+ * Main thread: lets go of a module's listeners for `event`, or for every
+ * event without one, as `removeAllListeners()` does.
+ *
+ * @returns The IDs of the functions nothing holds any more.
+ */
+const removeAllListeners = (
+  kind: ModuleKind,
+  name: string,
+  event: unknown,
+): number[] => {
+  // Every key of the module's events starts like this: `["js","Name",`.
+  const prefix = `${JSON.stringify([kind, name]).slice(0, -1)},`;
+  const exact = typeof event === 'string' ? listenerKey(kind, name, event) : '';
+  const released: number[] = [];
+  for (const [id, entry] of relayedFunctions) {
+    let removed = false;
+    for (const key of entry.listening.keys()) {
+      if (exact ? key === exact : key.startsWith(prefix)) {
+        entry.listening.delete(key);
+        removed = true;
+      }
+    }
+    // Only a function this call took a listener of can have just been let go.
+    if (removed && !entry.pinned && entry.listening.size === 0) {
+      forgetFunction(id, entry);
+      released.push(id);
+    }
+  }
+  return released;
+};
+
+/**
+ * Main thread: prepares a module method call's arguments, and keeps count of
+ * the listeners it adds and removes. A listener given to `addListener` isn't
+ * pinned (see {@link RelayedFunction}); every other function is.
+ *
+ * @returns The arguments to send, and the IDs of the functions the call lets
+ * go of, which the background thread drops its stand-ins for once the call
+ * has run.
+ */
+const relayModuleCall = (
+  kind: ModuleKind,
+  name: string,
+  method: string,
+  args: unknown[],
+): { args: unknown[]; release: number[] } => {
+  const [event, listener, ...rest] = args;
+  const listens =
+    (method === ADD_LISTENER || method === REMOVE_LISTENER) &&
+    typeof event === 'string' &&
+    typeof listener === 'function';
+  if (!listens) {
+    return {
+      args: relayFunctions(args) as unknown[],
+      release:
+        method === REMOVE_ALL_LISTENERS
+          ? removeAllListeners(kind, name, event)
+          : [],
+    };
+  }
+  const marker = markFunction(listener, undefined, false);
+  const sent = [event, marker, ...(relayFunctions(rest) as unknown[])];
+  const id = marker.__angularLynxCallback;
+  const entry = relayedFunctions.get(id)!;
+  const key = listenerKey(kind, name, event);
+  const count = entry.listening.get(key) ?? 0;
+  if (method === ADD_LISTENER) {
+    entry.listening.set(key, count + 1);
+    return { args: sent, release: [] };
+  }
+  // A listener the emitter doesn't hold for this event isn't counted for it,
+  // so removing it there changes no count: it's let go only when nothing
+  // else holds it either.
+  if (count > 1) {
+    entry.listening.set(key, count - 1);
+  } else {
+    entry.listening.delete(key);
+  }
+  if (entry.pinned || entry.listening.size > 0) {
+    return { args: sent, release: [] };
+  }
+  forgetFunction(id, entry);
+  return { args: sent, release: [id] };
 };
 
 /**
@@ -312,15 +461,24 @@ const handlers = {
     name: string,
     method: string,
     args: unknown[],
+    release: number[] = [],
   ): unknown => {
-    const module = findModule(kind, name);
-    const fn = module?.[method];
-    if (typeof fn !== 'function') {
-      throw new Error(
-        `${kind === 'native' ? 'NativeModules' : 'lynx.getJSModule'}: ${name}.${method} is not available`,
-      );
+    try {
+      const module = findModule(kind, name);
+      const fn = module?.[method];
+      if (typeof fn !== 'function') {
+        throw new Error(
+          `${kind === 'native' ? 'NativeModules' : 'lynx.getJSModule'}: ${name}.${method} is not available`,
+        );
+      }
+      return fn.apply(module, restoreFunctions(args) as unknown[]);
+    } finally {
+      // The main thread has let go of these functions (relayModuleCall()),
+      // and the call that removed them has run with their stand-ins, which
+      // nothing holds any more. Dropped after it, so removeListener gets the
+      // stand-in the emitter holds.
+      for (const id of release) standIns.delete(id);
     }
-    return fn.apply(module, restoreFunctions(args) as unknown[]);
   },
 
   /**
@@ -436,14 +594,26 @@ export const relayedModule = (kind: ModuleKind, name: string): object => {
           }
           let call = methods.get(method);
           if (!call) {
-            call = (...args: unknown[]) =>
-              callOnBackground(
-                'callModule',
+            call = (...args: unknown[]) => {
+              const { args: sent, release } = relayModuleCall(
                 kind,
                 name,
                 method,
-                relayFunctions(args) as unknown[],
+                args,
               );
+              // The IDs go only with a call that lets go of a function, so
+              // every other call sends what it always has.
+              return release.length > 0
+                ? callOnBackground(
+                    'callModule',
+                    kind,
+                    name,
+                    method,
+                    sent,
+                    release,
+                  )
+                : callOnBackground('callModule', kind, name, method, sent);
+            };
             methods.set(method, call);
           }
           return call;
@@ -510,7 +680,7 @@ const listenOnMainThread = (context: any): void => {
   });
   context.addEventListener(CALLBACK_EVENT, (event: { data: string }) => {
     const { id, args } = JSON.parse(event.data);
-    relayedFunctions.get(id)?.(...args);
+    relayedFunctions.get(id)?.call(...args);
   });
 };
 

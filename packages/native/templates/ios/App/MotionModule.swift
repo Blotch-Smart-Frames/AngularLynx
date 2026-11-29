@@ -73,6 +73,11 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
   private var lastFlush: TimeInterval = 0
   private var inBackground = false
   private var shakes = ShakeDetector()
+  /// The epoch time of the phone's start, read once: each sample's time is
+  /// its uptime from there, so the times only go forward, and spacing and
+  /// shakes go by them, even when the system's clock is changed. They stay
+  /// milliseconds since the epoch, as the runtime's `Date.now()` counts.
+  private let epochAtBoot = Date().timeIntervalSince1970 - ProcessInfo.processInfo.systemUptime
   private var observers: [NSObjectProtocol] = []
 
   override init() {
@@ -126,6 +131,8 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
       // just stopped: a shake heard before a new listener came mustn't reach
       // it.
       self.batch.removeValue(forKey: sensor)
+      // A shake begun for the last listener can't be finished for the next.
+      if sensor == "shake" { self.shakes = ShakeDetector() }
       self.apply()
     }
   }
@@ -236,20 +243,25 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
   }
 
   func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
-    let t = newHeading.timestamp.timeIntervalSince1970 * 1000
+    // A negative accuracy means iOS has no heading at all, not one of
+    // unknown accuracy.
+    guard newHeading.headingAccuracy >= 0 else { return }
+    let t = milliseconds(ProcessInfo.processInfo.systemUptime)
     let magnetic = newHeading.magneticHeading
     // Negative when iOS doesn't know: true north needs the location, which
-    // the app may not have access to, and the accuracy a calibrated compass.
+    // the app may not have access to.
     let trueHeading = newHeading.trueHeading >= 0 ? newHeading.trueHeading : -1
-    let accuracy = newHeading.headingAccuracy >= 0 ? newHeading.headingAccuracy : -1
+    let accuracy = newHeading.headingAccuracy
     queue.async {
-      guard self.keep("heading", at: t) else { return }
+      // One that came as the app went to the background, before the
+      // heading stopped.
+      guard !self.inBackground, self.keep("heading", at: t) else { return }
       self.add("heading", [t, magnetic, trueHeading, accuracy])
     }
   }
 
   private func accelerometer(_ data: CMAccelerometerData) {
-    let t = Self.milliseconds(data.timestamp)
+    let t = milliseconds(data.timestamp)
     // Core Motion measures in g, and as the force on the phone: a phone
     // lying face up reads z = -1. The web and Android give the acceleration
     // in m/s² the other way round, z = 9.81, so the runtime gets the same on
@@ -265,7 +277,7 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
   }
 
   private func deviceMotion(_ data: CMDeviceMotion) {
-    let t = Self.milliseconds(data.timestamp)
+    let t = milliseconds(data.timestamp)
     if requested["rotation"] != nil, keep("rotation", at: t) {
       let rate = data.rotationRate
       add("rotation", [t, rate.x, rate.y, rate.z])
@@ -296,7 +308,11 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
   /// at, allowing a little early for the sensor's jitter. Marks it kept.
   private func keep(_ sensor: String, at t: Double) -> Bool {
     guard let interval = requested[sensor] else { return false }
-    if let last = lastSample[sensor], t - last < interval * 1000 * 0.75 { return false }
+    // The runtime's own rule (`due()` in motion.ts): a sample up to a quarter
+    // of the interval early, 4 ms at most, counts. A wider one here would
+    // pass samples the runtime then skips, halving a watch's rate.
+    let ms = interval * 1000
+    if let last = lastSample[sensor], t - last < ms - min(4, ms / 4) { return false }
     lastSample[sensor] = t
     return true
   }
@@ -319,10 +335,11 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
     context?.sendGlobalEvent(Self.event, withParams: [sent])
   }
 
-  /// A Core Motion timestamp (seconds since the phone started) in
-  /// milliseconds since the epoch, as the runtime's `Date.now()` counts.
-  private static func milliseconds(_ uptime: TimeInterval) -> Double {
-    (Date().timeIntervalSince1970 - ProcessInfo.processInfo.systemUptime + uptime) * 1000
+  /// An uptime (seconds since the phone started, as Core Motion stamps its
+  /// samples) in milliseconds since the epoch, as the runtime's `Date.now()`
+  /// counts, from the epoch time of the start read once (`epochAtBoot`).
+  private func milliseconds(_ uptime: TimeInterval) -> Double {
+    (epochAtBoot + uptime) * 1000
   }
 }
 

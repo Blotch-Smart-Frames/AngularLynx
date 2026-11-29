@@ -73,7 +73,15 @@ class MotionModule : LynxContextModule {
     private var flushScheduled = false
     private var lastFlush = 0L
     private var paused = false
-    private val shakes = ShakeDetector()
+    private var shakes = ShakeDetector()
+
+    /**
+     * The epoch time of the phone's start, read once: each sample's time is
+     * its elapsed realtime from there, so the times only go forward, and
+     * spacing and shakes go by them, even when the system's clock is changed.
+     * They stay milliseconds since the epoch, as the runtime's `Date.now()`.
+     */
+    private val epochAtBootMs = System.currentTimeMillis() - SystemClock.elapsedRealtimeNanos() / 1_000_000.0
     private val rotation = FloatArray(9)
     private val angles = FloatArray(3)
 
@@ -131,6 +139,8 @@ class MotionModule : LynxContextModule {
             // that just stopped: a shake heard before a new listener came
             // mustn't reach it.
             batch.remove(sensor)
+            // A shake begun for the last listener can't be finished for the next.
+            if (sensor == "shake") shakes = ShakeDetector()
             apply()
         }
     }
@@ -226,7 +236,12 @@ class MotionModule : LynxContextModule {
     private fun keep(sensor: String, t: Double): Boolean {
         val interval = requested[sensor] ?: return false
         val last = lastSample[sensor]
-        if (last != null && t - last < interval / 1000.0 * 0.75) return false
+        // The runtime's own rule (`due()` in motion.ts): a sample up to a
+        // quarter of the interval early, 4 ms at most, counts. A wider one
+        // here would pass samples the runtime then skips, halving a watch's
+        // rate.
+        val ms = interval / 1000.0
+        if (last != null && t - last < ms - minOf(4.0, ms / 4)) return false
         lastSample[sensor] = t
         return true
     }
@@ -253,12 +268,11 @@ class MotionModule : LynxContextModule {
     }
 
     /**
-     * A sensor event's time (nanoseconds since the phone started, on
-     * elapsedRealtimeNanos' clock) in milliseconds since the epoch, as the
-     * runtime's `Date.now()` counts.
+     * A sensor event's time (nanoseconds of elapsed realtime) in milliseconds
+     * since the epoch, as the runtime's `Date.now()` counts, from the epoch
+     * time of the phone's start read once (`epochAtBootMs`).
      */
-    private fun milliseconds(timestamp: Long): Double =
-        System.currentTimeMillis() - (SystemClock.elapsedRealtimeNanos() - timestamp) / 1_000_000.0
+    private fun milliseconds(timestamp: Long): Double = epochAtBootMs + timestamp / 1_000_000.0
 
     companion object {
         const val NAME = "AngularLynxMotion"

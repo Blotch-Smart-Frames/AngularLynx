@@ -135,7 +135,8 @@ export const installAudioRecorderModule = (threadGlobals: {
     const mimeType = module.audio.mimeType ?? 'audio/mp4';
     const name = `recording-${++module.clips}.${mimeType === 'audio/mp4' ? 'm4a' : 'audio'}`;
     const uri = `file:///fake/recordings/${name}`;
-    module.files.set(uri, bytes);
+    // A copy, so a spec changing its array afterwards can't change this clip.
+    module.files.set(uri, bytes.slice());
     return {
       uri,
       name,

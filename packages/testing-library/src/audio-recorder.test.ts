@@ -27,6 +27,7 @@ import {
   setRecordedAudio,
   waitForUpdate,
 } from './index.js';
+import { installAudioRecorderModule } from './audio-recorder.js';
 
 /**
  * Waits until the relay's promises have settled and the view has caught up.
@@ -233,25 +234,13 @@ describe('LynxAudioRecorder under the testing library', () => {
   });
 
   it("reads back only the fake phone's own recordings", () => {
-    const module = (
-      globalThis as unknown as {
-        lynxTestingEnv: {
-          backgroundThread: {
-            globalThis: {
-              NativeModules: Record<
-                string,
-                {
-                  read(options: object, done: (answer: object) => void): void;
-                  stop(done: (answer: object) => void): void;
-                }
-              >;
-            };
-          };
-        };
-      }
-    ).lynxTestingEnv.backgroundThread.globalThis.NativeModules[
-      'AngularLynxAudioRecorder'
-    ]!;
+    // The installer's contract, on globals of the spec's own.
+    const threadGlobals: { NativeModules?: Record<string, unknown> } = {};
+    installAudioRecorderModule(threadGlobals);
+    const module = threadGlobals.NativeModules!['AngularLynxAudioRecorder'] as {
+      read(options: object, done: (answer: object) => void): void;
+      stop(done: (answer: object) => void): void;
+    };
     const answers: object[] = [];
     module.read({ uri: 'file:///elsewhere.m4a' }, (answer) =>
       answers.push(answer),
@@ -261,6 +250,31 @@ describe('LynxAudioRecorder under the testing library', () => {
       { error: 'failed', message: "The recording couldn't be read." },
       { error: 'failed', message: 'Nothing is recording.' },
     ]);
+  });
+
+  it('keeps the bytes a clip was recorded with', () => {
+    const threadGlobals: { NativeModules?: Record<string, unknown> } = {};
+    installAudioRecorderModule(threadGlobals);
+    type Done = (answer: Record<string, unknown>) => void;
+    const module = threadGlobals.NativeModules!['AngularLynxAudioRecorder'] as {
+      audio: { bytes?: Uint8Array };
+      start(options: object, done: Done): void;
+      stop(done: Done): void;
+      read(options: object, done: Done): void;
+    };
+    const bytes = new Uint8Array([7, 8, 9]);
+    module.audio = { bytes };
+    let clip: { uri: string } | undefined;
+    module.start({ recording: 1 }, () => {});
+    module.stop((answer) => {
+      clip = answer['clip'] as { uri: string };
+    });
+    bytes[0] = 1;
+    let base64: unknown;
+    module.read({ uri: clip!.uri }, (answer) => {
+      base64 = answer['base64'];
+    });
+    expect(base64).toBe(btoa('\x07\x08\x09'));
   });
 
   it('says what it needs outside the environment', () => {

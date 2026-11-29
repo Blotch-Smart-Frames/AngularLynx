@@ -22,6 +22,7 @@ describe('resolveAppOptions', () => {
       calendar: false,
       signInWithApple: false,
       shareTarget: undefined,
+      wifi: { join: false, readCurrentNetwork: false },
       motion: false,
       deepLinkSchemes: [],
       appLinkDomains: [],
@@ -502,6 +503,50 @@ describe('resolveAppOptions', () => {
     expect(() =>
       resolveAppOptions({ [name]: value } as never, defaults),
     ).toThrow(new RegExp(`${name} .* is not valid`));
+  });
+
+  it("turns wifi's parts on one by one", () => {
+    const location = { location: 'Find your Wi-Fi network' };
+    const wifi = (value: unknown) =>
+      resolveAppOptions(
+        { wifi: value, permissions: location } as never,
+        defaults,
+      ).wifi;
+    expect(wifi(undefined)).toEqual({ join: false, readCurrentNetwork: false });
+    expect(wifi({})).toEqual({ join: false, readCurrentNetwork: false });
+    expect(wifi({ join: true })).toEqual({
+      join: true,
+      readCurrentNetwork: false,
+    });
+    expect(wifi({ readCurrentNetwork: true, join: false })).toEqual({
+      join: false,
+      readCurrentNetwork: true,
+    });
+  });
+
+  it.each([true, 'join', null, ['join']])('rejects wifi %j', (value) => {
+    expect(() => resolveAppOptions({ wifi: value } as never, defaults)).toThrow(
+      /wifi .* is not valid\. Use an object/,
+    );
+  });
+
+  it('rejects an unknown wifi option, and a part that is not a boolean', () => {
+    expect(() =>
+      resolveAppOptions({ wifi: { scan: true } } as never, defaults),
+    ).toThrow(
+      'Unknown wifi option "scan". Supported: join, readCurrentNetwork.',
+    );
+    expect(() =>
+      resolveAppOptions({ wifi: { join: 'false' } } as never, defaults),
+    ).toThrow(/wifi\.join "false" is not valid/);
+  });
+
+  // Both platforms give the network's name only to an app with the person's
+  // location, and iOS asks with permissions.location's reason.
+  it('rejects wifi.readCurrentNetwork without permissions.location', () => {
+    expect(() =>
+      resolveAppOptions({ wifi: { readCurrentNetwork: true } }, defaults),
+    ).toThrow(/wifi\.readCurrentNetwork needs permissions\.location too/);
   });
 
   it('keeps the store review module only when storeReview is true', () => {

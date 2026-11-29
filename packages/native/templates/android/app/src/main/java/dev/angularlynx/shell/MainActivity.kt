@@ -425,6 +425,12 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // without the module and these lines.
             registerModule(NfcModule.NAME, NfcModule::class.java, this@MainActivity)
             // /angular-lynx:nfc
+            // angular-lynx:wifi
+            // The Wi-Fi network reads and joins behind LynxWifi
+            // (WifiModule.kt). An app whose angular.json doesn't set wifi is
+            // built without the module and these lines.
+            registerModule(WifiModule.NAME, WifiModule::class.java, null)
+            // /angular-lynx:wifi
             // The motion sensors, the compass and shakes behind LynxMotion
             // (MotionModule.kt), which stop while this activity is paused. An
             // app whose angular.json doesn't set motion is built without the

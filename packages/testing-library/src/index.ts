@@ -75,6 +75,19 @@ export {
 } from './nfc.js';
 export type { FakeNfcTag, NfcSessionFailure, NfcSessionInfo } from './nfc.js';
 export {
+  allowWifiNetworkRead,
+  denyWifiNetworkRead,
+  queueWifiJoinResult,
+  setWifiNetwork,
+  wifiJoins,
+  wifiLeaves,
+} from './wifi.js';
+export type {
+  FakeWifiFailure,
+  FakeWifiNetwork,
+  WifiJoinRequest,
+} from './wifi.js';
+export {
   appleSignInRequests,
   setAppleCredentialState,
   setAppleSignInAvailable,

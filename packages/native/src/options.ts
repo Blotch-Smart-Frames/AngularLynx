@@ -91,6 +91,13 @@ export type NativeAppOptions = {
    */
   readonly shareTarget?: ShareTargetOptions | false;
   /**
+   * Whether the app reads the phone's Wi-Fi network and joins others with
+   * the runtime's `LynxWifi` (see {@link WifiOptions}). Off by default, which
+   * leaves the native module, its entitlements and its manifest permissions
+   * out of both apps.
+   */
+  readonly wifi?: WifiOptions;
+  /**
    * Whether the app reads the phone's motion sensors and compass, and hears
    * it shaken, with the runtime's `LynxMotion`: Core Motion and
    * `CLLocationManager`'s heading on iOS, and `SensorManager` on Android.
@@ -332,6 +339,33 @@ export type AdaptiveIcon = {
   readonly background?: string;
 };
 
+/**
+ * {@link NativeAppOptions.wifi}: which of `LynxWifi`'s parts the app uses.
+ * Each adds an iOS capability, which a free Personal Team can't sign, so the
+ * app asks only for the parts it calls.
+ */
+export type WifiOptions = {
+  /**
+   * `join()` and `leave()`: the Hotspot Configuration entitlement
+   * (`NEHotspotConfigurationManager`) on iOS, and `CHANGE_WIFI_STATE` and
+   * `CHANGE_NETWORK_STATE` on Android.
+   */
+  readonly join?: boolean;
+  /**
+   * `currentNetwork()`: the Access Wi-Fi Information entitlement
+   * (`NEHotspotNetwork`) on iOS, and `ACCESS_WIFI_STATE` on Android. Both
+   * platforms also need the person's location to give the network's name,
+   * so it needs `permissions.location`, whose reason iOS shows.
+   */
+  readonly readCurrentNetwork?: boolean;
+};
+
+/** {@link NativeAppOptions.wifi} with its defaults applied. */
+export type ResolvedWifi = {
+  readonly join: boolean;
+  readonly readCurrentNetwork: boolean;
+};
+
 /** {@link NativeAppOptions.textScaling} as an object. */
 export type TextScaling = {
   /**
@@ -380,6 +414,7 @@ export type ResolvedApp = {
   readonly signInWithApple: boolean;
   /** {@link NativeAppOptions.shareTarget}, or undefined when it's off. */
   readonly shareTarget: ResolvedShareTarget | undefined;
+  readonly wifi: ResolvedWifi;
   readonly motion: boolean;
   readonly deepLinkSchemes: readonly string[];
   /** {@link NativeAppOptions.appLinkDomains} in lowercase, each once. */
@@ -578,6 +613,7 @@ export const resolveAppOptions = (
     "to offer Sign in with Apple's native sheet with LynxAppleSignIn",
   );
 
+  const wifi = resolveWifi(options.wifi, permissions);
   // As for calendar.
   const motion = resolveSwitch(
     'motion',
@@ -692,6 +728,7 @@ export const resolveAppOptions = (
     calendar,
     signInWithApple,
     shareTarget: resolveShareTarget(options.shareTarget),
+    wifi,
     motion,
     deepLinkSchemes,
     appLinkDomains,
@@ -763,6 +800,51 @@ const resolveSwitch = (
     );
   }
   return value;
+};
+
+/**
+ * Checks `wifi`: an object of the two switches, each a boolean, since the
+ * generators keep the module, the entitlements and the permissions for any
+ * truthy value. Reading the network's name needs the person's location on
+ * both platforms, so `readCurrentNetwork` needs `permissions.location`, whose
+ * reason iOS shows: without it, iOS shows no prompt and the name stays hidden.
+ */
+const resolveWifi = (
+  wifi: unknown,
+  permissions: Partial<Record<Permission, string>>,
+): ResolvedWifi => {
+  if (wifi === undefined) return { join: false, readCurrentNetwork: false };
+  if (typeof wifi !== 'object' || wifi === null || Array.isArray(wifi)) {
+    throw new NativeConfigError(
+      `wifi ${JSON.stringify(wifi)} is not valid. Use an object of the parts of LynxWifi the app uses, e.g. { "join": true, "readCurrentNetwork": true }.`,
+    );
+  }
+  for (const key of Object.keys(wifi)) {
+    if (key !== 'join' && key !== 'readCurrentNetwork') {
+      throw new NativeConfigError(
+        `Unknown wifi option "${key}". Supported: join, readCurrentNetwork.`,
+      );
+    }
+  }
+  const { join, readCurrentNetwork } = wifi as WifiOptions;
+  const resolved = {
+    join: resolveSwitch(
+      'wifi.join',
+      join,
+      'to join Wi-Fi networks with LynxWifi',
+    ),
+    readCurrentNetwork: resolveSwitch(
+      'wifi.readCurrentNetwork',
+      readCurrentNetwork,
+      "to read the phone's Wi-Fi network with LynxWifi",
+    ),
+  };
+  if (resolved.readCurrentNetwork && !permissions.location) {
+    throw new NativeConfigError(
+      'wifi.readCurrentNetwork needs permissions.location too: iOS and Android give the network\'s name only to an app with the person\'s location. Add the reason iOS shows, e.g. "permissions": { "location": "Find your Wi-Fi network to set up the device" }.',
+    );
+  }
+  return resolved;
 };
 
 /**

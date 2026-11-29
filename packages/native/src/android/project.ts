@@ -10,6 +10,7 @@ import path from 'node:path';
 
 import {
   type NativeFeatures,
+  leaveOutWifi,
   removeMarkedLines,
   removeTemplateFiles,
 } from '../features.ts';
@@ -53,8 +54,9 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * permission. The store review module stays only in an app with
  * `storeReview`, the calendar module only in one with `calendar`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
- * only in one with `permissions.nfc`, and the motion module only in one with
- * `motion`.
+ * only in one with `permissions.nfc`, the motion module only in one with
+ * `motion`, and the Wi-Fi module only in one with `wifi`, with only the parts
+ * it turns on.
  */
 export const androidGenerator: PlatformGenerator = {
   configure: (dir, app, projectRoot) => {
@@ -223,6 +225,16 @@ export const androidGenerator: PlatformGenerator = {
         'photo-library',
       );
     }
+    // As on iOS, an app keeps only the Wi-Fi code of the parts of `wifi` it
+    // turns on, and none, nor MainActivity's lines that register the module
+    // (`// angular-lynx:wifi`), without either.
+    if (!app.wifi.join && !app.wifi.readCurrentNetwork) {
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'wifi',
+      );
+    }
+    leaveOutWifi(dir, app.wifi, ANDROID_WIFI_SOURCE);
     // As on iOS, an app that doesn't read the motion sensors leaves the
     // module out, with the lines in MainActivity that register it
     // (`// angular-lynx:motion`).
@@ -265,6 +277,9 @@ const SHELL_SOURCES = 'app/src/main/java/dev/angularlynx/shell';
 
 /** The module behind `LynxStoreReview`, which only `storeReview` keeps. */
 export const ANDROID_STORE_REVIEW_SOURCE = `${SHELL_SOURCES}/StoreReviewModule.kt`;
+
+/** The module behind `LynxWifi`, which only `wifi` keeps. */
+export const ANDROID_WIFI_SOURCE = `${SHELL_SOURCES}/WifiModule.kt`;
 
 /** The module behind `LynxCalendar`, which only `calendar` keeps. */
 export const ANDROID_CALENDAR_SOURCE = `${SHELL_SOURCES}/CalendarModule.kt`;
@@ -408,15 +423,47 @@ export const properties = (app: ResolvedApp): string =>
     '',
   ].join('\n');
 
+/**
+ * The manifest permissions `LynxWifi`'s parts need, all granted at install:
+ * reading the network (`WifiManager.getConnectionInfo`, with the location
+ * permission `permissions.location` adds) and joining one
+ * (`WifiNetworkSuggestion`, and `ConnectivityManager.requestNetwork` for a
+ * `WifiNetworkSpecifier`).
+ */
+const wifiPermissions = (app: ResolvedApp): readonly string[] => [
+  ...(app.wifi.readCurrentNetwork
+    ? [
+        'android.permission.ACCESS_WIFI_STATE',
+        'android.permission.ACCESS_NETWORK_STATE',
+      ]
+    : []),
+  ...(app.wifi.join
+    ? [
+        'android.permission.ACCESS_WIFI_STATE',
+        'android.permission.CHANGE_WIFI_STATE',
+        'android.permission.ACCESS_NETWORK_STATE',
+        'android.permission.CHANGE_NETWORK_STATE',
+      ]
+    : []),
+];
+
 export const permissionEntries = (app: ResolvedApp): string => {
   const entries = Object.keys(app.permissions).map(
     (permission) => PERMISSION_MAP[permission as keyof typeof PERMISSION_MAP],
   );
   const features = [
-    ...new Set(entries.flatMap((entry) => entry.androidFeatures ?? [])),
+    ...new Set([
+      ...entries.flatMap((entry) => entry.androidFeatures ?? []),
+      ...(app.wifi.join || app.wifi.readCurrentNetwork
+        ? ['android.hardware.wifi']
+        : []),
+    ]),
   ];
   return [
-    ...usesPermissions(entries.flatMap((entry) => entry.android)),
+    ...usesPermissions([
+      ...entries.flatMap((entry) => entry.android),
+      ...wifiPermissions(app),
+    ]),
     ...features.map(
       (name) =>
         `<uses-feature android:name="${escapeXml(name)}" android:required="false" />`,

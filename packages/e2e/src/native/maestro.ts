@@ -570,6 +570,17 @@ export const FLOWS: readonly Flow[] = [
     only: { host: 'shell' },
   },
   {
+    file: 'wifi.yaml',
+    description:
+      "reads the phone's Wi-Fi network, after iOS asks for the person's location",
+    // Only the app's own builds have the Wi-Fi module, and only with
+    // angular.json's wifi, which the harness sets. Lynx Explorer has none,
+    // and answers unavailable.
+    only: { host: 'shell' },
+    // Through the canvas page, as linking.yaml.
+    deviceFault: stalledMetalCompiler,
+  },
+  {
     file: 'motion.yaml',
     description: 'reads the motion sensors, which only the emulator has',
     // Only the app's own builds have the motion module, and only with

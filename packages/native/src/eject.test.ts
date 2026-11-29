@@ -132,6 +132,18 @@ describe('renderEjectedProject', () => {
     }
   });
 
+  it('has the Wi-Fi module only when the app sets wifi', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/WifiModule.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/WifiModule.kt`],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(
+        render(platform, undefined, { wifi: { join: true } }).has(module),
+      ).toBe(true);
+    }
+  });
+
   it('has the tracking module only when the app asks for tracking', () => {
     for (const [platform, module] of [
       ['ios', 'App/TrackingModule.swift'],

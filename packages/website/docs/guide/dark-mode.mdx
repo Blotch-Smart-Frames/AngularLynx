@@ -86,7 +86,7 @@ Tailwind's `dark:` variant writes the same query, so `dark:` classes work too:
 - **It works in global and component styles alike**, and with Tailwind 3 and 4. See [Tailwind CSS](/guide/tailwindcss#dark-mode).
 - **`(prefers-color-scheme: light)` becomes `page:not(.dark)`.**
 - **It follows the app's appearance, not only the phone's:** `setColorScheme('light')` keeps `dark:` classes off on a dark phone.
-- **Only a query for the color scheme alone works.** One with another condition, such as `(prefers-color-scheme: dark) and (min-width: 640px)`, is left as it is, and AngularLynx apps don't support `@media`.
+- **Only a query for the color scheme alone follows the appearance.** One with another condition, such as `(prefers-color-scheme: dark) and (min-width: 640px)`, is left to Lynx, which answers the color scheme from its own setting: light in the apps `ng build --platform` makes, whatever the phone or `setColorScheme()` says. Split it into a `dark:` rule and a width rule instead.
 
 ## Where the appearance comes from
 

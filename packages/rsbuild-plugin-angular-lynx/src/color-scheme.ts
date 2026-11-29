@@ -18,7 +18,10 @@ type ColorScheme = 'dark' | 'light';
  * writes it for `dark:` (`(prefers-color-scheme: dark)`, or
  * `(prefers-color-scheme:dark)` minified), optionally after a media type
  * every phone matches (`screen and …`). One with any other condition, such
- * as a width, is left as it is: Lynx couldn't apply the rest of it.
+ * as a width, is left as it is, for Lynx to evaluate (`enableCSSRule`, in
+ * angular-webpack-plugin.ts). Lynx answers its color-scheme part from its own
+ * preferred scheme, light unless the host calls `updateColorScheme`, which
+ * the generated apps don't: there the page's `dark` class can't reach it.
  */
 const COLOR_SCHEME_QUERY =
   /^\s*(?:(?:only\s+)?(?:all|screen)\s+and\s+)?\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)\s*$/i;

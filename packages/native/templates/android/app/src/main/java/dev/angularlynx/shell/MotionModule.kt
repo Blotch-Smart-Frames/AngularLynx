@@ -102,8 +102,11 @@ class MotionModule : LynxContextModule {
                 if (paused === activity) {
                     handler.post {
                         this@MotionModule.paused = true
-                        // Samples from before the pause aren't sent after it.
+                        // Samples from before the pause aren't sent after
+                        // it, and aren't half of a shake with one after it
+                        // either.
                         batch.clear()
+                        shakes = ShakeDetector()
                         apply()
                     }
                 }

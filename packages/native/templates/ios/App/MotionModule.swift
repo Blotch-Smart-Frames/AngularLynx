@@ -73,11 +73,9 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
   private var lastFlush: TimeInterval = 0
   private var inBackground = false
   private var shakes = ShakeDetector()
-  /// The epoch time of the phone's start, read once: each sample's time is
-  /// its uptime from there, so the times only go forward, and spacing and
-  /// shakes go by them, even when the system's clock is changed. They stay
-  /// milliseconds since the epoch, as the runtime's `Date.now()` counts.
-  private let epochAtBoot = Date().timeIntervalSince1970 - ProcessInfo.processInfo.systemUptime
+  /// Turns the uptime Core Motion stamps its samples with into milliseconds
+  /// since the epoch.
+  private let clock = MotionClock()
   private var observers: [NSObjectProtocol] = []
 
   override init() {
@@ -157,8 +155,10 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
       ) { [weak self] _ in
         self?.queue.async {
           self?.inBackground = true
-          // Samples from before the app left aren't sent after it.
+          // Samples from before the app left aren't sent after it, and
+          // aren't half of a shake with one after it either.
           self?.batch.removeAll()
+          self?.shakes = ShakeDetector()
           self?.apply()
         }
       },
@@ -248,7 +248,7 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
     // A negative accuracy means iOS has no heading at all, not one of
     // unknown accuracy.
     guard newHeading.headingAccuracy >= 0 else { return }
-    let t = milliseconds(ProcessInfo.processInfo.systemUptime)
+    let t = clock.milliseconds(ProcessInfo.processInfo.systemUptime)
     let magnetic = newHeading.magneticHeading
     // Negative when iOS doesn't know: true north needs the location, which
     // the app may not have access to.
@@ -263,7 +263,10 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
   }
 
   private func accelerometer(_ data: CMAccelerometerData) {
-    let t = milliseconds(data.timestamp)
+    // One Core Motion queued before the app went to the background and the
+    // accelerometer stopped, as the heading's delegate skips.
+    guard !inBackground else { return }
+    let t = clock.milliseconds(data.timestamp)
     // Core Motion measures in g, and as the force on the phone: a phone
     // lying face up reads z = -1. The web and Android give the acceleration
     // in m/s² the other way round, z = 9.81, so the runtime gets the same on
@@ -279,7 +282,8 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
   }
 
   private func deviceMotion(_ data: CMDeviceMotion) {
-    let t = milliseconds(data.timestamp)
+    guard !inBackground else { return }
+    let t = clock.milliseconds(data.timestamp)
     if requested["rotation"] != nil, keep("rotation", at: t) {
       let rate = data.rotationRate
       add("rotation", [t, rate.x, rate.y, rate.z])
@@ -336,13 +340,66 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
     batch = [:]
     context?.sendGlobalEvent(Self.event, withParams: [sent])
   }
+}
 
-  /// An uptime (seconds since the phone started, as Core Motion stamps its
-  /// samples) in milliseconds since the epoch, as the runtime's `Date.now()`
-  /// counts, from the epoch time of the start read once (`epochAtBoot`).
-  private func milliseconds(_ uptime: TimeInterval) -> Double {
-    (epochAtBoot + uptime) * 1000
+/// Stamps the samples in milliseconds since the epoch, as the runtime's
+/// `Date.now()` counts, from the epoch time of the phone's start read once:
+/// each time is counted from there, so the times only go forward, and
+/// spacing and shakes go by them, even when the system's clock is changed.
+///
+/// Core Motion stamps a sample with the uptime (`systemUptime`, Mach's
+/// absolute time), which stops while the phone sleeps. Counted from the
+/// start on that clock alone, every stamp would fall behind by all the time
+/// the phone has ever slept (issue #1021), and `onShake()`, which notes
+/// `Date.now()` as a handler starts, would skip each shake after the phone
+/// woke. So the start is read on Mach's continuous time, which counts the
+/// sleep, and each stamp adds the sleep so far to the sample's uptime, as
+/// Android's `elapsedRealtimeNanos()` includes it. The sleep only changes
+/// while the phone sleeps, and the app is in the background then, its
+/// sensors stopped, so no sample measured before a sleep is stamped after.
+struct MotionClock {
+  /// Seconds since the phone started, with the sleep and without it. They're
+  /// parameters only so a test can put the phone to sleep.
+  private let continuousTime: () -> TimeInterval
+  private let uptime: () -> TimeInterval
+  private let epochAtBoot: TimeInterval
+
+  init(
+    continuousTime: @escaping () -> TimeInterval = MotionClock.machContinuousTime,
+    uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+  ) {
+    self.continuousTime = continuousTime
+    self.uptime = uptime
+    epochAtBoot = Date().timeIntervalSince1970 - continuousTime()
   }
+
+  /// An uptime, seconds the phone has been awake since it started, in
+  /// milliseconds since the epoch.
+  func milliseconds(_ uptime: TimeInterval) -> Double {
+    (epochAtBoot + slept() + uptime) * 1000
+  }
+
+  /// How long the phone has slept since it started, in seconds: the time
+  /// that counts sleep less the uptime, which doesn't.
+  private func slept() -> TimeInterval {
+    // The uptime first, so the nanoseconds between the two reads add to the
+    // sleep rather than taking it below zero.
+    let awake = uptime()
+    return continuousTime() - awake
+  }
+
+  /// Mach's continuous time, which goes on while the phone sleeps, in seconds.
+  /// Its ticks are 1 ns on Intel and 125/3 ns on Apple silicon.
+  static func machContinuousTime() -> TimeInterval {
+    Double(mach_continuous_time()) * Double(timebase.numer) / Double(timebase.denom)
+      / 1_000_000_000
+  }
+
+  private static let timebase: mach_timebase_info_data_t = {
+    var info = mach_timebase_info_data_t()
+    mach_timebase_info(&info)
+    return info
+  }()
 }
 
 /// Hears a shake in accelerometer samples: the runtime's `ShakeDetector`

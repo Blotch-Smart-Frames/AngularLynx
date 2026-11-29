@@ -16,6 +16,7 @@ import {
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { By } from '@angular/platform-browser';
 import { LynxElementBase, templateAttributeValue } from './base';
+import { LynxList } from './list';
 import { LynxText } from './text';
 
 describe('LynxElementBase', () => {
@@ -224,6 +225,26 @@ describe('templateAttributeValue', () => {
       }
     }
     expect(transformed).toBe(18);
+  });
+
+  it("reads the list's threshold item counts as LynxList declares them", () => {
+    const inputs = getDirectiveDef(LynxList)!.inputs as Record<
+      string,
+      [string, number, ((value: unknown) => unknown) | null]
+    >;
+    for (const name of [
+      'lower-threshold-item-count',
+      'upper-threshold-item-count',
+    ]) {
+      const transform = inputs[name]![2]!;
+      for (const value of samples) {
+        expect(templateAttributeValue(name, value)).toBe(transform(value));
+      }
+      expect(templateAttributeValue(name, '5')).toBe(5);
+      expect(templateAttributeValue(name, 3)).toBe(3);
+      expect(templateAttributeValue(name, 'x')).toBeUndefined();
+      expect(templateAttributeValue(name, '')).toBeUndefined();
+    }
   });
 
   it('passes an attribute no element directive declares as it is', () => {

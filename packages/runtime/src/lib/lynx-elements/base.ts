@@ -54,6 +54,25 @@ function panInterceptScopeInput(
 }
 
 /**
+ * Hands Lynx a list's threshold item count (`lower-threshold-item-count`,
+ * `upper-threshold-item-count`) as a number when a template gives it as a
+ * string, as a static attribute and an attribute binding
+ * (`[attr.lower-threshold-item-count]`) do. Android's list ignores a string
+ * there, and then sends scrolltolower only once its very end is on screen,
+ * which an infinite list loading its next page from that event reaches with
+ * nothing more to show. A string that isn't a number is dropped, which
+ * leaves Lynx's default.
+ */
+// oxlint-disable-next-line func-style, @blotch/no-function-declaration -- Angular's compiler takes a named input transform only as a function declaration (NG1010)
+export function itemCountInput(
+  value: number | string | undefined,
+): number | undefined {
+  if (typeof value !== 'string') return value;
+  const count = Number(value);
+  return value.trim() !== '' && Number.isFinite(count) ? count : undefined;
+}
+
+/**
  * The inputs below that transform what a template gives them, by name, with
  * the transform each declares. A test checks it against the declarations.
  */
@@ -77,6 +96,8 @@ const INPUT_TRANSFORMS: ReadonlyMap<string, (value: never) => unknown> =
     ['pan-intercept-scope', panInterceptScopeInput],
     ['enable-touch-pseudo-propagation', booleanInput],
     ['enable-exposure-ui-margin', booleanInput],
+    ['upper-threshold-item-count', itemCountInput],
+    ['lower-threshold-item-count', itemCountInput],
   ]);
 
 /**

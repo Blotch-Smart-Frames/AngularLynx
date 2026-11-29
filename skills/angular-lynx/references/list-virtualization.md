@@ -30,7 +30,7 @@
 ### Optional Attributes
 
 - **`span-count`** — number of columns (for grid/flow layouts). Default is `1`.
-- **`upper-threshold-item-count`** / **`lower-threshold-item-count`** — `(bindscrolltoupper)` / `(bindscrolltolower)` fire when fewer than this many items remain above or below the screen (`upper-threshold` and `lower-threshold`, in px, are `<scroll-view>`'s)
+- **`upper-threshold-item-count`** / **`lower-threshold-item-count`** — `(bindscrolltoupper)` / `(bindscrolltolower)` fire when fewer than this many items remain above or below the screen (`upper-threshold` and `lower-threshold`, in px, are `<scroll-view>`'s). Written as a static attribute or `[attr.…]`, the renderer still hands them to Lynx as numbers: Android's list ignores a string there
 - **`initial-scroll-index`** — the item to start at
 - **`need-visible-item-info`** — adds `attachedCells` to the scroll events
 - **On a `<list-item>`:** `full-span` (a whole row of a `flow` list, such as a section header), `sticky-top`/`sticky-bottom` (with `sticky` on the list), `estimated-main-axis-size-px` and `recyclable`. Native reads them from `update-list-info`, which the renderer fills in from the `<list-item>`s an `@for` or the template writes (and updates when a binding changes them); `*lynxListFor` takes them from `itemAttributes`

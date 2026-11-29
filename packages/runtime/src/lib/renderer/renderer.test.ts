@@ -302,6 +302,23 @@ describe('LynxRenderer', () => {
         ['pan-intercept-scope', 5],
       ]);
     });
+
+    // Android's list ignores a threshold it's given as a string, and an
+    // attribute binding, `[attr.lower-threshold-item-count]="5"`, gives one:
+    // the list then sent scrolltolower only at its very end.
+    it("hands a list's threshold item counts to Lynx as numbers", () => {
+      const { renderer } = createRenderer();
+      const el = new InMemoryElement();
+      const spy = vi.spyOn(el, 'setAttribute');
+
+      renderer.setAttribute(el, 'lower-threshold-item-count', '5');
+      renderer.setAttribute(el, 'upper-threshold-item-count', '2');
+
+      expect(spy.mock.calls).toEqual([
+        ['lower-threshold-item-count', 5],
+        ['upper-threshold-item-count', 2],
+      ]);
+    });
   });
 
   describe('removeAttribute', () => {

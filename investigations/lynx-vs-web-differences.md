@@ -2368,6 +2368,18 @@ The AngularLynx renderer handles this transparently: `LynxListElement` intercept
 
 ---
 
+## Android's `<list>` ignores a threshold item count given as a string
+
+### What you'd expect
+
+`lower-threshold-item-count="5"`, or `[attr.lower-threshold-item-count]="threshold()"`, to make `bindscrolltolower` fire five items before the end, as the number does.
+
+### What Lynx does
+
+Both give Lynx the string `"5"` (Angular stringifies every attribute binding), and Android's list ignores a threshold that isn't a number: `bindscrolltolower` fires only once the very end of the list is on screen. An infinite list that loads its next page from that event runs out of rows on every fling that reaches a page's end, and stops there. On the Pixel 9 Pro Fold the benchmark's Pokédex, whose list bound its threshold as an attribute, stopped short on every third half-screen fling (200 to 500 ms where the others ran 1.46 s), and a list binding a property, `[lower-threshold-item-count]`, never did. The renderer now hands both threshold item counts (`lower-` and `upper-threshold-item-count`) to Lynx as numbers whatever the template gives (`itemCountInput` in `lynx-elements/base.ts`), as it reads `flatten="false"` and `pan-intercept-scope="5"`. Found in November 2026.
+
+---
+
 ## Exposure areas and margins are strings with units
 
 ### What you'd expect

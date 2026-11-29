@@ -54,7 +54,7 @@ The public surface is everything an app writes or configures:
 | Testing library            | `packages/testing-library/src/index.ts`                                                   |
 | Builder options            | `packages/build/builders/*/schema.json`, which is what `angular.json` accepts             |
 | Schematics                 | `packages/runtime/schematics/collection.json` and each schematic's `schema.json`          |
-| Files the tools read       | Any file besides `angular.json`, `package.json` and the tsconfigs that the build, the native builder or the schematics read from an app (`grep -rln "readFile\|existsSync" packages/build packages/native/src packages/rsbuild-plugin-angular-lynx/src`, leaving out tests, then read what each one opens) |
+| Files the tools read       | Any file besides `angular.json`, `package.json` and the tsconfigs that the build, the native builder or the schematics read from an app (`grep -rln "readFile\|existsSync" packages/build packages/native/src packages/rsbuild-plugin-angular-lynx/src` and `grep -rln "\.read(\|\.exists(\|\.readJson(\|JSONFile" packages/runtime/schematics`, leaving out tests, then read what each one opens) |
 | Element directives, inputs | The `LYNX_ELEMENTS` directives, and the attribute and event names their templates take    |
 | The UI components          | `packages/ui`, only when the user asks: many follow shadcn's component API on purpose     |
 

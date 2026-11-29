@@ -34,14 +34,15 @@ import {
  * photo library's (#927) out. The E2E app asks for all three, so its own
  * build has the modules. Both are built
  * without `storeReview`, `calendar`, `motion`, `permissions.tracking`,
- * `permissions.nfc` and `permissions.location`, which the E2E app sets and
- * most apps don't (#931, #926, #920, #935, #921, #916), and without
- * `signInWithApple`, which leaves the iOS shell's Sign in with Apple module
- * and its entitlement out (#932), and without `shareTarget`, which leaves
- * the share target module out of both shells, with the iOS Share Extension
- * and its App Group (#936). `no-canvas` is built without angular.json's
- * `filePicker` too, which leaves the file picker module and MainActivity's
- * launcher for it out (#924), while the E2E app sets it.
+ * `permissions.nfc`, `permissions.microphone` and `permissions.location`,
+ * which the E2E app sets and most apps don't (#931, #926, #920, #935, #921,
+ * #922, #916), and without `signInWithApple`, which leaves the iOS shell's
+ * Sign in with Apple module and its entitlement out (#932), and without
+ * `shareTarget`, which leaves the share target module out of both shells,
+ * with the iOS Share Extension and its App Group (#936). `no-canvas` is
+ * built without angular.json's `filePicker` too, which leaves the file picker
+ * module and MainActivity's launcher for it out (#924), while the E2E app
+ * sets it.
  *
  * The E2E app turns on both parts of angular.json's `wifi` (#923). `no-canvas`
  * is built without it, which leaves the Wi-Fi module out, and `canvas-2d`
@@ -169,6 +170,16 @@ const NFC_PROBES: Record<Platform, string> = {
 };
 
 /**
+ * The audio recorder's module, which the variants build without, as most
+ * apps are: the E2E app sets angular.json's `permissions.microphone` (issue
+ * #922).
+ */
+const AUDIO_RECORDER_PROBES: Record<Platform, string> = {
+  ios: 'App/AudioRecorderModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/AudioRecorderModule.kt',
+};
+
+/**
  * The Wi-Fi module, which a variant keeps only with `wifiJoin`, and then
  * without the lines that read the network (issue #923).
  */
@@ -281,9 +292,9 @@ export const compileFeatureVariants = async ({
           outputDir: path.join(variantDir, 'out'),
           log,
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
-          // motion and location, which the E2E app sets and most apps don't,
-          // and the app's permissions without the ones the variant leaves
-          // out.
+          // microphone, motion and location, which the E2E app sets and most
+          // apps don't, and the app's permissions without the ones the variant
+          // leaves out.
           overrides: {
             storeReview: false,
             calendar: false,
@@ -296,6 +307,7 @@ export const compileFeatureVariants = async ({
                 ([permission]) =>
                   permission !== 'tracking' &&
                   permission !== 'nfc' &&
+                  permission !== 'microphone' &&
                   permission !== 'location' &&
                   (biometrics || permission !== 'biometrics') &&
                   (camera || permission !== 'camera') &&
@@ -363,6 +375,13 @@ export const compileFeatureVariants = async ({
         if (existsSync(path.join(projectDir, NFC_PROBES[platform]))) {
           failures.push(
             `${name}: the generated project still has ${NFC_PROBES[platform]}, though the variant builds without permissions.nfc.`,
+          );
+        }
+        if (
+          existsSync(path.join(projectDir, AUDIO_RECORDER_PROBES[platform]))
+        ) {
+          failures.push(
+            `${name}: the generated project still has ${AUDIO_RECORDER_PROBES[platform]}, though the variant builds without permissions.microphone.`,
           );
         }
         const wifiModule = path.join(projectDir, WIFI_PROBES[platform]);

@@ -1001,12 +1001,17 @@ describe('iosGenerator', () => {
       'returnView(to: parent)',
     );
     const returnView = swift.slice(swift.indexOf('func returnView('));
-    expect(returnView.slice(0, returnView.indexOf('\n  }'))).toContain(
-      'belowSubview: sibling',
+    const returnViewBody = returnView.slice(0, returnView.indexOf('\n  }'));
+    expect(returnViewBody).toContain(
+      'belowSubview: Self.outermostView(of: sibling)',
     );
-    expect(returnView.slice(0, returnView.indexOf('\n  }'))).toContain(
-      'aboveSubview: sibling',
+    expect(returnViewBody).toContain(
+      'aboveSubview: Self.outermostView(of: sibling)',
     );
+    // Below the sibling's background layer and above its border layer, as
+    // Lynx's insertChild orders them, so neither draws over the other.
+    expect(returnViewBody).toContain('below: Self.bottomLayer(of: sibling)');
+    expect(returnViewBody).toContain('above: Self.topLayer(of: sibling)');
     // The handler finds a touch's target while UIKit hit-tests, from its root
     // view, as a LynxView's does; without it every tap was dropped.
     const hitTest = swift.slice(swift.indexOf('override func hitTest('));
@@ -1017,6 +1022,45 @@ describe('iosGenerator', () => {
     // means nothing in the container.
     expect(swift).toMatch(
       /override func frameDidChange\(\) \{\s*super\.frameDidChange\(\)[^}]*pinToContainer\(\)/,
+    );
+  });
+
+  it("takes a HostElementUI's own background, border and shadow along to its container", () => {
+    iosGenerator.configure(dir, app(), dir);
+    // LynxBackgroundManager draws them in layers beside the view's layer, in
+    // its superlayer, so moving the view alone left a patch on the page and a
+    // plain sheet (#1050).
+    const swift = readFileSync(
+      path.join(dir, 'App/HostElementUI.swift'),
+      'utf8',
+    );
+    const body = (name: string) => {
+      const rest = swift.slice(swift.indexOf(name));
+      return rest.slice(0, rest.indexOf('\n  }\n'));
+    };
+    const keep = body('private func keepDrawnLayersWithView()');
+    expect(keep).toContain('manager.backgroundLayer');
+    expect(keep).toContain('manager.borderLayer');
+    expect(keep).toContain('insertSublayer(border, above: layer)');
+    expect(keep).toContain('insertSublayer(background, below: layer)');
+    // Moved without Core Animation's implicit animations.
+    expect(keep).toContain('CATransaction.setDisableActions(true)');
+    // Lined up with the view as it's pinned to the container's top left, and
+    // on each frame Lynx sets while it's there.
+    expect(body('private func pinToContainer()')).toContain(
+      'keepDrawnLayersWithView()',
+    );
+    // Back beside the view on the page before Lynx sets their frames again.
+    expect(body('func returnChildren()')).toMatch(
+      /keepDrawnLayersWithView\(\)[\s\S]*frameDidChange\(\)/,
+    );
+    // The view Lynx wraps the element in for a group opacity holds those
+    // layers, so that's the one that moves.
+    expect(body('func showChildren(in container: UIView)')).toContain(
+      'container.addSubview(outer)',
+    );
+    expect(body('private static func outermostView(')).toContain(
+      'backgroundManager?.opacityView',
     );
   });
 

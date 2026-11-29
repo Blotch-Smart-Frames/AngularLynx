@@ -454,7 +454,10 @@ const readSourceDir = (
   if (
     !resolved ||
     !inside ||
-    inside.startsWith('..') ||
+    // By its first component, so a folder named "..shared" is inside, and
+    // absolute, as Windows gives for a folder on another drive.
+    path.isAbsolute(inside) ||
+    inside.split(path.sep)[0] === '..' ||
     !existsSync(resolved) ||
     !statSync(resolved).isDirectory()
   ) {

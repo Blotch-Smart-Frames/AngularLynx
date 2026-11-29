@@ -842,12 +842,15 @@ export const checkJvmPackages = (plugins: readonly NativePlugin[]): void => {
     for (const { relative, absolute } of listFiles(sourceDir)) {
       if (!/\.(kt|java)$/.test(relative)) continue;
       // Kotlin's block comments nest, as Swift's do; Java's end at the
-      // first */.
-      const declared = /^\s*package\s+([\w.]+)/m.exec(
-        withoutCommentsAndStrings(readFileSync(absolute, 'utf8'), {
-          nested: relative.endsWith('.kt'),
-        }),
-      )?.[1];
+      // first */. Space may surround the dots, as a comment the scanner
+      // reads as a space leaves there.
+      const declared = /^\s*package\s+(\w+(?:\s*\.\s*\w+)*)/m
+        .exec(
+          withoutCommentsAndStrings(readFileSync(absolute, 'utf8'), {
+            nested: relative.endsWith('.kt'),
+          }),
+        )?.[1]
+        ?.replaceAll(/\s/g, '');
       if (declared !== undefined && isShellPackage(declared)) {
         throw new NativeConfigError(
           `The native plugin file ${path.posix.join(plugin.name, relative)} is in the shell's package, ${SHELL_PACKAGE}. Put the plugin's classes in a package of its own.`,

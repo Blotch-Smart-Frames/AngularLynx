@@ -1339,6 +1339,15 @@ describe('checkJvmPackages', () => {
     expect(() => checkJvmPackages(read('native/string'))).toThrow(
       "The native plugin file string/Helper.kt is in the shell's package",
     );
+    // A comment after a dot leaves a space there, which the whole name
+    // spans, as Java's and Kotlin's do.
+    plugin('native/dot', only('android', {}), {
+      'android/Helper.java':
+        'package dev./* note */angularlynx.shell;\nclass Helper {}',
+    });
+    expect(() => checkJvmPackages(read('native/dot'))).toThrow(
+      "The native plugin file dot/Helper.java is in the shell's package",
+    );
   });
 
   it('passes a package of its own, a file without one, and no sources', () => {

@@ -7,7 +7,13 @@ import {
   ensureLibraryPhoto,
   startAddingLibraryPhoto,
 } from './library-photo.ts';
-import { flowsFor, type NativeHost, judgeFlow, runFlows } from './maestro.ts';
+import {
+  flowsFor,
+  type NativeHost,
+  judgeFlow,
+  runFlows,
+  type Shard,
+} from './maestro.ts';
 
 /** The simulator the E2E tests create and reuse, so a developer's own stays untouched. */
 const DEVICE_NAME = 'AngularLynx E2E';
@@ -171,11 +177,14 @@ export const runOnIosSimulator = async ({
   artifactsDir,
   logFile,
   keepRunning = false,
+  shard,
 }: {
   host: NativeHost;
   artifactsDir: string;
   logFile: string;
   keepRunning?: boolean;
+  /** Run only this part of the flows (see {@link Shard}). */
+  shard?: Shard;
 }) => {
   step(
     `Layer 6: iOS Simulator (${host.kind === 'shell' ? "the app's own build" : 'Lynx Explorer'})`,
@@ -276,7 +285,7 @@ export const runOnIosSimulator = async ({
 
   const failures: string[] = [];
   try {
-    const outcomes = await runFlows(flowsFor('ios', host), {
+    const outcomes = await runFlows(flowsFor('ios', host, shard), {
       device: udid,
       appId,
       host,

@@ -13,6 +13,7 @@ import {
   judgeFlow,
   LIBRARY_PHOTO,
   runFlows,
+  type Shard,
 } from './maestro.ts';
 import { countColors } from './png.ts';
 
@@ -28,11 +29,14 @@ export const runOnAndroidEmulator = async ({
   port,
   artifactsDir,
   logFile,
+  shard,
 }: {
   host: NativeHost;
   port: number;
   artifactsDir: string;
   logFile: string;
+  /** Run only this part of the flows (see {@link Shard}). */
+  shard?: Shard;
 }) => {
   step(
     `Layer 6: Android emulator (${host.kind === 'shell' ? "the app's own build" : 'Lynx Explorer'})`,
@@ -116,7 +120,7 @@ export const runOnAndroidEmulator = async ({
   const stopWatchingAnrDialogs = watchAnrDialogs({ appId, logFile });
   try {
     const device = (await adb(['get-serialno'])).output.trim();
-    const outcomes = await runFlows(flowsFor('android', host), {
+    const outcomes = await runFlows(flowsFor('android', host, shard), {
       device,
       appId,
       host,

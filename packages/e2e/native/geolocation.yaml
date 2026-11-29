@@ -10,10 +10,11 @@
 # Core Location or LocationManager. A host without the module shows
 # "unavailable", which the flow doesn't accept.
 #
-# It runs after wifi.yaml (FLOWS in src/native/maestro.ts), whose read
-# shows the same location prompt on both platforms (the Wi-Fi and
-# geolocation modules share the location permission), so in a full run this
-# flow sees the coordinates at once. Run on its own, it answers the prompt.
+# The Wi-Fi and geolocation modules share the location permission, so when
+# wifi.yaml ran first in the same session (FLOWS in src/native/maestro.ts
+# lists it first, though CI's iOS shards split the two), its read has
+# answered the prompt and this flow sees the coordinates at once; otherwise
+# it answers the prompt itself.
 appId: ${APP_ID}
 ---
 - setLocation:

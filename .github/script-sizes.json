@@ -8,16 +8,16 @@
       "dir": "benchmarks/apps/angular-lynx",
       "sizes": {
         "main-thread": {
-          "raw": 610080,
-          "gzip": 187292
+          "raw": 615544,
+          "gzip": 188866
         },
         "background": {
-          "raw": 47695,
-          "gzip": 16423
+          "raw": 47741,
+          "gzip": 16440
         },
         "bundle": {
-          "raw": 790715,
-          "gzip": 350266
+          "raw": 796151,
+          "gzip": 352626
         }
       }
     },
@@ -25,16 +25,16 @@
       "dir": "examples/hello-world",
       "sizes": {
         "main-thread": {
-          "raw": 301860,
-          "gzip": 97147
+          "raw": 303439,
+          "gzip": 97646
         },
         "background": {
-          "raw": 48119,
-          "gzip": 16686
+          "raw": 48165,
+          "gzip": 16716
         },
         "bundle": {
-          "raw": 398907,
-          "gzip": 182148
+          "raw": 400522,
+          "gzip": 182983
         }
       }
     }

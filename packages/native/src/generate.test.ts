@@ -567,7 +567,7 @@ describe('prepareProject', () => {
       );
       writeFileSync(
         path.join(ios, 'A.swift'),
-        'hellonative/greeter/ios/B.swift',
+        ['hello', 'native/greeter/ios/B.swift'].join(''),
       );
       prepare('ios', options);
 

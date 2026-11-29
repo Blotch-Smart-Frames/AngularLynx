@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -535,8 +536,8 @@ describe('copyPluginResources', () => {
     expect(
       readFileSync(path.join(into, 'greeter/values/colors.xml'), 'utf8'),
     ).toBe('<resources/>');
-    expect(() => readFileSync(path.join(into, 'stale'))).toThrow();
-    expect(() => readFileSync(path.join(into, 'no-res'))).toThrow();
+    expect(existsSync(path.join(into, 'stale'))).toBe(false);
+    expect(existsSync(path.join(into, 'no-res'))).toBe(false);
   });
 });
 
@@ -713,7 +714,7 @@ describe('copyPluginSources', () => {
       readFileSync(path.join(into, 'greeter/GreeterModule.kt'), 'utf8'),
     ).toContain('class GreeterModule');
     // Under src/main/java, Gradle would read none of it.
-    expect(() => readFileSync(path.join(into, 'greeter/res'))).toThrow();
+    expect(existsSync(path.join(into, 'greeter/res'))).toBe(false);
   });
 });
 

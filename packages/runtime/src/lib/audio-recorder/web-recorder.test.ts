@@ -554,6 +554,16 @@ describe('the web preview recorder', () => {
     });
   });
 
+  it("rejects with the recorder's error when its context won't close either", async () => {
+    const host = browserHost(
+      fakeWindow({ brokenRecorder: 'start', failingClose: true }) as never,
+    );
+    await expect(host.start(1, {}, sink().sink)).rejects.toMatchObject({
+      message: 'No encoder',
+    });
+    expect(contextsClosed).toBe(1);
+  });
+
   it('pauses when the page goes to the background, and resumes when asked', async () => {
     const host = browserHost(fakeWindow() as never);
     const { sink: s, events } = sink();

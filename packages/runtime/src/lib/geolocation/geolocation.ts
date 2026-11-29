@@ -247,10 +247,16 @@ type BrowserPosition = {
   readonly timestamp: number;
 };
 
+type BrowserPermissionStatus = {
+  readonly state: string;
+  addEventListener?(type: 'change', listener: () => void): void;
+  removeEventListener?(type: 'change', listener: () => void): void;
+};
+
 type BrowserNavigator = {
   readonly geolocation?: BrowserGeolocation;
   readonly permissions?: {
-    query(descriptor: { name: string }): Promise<{ state: string }>;
+    query(descriptor: { name: string }): Promise<BrowserPermissionStatus>;
   };
 };
 
@@ -522,6 +528,11 @@ export class LynxGeolocation {
   /** Counts the state reads, so only the newest one is kept. */
   #reads = 0;
 
+  readonly #destroyRef = inject(DestroyRef);
+
+  /** The browser's permission status the service listens to for changes. */
+  #permissionStatus?: BrowserPermissionStatus;
+
   constructor() {
     const browser = browserNavigator();
     if (browser) {
@@ -578,8 +589,14 @@ export class LynxGeolocation {
   async requestPermission(): Promise<GeolocationState> {
     const browser = browserNavigator();
     if (browser) {
-      // A browser asks only as the page reads the location.
-      await this.#browserPosition(browser, {}).catch(() => undefined);
+      // A browser asks only as the page reads the location. A refusal or a
+      // missing fix is an answer the state then holds; a browser without
+      // geolocation can't ask at all.
+      await this.#browserPosition(browser, {}).catch(
+        (error: GeolocationError) => {
+          if (error.code === 'unavailable') throw error;
+        },
+      );
       return this.#readBrowserState(browser);
     }
     const { state } = await callModule<{ state: string }>(
@@ -657,14 +674,11 @@ export class LynxGeolocation {
     // Read before anything waits: the injection context ends at the first
     // await.
     const destroyRef = config?.injector?.get(DestroyRef) ?? currentDestroyRef();
-    // The owner can go while the watch starts, such as while the permission
-    // prompt is open. Angular then refuses a destroy hook, so the owner going
-    // is noted now and acted on once the start answers.
-    let ownerGone = false;
-    const leave = destroyRef?.onDestroy(() => (ownerGone = true));
     const id = ++this.#watchIds;
     const browser = browserNavigator();
-    let browserWatch: number | undefined;
+    // The browser's watch, which has its id as soon as it's asked for, and
+    // settles the start early when the owner goes.
+    let browserWatch: { readonly id: number; abort(): void } | undefined;
     const watch = new Watch(
       id,
       { distanceFilter },
@@ -673,18 +687,38 @@ export class LynxGeolocation {
         // Only a watch that started is stopped (one that failed to start
         // just ends), so a browser watch has its id and its geolocation.
         if (browser) {
-          browser.geolocation!.clearWatch(browserWatch!);
+          browser.geolocation!.clearWatch(browserWatch!.id);
         } else {
           await callModule('stopWatch', [id]);
         }
       },
       () => this.#watches.delete(id),
     );
+    // The owner can go while the watch starts, such as while the permission
+    // prompt is open. Angular then refuses a destroy hook, so the watch ends
+    // at once instead: no position reaches an owner that's gone. The
+    // browser's watch is cleared at once too, since its start may never
+    // answer; a shell's is stopped once its start answers, so the stop can't
+    // overtake the start it undoes.
+    let ownerGone = false;
+    const leave = destroyRef?.onDestroy(() => {
+      ownerGone = true;
+      watch.end();
+      if (browserWatch) {
+        browser!.geolocation!.clearWatch(browserWatch.id);
+        browserWatch.abort();
+      }
+    });
     // Before the call, so positions that arrive before it answers are kept.
     this.#watches.set(id, watch);
     try {
       if (browser) {
-        browserWatch = await this.#browserWatch(browser, watch, accuracy);
+        await this.#browserWatch(
+          browser,
+          watch,
+          accuracy,
+          (started) => (browserWatch = started),
+        );
       } else {
         await this.#listening;
         await callModule('startWatch', [
@@ -699,8 +733,8 @@ export class LynxGeolocation {
       if (browser) void this.#readBrowserState(browser);
       else void this.#read();
     }
-    if (ownerGone) await watch.stop();
-    else watch.stopOnDestroy(destroyRef);
+    if (!ownerGone) watch.stopOnDestroy(destroyRef);
+    else if (!browser) await callModule('stopWatch', [id]);
     return watch;
   }
 
@@ -738,6 +772,7 @@ export class LynxGeolocation {
         const answer = await browser.permissions?.query({
           name: 'geolocation',
         });
+        this.#followBrowserPermission(browser, answer);
         state =
           answer?.state === 'granted'
             ? 'precise'
@@ -751,6 +786,25 @@ export class LynxGeolocation {
     }
     if (read === this.#reads) this.#state.set(state);
     return this.state();
+  }
+
+  /**
+   * Reads the state again each time the browser's permission changes, such
+   * as the person revoking it in the site's settings while a watch runs,
+   * which the app would otherwise only see on its next return to the
+   * foreground. Once: each query hands back a status of its own.
+   */
+  #followBrowserPermission(
+    browser: BrowserNavigator,
+    status: BrowserPermissionStatus | undefined,
+  ): void {
+    if (this.#permissionStatus || !status?.addEventListener) return;
+    this.#permissionStatus = status;
+    const changed = () => void this.#readBrowserState(browser);
+    status.addEventListener('change', changed);
+    this.#destroyRef.onDestroy(() =>
+      status.removeEventListener?.('change', changed),
+    );
   }
 
   #browserPosition(
@@ -777,14 +831,18 @@ export class LynxGeolocation {
   }
 
   /**
-   * Starts a browser watch, and resolves with its id once its first
-   * position or error says whether it may run, as the shells' start does.
+   * Starts a browser watch, hands its id to `started` at once, and resolves
+   * once its first position says it runs, as the shells' start does. An
+   * error before then rejects and clears it, since the caller would
+   * otherwise have no watch to stop; after it, only a refusal ends the
+   * watch, and a missing fix is for now.
    */
   #browserWatch(
     browser: BrowserNavigator,
     watch: Watch,
     accuracy: GeolocationAccuracy,
-  ): Promise<number> {
+    started: (browserWatch: { readonly id: number; abort(): void }) => void,
+  ): Promise<void> {
     const geolocation = browser.geolocation;
     if (!geolocation) {
       return Promise.reject(
@@ -792,28 +850,32 @@ export class LynxGeolocation {
       );
     }
     return new Promise((resolve, reject) => {
-      let started = false;
+      let settled = false;
       const id = geolocation.watchPosition(
         (position) => {
-          if (!started) {
-            started = true;
-            resolve(id);
-          }
+          settled = true;
+          resolve();
           this.#delivered(watch, fromBrowser(position), { filter: true });
         },
         (error) => {
-          // A timeout or a missing fix is for now: the watch carries on.
-          if (error.code !== 1) return;
+          if (settled && error.code !== 1) return;
           geolocation.clearWatch(id);
-          if (!started) {
-            started = true;
-            reject(browserError(error));
-          } else {
+          if (settled) {
             watch.end(browserError(error));
+            return;
           }
+          settled = true;
+          reject(browserError(error));
         },
         { enableHighAccuracy: accuracy === 'precise', maximumAge: 0 },
       );
+      started({
+        id,
+        abort: () => {
+          settled = true;
+          resolve();
+        },
+      });
     });
   }
 

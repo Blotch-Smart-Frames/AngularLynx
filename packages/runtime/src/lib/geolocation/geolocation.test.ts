@@ -564,12 +564,20 @@ describe('LynxGeolocation', () => {
       const { geolocation } = await create();
       const parent = TestBed.inject(EnvironmentInjector);
       const injector = createEnvironmentInjector([], parent);
+      const positions: unknown[] = [];
       const started = runInInjectionContext(injector, () =>
-        geolocation.watchPosition({}, () => undefined),
+        geolocation.watchPosition({}, (p) => positions.push(p)),
       );
       injector.destroy();
       await settle();
       expect(module['stopWatch']).not.toHaveBeenCalled();
+      // A position sent before the start answers no longer reaches it.
+      send({
+        type: 'position',
+        watch: lastWatchId(module),
+        position: NATIVE_POSITION,
+      });
+      expect(positions).toEqual([]);
       release('startWatch', {});
       const watch = await started;
       expect(watch.watching()).toBe(false);
@@ -635,13 +643,27 @@ describe('LynxGeolocation', () => {
         }),
         clearWatch: vi.fn((id: number) => watchers.delete(id)),
       };
+      // One status, as a test's browser keeps, whose change listeners
+      // `changePermission` calls.
+      const listeners = new Set<() => void>();
+      const status = {
+        get state() {
+          return permission;
+        },
+        addEventListener: vi.fn((_type: string, fn: () => void) =>
+          listeners.add(fn),
+        ),
+        removeEventListener: vi.fn((_type: string, fn: () => void) =>
+          listeners.delete(fn),
+        ),
+      };
       const permissions =
         permission === null
           ? undefined
           : {
               query: vi.fn(async () => {
                 if (permission === 'throws') throw new TypeError('no');
-                return { state: permission };
+                return status;
               }),
             };
       vi.stubGlobal('parent', {
@@ -656,6 +678,12 @@ describe('LynxGeolocation', () => {
         watchers,
         /** Changes what the Permissions API answers from now on. */
         setPermission: (state: string) => (permission = state),
+        /** Changes it as the person does, which the browser announces. */
+        changePermission: (state: string) => {
+          permission = state;
+          for (const listener of listeners) listener();
+        },
+        listeners,
       };
     };
 
@@ -686,6 +714,65 @@ describe('LynxGeolocation', () => {
       await expect(
         geolocation.watchPosition({}, () => undefined),
       ).rejects.toMatchObject({ code: 'unavailable' });
+      await expect(geolocation.requestPermission()).rejects.toMatchObject({
+        code: 'unavailable',
+      });
+    });
+
+    it('follows the browser permission as it changes, until the service goes', async () => {
+      const { changePermission, listeners } = stubBrowser('granted');
+      const { geolocation } = await create();
+      // Read again on a foreground return: still one listener.
+      await geolocation.getCurrentPosition();
+      await settle();
+      expect(listeners.size).toBe(1);
+      changePermission('denied');
+      await settle();
+      expect(geolocation.state()).toBe('denied');
+      TestBed.resetTestingModule();
+      expect(listeners.size).toBe(0);
+    });
+
+    it('listens for no changes in a browser whose status has no events', async () => {
+      stubBrowser('granted');
+      const parent = (
+        globalThis as unknown as {
+          parent: { navigator: { permissions: { query: any } } };
+        }
+      ).parent;
+      parent.navigator.permissions.query.mockResolvedValue({
+        state: 'granted',
+      });
+      const { geolocation } = await create();
+      expect(geolocation.state()).toBe('precise');
+    });
+
+    it('rejects and clears a watch whose first answer is an error', async () => {
+      const { geolocation: browser, watchers } = stubBrowser();
+      const { geolocation } = await create();
+      const started = geolocation.watchPosition({}, () => undefined);
+      const [id, watcher] = [...watchers][0]!;
+      watcher.fail({ code: 2, message: 'No fix' });
+      await expect(started).rejects.toMatchObject({ code: 'failed' });
+      expect(browser.clearWatch).toHaveBeenCalledWith(id);
+    });
+
+    it('clears the browser watch at once when its owner goes while it starts', async () => {
+      const { geolocation: browser, watchers } = stubBrowser();
+      const { geolocation } = await create();
+      const parent = TestBed.inject(EnvironmentInjector);
+      const injector = createEnvironmentInjector([], parent);
+      const positions: unknown[] = [];
+      const started = runInInjectionContext(injector, () =>
+        geolocation.watchPosition({}, (p) => positions.push(p)),
+      );
+      const [id] = [...watchers][0]!;
+      injector.destroy();
+      expect(browser.clearWatch).toHaveBeenCalledWith(id);
+      // It settles without a first position.
+      const watch = await started;
+      expect(watch.watching()).toBe(false);
+      expect(positions).toEqual([]);
     });
 
     it('keeps the newest of two browser reads', async () => {

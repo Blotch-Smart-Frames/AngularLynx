@@ -96,23 +96,33 @@ const PLUGIN_DIR = path.join(
 );
 
 /**
- * A file of the plugin's in the generated project, and a line of the
- * registration that names it: whether they're there shows the plugin was
- * built in, rather than left out by a builder that stopped reading
- * `nativePlugins`.
+ * A file of the plugin's in the generated project, and the calls in the
+ * registration file that register its module and its element: whether
+ * they're there shows the plugin was built in, rather than left out by a
+ * builder that stopped reading `nativePlugins`.
  */
-const PLUGIN_PROBES: Record<Platform, { file: string; registration: string }> =
-  {
-    ios: {
-      file: 'App/Plugins/greeter/NativeSwitch.swift',
-      registration: 'App/AngularLynxPlugins.swift',
-    },
-    android: {
-      file: 'app/src/main/java/plugins/greeter/com/example/greeter/NativeSwitch.kt',
-      registration:
-        'app/src/main/java/dev/angularlynx/shell/AngularLynxPlugins.kt',
-    },
-  };
+const PLUGIN_PROBES: Record<
+  Platform,
+  { file: string; registration: string; calls: readonly string[] }
+> = {
+  ios: {
+    file: 'App/Plugins/greeter/NativeSwitch.swift',
+    registration: 'App/AngularLynxPlugins.swift',
+    calls: [
+      'config.register(GreeterModule.self, withName: "Greeter"',
+      'config.registerUI(NativeSwitch.self, withName: "native-switch")',
+    ],
+  },
+  android: {
+    file: 'app/src/main/java/plugins/greeter/com/example/greeter/NativeSwitch.kt',
+    registration:
+      'app/src/main/java/dev/angularlynx/shell/AngularLynxPlugins.kt',
+    calls: [
+      'builder.registerModule("Greeter", com.example.greeter.GreeterModule::class.java',
+      'builder.addBehavior(object : Behavior("native-switch")',
+    ],
+  },
+};
 
 /**
  * A file of each set the builder leaves out, relative to the generated
@@ -362,16 +372,23 @@ export const compileFeatureVariants = async ({
           },
         });
         if (plugin) {
-          const { file, registration } = PLUGIN_PROBES[platform];
-          if (
-            !existsSync(path.join(projectDir, file)) ||
-            !readFileSync(path.join(projectDir, registration), 'utf8').includes(
-              'native-switch',
-            )
-          ) {
+          const { file, registration, calls } = PLUGIN_PROBES[platform];
+          if (!existsSync(path.join(projectDir, file))) {
             failures.push(
-              `${name}: the generated project lacks ${file} or the registration of <native-switch> in ${registration}, so the plugin wasn't built in.`,
+              `${name}: the generated project lacks ${file}, so the plugin wasn't built in.`,
             );
+          }
+          // The module's and the element's, each on a line of code: the
+          // file's comments mention the plugins too.
+          const code = readFileSync(path.join(projectDir, registration), 'utf8')
+            .split('\n')
+            .filter((line) => !line.trim().startsWith('//'));
+          for (const call of calls) {
+            if (!code.some((line) => line.includes(call))) {
+              failures.push(
+                `${name}: ${registration} lacks \`${call}\`, so the plugin isn't registered.`,
+              );
+            }
           }
         }
         const kept = {

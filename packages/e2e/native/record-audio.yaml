@@ -25,7 +25,7 @@ appId: ${APP_ID}
       # The prompt, or, on a simulator where an earlier run already answered
       # it, the answer: iOS asks once per install.
       - extendedWaitUntil:
-          visible: 'Allow|OK|Rec: (auto|late|denied|busy|failed)'
+          visible: 'Allow|OK|Rec: (auto|late|denied|busy|failed).*'
           timeout: 15000
       - runFlow:
           when:
@@ -38,7 +38,7 @@ appId: ${APP_ID}
       platform: Android
     commands:
       - extendedWaitUntil:
-          visible: '(Allow only while|While) using the app|Rec: (auto|late|denied|busy|failed)'
+          visible: '(Allow only while|While) using the app|Rec: (auto|late|denied|busy|failed).*'
           timeout: 15000
       - runFlow:
           when:

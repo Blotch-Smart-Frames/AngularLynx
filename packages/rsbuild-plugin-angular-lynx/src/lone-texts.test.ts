@@ -1,14 +1,6 @@
-// cspell:words ɵɵdefineComponent ɵɵelementStart ɵɵelement ɵɵelementEnd ɵɵdomElementStart ɵɵdomElementEnd ɵɵtext ɵɵadvance ɵɵlistener ɵɵclassProp ɵɵtextInterpolate ɵɵattribute ɵɵproperty
-import fs from 'node:fs';
-import path from 'node:path';
+// cspell:words ɵɵdefineComponent ɵɵelementStart ɵɵelement ɵɵelementEnd ɵɵdomElementStart ɵɵdomElementEnd ɵɵtext ɵɵadvance ɵɵlistener ɵɵclassProp ɵɵtextInterpolate ɵɵtextInterpolateV ɵɵproperty ɵɵpipeBind ɵɵpureFunction ɵɵrepeaterCreate
 import { describe, expect, it } from 'vitest';
-import {
-  LONE_TEXT_ATTRIBUTE,
-  LONE_TEXT_SPACES_ATTRIBUTE,
-  LONE_TEXT_SPACE_AFTER_ATTRIBUTE,
-  LONE_TEXT_SPACE_BEFORE_ATTRIBUTE,
-  foldLoneTexts,
-} from './lone-texts.js';
+import { foldLoneTexts } from './lone-texts.js';
 import type { Dependency } from './static-blocks.js';
 
 const FILE = '/proj/src/app/card.ts';
@@ -60,8 +52,10 @@ const statementsOf = (code: string, flag: 1 | 2): string[] =>
     .map((line) => line.trim())
     .filter(Boolean);
 
-const attribute = (value: string, name = LONE_TEXT_ATTRIBUTE) =>
-  `i0.ɵɵattribute("${name}", ${value});`;
+/**
+ * An interpolation of one value, as Angular compiles `{{ value }}`.
+ */
+const interpolate = (value: string) => `i0.ɵɵtextInterpolate(${value});`;
 
 const LONE = component({
   creation: [
@@ -74,7 +68,7 @@ const LONE = component({
 });
 
 describe('foldLoneTexts', () => {
-  it('binds a <text>’s lone interpolation to the <text>, with no text node', () => {
+  it('points a <text>’s lone interpolation at the <text>, with no text node', () => {
     const folded = fold(LONE);
     expect(statementsOf(folded, 1)).toEqual([
       'i0.ɵɵelementStart(0, "view");',
@@ -84,7 +78,7 @@ describe('foldLoneTexts', () => {
     // The advance selects the <text>, not its text.
     expect(statementsOf(folded, 2)).toEqual([
       'i0.ɵɵadvance();',
-      attribute('ctx.name()'),
+      interpolate('ctx.name()'),
     ]);
   });
 
@@ -110,11 +104,11 @@ describe('foldLoneTexts', () => {
     ]);
     expect(statementsOf(folded, 2)).toEqual([
       'const i_r1 = ctx.$implicit;',
-      attribute('i_r1'),
+      interpolate('i_r1'),
     ]);
   });
 
-  it('binds after the <text>’s own bindings, and moves the next advance one further', () => {
+  it('interpolates after the <text>’s own bindings, and moves the next advance one further', () => {
     const folded = fold(
       component({
         creation: [
@@ -134,7 +128,7 @@ describe('foldLoneTexts', () => {
     );
     expect(statementsOf(folded, 2)).toEqual([
       'i0.ɵɵclassProp("on", ctx.on());',
-      attribute('ctx.a()'),
+      interpolate('ctx.a()'),
       'i0.ɵɵadvance(2);',
       'i0.ɵɵclassProp("on", ctx.on());',
     ]);
@@ -166,9 +160,9 @@ describe('foldLoneTexts', () => {
       'i0.ɵɵelementEnd();',
     ]);
     expect(statementsOf(folded, 2)).toEqual([
-      attribute('ctx.a()'),
+      interpolate('ctx.a()'),
       'i0.ɵɵadvance(2);',
-      attribute('ctx.b()'),
+      interpolate('ctx.b()'),
     ]);
   });
 
@@ -186,13 +180,14 @@ describe('foldLoneTexts', () => {
     expect(statementsOf(folded, 1)).not.toContain('i0.ɵɵtext(2);');
     expect(statementsOf(folded, 2)).toEqual([
       'i0.ɵɵadvance();',
-      attribute('ctx.a()'),
+      interpolate('ctx.a()'),
     ]);
   });
 
-  // Whitespace is a space once the runtime collapses it, which a lone text
-  // loses but a <text> in another text keeps beside the runs around it.
-  it('names the sides of the value that had whitespace', () => {
+  // An interpolation writes the node selected, so pointed at the <text> it
+  // hands the renderer the whole text, whatever is around the values: it
+  // keeps its binding slots, one a value, and `vars` stays right.
+  it('keeps an interpolation with text around its values, or several values', () => {
     const interpolated = (call: string) =>
       statementsOf(
         fold(
@@ -207,17 +202,66 @@ describe('foldLoneTexts', () => {
         ),
         2,
       );
-    expect(
-      interpolated('i0.ɵɵtextInterpolate1(" ", ctx.a(), "\\n ");'),
-    ).toEqual([attribute('ctx.a()', LONE_TEXT_SPACES_ATTRIBUTE)]);
-    expect(interpolated('i0.ɵɵtextInterpolate1(" ", ctx.a(), "");')).toEqual([
-      attribute('ctx.a()', LONE_TEXT_SPACE_BEFORE_ATTRIBUTE),
+    for (const call of [
+      'i0.ɵɵtextInterpolate1(" ", ctx.a(), "\\n ");',
+      'i0.ɵɵtextInterpolate1("Total: ", ctx.a(), "");',
+      'i0.ɵɵtextInterpolate1("", ctx.a(), " items");',
+      'i0.ɵɵtextInterpolate1(" ", ctx.a());',
+      'i0.ɵɵtextInterpolate2("", ctx.a(), "/", ctx.b(), "");',
+      'i0.ɵɵtextInterpolate8("", ctx.a, " ", ctx.b, " ", ctx.c, " ", ctx.d, " ", ctx.e, " ", ctx.f, " ", ctx.g, " ", ctx.h, "");',
+      'i0.ɵɵtextInterpolateV(["", ctx.a, " ", ctx.b, " ", ctx.c, " ", ctx.d, " ", ctx.e, " ", ctx.f, " ", ctx.g, " ", ctx.h, " ", ctx.i, ""]);',
+    ]) {
+      expect(interpolated(call)).toEqual([call]);
+    }
+  });
+
+  it('leaves vars and every slot offset as they were', () => {
+    // `<text>{{ a() | upper }} of {{ [b()] }}</text>`: the pipe's and the
+    // pure function's slots come after the interpolation's two, which a
+    // binding more in the template would have to move.
+    const code = component({
+      creation: [
+        'i0.ɵɵelementStart(0, "text");',
+        'i0.ɵɵtext(1);',
+        'i0.ɵɵpipe(2, "upper");',
+        'i0.ɵɵelementEnd();',
+      ],
+      update: [
+        'i0.ɵɵadvance();',
+        'i0.ɵɵtextInterpolate2("", i0.ɵɵpipeBind1(2, 2, ctx.a()), " of ", i0.ɵɵpureFunction1(4, _c0, ctx.b()), "");',
+      ],
+    });
+    const folded = fold(code);
+    expect(folded).toContain('decls: 9, vars: 2,');
+    expect(statementsOf(folded, 1)).toEqual([
+      'i0.ɵɵelementStart(0, "text");',
+      'i0.ɵɵpipe(2, "upper");',
+      'i0.ɵɵelementEnd();',
     ]);
-    expect(interpolated('i0.ɵɵtextInterpolate1("", ctx.a(), " ");')).toEqual([
-      attribute('ctx.a()', LONE_TEXT_SPACE_AFTER_ATTRIBUTE),
+    expect(statementsOf(folded, 2)).toEqual([
+      'i0.ɵɵtextInterpolate2("", i0.ɵɵpipeBind1(2, 2, ctx.a()), " of ", i0.ɵɵpureFunction1(4, _c0, ctx.b()), "");',
     ]);
-    expect(interpolated('i0.ɵɵtextInterpolate1("", ctx.a(), "");')).toEqual([
-      attribute('ctx.a()'),
+  });
+
+  it('folds a text whose pipes are made after it, chained', () => {
+    const folded = fold(
+      component({
+        creation: [
+          'i0.ɵɵelementStart(0, "text");',
+          'i0.ɵɵtext(1);',
+          'i0.ɵɵpipe(2, "upper")(3, "lower");',
+          'i0.ɵɵelementEnd();',
+        ],
+        update: [
+          'i0.ɵɵadvance();',
+          'i0.ɵɵtextInterpolate(i0.ɵɵpipeBind1(3, 2, i0.ɵɵpipeBind1(2, 4, ctx.a())));',
+        ],
+      }),
+    );
+    expect(statementsOf(folded, 1)).toEqual([
+      'i0.ɵɵelementStart(0, "text");',
+      'i0.ɵɵpipe(2, "upper")(3, "lower");',
+      'i0.ɵɵelementEnd();',
     ]);
   });
 
@@ -251,14 +295,14 @@ describe('foldLoneTexts', () => {
         update: ['i0.ɵɵadvance();', 'i0.ɵɵtextInterpolate(ctx.a());'],
       }),
     );
-    expect(statementsOf(folded, 2)).toEqual([attribute('ctx.a()')]);
+    expect(statementsOf(folded, 2)).toEqual([interpolate('ctx.a()')]);
   });
 
   describe('leaves the text node', () => {
     const unchanged = (code: string, dependencies = {}) =>
       expect(fold(code, dependencies)).toBe(code);
 
-    it('of text around the value that would show', () => {
+    it('of an update the pass doesn’t know', () => {
       unchanged(
         component({
           creation: [
@@ -266,26 +310,7 @@ describe('foldLoneTexts', () => {
             'i0.ɵɵtext(1);',
             'i0.ɵɵelementEnd();',
           ],
-          update: [
-            'i0.ɵɵadvance();',
-            'i0.ɵɵtextInterpolate1("Total: ", ctx.a(), "");',
-          ],
-        }),
-      );
-    });
-
-    it('of two interpolations', () => {
-      unchanged(
-        component({
-          creation: [
-            'i0.ɵɵelementStart(0, "text");',
-            'i0.ɵɵtext(1);',
-            'i0.ɵɵelementEnd();',
-          ],
-          update: [
-            'i0.ɵɵadvance();',
-            'i0.ɵɵtextInterpolate2("", ctx.a(), " ", ctx.b(), "");',
-          ],
+          update: ['i0.ɵɵadvance();', 'i0.ɵɵtextInterpolate9(ctx.a());'],
         }),
       );
     });
@@ -398,7 +423,7 @@ describe('foldLoneTexts', () => {
       update: ['i0.ɵɵrepeater(ctx.items());'],
     }).replace('export class Card', `${row}\nexport class Card`);
     const folded = fold(code);
-    expect(folded).toContain(attribute('ctx.$implicit'));
+    expect(folded).toContain(interpolate('ctx.$implicit'));
     expect(folded).not.toContain('i0.ɵɵtext(1);');
   });
 
@@ -411,7 +436,7 @@ describe('foldLoneTexts', () => {
       ],
       update: ['i0.ɵɵadvance();', 'i0.ɵɵtextInterpolate(ctx.a());'],
     }).replace('consts: [[1, "label"]], ', '');
-    expect(fold(code)).toContain(attribute('ctx.a()'));
+    expect(fold(code)).toContain(interpolate('ctx.a()'));
   });
 
   it('folds a <text> whose classes no directive matches', () => {
@@ -426,29 +451,13 @@ describe('foldLoneTexts', () => {
     });
     expect(
       fold(code, { '@blotch/angular-lynx#Badge': [['', 'appBadge', '']] }),
-    ).toContain(attribute('ctx.a()'));
+    ).toContain(interpolate('ctx.a()'));
     // Nor one with no attributes at all.
     expect(
       fold(code.replace('"text", 0)', '"text")'), {
         '@blotch/angular-lynx#Badge': [['', 'appBadge', '']],
       }),
-    ).toContain(attribute('ctx.a()'));
-  });
-
-  it('folds an interpolation with only a prefix', () => {
-    const folded = fold(
-      component({
-        creation: [
-          'i0.ɵɵelementStart(0, "text");',
-          'i0.ɵɵtext(1);',
-          'i0.ɵɵelementEnd();',
-        ],
-        update: ['i0.ɵɵadvance();', 'i0.ɵɵtextInterpolate1(" ", ctx.a());'],
-      }),
-    );
-    expect(statementsOf(folded, 2)).toEqual([
-      attribute('ctx.a()', LONE_TEXT_SPACE_BEFORE_ATTRIBUTE),
-    ]);
+    ).toContain(interpolate('ctx.a()'));
   });
 
   describe('leaves the template', () => {
@@ -552,23 +561,5 @@ describe('foldLoneTexts', () => {
         );
       }
     });
-  });
-
-  it('has the runtime’s attribute names', () => {
-    const source = fs.readFileSync(
-      path.join(
-        import.meta.dirname,
-        '../../runtime/src/lib/renderer/lone-text.ts',
-      ),
-      'utf-8',
-    );
-    for (const [name, value] of Object.entries({
-      LONE_TEXT_ATTRIBUTE,
-      LONE_TEXT_SPACE_BEFORE_ATTRIBUTE,
-      LONE_TEXT_SPACE_AFTER_ATTRIBUTE,
-      LONE_TEXT_SPACES_ATTRIBUTE,
-    })) {
-      expect(source).toContain(`export const ${name} = '${value}';`);
-    }
   });
 });

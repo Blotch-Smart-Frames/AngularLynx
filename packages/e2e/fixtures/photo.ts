@@ -1,9 +1,11 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
+  AudioRecorderError,
   BarcodeScannerError,
   ImagePickerError,
   LYNX_ELEMENTS,
+  LynxAudioRecorder,
   LynxBarcodeScanner,
   LynxImagePicker,
   LynxMotion,
@@ -17,6 +19,12 @@ import {
  * A save that answers does so within a second.
  */
 const SAVE_LIMIT_MS = 20_000;
+
+/**
+ * How long "Rec" records: the maxDuration it starts with, which the shell's
+ * module ends the recording at by itself.
+ */
+const RECORD_MS = 1000;
 
 /**
  * An 8x8 red PNG for "Save": the photo library takes only an image it can
@@ -90,8 +98,10 @@ const upload = (blob: Blob): Promise<{ reply: string; bytes: number }> =>
  * `Motion: 9.8` on a phone at rest, or `Motion: none` without an
  * accelerometer. The Android emulator has one, so native/motion.yaml sees a
  * sample come through the shell's module and its event; the iOS Simulator
- * has none. The scan's status takes the rest of the row, and wraps there:
- * only the iOS flow reads it, on a wider screen.
+ * has none. "Rec", beside it, records from the microphone with
+ * LynxAudioRecorder (issue #922; see record()). The scan's status takes the
+ * rest of the row, and wraps there: only the iOS flow reads it, on a wider
+ * screen.
  */
 @Component({
   selector: 'app-photo',
@@ -160,6 +170,9 @@ const upload = (blob: Blob): Promise<{ reply: string; bytes: number }> =>
       <text flatten="false" (bindtap)="readMotion()"
         >Motion: {{ motion() }}</text
       >
+      <text flatten="false" style="margin-left: 16px;" (bindtap)="record()"
+        >Rec: {{ recorded() }}</text
+      >
       <text flatten="false" style="margin-left: 16px; flex: 1;"
         >Scan: {{ scanned() }}</text
       >
@@ -182,6 +195,8 @@ export class PhotoRoute {
   readonly #scanner = inject(LynxBarcodeScanner);
   readonly #motion = inject(LynxMotion);
   readonly motion = signal('tap');
+  readonly #recorder = inject(LynxAudioRecorder);
+  readonly recorded = signal('tap');
   readonly #photos = inject(LynxPhotoLibrary);
   readonly status = signal('none');
   readonly scanned = signal('none');
@@ -253,6 +268,34 @@ export class PhotoRoute {
         this.motion.set(Math.hypot(x, y, z).toFixed(1));
       });
     });
+  }
+
+  /**
+   * Records RECORD_MS from the microphone with LynxAudioRecorder (issue
+   * #922), which the app has because the harness gives it
+   * `permissions.microphone` (addMicrophone in src/scaffold.ts). The first
+   * tap asks for the microphone. The recording ends by itself at its
+   * maxDuration, which only the shell's meter does, and then the line reads
+   * `Rec: auto`, the clip's length and its size in bytes: a file the shell
+   * recorded AAC into (native/record-audio.yaml). The simulators record
+   * silence, which still makes a file. Otherwise it has the error's code.
+   */
+  async record(): Promise<void> {
+    this.recorded.set('…');
+    try {
+      const recording = await this.#recorder.start({ maxDuration: RECORD_MS });
+      await new Promise((resolve) => setTimeout(resolve, RECORD_MS + 1500));
+      // Read before stop(), which stops it either way.
+      const ended = recording.state() === 'stopped' ? 'auto' : 'late';
+      const clip = await recording.stop();
+      this.recorded.set(`${ended} ${clip.durationMs}ms ${clip.size}B`);
+    } catch (error) {
+      this.recorded.set(
+        error instanceof AudioRecorderError
+          ? `${error.code}, ${error.message}`
+          : (error as Error).message,
+      );
+    }
   }
 
   async scan(): Promise<void> {

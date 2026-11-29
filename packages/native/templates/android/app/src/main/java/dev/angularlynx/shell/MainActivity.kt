@@ -447,6 +447,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // and Play's advertising ID library.
             registerModule(TrackingModule.NAME, TrackingModule::class.java, null)
             // /angular-lynx:tracking
+            // angular-lynx:audio-recorder
+            // The microphone's recorder behind LynxAudioRecorder
+            // (AudioRecorderModule.kt), which asks for RECORD_AUDIO through
+            // this activity's prompt. An app whose angular.json doesn't set
+            // permissions.microphone is built without the module and these
+            // lines.
+            registerModule(AudioRecorderModule.NAME, AudioRecorderModule::class.java, permissionHost)
+            // /angular-lynx:audio-recorder
             // angular-lynx:nfc
             // NFC reader mode behind LynxNfc (NfcModule.kt), in this activity.
             // An app whose angular.json doesn't set permissions.nfc is built

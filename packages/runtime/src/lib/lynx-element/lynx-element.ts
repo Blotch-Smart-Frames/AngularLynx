@@ -1002,8 +1002,9 @@ export class LynxElement implements BaseLynxElement {
   #folded = false;
   /**
    * The text of this `<text>`'s only child, when the build plugin compiled
-   * `<text>{{ value }}</text>` to a binding of LONE_TEXT_ATTRIBUTE (see
-   * setLoneText): a string while it's drawn as this element's own `text`
+   * away the text node of `<text>{{ value }}</text>` (or of any one
+   * interpolation, `<text>Total: {{ n }}</text>`), so the interpolation
+   * writes this element (see setLoneText): a string while it's drawn as this element's own `text`
    * attribute, and the raw-text made for it once it can't be.
    *
    * A folded run (see #folded) still cost the main thread an Angular text
@@ -1665,7 +1666,10 @@ export class LynxElement implements BaseLynxElement {
     if (elements.length === 0) return;
     LynxElement.#unsettled = [];
     const registry = LynxElement.#byNativeId;
-    for (const el of elements) {
+    // Indexed: a `for…of` makes an iterator result for each element, an
+    // object of PrimJS's heap for every element the cycle made (issue #1012).
+    for (let i = 0; i < elements.length; i++) {
+      const el = elements[i]!;
       const id = el.#uniqueId;
       const entry = registry.get(id);
       if (entry === el) {
@@ -1992,9 +1996,10 @@ export class LynxElement implements BaseLynxElement {
   }
 
   /**
-   * @internal Sets the text of a `<text>` whose only child the build plugin
-   * compiled to LONE_TEXT_ATTRIBUTE (`<text>{{ value }}</text>`), collapsed
-   * as the renderer gives a text node's (see renderer.setValue). Where a
+   * @internal Sets the text of a `<text>` whose only child, an
+   * interpolation, the build plugin pointed at the `<text>` in place of a
+   * text node (`<text>{{ value }}</text>`, `<text>Total: {{ n }}</text>`),
+   * collapsed as the renderer gives a text node's (see renderer.setValue). Where a
    * folded run would be drawn, it's this element's `text` attribute, with no
    * child at all (see #loneText); anywhere else, or once it can't be, it's
    * the run's.
@@ -3955,11 +3960,98 @@ export class LynxElement implements BaseLynxElement {
     // of this element first (see #prepareInsert), and Lynx then can't find
     // the reference among the children and inserts nothing.
     if (newChild === refChild) return;
+    if (refChild !== null && this.#appendRow(newChild, refChild)) return;
     if (this.#holdsFlow()) {
       this.#flowInsert(newChild, refChild);
     } else {
       this.#attach(newChild, refChild);
     }
+  }
+
+  /**
+   * Inserts `newChild` the way an `@for` puts each row of a screen it builds
+   * in, and returns whether it did: a new element with nothing in it yet (a
+   * row's view or image) going before the anchor of a tail this element has
+   * out of place natively (see #appendsBeforeTail), so it's appended. It's
+   * what #flowInsert and #attach do for it, with the checks they make read
+   * here as fields: each of the dozen calls they make for it does nothing
+   * for such an element, and on PrimJS a call costs more than the work.
+   * With it, a screen of 15,000 views took about 8% less JavaScript to
+   * build under `node --jitless` (benchmarks/harness/node-mount.mjs), and
+   * mounted 7% faster on the iOS Simulator (issue #1012). Anything else
+   * takes the general path.
+   */
+  #appendRow(newChild: LynxElement, refChild: LynxElement): boolean {
+    if (__WEB__) return false;
+    // New, with nothing in it: in no parent to move it from (see
+    // #prepareInsert), and nothing in it that could form a cycle (see
+    // #wouldFormCycle) or that its new parent changes.
+    if (newChild.#jsParent !== undefined || newChild.#children !== null) {
+      return false;
+    }
+    // The tail it goes before is out of place already (see
+    // #appendsBeforeTail), which it never is in a text, an anonymous text or
+    // a <q>, nor outside change detection.
+    const displaced = LynxElement.#displacedTails.get(this);
+    if (
+      displaced === undefined ||
+      displaced[0] !== refChild ||
+      refChild.#jsParent !== this ||
+      !isInsideChangeDetection()
+    ) {
+      return false;
+    }
+    // Neither text nor an inline tag, which flow and are normalized (see
+    // #flowInsert and #needsNormalizingIn), nor an anchor, nor an element
+    // that passes or reads what's around it.
+    const tag = newChild.tagName;
+    if (
+      tag === 'comment' ||
+      tag === 'raw-text' ||
+      tag === 'text' ||
+      tag === 'list' ||
+      newChild === this ||
+      newChild.#folded ||
+      newChild.#inlineFlow ||
+      newChild.#webText ||
+      newChild.#passesTextStyles ||
+      newChild.#passedSizeSeen !== undefined ||
+      newChild.#quoteMarks !== null ||
+      newChild.#holdsQuote ||
+      newChild.#staticBlock !== null ||
+      newChild.#destroyed ||
+      newChild.#paintingDead
+    ) {
+      return false;
+    }
+    // No raw-text folded into this element needs a native one first (see
+    // #prepareInsert): a parent with a tail out of place is no text.
+    const children = this.#children!;
+    // From the end, where the tail is: a few anchors and elements at most.
+    const at = children.lastIndexOf(refChild);
+    /* v8 ignore next -- refChild is a child here (its #jsParent is this) */
+    if (at < 0) return false;
+    // Angular may have asked for its removal before putting it in (see
+    // #cancelPendingRemoval), which the size tells without hashing it.
+    const removals = LynxElement.#pendingRemovals;
+    if (removals.size !== 0) removals.delete(newChild);
+    // Both have native elements already: neither is a raw-text (see
+    // `element`), so the getter's check is skipped.
+    __AppendElement(this.#nativeRef!, newChild.#nativeRef!);
+    newChild.#jsParent = this;
+    // In before the tail, which moves up one: a step for each of its few
+    // children, where splice() makes an array of what it removes (and the
+    // build's Array.prototype.splice, which clears the slots an array
+    // vacates for PrimJS's collector, an arguments object too).
+    children.push(refChild);
+    for (let i = children.length - 1; i > at; i--)
+      children[i] = children[i - 1]!;
+    children[at] = newChild;
+    // As #flowInsert, for loose text already in this element.
+    if (this.#hasFlow && this.#holdsFlow()) {
+      LynxElement.#pendingFlow.add(this);
+    }
+    return true;
   }
 
   /**
@@ -5057,10 +5149,14 @@ export class LynxElement implements BaseLynxElement {
     LynxElement.#settleDisplacedTails();
     LynxElement.#tailInserts.clear();
     noteFlush();
-    if (LynxElement.#pendingClasses.size === 0) return;
-    const elements = [...LynxElement.#pendingClasses];
-    LynxElement.#pendingClasses.clear();
-    for (const el of elements) el.#writeDeferredClasses();
+    const pending = LynxElement.#pendingClasses;
+    if (pending.size === 0) return;
+    // Straight from the set, which each write takes its element out of (see
+    // #writeDeferredClasses), as forEach allows: a copy made with a spread
+    // made an iterator result for each element, an object of PrimJS's heap
+    // for every row of a screen built in one cycle (issue #1012).
+    pending.forEach((el) => el.#writeDeferredClasses());
+    pending.clear();
   }
 
   /**

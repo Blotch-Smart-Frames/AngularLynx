@@ -708,6 +708,17 @@ export const FLOWS: readonly Flow[] = [
     deviceFault: slowEventEditorLaunch,
   },
   {
+    file: 'record-audio.yaml',
+    description:
+      'records from the microphone with LynxAudioRecorder, after asking for it',
+    // Only the app's own builds have the audio recorder module, and only
+    // with angular.json's permissions.microphone, which the harness sets.
+    // Lynx Explorer answers unavailable.
+    only: { host: 'shell' },
+    // Through the canvas page, as motion.yaml.
+    deviceFault: stalledMetalCompiler,
+  },
+  {
     file: 'save-photo.yaml',
     description: 'saves a photo to the library with LynxPhotoLibrary',
     // Only the app's own builds have the photo library module. Lynx Explorer

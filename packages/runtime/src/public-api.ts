@@ -14,6 +14,15 @@ export { LynxAppState } from './lib/app-state';
 export type { LynxAppStateValue } from './lib/app-state';
 export { afterFrame } from './lib/animation/after-frame';
 export { LynxAnimation } from './lib/animation/animation';
+export { AudioRecorderError, LynxAudioRecorder } from './lib/audio-recorder';
+export type {
+  AudioClip,
+  AudioRecorderErrorCode,
+  AudioRecording,
+  AudioRecordingOptions,
+  AudioRecordingState,
+  MicrophonePermission,
+} from './lib/audio-recorder';
 export {
   BluetoothError,
   canonicalBluetoothUUID,

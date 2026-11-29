@@ -818,9 +818,9 @@ export const applyAngularRules = async (
     const built = trackSourceMap(compiled.code, compiled.map, (input) =>
       buildTransformedCode({
         // The main thread builds each template's static blocks with Lynx's
-        // element calls (static-blocks.ts), and binds each `<text>{{ value }}`
-        // text to its `<text>` (lone-texts.ts). The background thread never
-        // renders.
+        // element calls (static-blocks.ts), and points the interpolation of
+        // each `<text>` holding only one at the `<text>`, with no text node
+        // (lone-texts.ts). The background thread never renders.
         code: background ? input : foldTemplates(input, context.resourcePath),
         resourcePath: context.resourcePath,
         stylesheets: moduleStylesheets.get(context.resourcePath),

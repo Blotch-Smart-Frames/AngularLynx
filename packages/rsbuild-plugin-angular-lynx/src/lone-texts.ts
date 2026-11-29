@@ -1,4 +1,4 @@
-// cspell:words ɵɵdefineComponent ɵɵelementStart ɵɵelementEnd ɵɵdomElementStart ɵɵdomElementEnd ɵɵtext ɵɵadvance ɵɵtextInterpolate ɵɵattribute ɵɵlistener ɵɵdomListener
+// cspell:words ɵɵdefineComponent ɵɵelementStart ɵɵelementEnd ɵɵdomElementStart ɵɵdomElementEnd ɵɵtext ɵɵadvance ɵɵtextInterpolate ɵɵtextInterpolateV ɵɵattribute ɵɵinterpolateN ɵɵlistener ɵɵdomListener ɵɵpipe
 import * as ts from 'typescript';
 import { applyEdits, type Edit } from './source-map-edits.js';
 import {
@@ -19,31 +19,18 @@ import {
 } from './static-blocks.js';
 
 /**
- * The attribute a `<text>` whose only child is an interpolation is bound to
- * in place of Angular's text node: the runtime draws its value as the
- * `<text>`'s own `text` attribute (see the runtime's renderer/lone-text.ts,
- * which has its own copy that a test keeps the same).
- */
-export const LONE_TEXT_ATTRIBUTE = 'ng-lynx-text';
-
-/**
- * The same attribute for a value with whitespace before it, after it, or
- * both, which the runtime puts back as a space (see the runtime's copy):
- * a lone text loses it, but a `<text>` that goes in another text keeps it
- * between its run and the runs beside it.
- */
-export const LONE_TEXT_SPACE_BEFORE_ATTRIBUTE = 'ng-lynx-text-space-before';
-export const LONE_TEXT_SPACE_AFTER_ATTRIBUTE = 'ng-lynx-text-space-after';
-export const LONE_TEXT_SPACES_ATTRIBUTE = 'ng-lynx-text-spaces';
-
-/**
  * Instructions an element's creation can hold between its start and its
- * children that add no node: its own listeners.
+ * children that add no node: its own listeners. (The pipes after a text add
+ * none either: see loneTexts.)
  */
 const LISTENERS = new Set(['ɵɵlistener', 'ɵɵdomListener']);
 
-/** Whitespace the runtime collapses to one space. */
-const WHITESPACE = /^[ \t\n\r\f\v]*$/;
+/**
+ * The instructions that update a text node's value from an interpolation:
+ * `ɵɵtextInterpolate(v)`, `ɵɵtextInterpolate1(prefix, v, suffix)` up to
+ * `ɵɵtextInterpolate8`, and `ɵɵtextInterpolateV([…])` for more values.
+ */
+const TEXT_INTERPOLATION = /^ɵɵtextInterpolate(?:[1-8]|V)?$/;
 
 /** One statement of a block, with its instruction calls if it's made of them. */
 type Statement = {
@@ -52,8 +39,9 @@ type Statement = {
 };
 
 /**
- * Binds the text of each `<text>{{ value }}</text>` in a module's component
- * templates to the `<text>`, in place of the text node Angular makes for it.
+ * Gives the text of each `<text>` holding only an interpolation, such as
+ * `<text>{{ value }}</text>` or `<text>Total: {{ n }}</text>`, to the
+ * `<text>` itself, in place of the text node Angular makes for it.
  *
  * `<text>{{ value }}</text>` is the commonest element there is. Angular makes
  * its text a text node: a node in the view's data (`ɵɵtext`), a native text
@@ -64,22 +52,25 @@ type Statement = {
  * iOS Simulator (#1013). React Lynx's compiler makes a JSX text's lone
  * expression the `text` attribute of its `<text>`.
  *
- * So the text node goes, and its update becomes an attribute binding of
- * {@link LONE_TEXT_ATTRIBUTE} on the `<text>`, one binding in place of one,
- * which the runtime draws as the `text` attribute, and as a run of the
- * `<text>` whenever a run alone couldn't be drawn that way (see the runtime's
- * LynxElement.setLoneText). Its slot in the view stays, empty, as a static
- * block's do: renumbering the nodes after it would mean rewriting every
- * index in the template. The `ɵɵadvance()` before the binding selects the
- * `<text>` instead of the text, and the one after it moves one further.
+ * So the text node goes (`ɵɵtext`), and the interpolation stays exactly as
+ * Angular compiled it, with the `ɵɵadvance()` before it selecting the
+ * `<text>` instead of the text, and the one after it moving one further. An
+ * interpolation writes whatever node is selected, with the renderer's
+ * setValue (Angular's textBindingInternal), so the renderer is handed the
+ * `<text>` and the whole string, text around the values and its whitespace
+ * included, and draws it as the `<text>`'s own text (the runtime's
+ * renderer.setValue and LynxElement.setLoneText). The interpolation keeps its
+ * binding slots, one a value, and compares each value as it did: `vars` and
+ * every slot offset after it (pipes, pure functions) stay right, which an
+ * `ɵɵattribute` of an `ɵɵinterpolateN()` wouldn't, as it takes a slot more.
+ * The text node's slot in the view stays, empty, as a static block's do:
+ * renumbering the nodes after it would mean rewriting every index in the
+ * template.
  *
- * Only a Lynx `<text>` (not an HTML text tag) holding one interpolation and
- * nothing else, with no directive or component that could match it (a
- * component would project the text), and an interpolation whose text around
- * the value is whitespace at most: that's one space or none on each side
- * once the runtime collapses it, which the attribute's name says, and any
- * other text would take a binding more. i18n has instructions of its own,
- * so an i18n text is never one.
+ * Only a Lynx `<text>` (not an HTML text tag) holding one text and nothing
+ * else (but the pipes its interpolation uses), with no directive or component that could match it (a component
+ * would project the text). i18n has instructions of its own, so an i18n text
+ * is never one.
  *
  * @param code - The module's code as Angular compiled it.
  * @param filename - The module's path, for the parser.
@@ -207,7 +198,13 @@ const loneTexts = (
     let at = i + 1;
     while (at < calls.length && LISTENERS.has(calls[at]!.call.name)) at++;
     const text = calls[at];
-    const end = calls[at + 1];
+    // The pipes the text's interpolation uses are made after it, in the
+    // element (`<text>{{ price | currency }}</text>`).
+    let after = at + 1;
+    while (after < calls.length && calls[after]!.call.name === 'ɵɵpipe') {
+      after++;
+    }
+    const end = calls[after];
     // Its own statement, as Angular chains only the same instruction, and
     // a text's neighbors are the element's start and end.
     if (
@@ -225,53 +222,16 @@ const loneTexts = (
 };
 
 /**
- * Whether an interpolation's call writes its value alone, give or take
- * whitespace around it: the value, and the attribute that says which sides
- * had whitespace.
- */
-const loneValue = (
-  call: Call,
-): { value: ts.Expression; attribute: string } | null => {
-  if (call.name === 'ɵɵtextInterpolate' && call.args.length === 1) {
-    return { value: call.args[0]!, attribute: LONE_TEXT_ATTRIBUTE };
-  }
-  if (
-    call.name === 'ɵɵtextInterpolate1' &&
-    (call.args.length === 2 || call.args.length === 3)
-  ) {
-    const prefix = stringOf(call.args[0]);
-    const suffix = call.args.length === 3 ? stringOf(call.args[2]) : '';
-    if (
-      prefix !== null &&
-      suffix !== null &&
-      WHITESPACE.test(prefix) &&
-      WHITESPACE.test(suffix)
-    ) {
-      const attribute =
-        prefix && suffix
-          ? LONE_TEXT_SPACES_ATTRIBUTE
-          : prefix
-            ? LONE_TEXT_SPACE_BEFORE_ATTRIBUTE
-            : suffix
-              ? LONE_TEXT_SPACE_AFTER_ATTRIBUTE
-              : LONE_TEXT_ATTRIBUTE;
-      return { value: call.args[1]!, attribute };
-    }
-  }
-  return null;
-};
-
-/**
  * An `ɵɵadvance(n)` call's n, or null when it isn't a number.
  */
 const advanceOf = (call: Call): number | null =>
   call.args.length === 0 ? 1 : numberOf(call.args[0]);
 
 /**
- * The edits that bind one template function's lone texts to their
+ * The edits that give one template function's lone texts to their
  * `<text>`s: its text instructions out of the creation block, and in the
- * update block, each interpolation an attribute binding and the advances
- * around it one shorter and one longer.
+ * update block, the advances around each interpolation one shorter and one
+ * longer.
  */
 const foldTemplate = (
   fn: ts.FunctionExpression | ts.FunctionDeclaration,
@@ -308,11 +268,9 @@ const foldTemplate = (
     selectedAt.push(selected);
   }
 
-  // How much each advance statement's first and last call change by, and
-  // which interpolations become attribute bindings.
+  // How much each advance statement's first and last call change by.
   const firstDelta = new Map<number, number>();
   const lastDelta = new Map<number, number>();
-  const bound = new Map<number, { value: ts.Expression; attribute: string }>();
   const folded = new Set<number>();
   for (const index of candidates.keys()) {
     // The one statement that writes the text's slot, right after the
@@ -327,11 +285,13 @@ const foldTemplate = (
     if (writers.length !== 1) continue;
     const at = writers[0]!;
     const calls = statements[at]!.calls!;
-    const lone = calls.length === 1 ? loneValue(calls[0]!) : null;
+    // Angular chains only the same instruction, and each text needs its
+    // own advance, so a text's interpolation is a statement alone.
+    const interpolates =
+      calls.length === 1 && TEXT_INTERPOLATION.test(calls[0]!.name);
     const before = statements[at - 1];
-    if (!lone || before?.calls?.[0]?.name !== 'ɵɵadvance') continue;
+    if (!interpolates || before?.calls?.[0]?.name !== 'ɵɵadvance') continue;
     folded.add(index);
-    bound.set(at, lone);
     lastDelta.set(at - 1, (lastDelta.get(at - 1) ?? 0) - 1);
     // The next advance, if anything after it is bound, starts from the
     // `<text>` now rather than its text.
@@ -353,17 +313,8 @@ const foldTemplate = (
   // The creation block: each folded text's instruction goes.
   for (const index of folded) replace(candidates.get(index)!, '');
 
-  // The update block.
+  // The update block: only the advances around each interpolation change.
   statements.forEach((statement, i) => {
-    const lone = bound.get(i);
-    if (lone) {
-      const { namespace } = statement.calls![0]!;
-      replace(
-        statement.node,
-        `${namespace}.ɵɵattribute(${JSON.stringify(lone.attribute)}, ${lone.value.getText(sourceFile)});`,
-      );
-      return;
-    }
     const first = firstDelta.get(i) ?? 0;
     const last = lastDelta.get(i) ?? 0;
     if (first === 0 && last === 0) return;

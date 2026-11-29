@@ -1096,22 +1096,22 @@ describe('the Share Extension', () => {
         NSExtensionActivationSupportsWebURLWithMaxCount: 1,
       },
     ],
-    [['image/*'], { NSExtensionActivationSupportsImageWithMaxCount: 10 }],
+    [['image/*'], { NSExtensionActivationSupportsImageWithMaxCount: 100 }],
     [
       ['image/png'],
       {
-        NSExtensionActivationSupportsImageWithMaxCount: 10,
+        NSExtensionActivationSupportsImageWithMaxCount: 100,
       },
     ],
-    [['video/mp4'], { NSExtensionActivationSupportsMovieWithMaxCount: 10 }],
+    [['video/mp4'], { NSExtensionActivationSupportsMovieWithMaxCount: 100 }],
     [
       ['application/pdf'],
-      { NSExtensionActivationSupportsFileWithMaxCount: 10 },
+      { NSExtensionActivationSupportsFileWithMaxCount: 100 },
     ],
     [
       ['text/*'],
       {
-        NSExtensionActivationSupportsFileWithMaxCount: 10,
+        NSExtensionActivationSupportsFileWithMaxCount: 100,
         NSExtensionActivationSupportsText: true,
         NSExtensionActivationSupportsWebPageWithMaxCount: 1,
         NSExtensionActivationSupportsWebURLWithMaxCount: 1,
@@ -1120,9 +1120,9 @@ describe('the Share Extension', () => {
     [
       ['*/*'],
       {
-        NSExtensionActivationSupportsFileWithMaxCount: 10,
-        NSExtensionActivationSupportsImageWithMaxCount: 10,
-        NSExtensionActivationSupportsMovieWithMaxCount: 10,
+        NSExtensionActivationSupportsFileWithMaxCount: 100,
+        NSExtensionActivationSupportsImageWithMaxCount: 100,
+        NSExtensionActivationSupportsMovieWithMaxCount: 100,
         NSExtensionActivationSupportsText: true,
         NSExtensionActivationSupportsWebPageWithMaxCount: 1,
         NSExtensionActivationSupportsWebURLWithMaxCount: 1,
@@ -1157,7 +1157,7 @@ describe('the Share Extension', () => {
         '\t\t\t<key>NSExtensionActivationDictionaryVersion</key>',
         '\t\t\t<integer>2</integer>',
         '\t\t\t<key>NSExtensionActivationSupportsImageWithMaxCount</key>',
-        '\t\t\t<integer>10</integer>',
+        '\t\t\t<integer>100</integer>',
         '\t\t\t<key>NSExtensionActivationSupportsText</key>',
         '\t\t\t<true/>',
         '\t\t\t<key>NSExtensionActivationSupportsWebPageWithMaxCount</key>',

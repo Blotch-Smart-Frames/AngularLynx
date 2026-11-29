@@ -799,9 +799,11 @@ export const shareActivationRule = (
   const rule: Record<string, boolean | number> = {
     NSExtensionActivationDictionaryVersion: 2,
   };
-  // The most of each kind one share hands over, as Apple's own extensions
-  // allow: enough for a selection of photos.
-  const most = 10;
+  // The most of each kind iOS offers the app for. It only decides whether
+  // the app shows in the share sheet: the extension's 20 MiB of files per
+  // share is what limits a share, so this is high enough that a selection
+  // of small photos that fits is never refused for its count alone.
+  const most = 100;
   if (
     mimeTypes.some(
       (type) => type === '*/*' || type === 'text/*' || type === 'text/plain',

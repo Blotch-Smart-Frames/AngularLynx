@@ -93,7 +93,7 @@ Lynx has its own CSS engine. It supports most layout CSS, but its defaults diffe
 - **Elements stack vertically** by default (`display: linear`). Add `display: flex` (Tailwind's `flex`) for flexbox.
 - **`box-sizing` is `border-box`**, and margins don't collapse.
 - **Only `font-size` is inherited.** A `font-size` on a `<view>` reaches the `<text>` inside it, but a `color` there doesn't color it.
-- **`rem` is 14px**, not 16px.
+- **`rem` is 14px**, not 16px. The [UI components' theme](/dolan/theming) makes it 16px.
 - **Some features are missing:** `:hover`, `::before`, `@media` and `!important`.
 
 [CSS on Lynx](/guide/styling/) covers every difference. [Tailwind CSS](/guide/tailwindcss) 4 works as on the web: the build adapts its CSS for Lynx.

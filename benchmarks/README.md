@@ -107,7 +107,10 @@ python3 harness/summarize.py results/ios/scroll-*.csv
 # 7. The tap benchmarks: builds both apps for each benchmark (the tap,
 #    update and busy screens, and the Pokédex for the first tap), and runs
 #    them with the tapper, one installed at a time beside its runner, as in
-#    step 5
+#    step 5. The scroll test's runner comes off first, to leave room for the
+#    tapper's under the free team's three apps; step 5 left a benchmark app
+#    on, which keeps the team trusted meanwhile
+xcrun devicectl device uninstall app --device <UDID> com.angularlynx.bench.scroll.xctrunner
 python3 harness/ios_tap_session.py --device <UDID> --rival react-lynx --runs 10
 python3 harness/ios_tap_session.py --device <UDID> --rival react-lynx --handler main-thread --runs 10
 python3 harness/summarize_taps.py results/ios/tap-*.csv results/ios/update-*.csv results/ios/busy-*.csv results/ios/first-tap-*.csv

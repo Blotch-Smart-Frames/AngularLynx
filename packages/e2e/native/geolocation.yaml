@@ -9,6 +9,11 @@
 # the coordinates proves the shell registered the module, asked, and read
 # Core Location or LocationManager. A host without the module shows
 # "unavailable", which the flow doesn't accept.
+#
+# It runs after wifi.yaml (FLOWS in src/native/maestro.ts): the location it
+# grants stays for the rest of the session, and wifi.yaml's Android read
+# expects an app that hasn't been granted it. On iOS, wifi.yaml's read has
+# then answered the prompt already, so this flow sees the coordinates at once.
 appId: ${APP_ID}
 ---
 - setLocation:

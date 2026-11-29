@@ -16,18 +16,27 @@ import dev.angularlynx.shell.HostElementUI
 class NativeSheet(context: LynxContext) : HostElementUI(context) {
     private var dialog: BottomSheetDialog? = null
 
-    /** Whether the app is closing the sheet, which mustn't come back to it as an event. */
+    /**
+     * The app's `open`, which can change before the dismissal has finished: true then opens the
+     * sheet again once it has gone.
+     */
+    private var open = false
+
+    /**
+     * Whether the app is closing the sheet, which mustn't come back to it as an event. Until the
+     * dismiss listener has run: Dialog posts it to a handler, after `dismiss()` returns.
+     */
     private var closing = false
 
     @LynxProp(name = "open")
     fun setOpen(open: Boolean) {
+        this.open = open
         val dialog = dialog
         if (open && dialog == null) {
             show()
-        } else if (!open && dialog != null) {
+        } else if (!open && dialog != null && !closing) {
             closing = true
             dialog.dismiss()
-            closing = false
         }
     }
 
@@ -43,7 +52,11 @@ class NativeSheet(context: LynxContext) : HostElementUI(context) {
         sheet.setOnDismissListener {
             this.dialog = null
             returnChildren()
-            if (!closing) {
+            if (closing) {
+                closing = false
+                if (open) show()
+            } else {
+                open = false
                 // A map Lynx can add to: it puts the event's own keys in the detail.
                 lynxContext.eventEmitter.sendCustomEvent(LynxDetailEvent(sign, "close", hashMapOf<String, Any>()))
             }

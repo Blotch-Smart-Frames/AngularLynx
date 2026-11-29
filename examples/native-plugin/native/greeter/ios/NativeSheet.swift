@@ -9,16 +9,22 @@ import UIKit
 /// keeps the children's taps reaching Lynx there.
 final class NativeSheet: HostElementUI, UISheetPresentationControllerDelegate {
   private var sheet: UIViewController?
+  /// The app's `open`, which can change while the sheet is still animating
+  /// away: true then opens it again once it has gone.
+  private var open = false
+  /// Whether the app's dismissal of the sheet is under way.
+  private var dismissing = false
 
   @objc static func propSetterLookUp() -> [[String]] {
     [["open", NSStringFromSelector(#selector(setOpen(_:requestReset:)))]]
   }
 
   @objc func setOpen(_ value: Any?, requestReset: Bool) {
-    let open = requestReset ? false : (value as? Bool ?? false)
+    open = requestReset ? false : (value as? Bool ?? false)
     if open, sheet == nil {
       present()
-    } else if !open, let sheet {
+    } else if !open, let sheet, !dismissing {
+      dismissing = true
       sheet.dismiss(animated: true) { [weak self] in self?.closed() }
     }
   }
@@ -39,16 +45,20 @@ final class NativeSheet: HostElementUI, UISheetPresentationControllerDelegate {
   }
 
   /// Gives the children back to the page once the sheet has gone, however it
-  /// closed.
+  /// closed, and opens it again if the app's `open` went back to true
+  /// meanwhile.
   private func closed() {
     guard sheet != nil else { return }
     sheet = nil
+    dismissing = false
     returnChildren()
+    if open { present() }
   }
 
   /// A swipe down or a tap outside closed it: the app's `open` is still true,
   /// so it hears of it.
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+    open = false
     closed()
     context?.eventEmitter?.send(LynxDetailEvent(name: "close", targetSign: sign, detail: [:]))
   }

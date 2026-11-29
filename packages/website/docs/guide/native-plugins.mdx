@@ -272,16 +272,20 @@ import UIKit
 
 final class NativeSheet: HostElementUI, UISheetPresentationControllerDelegate {
   private var sheet: UIViewController?
+  // The app's `open`, which may turn true again while the sheet animates away.
+  private var open = false
+  private var dismissing = false
 
   @objc static func propSetterLookUp() -> [[String]] {
     [["open", NSStringFromSelector(#selector(setOpen(_:requestReset:)))]]
   }
 
   @objc func setOpen(_ value: Any?, requestReset: Bool) {
-    let open = requestReset ? false : (value as? Bool ?? false)
+    open = requestReset ? false : (value as? Bool ?? false)
     if open, sheet == nil {
       present()
-    } else if !open, let sheet {
+    } else if !open, let sheet, !dismissing {
+      dismissing = true
       sheet.dismiss(animated: true) { [weak self] in self?.closed() }
     }
   }
@@ -301,11 +305,14 @@ final class NativeSheet: HostElementUI, UISheetPresentationControllerDelegate {
   private func closed() {
     guard sheet != nil else { return }
     sheet = nil
+    dismissing = false
     returnChildren()
+    if open { present() }
   }
 
   // A swipe down closed it: tell the app, whose `open` is still true.
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+    open = false
     closed()
     context?.eventEmitter?.send(LynxDetailEvent(name: "close", targetSign: sign, detail: [:]))
   }
@@ -318,9 +325,22 @@ On Android, `HostElementUI` is a `UIView` (Lynx's), and `showChildren(container)
 class NativeSheet(context: LynxContext) : HostElementUI(context) {
     private var dialog: BottomSheetDialog? = null
 
+    // The app's `open`, which may turn true again before the dismiss listener runs.
+    private var open = false
+
+    // The app closed it: Dialog posts the dismiss listener, so this lasts until it runs.
+    private var closing = false
+
     @LynxProp(name = "open")
     fun setOpen(open: Boolean) {
-        if (open && dialog == null) show() else if (!open) dialog?.dismiss()
+        this.open = open
+        val dialog = dialog
+        if (open && dialog == null) {
+            show()
+        } else if (!open && dialog != null && !closing) {
+            closing = true
+            dialog.dismiss()
+        }
     }
 
     private fun show() {
@@ -331,6 +351,14 @@ class NativeSheet(context: LynxContext) : HostElementUI(context) {
         sheet.setOnDismissListener {
             dialog = null
             returnChildren()
+            if (closing) {
+                closing = false
+                if (open) show()
+            } else {
+                // A swipe down, a tap outside or back closed it: tell the app.
+                open = false
+                lynxContext.eventEmitter.sendCustomEvent(LynxDetailEvent(sign, "close", hashMapOf<String, Any>()))
+            }
         }
         sheet.show()
         dialog = sheet

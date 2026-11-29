@@ -1195,6 +1195,13 @@ export const checkIosResources = (
     string,
     { readonly by: string; readonly root?: string }
   >();
+  // Each strings table by name, in lowercase, to whether it's a string
+  // catalog (`.xcstrings`) and what has it: Xcode refuses a catalog beside
+  // `.strings` or `.stringsdict` tables of the same name, in any language.
+  const tables = new Map<
+    string,
+    { readonly catalog: boolean; readonly by: string }
+  >();
   // What Xcode writes at the top of every app, beside the copied files:
   // the catalogs compiled into one, and the bundle's type and creator.
   files.set('assets.car', { by: "the app's compiled asset catalog" });
@@ -1240,6 +1247,23 @@ export const checkIosResources = (
         bundle === -1
           ? undefined
           : path.posix.join(plugin.name, ...parts.slice(0, bundle + 1));
+      const table = /^(.+)\.(xcstrings|strings|stringsdict)$/.exec(
+        parts.at(-1)!,
+      );
+      if (bundle === -1 && table !== null) {
+        const catalog = table[2] === 'xcstrings';
+        const named = tables.get(table[1]!.toLowerCase());
+        if (named === undefined) {
+          tables.set(table[1]!.toLowerCase(), {
+            catalog,
+            by: `the plugin file ${file}`,
+          });
+        } else if (named.catalog !== catalog) {
+          throw new NativeConfigError(
+            `The native plugin file ${file} and ${named.by} are a string catalog and a strings table both named ${table[1]}, which Xcode refuses in one app: give the plugin's table a name of its own.`,
+          );
+        }
+      }
       const other = files.get(name.toLowerCase());
       if (other === undefined) {
         files.set(name.toLowerCase(), {

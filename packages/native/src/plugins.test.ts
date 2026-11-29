@@ -756,6 +756,25 @@ describe('checkIosResources', () => {
       'is copied into the app as PrivacyInfo.xcprivacy, as the shell file PrivacyInfo.xcprivacy is.',
     );
 
+    // A string catalog can't share its table's name with a .strings or
+    // .stringsdict table, in any language.
+    plugin('native/j', only('ios', {}), { 'ios/Localizable.xcstrings': '{}' });
+    plugin('native/k', only('ios', {}), {
+      'ios/Greeter.xcstrings': '{}',
+      'ios/fr.lproj/Localizable.stringsdict': '',
+    });
+    expect(() =>
+      checkIosResources(read('native/a', 'native/j'), appDir()),
+    ).toThrow(
+      'The native plugin file j/ios/Localizable.xcstrings and the plugin file a/ios/en.lproj/Localizable.strings are a string catalog and a strings table both named Localizable, which Xcode refuses in one app',
+    );
+    expect(() =>
+      checkIosResources(read('native/j', 'native/k'), appDir()),
+    ).toThrow('both named Localizable');
+    expect(() =>
+      checkIosResources(read('native/b', 'native/k'), appDir()),
+    ).not.toThrow();
+
     // Xcode writes these at the top of every app: the compiled catalogs and
     // the bundle's type.
     plugin('native/h', only('ios', {}), { 'ios/Prebuilt/Assets.car': '' });
@@ -1328,6 +1347,15 @@ describe('checkJvmPackages', () => {
     expect(() => checkJvmPackages(read('native/between'))).toThrow(
       "The native plugin file between/Helper.java is in the shell's package",
     );
+    // A comment after a dot leaves a space there, which the whole name
+    // spans, as Java's and Kotlin's do.
+    plugin('native/dot', only('android', {}), {
+      'android/Helper.java':
+        'package dev./* note */angularlynx.shell;\nclass Helper {}',
+    });
+    expect(() => checkJvmPackages(read('native/dot'))).toThrow(
+      "The native plugin file dot/Helper.java is in the shell's package",
+    );
   });
 
   it('reads a /* in a line comment or a string as text, so the package after it counts', () => {
@@ -1343,15 +1371,6 @@ describe('checkJvmPackages', () => {
     });
     expect(() => checkJvmPackages(read('native/string'))).toThrow(
       "The native plugin file string/Helper.kt is in the shell's package",
-    );
-    // A comment after a dot leaves a space there, which the whole name
-    // spans, as Java's and Kotlin's do.
-    plugin('native/dot', only('android', {}), {
-      'android/Helper.java':
-        'package dev./* note */angularlynx.shell;\nclass Helper {}',
-    });
-    expect(() => checkJvmPackages(read('native/dot'))).toThrow(
-      "The native plugin file dot/Helper.java is in the shell's package",
     );
   });
 

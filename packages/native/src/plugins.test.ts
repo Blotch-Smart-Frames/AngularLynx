@@ -479,6 +479,11 @@ describe('androidResources', () => {
         'res/drawable-hdpi/photo.9.png': '',
         'res/font/source_sans.ttf': '',
         'res/.DS_Store': '',
+        // Gradle's merger skips these too.
+        'res/drawable/Thumbs.db': '',
+        'res/values/colors.xml~': '',
+        'res/values/picasa.ini': '',
+        'res/_drafts/old.png': '',
       }).map(({ type, name, file }) => `${type}/${name} ${file}`),
     ).toEqual([
       'drawable/ic_wave res/res/drawable/ic_wave.xml',

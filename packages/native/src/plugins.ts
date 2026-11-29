@@ -930,7 +930,7 @@ export const androidResources = (
   resDir: string,
   label: string,
 ): readonly AndroidResource[] =>
-  visibleEntries(resDir).flatMap((folderName) => {
+  mergedEntries(resDir).flatMap((folderName) => {
     const folder = path.join(resDir, folderName);
     const folderLabel = path.posix.join(label, folderName);
     if (!isFolder(folder)) {
@@ -944,7 +944,7 @@ export const androidResources = (
         `${folderLabel} is not a folder Android reads resources from, such as values/, values-night/, drawable/ or font/.`,
       );
     }
-    return visibleEntries(folder).flatMap((fileName) => {
+    return mergedEntries(folder).flatMap((fileName) => {
       const file = path.join(folder, fileName);
       const fileLabel = path.posix.join(folderLabel, fileName);
       if (isFolder(file)) {
@@ -976,6 +976,19 @@ export const androidResources = (
  * A folder's entries, sorted, without the hidden ones (`.DS_Store`), which
  * Gradle skips too.
  */
+/**
+ * A resource folder's entries that Gradle's resource merger reads: without
+ * those its default filter skips, `!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:
+ * !CVS:!thumbs.db:!picasa.ini:!*~` (`PatternBasedFileFilter`), whatever their
+ * capitals, such as the `Thumbs.db` Windows leaves beside images.
+ */
+const mergedEntries = (dir: string): readonly string[] =>
+  visibleEntries(dir).filter(
+    (name) =>
+      !/\.scc$|~$|^(?:cvs|thumbs\.db|picasa\.ini)$/i.test(name) &&
+      !(name.startsWith('_') && isFolder(path.join(dir, name))),
+  );
+
 const visibleEntries = (dir: string): readonly string[] =>
   readdirSync(dir)
     .filter((name) => !name.startsWith('.'))

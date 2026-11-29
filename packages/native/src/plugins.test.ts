@@ -890,6 +890,23 @@ describe('iosPluginsSwift', () => {
     expect(swift).toContain('  weak var viewController: UIViewController?');
   });
 
+  it('puts a class named for a Swift keyword in backticks, as its declaration is', () => {
+    plugin(
+      'native/keywords',
+      only('ios', {
+        modules: { Switch: 'switch' },
+        elements: { 'native-in': 'in' },
+      }),
+    );
+    const swift = iosPluginsSwift(read('native/keywords'));
+    expect(swift).toContain(
+      'config.register(`switch`.self, withName: "Switch", param: pluginHost)',
+    );
+    expect(swift).toContain(
+      'config.registerUI(`in`.self, withName: "native-in")',
+    );
+  });
+
   it('makes no host for elements alone', () => {
     plugin(
       'native/elements',

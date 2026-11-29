@@ -78,6 +78,11 @@ export PATH="$work/depot_tools:$PATH"
 # depot_tools updates itself on every run otherwise, so two builds of the
 # same revision could use different tools.
 export DEPOT_TOOLS_UPDATE=0
+# Without updates, a fresh clone never sets up its own Python either, and
+# gn's wrapper then stops with "python3_bin_reldir.txt not found" (as on a CI
+# runner; a Mac that had run depot_tools before already had it). This sets it
+# up without updating depot_tools.
+"$work/depot_tools/ensure_bootstrap"
 
 # The ANGLE solution, with iOS's dependencies. --no-history keeps the
 # checkout to the pinned revisions. A dep's name has the solution's folder in

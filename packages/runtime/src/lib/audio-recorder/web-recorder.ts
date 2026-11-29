@@ -173,6 +173,8 @@ type Session = {
   recorded: number;
   /** When it last started or resumed, or undefined while paused. */
   since: number | undefined;
+  /** Whether the recorder has been asked to stop, and its stop event is due. */
+  ending: boolean;
   /** Whether stop() or cancel() asked it to end, rather than it ending itself. */
   requested: boolean;
   canceled: boolean;
@@ -226,6 +228,9 @@ export const browserHost = (web: WebWindow): RecorderHost => {
    * pausing past its limit: `ending`, which settles once the recorder stops.
    */
   const pause = (s: Session): 'paused' | 'ending' | 'not recording' => {
+    // Already ending at its maxDuration, the tick or a hidden page having
+    // got there first: the caller waits for the end as well.
+    if (s.ending && !s.settled) return 'ending';
     if (s.since === undefined || s.requested || s.settled) {
       return 'not recording';
     }
@@ -246,6 +251,7 @@ export const browserHost = (web: WebWindow): RecorderHost => {
     if (!s.settled && s.recorder.state !== 'inactive') {
       s.recorded = elapsed(s);
       s.since = undefined;
+      s.ending = true;
       s.recorder.stop();
     }
     return s.done;
@@ -328,6 +334,7 @@ export const browserHost = (web: WebWindow): RecorderHost => {
       timer: undefined,
       recorded: 0,
       since: now(),
+      ending: false,
       requested: false,
       canceled: false,
       done,

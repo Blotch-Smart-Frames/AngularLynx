@@ -610,6 +610,30 @@ describe('the web preview recorder', () => {
     ]);
   });
 
+  it('waits for a recording the tick began ending before a pause came', async () => {
+    const host = browserHost(fakeWindow() as never);
+    const { sink: s, events } = sink();
+    await host.start(1, { maxDuration: 500 }, s);
+    let stopNow: (() => void) | undefined;
+    const stop = stopRecorder;
+    stopRecorder = (recorder) => {
+      stopNow = () => stop(recorder);
+    };
+    vi.setSystemTime(600);
+    tick();
+    let paused = false;
+    const pausing = host.pause().then(() => {
+      paused = true;
+    });
+    await Promise.resolve();
+    expect(paused).toBe(false);
+    stopNow!();
+    await pausing;
+    expect(events).toEqual([
+      { clip: expect.objectContaining({ durationMs: 600 }) },
+    ]);
+  });
+
   it("ends a recording hidden past its maxDuration, without saying it's paused", async () => {
     const host = browserHost(fakeWindow() as never);
     const { sink: s, events } = sink();

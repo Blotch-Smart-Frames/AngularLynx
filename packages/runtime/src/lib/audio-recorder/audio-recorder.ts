@@ -475,6 +475,15 @@ export class LynxAudioRecorder {
   }
 
   /**
+   * Sets what asking found out. A read that started before, even while this
+   * asked, can't overwrite it.
+   */
+  #decide(permission: MicrophonePermission): void {
+    this.#asked++;
+    this.#permission.set(permission);
+  }
+
+  /**
    * Asks the person for the microphone, if they haven't been asked, and
    * resolves with the {@link permission} after they answer. Once they've
    * refused, the system doesn't ask again: it stays `denied` until they
@@ -487,9 +496,9 @@ export class LynxAudioRecorder {
   async requestPermission(): Promise<MicrophonePermission> {
     this.#asked++;
     try {
-      this.#permission.set(await this.#host.requestPermission());
+      this.#decide(await this.#host.requestPermission());
     } catch {
-      this.#permission.set('unsupported');
+      this.#decide('unsupported');
     }
     return this.#permission();
   }
@@ -533,14 +542,14 @@ export class LynxAudioRecorder {
     } catch (error) {
       this.#open = undefined;
       if (error instanceof AudioRecorderError && error.code === 'denied') {
-        this.#permission.set('denied');
+        this.#decide('denied');
       }
       if (error instanceof AudioRecorderError && error.code === 'unavailable') {
-        this.#permission.set('unsupported');
+        this.#decide('unsupported');
       }
       throw error;
     }
-    this.#permission.set('granted');
+    this.#decide('granted');
     return recording.handle;
   }
 }

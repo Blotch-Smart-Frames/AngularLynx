@@ -1,6 +1,6 @@
 # Pick a Photo
 
-Lynx has no `<input type="file">`, so a web app's way of choosing a photo doesn't work in a Lynx app. `LynxImagePicker` opens the phone's own photo picker instead, and hands back the photo as a `Blob`, which the upload libraries you already use, such as Firebase Storage, can send as it is.
+Lynx has no `<input type="file">`, so a web app's way of choosing a photo doesn't work in a Lynx app. `LynxImagePicker` opens the phone's own photo picker instead, or its camera to take a new photo, and hands back the photo as a `Blob`, which the upload libraries you already use, such as Firebase Storage, can send as it is.
 
 ## Let someone pick a photo
 
@@ -50,6 +50,42 @@ export class ProfilePicture {
 
 To show the photo, give an `<image>` its object URL, as you'd give an `<img>` one on the web. The `<image>` element can't load a `blob:` URL itself, so AngularLynx hands it the photo's bytes as a `data:` URL instead. That copies the whole photo, so pick it scaled down, as above, when you only show it.
 
+## Take a photo with the camera
+
+`source: 'camera'` opens the camera instead of the library, for the "Take Photo" beside "Choose from Library":
+
+```typescript
+async takePicture(): Promise<void> {
+  const taken = await this.#picker.pick({
+    source: 'camera',
+    maxDimension: 1024,
+  });
+  if (!taken) return; // They closed the camera.
+  URL.revokeObjectURL(this.photo());
+  this.photo.set(URL.createObjectURL(taken.blob));
+}
+```
+
+Add it to the `ProfilePicture` above, beside "Change picture":
+
+```html
+<view (bindtap)="takePicture()">
+  <text>Take picture</text>
+</view>
+```
+
+It resolves the same way: with `{ blob, name, type }`, or with `null` when the person closes the camera without taking a photo. A photo from the camera always comes back as a JPEG, upright and without the camera's metadata, such as where it was taken, named for when it was taken, such as `IMG_20261129_142305.jpg`.
+
+The camera needs a reason, which iOS shows when it asks the person. Set `permissions.camera` in the build target's options in angular.json:
+
+```json title="angular.json"
+"options": {
+  "permissions": { "camera": "Take a photo of the receipt" }
+}
+```
+
+Without it, the app has no camera code at all, and `pick({ source: 'camera' })` rejects with `unavailable`: App Store Connect turns away an app whose code uses the camera without a reason (ITMS-90683), so the native apps leave it out. The same setting turns on [`LynxBarcodeScanner`](/api/angular-lynx/barcode-scanner).
+
 ## Upload it
 
 The `Blob` goes straight into an upload. With Firebase Storage:
@@ -94,14 +130,21 @@ Both send the bytes through AngularLynx's `fetch` and `XMLHttpRequest`, which pa
 - **On Android,** the Photo Picker, which needs no permission either. Phones on Android 10 and older without it get it from Google Play services, or else the system's file picker.
 - **In the [web preview](/guide/glossary#web-preview),** the browser's file dialog, from an `<input type="file" accept="image/*">`. Browsers open it only in answer to a tap, so call `pick()` from a tap handler, not after waiting for something else.
 
+With `source: 'camera'`:
+
+- **On iOS,** the system camera (`UIImagePickerController`). The first time, iOS asks the person whether the app may use the camera, with your `permissions.camera` reason. The iOS Simulator has no camera, so there `pick()` rejects with `unavailable`.
+- **On Android,** the phone's camera app. The first time, Android asks the person whether the app may use the camera: it declares the camera permission for `permissions.camera`, and Android won't open the camera app for an app that declares it until the person allows it.
+- **In the web preview,** the same input with `capture="environment"`, which a phone's browser opens the back camera for. A desktop browser shows its file dialog.
+
 ## When it doesn't return a photo
 
 Closing the picker isn't an error: `pick()` resolves with `null`. It rejects with an `ImagePickerError`, whose `code` says why:
 
-| `code`        | When                                                                                                              |
-| ------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `unavailable` | The host has no photo picker: only the apps `--platform` builds (`ng build` or `ng serve`) and the web preview do |
-| `failed`      | The picker couldn't open, one was already open, or the picked photo couldn't be read or decoded                   |
+| `code`        | When                                                                                                                                                                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unavailable` | The host has no photo picker: only the apps `--platform` builds (`ng build` or `ng serve`) and the web preview do. For the camera, also an app without `permissions.camera`, and a device without a camera, such as the iOS Simulator |
+| `denied`      | The person didn't let the app use the camera. They can change that in the app's settings                                                                                                                                              |
+| `failed`      | The picker couldn't open, one was already open, or the picked photo couldn't be read or decoded                                                                                                                                       |
 
 :::info Lynx Explorer
 Lynx Explorer has no photo picker, so there `pick()` rejects with `unavailable`. Try it on a simulator, emulator or phone with [`ng serve --platform ios` or `--platform android`](/guide/native-apps#develop-in-the-real-app-with-ng-serve), or in the web preview. To use it in your own native app, see [Embed in a Native App](/guide/embedding/app-features#let-someone-pick-a-photo).
@@ -109,7 +152,36 @@ Lynx Explorer has no photo picker, so there `pick()` rejects with `unavailable`.
 
 ## Test it
 
-In a spec there's no picker to tap through, so provide a stand-in that resolves with the photo the test needs:
+In a spec there's no picker to tap through or camera to point. The testing library's fake picker hands the app the photo you give it: `setPickedImage()` for the library, `setTakenPhoto()` for the camera, `null` for a person who closes it, and `failImagePicker(code)` to reject:
+
+```typescript title="src/app/profile-picture.test.ts"
+import {
+  fireEvent,
+  imagePickerRequests,
+  render,
+  screen,
+  setTakenPhoto,
+  waitForUpdate,
+} from '@blotch/angular-lynx-testing-library';
+import { ProfilePicture } from './profile-picture';
+
+// ProfilePicture with the takePicture() action from "Take a photo with the camera".
+it('takes a photo with the camera', async () => {
+  await render(ProfilePicture);
+  setTakenPhoto({ name: 'me.jpg', content: new Uint8Array([0xff, 0xd8]) });
+
+  fireEvent.tap(screen.getByText('Take picture'));
+  await waitForUpdate();
+
+  expect(imagePickerRequests()).toEqual([
+    { source: 'camera', maxDimension: 1024 },
+  ]);
+});
+```
+
+The fake hands back the bytes as you gave them, without scaling or re-encoding them; `imagePickerRequests()` lists what the app asked for. Until a spec gives it a photo, `pick()` rejects with `unavailable`, as in Lynx Explorer.
+
+Or provide a stand-in that resolves with the photo the test needs:
 
 ```typescript title="src/app/profile-picture.test.ts"
 import { LynxImagePicker } from '@blotch/angular-lynx';
@@ -139,7 +211,7 @@ it('shows the picked photo', async () => {
 });
 ```
 
-Return `null` from the stand-in to test what happens when the person closes the picker. Without a stand-in, `pick()` rejects with `unavailable`, as in Lynx Explorer.
+Return `null` from the stand-in to test what happens when the person closes the picker.
 
 ## Related
 

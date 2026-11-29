@@ -104,7 +104,7 @@ class LynxWifi {
 Resolves the network the phone is on, `{ ssid, bssid? }`, or `null` when it isn't on Wi-Fi. The BSSID, the access point's hardware address, is in lowercase, and missing when the platform hides it.
 
 - **iOS:** `NEHotspotNetwork.fetchCurrent`. The first call asks for the person's location, with `permissions.location`'s reason, and iOS gives the network only with Precise Location on. It rejects with `denied` when the person says no.
-- **Android:** `WifiManager`, once the app has `ACCESS_FINE_LOCATION` and Location is on. **The Android app doesn't ask for the permission yet** ([#990](https://github.com/Blotch-Smart-Frames/AngularLynx/issues/990)), so it rejects with `denied`, saying `ACCESS_FINE_LOCATION is not granted`, unless the person has granted it in Settings. Let them type the network's name then.
+- **Android:** `WifiManager`, once the app has `ACCESS_FINE_LOCATION` and Location is on. A call without the permission asks for the person's location first, offering precise and approximate on Android 12 and later; only precise gives the network's name. It rejects with `denied` when the person refuses or picks approximate, and when Location is off. Android stops asking after the second refusal, and then only Settings can grant it, so let the person type the network's name when it's `denied`.
 
 ### `join(options)`
 
@@ -152,7 +152,7 @@ Each method rejects with a `WifiError`, whose `code` says why:
 
 ## Testing
 
-Each test's phone starts off Wi-Fi, so `currentNetwork()` resolves `null`, and every `join()` succeeds and puts the phone on the network, which `leave()` takes it off again. [`setWifiNetwork()`](/api/testing-library#setwifinetwork) puts it on a network, [`denyWifiNetworkRead()`](/api/testing-library#denywifinetworkread) makes `currentNetwork()` reject as an Android phone without the permission does, [`queueWifiJoinResult()`](/api/testing-library#queuewifijoinresult) answers the next `join()`, and [`wifiJoins()`](/api/testing-library#wifijoins) lists the joins:
+Each test's phone starts off Wi-Fi, so `currentNetwork()` resolves `null`, and every `join()` succeeds and puts the phone on the network, which `leave()` takes it off again. [`setWifiNetwork()`](/api/testing-library#setwifinetwork) puts it on a network, [`denyWifiNetworkRead()`](/api/testing-library#denywifinetworkread) makes `currentNetwork()` reject as a phone whose owner refused the location does, [`queueWifiJoinResult()`](/api/testing-library#queuewifijoinresult) answers the next `join()`, and [`wifiJoins()`](/api/testing-library#wifijoins) lists the joins:
 
 ```typescript
 import {

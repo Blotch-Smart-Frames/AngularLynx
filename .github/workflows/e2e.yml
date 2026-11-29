@@ -415,9 +415,22 @@ jobs:
     # could import) for iOS 15, so the image's default Xcode 27 links them,
     # as a user's would. macos-15 and macos-26 default to Xcode 16.4 and 26.6.
     runs-on: xcode-27
-    # The flows take about 10 minutes of it. Within it, the harness stops a
-    # Maestro session that hangs (src/native/maestro.ts), and the Layer 6
-    # step has a limit of its own.
+    # The flows split across two machines, each with its own simulator: on
+    # one, every opt-in feature's flows took the Layer 6 step from 24
+    # minutes to past its 30-minute limit (#1028). A shard takes every other
+    # flow (flowsFor in src/native/maestro.ts), so a new flow lands on one of
+    # them, and every flow still runs on every pull request. Each shard
+    # builds the shell itself, which costs less than handing it over from
+    # another job: the build overlaps the simulator's boot, and a job
+    # waiting for it couldn't. When a shard's Layer 6 step nears 15
+    # minutes again, add a shard here and to --shard below.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    name: ios (${{ matrix.shard }}/2)
+    # Within it, the harness stops a Maestro session that hangs
+    # (src/native/maestro.ts), and the Layer 6 step has a limit of its own.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -444,6 +457,21 @@ jobs:
         with:
           path: ~/.cache/angular-lynx-e2e/explorer
           key: lynx-explorer-${{ steps.explorer.outputs.version }}-ios-${{ hashFiles('packages/e2e/src/native/explorer.ts') }}
+      # Before the simulator starts booting, which starves this 3-core runner:
+      # restored after it, the cache's lookup alone took 5 minutes, and its
+      # 300 MB a minute more (#1028). Explorer's cache, restored just
+      # before the boot, takes seconds.
+      - name: Cache Maestro
+        id: maestro-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.maestro
+          key: maestro-${{ runner.os }}-${{ env.MAESTRO_VERSION }}
+      - name: Install Maestro
+        if: steps.maestro-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 10
+        run: curl -fsSL "https://get.maestro.mobile.dev" | bash
+      - run: echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
       # Booting the simulator is the slowest step, so start it first (run-
       # native.ts needs only Node). The simulator keeps booting while the
       # steps below run; the test step waits for it to finish. So does a
@@ -457,17 +485,6 @@ jobs:
         run: >-
           node packages/e2e/src/native/run-native.ts --platform ios --prepare
           --artifacts-dir "$RUNNER_TEMP/e2e-artifacts-prepare"
-      - name: Cache Maestro
-        id: maestro-cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.maestro
-          key: maestro-${{ runner.os }}-${{ env.MAESTRO_VERSION }}
-      - name: Install Maestro
-        if: steps.maestro-cache.outputs.cache-hit != 'true'
-        timeout-minutes: 10
-        run: curl -fsSL "https://get.maestro.mobile.dev" | bash
-      - run: echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
       # needs: can't wait for one job partway through another, so this asks
       # the API. build-app's job is "build-app", or "<caller> / build-app"
       # when publish.yml calls this workflow; it's the only one of that name
@@ -564,15 +581,17 @@ jobs:
       # and Explorer's flows added about 4.5 minutes to the run's slowest job.
       # The nightly run, a manual one and the release gate test Explorer too.
       - name: 'Layer 6: iOS Simulator'
-        # The shell's flows take about 4 minutes and Explorer's 4.5; the
-        # shell's build up to 6 while the simulator boots.
+        # Per shard, the shell's build takes about 6 minutes, starting
+        # Maestro 2, the shell's flows about 5 and Explorer's about 2, and a
+        # restart after a device fault (src/native/maestro.ts) 5 more.
         timeout-minutes: 30
         env:
           EXPLORER: ${{ github.event_name != 'pull_request' && '--explorer' || '' }}
+          SHARD: ${{ matrix.shard }}/2
         run: >-
           node packages/e2e/src/native/run-native.ts --platform ios
           --app "$RUNNER_TEMP/app" --native "$RUNNER_TEMP/native/package"
-          $EXPLORER --artifacts-dir "$RUNNER_TEMP/e2e-artifacts"
+          $EXPLORER --shard "$SHARD" --artifacts-dir "$RUNNER_TEMP/e2e-artifacts"
       # The flows test the shell with everything in it, since the app has a
       # fixture for every feature. Most apps get a shell with the canvas left
       # out, or with WebGL and ANGLE left out for a 2D-only canvas, which
@@ -581,7 +600,8 @@ jobs:
       # from them, so a broken variant doesn't stop the flows from running,
       # and both fail the job. About a minute once the simulator has booted.
       - name: 'Layer 6: the iOS shell with code left out'
-        if: ${{ !cancelled() && steps.unpack.outcome == 'success' }}
+        # On one shard: it doesn't depend on the flows.
+        if: ${{ !cancelled() && steps.unpack.outcome == 'success' && matrix.shard == 1 }}
         timeout-minutes: 15
         run: >-
           node packages/e2e/src/native/compile-features.ts --platform ios
@@ -590,7 +610,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: e2e-artifacts-ios
+          name: e2e-artifacts-ios-${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/e2e-artifacts
             ${{ runner.temp }}/e2e-artifacts-prepare

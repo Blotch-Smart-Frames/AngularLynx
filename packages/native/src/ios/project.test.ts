@@ -33,7 +33,10 @@ import {
   IOS_SHARE_TARGET_SOURCE,
   IOS_TRACKING_SOURCE,
   IOS_NFC_SOURCE,
+  IOS_IMAGE_PICKER_SOURCE,
+  IOS_AUDIO_RECORDER_SOURCE,
   IOS_WIFI_SOURCE,
+  IOS_GEOLOCATION_SOURCE,
   IOS_WEBGL_SOURCES,
   iosGenerator,
   LOCAL_NETWORK_REASON,
@@ -741,6 +744,60 @@ describe('iosGenerator', () => {
     ).toContain('NSClassFromString("AngularLynxNfcModule")');
   });
 
+  it("keeps LynxImagePicker's camera only in an app with permissions.camera", () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      return readFileSync(path.join(dir, IOS_IMAGE_PICKER_SOURCE), 'utf8');
+    };
+
+    const withCamera = generate({ permissions: { camera: 'Takes a photo' } });
+    expect(withCamera).toContain('methods["takePhoto"]');
+    expect(withCamera).toContain('import AVFoundation');
+    expect(withCamera).toContain('sourceType = .camera');
+
+    const without = generate({});
+    // No camera code at all, for App Store Connect's ITMS-90683 check.
+    expect(without).not.toMatch(
+      /func takePhoto|"takePhoto"|import AVFoundation|AVCaptureDevice|UIImagePickerController|\/\/ angular-lynx:image-picker-camera/,
+    );
+    expect(without).toContain('PHPickerViewController');
+    expect(without).toContain('"pick": NSStringFromSelector');
+  });
+
+  it('keeps the audio recorder and its usage description only in an app with permissions.microphone', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      return {
+        module: existsSync(path.join(dir, IOS_AUDIO_RECORDER_SOURCE)),
+        reason:
+          /<key>NSMicrophoneUsageDescription<\/key>\s*<string>Records voice notes<\/string>/.test(
+            readFileSync(path.join(dir, 'App/Info.plist'), 'utf8'),
+          ),
+      };
+    };
+    expect(
+      generate({ permissions: { microphone: 'Records voice notes' } }),
+    ).toEqual({ module: true, reason: true });
+    expect(generate({})).toEqual({ module: false, reason: false });
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_AUDIO_RECORDER_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxAudioRecorderModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxAudioRecorderModule")');
+  });
+
   it('keeps the Wi-Fi module only in an app with wifi, with only the parts it turns on', () => {
     const permissions = { location: 'Find your Wi-Fi network' };
     const generate = (options: object) => {
@@ -785,6 +842,36 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxWifiModule")');
+  });
+
+  it('keeps the geolocation module only in an app with permissions.location, with its usage description', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      return {
+        module: existsSync(path.join(dir, IOS_GEOLOCATION_SOURCE)),
+        reason:
+          /<key>NSLocationWhenInUseUsageDescription<\/key>\s*<string>Shows shops near you<\/string>/.test(
+            readFileSync(path.join(dir, 'App/Info.plist'), 'utf8'),
+          ),
+      };
+    };
+    expect(
+      generate({ permissions: { location: 'Shows shops near you' } }),
+    ).toEqual({ module: true, reason: true });
+    expect(generate({})).toEqual({ module: false, reason: false });
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_GEOLOCATION_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxGeolocationModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxGeolocationModule")');
   });
 
   it('writes the entitlements beside the xcconfig, only with app link domains', () => {

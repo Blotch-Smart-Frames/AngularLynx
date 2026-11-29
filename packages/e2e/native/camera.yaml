@@ -1,0 +1,19 @@
+# Layer 6, the app's own iOS build only: LynxImagePicker's camera (issue
+# #919). The harness gives the app the camera permission (addCameraPermission
+# in src/scaffold.ts), which keeps takePhoto in the shell's image picker
+# module. The Simulator has no camera, so the module answers "unavailable"
+# with its own message: the runtime's message for an app built without
+# takePhoto would mean the generator took the camera's lines out. Android's
+# camera is the emulator's camera app, behind a permission prompt, so the
+# Android build is only compiled.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open storage
+- tapOn: Open canvas
+- tapOn: Open photo
+- tapOn: Take photo
+- extendedWaitUntil:
+    visible: 'Photo: unavailable, This device has no camera.'
+    timeout: 15000
+- takeScreenshot: camera

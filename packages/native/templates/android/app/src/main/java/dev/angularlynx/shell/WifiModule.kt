@@ -17,10 +17,10 @@ import android.net.NetworkRequest
 import android.net.wifi.WifiNetworkSpecifier
 import android.net.wifi.WifiNetworkSuggestion
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import com.lynx.react.bridge.ReadableMap
 // /angular-lynx:wifi-join
+import android.os.Handler
+import android.os.Looper
 import com.lynx.jsbridge.LynxMethod
 import com.lynx.jsbridge.LynxModule
 import com.lynx.react.bridge.Callback
@@ -31,14 +31,15 @@ import com.lynx.react.bridge.JavaOnlyMap
 /**
  * The native module behind the runtime's `LynxWifi`, which calls it as
  * `NativeModules.AngularLynxWifi` (from the background thread, where
- * NativeModules lives). MainActivity registers it without a param. Every
+ * NativeModules lives). MainActivity registers it with its [PermissionHost] as the param. Every
  * method calls back once, with its answer or `{ error, message }`.
  *
  * - `currentNetwork` calls back with `{ ssid, bssid }` from `WifiManager`, or
  *   `{ none: true }` off Wi-Fi. Android gives the network's name only to an
- *   app with `ACCESS_FINE_LOCATION`, while Location is on. The shell doesn't
- *   ask for the permission yet (it has no runtime permission prompt), so this
- *   answers `denied` until the person has granted it in Settings.
+ *   app with `ACCESS_FINE_LOCATION`, while Location is on, so it first asks
+ *   the person for their location through MainActivity's prompt (the
+ *   [PermissionHost] MainActivity registers the module with), and answers
+ *   `denied` only once they've refused.
  * - `join` with `joinOnce` asks for the network through a
  *   `WifiNetworkSpecifier`: Android shows its dialog, the person picks the
  *   network, and the module keeps the app's traffic on it
@@ -54,25 +55,94 @@ import com.lynx.react.bridge.JavaOnlyMap
  * app that doesn't turn it on, with its manifest permissions. A method taken
  * out isn't on the module, so the runtime rejects it with `unavailable`.
  */
-class WifiModule(context: Context, @Suppress("UNUSED_PARAMETER") param: Any?) :
-    LynxModule(context, param) {
+class WifiModule(context: Context, param: Any?) : LynxModule(context, param) {
     private val appContext = context.applicationContext
 
+    // The module's state is the main thread's, where MainActivity's prompt
+    // and Android's network callbacks answer.
+    private val main = Handler(Looper.getMainLooper())
+
     // angular-lynx:wifi-read
+    /**
+     * MainActivity's permission prompt. It's null for a module registered
+     * without it, as a project ejected before the prompt was lent to this
+     * module registers it: that app can't ask, so a read without the
+     * permission answers `denied`.
+     */
+    private val permissions = param as? PermissionHost
+
+    /**
+     * The reads waiting for the person to answer the location prompt. The
+     * first one opens it, and those that come while it's open wait for the
+     * same answer, since the activity shows one prompt at a time.
+     */
+    private val waitingForLocation = mutableListOf<Callback>()
+
+    /** Set once Lynx lets the module go, after which it asks no more. */
+    private var destroyed = false
+
     @LynxMethod
     fun currentNetwork(callback: Callback) {
-        val granted = ContextCompat.checkSelfPermission(
-            appContext, Manifest.permission.ACCESS_FINE_LOCATION,
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!granted) {
-            callback.invoke(
-                error(
-                    "denied",
-                    "ACCESS_FINE_LOCATION is not granted. Android gives the Wi-Fi network's name only to an app with the person's precise location, and this app doesn't ask for it yet: the person can grant it in Settings.",
-                ),
-            )
+        if (locationGranted()) {
+            read(callback)
             return
         }
+        main.post { askForLocation(callback) }
+    }
+
+    private fun locationGranted(): Boolean =
+        ContextCompat.checkSelfPermission(
+            appContext, Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Asks for the person's location, then reads the network for [callback]
+     * if they gave it. Coarse location is asked for with fine, as Android 12
+     * and later require: the person then picks between precise and
+     * approximate, and only precise gives the network's name.
+     */
+    private fun askForLocation(callback: Callback) {
+        if (destroyed) {
+            callback.invoke(error("failed", PAGE_CLOSED))
+            return
+        }
+        waitingForLocation += callback
+        if (waitingForLocation.size > 1) return
+        val host = permissions
+        val asked = try {
+            host?.requestPermissions(LOCATION_PERMISSIONS) { locationAnswered() } ?: false
+        } catch (_: IllegalStateException) {
+            // The activity's launcher throws once the activity is going.
+            false
+        }
+        if (asked) return
+        // Without a host the app can't ask, which is as good as refused;
+        // another module's prompt being open is only for now.
+        val answer = when {
+            host == null -> error("denied", NO_PROMPT)
+            else -> error("failed", PROMPT_OPEN)
+        }
+        answerWaiting { it.invoke(answer) }
+    }
+
+    /** The person answered the prompt: each waiting read goes on or fails. */
+    private fun locationAnswered() {
+        if (locationGranted()) {
+            answerWaiting(::read)
+        } else {
+            val answer = error("denied", REFUSED)
+            answerWaiting { it.invoke(answer) }
+        }
+    }
+
+    private fun answerWaiting(answer: (Callback) -> Unit) {
+        val waiting = waitingForLocation.toList()
+        waitingForLocation.clear()
+        waiting.forEach(answer)
+    }
+
+    /** Reads the network, once the app has the location permission. */
+    private fun read(callback: Callback) {
         val locations = appContext.getSystemService(LocationManager::class.java)
         if (locations == null || !LocationManagerCompat.isLocationEnabled(locations)) {
             callback.invoke(
@@ -121,7 +191,6 @@ class WifiModule(context: Context, @Suppress("UNUSED_PARAMETER") param: Any?) :
 
     // angular-lynx:wifi-join
     private val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
-    private val main = Handler(Looper.getMainLooper())
 
     /**
      * A network `join` asked for with `joinOnce`: its callback keeps the
@@ -280,19 +349,6 @@ class WifiModule(context: Context, @Suppress("UNUSED_PARAMETER") param: Any?) :
         connectivity.requestNetwork(request, networkCallback, main)
     }
 
-    /**
-     * Gives up the networks the app joined once when Lynx lets the module
-     * go, as a reload of the page does: the next module has none of them to
-     * release, so they'd stay up, and the process bound, until the app ends.
-     */
-    override fun destroy() {
-        main.post {
-            for (request in requests.values) request.release("The app was reloaded.")
-            requests.clear()
-        }
-        super.destroy()
-    }
-
     private fun suggest(ssid: String, password: String?, callback: Callback) {
         val wifi = appContext.getSystemService(android.net.wifi.WifiManager::class.java)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || wifi == null) {
@@ -323,6 +379,28 @@ class WifiModule(context: Context, @Suppress("UNUSED_PARAMETER") param: Any?) :
     }
     // /angular-lynx:wifi-join
 
+    /**
+     * Lets go of what the module holds when Lynx lets it go, as a reload of
+     * the page does. A read waiting for the location prompt is answered,
+     * since this module won't hear the person's answer. The networks the
+     * app joined once are given up: the next module has none of them to
+     * release, so they'd stay up, and the process bound, until the app ends.
+     */
+    override fun destroy() {
+        main.post {
+            // angular-lynx:wifi-read
+            destroyed = true
+            val answer = error("failed", PAGE_CLOSED)
+            answerWaiting { it.invoke(answer) }
+            // /angular-lynx:wifi-read
+            // angular-lynx:wifi-join
+            for (request in requests.values) request.release("The app was reloaded.")
+            requests.clear()
+            // /angular-lynx:wifi-join
+        }
+        super.destroy()
+    }
+
     private fun error(code: String, message: String) = JavaOnlyMap().apply {
         putString("error", code)
         putString("message", message)
@@ -335,6 +413,17 @@ class WifiModule(context: Context, @Suppress("UNUSED_PARAMETER") param: Any?) :
         private const val UNKNOWN_SSID = "<unknown ssid>"
         /** What `WifiInfo.getBSSID` answers when it hides the address. */
         private const val HIDDEN_BSSID = "02:00:00:00:00:00"
+        private val LOCATION_PERMISSIONS = arrayOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+        private const val REFUSED =
+            "The person didn't give the app their precise location, which Android needs to give the Wi-Fi network's name. Once they've refused it twice, Android stops asking, and only Settings can grant it."
+        private const val NO_PROMPT =
+            "ACCESS_FINE_LOCATION is not granted, and this app can't ask for it: its MainActivity doesn't lend the module its permission prompt. The person can grant it in Settings."
+        private const val PROMPT_OPEN =
+            "Another permission prompt is open. Ask again once the person has answered it."
+        private const val PAGE_CLOSED = "The page closed before the person answered the location prompt."
         // /angular-lynx:wifi-read
     }
 }

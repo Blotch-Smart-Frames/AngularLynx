@@ -177,6 +177,8 @@ export const scaffoldApp = async (
   addShareTarget(appDir);
   addTracking(appDir);
   addNfc(appDir);
+  addMicrophone(appDir);
+  addLocation(appDir);
   addSavePhotosPermission(appDir);
   addWifi(appDir);
   addMotion(appDir);
@@ -1700,6 +1702,37 @@ const addShareTarget = (appDir: string) => {
 };
 
 /**
+ * Asks for the microphone (`permissions.microphone`), so the native builds
+ * keep the shells' audio recorder module (#922): only a build shows the
+ * modules compile. No flow records, since a recording needs the microphone's
+ * prompt answered: the runtime's and the testing library's specs cover it.
+ * compile-features.ts builds the shells without it, as most apps get them.
+ */
+const addMicrophone = (appDir: string) => {
+  step(
+    'Layer 2: ask for the microphone, so the native builds keep the recorder',
+  );
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addMicrophone() in packages/e2e/src/scaffold.ts.",
+  );
+  options['permissions'] = {
+    ...(options['permissions'] as Record<string, string> | undefined),
+    microphone: 'Records voice notes in the end-to-end tests',
+  };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
  * Asks for NFC (`permissions.nfc`), so the native builds keep the shells'
  * NFC module and the iOS build writes its entitlement (#921): only a build
  * shows the modules compile, and that the Simulator app still signs with
@@ -1732,6 +1765,34 @@ const addNfc = (appDir: string) => {
     `${JSON.stringify(workspace, null, 2)}
 `,
   );
+};
+
+/**
+ * Asks for the location (`permissions.location`), so the native builds keep
+ * the shells' geolocation module (#916), and geolocation.yaml finds the
+ * phone where Maestro puts the simulator and the emulator. compile-features.ts
+ * builds the shells without it, as most apps get them.
+ */
+const addLocation = (appDir: string) => {
+  step('Layer 2: ask for the location, so the native builds keep their module');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addLocation() in packages/e2e/src/scaffold.ts.",
+  );
+  options['permissions'] = {
+    ...(options['permissions'] as Record<string, string> | undefined),
+    location: 'Finds the phone in the end-to-end tests',
+  };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 
 /**

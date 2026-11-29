@@ -237,6 +237,28 @@ describe('prepareProject', () => {
     }
   });
 
+  it('brings the geolocation module back once the app asks for location, and drops it once it stops', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/GeolocationModule.swift'],
+      [
+        'android',
+        'app/src/main/java/dev/angularlynx/shell/GeolocationModule.kt',
+      ],
+    ] as const) {
+      const file = path.join(workDir, platform, module);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      expect(
+        prepare(platform, {
+          permissions: { location: 'Shows shops near you' },
+        }).regenerated,
+      ).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
   it('brings the NFC module back once the app sets permissions.nfc, and drops it once it stops', () => {
     for (const [platform, module] of [
       ['ios', 'App/NfcModule.swift'],
@@ -247,6 +269,28 @@ describe('prepareProject', () => {
       expect(existsSync(file)).toBe(false);
       expect(
         prepare(platform, { permissions: { nfc: 'Reads cards' } }).regenerated,
+      ).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
+  it('brings the audio recorder back once the app sets permissions.microphone, and drops it once it stops', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/AudioRecorderModule.swift'],
+      [
+        'android',
+        'app/src/main/java/dev/angularlynx/shell/AudioRecorderModule.kt',
+      ],
+    ] as const) {
+      const file = path.join(workDir, platform, module);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      expect(
+        prepare(platform, {
+          permissions: { microphone: 'Records voice notes' },
+        }).regenerated,
       ).toBe(true);
       expect(existsSync(file)).toBe(true);
       expect(prepare(platform).regenerated).toBe(true);

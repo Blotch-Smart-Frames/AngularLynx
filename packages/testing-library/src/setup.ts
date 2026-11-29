@@ -26,6 +26,8 @@ import { LynxTestingEnv } from '@lynx-js/testing-environment';
 import { installShellModule } from './back-button.js';
 import { installBiometricsModule } from './biometrics.js';
 import { installFilePickerModule } from './file-picker.js';
+import { installImagePickerModule } from './image-picker.js';
+import { installAudioRecorderModule } from './audio-recorder.js';
 import { installBarcodeScannerModule } from './barcode-scanner.js';
 import { installBluetoothModule } from './bluetooth.js';
 import { installCalendarModule } from './calendar.js';
@@ -41,6 +43,7 @@ import {
 } from './apple-sign-in.js';
 import { installTrackingModule } from './tracking.js';
 import { installWifiModule } from './wifi.js';
+import { installGeolocationModule } from './geolocation.js';
 import { installMotionModule } from './motion.js';
 
 // ─── CSS fetch intercept ─────────────────────────────────────────────────────
@@ -152,6 +155,10 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxNfc's sessions, which tapNfcTag() brings tags to and nfcWrites()
   // lists the writes of (see nfc.ts).
   installNfcModule(threadGlobals);
+  // LynxAudioRecorder's recordings, which setMicrophonePermission() and
+  // setRecordedAudio() steer and emitAudioLevel() meters (see
+  // audio-recorder.ts).
+  installAudioRecorderModule(threadGlobals);
   // LynxWifi's network and joins, which setWifiNetwork() and
   // queueWifiJoinResult() steer and wifiJoins() lists (see wifi.ts).
   installWifiModule(threadGlobals);
@@ -173,9 +180,15 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxBluetooth finds the devices addBluetoothDevice() adds (see
   // bluetooth.ts).
   installBluetoothModule(threadGlobals);
+  // LynxGeolocation finds the phone where setLocation() puts it, with the
+  // permission setLocationPermission() sets (see geolocation.ts).
+  installGeolocationModule(threadGlobals);
   // LynxFilePicker's picks and saves, which setPickedFiles(),
   // setFilePickerCanceled() and savedFiles() steer (see file-picker.ts).
   installFilePickerModule(threadGlobals);
+  // LynxImagePicker's library and camera, which setPickedImage(),
+  // setTakenPhoto() and failImagePicker() steer (see image-picker.ts).
+  installImagePickerModule(threadGlobals);
 };
 
 // ─── Install LynxTestingEnv ──────────────────────────────────────────────────

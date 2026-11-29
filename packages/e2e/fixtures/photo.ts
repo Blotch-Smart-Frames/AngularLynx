@@ -1,9 +1,11 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
+  AudioRecorderError,
   BarcodeScannerError,
   ImagePickerError,
   LYNX_ELEMENTS,
+  LynxAudioRecorder,
   LynxBarcodeScanner,
   LynxImagePicker,
   LynxMotion,
@@ -17,6 +19,12 @@ import {
  * A save that answers does so within a second.
  */
 const SAVE_LIMIT_MS = 20_000;
+
+/**
+ * How long "Rec" records: the maxDuration it starts with, which the shell's
+ * module ends the recording at by itself.
+ */
+const RECORD_MS = 1000;
 
 /**
  * An 8x8 red PNG for "Save": the photo library takes only an image it can
@@ -64,6 +72,18 @@ const upload = (blob: Blob): Promise<{ reply: string; bytes: number }> =>
  * Closing the picker shows "Photo: canceled". Lynx Explorer has no picker,
  * and shows "Photo: unavailable".
  *
+ * "Take photo", under "Saved:" at the bottom, opens the camera
+ * with `pick({ source: 'camera' })` (issue #919), which the app has because
+ * the harness gives it `permissions.camera` (addCameraPermission in
+ * src/scaffold.ts). It shows the error's code and message on the photo line:
+ * the iOS Simulator has no camera, so the shell's module answers
+ * "unavailable, This device has no camera.", and its message rather than the
+ * runtime's for an app built without the camera shows the camera's lines
+ * stayed in the shell (native/camera.yaml). It's last, below what CI's
+ * 320x640 Android emulator shows: on the first row, it shrank the buttons
+ * there until their text wrapped, which pushed the motion row off the
+ * screen.
+ *
  * "Open web view", beside "Pick photo", opens webview.ts. On CI's 320x640
  * Android emulator, the canvas page's row of links is the last thing on the
  * screen, so there's no room for another there. "Open video", under the
@@ -78,8 +98,10 @@ const upload = (blob: Blob): Promise<{ reply: string; bytes: number }> =>
  * `Motion: 9.8` on a phone at rest, or `Motion: none` without an
  * accelerometer. The Android emulator has one, so native/motion.yaml sees a
  * sample come through the shell's module and its event; the iOS Simulator
- * has none. The scan's status takes the rest of the row, and wraps there:
- * only the iOS flow reads it, on a wider screen.
+ * has none. "Rec", beside it, records from the microphone with
+ * LynxAudioRecorder (issue #922; see record()). The scan's status takes the
+ * rest of the row, and wraps there: only the iOS flow reads it, on a wider
+ * screen.
  */
 @Component({
   selector: 'app-photo',
@@ -148,11 +170,24 @@ const upload = (blob: Blob): Promise<{ reply: string; bytes: number }> =>
       <text flatten="false" (bindtap)="readMotion()"
         >Motion: {{ motion() }}</text
       >
+      <text flatten="false" style="margin-left: 16px;" (bindtap)="record()"
+        >Rec: {{ recorded() }}</text
+      >
       <text flatten="false" style="margin-left: 16px; flex: 1;"
         >Scan: {{ scanned() }}</text
       >
     </view>
     <text flatten="false" style="margin-top: 8px;">Saved: {{ saved() }}</text>
+    <view
+      [flatten]="false"
+      [accessibility-element]="true"
+      accessibility-label="Take photo"
+      accessibility-traits="button"
+      style="margin-top: 8px; padding: 12px; background-color: #e0e0e0; align-self: flex-start;"
+      (bindtap)="takePhoto()"
+    >
+      <text>Take photo</text>
+    </view>
   `,
 })
 export class PhotoRoute {
@@ -160,6 +195,8 @@ export class PhotoRoute {
   readonly #scanner = inject(LynxBarcodeScanner);
   readonly #motion = inject(LynxMotion);
   readonly motion = signal('tap');
+  readonly #recorder = inject(LynxAudioRecorder);
+  readonly recorded = signal('tap');
   readonly #photos = inject(LynxPhotoLibrary);
   readonly status = signal('none');
   readonly scanned = signal('none');
@@ -233,6 +270,34 @@ export class PhotoRoute {
     });
   }
 
+  /**
+   * Records RECORD_MS from the microphone with LynxAudioRecorder (issue
+   * #922), which the app has because the harness gives it
+   * `permissions.microphone` (addMicrophone in src/scaffold.ts). The first
+   * tap asks for the microphone. The recording ends by itself at its
+   * maxDuration, which only the shell's meter does, and then the line reads
+   * `Rec: auto`, the clip's length and its size in bytes: a file the shell
+   * recorded AAC into (native/record-audio.yaml). The simulators record
+   * silence, which still makes a file. Otherwise it has the error's code.
+   */
+  async record(): Promise<void> {
+    this.recorded.set('…');
+    try {
+      const recording = await this.#recorder.start({ maxDuration: RECORD_MS });
+      await new Promise((resolve) => setTimeout(resolve, RECORD_MS + 1500));
+      // Read before stop(), which stops it either way.
+      const ended = recording.state() === 'stopped' ? 'auto' : 'late';
+      const clip = await recording.stop();
+      this.recorded.set(`${ended} ${clip.durationMs}ms ${clip.size}B`);
+    } catch (error) {
+      this.recorded.set(
+        error instanceof AudioRecorderError
+          ? `${error.code}, ${error.message}`
+          : (error as Error).message,
+      );
+    }
+  }
+
   async scan(): Promise<void> {
     this.scanned.set('…');
     try {
@@ -241,6 +306,23 @@ export class PhotoRoute {
     } catch (error) {
       this.scanned.set(
         error instanceof BarcodeScannerError
+          ? `${error.code}, ${error.message}`
+          : (error as Error).message,
+      );
+    }
+  }
+
+  async takePhoto(): Promise<void> {
+    this.status.set('…');
+    try {
+      const photo = await this.#picker.pick({
+        source: 'camera',
+        maxDimension: 64,
+      });
+      this.status.set(photo ? `taken as ${photo.type}` : 'canceled');
+    } catch (error) {
+      this.status.set(
+        error instanceof ImagePickerError
           ? `${error.code}, ${error.message}`
           : (error as Error).message,
       );

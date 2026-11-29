@@ -60,12 +60,12 @@ const SPECIAL_STYLE = /env\(|calc\(|var\(|--|display/;
 const MARKER_CLASSES = 1;
 const MARKER_STYLES = 2;
 
-const ELEMENT_START = new Set(['ɵɵelementStart', 'ɵɵdomElementStart']);
+export const ELEMENT_START = new Set(['ɵɵelementStart', 'ɵɵdomElementStart']);
 const ELEMENT = new Set(['ɵɵelement', 'ɵɵdomElement']);
-const ELEMENT_END = new Set(['ɵɵelementEnd', 'ɵɵdomElementEnd']);
+export const ELEMENT_END = new Set(['ɵɵelementEnd', 'ɵɵdomElementEnd']);
 
 /** One instruction call, with a chained call (`ɵɵelementEnd()()`) split out. */
-type Call = {
+export type Call = {
   /** `i0`, the namespace Angular's compiler imports @angular/core as. */
   namespace: string;
   name: string;
@@ -341,14 +341,14 @@ const literalSelectors = (
 };
 
 /** Where each import of a module comes from. */
-type Imports = {
+export type Imports = {
   /** `import * as i1 from '…'`: the namespace's name to the specifier. */
   namespaces: Map<string, string>;
   /** `import { A as B } from '…'`: B to the specifier and A. */
   named: Map<string, { specifier: string; name: string }>;
 };
 
-const importsOf = (sourceFile: ts.SourceFile): Imports => {
+export const importsOf = (sourceFile: ts.SourceFile): Imports => {
   const imports: Imports = { namespaces: new Map(), named: new Map() };
   for (const statement of sourceFile.statements) {
     if (
@@ -379,7 +379,7 @@ const importsOf = (sourceFile: ts.SourceFile): Imports => {
  * one of its dependencies isn't known. Angular lists only the directives and
  * components the template uses, each with its selectors.
  */
-const dependencySelectors = (
+export const dependencySelectors = (
   dependencies: ts.Expression | undefined,
   sourceFile: ts.SourceFile,
   imports: Imports,
@@ -420,7 +420,7 @@ const dependencySelectors = (
  * these attributes. It errs towards matching: a `:not()` matches, and an
  * attribute matches whatever its value.
  */
-const couldMatch = (
+export const couldMatch = (
   selector: Selector,
   tag: string,
   classes: readonly string[],
@@ -464,7 +464,7 @@ const matchesAny = (
   );
 };
 
-const property = (
+export const property = (
   object: ts.ObjectLiteralExpression,
   name: string,
 ): ts.Expression | undefined => {
@@ -484,7 +484,7 @@ const property = (
  * A component's template function and the embedded views' template functions
  * it reaches, which all index into the component's consts.
  */
-const templateFunctions = (
+export const templateFunctions = (
   template: ts.FunctionExpression,
   functions: ReadonlyMap<string, ts.FunctionDeclaration>,
   sourceFile: ts.SourceFile,
@@ -511,7 +511,7 @@ const templateFunctions = (
 /**
  * The creation (`rf & 1`) or update (`rf & 2`) block of a template function.
  */
-const block = (
+export const block = (
   fn: ts.FunctionExpression | ts.FunctionDeclaration,
   flag: number,
 ): ts.Block | undefined => {
@@ -535,7 +535,7 @@ const block = (
  * The instruction calls of a statement such as `i0.ɵɵelementStart(0, "view",
  * 0)(1, "view", 1);`, first to last, or null for any other statement.
  */
-const callsOf = (statement: ts.Statement): Call[] | null => {
+export const callsOf = (statement: ts.Statement): Call[] | null => {
   if (!ts.isExpressionStatement(statement)) return null;
   const argLists: Array<readonly ts.Expression[]> = [];
   let expression: ts.Expression = statement.expression;
@@ -556,12 +556,16 @@ const callsOf = (statement: ts.Statement): Call[] | null => {
   return argLists.map((args) => ({ namespace, name, args }));
 };
 
-const numberOf = (expression: ts.Expression | undefined): number | null =>
+export const numberOf = (
+  expression: ts.Expression | undefined,
+): number | null =>
   expression && ts.isNumericLiteral(expression)
     ? Number(expression.text)
     : null;
 
-const stringOf = (expression: ts.Expression | undefined): string | null =>
+export const stringOf = (
+  expression: ts.Expression | undefined,
+): string | null =>
   expression &&
   (ts.isStringLiteral(expression) ||
     ts.isNoSubstitutionTemplateLiteral(expression))

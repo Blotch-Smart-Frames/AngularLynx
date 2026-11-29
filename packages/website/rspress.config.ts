@@ -378,6 +378,10 @@ export default defineConfig({
             { text: 'LynxSystemInfo', link: '/api/angular-lynx/system-info' },
             { text: 'LynxAppState', link: '/api/angular-lynx/app-state' },
             { text: 'LynxBluetooth', link: '/api/angular-lynx/bluetooth' },
+            {
+              text: 'LynxGeolocation',
+              link: '/api/angular-lynx/geolocation',
+            },
             { text: 'LynxClipboard', link: '/api/angular-lynx/clipboard' },
             { text: 'LynxHaptics', link: '/api/angular-lynx/haptics' },
             { text: 'LynxMotion', link: '/api/angular-lynx/motion' },
@@ -434,6 +438,10 @@ export default defineConfig({
               link: '/api/angular-lynx/apple-sign-in',
             },
             { text: 'LynxNfc', link: '/api/angular-lynx/nfc' },
+            {
+              text: 'LynxAudioRecorder',
+              link: '/api/angular-lynx/audio-recorder',
+            },
             { text: 'LynxWifi', link: '/api/angular-lynx/wifi' },
           ],
         },

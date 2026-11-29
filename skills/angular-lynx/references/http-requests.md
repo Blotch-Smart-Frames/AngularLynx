@@ -129,13 +129,14 @@ async change(): Promise<void> {
 }
 ```
 
+- **Take a photo instead** with `pick({ source: 'camera', maxDimension: 2048 })`: `UIImagePickerController` on iOS, the phone's camera app on Android (after Android's camera prompt), `<input capture="environment">` in the web preview. It needs `"permissions": { "camera": "Take a photo of the receipt" }` in angular.json; without it the app has no camera code (ITMS-90683) and it rejects with `unavailable`, as on the iOS Simulator, which has no camera. A camera photo is always an upright JPEG without metadata, named `IMG_<yyyyMMdd_HHmmss>.jpg`.
 - **Ask for a size.** `maxDimension` and/or `quality` re-encode it natively as an upright JPEG without metadata (transparency becomes white). Without them a JPEG, PNG, GIF or WebP comes back as picked, and anything else (an iPhone's HEIC) becomes a full-size JPEG. The bytes reach the main thread as base64: a full 12 MP photo is ~4 MB and takes a few hundred ms; 1024 px is a few hundred KB.
 - **`<image [src]>` takes the object URL**: the runtime hands `<image>` the `Blob`'s bytes as a `data:` URL, since it can't load `blob:` URLs. That copies the whole photo, so show a scaled-down one.
 - **`name`** is the file's name on iOS and the web, and the library's number on Android (`1000000020.jpg`).
-- **Rejects with `ImagePickerError`**, `code` `unavailable` (Lynx Explorer, specs) or `failed` (couldn't open, already open, couldn't decode); a bad option is a `RangeError`.
+- **Rejects with `ImagePickerError`**, `code` `unavailable` (Lynx Explorer, specs without a fake image; for the camera, no `permissions.camera` or no camera), `denied` (the person refused the camera) or `failed` (couldn't open, already open, couldn't decode); a bad option is a `RangeError`.
 - **Web preview:** an `<input type="file" accept="image/*">` in the page, so call `pick()` straight from a tap handler; browsers open file dialogs only right after a tap.
-- **Specs:** provide a stand-in: `render(Cmp, { providers: [{ provide: LynxImagePicker, useValue: { pick: async () => picked } }] })`.
-- **Your own native app** registers an `AngularLynxImagePicker` module with `pick(options, callback)`, calling back `{ base64, name, type }`, `{ canceled: true }` or `{ error, message }`: see the website's "Embed in a Native App" guide.
+- **Specs:** the testing library's fake picker rejects with `unavailable` until `setPickedImage({ name, type?, content })` (the library) or `setTakenPhoto(...)` (the camera) gives it the image (`null` closes it); `failImagePicker(code, source?)` rejects, and `imagePickerRequests()` lists `{ source, maxDimension, quality }` asked for. It returns the bytes as given, not scaled. Or provide a stand-in: `render(Cmp, { providers: [{ provide: LynxImagePicker, useValue: { pick: async () => picked } }] })`.
+- **Your own native app** registers an `AngularLynxImagePicker` module with `pick(options, callback)`, and `takePhoto(options, callback)` for the camera, calling back `{ base64, name, type }`, `{ canceled: true }` or `{ error, message }`: see the website's "Embed in a Native App" guide.
 
 ## Pick a document, or save a file
 
@@ -239,7 +240,9 @@ async saveEdit(blob: Blob): Promise<void> {
     await this.photos.save({ blob, name: 'edit.jpg' });
   } catch (error) {
     if (error instanceof PhotoLibraryError && error.code === 'permission-denied') {
-      this.askForSettings.set(true); // only Settings can change it now
+      // Only Settings can change a 'denied'; on Android 7 to 9 a refusal without
+      // "Don't ask again" stays 'undetermined', and the next save asks again.
+      if (this.photos.addPermission() === 'denied') this.askForSettings.set(true);
       return;
     }
     throw error;
@@ -249,9 +252,9 @@ async saveEdit(blob: Blob): Promise<void> {
 
 - **What it takes:** `{ blob, name? }`, an image or a video by the Blob's `type`, or the name's extension when the Blob has none. A `PickedImage` and a canvas's `toBlob()` Blob both work. Anything else rejects with `unsupported-type`.
 - **iOS** asks for add-only access the first time, with the `savePhotos` reason; the app can't read the library with it. The ID is the `PHAsset`'s local identifier.
-- **Android 10 and later** need no permission: it goes into `Pictures/<app name>` or `Movies/<app name>`, and the ID is a `content://` URI. **Android 7 to 9 aren't supported yet:** `save()` rejects with `unavailable` there.
+- **Android 10 and later** need no permission: it goes into `Pictures/<app name>` or `Movies/<app name>`, and the ID is a `content://` URI. **Android 7 to 9** need `READ_EXTERNAL_STORAGE` and `WRITE_EXTERNAL_STORAGE`, which `savePhotos` declares for them only: the first `save()` asks with Android's prompt, then writes into the same folders. A refusal they can still change their mind on leaves `addPermission` `undetermined`, so the next save asks again; it's `denied` after "Don't ask again".
 - **`addPermission`** is a signal of `granted`, `limited`, `denied`, `undetermined` or `unsupported`, read when the service is first injected and after each save. Use it to show a Settings hint after a no; `save()` asks by itself when it's `undetermined`.
-- **Rejects with `PhotoLibraryError`**, `code` `permission-denied`, `unsupported-type`, `unavailable` (no `savePhotos`, Android before 10, Lynx Explorer) or `failed` (couldn't write, such as a full phone).
+- **Rejects with `PhotoLibraryError`**, `code` `permission-denied`, `unsupported-type`, `unavailable` (no `savePhotos`, Lynx Explorer) or `failed` (couldn't write, such as a full phone).
 - **Web preview:** downloads the file. Call it from a tap handler.
 - **Specs:** the testing library's `savedPhotos()` lists what was saved (`{ id, name, type, bytes }`), and `setPhotoLibraryPermission('denied')`, before `render()`, makes the person say no. Each test starts `undetermined`, and the first save is allowed.
 - **`permissions.photos`** (reading the whole library) is iOS only, and neither this nor `LynxImagePicker` needs it. Android declares nothing for it, since Google Play rejects `READ_MEDIA_IMAGES` without a core need.

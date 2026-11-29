@@ -84,6 +84,11 @@ jobs:
       # A minute's check before an hour's run.
       - name: Test the report
         run: python3 -m unittest discover -s benchmarks/harness -p '*_test.py'
+      # The ReactLynx build's cleanup, before a build runs it next to the
+      # cached Lynx frameworks (#1000). Node's built-ins only, so it runs
+      # before setup-node and npm ci.
+      - name: Test the ReactLynx project cleanup
+        run: node --test 'benchmarks/apps/react-lynx/scripts/*.test.mjs'
       # Booting is the slowest step, and starves GitHub's runner for minutes
       # (e2e.yml's ios job), so it starts first and boots while the steps
       # below install and build. "Wait for the Simulator" picks it up.

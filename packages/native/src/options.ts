@@ -246,6 +246,7 @@ export type Permission =
   | 'notifications'
   | 'localNetwork'
   | 'biometrics'
+  | 'bluetooth'
   | 'tracking'
   | 'nfc';
 
@@ -441,6 +442,7 @@ const PERMISSIONS: readonly Permission[] = [
   'notifications',
   'localNetwork',
   'biometrics',
+  'bluetooth',
   'tracking',
   'nfc',
 ];

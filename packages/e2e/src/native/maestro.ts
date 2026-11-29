@@ -103,11 +103,13 @@ export const slowWebKitLaunch = (appLog: string): string | undefined => {
 };
 
 /**
- * A photo picker process that took this long to start was held up by the
- * simulator rather than the app. It starts in under a second on GitHub's
- * macOS runners (0.2 to 0.6s on the passing runs of 2026-11-26).
+ * A system UI process that took this long to start was held up by the
+ * simulator rather than the app. Each starts in under a second on GitHub's
+ * macOS runners: the photo picker in 0.2 to 0.6s on the passing runs of
+ * 2026-11-26, the document picker and the event editor in 0.1 to 0.5s, and
+ * the rating prompt in 0.2s, on those of 2026-11-28.
  */
-const SLOW_PHOTOS_PICKER_LAUNCH_SECONDS = 30;
+const SLOW_SYSTEM_UI_LAUNCH_SECONDS = 30;
 
 /**
  * The time at the start of a `log stream` line, such as
@@ -117,14 +119,6 @@ const SLOW_PHOTOS_PICKER_LAUNCH_SECONDS = 30;
  */
 const LOG_LINE_TIME =
   /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d\.\d{3})\d*([+-]\d\d)(\d\d)/;
-
-/**
- * What PlugInKit logs in the app when the app asks for the photo picker's
- * process (PHPickerViewController runs in
- * com.apple.mobileslideshow.photospicker), and when that process has started.
- */
-const PHOTOS_PICKER_LAUNCH_LINE =
-  /\[com\.apple\.mobileslideshow\.photospicker\([^)]*\)\] (activating plugin|got pid from ready request)/;
 
 /**
  * The time of a `log stream` line, in milliseconds, or undefined.
@@ -139,48 +133,145 @@ const logLineTime = (line: string): number | undefined => {
 };
 
 /**
- * Says so when the simulator took over
- * {@link SLOW_PHOTOS_PICKER_LAUNCH_SECONDS} to start the photo picker's
- * process in `appLog`, or hadn't started it that long after the app asked;
- * otherwise undefined. On GitHub's macOS runners the simulator sometimes
- * stalls starting it as it does WebKit's (issue #672: 132s on a PR's run of
- * 2026-11-26), and the picker shows only "Loading..." until then. Closing
- * and reopening the picker, which photo.yaml does, doesn't help: the app asks
- * for the process once, and every picker it opens waits for that one. The
- * process may still be starting when the session ends, since photo.yaml is
- * the last flow, so a request with no start after it counts too, timed to the
- * log's last line.
+ * The ID of the process that logged a `log stream` line: the column after
+ * the activity ID ("0x5a3b24a            75118  0    myapp: ...").
  */
-export const slowPhotosPickerLaunch = (appLog: string): string | undefined => {
-  let requested: number | undefined;
-  let last: number | undefined;
-  const slow = (seconds: number) =>
-    seconds >= SLOW_PHOTOS_PICKER_LAUNCH_SECONDS;
-  for (const line of appLog.split('\n')) {
-    const time = logLineTime(line);
-    if (time === undefined) {
-      continue;
-    }
-    last = time;
-    const event = PHOTOS_PICKER_LAUNCH_LINE.exec(line)?.[1];
-    if (event === 'activating plugin') {
-      requested ??= time;
-    } else if (event !== undefined && requested !== undefined) {
-      const seconds = (time - requested) / 1000;
-      if (slow(seconds)) {
-        return `the simulator took ${Math.round(seconds)}s to start the photo picker's process`;
-      }
-      requested = undefined;
-    }
-  }
-  if (requested !== undefined && last !== undefined) {
-    const seconds = (last - requested) / 1000;
-    if (slow(seconds)) {
-      return `the simulator hadn't started the photo picker's process ${Math.round(seconds)}s after the app asked for it`;
-    }
-  }
-  return undefined;
+const LOG_LINE_PROCESS = /^\S+ \S+\s+\S+\s+\S+\s+\S+\s+(\d+)\s/;
+
+/**
+ * A screen iOS draws in a process of its own, which the app hosts: what the
+ * app logs when it asks the simulator for that process, and when the process
+ * has started. Until it starts, the app shows the sheet empty, or nothing.
+ */
+type SystemUi = {
+  /** What it is, for the message. */
+  readonly name: string;
+  readonly asked: RegExp;
+  readonly started: RegExp;
 };
+
+/**
+ * PHPickerViewController runs in com.apple.mobileslideshow.photospicker,
+ * which PlugInKit starts for the app.
+ */
+const PHOTOS_PICKER: SystemUi = {
+  name: 'the photo picker',
+  asked:
+    /\[com\.apple\.mobileslideshow\.photospicker\([^)]*\)\] activating plugin/,
+  started:
+    /\[com\.apple\.mobileslideshow\.photospicker\([^)]*\)\] got pid from ready request/,
+};
+
+/**
+ * UIDocumentPickerViewController runs in
+ * com.apple.DocumentManagerUICore.Service, which PlugInKit starts for the
+ * app, as it does the photo picker's.
+ */
+const DOCUMENT_PICKER: SystemUi = {
+  name: 'the document picker',
+  asked:
+    /\[com\.apple\.DocumentManagerUICore\.Service\([^)]*\)\] activating plugin/,
+  started:
+    /\[com\.apple\.DocumentManagerUICore\.Service\([^)]*\)\] got pid from ready request/,
+};
+
+/**
+ * EKEventEditViewController runs in the EventKitUIRemoteUIExtension
+ * extension, which RunningBoard launches for the app. The app asks for it
+ * three times as it sets up the editor; the first is the one that starts it.
+ */
+const EVENT_EDITOR: SystemUi = {
+  name: 'the event editor',
+  asked:
+    /Sending launch request: <RBSLaunchRequest\| extension<com\.apple\.calendar\.EventKitUIRemoteUIExtension\b/,
+  started:
+    /Starting death monitoring for handle \[extension<com\.apple\.calendar\.EventKitUIRemoteUIExtension\b/,
+};
+
+/**
+ * SKStoreReviewController's prompt runs in the StoreKitUIService view
+ * service, which the app asks the system's shell to open.
+ */
+const RATING_PROMPT: SystemUi = {
+  name: 'the rating prompt',
+  asked:
+    /Asking defaultShell to open app \w+ com\.apple\.ios\.StoreKitUIService\b/,
+  started: /Linking to pid=\d+ for com\.apple\.ios\.StoreKitUIService\b/,
+};
+
+/**
+ * A {@link Flow.deviceFault} that says so when the simulator took over
+ * {@link SLOW_SYSTEM_UI_LAUNCH_SECONDS} to start `ui`'s process in `appLog`,
+ * or hadn't started it that long after the app asked; otherwise undefined.
+ *
+ * On GitHub's macOS runners the simulator sometimes stalls starting these
+ * processes, as it does WebKit's: the photo picker's for 132s on a PR's run
+ * of 2026-11-26 (issue #672), the document picker's for 22s and the event
+ * editor's for 15s on runs of 2026-11-28 (issue #987), each starting in under
+ * a second on the job's other attempts. The app shows the sheet empty or not
+ * at all until then, and the flows waiting on it failed. Closing and reopening
+ * it doesn't help: the app asks for the process once, and every sheet it opens
+ * waits for that one.
+ *
+ * Only each app process's first request counts, up to its first start: the
+ * event editor's later requests come once its process is up. The process may
+ * still be starting when the session ends, or when a later flow's launchApp
+ * stops the app, so a request with no start after it counts too, timed to
+ * the requesting app process's own last line: it keeps logging while it waits
+ * (XCTest answers Maestro's queries in it), and another process's lines,
+ * such as a later flow's, say nothing about how long it waited.
+ */
+const slowSystemUiLaunch =
+  (ui: SystemUi): DeviceFaultCheck =>
+  (appLog) => {
+    const requested = new Map<string, number>();
+    const started = new Set<string>();
+    const lastLine = new Map<string, number>();
+    const slow = (seconds: number) => seconds >= SLOW_SYSTEM_UI_LAUNCH_SECONDS;
+    for (const line of appLog.split('\n')) {
+      const time = logLineTime(line);
+      if (time === undefined) {
+        continue;
+      }
+      const process = LOG_LINE_PROCESS.exec(line)?.[1];
+      if (process === undefined) {
+        continue;
+      }
+      lastLine.set(process, time);
+      if (started.has(process)) {
+        continue;
+      }
+      if (ui.asked.test(line)) {
+        if (!requested.has(process)) {
+          requested.set(process, time);
+        }
+      } else if (ui.started.test(line)) {
+        const asked = requested.get(process);
+        if (asked !== undefined) {
+          const seconds = (time - asked) / 1000;
+          if (slow(seconds)) {
+            return `the simulator took ${Math.round(seconds)}s to start ${ui.name}'s process`;
+          }
+          started.add(process);
+        }
+      }
+    }
+    for (const [process, asked] of requested) {
+      if (started.has(process)) {
+        continue;
+      }
+      const seconds = ((lastLine.get(process) ?? asked) - asked) / 1000;
+      if (slow(seconds)) {
+        return `the simulator hadn't started ${ui.name}'s process ${Math.round(seconds)}s after the app asked for it`;
+      }
+    }
+    return undefined;
+  };
+
+export const slowPhotosPickerLaunch = slowSystemUiLaunch(PHOTOS_PICKER);
+export const slowDocumentPickerLaunch = slowSystemUiLaunch(DOCUMENT_PICKER);
+export const slowEventEditorLaunch = slowSystemUiLaunch(EVENT_EDITOR);
+export const slowRatingPromptLaunch = slowSystemUiLaunch(RATING_PROMPT);
 
 /**
  * A Metal compiler the simulator hadn't started this long after the app
@@ -202,12 +293,6 @@ const STALLED_METAL_COMPILER_SECONDS = 10;
 const METAL_COMPILE_REQUEST_LINE = /: \(Metal\) Metal Compiling Shader$/;
 const METAL_COMPILE_BEGIN_LINE =
   /Compilation BEGIN \(ParentProcessName=[^)]*_(\d+)\)/;
-
-/**
- * The ID of the process that logged a `log stream` line: the column after
- * the activity ID ("0x5a3b24a            75118  0    myapp: ...").
- */
-const LOG_LINE_PROCESS = /^\S+ \S+\s+\S+\s+\S+\s+\S+\s+(\d+)\s/;
 
 /**
  * Says so when an app process in `appLog` asked the simulator's Metal
@@ -370,6 +455,7 @@ export const FLOWS: readonly Flow[] = [
     // angular.json's filePicker, which the harness sets. In Lynx Explorer,
     // pick() rejects with unavailable.
     only: { host: 'shell' },
+    deviceFault: slowDocumentPickerLaunch,
   },
   {
     file: 'store-review.yaml',
@@ -378,6 +464,7 @@ export const FLOWS: readonly Flow[] = [
     // with angular.json's storeReview, which the harness sets. Lynx
     // Explorer has none, and request() resolves without a prompt.
     only: { host: 'shell' },
+    deviceFault: slowRatingPromptLaunch,
   },
   {
     file: 'apple-sign-in.yaml',
@@ -498,6 +585,7 @@ export const FLOWS: readonly Flow[] = [
     // and CI's Android emulator has no calendar app with an account to
     // open the editor in.
     only: { platform: 'ios', host: 'shell' },
+    deviceFault: slowEventEditorLaunch,
   },
 ];
 
@@ -828,14 +916,27 @@ const latestMaestroLog = (outputDir: string): string | undefined => {
   return log && existsSync(log) ? log : undefined;
 };
 
+/** One command in a flow's `commands.json`, as far as the harness reads it. */
+type FlowCommand = {
+  command?: Record<string, unknown>;
+  metadata?: {
+    timestamp?: number;
+    duration?: number;
+    status?: string;
+    error?: { message?: string };
+  };
+};
+
 /**
- * When `flow` ran in Maestro's latest session in `outputDir`, from its first
- * command's start to its last one's end, or undefined. Maestro writes each
- * flow's commands, with when each started and how long it took, to
- * `<outputDir>/<session>/<flow>/commands.json`, a session folder named by its
- * start time.
+ * The commands `flow` ran in Maestro's latest session in `outputDir`, or
+ * undefined. Maestro writes each flow's commands, with when each started, how
+ * long it took and how it ended, to `<outputDir>/<session>/<flow>/commands.json`,
+ * a session folder named by its start time.
  */
-const flowWindow = (outputDir: string, flow: Flow): FlowWindow | undefined => {
+const flowCommands = (
+  outputDir: string,
+  flow: Flow,
+): FlowCommand[] | undefined => {
   if (!existsSync(outputDir)) {
     return undefined;
   }
@@ -849,23 +950,63 @@ const flowWindow = (outputDir: string, flow: Flow): FlowWindow | undefined => {
     return undefined;
   }
   try {
-    const commands = JSON.parse(readFileSync(file, 'utf8')) as {
-      metadata?: { timestamp?: number; duration?: number };
-    }[];
-    const times = commands.flatMap(({ metadata }) =>
-      metadata?.timestamp === undefined
-        ? []
-        : [metadata.timestamp, metadata.timestamp + (metadata.duration ?? 0)],
-    );
-    return times.length > 0
-      ? { start: Math.min(...times), end: Math.max(...times) }
-      : undefined;
+    return JSON.parse(readFileSync(file, 'utf8')) as FlowCommand[];
   } catch {
-    // A file Maestro was still writing when it stopped: no window, so a
-    // check that needs one finds no fault.
+    // A file Maestro was still writing when it stopped: no commands, so a
+    // check that needs them finds no fault.
     return undefined;
   }
 };
+
+/**
+ * When `flow` ran in Maestro's latest session in `outputDir`, from its first
+ * command's start to its last one's end, or undefined.
+ */
+const flowWindow = (outputDir: string, flow: Flow): FlowWindow | undefined => {
+  const times = (flowCommands(outputDir, flow) ?? []).flatMap(({ metadata }) =>
+    metadata?.timestamp === undefined
+      ? []
+      : [metadata.timestamp, metadata.timestamp + (metadata.duration ?? 0)],
+  );
+  return times.length > 0
+    ? { start: Math.min(...times), end: Math.max(...times) }
+    : undefined;
+};
+
+/**
+ * What simctl prints when the simulator didn't start the app it was asked to
+ * launch, and said nothing about why.
+ */
+const SIMULATOR_LAUNCH_FAULT =
+  /did not return a process handle nor launch error/;
+
+/**
+ * Says so when `flow`'s `launchApp` failed because the simulator didn't start
+ * the app; otherwise undefined. Every flow can take it, since every flow
+ * opens the app (open-app.yaml).
+ *
+ * On GitHub's macOS runners the simulator sometimes fails to start the app
+ * that Maestro has just stopped: `xcrun simctl launch` gives up after 10 to
+ * 15 seconds with "Application launch for '<app>' did not return a process
+ * handle nor launch error" (issue #987: main-thread.yaml and lazy-route.yaml
+ * on runs of 2026-11-28). The flows after it, in the same session, launched
+ * the app at once. Maestro reports these as "Unknown error", and its `retry`
+ * command can't catch them: it retries only Maestro's own failures, and a
+ * failed simctl call is an IllegalStateException. So the harness reads the
+ * error from the flow's commands, and runs the flow once more.
+ */
+const simulatorLaunchFault = (
+  outputDir: string,
+  flow: Flow,
+): string | undefined =>
+  (flowCommands(outputDir, flow) ?? []).some(
+    ({ command, metadata }) =>
+      command?.['launchAppCommand'] !== undefined &&
+      metadata?.status === 'FAILED' &&
+      SIMULATOR_LAUNCH_FAULT.test(metadata.error?.message ?? ''),
+  )
+    ? "the simulator didn't start the app"
+    : undefined;
 
 /**
  * Saves what a maintainer needs to see why Maestro hung, since the CI log
@@ -912,7 +1053,9 @@ const reportStall = async (
  *
  * A flow that ran and failed an assertion also runs again, up to
  * {@link DEVICE_FAULT_RETRIES} times, when its {@link Flow.deviceFault}
- * finds the device at fault in the app's log. And every flow that failed in
+ * finds the device at fault in the app's log, or when the simulator didn't
+ * start the app for it (see {@link simulatorLaunchFault}). And every flow
+ * that failed in
  * a session where Maestro lost the device runs again, once (see
  * {@link DEVICE_LOST_RETRIES}), after the device is brought back. Only these
  * infrastructure errors are retried: any other failed flow fails the run as
@@ -965,10 +1108,11 @@ export const runFlows = async (
       if (outcome.status === 'failed' && retries < DEVICE_FAULT_RETRIES) {
         const fault = deviceLost
           ? 'Maestro lost the device in that session'
-          : flow.deviceFault?.(
+          : (simulatorLaunchFault(options.outputDir, flow) ??
+            flow.deviceFault?.(
               options.appLog?.().slice(appLogStart) ?? '',
               flowWindow(options.outputDir, flow),
-            );
+            ));
         if (fault) {
           deviceFaultRetries.set(flow, retries + 1);
           deviceFaultFailures.set(flow, outcome);

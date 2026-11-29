@@ -27,6 +27,7 @@ import { installShellModule } from './back-button.js';
 import { installBiometricsModule } from './biometrics.js';
 import { installFilePickerModule } from './file-picker.js';
 import { installBarcodeScannerModule } from './barcode-scanner.js';
+import { installBluetoothModule } from './bluetooth.js';
 import { installCalendarModule } from './calendar.js';
 import { installNfcModule } from './nfc.js';
 import { installLinkingModule } from './linking.js';
@@ -157,6 +158,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxBiometrics' prompts and LynxSecureStorage's guarded values, which
   // setBiometrics() and queueBiometricResult() steer (see biometrics.ts).
   installBiometricsModule(threadGlobals);
+  // LynxBluetooth finds the devices addBluetoothDevice() adds (see
+  // bluetooth.ts).
+  installBluetoothModule(threadGlobals);
   // LynxFilePicker's picks and saves, which setPickedFiles(),
   // setFilePickerCanceled() and savedFiles() steer (see file-picker.ts).
   installFilePickerModule(threadGlobals);

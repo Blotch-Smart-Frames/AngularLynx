@@ -899,6 +899,10 @@ describe('iosGenerator', () => {
     );
     expect(swift).toContain('func showChildren(in container: UIView)');
     expect(swift).toContain('func returnChildren()');
+    // Lynx sets props before the element's view is in a window, so a
+    // subclass that presents from it hears when it is.
+    expect(swift).toContain('func viewDidMoveToWindow() {}');
+    expect(swift).toContain('host?.viewDidMoveToWindow()');
     const back = swift.slice(swift.indexOf('func returnChildren()'));
     expect(back.slice(0, back.indexOf('\n  }'))).toContain(
       'handler.removeEventGestures()',

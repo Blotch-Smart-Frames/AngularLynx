@@ -43,6 +43,17 @@ final class NativeSheet: HostElementUI, UISheetPresentationControllerDelegate {
     }
   }
 
+  /// Lynx sets `open` while it creates the element, before its view is in a
+  /// window to present from: an `open` that starts true presents once it is,
+  /// after the window has finished taking it.
+  override func viewDidMoveToWindow() {
+    guard view().window != nil, open, sheet == nil else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.open, self.sheet == nil else { return }
+      self.present()
+    }
+  }
+
   private func present() {
     guard var top = view().window?.rootViewController else { return }
     while let presented = top.presentedViewController { top = presented }

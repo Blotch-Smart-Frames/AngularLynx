@@ -33,7 +33,13 @@ class NativeSheet(context: LynxContext) : HostElementUI(context) {
         this.open = open
         val dialog = dialog
         if (open && dialog == null) {
-            show()
+            // Lynx sets props while it creates the element, before its view is on the page, where
+            // Lynx would then take it back from the sheet: until then, View.post waits.
+            if (mView.isAttachedToWindow) {
+                show()
+            } else {
+                mView.post { if (this.open && this.dialog == null) show() }
+            }
         } else if (!open && dialog != null && !closing) {
             closing = true
             dialog.dismiss()

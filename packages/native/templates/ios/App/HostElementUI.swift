@@ -100,6 +100,12 @@ class HostElementUI: LynxUI<UIView> {
     }
   }
 
+  /// The element's view moved into a window or out of one, UIKit's
+  /// `didMoveToWindow()`. For a subclass that presents from the view's
+  /// window, as a sheet does: Lynx sets an element's props while it creates
+  /// it, before its view is in a window to present from.
+  func viewDidMoveToWindow() {}
+
   override func frameDidChange() {
     super.frameDidChange()
     if isShowingChildrenElsewhere {
@@ -139,6 +145,11 @@ class HostElementUI: LynxUI<UIView> {
 /// with UIKit while the element shows its children elsewhere.
 private final class HostedView: UIView {
   weak var host: HostElementUI?
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    host?.viewDidMoveToWindow()
+  }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     guard let view = super.hitTest(point, with: event) else { return nil }

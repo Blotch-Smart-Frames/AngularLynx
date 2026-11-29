@@ -823,16 +823,31 @@ const fromRoot = (file: string) =>
   path.relative(root, file).split(path.sep).join('/');
 
 describe('pluginInputFiles', () => {
+  /**
+   * A plugin's inputs from the project root, each folder's with a `/` at the
+   * end.
+   */
+  const inputs = (entry: string) =>
+    pluginInputFiles([entry], root).map(
+      ({ absolute, folder }) => `${fromRoot(absolute)}${folder ? '/' : ''}`,
+    );
+
   it('lists every manifest and source file, sorted, for the input hash', () => {
     plugin('native/greeter', GREETER, {
       ...greeterFiles,
       'ios/Sub/NativeSwitch.swift': 'final class NativeSwitch {}',
     });
-    const files = pluginInputFiles(['native/greeter'], root).map(fromRoot);
+    mkdirSync(path.join(root, 'native/greeter/ios/Empty'));
+    const files = inputs('native/greeter');
     expect(files).toEqual([
+      'native/greeter/android/',
       'native/greeter/android/GreeterModule.kt',
       `native/greeter/${PLUGIN_MANIFEST}`,
+      'native/greeter/ios/',
+      // An empty folder counts too: the resource checks read folders.
+      'native/greeter/ios/Empty/',
       'native/greeter/ios/GreeterModule.swift',
+      'native/greeter/ios/Sub/',
       'native/greeter/ios/Sub/NativeSwitch.swift',
     ]);
   });
@@ -845,8 +860,9 @@ describe('pluginInputFiles', () => {
       path.join(root, 'shared'),
       path.join(root, 'native/linked/ios'),
     );
-    expect(pluginInputFiles(['native/linked'], root).map(fromRoot)).toEqual([
+    expect(inputs('native/linked')).toEqual([
       `native/linked/${PLUGIN_MANIFEST}`,
+      'native/linked/ios/',
       'native/linked/ios/Shared.swift',
     ]);
   });
@@ -863,10 +879,13 @@ describe('pluginInputFiles', () => {
       path.join(root, 'shared'),
       path.join(root, 'native/looped/ios/Two'),
     );
-    expect(pluginInputFiles(['native/looped'], root).map(fromRoot)).toEqual([
+    expect(inputs('native/looped')).toEqual([
       `native/looped/${PLUGIN_MANIFEST}`,
+      'native/looped/ios/',
+      'native/looped/ios/One/',
       'native/looped/ios/One/Shared.swift',
       'native/looped/ios/Own.swift',
+      'native/looped/ios/Two/',
       'native/looped/ios/Two/Shared.swift',
     ]);
 

@@ -294,18 +294,27 @@ const inputHash = ({
 };
 
 /**
- * A hash of the plugins' manifests and sources, by path relative to the
- * project root and contents. Apart from inputHash, so an edit to a plugin
+ * A hash of the plugins' manifests, sources and folders, by path relative to
+ * the project root and contents. Apart from inputHash, so an edit to a plugin
  * updates only the plugins in the project (`writePlugins`), and Xcode and
  * Gradle keep the rest of their incremental state. Each path ends in a NUL,
  * which no path has, and each file's contents start with their length, so
- * the end of one file can't be read as the next one's path.
+ * the end of one file can't be read as the next one's path; a folder has
+ * `folder` in place of the length.
  */
 const pluginsHash = (app: ResolvedApp, projectRoot: string): string => {
   const hash = createHash('sha256');
-  for (const file of pluginInputFiles(app.nativePlugins, projectRoot)) {
-    const contents = readFileSync(file);
-    hash.update(`${path.relative(projectRoot, file)}\0${contents.length}\0`);
+  for (const { absolute, folder } of pluginInputFiles(
+    app.nativePlugins,
+    projectRoot,
+  )) {
+    const relative = path.relative(projectRoot, absolute);
+    if (folder) {
+      hash.update(`${relative}\0folder\0`);
+      continue;
+    }
+    const contents = readFileSync(absolute);
+    hash.update(`${relative}\0${contents.length}\0`);
     hash.update(contents);
   }
   return hash.digest('hex');

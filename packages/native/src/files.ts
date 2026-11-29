@@ -8,6 +8,8 @@ export type ListedFile = {
   /** Its path under the listed folder, with `/` between the parts. */
   readonly relative: string;
   readonly absolute: string;
+  /** Whether it's a folder, which only `folders` lists. */
+  readonly folder?: true;
 };
 
 /**
@@ -17,10 +19,15 @@ export type ListedFile = {
  * links to one folder list it twice.
  *
  * @param dir - The folder to list.
+ * @param options - Whether to list each folder too, before its files, so
+ *   an empty one counts.
  * @throws NativeConfigError for a link to a folder it is in, whose files
  *   would never end.
  */
-export const listFiles = (dir: string): ListedFile[] => {
+export const listFiles = (
+  dir: string,
+  { folders = false }: { readonly folders?: boolean } = {},
+): ListedFile[] => {
   const list = (
     folder: string,
     prefix: string,
@@ -47,7 +54,10 @@ export const listFiles = (dir: string): ListedFile[] => {
             `${relative} in ${dir} links to a folder it is in, ${loop}, so its files would never end. Link to a folder outside it.`,
           );
         }
-        return list(absolute, relative, new Map([...around, [real, absolute]]));
+        return [
+          ...(folders ? [{ relative, absolute, folder: true as const }] : []),
+          ...list(absolute, relative, new Map([...around, [real, absolute]])),
+        ];
       });
   return list(dir, '', new Map([[realpathSync(dir), dir]]));
 };

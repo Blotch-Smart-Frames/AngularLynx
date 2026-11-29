@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 
-import { listFiles } from './files.ts';
+import { type ListedFile, listFiles } from './files.ts';
 import { NativeConfigError } from './options.ts';
 
 /**
@@ -540,9 +540,10 @@ const isShellPackage = (name: string): boolean =>
   name === SHELL_PACKAGE || name.startsWith(`${SHELL_PACKAGE}.`);
 
 /**
- * Every file the plugins' generated code comes from, sorted: each manifest
- * and everything under its folder. Call it once readNativePlugins has found
- * each folder's manifest.
+ * Every file and folder the plugins' generated code comes from, sorted: each
+ * manifest and everything under its folder. The folders too, empty ones
+ * included, as the resource checks refuse a folder Android reads nothing
+ * from. Call it once readNativePlugins has found each folder's manifest.
  *
  * @param entries - `nativePlugins` from the builder options.
  * @param projectRoot - The Angular project's root folder.
@@ -550,9 +551,9 @@ const isShellPackage = (name: string): boolean =>
 export const pluginInputFiles = (
   entries: readonly string[],
   projectRoot: string,
-): readonly string[] =>
+): readonly ListedFile[] =>
   entries.flatMap((entry) =>
-    listFiles(path.resolve(projectRoot, entry)).map(({ absolute }) => absolute),
+    listFiles(path.resolve(projectRoot, entry), { folders: true }),
   );
 
 /**

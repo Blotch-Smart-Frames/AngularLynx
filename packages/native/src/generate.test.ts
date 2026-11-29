@@ -713,6 +713,19 @@ describe('prepareProject', () => {
       );
     });
 
+    it('checks the resources again when a plugin gains an empty folder', () => {
+      writePlugin();
+      mkdirSync(path.join(root, 'native/greeter/android/res/values'), {
+        recursive: true,
+      });
+      expect(prepare('android', options).regenerated).toBe(true);
+      // No file changes, but a folder Android reads no resources from does.
+      mkdirSync(path.join(root, 'native/greeter/android/res/images'));
+      expect(() => prepare('android', options)).toThrow(
+        'is not a folder Android reads resources from',
+      );
+    });
+
     it("refuses a plugin's Swift file of the same name as one of the shell's", () => {
       writePlugin();
       writeFileSync(

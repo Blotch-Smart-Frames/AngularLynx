@@ -334,8 +334,10 @@ cd <worktree>/packages/website && node scripts/prepare-examples.mjs && npx rspre
 
 A fresh worktree has no `node_modules`, and the build, oxfmt and cspell all need them. Run
 `npm ci` rather than linking the main checkout's: the website has its own
-`packages/website/node_modules`, which a link at the root doesn't bring. Skip it in a checkout
-that's already installed.
+`packages/website/node_modules`, which a link at the root doesn't bring. Skip it only in a
+checkout you installed yourself, whose `package-lock.json` hasn't changed since: after a branch
+changes the lockfile, the build and linters would run against the old packages. When unsure, run
+it. (`npm ls` can't tell you: it fails in this monorepo even when the install matches.)
 
 In a fresh worktree, `prepare-examples.mjs` also builds every example that has no `dist/`. First
 put a placeholder `dist/.placeholder` in each example without one, and delete them and their empty

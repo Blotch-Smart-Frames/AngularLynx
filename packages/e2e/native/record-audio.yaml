@@ -1,0 +1,56 @@
+# Layer 6, the app's own builds only: LynxAudioRecorder (issue #922). The
+# harness gives the app permissions.microphone (addMicrophone in
+# src/scaffold.ts), which keeps the audio recorder module in the shells. The
+# photo page's "Rec" (fixtures/photo.ts) records with a one-second
+# maxDuration, and reads `Rec: auto`, the clip's length and its size once the
+# shell's module has ended the recording by itself and described the file:
+# its meter, its event and its file all have to work. A simulator records
+# silence, which still makes a file.
+#
+# The first recording asks for the microphone: the prompt is what proves the
+# module's permission code ran. Maestro grants only the camera
+# (open-app.yaml), so the Android app asks too, through MainActivity's
+# PermissionHost. Lynx Explorer has no module, and reads `unavailable`.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open storage
+- tapOn: Open canvas
+- tapOn: Open photo
+- tapOn: 'Rec: tap'
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # The prompt, or, on a simulator where an earlier run already answered
+      # it, the answer: iOS asks once per install.
+      - extendedWaitUntil:
+          visible: 'Allow|OK|Rec: (auto|late|denied|busy|failed)'
+          timeout: 15000
+      - runFlow:
+          when:
+            visible: 'Allow|OK'
+          commands:
+            - takeScreenshot: record-audio-prompt
+            - tapOn: 'Allow|OK'
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: '(Allow only while|While) using the app|Rec: (auto|late|denied|busy|failed)'
+          timeout: 15000
+      - runFlow:
+          when:
+            visible: '(Allow only while|While) using the app'
+          commands:
+            - takeScreenshot: record-audio-prompt
+            - tapOn: '(Allow only while|While) using the app'
+- extendedWaitUntil:
+    visible: 'Rec: (auto|late|denied|busy|failed).*'
+    timeout: 20000
+    label: Wait for the recording to end and LynxAudioRecorder.stop() to answer
+- assertVisible:
+    text: 'Rec: auto 1\d{3}ms [1-9]\d*B'
+    label: 'The recording ended at its maxDuration with a file (on failure the "Rec:" line in the screenshot says why)'
+- takeScreenshot: record-audio

@@ -30,9 +30,22 @@ export type RunContext = {
 
 /**
  * Creates `dir` if it's missing and returns its real path, refusing one with
- * anything in it.
+ * anything in it, or one inside the repository, where the app would find the
+ * monorepo's `node_modules` (see {@link RunContext.workDir}).
  */
 const emptyDirectory = (dir: string): string => {
+  // Checked before anything is created, so a refused folder isn't left in
+  // the repository.
+  const fromRepo = path.relative(REPO_ROOT, path.resolve(dir));
+  const outside =
+    fromRepo === '..' ||
+    fromRepo.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(fromRepo);
+  if (!outside) {
+    throw new Error(
+      `--work-dir ${dir} is inside the repository, where the app would load the monorepo's node_modules. Pick a folder outside it.`,
+    );
+  }
   if (existsSync(dir) && readdirSync(dir).length > 0) {
     throw new Error(`--work-dir ${dir} isn't empty.`);
   }

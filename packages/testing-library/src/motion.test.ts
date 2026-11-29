@@ -118,10 +118,19 @@ describe('LynxMotion under the testing library', () => {
     expect(sent.at(-1)).toHaveProperty('orientation');
     componentRef.instance.stopTilt();
     await settle();
-    emitMotion({ orientation: { alpha: 0, beta: 45, gamma: 0 } });
+    // With a sensor still watched, so the batch isn't empty for want of
+    // anything to send: it has to leave the orientation out by itself.
+    const before = sent.length;
+    emitMotion({
+      acceleration: { x: 0, y: 0, z: 3 },
+      orientation: { alpha: 0, beta: 45, gamma: 0 },
+    });
+    expect(sent.slice(before)).toHaveLength(1);
+    expect(sent.at(-1)).toHaveProperty('acceleration');
     expect(sent.at(-1)).not.toHaveProperty('orientation');
     await settle();
     expect(screen.getByText('Tilt 10,0')).toBeInTheDocument();
+    expect(screen.getByText('Gravity 3.0')).toBeInTheDocument();
   });
 
   it('takes a sample too soon for a watch as the phone does: it skips it', async () => {

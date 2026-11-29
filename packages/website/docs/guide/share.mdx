@@ -84,7 +84,7 @@ Android's share sheet has no Save Image: there, people save a file with an app s
 
 ## Export a canvas
 
-`toBlob()` reads the canvas's drawing buffer, which WebGL clears once a frame is on screen, as in a browser. So draw and call `toBlob()` in the same function, or create the context with `preserveDrawingBuffer: true`. Otherwise you get a transparent image. See [Save it as an image](/api/elements/canvas#save-it-as-an-image).
+`toBlob()` reads the canvas's drawing buffer, which WebGL clears once a frame is on screen, as in a browser. So draw and call `toBlob()` in the same function, or create the context with `preserveDrawingBuffer: true`. Otherwise you get a transparent image. See [Save as an image](/guide/canvas/media#save-as-an-image).
 
 ## What people see
 
@@ -102,7 +102,7 @@ Closing the share sheet isn't an error: `share()` resolves `false`. It rejects w
 | `failed`      | The sheet couldn't open, one was already open, a file couldn't be written, or the browser refused, such as when it wasn't a tap                          |
 
 :::info Lynx Explorer
-Lynx Explorer has no share sheet, so there `share()` rejects with `unavailable`. Try it on a simulator, emulator or phone with [`ng serve --platform ios` or `--platform android`](/guide/native-apps#develop-in-the-real-app-with-ng-serve), or in the web preview. To use it in your own native app, see [Embed in a Native App](/guide/embedding/#open-the-share-sheet).
+Lynx Explorer has no share sheet, so there `share()` rejects with `unavailable`. Try it on a simulator, emulator or phone with [`ng serve --platform ios` or `--platform android`](/guide/native-apps#develop-in-the-real-app-with-ng-serve), or in the web preview. To use it in your own native app, see [Embed in a Native App](/guide/embedding/app-features#open-the-share-sheet).
 :::
 
 ## Test it

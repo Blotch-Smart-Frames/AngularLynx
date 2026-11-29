@@ -89,13 +89,28 @@ Plain data, not the element: it has no methods. `id` is the element's `id` attri
 
 ### Pointer events
 
-`(pointerdown)`, `(pointermove)`, `(pointerup)`, `(pointercancel)`, `(pointerover)`, `(pointerout)`, `(pointerenter)`, `(pointerleave)`, `(gotpointercapture)` and `(lostpointercapture)` work on every element, without a `bind` prefix, as in a browser. Lynx sends only touches, so AngularLynx makes each touch into the pointer events a browser fires for one, in the same order, and `$event` is a DOM `PointerEvent`: each finger is a pointer (`pointerId`), `pointerType` is `'touch'`, and `offsetX`/`offsetY` are relative to the element. Libraries written for the web listen for these, such as angular-three for taps on a 3D scene.
+`(pointerdown)`, `(pointermove)`, `(pointerup)`, `(pointercancel)`, `(pointerover)`, `(pointerout)`, `(pointerenter)`, `(pointerleave)`, `(gotpointercapture)` and `(lostpointercapture)` work on every element, without a `bind` prefix, as in a browser.
 
-A touch's events go to the element it started on, wherever the finger moves, as if every pointer were captured; `setPointerCapture()` changes only `hasPointerCapture()` and the capture events. In the web preview, they're the browser's own pointer events, including a mouse's. A `(click)`, which is Lynx's `bindtap`, has the `offsetX` and `offsetY` of where the pointer lifted, on an element with pointer listeners.
+Lynx sends only touches. So AngularLynx makes each touch into the pointer events a browser fires for one, in the same order. `$event` is a DOM `PointerEvent`:
+
+- Each finger is a pointer (`pointerId`).
+- `pointerType` is `'touch'`.
+- `offsetX`/`offsetY` are relative to the element.
+
+Libraries written for the web listen for these, such as angular-three for taps on a 3D scene.
+
+- **Every pointer acts as if captured.** A touch's events go to the element it started on, wherever the finger moves. `setPointerCapture()` changes only `hasPointerCapture()` and the capture events.
+- **In the web preview**, they're the browser's own pointer events, including a mouse's.
+- **A `(click)` has a position.** On an element with pointer listeners, a `(click)` (Lynx's `bindtap`) has the `offsetX` and `offsetY` of where the pointer lifted.
 
 A finger keeps its `pointerId` until it lifts, at the element and at the [document](#document-window-and-body-listeners). With multi-touch off, the LynxView's default, there's one touch at a time, and its `pointerId` is `0`.
 
-`(mouseover)`, `(mouseenter)`, `(mouseout)` and `(mouseleave)` come from the first finger too, as a phone's browser makes them from a tap: `mouseover` and `mouseenter` when it touches the element, after `pointerenter`, and `mouseout` and `mouseleave` when it lifts, after `pointerleave`. Code written for a mouse's hover, such as Angular's [`@defer (on hover)`](/guide/defer#triggers), runs when a finger touches the element. Only the element hears them: `document:mouseover` never runs on iOS or Android. In the web preview, they're the browser's own.
+`(mouseover)`, `(mouseenter)`, `(mouseout)` and `(mouseleave)` come from the first finger too, as a phone's browser makes them from a tap:
+
+- `mouseover` and `mouseenter` when it touches the element, after `pointerenter`
+- `mouseout` and `mouseleave` when it lifts, after `pointerleave`
+
+Code written for a mouse's hover, such as Angular's [`@defer (on hover)`](/guide/defer#triggers), runs when a finger touches the element. Only the element hears them: `document:mouseover` never runs on iOS or Android. In the web preview, they're the browser's own.
 
 ### `document:`, `window:` and `body:` listeners
 

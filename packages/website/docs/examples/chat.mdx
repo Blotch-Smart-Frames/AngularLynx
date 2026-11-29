@@ -9,7 +9,7 @@ Open a letter, then scroll up: older letters arrive a page at a time. Drag a let
 ## What it shows
 
 - **Infinite scroll, upwards** — a thread is a virtualized [`<list>`](/api/elements/list) that opens on the newest letter (`initial-scroll-index`) and fetches older ones as you near the top (`upper-threshold-item-count` and `bindscrolltoupper`). The list reports the letters on screen (`need-visible-item-info`), so the one at the top is held in place while a page arrives above it.
-- **Native navigation** — [`<lynx-stack-outlet>`](/guide/routing#slide-screens-in-and-out-as-a-native-app-does) slides a conversation in over the inbox, and Back, Android's back button or a drag from the edge slides it away. The conversation is a lazy route that reads its id with `withComponentInputBinding()`.
+- **Native navigation** — [`<lynx-stack-outlet>`](/guide/routing/stack) slides a conversation in over the inbox, and Back, Android's back button or a drag from the edge slides it away. The conversation is a lazy route that reads its id with `withComponentInputBinding()`.
 - **Gestures** — a [pan gesture](/guide/gestures/) on each letter drags it left to reply, as Telegram does, which leaves a drag to the right to the stack outlet's swipe back; `consume-slide-event` keeps vertical scrolling for the list; `bindlongpress` opens the sheet of stamps.
 - **The keyboard** — the composer follows the on-screen keyboard with the field's `bindkeyboardheightchange`, and the thread keeps its newest letter in view.
 - **Photos** — the camera button picks a photo with [`LynxImagePicker`](/guide/image-picker) and sends it as a postcard; tap one to see it full screen. **Copy** puts a letter on the clipboard with [`LynxClipboard`](/api/angular-lynx/clipboard).

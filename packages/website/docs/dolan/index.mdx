@@ -27,7 +27,7 @@ Press Enter to accept both default folders. It writes `dolan.config.json`, copie
 
 Copied components import `cn()` and animation helpers from `@blotch/dolan`, so your app needs it to build, not only to run commands. Once it's installed, `npx dolan` runs it too.
 
-In CI, a script or an AI agent, `init` asks nothing and takes the default folders. Add `--yes` to skip the questions in a terminal too, and `--components` or `--theme` to choose other folders. See [`init`](/dolan/cli#init).
+In CI, a script or an AI agent, `init` asks nothing and takes the default folders. Add `--yes` to skip the questions in a terminal too, and `--components` or `--theme` to choose other folders. See [`init`](/dolan/cli/#init).
 
 **2. Import the theme**, after Tailwind's own imports:
 
@@ -132,7 +132,7 @@ export class App {
 - **Text color doesn't inherit.** Lynx passes only `font-size` down by default, so put a color class such as `text-foreground` on each of your own `<text>` elements. The components color their own text.
 - **True/false inputs take a bare attribute.** `<ui-button disabled>` is `[disabled]="true"`, as on an HTML element. A two-way value, such as a switch's `checked`, is a `model()`, and Angular doesn't let a model take one, so bind it: `[checked]="true"`.
 - **Tests come with the code.** Once you've set up [testing](/guide/testing/) (`@blotch/angular-lynx-testing-library`), `dolan add` copies each component's tests too. They cover every line of the component under `ng test --coverage`, so the copies can stay in your coverage report.
-- **Updates are merged, not forced.** Run [`dolan update`](/dolan/cli#update) after upgrading `@blotch/dolan`. It keeps your edits and asks when both sides changed.
+- **Updates are merged, not forced.** Run [`dolan update`](/dolan/cli/updates#update) after upgrading `@blotch/dolan`. It keeps your edits and asks when both sides changed.
 
 ## Components
 
@@ -221,7 +221,7 @@ export class App {
 
 ## Related
 
-- [CLI](/dolan/cli): every `@blotch/dolan` command
+- [CLI](/dolan/cli/): every `@blotch/dolan` command
 - [Theming](/dolan/theming): change colors, radius and dark mode
 - [Dynamic Color](/dolan/dynamic-color): the colors of the user's wallpaper on Android
 - [Tailwind CSS](/guide/tailwindcss): set up Tailwind for Lynx

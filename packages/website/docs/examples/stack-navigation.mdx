@@ -6,7 +6,7 @@ Screens that slide in and out as iOS and Android apps do, with a swipe back: a s
 
 ## What it shows
 
-- **`<lynx-stack-outlet>`** — `src/app/app.ts` puts it where `<router-outlet>` would go. A screen you open slides in over the last one, and Back (`Location.back()`), Android's back button or a drag to the right slides it away. See [Slide screens in and out](/guide/routing#slide-screens-in-and-out-as-a-native-app-does).
+- **`<lynx-stack-outlet>`** — `src/app/app.ts` puts it where `<router-outlet>` would go. A screen you open slides in over the last one, and Back (`Location.back()`), Android's back button or a drag to the right slides it away. See [Slide screens in and out](/guide/routing/stack).
 - **A stack that follows the URL** — `/settings`, `/settings/general` and `/settings/general/about` are each under the last, so each pushes. Back to Settings is a `routerLink` to a screen in the stack, so it pops back to it, sliding the top screen away over the one between.
 - **The navigation's `info`** — Next is at the same depth as the screen it's on, which would swap screens at once, as a tab bar does. `[info]="{ stack: 'push' }"` on its `routerLink` makes it push instead.
 - **Screens that stay alive** — the count on the first screen, and a section's switch, keep their state while other screens cover them.
@@ -15,11 +15,11 @@ Screens that slide in and out as iOS and Android apps do, with a swipe back: a s
 
 ## With a tab bar or a dock
 
-Put a stack in each tab, and a screen pushed over a tab's first screen takes the app's [Tab Bar](/dolan/tab-bar) or [Dock](/dolan/dock) away, as iOS and Material do: on iOS the screen underneath carries it, and the pushed screen slides over both, and on Android it slides down off the screen. It comes back with Back, Android's back button or a swipe, following the finger. The examples on those pages each have a tab with a stack. See [The tab bar or dock goes away on a pushed screen](/guide/routing#the-tab-bar-or-dock-goes-away-on-a-pushed-screen).
+Put a stack in each tab, and a screen pushed over a tab's first screen takes the app's [Tab Bar](/dolan/tab-bar) or [Dock](/dolan/dock) away, as iOS and Material do: on iOS the screen underneath carries it, and the pushed screen slides over both, and on Android it slides down off the screen. It comes back with Back, Android's back button or a swipe, following the finger. The examples on those pages each have a tab with a stack. See [The tab bar or dock goes away on a pushed screen](/guide/routing/stack#the-tab-bar-or-dock-goes-away-on-a-pushed-screen).
 
 ## Related
 
-- [Routing and navigation](/guide/routing)
-- [Routing API](/api/angular-lynx/routing#lynxstackoutlet)
+- [Routing and navigation](/guide/routing/)
+- [Routing API](/api/angular-lynx/routing/stack-outlet#lynxstackoutlet)
 - [Furniture shop](/examples/furniture-shop): the Lynx tutorial app, with its product page in a stack
 - [Dock](/dolan/dock) and [Tab Bar](/dolan/tab-bar): bars that go away on a pushed screen

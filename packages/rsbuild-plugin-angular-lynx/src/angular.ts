@@ -54,6 +54,7 @@ import {
   transformCrossThread,
 } from './cross-thread-transform.js';
 import { transformWorklets } from './worklet-transform.js';
+import { foldLoneTexts } from './lone-texts.js';
 import { foldStaticBlocks } from './static-blocks.js';
 import { createDependencyResolver } from './static-block-dependencies.js';
 import { getAngularCliContext } from './angular-cli-context.js';
@@ -773,6 +774,20 @@ export const applyAngularRules = async (
    * Compiles one of the app's TypeScript modules for one thread, from the
    * output Angular's compiler left for it in the cache.
    */
+  /**
+   * The main thread's template passes over a module Angular compiled. Lone
+   * texts stay text nodes in an app that renders on the server: its
+   * snapshot has a raw-text for each, which hydration claims in the order
+   * Angular makes its text nodes.
+   */
+  const foldTemplates = (code: string, resourcePath: string): string => {
+    const resolve = resolveDependencies(resourcePath);
+    const folded = foldStaticBlocks(code, resourcePath, resolve);
+    return pluginOptions.enableSSR
+      ? folded
+      : foldLoneTexts(folded, resourcePath, resolve);
+  };
+
   const transformCompiledModule = async (
     context: Parameters<typeof transformModule>[0],
     background: boolean,
@@ -803,15 +818,10 @@ export const applyAngularRules = async (
     const built = trackSourceMap(compiled.code, compiled.map, (input) =>
       buildTransformedCode({
         // The main thread builds each template's static blocks with Lynx's
-        // element calls (static-blocks.ts). The background thread never
+        // element calls (static-blocks.ts), and binds each `<text>{{ value }}`
+        // text to its `<text>` (lone-texts.ts). The background thread never
         // renders.
-        code: background
-          ? input
-          : foldStaticBlocks(
-              input,
-              context.resourcePath,
-              resolveDependencies(context.resourcePath),
-            ),
+        code: background ? input : foldTemplates(input, context.resourcePath),
         resourcePath: context.resourcePath,
         stylesheets: moduleStylesheets.get(context.resourcePath),
         root: api.context.rootPath,

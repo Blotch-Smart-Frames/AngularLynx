@@ -34,6 +34,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LynxDocument } from '../lynx-document';
 import { setPageElementRef } from '../lynx-document/page-ref';
 import {
+  LynxElement,
   processPendingAttributeRemovals,
   processPendingRemovals,
   processPendingTextNormalization,
@@ -323,6 +324,39 @@ class InterpHost {
 })
 class ToggleHost {
   readonly show = signal(true);
+}
+
+/**
+ * A `<text>{{ label() }}</text>` as the build plugin compiles it: the text
+ * bound to its <text> (its lone-texts.ts), with no text node.
+ */
+@Component({
+  selector: 'lone-host',
+  standalone: true,
+  encapsulation: ViewEncapsulation.None,
+  schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  template: `<text class="lone" [attr.ng-lynx-text]="label()"></text>`,
+})
+class LoneHost {
+  readonly label = signal<string | null>('');
+}
+
+/**
+ * A lone text projected into another <text>, where it can't be the
+ * <text>'s attribute.
+ */
+@Component({
+  selector: 'projected-lone-host',
+  standalone: true,
+  imports: [WrapText],
+  encapsulation: ViewEncapsulation.None,
+  schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  template: `<wrap-text
+    ><text class="inner" [attr.ng-lynx-text]="label()"></text
+  ></wrap-text>`,
+})
+class ProjectedLoneHost {
+  readonly label = signal('');
 }
 
 describe('inline text whitespace normalization', () => {
@@ -908,6 +942,187 @@ describe('inline text whitespace normalization', () => {
       const native = descendants().find((n) => n.classes.has('interp'))!;
       expect(native.children).toEqual([]);
       expect(native.attrs.get('text')).toBe('hi');
+    });
+  });
+
+  describe("a <text>'s lone text (the build plugin's binding)", () => {
+    /**
+     * The build plugin compiles `<text>{{ value }}</text>` to a binding of
+     * the text on its <text>, with no text node (its lone-texts.ts). The
+     * <text> draws it as its `text` attribute, with no child, and as the
+     * folded run it would have been as soon as it can't (see LynxElement's
+     * #loneText).
+     */
+    const cycle = () => {
+      processPendingRemovals();
+      processPendingAttributeRemovals();
+      processPendingTextNormalization();
+      (globalThis as any).__FlushElementTree();
+    };
+    const childTexts = (el: FakeEl) =>
+      el.children.map((c) => `${c.tag}:${leafText(c)}`);
+    const native = (cls: string) =>
+      descendants().find((n) => n.classes.has(cls))!;
+
+    it("is the <text>'s text attribute, collapsed and trimmed, with no child", () => {
+      const created = vi.fn(globalThis.__CreateRawText);
+      vi.stubGlobal('__CreateRawText', created);
+      const fixture = TestBed.createComponent(LoneHost);
+      fixture.componentInstance.label.set('  hello \n world ');
+      fixture.detectChanges();
+
+      expect(created).not.toHaveBeenCalled();
+      expect(native('lone').children).toEqual([]);
+      expect(native('lone').attrs.get('text')).toBe('hello world');
+    });
+
+    it('writes each new value, and nothing for null', () => {
+      const fixture = TestBed.createComponent(LoneHost);
+      fixture.componentInstance.label.set('one');
+      fixture.detectChanges();
+      fixture.componentInstance.label.set('two');
+      fixture.detectChanges();
+      expect(native('lone').attrs.get('text')).toBe('two');
+
+      fixture.componentInstance.label.set(null);
+      fixture.detectChanges();
+      expect(native('lone').attrs.get('text')).toBe('');
+    });
+
+    it('becomes a run before a child put in its <text>, and is written there', () => {
+      // Nothing in a compiled template puts a child beside it, but code can.
+      const writes: unknown[] = [];
+      const set = (globalThis as any).__SetAttribute;
+      vi.stubGlobal(
+        '__SetAttribute',
+        (n: FakeEl, name: string, value: unknown) => {
+          if (n.tag === 'text' && name === 'text' && n.classes.has('lone')) {
+            writes.push(value);
+          }
+          set(n, name, value);
+        },
+      );
+      const fixture = TestBed.createComponent(LoneHost);
+      fixture.componentInstance.label.set('say ');
+      fixture.detectChanges();
+      const lone = LynxElement.byUniqueId(native('lone').id)!;
+      fixture.componentInstance.label.set('say');
+      fixture.detectChanges();
+      writes.length = 0;
+      fixture.componentInstance.label.set('said');
+      lone.appendChild(TestBed.inject(LYNX_DOCUMENT).createText(' more'));
+      fixture.detectChanges();
+
+      // Its new text never reached the <text> as its attribute, which a
+      // child would have handed to its first raw-text at the flush (see
+      // LynxElement's #pendingFoldedText).
+      expect(writes.filter((value) => value != null)).toEqual([]);
+      expect(childTexts(native('lone'))).toEqual([
+        'raw-text:said',
+        'raw-text: more',
+      ]);
+      expect(renderedText('lone')).toBe('said more');
+
+      // And it goes on being the run's.
+      fixture.componentInstance.label.set('says');
+      fixture.detectChanges();
+      expect(renderedText('lone')).toBe('says more');
+    });
+
+    it('is the first run when its <text> has a child already', () => {
+      const doc = new LynxDocument();
+      doc.createRootElement();
+      const lone = doc.createElement('text') as any;
+      lone.setAttribute('class', 'solo');
+      doc.page.appendChild(lone);
+      lone.appendChild(doc.createText(' after'));
+      lone.setLoneText('first');
+      cycle();
+      expect(childTexts(lone.element as FakeEl)).toEqual([
+        'raw-text:first',
+        'raw-text: after',
+      ]);
+      expect(renderedText('solo')).toBe('first after');
+    });
+
+    it('is a run of the text its <text> is projected into', () => {
+      const fixture = TestBed.createComponent(ProjectedLoneHost);
+      fixture.componentInstance.label.set(' inside ');
+      fixture.detectChanges();
+      // An inline text draws its children, and not a `text` attribute, on
+      // Android.
+      expect(native('inner').attrs.get('text') ?? null).toBeNull();
+      expect(childTexts(native('inner'))).toEqual(['raw-text:inside']);
+      expect(renderedText('wrap')).toBe('inside');
+    });
+
+    it('becomes a run when its <text> goes in another text', () => {
+      const doc = new LynxDocument();
+      doc.createRootElement();
+      const lone = doc.createElement('text') as any;
+      lone.setAttribute('class', 'solo');
+      doc.page.appendChild(lone);
+      lone.setLoneText(' hi ');
+      cycle();
+      expect((lone.element as FakeEl).attrs.get('text')).toBe('hi');
+
+      const outer = doc.createElement('text') as any;
+      outer.setAttribute('class', 'outer');
+      doc.page.appendChild(outer);
+      outer.appendChild(lone);
+      cycle();
+      expect((lone.element as FakeEl).attrs.get('text')).toBeNull();
+      expect(childTexts(lone.element as FakeEl)).toEqual(['raw-text:hi']);
+      expect(renderedText('outer')).toBe('hi');
+    });
+
+    it('is a run from the start in a <text> that is in another text', () => {
+      const doc = new LynxDocument();
+      doc.createRootElement();
+      const outer = doc.createElement('text') as any;
+      outer.setAttribute('class', 'outer');
+      doc.page.appendChild(outer);
+      const lone = doc.createElement('text') as any;
+      outer.appendChild(lone);
+      lone.setLoneText('a ');
+      lone.setLoneText('b ');
+      cycle();
+      expect(childTexts(lone.element as FakeEl)).toEqual(['raw-text:b']);
+      expect(renderedText('outer')).toBe('b');
+    });
+
+    it('is drawn again on the <text> rebuilt after a removal', () => {
+      const doc = new LynxDocument();
+      doc.createRootElement();
+      const lone = doc.createElement('text') as any;
+      lone.setAttribute('class', 'solo');
+      doc.page.appendChild(lone);
+      lone.setLoneText('back');
+      cycle();
+      const old = lone.element as FakeEl;
+      lone.remove();
+      cycle();
+      // Given while it's out, it's written to the rebuilt <text>.
+      lone.setLoneText('back again');
+      cycle();
+      doc.page.appendChild(lone);
+      cycle();
+      const fresh = lone.element as FakeEl;
+      expect(fresh).not.toBe(old);
+      expect(fresh.children).toEqual([]);
+      expect(fresh.attrs.get('text')).toBe('back again');
+    });
+
+    it('needs no normalization pass when its <text> goes in a <view>', () => {
+      const doc = new LynxDocument();
+      doc.createRootElement();
+      const box = doc.createElement('view') as any;
+      doc.page.appendChild(box);
+      const lone = doc.createElement('text') as any;
+      lone.setLoneText(' x ');
+      box.appendChild(lone);
+      cycle();
+      expect((lone.element as FakeEl).attrs.get('text')).toBe('x');
     });
   });
 });

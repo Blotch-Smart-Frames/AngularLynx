@@ -293,12 +293,18 @@ one idea per paragraph. Put anything with braces or `<...>` in backticks, since 
 code. Then check the pages build and pass the linters:
 
 ```bash
+cd <worktree> && npm ci
 cd <worktree>/packages/website && node scripts/prepare-examples.mjs && npx rspress build
 ```
 
-In a fresh worktree, `prepare-examples.mjs` builds every example that has no `dist/`. First put a
-placeholder `dist/.placeholder` in each example without one, and delete them and their empty
-`dist/` folders afterwards. Run `npx oxfmt <file>` on each changed file, and `npm run cspell`
+A fresh worktree has no `node_modules`, and the build, oxfmt and cspell all need them. Run
+`npm ci` rather than linking the main checkout's: the website has its own
+`packages/website/node_modules`, which a link at the root doesn't bring. Skip it in a checkout
+that's already installed.
+
+In a fresh worktree, `prepare-examples.mjs` also builds every example that has no `dist/`. First
+put a placeholder `dist/.placeholder` in each example without one, and delete them and their empty
+`dist/` folders afterward. Run `npx oxfmt <file>` on each changed file, and `npm run cspell`
 (the `fix-spelling` skill, when it reports words).
 
 A difference that's new to app developers also belongs in the public skill: run the

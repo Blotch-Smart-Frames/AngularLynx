@@ -14,10 +14,15 @@ appId: ${APP_ID}
     when:
       platform: iOS
     commands:
-      # The document picker's own Cancel button, in its navigation bar.
+      # The document picker's own Cancel button, in its navigation bar. The
+      # picker runs in a process of its own, which the simulator starts in
+      # under a second, but on GitHub's macOS runners sometimes took 22
+      # seconds to (issue #987), with the 20-second wait this had then. A
+      # stall past 30 seconds has the harness run the flow once more
+      # (slowDocumentPickerLaunch in src/native/maestro.ts).
       - extendedWaitUntil:
           visible: Cancel
-          timeout: 20000
+          timeout: 60000
       - takeScreenshot: file-picker
       - tapOn: Cancel
 - runFlow:

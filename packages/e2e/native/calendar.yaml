@@ -14,9 +14,14 @@ appId: ${APP_ID}
 - runFlow: open-app.yaml
 - tapOn: Open storage
 - tapOn: 'Calendar: tap'
+# The editor runs in an extension's process, which the simulator starts in
+# under a second, but on GitHub's macOS runners once took 15 seconds to, and
+# the editor drew after the 15-second wait this had then (issue #987). A stall
+# past 30 seconds has the harness run the flow once more
+# (slowEventEditorLaunch in src/native/maestro.ts).
 - extendedWaitUntil:
     visible: E2E booking
-    timeout: 15000
+    timeout: 60000
 - takeScreenshot: calendar-editor
 - tapOn: Cancel
 # A filled-in editor asks before it throws the event away.

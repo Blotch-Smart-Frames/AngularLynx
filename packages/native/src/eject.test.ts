@@ -50,6 +50,22 @@ describe('renderEjectedProject', () => {
     expect(files.has('local.properties')).toBe(false);
   });
 
+  // angular.json no longer applies to an ejected project, so one ejected
+  // without Bluetooth gets no module to add the permission to later.
+  it('has the Bluetooth module only when the app asks for Bluetooth', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/BluetoothModule.swift'],
+      ['android', 'app/src/main/java/dev/angularlynx/shell/BluetoothModule.kt'],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(
+        render(platform, undefined, { permissions: { bluetooth: 'x' } }).has(
+          module,
+        ),
+      ).toBe(true);
+    }
+  });
+
   it('keeps the canvas, WebGL and ANGLE by default, for the user to grow', () => {
     const ios = render('ios');
     for (const file of IOS_CANVAS_SOURCES)

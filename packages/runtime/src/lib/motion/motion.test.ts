@@ -201,7 +201,7 @@ describe('LynxMotion', () => {
     const first = vi.fn();
     const second = vi.fn();
     const stopFirst = motion.onShake(first);
-    motion.onShake(second);
+    const stopSecond = motion.onShake(second);
     await settle();
     expect(shell.module.start).toHaveBeenCalledTimes(1);
     expect(shell.module.start).toHaveBeenCalledWith('shake', 0);
@@ -211,10 +211,17 @@ describe('LynxMotion', () => {
     expect(second).toHaveBeenCalledTimes(2);
 
     stopFirst();
+    await settle();
+    // The other handler still listens: no stop goes to the shell.
+    expect(shell.module.stop).not.toHaveBeenCalled();
     shell.send({ shake: [1700] });
     expect(first).toHaveBeenCalledTimes(2);
     expect(second).toHaveBeenCalledTimes(3);
-    expect(shell.module.stop).not.toHaveBeenCalled();
+
+    stopSecond();
+    await settle();
+    expect(shell.module.stop).toHaveBeenCalledOnce();
+    expect(shell.module.stop).toHaveBeenCalledWith('shake');
   });
 
   it("hands a handler's error to the ErrorHandler and calls the others", async () => {
@@ -303,6 +310,8 @@ describe('LynxMotion', () => {
   it('lets go of the service once destroyed, even through a listener kept elsewhere', async () => {
     const shell = stubShell();
     const handleError = vi.fn();
+    let now = 1000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
     const { motion, injector } = createMotion({ handleError } as ErrorHandler);
     const shaken = vi.fn();
     motion.onShake(shaken);
@@ -310,11 +319,12 @@ describe('LynxMotion', () => {
     const [kept] = shell.listeners;
     (injector as unknown as { destroy(): void }).destroy();
     await settle();
-    // A handler registered on the destroyed service: the kept listener would
-    // reach it if it still held the service.
+    // A handler registered on the destroyed service, and a shake after it:
+    // the kept listener would reach it if it still held the service.
+    now = 2000;
     const late = vi.fn();
     motion.onShake(late);
-    kept!({ shake: [1], acceleration: [1, 0, 0, 9.8] });
+    kept!({ shake: [3000], acceleration: [3000, 0, 0, 9.8] });
     expect(shaken).not.toHaveBeenCalled();
     expect(late).not.toHaveBeenCalled();
     expect(handleError).not.toHaveBeenCalled();
@@ -668,6 +678,11 @@ describe('LynxMotion', () => {
         gamma: 2,
         timestamp: 4000,
       });
+      // And its compass with it, as from deviceorientationabsolute.
+      expect(heading).toHaveBeenLastCalledWith(
+        expect.objectContaining({ trueHeading: null, timestamp: 4000 }),
+      );
+      expect(heading.mock.lastCall![0].magneticHeading).toBeCloseTo(60);
 
       stops.forEach((stop) => stop());
       expect([...page.listeners.values()].every((set) => set.size === 0)).toBe(

@@ -791,6 +791,22 @@ export class LynxMotion {
               : null,
           timestamp: t,
         }));
+      } else if (
+        event?.absolute === true &&
+        numbers(event.alpha, event.beta, event.gamma)
+      ) {
+        // A browser that sends absolute orientation here, rather than as
+        // deviceorientationabsolute, gives the compass the same way.
+        this.#emit('heading', m, () => ({
+          magneticHeading: headingFromOrientation(
+            event.alpha,
+            event.beta,
+            event.gamma,
+          ),
+          trueHeading: null,
+          accuracy: null,
+          timestamp: t,
+        }));
       }
     };
     /**

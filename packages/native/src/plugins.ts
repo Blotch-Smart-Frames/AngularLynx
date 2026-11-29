@@ -662,7 +662,7 @@ export const swiftTypes = (
 
 /**
  * The source without its comments and string literals, each replaced by the
- * line breaks in it, so a declaration in an example in a comment or a string
+ * line breaks in it (and a block comment after a token by a space), so a declaration in an example in a comment or a string
  * isn't read as one, and a `/*` in a line comment or a string doesn't start
  * a block comment. A nested block comment (`nested`, as Swift's and Kotlin's
  * are) ends at the `*\/` that matches its own `/*`; Java's and C's end at the
@@ -690,6 +690,11 @@ const withoutCommentsAndStrings = (
       } else if (source.startsWith('*/', index)) {
         depth -= 1;
         index += 2;
+        // A comment separates tokens, as whitespace does, so
+        // `package/* note */dev.angularlynx.shell` still reads as a package.
+        // One at the start of a line leaves none, as the type scan reads only
+        // declarations that start their line (top-level ones).
+        if (depth === 0 && code !== '' && !code.endsWith('\n')) code += ' ';
       } else {
         if (source.charAt(index) === '\n') code += '\n';
         index += 1;

@@ -1315,6 +1315,16 @@ describe('checkJvmPackages', () => {
     );
   });
 
+  it('reads a block comment between tokens as a space, as Java and Kotlin do', () => {
+    plugin('native/between', only('android', {}), {
+      'android/Helper.java':
+        'package/* note */dev.angularlynx.shell;\nclass Helper {}',
+    });
+    expect(() => checkJvmPackages(read('native/between'))).toThrow(
+      "The native plugin file between/Helper.java is in the shell's package",
+    );
+  });
+
   it('reads a /* in a line comment or a string as text, so the package after it counts', () => {
     plugin('native/line', only('android', {}), {
       'android/Helper.kt': '// See /* the docs\npackage dev.angularlynx.shell',

@@ -21,7 +21,7 @@ import {
   iosPluginsSwift,
   pluginInputFiles,
   readNativePlugins,
-  swiftTypeNames,
+  swiftTypes,
 } from './plugins.ts';
 
 let root: string;
@@ -440,10 +440,10 @@ describe('copyPluginSources', () => {
   });
 });
 
-describe('swiftTypeNames', () => {
+describe('swiftTypes', () => {
   it("finds the types a file declares at its top level, not a member's", () => {
     expect(
-      swiftTypeNames(
+      swiftTypes(
         [
           'import UIKit',
           'final class HapticsModule: NSObject {',
@@ -453,6 +453,7 @@ describe('swiftTypeNames', () => {
           'public struct Shortcut {}',
           '@objc(Thing) final class Thing {}',
           'private enum Mode {}',
+          'fileprivate final class Box {}',
           'protocol Greeting {}',
           'actor Counter {}',
           'typealias Callback = () -> Void',
@@ -461,15 +462,30 @@ describe('swiftTypeNames', () => {
         ].join('\n'),
       ),
     ).toEqual([
-      'HapticsModule',
-      'Shortcut',
-      'Thing',
-      'Mode',
-      'Greeting',
-      'Counter',
-      'Callback',
-      'AngularLynxCanvas',
+      { name: 'HapticsModule', fileLocal: false },
+      { name: 'Shortcut', fileLocal: false },
+      { name: 'Thing', fileLocal: false },
+      { name: 'Mode', fileLocal: true },
+      { name: 'Box', fileLocal: true },
+      { name: 'Greeting', fileLocal: false },
+      { name: 'Counter', fileLocal: false },
+      { name: 'Callback', fileLocal: false },
+      { name: 'AngularLynxCanvas', fileLocal: false },
     ]);
+  });
+
+  it('finds a type once when a file declares it in each branch of an #if', () => {
+    expect(
+      swiftTypes(
+        [
+          '#if targetEnvironment(simulator)',
+          'struct PluginPlatform { static let simulator = true }',
+          '#else',
+          'struct PluginPlatform { static let simulator = false }',
+          '#endif',
+        ].join('\n'),
+      ),
+    ).toEqual([{ name: 'PluginPlatform', fileLocal: false }]);
   });
 });
 
@@ -507,6 +523,35 @@ describe('checkSwiftTypes', () => {
     expect(() =>
       checkSwiftTypes(read('native/a', 'native/b'), appDir()),
     ).toThrow('which the plugin file a/A.swift declares too');
+  });
+
+  it('passes private types of one name in different files, as Swift does', () => {
+    plugin('native/a', only('ios', {}), {
+      'ios/One.swift': 'private enum State {}',
+      'ios/Two.swift': 'fileprivate enum State {}',
+    });
+    plugin('native/b', only('ios', {}), {
+      'ios/Three.swift': 'private struct State {}',
+    });
+    expect(() =>
+      checkSwiftTypes(read('native/a', 'native/b'), appDir()),
+    ).not.toThrow();
+  });
+
+  it('refuses a private type of the same name as one the module sees', () => {
+    plugin('native/a', only('ios', {}), {
+      'ios/One.swift': 'private enum HapticsModule {}',
+    });
+    expect(() => checkSwiftTypes(read('native/a'), appDir())).toThrow(
+      'The native plugin file a/One.swift declares HapticsModule, which the shell declares too',
+    );
+    plugin('native/b', only('ios', {}), {
+      'ios/Two.swift': 'private enum State {}',
+      'ios/Three.swift': 'enum State {}',
+    });
+    expect(() => checkSwiftTypes(read('native/b'), appDir())).toThrow(
+      'The native plugin file b/Two.swift declares State, which the plugin file b/Three.swift declares too',
+    );
   });
 });
 

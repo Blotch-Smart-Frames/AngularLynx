@@ -521,27 +521,50 @@ export const copyPluginSources = (
   }
 };
 
+/** A type a Swift or Objective-C file declares at its top level. */
+export type SwiftType = {
+  readonly name: string;
+  /**
+   * Declared `private` or `fileprivate`, so seen only in its file: two files
+   * can each have one of a name, but not one beside a type the whole module
+   * sees, which Swift calls an invalid redeclaration.
+   */
+  readonly fileLocal: boolean;
+};
+
 /**
  * The types a Swift or Objective-C file declares at its top level: `class`,
  * `struct`, `enum`, `protocol`, `actor` and `typealias` at the start of a
  * line, after any attributes and modifiers, and `@interface`. Swift compiles
  * every file of the app into one module, so two such types of one name fail
- * the build.
+ * the build, unless both are file-local.
+ *
+ * A name the file declares twice is one type: the file is either declaring it
+ * in each branch of an `#if`, of which only one compiles, or failing in the
+ * compiler on its own, which names the file.
  *
  * @param source - The file's text.
  */
-export const swiftTypeNames = (source: string): readonly string[] =>
-  [
-    ...source.matchAll(
-      /^(?:@\w+(?:\([^)]*\))?\s+|(?:public|internal|private|fileprivate|open|final)\s+)*(?:class|struct|enum|protocol|actor|typealias)\s+([A-Za-z_]\w*)/gm,
-    ),
-    ...source.matchAll(/^@interface\s+([A-Za-z_]\w*)/gm),
-  ].map(([, name]) => name!);
+export const swiftTypes = (source: string): readonly SwiftType[] => {
+  const types = new Map<string, boolean>();
+  const add = (name: string, fileLocal: boolean) =>
+    types.set(name, (types.get(name) ?? true) && fileLocal);
+  for (const [, modifiers, name] of source.matchAll(
+    /^((?:@\w+(?:\([^)]*\))?\s+|(?:public|internal|private|fileprivate|open|final)\s+)*)(?:class|struct|enum|protocol|actor|typealias)\s+([A-Za-z_]\w*)/gm,
+  )) {
+    add(name!, /\b(?:private|fileprivate)\s/.test(modifiers!));
+  }
+  for (const [, name] of source.matchAll(/^@interface\s+([A-Za-z_]\w*)/gm)) {
+    add(name!, false);
+  }
+  return [...types].map(([name, fileLocal]) => ({ name, fileLocal }));
+};
 
 /**
  * Checks that no plugin's Swift declares a type the iOS shell or another
  * plugin declares: the app's sources are one Swift module, and Xcode's
- * "invalid redeclaration" names neither the plugin nor the fix.
+ * "invalid redeclaration" names neither the plugin nor the fix. File-local
+ * types of one name in different files pass, as they do in Swift.
  *
  * @param plugins - From readNativePlugins.
  * @param appDir - The generated project's App/ folder, with the shell's
@@ -552,13 +575,24 @@ export const checkSwiftTypes = (
   plugins: readonly NativePlugin[],
   appDir: string,
 ): void => {
-  const declared = new Map<string, string>();
+  const declared = new Map<string, { owner: string; fileLocal: boolean }>();
+  const declare = (
+    { name, fileLocal }: SwiftType,
+    owner: string,
+  ): string | undefined => {
+    const other = declared.get(name);
+    if (other === undefined) {
+      declared.set(name, { owner, fileLocal });
+      return undefined;
+    }
+    return other.fileLocal && fileLocal ? undefined : other.owner;
+  };
   for (const file of readdirSync(appDir)) {
     if (/\.(swift|h|m)$/.test(file)) {
-      for (const name of swiftTypeNames(
+      for (const type of swiftTypes(
         readFileSync(path.join(appDir, file), 'utf8'),
       )) {
-        declared.set(name, 'the shell');
+        declare(type, 'the shell');
       }
     }
   }
@@ -568,14 +602,13 @@ export const checkSwiftTypes = (
     for (const { relative, absolute } of listFiles(sourceDir)) {
       if (!/\.(swift|h|m)$/.test(relative)) continue;
       const file = path.posix.join(plugin.name, relative);
-      for (const name of swiftTypeNames(readFileSync(absolute, 'utf8'))) {
-        const other = declared.get(name);
+      for (const type of swiftTypes(readFileSync(absolute, 'utf8'))) {
+        const other = declare(type, `the plugin file ${file}`);
         if (other !== undefined) {
           throw new NativeConfigError(
-            `The native plugin file ${file} declares ${name}, which ${other} declares too, and the app's Swift is one module. Give the plugin's types a prefix of its own, e.g. ${pascal(plugin.name)}${name}.`,
+            `The native plugin file ${file} declares ${type.name}, which ${other} declares too, and the app's Swift is one module. Give the plugin's types a prefix of its own, e.g. ${pascal(plugin.name)}${type.name}.`,
           );
         }
-        declared.set(name, `the plugin file ${file}`);
       }
     }
   }

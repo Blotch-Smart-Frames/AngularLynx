@@ -29,6 +29,7 @@ import com.lynx.tasm.behavior.LynxContext
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.ceil
+import kotlin.math.min
 
 /**
  * The native module behind the runtime's `LynxGeolocation`, which calls it as
@@ -172,7 +173,9 @@ class GeolocationModule : LynxContextModule {
             // request only within maximumAge. Not getCurrentLocation(), which
             // takes any fix from the last few seconds, older than a maximumAge
             // of 0 allows.
-            val oldest = SystemClock.elapsedRealtimeNanos() - maximumAge * 1_000_000
+            // Capped first: a maximumAge of centuries would overflow a Long
+            // in nanoseconds. Any age past the phone's uptime takes any fix.
+            val oldest = SystemClock.elapsedRealtimeNanos() - min(maximumAge, Long.MAX_VALUE / 1_000_000) * 1_000_000
             if (maximumAge > 0) {
                 lastKnown(manager)?.takeIf { it.elapsedRealtimeNanos >= oldest }?.let {
                     return@whenPermitted reply.ok(JavaOnlyMap().apply { putMap("position", position(it)) })

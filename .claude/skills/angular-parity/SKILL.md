@@ -262,7 +262,11 @@ gives the reasons. For each thing an app configures, check:
 - **A package describes itself in its `package.json`**, as Angular's packages do with
   `schematics` and `ng-update`, not in a file of our own.
 - **Another tool's format** (Lynx Autolink's `lynx.lib.json`, Capacitor's) is a reason to keep its
-  key names inside the `angular.json` entry, not a reason to keep its file.
+  key names inside the `angular.json` entry, not a reason to keep its file. The exception is a tool
+  the build really runs that reads the file itself: then the file is required, and is better
+  generated from `angular.json` at build time than written by hand. Check the build does run it
+  (`grep -rn <file name> packages/native/src packages/build`) before keeping a file for it.
+
 **Parity, the other way round**
 
 - Does Angular's own API for this already work on Lynx, so the AngularLynx one isn't needed? If

@@ -1001,6 +1001,22 @@ export class LynxElement implements BaseLynxElement {
    */
   #folded = false;
   /**
+   * The text of this `<text>`'s only child, when the build plugin compiled
+   * `<text>{{ value }}</text>` to a binding of LONE_TEXT_ATTRIBUTE (see
+   * setLoneText): a string while it's drawn as this element's own `text`
+   * attribute, and the raw-text made for it once it can't be.
+   *
+   * A folded run (see #folded) still cost the main thread an Angular text
+   * node and a LynxElement for it, about 4 µs of PrimJS a text on the iOS
+   * Simulator, where a `<text>` binding its `text` attribute costs neither
+   * (#1013). React Lynx's compiler makes the same attribute of a JSX text's
+   * lone expression. So the text is the `<text>`'s own until something would
+   * join it or put it in another text (see #prepareInsert): it then becomes
+   * a folded run (see #makeLoneRun), and everything after sees the folded run
+   * it would have been.
+   */
+  #loneText: string | LynxElement | undefined;
+  /**
    * The unique id of #nativeRef, read once when the ref is set: a unique id
    * never changes for the element it names, and asking native again is a
    * call across to the engine each time.
@@ -1455,6 +1471,14 @@ export class LynxElement implements BaseLynxElement {
    * run's text twice.
    */
   static #pendingFoldedText = new Set<LynxElement>();
+  /**
+   * `<text>`s whose lone text (see #loneText) their `text` attribute hasn't
+   * been given yet, written at the end of the cycle with the folded runs'
+   * (see #pendingFoldedText), for the same reason: one that becomes a folded
+   * run and then has a run put before it in the same cycle mustn't have
+   * written its text already.
+   */
+  static #pendingLoneText = new Set<LynxElement>();
 
   /**
    * Elements with attributes removed this cycle, which reach Lynx only when
@@ -1940,8 +1964,58 @@ export class LynxElement implements BaseLynxElement {
       !this.#quoteMarks &&
       !this.#staticBlock &&
       !this.#children?.length &&
+      // Its lone text is its `text` attribute already (see #loneText).
+      typeof this.#loneText !== 'string' &&
       this.#jsParent?.tagName !== 'text'
     );
+  }
+
+  /**
+   * Gives this `<text>` the run its lone text would have been (see
+   * #loneText), as Angular's text node would have made it: folded into this
+   * element, which #takesFoldedText allows wherever a lone text is drawn as
+   * the attribute, or a raw-text of its own anywhere else (Lynx for Web, a
+   * text in another text). Its text goes with it, and the attribute's write
+   * waiting for the end of the cycle is the folded run's now. First, where
+   * Angular's text node would have been: anything else in the `<text>` was
+   * put there by something other than its template.
+   */
+  #makeLoneRun(): LynxElement {
+    const text = this.#loneText;
+    const run = LynxElement.rawText(typeof text === 'string' ? text : '');
+    this.#loneText = run;
+    LynxElement.#pendingLoneText.delete(this);
+    const first = this.#children?.[0];
+    if (first) this.insertBefore(run, first);
+    else this.appendChild(run);
+    return run;
+  }
+
+  /**
+   * @internal Sets the text of a `<text>` whose only child the build plugin
+   * compiled to LONE_TEXT_ATTRIBUTE (`<text>{{ value }}</text>`), collapsed
+   * as the renderer gives a text node's (see renderer.setValue). Where a
+   * folded run would be drawn, it's this element's `text` attribute, with no
+   * child at all (see #loneText); anywhere else, or once it can't be, it's
+   * the run's.
+   */
+  setLoneText(value: string): void {
+    const text = this.#loneText;
+    if (
+      typeof text === 'string' ||
+      (text === undefined && this.#takesFoldedText())
+    ) {
+      // Noted as setAttribute notes every write (see nativeWriteEpoch).
+      this.#wrote();
+      this.#loneText = value;
+      // Trimmed and written at the end of the cycle, as a folded run's is
+      // (see #pendingFoldedText): alone in its <text>, it's the whole line.
+      LynxElement.#pendingLoneText.add(this);
+      // Set outside change detection, it reaches native only with a flush.
+      requestSettleFlush();
+      return;
+    }
+    (text ?? this.#makeLoneRun()).setAttribute('text', value);
   }
 
   /**
@@ -1956,6 +2030,8 @@ export class LynxElement implements BaseLynxElement {
   #needsNormalizingIn(): boolean {
     if (this.tagName === 'raw-text') return true;
     if (this.tagName !== 'text') return false;
+    // Its lone text is trimmed as the whole line, as a folded run's is.
+    if (typeof this.#loneText === 'string') return false;
     const children = this.#children;
     return !(children?.length === 1 && children[0]!.#folded);
   }
@@ -4198,6 +4274,13 @@ export class LynxElement implements BaseLynxElement {
     // a native raw-text first, so the insert below finds the native tree it
     // expects.
     if (this.#folded) this.#makeRawText();
+    // A lone text (see #loneText) becomes the folded run it would have been
+    // first, which the checks below then give a raw-text: in `newParent`,
+    // beside this, or in this, going in a text.
+    if (typeof newParent.#loneText === 'string') newParent.#makeLoneRun();
+    if (newParent.tagName === 'text' && typeof this.#loneText === 'string') {
+      this.#makeLoneRun();
+    }
     const siblings = newParent.#children;
     if (siblings?.length === 1 && siblings[0]!.#folded) {
       siblings[0]!.#makeRawText();
@@ -5190,6 +5273,26 @@ export class LynxElement implements BaseLynxElement {
     if (LynxElement.#pendingFoldedText.size > 0) {
       LynxElement.#commitFoldedText();
     }
+    if (LynxElement.#pendingLoneText.size > 0) {
+      LynxElement.#commitLoneText();
+    }
+  }
+
+  /**
+   * Gives each `<text>` with a lone text (see #loneText) its `text`
+   * attribute, trimmed as a whole line, as a folded run's is (see #fold). One
+   * whose text became a run meanwhile was taken out of the set, and one
+   * removed is given it when it's rebuilt (see #recreateSubtree).
+   */
+  static #commitLoneText(): void {
+    const texts = LynxElement.#pendingLoneText;
+    for (const el of texts) {
+      const text = el.#loneText;
+      if (typeof text === 'string' && !el.#paintingDead) {
+        __SetAttribute(el.element, 'text', trimTextEdges(text));
+      }
+    }
+    texts.clear();
   }
 
   /**
@@ -5807,6 +5910,10 @@ export class LynxElement implements BaseLynxElement {
         // with them (see #endPlatformAnimations).
         if (name === 'enable-new-animator') this.#notePlatformAnimator(value);
       }
+    }
+    // Its lone text went with its old element (see #loneText).
+    if (typeof this.#loneText === 'string') {
+      LynxElement.#pendingLoneText.add(this);
     }
     // A drawn Apple button's new parts, drawn as its attributes ask.
     if (this.tagName === 'apple-sign-in-button') {

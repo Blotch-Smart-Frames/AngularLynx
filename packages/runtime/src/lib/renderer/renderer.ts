@@ -13,6 +13,7 @@ import {
   type StaticBlock,
   isStaticBlock,
 } from '../static-blocks/static-block';
+import { loneTextEdges } from './lone-text';
 
 /**
  * Collapse every run of whitespace to a single space — WITHOUT trimming the ends.
@@ -42,6 +43,17 @@ import {
  */
 const collapseWhitespace = (value: string): string =>
   value.replace(/[ \t\n\r\f\v]+/g, ' ');
+
+/**
+ * Sets a lone text (see LONE_TEXT_ATTRIBUTE in lone-text.ts) on a main-thread LynxElement,
+ * which draws it as its `text` attribute where it can. Another document's
+ * element has no lone texts, and shows the text as a `text` attribute.
+ */
+const setLoneText = (el: BaseLynxElement, value: string): void => {
+  const lone = el as BaseLynxElement & { setLoneText?(value: string): void };
+  if (lone.setLoneText) lone.setLoneText(value);
+  else el.setAttribute('text', value);
+};
 
 /**
  * Marks an element created for a tag Lynx has no element for (a component's
@@ -193,6 +205,13 @@ export class LynxRenderer implements Renderer2 {
       this.#document.buildStaticBlock?.(el, value, this.staticBlockScope);
       return;
     }
+    // The build plugin's lone texts: the text a text node would have held,
+    // with the spaces around it, collapsed as setValue collapses it.
+    const edges = loneTextEdges(name);
+    if (edges) {
+      setLoneText(el, collapseWhitespace(edges[0] + String(value) + edges[1]));
+      return;
+    }
     // A static attribute reaches here as a string: `flatten="false"` is
     // read as false, as the element directive's input reads it.
     el.setAttribute(name, templateAttributeValue(name, value));
@@ -202,6 +221,13 @@ export class LynxRenderer implements Renderer2 {
     name: string,
     _namespace?: string | null,
   ): void {
+    // A lone text bound to null or undefined shows no value, as an
+    // interpolation of one does, between the spaces it had around it.
+    const edges = loneTextEdges(name);
+    if (edges) {
+      setLoneText(el, collapseWhitespace(edges[0] + edges[1]));
+      return;
+    }
     el.removeAttribute(name);
   }
   addClass(el: BaseLynxElement, name: string): void {

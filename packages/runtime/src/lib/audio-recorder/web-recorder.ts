@@ -369,7 +369,13 @@ export const browserHost = (web: WebWindow): RecorderHost => {
         },
       });
     };
-    recorder.start();
+    try {
+      recorder.start();
+    } catch (error) {
+      // The caller stops the stream's tracks; the meter's context is this one's.
+      void context?.close().catch(() => {});
+      throw error;
+    }
     // Each tick reads its own session, so a recording that's ending can't
     // send its level to the next one.
     s.timer = web.setInterval(() => {

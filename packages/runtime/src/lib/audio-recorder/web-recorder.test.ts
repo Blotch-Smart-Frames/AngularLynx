@@ -17,6 +17,7 @@ type Recorder = {
 
 let recorders: Recorder[];
 let tracksStopped: number;
+let contextsClosed: number;
 let intervals: Map<number, () => void>;
 let nextInterval: number;
 let urls: number;
@@ -95,6 +96,7 @@ const fakeWindow = (
       return { connect: () => {} };
     }
     close() {
+      contextsClosed++;
       return overrides.failingClose
         ? Promise.reject(new Error('closed already'))
         : Promise.resolve();
@@ -161,6 +163,7 @@ beforeEach(() => {
   };
   recorders = [];
   tracksStopped = 0;
+  contextsClosed = 0;
   intervals = new Map();
   nextInterval = 0;
   urls = 0;
@@ -531,6 +534,7 @@ describe('the web preview recorder', () => {
   it("lets go of the microphone when the recorder can't start", async () => {
     for (const brokenRecorder of ['constructor', 'start'] as const) {
       tracksStopped = 0;
+      contextsClosed = 0;
       const host = browserHost(fakeWindow({ brokenRecorder }) as never);
       await expect(host.start(1, {}, sink().sink)).rejects.toMatchObject({
         code: 'failed',
@@ -539,6 +543,8 @@ describe('the web preview recorder', () => {
       expect(tracksStopped).toBe(1);
       expect(intervals.size).toBe(0);
       expect(page.listeners.size).toBe(0);
+      // Only start() comes after the meter's context is made.
+      expect(contextsClosed).toBe(brokenRecorder === 'start' ? 1 : 0);
     }
     const silent = browserHost(
       fakeWindow({ brokenRecorder: 'silent' }) as never,

@@ -259,7 +259,8 @@
           "type": "string"
         },
         "location": {
-          "type": "string"
+          "type": "string",
+          "description": "Why the app finds where the phone is while it's in use (LynxGeolocation): iOS shows it in the location prompt (NSLocationWhenInUseUsageDescription), and Android declares the coarse and fine location permissions, which it asks for at runtime. Without it, the app has no geolocation module."
         },
         "photos": {
           "type": "string",

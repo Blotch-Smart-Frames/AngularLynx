@@ -624,6 +624,56 @@ expect(frame.writes).toEqual([
 
 The device it returns has `connected`, `writes` (what the app wrote, oldest first), `notify(service, characteristic, value)`, which reaches the app while it's subscribed, and `disconnect()`, which ends the connection from the device's side, as going out of range does. UUIDs are spelled either way, as [`canonicalBluetoothUUID()`](/api/angular-lynx/bluetooth#canonicalbluetoothuuid) reads them.
 
+### `setLocation()`
+
+```typescript
+function setLocation(location: FakeLocation | null): void;
+```
+
+Puts the phone at `location` for [`LynxGeolocation`](/api/angular-lynx/geolocation): what `getCurrentPosition()` resolves with, and the next position each running watch gets, unless it's nearer the last one than the watch's `distanceFilter`. Only `latitude` and `longitude` are needed; `accuracy` is 5 meters and `timestamp` now unless you give them. Until a spec sets one, or after `null`, the phone can't find itself, and `getCurrentPosition()` rejects with `timeout`.
+
+```typescript
+setLocationPermission('precise');
+setLocation({ latitude: 51.5007, longitude: -0.1246 });
+await render(Nearby);
+
+expect(await screen.findByText('2 shops near you')).toBeInTheDocument();
+```
+
+### `setLocationPermission()`
+
+```typescript
+function setLocationPermission(
+  permission: 'unknown' | 'denied' | 'approximate' | 'precise',
+): void;
+```
+
+Sets what the app is allowed, as if the person had answered the prompt or changed it in Settings: what `state()` reports. Each test starts at `unknown`, where the first call that needs the location shows the prompt. `denied` ends every running watch with `denied`, as it does on a phone.
+
+### `setLocationAnswer()`
+
+```typescript
+function setLocationAnswer(answer: 'denied' | 'approximate' | 'precise'): void;
+```
+
+What the person answers when the prompt shows: `precise` by default. The prompt shows only while the permission is `unknown`.
+
+### `setLocationEnabled()`
+
+```typescript
+function setLocationEnabled(enabled: boolean): void;
+```
+
+Turns Location on or off for the whole phone. Off, `state()` is `off` whatever the app is allowed, calls reject with `off`, and every running watch ends with `off`.
+
+### `locationPrompts()`
+
+```typescript
+function locationPrompts(): number;
+```
+
+How many times the location prompt showed in this test, so a spec can check the app asks at the right moment, and only once. Each test starts at 0.
+
 ### `setBluetoothState()`
 
 ```typescript

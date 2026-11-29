@@ -44,8 +44,9 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `storeReview`, the calendar module only in one with `calendar`, the
  * Sign in with Apple module only in one with `signInWithApple`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
- * only in one with `permissions.nfc`, the motion module only in one with
- * `motion`, the Share Extension, its target and
+ * only in one with `permissions.nfc`, the geolocation module only in one
+ * with `permissions.location`, the motion module only in one with `motion`,
+ * the Share Extension, its target and
  * its module only in one with `shareTarget`, and the Wi-Fi module only in
  * one with `wifi`, with only the parts it turns on.
  */
@@ -198,6 +199,13 @@ export const iosGenerator: PlatformGenerator = {
     if (!app.permissions.nfc) {
       removeTemplateFiles(dir, [IOS_NFC_SOURCE]);
     }
+    // Core Location goes with its usage description, which only
+    // `permissions.location` writes: App Store Connect flags an app whose
+    // code uses Core Location without NSLocationWhenInUseUsageDescription
+    // (ITMS-90683), and iOS shows no prompt without it.
+    if (!app.permissions.location) {
+      removeTemplateFiles(dir, [IOS_GEOLOCATION_SOURCE]);
+    }
     // Saving to the photo library is only for an app that says why, with
     // its own reason for the prompt. Every app has a reason for the share
     // sheet's Save Image (see infoPlistEntries), but App Review asks about
@@ -266,6 +274,12 @@ export const IOS_WIFI_SOURCE = 'App/WifiModule.swift';
 
 /** The module behind `LynxMotion`, which only `motion` keeps. */
 export const IOS_MOTION_SOURCE = 'App/MotionModule.swift';
+
+/**
+ * The module behind `LynxGeolocation`, which only `permissions.location`
+ * keeps.
+ */
+export const IOS_GEOLOCATION_SOURCE = 'App/GeolocationModule.swift';
 
 /**
  * The module behind `LynxTracking`, which only an app with

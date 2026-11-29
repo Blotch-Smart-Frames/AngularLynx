@@ -724,7 +724,7 @@ describe('LynxGeolocation', () => {
       expect((await create()).geolocation.state()).toBe('unknown');
     });
 
-    it('reads a browser without the Permissions API as allowed once it gives a position, and refused once it refuses', async () => {
+    it('reads a browser without the Permissions API by its last answer: allowed, refused, or as it was after a missing fix', async () => {
       const { geolocation: browser } = stubBrowser(null);
       const { geolocation } = await create();
       expect(geolocation.state()).toBe('unknown');
@@ -741,7 +741,7 @@ describe('LynxGeolocation', () => {
         geolocation.watchPosition({}, () => undefined),
       ).rejects.toMatchObject({ code: 'denied' });
       await settle();
-      expect(geolocation.state()).toBe('unknown');
+      expect(geolocation.state()).toBe('denied');
       // So does a refused read, and a missing fix leaves it as it was.
       await geolocation.requestPermission();
       browser.getCurrentPosition.mockImplementationOnce(
@@ -751,7 +751,22 @@ describe('LynxGeolocation', () => {
       browser.getCurrentPosition.mockImplementationOnce(
         (_ok: Success, fail: Failure) => fail({ code: 1, message: 'No' }),
       );
-      await expect(geolocation.requestPermission()).resolves.toBe('unknown');
+      await expect(geolocation.requestPermission()).resolves.toBe('denied');
+    });
+
+    it('reads the state again when a running browser watch is refused', async () => {
+      // No Permissions API, so no change event: only the refusal says so.
+      const { watchers } = stubBrowser(null);
+      const { geolocation } = await create();
+      const started = geolocation.watchPosition({}, () => undefined);
+      const [, watcher] = [...watchers][0]!;
+      watcher.ok(browserPosition);
+      await started;
+      await settle();
+      expect(geolocation.state()).toBe('precise');
+      watcher.fail({ code: 1, message: 'Revoked' });
+      await settle();
+      expect(geolocation.state()).toBe('denied');
     });
 
     it('is unsupported in a browser without geolocation, and rejects with unavailable', async () => {

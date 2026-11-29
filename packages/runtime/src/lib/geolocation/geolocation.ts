@@ -537,10 +537,12 @@ export class LynxGeolocation {
   readonly #destroyRef = inject(DestroyRef);
 
   /**
-   * Whether the browser last gave the page a position (rather than refusing
-   * it), for a browser whose Permissions API can't say.
+   * What the browser last answered the page's reading of the location, for
+   * a browser whose Permissions API can't say: a position (`precise`), a
+   * refusal (`denied`), or nothing yet (`unknown`). A missing fix says
+   * nothing about the permission, and leaves it as it was.
    */
-  #browserAllowed = false;
+  #browserAnswer: GeolocationState = 'unknown';
 
   /** The browser's permission status the service listens to for changes. */
   #permissionStatus?: BrowserPermissionStatus;
@@ -789,9 +791,8 @@ export class LynxGeolocation {
       state = 'unsupported';
     } else {
       // A browser without the Permissions API's geolocation says nothing,
-      // so what the page last heard reading the location stands in: a
-      // position means it's allowed.
-      state = this.#browserAllowed ? 'precise' : 'unknown';
+      // so what the page last heard reading the location stands in.
+      state = this.#browserAnswer;
       try {
         const answer = await browser.permissions?.query({
           name: 'geolocation',
@@ -842,11 +843,11 @@ export class LynxGeolocation {
     return new Promise((resolve, reject) =>
       geolocation.getCurrentPosition(
         (position) => {
-          this.#browserAllowed = true;
+          this.#browserAnswer = 'precise';
           resolve(fromBrowser(position));
         },
         (error) => {
-          if (error.code === 1) this.#browserAllowed = false;
+          if (error.code === 1) this.#browserAnswer = 'denied';
           reject(browserError(error));
         },
         {
@@ -881,17 +882,20 @@ export class LynxGeolocation {
       let settled = false;
       const id = geolocation.watchPosition(
         (position) => {
-          this.#browserAllowed = true;
+          this.#browserAnswer = 'precise';
           settled = true;
           resolve();
           this.#delivered(watch, fromBrowser(position), { filter: true });
         },
         (error) => {
           if (settled && error.code !== 1) return;
-          if (error.code === 1) this.#browserAllowed = false;
+          if (error.code === 1) this.#browserAnswer = 'denied';
           geolocation.clearWatch(id);
           if (settled) {
             watch.end(browserError(error));
+            // The state too: nothing else reads it until the app's next
+            // call or return to the foreground.
+            void this.#readBrowserState(browser);
             return;
           }
           settled = true;

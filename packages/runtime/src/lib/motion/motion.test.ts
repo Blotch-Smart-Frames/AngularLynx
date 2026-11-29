@@ -40,7 +40,9 @@ const stubShell = (
   const listeners: ((batch: unknown) => void)[] = [];
   const removeListener = vi.fn(
     (event: string, listener: (b: unknown) => void) => {
-      if (event === EVENT) listeners.splice(listeners.indexOf(listener), 1);
+      // Only the listener asked for: splice(-1, 1) would remove another.
+      const index = listeners.indexOf(listener);
+      if (event === EVENT && index >= 0) listeners.splice(index, 1);
     },
   );
   const module = {

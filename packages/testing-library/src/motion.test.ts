@@ -106,11 +106,22 @@ describe('LynxMotion under the testing library', () => {
   it("sends nothing for a sensor the app doesn't watch", async () => {
     const { componentRef } = await render(Readout);
     await settle();
+    // What the fake sends, heard on the background thread beside the app.
+    const sent: Record<string, unknown>[] = [];
+    const env = (globalThis as any).lynxTestingEnv;
+    env.backgroundThread.globalThis.lynx
+      .getJSModule('GlobalEventEmitter')
+      .addListener('angularLynxMotion', (batch: Record<string, unknown>) =>
+        sent.push(batch),
+      );
+    emitMotion({ orientation: { alpha: 0, beta: 10, gamma: 0 } });
+    expect(sent.at(-1)).toHaveProperty('orientation');
     componentRef.instance.stopTilt();
     await settle();
     emitMotion({ orientation: { alpha: 0, beta: 45, gamma: 0 } });
+    expect(sent.at(-1)).not.toHaveProperty('orientation');
     await settle();
-    expect(screen.getByText('Tilt none')).toBeInTheDocument();
+    expect(screen.getByText('Tilt 10,0')).toBeInTheDocument();
   });
 
   it('takes a sample too soon for a watch as the phone does: it skips it', async () => {
@@ -172,6 +183,7 @@ describe('LynxMotion under the testing library', () => {
       env.backgroundThread.globalThis.lynx.getJSModule('GlobalEventEmitter')
         .listeners['angularLynxMotion'] ?? [];
     expect(listeners()).toHaveLength(1);
+    const [standIn] = listeners() as ((batch: unknown) => void)[];
     shakeDevice();
     await settle();
     expect(shaken).toHaveBeenCalledOnce();
@@ -184,13 +196,12 @@ describe('LynxMotion under the testing library', () => {
     // listener would reach it if the listener still held the service.
     const late = vi.fn();
     service!.onShake(late);
-    // Sent straight from the background thread, as a shell would: the fake
-    // module's own check that something listens would stop shakeDevice().
+    // The stand-in the relay registered, called on the background thread as
+    // the emitter would: removal alone doesn't stop it reaching the service,
+    // so this checks the listener let go of it too.
     env.switchToBackgroundThread();
     try {
-      env.backgroundThread.globalThis.lynx
-        .getJSModule('GlobalEventEmitter')
-        .emit('angularLynxMotion', [{ shake: [Date.now() + 5000] }]);
+      standIn!({ shake: [Date.now() + 5000] });
     } finally {
       env.switchToMainThread();
     }

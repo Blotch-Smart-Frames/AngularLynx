@@ -297,7 +297,9 @@ const readPlugin = (entry: string, projectRoot: string): NativePlugin => {
       );
     }
   }
-  const platforms = manifest['platforms'] ?? {};
+  // Only a manifest without the key has no platforms: `null` is a mistake.
+  const platforms =
+    manifest['platforms'] === undefined ? {} : manifest['platforms'];
   if (!isObject(platforms)) {
     throw new NativeConfigError(`${label}: platforms must be an object.`);
   }

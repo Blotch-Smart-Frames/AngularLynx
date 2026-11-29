@@ -205,6 +205,17 @@ describe('readNativePlugins', () => {
     );
   });
 
+  it('rejects a null platforms or platform, rather than reading it as none', () => {
+    plugin('native/platforms', { platforms: null });
+    expect(() => read('native/platforms')).toThrow(
+      'platforms must be an object.',
+    );
+    plugin('native/ios', only('ios', null));
+    expect(() => read('native/ios')).toThrow(
+      'platforms.ios must be an object.',
+    );
+  });
+
   it('rejects a sourceDir that is not a folder inside the plugin', () => {
     plugin('native/missing', only('android', { sourceDir: 'android' }));
     expect(() => read('native/missing')).toThrow(

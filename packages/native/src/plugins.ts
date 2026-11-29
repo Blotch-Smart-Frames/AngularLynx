@@ -1145,8 +1145,9 @@ const IOS_SOURCE = /\.(swift|m|mm|c|cc|cpp|cxx|h|hh|hpp|metal)$/;
  * with the shell's into the app's one `Assets.car`, where two assets of a
  * name leave one, with only a warning; and every other file that isn't a
  * source (a font, a JSON file, a `.lproj` folder's strings) is copied to the
- * top of the app, out of its folders, where two files of a name fail the
- * build with "Multiple commands produce".
+ * top of the app, out of its folders, where two files of a name, or one
+ * of the name of a file Xcode writes there (`Assets.car`, `PkgInfo`), fail
+ * the build with "Multiple commands produce".
  *
  * @param plugins - From readNativePlugins.
  * @param appDir - The generated project's App/ folder. Only its own catalogs
@@ -1168,6 +1169,10 @@ export const checkIosResources = (
     string,
     { readonly by: string; readonly root?: string }
   >();
+  // What Xcode writes at the top of every app, beside the copied files:
+  // the catalogs compiled into one, and the bundle's type and creator.
+  files.set('assets.car', { by: "the app's compiled asset catalog" });
+  files.set('pkginfo', { by: 'the PkgInfo Xcode writes for the app' });
   for (const name of visibleEntries(appDir)) {
     const file = path.join(appDir, name);
     if (name.endsWith('.xcassets')) {

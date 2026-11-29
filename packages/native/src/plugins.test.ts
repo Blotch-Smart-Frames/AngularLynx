@@ -751,6 +751,17 @@ describe('checkIosResources', () => {
       'is copied into the app as PrivacyInfo.xcprivacy, as the shell file PrivacyInfo.xcprivacy is.',
     );
 
+    // Xcode writes these at the top of every app: the compiled catalogs and
+    // the bundle's type.
+    plugin('native/h', only('ios', {}), { 'ios/Prebuilt/Assets.car': '' });
+    plugin('native/i', only('ios', {}), { 'ios/PkgInfo': '' });
+    expect(() => checkIosResources(read('native/h'), appDir())).toThrow(
+      "The native plugin file h/ios/Prebuilt/Assets.car is copied into the app as Assets.car, as the app's compiled asset catalog is.",
+    );
+    expect(() => checkIosResources(read('native/i'), appDir())).toThrow(
+      'The native plugin file i/ios/PkgInfo is copied into the app as PkgInfo, as the PkgInfo Xcode writes for the app is.',
+    );
+
     // A Mac's volume is case-insensitive, where Logo.png and logo.png are
     // one file.
     plugin('native/g', only('ios', {}), { 'ios/Fonts/source.TTF': '' });

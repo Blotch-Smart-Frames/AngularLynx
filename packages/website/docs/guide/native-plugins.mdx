@@ -108,7 +108,7 @@ final class GreeterModule: NSObject, LynxModule {
 }
 ```
 
-{/* cspell:ignore jsbridge */}
+{/* cspell:ignore jsbridge bottomsheet */}
 
 On Android, a module extends `LynxModule` and marks its methods `@LynxMethod`. The shell creates it with its activity as the param:
 
@@ -294,6 +294,15 @@ final class NativeSheet: HostElementUI, UISheetPresentationControllerDelegate {
     }
   }
 
+  // An `open` that starts true: present once the view is in a window.
+  override func viewDidMoveToWindow() {
+    guard view().window != nil, open, sheet == nil else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.open, self.sheet == nil else { return }
+      self.present()
+    }
+  }
+
   // The app removed the element: the sheet goes with it, without a `close`.
   override func willMove(toSuperComponent newSuperUI: LynxUI<UIView>?) {
     super.willMove(toSuperComponent: newSuperUI)
@@ -337,6 +346,15 @@ final class NativeSheet: HostElementUI, UISheetPresentationControllerDelegate {
 On Android, `HostElementUI` is a `UIView` (Lynx's), and `showChildren(container)` takes a `ViewGroup`:
 
 ```kotlin title="native/greeter/android/com/example/greeter/NativeSheet.kt"
+package com.example.greeter
+
+import android.widget.FrameLayout
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.lynx.tasm.behavior.LynxContext
+import com.lynx.tasm.behavior.LynxProp
+import com.lynx.tasm.event.LynxDetailEvent
+import dev.angularlynx.shell.HostElementUI
+
 class NativeSheet(context: LynxContext) : HostElementUI(context) {
     private var dialog: BottomSheetDialog? = null
 
@@ -351,7 +369,12 @@ class NativeSheet(context: LynxContext) : HostElementUI(context) {
         this.open = open
         val dialog = dialog
         if (open && dialog == null) {
-            show()
+            // An `open` that starts true: wait until Lynx has put the view on the page.
+            if (mView.isAttachedToWindow) {
+                show()
+            } else {
+                mView.post { if (this.open && this.dialog == null) show() }
+            }
         } else if (!open && dialog != null && !closing) {
             closing = true
             dialog.dismiss()
@@ -395,7 +418,8 @@ class NativeSheet(context: LynxContext) : HostElementUI(context) {
 The element is laid out on the page like any other, and keeps the width and height it has there:
 
 - **Give it the container's width**, and keep it out of the way: below the page, or `position: absolute` off screen.
-- **Close your container when the element goes.** Lynx removes the element's view, but knows nothing of your sheet or dialog: on iOS when `willMove(toSuperComponent:)` gets `nil`, and on Android in `destroy()`, as above.
+- **Close your container when the element goes.** Lynx removes the element's view, but knows nothing of your sheet or dialog: on iOS when `willMove(toSuperComponent:)` gets `nil`, and on Android in `destroy()`, as above. Lynx tells only the element it removes, so before removing an ancestor of an open sheet, set `open` to false.
+- **Present once there's somewhere to present.** Lynx sets props while it creates the element, before its view is on the page: on iOS, `viewDidMoveToWindow()` says when it's in a window.
 - **Style its children, not the element itself.** Its own background and border stay behind on the page.
 - **Read taps there, not positions, on Android.** A touch's `pageX` and `pageY` in the container are measured from the element, and its `x` and `y` are off by the element's place on the page. Which child it reaches is right.
 

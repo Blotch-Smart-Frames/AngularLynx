@@ -13,6 +13,7 @@ import {
 } from '../process.ts';
 import { EXPLORER, getExplorer } from './explorer.ts';
 import {
+  addLibraryPhoto,
   ensureLibraryPhoto,
   startAddingLibraryPhoto,
 } from './library-photo.ts';
@@ -24,6 +25,10 @@ import {
   runFlows,
   type Shard,
 } from './maestro.ts';
+import {
+  captureWarmSimulator,
+  restoreWarmSimulator,
+} from './warm-simulator.ts';
 
 /** The simulator the E2E tests create and reuse, so a developer's own stays untouched. */
 const DEVICE_NAME = 'AngularLynx E2E';
@@ -206,13 +211,57 @@ const bootSimulator = async (
  * (#624). Only the app's own build runs photo.yaml, but CI always tests it,
  * and a photo in the library changes nothing for Explorer's flows.
  */
-export const prepareIos = async (logFile: string) => {
+export const prepareIos = async (
+  logFile: string,
+  {
+    warmSimulator,
+  }: {
+    /**
+     * CI's warm simulator cache (warm-simulator.ts): the folder the job
+     * restored it to, and whether to capture a device there for the job to
+     * save when there was nothing to restore.
+     */
+    warmSimulator?: { readonly dir: string; readonly capture: boolean };
+  } = {},
+) => {
   step('Layer 6: start the iOS Simulator and download Lynx Explorer');
-  const udid = await bootSimulator(logFile, { wait: false });
-  startAddingLibraryPhoto(udid, logFile);
+  const warm =
+    warmSimulator && (await restoreWarmSimulator(warmSimulator.dir, logFile));
+  let udid: string;
+  if (warm) {
+    udid = await bootSimulator(logFile, { wait: false });
+    // bootSimulator() finds the restored device by its name, unless it was
+    // made for a runtime this image no longer prefers.
+    startAddingLibraryPhoto(udid, logFile, {
+      present: udid === warm.udid && warm.libraryPhoto,
+    });
+  } else if (warmSimulator?.capture) {
+    // The copy must hold the first boot's work and the library photo, so
+    // this waits for both, which a job with a cached device skips. The
+    // device is shut down for the copy, so its files are settled, then
+    // booted again for this job.
+    udid = await bootSimulator(logFile);
+    await addLibraryPhoto(udid, logFile);
+    // Some of the first boot's work, such as its MobileAsset downloads,
+    // carries on after bootstatus reports the device booted.
+    await new Promise((resolve) => setTimeout(resolve, CAPTURE_SETTLE_MS));
+    await simctl(['shutdown', udid], logFile);
+    await captureWarmSimulator(udid, warmSimulator.dir, logFile);
+    await bootSimulator(logFile, { wait: false });
+    startAddingLibraryPhoto(udid, logFile, { present: true });
+  } else {
+    udid = await bootSimulator(logFile, { wait: false });
+    startAddingLibraryPhoto(udid, logFile);
+  }
   await getExplorer('ios', logFile);
   console.log(`${DEVICE_NAME} (${udid}) is booting`);
 };
+
+/**
+ * How long a device captured for the warm simulator cache runs after its
+ * boot and the library photo before it's copied.
+ */
+const CAPTURE_SETTLE_MS = 120_000;
 
 /**
  * Lines in Explorer's log that mean the app's JavaScript failed. Lynx reports

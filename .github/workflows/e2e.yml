@@ -477,6 +477,35 @@ jobs:
         timeout-minutes: 10
         run: curl -fsSL "https://get.maestro.mobile.dev" | bash
       - run: echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      # A copy of the simulator taken after its first boot (warm-simulator.ts).
+      # A new device's first boot is the slowest part of this job, and starves
+      # the runner while it lasts; a device that has booted once boots again
+      # in seconds. Restored before the boot, like Maestro's cache, while the
+      # runner is idle. The runner image picks the runtimes, so it's part of
+      # the key, and nothing restores a device made on another image.
+      - name: Warm simulator cache key
+        id: warm
+        run: >-
+          echo "key=ios-warm-simulator-$ImageOS-$ImageVersion-${{
+          hashFiles('packages/e2e/src/native/warm-simulator.ts',
+          'packages/e2e/src/native/library-photo.ts',
+          'packages/e2e/native/photo.jpg') }}" >> "$GITHUB_OUTPUT"
+      - name: Restore the warm simulator
+        id: warm-restore
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/angular-lynx-e2e/warm-simulator
+          key: ${{ steps.warm.outputs.key }}
+      # On a miss, one job captures a device for the others: the first shard,
+      # in a run outside a pull request, whose caches only that pull request
+      # can restore. A pull request's run boots a new device on a miss, as it
+      # did before the cache. The nightly run saves one for each new image.
+      - name: Whether to capture a warm simulator
+        id: capture
+        run: >-
+          echo "capture=${{ steps.warm-restore.outputs.cache-hit != 'true'
+          && matrix.shard == 1 && github.event_name != 'pull_request' }}"
+          >> "$GITHUB_OUTPUT"
       # Booting the simulator is the slowest step, so start it first (run-
       # native.ts needs only Node). The simulator keeps booting while the
       # steps below run; the test step waits for it to finish. So does a
@@ -485,10 +514,18 @@ jobs:
       # (#624), and here that overlaps with the steps below rather than
       # coming out of the test step's limit. Its logs go to their own
       # folder, which the test step doesn't empty.
+      #
+      # Capturing a warm simulator waits for the first boot, the library
+      # photo and two minutes of the boot's later work, so it has a longer
+      # limit.
       - name: Start the iOS Simulator
-        timeout-minutes: 10
+        id: start
+        timeout-minutes: ${{ steps.capture.outputs.capture == 'true' && 30 || 10 }}
+        env:
+          CAPTURE: ${{ steps.capture.outputs.capture == 'true' && '--capture-warm-simulator' || '' }}
         run: >-
           node packages/e2e/src/native/run-native.ts --platform ios --prepare
+          --warm-simulator "$HOME/.cache/angular-lynx-e2e/warm-simulator" $CAPTURE
           --artifacts-dir "$RUNNER_TEMP/e2e-artifacts-prepare"
       # needs: can't wait for one job partway through another, so this asks
       # the API. build-app's job is "build-app", or "<caller> / build-app"
@@ -617,6 +654,14 @@ jobs:
           node packages/e2e/src/native/compile-features.ts --platform ios
           --app "$RUNNER_TEMP/app" --native "$RUNNER_TEMP/native/package"
           --artifacts-dir "$RUNNER_TEMP/e2e-artifacts/features"
+      # After the flows, so its upload doesn't slow them. Only once the copy
+      # is complete, which the start step's success means.
+      - name: Save the warm simulator
+        if: always() && steps.capture.outputs.capture == 'true' && steps.start.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/angular-lynx-e2e/warm-simulator
+          key: ${{ steps.warm.outputs.key }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -21,6 +21,9 @@ import { LIBRARY_PHOTO } from './maestro.ts';
  */
 type PhotoJob =
   | { readonly status: 'adding'; readonly pid: number }
+  // The simulator came from CI's warm simulator cache (warm-simulator.ts)
+  // with the photo in its library, so the job only waited for the boot.
+  | { readonly status: 'present'; readonly seconds: number }
   | { readonly status: 'added'; readonly seconds: number }
   | { readonly status: 'failed'; readonly message: string };
 
@@ -122,7 +125,19 @@ const JOB_MS = BOOT_MS + TRIES * (TRY_MS + PAUSE_MS) + 60_000;
  * once the job ends. The job's output goes to ios-photo.log next to
  * `logFile`, and its commands' output to `logFile`, as Layer 6's own do.
  */
-export const startAddingLibraryPhoto = (udid: string, logFile: string) => {
+export const startAddingLibraryPhoto = (
+  udid: string,
+  logFile: string,
+  {
+    /**
+     * The library has the photo already: the simulator came from CI's warm
+     * simulator cache (warm-simulator.ts). Adding it again would only put a
+     * second copy beside it, and on these runners `simctl addmedia` takes
+     * minutes. The job still waits for the boot, to log when it ended.
+     */
+    present = false,
+  }: { present?: boolean } = {},
+) => {
   // A job left by an earlier run on the same simulator says nothing about
   // this one.
   rmSync(jobFile(udid), { force: true });
@@ -132,7 +147,7 @@ export const startAddingLibraryPhoto = (udid: string, logFile: string) => {
   );
   const child = spawn(
     process.execPath,
-    [import.meta.filename, udid, logFile],
+    [import.meta.filename, udid, logFile, ...(present ? ['present'] : [])],
     // Its own process group, so it isn't stopped with the caller's.
     { detached: true, stdio: ['ignore', output, output] },
   );
@@ -168,6 +183,12 @@ export const ensureLibraryPhoto = async (udid: string, logFile: string) => {
   }
   const outcome = readJob(udid);
   rmSync(jobFile(udid), { force: true });
+  if (outcome?.status === 'present') {
+    console.log(
+      `The library photo came with the warm simulator, which finished booting ${outcome.seconds}s after the boot started.`,
+    );
+    return;
+  }
   if (outcome?.status === 'added') {
     console.log(
       `The background job added the library photo ${outcome.seconds}s after it started.`,
@@ -186,9 +207,13 @@ export const ensureLibraryPhoto = async (udid: string, logFile: string) => {
   await addLibraryPhoto(udid, logFile);
 };
 
-// The background job: node library-photo.ts <udid> <logFile>
+// The background job: node library-photo.ts <udid> <logFile> [present]
 if (import.meta.main) {
-  const [udid, logFile] = process.argv.slice(2) as [string, string];
+  const [udid, logFile, present] = process.argv.slice(2) as [
+    string,
+    string,
+    string | undefined,
+  ];
   writeJob(udid, { status: 'adding', pid: process.pid });
   const started = Date.now();
   try {
@@ -201,10 +226,18 @@ if (import.meta.main) {
       boot.code === 0,
       `the simulator didn't finish booting (simctl bootstatus exited with code ${boot.code})`,
     );
-    await addLibraryPhoto(udid, logFile);
-    const seconds = Math.round((Date.now() - started) / 1000);
-    console.log(`Added the library photo ${seconds}s after the boot started.`);
-    writeJob(udid, { status: 'added', seconds });
+    if (present) {
+      const seconds = Math.round((Date.now() - started) / 1000);
+      console.log(`The warm simulator booted in ${seconds}s.`);
+      writeJob(udid, { status: 'present', seconds });
+    } else {
+      await addLibraryPhoto(udid, logFile);
+      const seconds = Math.round((Date.now() - started) / 1000);
+      console.log(
+        `Added the library photo ${seconds}s after the boot started.`,
+      );
+      writeJob(udid, { status: 'added', seconds });
+    }
   } catch (error) {
     const message = error instanceof CheckError ? error.message : String(error);
     console.error(message);

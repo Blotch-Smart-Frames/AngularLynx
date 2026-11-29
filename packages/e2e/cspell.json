@@ -6,6 +6,7 @@
     "DCIM",
     "devicetypes",
     "htpasswd",
+    "killall",
     "logcat",
     "noasan",
     "screencap",

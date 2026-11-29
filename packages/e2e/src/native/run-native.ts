@@ -370,6 +370,13 @@ if (import.meta.main) {
       // Start the simulator booting and download Explorer, then exit. A later
       // run with --dist finds the simulator booted or booting.
       prepare: { type: 'boolean', default: false },
+      // With --prepare, boot the simulator CI's cache restored to this folder
+      // rather than a new one (warm-simulator.ts).
+      'warm-simulator': { type: 'string' },
+      // With --warm-simulator, when there's nothing to restore, boot a new
+      // simulator, wait for its first boot and copy it to that folder for CI
+      // to save.
+      'capture-warm-simulator': { type: 'boolean', default: false },
       // Run only <index>/<count> of each host's flows, such as 1/2: CI runs
       // each part on its own machine.
       shard: { type: 'string' },
@@ -388,8 +395,19 @@ if (import.meta.main) {
         values.platform === 'ios',
         '--prepare only applies to --platform ios',
       );
+      check(
+        !values['capture-warm-simulator'] || values['warm-simulator'],
+        '--capture-warm-simulator needs --warm-simulator, the folder to copy the simulator to',
+      );
       mkdirSync(artifactsDir, { recursive: true });
-      await prepareIos(path.join(artifactsDir, 'ios-commands.log'));
+      await prepareIos(path.join(artifactsDir, 'ios-commands.log'), {
+        warmSimulator: values['warm-simulator']
+          ? {
+              dir: values['warm-simulator'],
+              capture: values['capture-warm-simulator'],
+            }
+          : undefined,
+      });
     } else {
       check(
         values.dist || values.app,

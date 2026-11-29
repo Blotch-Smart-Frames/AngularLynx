@@ -72,6 +72,18 @@ const upload = (blob: Blob): Promise<{ reply: string; bytes: number }> =>
  * Closing the picker shows "Photo: canceled". Lynx Explorer has no picker,
  * and shows "Photo: unavailable".
  *
+ * "Take photo", under "Saved:" at the bottom, opens the camera
+ * with `pick({ source: 'camera' })` (issue #919), which the app has because
+ * the harness gives it `permissions.camera` (addCameraPermission in
+ * src/scaffold.ts). It shows the error's code and message on the photo line:
+ * the iOS Simulator has no camera, so the shell's module answers
+ * "unavailable, This device has no camera.", and its message rather than the
+ * runtime's for an app built without the camera shows the camera's lines
+ * stayed in the shell (native/camera.yaml). It's last, below what CI's
+ * 320x640 Android emulator shows: on the first row, it shrank the buttons
+ * there until their text wrapped, which pushed the motion row off the
+ * screen.
+ *
  * "Open web view", beside "Pick photo", opens webview.ts. On CI's 320x640
  * Android emulator, the canvas page's row of links is the last thing on the
  * screen, so there's no room for another there. "Open video", under the
@@ -166,6 +178,16 @@ const upload = (blob: Blob): Promise<{ reply: string; bytes: number }> =>
       >
     </view>
     <text flatten="false" style="margin-top: 8px;">Saved: {{ saved() }}</text>
+    <view
+      [flatten]="false"
+      [accessibility-element]="true"
+      accessibility-label="Take photo"
+      accessibility-traits="button"
+      style="margin-top: 8px; padding: 12px; background-color: #e0e0e0; align-self: flex-start;"
+      (bindtap)="takePhoto()"
+    >
+      <text>Take photo</text>
+    </view>
   `,
 })
 export class PhotoRoute {
@@ -284,6 +306,23 @@ export class PhotoRoute {
     } catch (error) {
       this.scanned.set(
         error instanceof BarcodeScannerError
+          ? `${error.code}, ${error.message}`
+          : (error as Error).message,
+      );
+    }
+  }
+
+  async takePhoto(): Promise<void> {
+    this.status.set('…');
+    try {
+      const photo = await this.#picker.pick({
+        source: 'camera',
+        maxDimension: 64,
+      });
+      this.status.set(photo ? `taken as ${photo.type}` : 'canceled');
+    } catch (error) {
+      this.status.set(
+        error instanceof ImagePickerError
           ? `${error.code}, ${error.message}`
           : (error as Error).message,
       );

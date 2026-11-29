@@ -176,13 +176,41 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         imagePicked = null
         done(uri)
     }
+    // angular-lynx:image-picker-camera
+    // The camera app behind LynxImagePicker's source: 'camera', registered as
+    // the Photo Picker is. Only an app with permissions.camera keeps these
+    // lines (@blotch/angular-lynx-native's android/project.ts).
+    private var photoTaken: ((Boolean) -> Unit)? = null
+    private val camera = registerForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val done = photoTaken ?: return@registerForActivityResult
+        photoTaken = null
+        done(taken)
+    }
+    // /angular-lynx:image-picker-camera
     private val imagePickerHost = object : ImagePickerModule.Host {
         override fun pickImage(done: (Uri?) -> Unit): Boolean {
             if (imagePicked != null) return false
+            // angular-lynx:image-picker-camera
+            // One of the two at a time, as takePicture checks the other way.
+            if (photoTaken != null) return false
+            // /angular-lynx:image-picker-camera
             imagePicked = done
             imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             return true
         }
+
+        // angular-lynx:image-picker-camera
+        override fun takePicture(output: Uri, done: (Boolean) -> Unit): Boolean {
+            if (photoTaken != null || imagePicked != null) return false
+            // Throws ActivityNotFoundException before anything is kept, so a
+            // phone without a camera app can try again.
+            camera.launch(output)
+            photoTaken = done
+            return true
+        }
+
+        override val permissions: PermissionHost get() = permissionHost
+        // /angular-lynx:image-picker-camera
     }
 
     // Android's permission prompt, which the modules that need a runtime

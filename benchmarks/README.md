@@ -63,6 +63,8 @@ The check of the tap benchmarks' probe against Instruments' own frames (step 8) 
 
 [`results/android-emulator`](results/android-emulator) holds AngularLynx against ReactLynx on an Android emulator (below), with what its session showed in its README. It isn't charted either.
 
+[`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds the same two apps on a physical Android phone, a Pixel 9 Pro Fold (high-end), with its README: launches, mounts and scrolling, as CSV like the others. The website lists its medians on the Benchmarks page, apart from the iPhone's charts.
+
 ## Running it
 
 ```sh
@@ -244,8 +246,8 @@ rotates as well as reversing, so each app follows each of the others in turn.
 
 AngularLynx and ReactLynx build for Android in the same shell (the project
 `ng build --platform android` generates), so the two Lynx apps compare on
-Android too. Until a phone is measured (issue #842), the runs go on an
-emulator, the same way the Simulator runs go:
+Android too. On an emulator, the runs go the same way the Simulator runs
+go (a phone runs the same scripts, [below](#on-an-android-phone)):
 
 ```sh
 # The fixture server, on the Mac, and an emulator (the E2E tests' AVD: a
@@ -310,6 +312,66 @@ waits for the Mac's load average to be under `--max-load` before each
 launch, records it with every run, and repeats a run whose load went over.
 Its numbers aren't a phone's, so `results/android-emulator` isn't charted
 either; within a session they compare.
+
+## On an Android phone
+
+The same scripts run on a phone plugged in over USB: give `--device` the
+phone's serial (`adb devices`), which every adb call names, so an emulator
+running beside it is never touched. `adb reverse` reaches the fixture
+server over the cable, so the phone needs no network setup.
+
+```sh
+node fixtures/server.mjs
+
+adb -s <serial> install -r "$(sh harness/build_android_app.sh angular-lynx com.angularlynx.bench.angularlynx)"
+adb -s <serial> install -r "$(sh harness/build_android_app.sh react-lynx com.angularlynx.bench.reactlynx)"
+
+# Keep the screen on while it's plugged in (put it back after with 0, or
+# whatever `settings get global stay_on_while_plugged_in` said before)
+adb -s <serial> shell settings put global stay_on_while_plugged_in 7
+
+# The Pokédex, then the screens of many elements at 1,500 and 5,000
+# (--phone), as on the iPhone
+python3 harness/android_launch.py --device <serial> --runs 20 --max-load 0 \
+  --app angular-lynx=com.angularlynx.bench.angularlynx \
+  --app react-lynx=com.angularlynx.bench.reactlynx \
+  --out results/android-<phone>/launch-<date>-react-lynx.csv
+python3 harness/android_mount.py --device <serial> --rival react-lynx --runs 10 \
+  --phone --max-load 0 --out-dir results/android-<phone>
+
+# Scrolling: the Pokédex builds again (android_mount.py leaves them installed)
+python3 harness/android_scroll.py --device <serial> --runs 10 \
+  --app angular-lynx=com.angularlynx.bench.angularlynx \
+  --app react-lynx=com.angularlynx.bench.reactlynx \
+  --out results/android-<phone>/scroll-<date>-react-lynx.csv
+
+python3 harness/summarize.py results/android-<phone>/launch-*.csv
+python3 harness/summarize.py results/android-<phone>/scroll-*.csv
+```
+
+`--max-load 0` turns the wait for a quiet Mac off: the apps run on the
+phone's own cores, and the Mac only serves the fixtures. Its load average
+is still recorded with every run.
+
+`android_scroll.py` is the Android counterpart of `ios_scroll.py`. Each run
+starts the app, waits for its list, and records SurfaceFlinger's frame
+timeline with Perfetto while `input swipe` flings the list up eleven times,
+four seconds apart; the first swipe is a warm-up. For each of the app's
+frames it reads when it was expected on screen and when it got there, and
+splits them into swipes where nothing is drawn for 250 ms. Each swipe's row
+has its duration (`scroll_ms`), frames per second over it (`fps`), frames
+per second over its first 400 ms (`fast_fps`, while the list moves fast,
+before a variable refresh rate slows the display as the fling decelerates),
+and the frames that reached the screen late and by how much (`hitches`,
+`hitch_ms`, `hitch_ratio`). The PSS after the last swipe is on the last
+row. It reads the trace with Perfetto's `trace_processor_shell`
+(`--trace-processor`, the PATH, or the copy Perfetto's Python package
+downloads), and deletes it once read unless `--keep-traces` names a folder.
+There's no CPU column yet.
+
+[`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds
+the first phone's session, with its README. A Pixel 9 Pro Fold is a
+high-end phone; a budget one is still to be measured (#842).
 
 ## The main thread's JavaScript, in Node
 

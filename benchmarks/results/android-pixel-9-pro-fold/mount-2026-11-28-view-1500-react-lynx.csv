@@ -1,0 +1,21 @@
+timestamp,device,os_build,app,package,run,previous_app,launch_state,first_frame_ms,fully_drawn_ms,mount_ms,memory_mb,rss_mb,thermal_state,battery_percent,charging,host_load
+2026-11-29T03:27:03+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),angular-lynx,com.angularlynx.bench.angularlynx.m1500,1,react-lynx:5000,COLD,259,259,94.2,141.7,287.6,0,100,true,4.1
+2026-11-29T03:27:17+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),react-lynx,com.angularlynx.bench.rival.m1500,1,angular-lynx:1500,COLD,223,234,132.5,150.2,296.0,0,100,true,3.3
+2026-11-29T03:28:25+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),react-lynx,com.angularlynx.bench.rival.m1500,2,angular-lynx:5000,COLD,219,238,121.9,151.0,297.0,0,100,true,3.6
+2026-11-29T03:28:39+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),angular-lynx,com.angularlynx.bench.angularlynx.m1500,2,react-lynx:1500,COLD,258,258,94.0,141.9,287.8,0,100,true,3.0
+2026-11-29T03:28:52+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),react-lynx,com.angularlynx.bench.rival.m1500,3,angular-lynx:1500,COLD,216,233,120.6,150.0,295.8,0,100,true,3.1
+2026-11-29T03:29:33+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),angular-lynx,com.angularlynx.bench.angularlynx.m1500,3,react-lynx:5000,COLD,237,237,85.4,141.1,287.1,0,100,true,22.5
+2026-11-29T03:29:47+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),angular-lynx,com.angularlynx.bench.angularlynx.m1500,4,angular-lynx,COLD,245,245,90.4,141.7,287.8,0,100,true,33.5
+2026-11-29T03:30:27+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),react-lynx,com.angularlynx.bench.rival.m1500,4,angular-lynx:5000,COLD,195,216,115.1,150.2,296.2,0,100,true,21.8
+2026-11-29T03:31:08+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),angular-lynx,com.angularlynx.bench.angularlynx.m1500,5,react-lynx:5000,COLD,257,257,91.4,141.8,287.9,0,100,true,12.1
+2026-11-29T03:31:22+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),react-lynx,com.angularlynx.bench.rival.m1500,5,angular-lynx:1500,COLD,210,220,116.1,150.4,296.2,0,100,true,28.3
+2026-11-29T03:31:36+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),react-lynx,com.angularlynx.bench.rival.m1500,6,react-lynx,COLD,194,215,114.7,150.0,295.9,0,100,true,38.3
+2026-11-29T03:31:49+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),angular-lynx,com.angularlynx.bench.angularlynx.m1500,6,react-lynx:1500,COLD,252,252,94.4,141.6,287.7,0,100,true,46.5
+2026-11-29T03:32:45+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),angular-lynx,com.angularlynx.bench.angularlynx.m1500,7,react-lynx:5000,COLD,246,246,95.4,141.6,287.4,0,100,true,75.2
+2026-11-29T03:32:58+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),react-lynx,com.angularlynx.bench.rival.m1500,7,angular-lynx:1500,COLD,199,221,119.8,150.2,295.9,0,100,true,73.1
+2026-11-29T03:33:39+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),react-lynx,com.angularlynx.bench.rival.m1500,8,angular-lynx:5000,COLD,196,213,114.3,150.2,296.1,0,100,true,65.4
+2026-11-29T03:33:53+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),angular-lynx,com.angularlynx.bench.angularlynx.m1500,8,react-lynx:1500,COLD,248,248,94.7,141.7,287.5,0,100,true,63.1
+2026-11-29T03:34:20+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),angular-lynx,com.angularlynx.bench.angularlynx.m1500,9,react-lynx:5000,COLD,267,267,95.3,141.9,287.6,0,100,true,44.2
+2026-11-29T03:34:34+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),react-lynx,com.angularlynx.bench.rival.m1500,9,angular-lynx:1500,COLD,209,220,117.6,150.5,296.2,0,100,true,34.6
+2026-11-29T03:35:42+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),react-lynx,com.angularlynx.bench.rival.m1500,10,angular-lynx:5000,COLD,206,217,114.5,150.0,295.9,0,100,true,12.3
+2026-11-29T03:35:56+00:00,Pixel 9 Pro Fold,17 (ZP11.260918.007),angular-lynx,com.angularlynx.bench.angularlynx.m1500,10,react-lynx:1500,COLD,249,249,84.1,141.6,287.5,0,100,true,10.5

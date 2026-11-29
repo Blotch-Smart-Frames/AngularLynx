@@ -562,6 +562,31 @@ describe('swiftTypes', () => {
     ).toEqual([{ name: 'Real', fileLocal: false }]);
   });
 
+  it("finds a class's primary Objective-C interface, not its extensions or categories", () => {
+    expect(
+      swiftTypes(
+        [
+          '@interface Helper : NSObject',
+          '@end',
+          '@interface Helper ()',
+          '@end',
+          '@interface Helper(Extra)',
+          '@end',
+          '@interface Box<T> : NSObject',
+          '@end',
+          '@interface Plain',
+        ].join('\n'),
+      ),
+    ).toEqual([
+      { name: 'Helper', fileLocal: false },
+      { name: 'Box', fileLocal: false },
+      { name: 'Plain', fileLocal: false },
+    ]);
+    expect(
+      swiftTypes('@interface Helper ()\n@interface Helper(Extra)'),
+    ).toEqual([]);
+  });
+
   it('finds a type once when a file declares it in each branch of an #if', () => {
     expect(
       swiftTypes(
@@ -611,6 +636,22 @@ describe('checkSwiftTypes', () => {
     expect(() =>
       checkSwiftTypes(read('native/a', 'native/b'), appDir()),
     ).toThrow('which the plugin file a/A.swift declares too');
+  });
+
+  it("passes an Objective-C class's header beside its extension and categories", () => {
+    plugin('native/objc', only('ios', {}), {
+      'ios/ObjcHelper.h': '@interface ObjcHelper : NSObject\n@end',
+      'ios/ObjcHelper.m': [
+        '#import "ObjcHelper.h"',
+        '@interface ObjcHelper ()',
+        '@end',
+        '@interface ObjcHelper (Extra)',
+        '@end',
+        '@implementation ObjcHelper',
+        '@end',
+      ].join('\n'),
+    });
+    expect(() => checkSwiftTypes(read('native/objc'), appDir())).not.toThrow();
   });
 
   it('passes private types of one name in different files, as Swift does', () => {

@@ -547,9 +547,12 @@ export type SwiftType = {
 /**
  * The types a Swift or Objective-C file declares at its top level: `class`,
  * `struct`, `enum`, `protocol`, `actor` and `typealias` at the start of a
- * line, after any attributes and modifiers, and `@interface`. Swift compiles
- * every file of the app into one module, so two such types of one name fail
- * the build, unless both are file-local.
+ * line, after any attributes and modifiers, and a class's primary
+ * `@interface`. Swift compiles every file of the app into one module, so two
+ * such types of one name fail the build, unless both are file-local. An
+ * Objective-C class extension (`@interface Helper ()`) or category
+ * (`@interface Helper (Extra)`) adds to a class declared elsewhere, as a
+ * `.m` does to its header's, so it declares nothing.
  *
  * A name the file declares twice is one type: the file is either declaring it
  * in each branch of an `#if`, of which only one compiles, or failing in the
@@ -567,7 +570,9 @@ export const swiftTypes = (source: string): readonly SwiftType[] => {
   )) {
     add(name!, /\b(?:private|fileprivate)\s/.test(modifiers!));
   }
-  for (const [, name] of code.matchAll(/^@interface\s+([A-Za-z_]\w*)/gm)) {
+  for (const [, name] of code.matchAll(
+    /^@interface\s+([A-Za-z_]\w*)\b(?!\s*\()/gm,
+  )) {
     add(name!, false);
   }
   return [...types].map(([name, fileLocal]) => ({ name, fileLocal }));

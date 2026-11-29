@@ -62,7 +62,7 @@ The release build for a phone, as it's installed and zipped into an `.ipa`. The 
 
 ## On an Android phone
 
-AngularLynx against ReactLynx on a **Pixel 9 Pro Fold**, a high-end phone (Google Tensor G4), on its outer 120 Hz display, Android 17 canary build ZP11.260918.007, on 28 November 2026. Both run in the same native shell, the Android [host app](/guide/glossary#host-app) that loads their bundles, so the gap between them is Angular's against React's on the same Lynx 4.1.0. Release [`.apk`](/guide/glossary#apk)s, shrunk by [R8](/guide/glossary#r8); the apps alternate run by run, as on the iPhone, with the phone charging at 100% and its [thermal status](/guide/glossary#thermal-status) (how hot Android says it is) at none in every run. It isn't charted, and it doesn't compare with the iPhone's numbers: it's another phone, another session and AngularLynx's master of a later day. A budget phone isn't measured yet. The CSVs and what they show are in [`results/android-pixel-9-pro-fold`](https://github.com/Blotch-Smart-Frames/AngularLynx/tree/master/benchmarks/results/android-pixel-9-pro-fold).
+AngularLynx against ReactLynx on a **Pixel 9 Pro Fold**, a high-end phone (Google Tensor G4), on its outer 120 Hz display, Android 17 canary build ZP11.260918.007, on 28 November 2026 (the scrolling on 29 November). Both run in the same native shell, the Android [host app](/guide/glossary#host-app) that loads their bundles, so the gap between them is Angular's against React's on the same Lynx 4.1.0. Release [`.apk`](/guide/glossary#apk)s, shrunk by [R8](/guide/glossary#r8); the apps alternate run by run, as on the iPhone, with the phone charging at 100% and its [thermal status](/guide/glossary#thermal-status) (how hot Android says it is) at none in every run. It isn't charted, and it doesn't compare with the iPhone's numbers: it's another phone, another session and AngularLynx's master of a later day. A budget phone isn't measured yet. The CSVs and what they show are in [`results/android-pixel-9-pro-fold`](https://github.com/Blotch-Smart-Frames/AngularLynx/tree/master/benchmarks/results/android-pixel-9-pro-fold).
 
 Medians, from the launch's start unless the row says otherwise:
 
@@ -77,13 +77,13 @@ Medians, from the launch's start unless the row says otherwise:
 | 5,000 views, from the screen's `MountStart`         |    303.2 ms |  344.2 ms |
 | 5,000 texts, from the screen's `MountStart`         |    557.5 ms |  596.5 ms |
 | 5,000 images, from the screen's `MountStart`        |    362.7 ms |  503.5 ms |
-| Scrolling, frames per second (10 runs)              |       118.4 |     118.9 |
+| Scrolling, frames per second (10 runs)              |       116.4 |     116.9 |
 | Scrolling, hitch ratio                              |    0.0 ms/s |  0.0 ms/s |
-| Memory after scrolling (PSS)                        |    141.7 MB |  161.5 MB |
+| Memory after scrolling (PSS)                        |    141.9 MB |  161.8 MB |
 
 - **AngularLynx's Pokédex is complete about 30 ms sooner,** though ReactLynx shows its first frame about 13 ms sooner. Memory is the same.
 - **Once a big screen starts, AngularLynx builds it no slower than ReactLynx** on this phone: about the same per view and per text, and about 30% less per image. ReactLynx starts its screen about 100 ms sooner after launch and lets its splash screen go before the screen is complete, so from the launch it's done sooner for views and texts.
-- **Both apps make frames at about 118 to 120 a second, from the drag until the list stops,** with next to no late frames. They're the apps' frames, timed as each app had them ready, not as the screen showed them. Neither app's rate drops as a fling slows, as every app's does on the iPhone, where ProMotion lowers the display's rate. The scroll test is [`android_scroll.py`](https://github.com/Blotch-Smart-Frames/AngularLynx/blob/master/benchmarks/harness/android_scroll.py): Perfetto's frame timeline while `adb` swipes the list up eleven times, the first a warm-up.
+- **Both apps make frames at about 117 a second, from the drag until the list stops,** with next to no late frames. They're the apps' frames, timed as each app had them ready, not as the screen showed them. Neither app's rate drops as a fling slows, as every app's does on the iPhone, where ProMotion lowers the display's rate. The scroll test is [`android_scroll.py`](https://github.com/Blotch-Smart-Frames/AngularLynx/blob/master/benchmarks/harness/android_scroll.py): Perfetto's frame timeline while `adb` swipes the list up eleven times, the first a warm-up.
 - **AngularLynx's fling stops short on about three swipes in ten,** about every 50 rows, as if it reached the end of the rows loaded so far before the next page came. ReactLynx's never did. It's the Pokédex's threshold item count, bound as an attribute: Android's list ignores it as a string, and [#1063](https://github.com/Blotch-Smart-Frames/AngularLynx/pull/1063) hands it to Lynx as a number.
 
 ## Method

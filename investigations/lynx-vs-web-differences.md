@@ -1057,6 +1057,26 @@ The anonymous `<text>` sits between the parent and the inline tags in it, so Lyn
 
 ---
 
+## A `<text>` draws its own `text` attribute while it has no children, which costs native one element where a raw-text child costs two
+
+### What you'd expect (web)
+
+Text is a node of its own, a child of its element, and an element's text has no other place to live.
+
+### What Lynx does
+
+A raw-text is a native element like any other: made, appended and given its text, with a shadow node of its own on iOS and Android. A `<text>` with no children draws its own `text` attribute instead, as if it were a raw-text inside it (`LynxBaseTextShadowNode`'s `generateAttributedString` on iOS and `TextShadowNode` on Android read it only while the text has no children, Lynx 4.1). Once the text has a child, the platforms ignore the attribute, and Lynx's core passes a later `text` to the first raw-text child instead (`TextElement::ProcessAttributeForNormalLayoutMode`). React Lynx compiles `<text>{value}</text>` to the attribute since engine 3.1. Lynx for Web's `<x-text>` doesn't draw it: only `<raw-text>` reads a `text` attribute there (web-elements 0.12).
+
+Each `<text>{{ value }}</text>` cost AngularLynx both elements, so a screen of 5,000 texts took two to three times as long to mount on an iPhone 14 Pro as Flutter's (#1002). On the iOS 27 Simulator, 15,000 texts drawn from the attribute mounted 18% faster than with a raw-text each, in about 75 MB less memory.
+
+### The fix
+
+`LynxDocument.createText()` makes a raw-text's wrapper without its native element, and the raw-text folds into the first parent it goes in when that's a `<text>` it's alone in, which isn't in another text (an inline text draws only children on Android), a `<q>` or a static block (`LynxElement`'s `#folded`). It stays the `<text>`'s child for Angular and the runtime, and its text goes to the `<text>`'s attribute. It gets a native raw-text, and the attribute is reset, as soon as it wouldn't be alone: a sibling goes in, its `<text>` goes in another text, it moves, or something reads its native element. A static block's `<text>` holding only text gets the attribute too (`static-block.ts`). Neither folds on Lynx for Web or in an app rendered on the server, whose snapshot has a raw-text for each.
+
+An empty value measures the same either way: both paths hand iOS's `handleRawTextValue` the empty string.
+
+---
+
 ## `overflow: scroll` does not work on `<x-view>` — only `<x-scroll-view>` and `<x-list>` scroll
 
 ### What you'd expect (web)

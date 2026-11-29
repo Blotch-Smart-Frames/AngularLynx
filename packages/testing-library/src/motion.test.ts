@@ -7,7 +7,7 @@
 
 import { Component, inject, signal } from '@angular/core';
 import { LYNX_ELEMENTS, LynxMotion } from '@blotch/angular-lynx';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   emitMotion,
   render,
@@ -132,6 +132,62 @@ describe('LynxMotion under the testing library', () => {
     emitMotion({ acceleration: { x: 0, y: 0, z: 2 } });
     await settle();
     expect(screen.getByText('Gravity 2.0')).toBeInTheDocument();
+  });
+
+  // Through the real relay between the threads: a LynxMotion a component
+  // provides, destroyed with it, takes its listener off the shells' event,
+  // and an event sent afterwards reaches none of its handlers.
+  it('lets go of the event on the main thread once its service is destroyed', async () => {
+    const shaken = vi.fn();
+    let service: LynxMotion | undefined;
+    @Component({
+      selector: 'motion-shaker',
+      imports: [LYNX_ELEMENTS],
+      providers: [LynxMotion],
+      template: `<text>Shaker</text>`,
+    })
+    class Shaker {
+      constructor() {
+        service = inject(LynxMotion);
+        service.onShake(shaken);
+      }
+    }
+    @Component({
+      selector: 'motion-host',
+      imports: [LYNX_ELEMENTS, Shaker],
+      template: `@if (shown()) {
+        <motion-shaker />
+      }`,
+    })
+    class Host {
+      readonly shown = signal(true);
+    }
+    const { componentRef } = await render(Host);
+    await settle();
+    shakeDevice();
+    await settle();
+    expect(shaken).toHaveBeenCalledOnce();
+
+    componentRef.instance.shown.set(false);
+    await settle();
+    // A handler on the destroyed service: what the relay kept of its
+    // listener would reach it if the listener still held the service.
+    const late = vi.fn();
+    service!.onShake(late);
+    // Sent straight from the background thread, as a shell would: the fake
+    // module's own check that something listens would stop shakeDevice().
+    const env = (globalThis as any).lynxTestingEnv;
+    env.switchToBackgroundThread();
+    try {
+      env.backgroundThread.globalThis.lynx
+        .getJSModule('GlobalEventEmitter')
+        .emit('angularLynxMotion', [{ shake: [Date.now() + 5000] }]);
+    } finally {
+      env.switchToMainThread();
+    }
+    await settle();
+    expect(shaken).toHaveBeenCalledOnce();
+    expect(late).not.toHaveBeenCalled();
   });
 
   it('does nothing while nothing watches', () => {

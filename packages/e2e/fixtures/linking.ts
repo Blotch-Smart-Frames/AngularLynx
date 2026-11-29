@@ -9,10 +9,12 @@ import {
 import {
   LYNX_ELEMENTS,
   LynxAppState,
+  LynxGeolocation,
   LynxLinking,
   LynxTracking,
   LynxWifi,
   WifiError,
+  type GeolocationError,
 } from '@blotch/angular-lynx';
 
 /** A scheme no app declares or handles, for canOpenURL's "no". */
@@ -53,6 +55,12 @@ const UNDECLARED_URL = 'angularlynx-e2e-undeclared://x';
  * app has because the harness turns on angular.json's `wifi`: the network's
  * name, `none` off Wi-Fi, or the error's code. A host without the module
  * answers `unavailable`.
+ *
+ * "Location" finds the phone once with LynxGeolocation (issue #916), which
+ * the app has because the harness asks for `permissions.location`, and shows
+ * where it is to two decimals, or why it couldn't. geolocation.yaml puts the
+ * simulator or the emulator at a known place first, and answers the prompt.
+ * Lynx Explorer has no module: `unavailable`.
  */
 @Component({
   selector: 'app-linking',
@@ -83,6 +91,9 @@ const UNDECLARED_URL = 'angularlynx-e2e-undeclared://x';
     <text flatten="false" style="margin-top: 8px;" (bindtap)="readWifi()"
       >Wi-Fi: {{ wifi() }}</text
     >
+    <text flatten="false" style="margin-top: 8px;" (bindtap)="findPhone()"
+      >Location: {{ location() }}</text
+    >
   `,
 })
 export class LinkingRoute implements OnInit {
@@ -94,6 +105,8 @@ export class LinkingRoute implements OnInit {
   readonly tracking = signal('tap');
   readonly #wifi = inject(LynxWifi);
   readonly wifi = signal('tap');
+  readonly #geolocation = inject(LynxGeolocation);
+  readonly location = signal('tap');
 
   constructor() {
     const appState = inject(LynxAppState);
@@ -132,6 +145,17 @@ export class LinkingRoute implements OnInit {
       (network) => this.wifi.set(network?.ssid ?? 'none'),
       (error: unknown) =>
         this.wifi.set(error instanceof WifiError ? error.code : 'error'),
+    );
+  }
+
+  findPhone(): void {
+    this.location.set('…');
+    // Longer than the default: a simulator's first fix after its location
+    // is set can take several seconds.
+    this.#geolocation.getCurrentPosition({ timeout: 30_000 }).then(
+      ({ latitude, longitude }) =>
+        this.location.set(`${latitude.toFixed(2)}, ${longitude.toFixed(2)}`),
+      (error: GeolocationError) => this.location.set(error.code),
     );
   }
 

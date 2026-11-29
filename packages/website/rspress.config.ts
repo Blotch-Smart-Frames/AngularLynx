@@ -377,6 +377,10 @@ export default defineConfig({
             { text: 'LynxSystemInfo', link: '/api/angular-lynx/system-info' },
             { text: 'LynxAppState', link: '/api/angular-lynx/app-state' },
             { text: 'LynxBluetooth', link: '/api/angular-lynx/bluetooth' },
+            {
+              text: 'LynxGeolocation',
+              link: '/api/angular-lynx/geolocation',
+            },
             { text: 'LynxClipboard', link: '/api/angular-lynx/clipboard' },
             { text: 'LynxHaptics', link: '/api/angular-lynx/haptics' },
             { text: 'LynxBiometrics', link: '/api/angular-lynx/biometrics' },

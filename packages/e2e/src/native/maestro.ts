@@ -561,6 +561,15 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
   },
   {
+    file: 'geolocation.yaml',
+    description:
+      'finds the phone where the simulator is, after the location prompt',
+    // Only the app's own builds have the geolocation module, and only with
+    // permissions.location, which the harness asks for. Lynx Explorer has
+    // none, and rejects with unavailable.
+    only: { host: 'shell' },
+  },
+  {
     file: 'tracking.yaml',
     description:
       "asks whether the app may track, through iOS's App Tracking Transparency prompt",

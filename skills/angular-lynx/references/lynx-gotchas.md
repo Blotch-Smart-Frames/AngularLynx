@@ -265,6 +265,33 @@ await frame.write(SETUP, CREDENTIALS, bytes); // with a response, up to 512 byte
 - **An advertisement proves nothing.** Anything nearby can advertise the same name and services: before writing a secret such as a Wi-Fi password, check the device holds a key only yours has, and encrypt the secret for it.
 - **Specs** add devices with `addBluetoothDevice()` and change the radio with `setBluetoothState()` (see [build-configuration.md](build-configuration.md)).
 
+### No `navigator.geolocation`
+
+Find the phone with `LynxGeolocation`, after adding `"location": "<reason>"` to angular.json's `permissions` (without it the app has no geolocation module: `state()` is `unsupported` and every call rejects with a `GeolocationError` whose `code` is `unavailable`, as in Lynx Explorer; the web preview uses the browser's `navigator.geolocation`):
+
+```typescript
+readonly #geolocation = inject(LynxGeolocation);
+
+async findShops() {
+  // Asks first if the person hasn't been asked; rejects with denied, off or timeout.
+  const { latitude, longitude, accuracy } =
+    await this.#geolocation.getCurrentPosition({ accuracy: 'approximate', timeout: 10_000 });
+}
+
+constructor() {
+  // Stops when the injection context it started in is destroyed.
+  this.#geolocation
+    .watchPosition({ distanceFilter: 20 }, (position) => this.route.update((r) => [...r, position]))
+    .catch((error: GeolocationError) => this.problem.set(error.code));
+}
+```
+
+- **`state()` never prompts**: `unknown`, `denied`, `approximate`, `precise`, `off` (Location off for the whole phone) or `unsupported`. `getCurrentPosition()` and `watchPosition()` ask themselves; call `requestPermission()` to ask after a screen of your own.
+- **`approximate` is an answer, not a refusal.** iOS's Precise Location switch and Android 12's "Approximate" choice give positions kilometers off (`accuracy` says how far).
+- **Positions are flat**, not `coords`: `{ latitude, longitude, accuracy, altitude, altitudeAccuracy, heading, speed, timestamp }`, with `null` for what the platform doesn't know.
+- **While the app is in use only.** iOS stops a watch in the background and Android slows it to a few an hour: stop it when `LynxAppState`'s `active()` turns `false`. No background location, nor alerts as the phone enters or leaves an area.
+- **Specs** put the phone somewhere with `setLocation()` and set the permission with `setLocationPermission()` (see [build-configuration.md](build-configuration.md)).
+
 ### Ask for a store rating with `LynxStoreReview`, not a link
 
 Both stores require their own rating prompt (Apple's guideline 5.6.1 forbids a custom one), and opening the store page with `LynxLinking` leaves the app. Set `"storeReview": true` in the `build` target's options, inject it in a field (`readonly #storeReview = inject(LynxStoreReview);`, since a method has no injection context) and call `await this.#storeReview.request()` after a success moment (an order placed, a level won), never from a button or behind a "Do you like the app?" question, which both stores forbid. It uses StoreKit's `requestReview(in:)` on iOS and Google Play's In-App Review API on Android. The store decides whether to show anything (iOS: 3 times in 365 days in App Store builds, never in TestFlight, always in development builds and the Simulator; Play: within a quota, only once the account has installed the app from Google Play, such as from an internal test track or internal app sharing; a local build installs over it only when its signing certificate is compatible with Play's), and never says, so `request()` resolves with nothing either way and never rejects. Without `storeReview` the native module is left out of both apps and `request()` resolves without a prompt, as in Lynx Explorer and the web preview. In specs, `reviewRequests()` from the testing library returns how many times the app asked in this test.

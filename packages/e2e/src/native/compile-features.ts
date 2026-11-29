@@ -33,15 +33,15 @@ import {
  * leaves the biometrics module (#918), the barcode scanner's (#917) and the
  * photo library's (#927) out. The E2E app asks for all three, so its own
  * build has the modules. Both are built
- * without `storeReview`, `calendar`, `permissions.tracking` and
- * `permissions.nfc`, which the E2E app sets and most apps don't (#931, #926,
- * #935, #921), and without `signInWithApple`, which leaves the iOS shell's
- * Sign in with Apple module and its entitlement out (#932), and without
- * `shareTarget`, which leaves the share target module out of both shells,
- * with the iOS Share Extension and its App Group (#936). `no-canvas` is
- * built without angular.json's `filePicker` too, which leaves the file picker
- * module and MainActivity's launcher for it out (#924), while the E2E app
- * sets it.
+ * without `storeReview`, `calendar`, `permissions.tracking`,
+ * `permissions.nfc` and `permissions.location`, which the E2E app sets and
+ * most apps don't (#931, #926, #935, #921, #916), and without
+ * `signInWithApple`, which leaves the iOS shell's Sign in with Apple module
+ * and its entitlement out (#932), and without `shareTarget`, which leaves
+ * the share target module out of both shells, with the iOS Share Extension
+ * and its App Group (#936). `no-canvas` is built without angular.json's
+ * `filePicker` too, which leaves the file picker module and MainActivity's
+ * launcher for it out (#924), while the E2E app sets it.
  *
  * The E2E app turns on both parts of angular.json's `wifi` (#923). `no-canvas`
  * is built without it, which leaves the Wi-Fi module out, and `canvas-2d`
@@ -178,6 +178,15 @@ const WIFI_PROBES: Record<Platform, string> = {
 };
 
 /**
+ * The geolocation module, which the variants build without, as most apps
+ * are: the E2E app sets angular.json's `permissions.location` (issue #916).
+ */
+const GEOLOCATION_PROBES: Record<Platform, string> = {
+  ios: 'App/GeolocationModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/GeolocationModule.kt',
+};
+
+/**
  * Compiles the app's native project once per VARIANTS entry, without
  * running it, with the native builder in `nativeDir`.
  *
@@ -262,9 +271,9 @@ export const compileFeatureVariants = async ({
           workDir: path.join(variantDir, 'work'),
           outputDir: path.join(variantDir, 'out'),
           log,
-          // Without storeReview, calendar, signInWithApple, tracking and nfc,
-          // which the E2E app sets and most apps don't, and the app's
-          // permissions without the ones the variant leaves out.
+          // Without storeReview, calendar, signInWithApple, tracking, nfc and
+          // location, which the E2E app sets and most apps don't, and the
+          // app's permissions without the ones the variant leaves out.
           overrides: {
             storeReview: false,
             calendar: false,
@@ -276,6 +285,7 @@ export const compileFeatureVariants = async ({
                 ([permission]) =>
                   permission !== 'tracking' &&
                   permission !== 'nfc' &&
+                  permission !== 'location' &&
                   (biometrics || permission !== 'biometrics') &&
                   (camera || permission !== 'camera') &&
                   (savePhotos || permission !== 'savePhotos'),
@@ -332,6 +342,11 @@ export const compileFeatureVariants = async ({
         if (existsSync(path.join(projectDir, TRACKING_PROBES[platform]))) {
           failures.push(
             `${name}: the generated project still has ${TRACKING_PROBES[platform]}, though the variant builds without permissions.tracking.`,
+          );
+        }
+        if (existsSync(path.join(projectDir, GEOLOCATION_PROBES[platform]))) {
+          failures.push(
+            `${name}: the generated project still has ${GEOLOCATION_PROBES[platform]}, though the variant builds without permissions.location.`,
           );
         }
         if (existsSync(path.join(projectDir, NFC_PROBES[platform]))) {

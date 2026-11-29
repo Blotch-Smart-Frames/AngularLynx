@@ -153,6 +153,13 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let wifi = NSClassFromString("AngularLynxWifiModule") as? LynxModule.Type {
       config.register(wifi)
     }
+    // Core Location behind LynxGeolocation (GeolocationModule), by name
+    // too: the generator leaves its source out of an app whose angular.json
+    // doesn't set permissions.location, since App Store Connect flags Core
+    // Location code without NSLocationWhenInUseUsageDescription.
+    if let geolocation = NSClassFromString("AngularLynxGeolocationModule") as? LynxModule.Type {
+      config.register(geolocation)
+    }
     // Bundled files for the main thread's fetch and Image (AssetsModule).
     config.register(AssetsModule.self)
     // The full collections the runtime asks for after screens go

@@ -233,6 +233,7 @@
     "appleid",
     "applesignin",
     "Formatable",
+    "geolocation",
     "NFCNDEF",
     "NTAG",
     "readersession",

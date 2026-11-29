@@ -74,6 +74,7 @@ Each full-matrix leg exists for a reason:
 - **Maestro, not XCUITest or Appium.** One YAML flow runs on both platforms and finds elements through the accessibility tree, so nothing is added to Explorer. XCUITest is iOS-only and needs our own Xcode project; Appium is heavier to run.
 - **Native runs on every pull request,** not just nightly: a bug that only exists on Lynx's engine should block the merge rather than surface the next morning. Android is still `continue-on-error` until its flow has run reliably for a while.
 - **One Maestro session per host, and timeouts everywhere** (#125). A session per flow spent as long starting Maestro's driver as running the flow, and a hung run used to last GitHub's six-hour default.
+- **CI splits the iOS flows across shards, not a longer limit** (#1028). Every opt-in feature adds a flow, and one simulator running them all took the step past its 30 minutes, failing PRs in flows they didn't touch and hiding the flows it never reached. A shard takes every other flow, so a new one lands on a shard without anyone choosing, and every flow still runs on every pull request.
 - **No physical devices yet.** There's no prebuilt Explorer for them, so it needs signing and a paid device farm. The simulator runs the same engine and native code, so it catches correctness bugs; devices mainly add performance and hardware differences. Revisit before 1.0, or when a bug shows up only on a device.
 
 ## Not decided yet

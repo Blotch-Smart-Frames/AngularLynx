@@ -81,8 +81,10 @@ const findIcon = (
     const icon = registries[i].icons.get(name);
     if (icon) return icon;
   }
-  for (const registry of registries) {
-    const icon = findIcon(registry.parent, name);
+  // Every registration made in one place has the same ones above it, so
+  // each list above is read once, however many registrations share it.
+  for (const parent of new Set(registries.map((registry) => registry.parent))) {
+    const icon = findIcon(parent, name);
     if (icon) return icon;
   }
   return undefined;

@@ -17,7 +17,9 @@ import { NativeSwitch, type NativeSwitchChange } from './native-switch';
   selector: 'app-root',
   imports: [LYNX_ELEMENTS, NativeSheet, NativeSwitch],
   template: `
-    <view class="h-full bg-zinc-50 px-6 pt-24">
+    <view
+      class="h-full bg-zinc-50 px-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-[calc(1.5rem+env(safe-area-inset-top))]"
+    >
       <text class="text-2xl font-semibold text-zinc-900">Native plugin</text>
 
       <text class="mt-8 text-base text-zinc-500">Greeter module</text>

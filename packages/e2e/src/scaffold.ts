@@ -177,6 +177,9 @@ export const scaffoldApp = async (
   addShareTarget(appDir);
   addTracking(appDir);
   addNfc(appDir);
+  addSavePhotosPermission(appDir);
+  addWifi(appDir);
+  addMotion(appDir);
   step('Layer 2: compile a prebuilt library');
   await addPrebuiltLibrary(appDir, pm, exec);
 
@@ -1421,6 +1424,59 @@ const addCameraPermission = (appDir: string) => {
 };
 
 /**
+ * Gives the app `permissions.savePhotos`, which keeps LynxPhotoLibrary's
+ * module in the native projects (issue #927): the photo page's "Save" adds a
+ * photo with it (native/save-photo.yaml). compile-features.ts builds a
+ * variant without it, as most apps are.
+ */
+const addSavePhotosPermission = (appDir: string) => {
+  step('Layer 2: add savePhotos, so the native builds keep the photo library');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addSavePhotosPermission() in packages/e2e/src/scaffold.ts.",
+  );
+  options['permissions'] = {
+    ...(options['permissions'] as Record<string, string> | undefined),
+    savePhotos: 'Saves a photo in the end-to-end tests',
+  };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Turns on angular.json's `motion`, so the native builds keep the motion
+ * module, which only a build shows still compiles and links (#920).
+ * native/motion.yaml reads the sensors through it. compile-features.ts
+ * builds the shells without it, as most apps get them.
+ */
+const addMotion = (appDir: string) => {
+  step('Layer 2: read the motion sensors, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addMotion() in packages/e2e/src/scaffold.ts.",
+  );
+  options['motion'] = true;
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
  * Asks for biometrics, so the native builds keep the shells' biometrics
  * module, which only an app with `permissions.biometrics` has (#918): the
  * storage page reports what LynxBiometrics sees, and its secure reads go
@@ -1446,6 +1502,36 @@ const addBiometrics = (appDir: string) => {
     ...(options['permissions'] as Record<string, string> | undefined),
     biometrics: 'Checks that the E2E app reaches Face ID',
   };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Turns on both parts of angular.json's `wifi`, with the location permission
+ * reading the network needs, so the native builds keep the shells' Wi-Fi
+ * module and the iOS one its two entitlements (#923), which only a build
+ * shows still compile and sign. native/wifi.yaml reads the network.
+ * compile-features.ts builds the shells without it, and with `join` alone.
+ */
+const addWifi = (appDir: string) => {
+  step('Layer 2: turn on wifi, so the native builds keep their module');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addWifi() in packages/e2e/src/scaffold.ts.",
+  );
+  options['permissions'] = {
+    ...(options['permissions'] as Record<string, string> | undefined),
+    location: 'Checks that the E2E app reads the Wi-Fi network',
+  };
+  options['wifi'] = { join: true, readCurrentNetwork: true };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 

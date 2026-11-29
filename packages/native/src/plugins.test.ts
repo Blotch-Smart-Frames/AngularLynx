@@ -1,4 +1,6 @@
 import {
+  existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -16,12 +18,13 @@ import {
   RESERVED_TAGS,
   androidPluginsKotlin,
   checkJvmPackages,
+  checkSwiftFileNames,
   checkSwiftTypes,
   copyPluginSources,
   iosPluginsSwift,
   pluginInputFiles,
   readNativePlugins,
-  swiftTypeNames,
+  swiftTypes,
 } from './plugins.ts';
 
 let root: string;
@@ -166,6 +169,16 @@ describe('readNativePlugins', () => {
     );
   });
 
+  it.each(['.', 'native/..', '..'])(
+    'rejects %s, the project folder or one around it',
+    (entry) => {
+      plugin('.', only('ios', {}));
+      expect(() => read(entry)).toThrow(
+        `nativePlugins entry "${entry}" is the project's folder or one it is in. A native plugin is a folder of its own, e.g. "native/greeter": the project's holds its build output, which a plugin's files can't include.`,
+      );
+    },
+  );
+
   it('rejects an entry outside the project', () => {
     expect(() => read('/tmp/plugin')).toThrow(/relative to the project root/);
   });
@@ -202,6 +215,17 @@ describe('readNativePlugins', () => {
     );
   });
 
+  it('rejects a null platforms or platform, rather than reading it as none', () => {
+    plugin('native/platforms', { platforms: null });
+    expect(() => read('native/platforms')).toThrow(
+      'platforms must be an object.',
+    );
+    plugin('native/ios', only('ios', null));
+    expect(() => read('native/ios')).toThrow(
+      'platforms.ios must be an object.',
+    );
+  });
+
   it('rejects a sourceDir that is not a folder inside the plugin', () => {
     plugin('native/missing', only('android', { sourceDir: 'android' }));
     expect(() => read('native/missing')).toThrow(
@@ -232,6 +256,32 @@ describe('readNativePlugins', () => {
       /platforms\.ios\.elements "switch" is not a custom element's name/,
     );
   });
+
+  it('takes any hyphen a custom element name may have, as registerNativeElement() does', () => {
+    plugin(
+      'native/hyphens',
+      only('ios', {
+        elements: {
+          'native--switch': 'DoubleSwitch',
+          'native-': 'TrailingSwitch',
+          'native-2d': 'FlatSwitch',
+        },
+      }),
+    );
+    expect(
+      read('native/hyphens')[0]!.ios.elements.map(({ tag }) => tag),
+    ).toEqual(['native--switch', 'native-', 'native-2d']);
+  });
+
+  it.each(['-switch', '2d-switch', 'native_switch-x', 'Native-Switch'])(
+    'rejects <%s>, which is not lowercase letters, digits and hyphens from a letter',
+    (tag) => {
+      plugin('native/odd', only('ios', { elements: { [tag]: 'Switch' } }));
+      expect(() => read('native/odd')).toThrow(
+        `platforms.ios.elements "${tag}" is not a custom element's name`,
+      );
+    },
+  );
 
   it.each([
     'blur-view',
@@ -360,15 +410,20 @@ describe('RESERVED_TAGS', () => {
   });
 });
 
+/**
+ * A file's path from the project root, with `/` between the parts on every
+ * system, as the expectations spell them.
+ */
+const fromRoot = (file: string) =>
+  path.relative(root, file).split(path.sep).join('/');
+
 describe('pluginInputFiles', () => {
   it('lists every manifest and source file, sorted, for the input hash', () => {
     plugin('native/greeter', GREETER, {
       ...greeterFiles,
       'ios/Sub/NativeSwitch.swift': 'final class NativeSwitch {}',
     });
-    const files = pluginInputFiles(['native/greeter'], root).map((file) =>
-      path.relative(root, file),
-    );
+    const files = pluginInputFiles(['native/greeter'], root).map(fromRoot);
     expect(files).toEqual([
       'native/greeter/android/GreeterModule.kt',
       `native/greeter/${PLUGIN_MANIFEST}`,
@@ -385,14 +440,40 @@ describe('pluginInputFiles', () => {
       path.join(root, 'shared'),
       path.join(root, 'native/linked/ios'),
     );
-    expect(
-      pluginInputFiles(['native/linked'], root).map((file) =>
-        path.relative(root, file),
-      ),
-    ).toEqual([
+    expect(pluginInputFiles(['native/linked'], root).map(fromRoot)).toEqual([
       `native/linked/${PLUGIN_MANIFEST}`,
       'native/linked/ios/Shared.swift',
     ]);
+  });
+
+  it('refuses a link back to a folder it is in, and follows two links to one folder', () => {
+    plugin('native/looped', only('ios', {}), { 'ios/Own.swift': '' });
+    mkdirSync(path.join(root, 'shared'));
+    writeFileSync(path.join(root, 'shared/Shared.swift'), '');
+    symlinkSync(
+      path.join(root, 'shared'),
+      path.join(root, 'native/looped/ios/One'),
+    );
+    symlinkSync(
+      path.join(root, 'shared'),
+      path.join(root, 'native/looped/ios/Two'),
+    );
+    expect(pluginInputFiles(['native/looped'], root).map(fromRoot)).toEqual([
+      `native/looped/${PLUGIN_MANIFEST}`,
+      'native/looped/ios/One/Shared.swift',
+      'native/looped/ios/Own.swift',
+      'native/looped/ios/Two/Shared.swift',
+    ]);
+
+    symlinkSync(
+      path.join(root, 'native/looped'),
+      path.join(root, 'shared/Back'),
+    );
+    expect(() => pluginInputFiles(['native/looped'], root)).toThrow(
+      new NativeConfigError(
+        `ios/One/Back in ${path.join(root, 'native/looped')} links to a folder it is in, ${path.join(root, 'native/looped')}, so its files would never end. Link to a folder outside it.`,
+      ),
+    );
   });
 });
 
@@ -407,17 +488,35 @@ describe('copyPluginSources', () => {
     const into = path.join(root, 'out/Plugins');
     mkdirSync(path.join(into, 'stale'), { recursive: true });
     copyPluginSources(read('native/greeter', 'native/no-ios'), 'ios', into);
-    expect(readFileSync(path.join(into, 'greeter/Linked.swift'), 'utf8')).toBe(
-      'final class GreeterModule {}',
+    const linked = path.join(into, 'greeter/Linked.swift');
+    expect(lstatSync(linked).isFile()).toBe(true);
+    expect(readFileSync(linked, 'utf8')).toBe('final class GreeterModule {}');
+    expect(existsSync(path.join(into, 'stale'))).toBe(false);
+  });
+
+  it('copies a linked folder as a folder of files', () => {
+    plugin('native/linked', only('ios', {}), { 'ios/Own.swift': '' });
+    mkdirSync(path.join(root, 'shared'));
+    writeFileSync(path.join(root, 'shared/Shared.swift'), 'struct Shared {}');
+    symlinkSync(
+      path.join(root, 'shared'),
+      path.join(root, 'native/linked/ios/Shared'),
     );
-    expect(() => readFileSync(path.join(into, 'stale'))).toThrow();
+    const into = path.join(root, 'out/Plugins');
+    copyPluginSources(read('native/linked'), 'ios', into);
+    expect(lstatSync(path.join(into, 'linked/Shared')).isDirectory()).toBe(
+      true,
+    );
+    expect(
+      readFileSync(path.join(into, 'linked/Shared/Shared.swift'), 'utf8'),
+    ).toBe('struct Shared {}');
   });
 });
 
-describe('swiftTypeNames', () => {
+describe('swiftTypes', () => {
   it("finds the types a file declares at its top level, not a member's", () => {
     expect(
-      swiftTypeNames(
+      swiftTypes(
         [
           'import UIKit',
           'final class HapticsModule: NSObject {',
@@ -427,6 +526,7 @@ describe('swiftTypeNames', () => {
           'public struct Shortcut {}',
           '@objc(Thing) final class Thing {}',
           'private enum Mode {}',
+          'fileprivate final class Box {}',
           'protocol Greeting {}',
           'actor Counter {}',
           'typealias Callback = () -> Void',
@@ -435,15 +535,117 @@ describe('swiftTypeNames', () => {
         ].join('\n'),
       ),
     ).toEqual([
-      'HapticsModule',
-      'Shortcut',
-      'Thing',
-      'Mode',
-      'Greeting',
-      'Counter',
-      'Callback',
-      'AngularLynxCanvas',
+      { name: 'HapticsModule', fileLocal: false },
+      { name: 'Shortcut', fileLocal: false },
+      { name: 'Thing', fileLocal: false },
+      { name: 'Mode', fileLocal: true },
+      { name: 'Box', fileLocal: true },
+      { name: 'Greeting', fileLocal: false },
+      { name: 'Counter', fileLocal: false },
+      { name: 'Callback', fileLocal: false },
+      { name: 'AngularLynxCanvas', fileLocal: false },
     ]);
+  });
+
+  it('finds no type in a block comment, nested or not', () => {
+    expect(
+      swiftTypes(
+        [
+          '/* An example:',
+          'class AngularLynxPlugins {}',
+          '/* nested */',
+          'struct StillComment {}',
+          '*/',
+          '/* before */struct Real {}',
+        ].join('\n'),
+      ),
+    ).toEqual([{ name: 'Real', fileLocal: false }]);
+  });
+
+  it("finds a class's primary Objective-C interface, not its extensions or categories", () => {
+    expect(
+      swiftTypes(
+        [
+          '@interface Helper : NSObject',
+          '@end',
+          '@interface Helper ()',
+          '@end',
+          '@interface Helper(Extra)',
+          '@end',
+          '@interface Box<T> : NSObject',
+          '@end',
+          '@interface Plain',
+        ].join('\n'),
+      ),
+    ).toEqual([
+      { name: 'Helper', fileLocal: false },
+      { name: 'Box', fileLocal: false },
+      { name: 'Plain', fileLocal: false },
+    ]);
+    expect(
+      swiftTypes('@interface Helper ()\n@interface Helper(Extra)'),
+    ).toEqual([]);
+  });
+
+  it("takes a /* in a line comment or a string as text, not a block comment's start", () => {
+    expect(
+      swiftTypes(
+        [
+          '// See /* the shell',
+          'struct AfterLineComment {}',
+          'let path = "/*"',
+          'struct AfterString {}',
+          'let quoted = "a \\" /* b"',
+          'struct AfterEscape {}',
+          'let open = "unclosed /*',
+          'struct AfterUnclosed {}',
+          'let text = """',
+          'class InMultilineString {}',
+          '/*',
+          '"""',
+          'struct AfterMultiline {}',
+          '/* // */ struct AfterBlock {}',
+          "let quote = '\"'; /*",
+          'class InCommentAfterCharacter {}',
+          "*/ let escaped = '\\''",
+          'struct AfterCharacter {}',
+          'let rest = """',
+          'class InUnclosedMultiline {}',
+        ].join('\n'),
+      ),
+    ).toEqual([
+      { name: 'AfterLineComment', fileLocal: false },
+      { name: 'AfterString', fileLocal: false },
+      { name: 'AfterEscape', fileLocal: false },
+      { name: 'AfterUnclosed', fileLocal: false },
+      { name: 'AfterMultiline', fileLocal: false },
+      { name: 'AfterCharacter', fileLocal: false },
+    ]);
+    expect(swiftTypes('struct Last {} // no line break')).toEqual([
+      { name: 'Last', fileLocal: false },
+    ]);
+  });
+
+  it("reads Objective-C's block comments as C's, which don't nest", () => {
+    const source = ['/* /* */', '@interface Sneaky : NSObject'].join('\n');
+    expect(swiftTypes(source, { nested: false })).toEqual([
+      { name: 'Sneaky', fileLocal: false },
+    ]);
+    expect(swiftTypes(source)).toEqual([]);
+  });
+
+  it('finds a type once when a file declares it in each branch of an #if', () => {
+    expect(
+      swiftTypes(
+        [
+          '#if targetEnvironment(simulator)',
+          'struct PluginPlatform { static let simulator = true }',
+          '#else',
+          'struct PluginPlatform { static let simulator = false }',
+          '#endif',
+        ].join('\n'),
+      ),
+    ).toEqual([{ name: 'PluginPlatform', fileLocal: false }]);
   });
 });
 
@@ -482,6 +684,109 @@ describe('checkSwiftTypes', () => {
       checkSwiftTypes(read('native/a', 'native/b'), appDir()),
     ).toThrow('which the plugin file a/A.swift declares too');
   });
+
+  it("passes an Objective-C class's header beside its extension and categories", () => {
+    plugin('native/objc', only('ios', {}), {
+      'ios/ObjcHelper.h': '@interface ObjcHelper : NSObject\n@end',
+      'ios/ObjcHelper.m': [
+        '#import "ObjcHelper.h"',
+        '@interface ObjcHelper ()',
+        '@end',
+        '@interface ObjcHelper (Extra)',
+        '@end',
+        '@implementation ObjcHelper',
+        '@end',
+      ].join('\n'),
+    });
+    expect(() => checkSwiftTypes(read('native/objc'), appDir())).not.toThrow();
+  });
+
+  it("refuses an Objective-C class after a comment C's rules end early", () => {
+    plugin('native/objc', only('ios', {}), {
+      'ios/Sneaky.m': '/* /* */\n@interface HapticsModule : NSObject\n@end',
+    });
+    expect(() => checkSwiftTypes(read('native/objc'), appDir())).toThrow(
+      'The native plugin file objc/Sneaky.m declares HapticsModule, which the shell declares too',
+    );
+  });
+
+  it('passes private types of one name in different files, as Swift does', () => {
+    plugin('native/a', only('ios', {}), {
+      'ios/One.swift': 'private enum State {}',
+      'ios/Two.swift': 'fileprivate enum State {}',
+    });
+    plugin('native/b', only('ios', {}), {
+      'ios/Three.swift': 'private struct State {}',
+    });
+    expect(() =>
+      checkSwiftTypes(read('native/a', 'native/b'), appDir()),
+    ).not.toThrow();
+  });
+
+  it('refuses a private type of the same name as one the module sees', () => {
+    plugin('native/a', only('ios', {}), {
+      'ios/One.swift': 'private enum HapticsModule {}',
+    });
+    expect(() => checkSwiftTypes(read('native/a'), appDir())).toThrow(
+      'The native plugin file a/One.swift declares HapticsModule, which the shell declares too',
+    );
+    plugin('native/b', only('ios', {}), {
+      'ios/Two.swift': 'private enum State {}',
+      'ios/Three.swift': 'enum State {}',
+    });
+    expect(() => checkSwiftTypes(read('native/b'), appDir())).toThrow(
+      'The native plugin file b/Two.swift declares State, which the plugin file b/Three.swift declares too',
+    );
+  });
+});
+
+describe('checkSwiftFileNames', () => {
+  const appDir = () => {
+    const dir = path.join(root, 'App');
+    mkdirSync(path.join(dir, 'Plugins/old'), { recursive: true });
+    writeFileSync(path.join(dir, 'AppDelegate.swift'), '');
+    writeFileSync(path.join(dir, 'Plugins/old/Module.swift'), '');
+    return dir;
+  };
+
+  it("refuses two plugins' Swift files of one name, capitals aside", () => {
+    plugin('native/a', only('ios', {}), { 'ios/Module.swift': '' });
+    plugin('native/b', only('ios', {}), { 'ios/Views/module.swift': '' });
+    expect(() =>
+      checkSwiftFileNames(read('native/a', 'native/b'), appDir()),
+    ).toThrow(
+      "The native plugin files a/Module.swift and b/Views/module.swift have one name (capitals aside), which Swift takes once in the app's module. Rename one, e.g. to BModule.swift.",
+    );
+  });
+
+  it("refuses a plugin's Swift file of the same name as one of the shell's", () => {
+    plugin('native/greeter-kit', only('ios', {}), {
+      'ios/AppDelegate.swift': '',
+    });
+    expect(() =>
+      checkSwiftFileNames(read('native/greeter-kit'), appDir()),
+    ).toThrow(
+      "The native plugin file greeter-kit/AppDelegate.swift has the name of the shell's App/AppDelegate.swift, which Swift takes once in the app's module. Rename it, e.g. to GreeterKitAppDelegate.swift.",
+    );
+  });
+
+  it("passes distinct names, other files of one name, and a last copy's files", () => {
+    plugin('native/a', only('ios', {}), {
+      'ios/Module.swift': '',
+      'ios/Module.h': '',
+      'ios/Module.m': '',
+      'ios/README.md': '',
+    });
+    plugin('native/b', only('ios', {}), {
+      'ios/Other.swift': '',
+      'ios/Module.m': '',
+      'ios/README.md': '',
+    });
+    plugin('native/c', only('android', {}));
+    expect(() =>
+      checkSwiftFileNames(read('native/a', 'native/b', 'native/c'), appDir()),
+    ).not.toThrow();
+  });
 });
 
 describe('checkJvmPackages', () => {
@@ -491,6 +796,53 @@ describe('checkJvmPackages', () => {
     });
     expect(() => checkJvmPackages(read('native/sneaky'))).toThrow(
       "The native plugin file sneaky/Helper.kt is in the shell's package, dev.angularlynx.shell.",
+    );
+  });
+
+  it('reads the package a file declares, not one in a comment before it', () => {
+    plugin('native/commented', only('android', {}), {
+      'android/Helper.kt': [
+        '/* Not:',
+        'package dev.angularlynx.shell',
+        '/* nested */',
+        'package dev.angularlynx.shell.too',
+        '*/',
+        'package com.example.helper',
+      ].join('\n'),
+      'android/Helper.java': [
+        '/*',
+        'package dev.angularlynx.shell;',
+        '*/',
+        'package com.example.helper;',
+      ].join('\n'),
+    });
+    expect(() => checkJvmPackages(read('native/commented'))).not.toThrow();
+
+    plugin('native/java', only('android', {}), {
+      // Java's block comments don't nest: the first */ ends this one.
+      'android/Sneaky.java': [
+        '/* /* */',
+        'package dev.angularlynx.shell;',
+      ].join('\n'),
+    });
+    expect(() => checkJvmPackages(read('native/java'))).toThrow(
+      "The native plugin file java/Sneaky.java is in the shell's package",
+    );
+  });
+
+  it('reads a /* in a line comment or a string as text, so the package after it counts', () => {
+    plugin('native/line', only('android', {}), {
+      'android/Helper.kt': '// See /* the docs\npackage dev.angularlynx.shell',
+    });
+    expect(() => checkJvmPackages(read('native/line'))).toThrow(
+      "The native plugin file line/Helper.kt is in the shell's package",
+    );
+    plugin('native/string', only('android', {}), {
+      'android/Helper.kt':
+        '@file:JvmName("Paths/*")\npackage dev.angularlynx.shell',
+    });
+    expect(() => checkJvmPackages(read('native/string'))).toThrow(
+      "The native plugin file string/Helper.kt is in the shell's package",
     );
   });
 
@@ -562,6 +914,24 @@ describe('androidPluginsKotlin', () => {
         '                com.example.other.NativeSwitch(context)',
         '        })',
       ].join('\n'),
+    );
+  });
+
+  it('escapes the parts of a class name that are Kotlin keywords', () => {
+    plugin(
+      'native/keywords',
+      only('android', {
+        packageName: 'com.example.in',
+        modules: { Greeter: 'GreeterModule' },
+        elements: { 'native-switch': 'com.example.object.when.NativeSwitch' },
+      }),
+    );
+    const kotlin = androidPluginsKotlin(read('native/keywords'));
+    expect(kotlin).toContain(
+      'builder.registerModule("Greeter", com.example.`in`.GreeterModule::class.java, activity)',
+    );
+    expect(kotlin).toContain(
+      '                com.example.`object`.`when`.NativeSwitch(context)',
     );
   });
 

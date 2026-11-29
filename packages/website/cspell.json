@@ -9,6 +9,7 @@
     "dagre",
     "devicectl",
     "dyld",
+    "fileprivate",
     "fract",
     "globaldata",
     "initdata",

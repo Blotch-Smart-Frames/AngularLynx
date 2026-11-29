@@ -60,9 +60,10 @@ export type PlatformGenerator = {
   ) => void;
   /**
    * Copies the app's native plugins (`nativePlugins`) into the project and
-   * writes their registration, replacing what an earlier call wrote.
-   * `configure` calls it; prepareProject calls it alone when only a plugin's
-   * files changed.
+   * writes their registration, replacing what an earlier call wrote. It
+   * comes after `leaveOut`, so a plugin is checked against the shell's
+   * sources the app keeps, and prepareProject calls it alone when only a
+   * plugin's files changed.
    */
   readonly writePlugins: (
     dir: string,
@@ -175,10 +176,14 @@ export const prepareProject = ({
     generator.configure(dir, app, projectRoot, development);
     generator.leaveOut(dir, features, app);
     writeFileSync(hashFile, projectHash);
-  } else if (!pluginsUpToDate) {
-    generator.writePlugins(dir, app, projectRoot);
   }
-  writeFileSync(pluginsHashFile, plugins);
+  if (!pluginsUpToDate) {
+    // First, so a write that fails partway, after deleting the last copy,
+    // leaves no hash that inputs restored to the last copy's would match.
+    rmSync(pluginsHashFile, { force: true });
+    generator.writePlugins(dir, app, projectRoot);
+    writeFileSync(pluginsHashFile, plugins);
+  }
   const hash = createHash('sha256')
     .update(`${projectHash}\n${plugins}`)
     .digest('hex');
@@ -292,13 +297,16 @@ const inputHash = ({
  * A hash of the plugins' manifests and sources, by path relative to the
  * project root and contents. Apart from inputHash, so an edit to a plugin
  * updates only the plugins in the project (`writePlugins`), and Xcode and
- * Gradle keep the rest of their incremental state.
+ * Gradle keep the rest of their incremental state. Each path ends in a NUL,
+ * which no path has, and each file's contents start with their length, so
+ * the end of one file can't be read as the next one's path.
  */
 const pluginsHash = (app: ResolvedApp, projectRoot: string): string => {
   const hash = createHash('sha256');
   for (const file of pluginInputFiles(app.nativePlugins, projectRoot)) {
-    hash.update(path.relative(projectRoot, file));
-    hash.update(readFileSync(file));
+    const contents = readFileSync(file);
+    hash.update(`${path.relative(projectRoot, file)}\0${contents.length}\0`);
+    hash.update(contents);
   }
   return hash.digest('hex');
 };

@@ -380,6 +380,7 @@ export default defineConfig({
             { text: 'LynxBluetooth', link: '/api/angular-lynx/bluetooth' },
             { text: 'LynxClipboard', link: '/api/angular-lynx/clipboard' },
             { text: 'LynxHaptics', link: '/api/angular-lynx/haptics' },
+            { text: 'LynxMotion', link: '/api/angular-lynx/motion' },
             { text: 'LynxBiometrics', link: '/api/angular-lynx/biometrics' },
             { text: 'Host Data', link: '/api/angular-lynx/host-data' },
             {
@@ -413,6 +414,10 @@ export default defineConfig({
               text: 'LynxBarcodeScanner',
               link: '/api/angular-lynx/barcode-scanner',
             },
+            {
+              text: 'LynxPhotoLibrary',
+              link: '/api/angular-lynx/photo-library',
+            },
             { text: 'LynxShare', link: '/api/angular-lynx/share' },
             {
               text: 'LynxShareTarget',
@@ -429,6 +434,7 @@ export default defineConfig({
               link: '/api/angular-lynx/apple-sign-in',
             },
             { text: 'LynxNfc', link: '/api/angular-lynx/nfc' },
+            { text: 'LynxWifi', link: '/api/angular-lynx/wifi' },
           ],
         },
         {

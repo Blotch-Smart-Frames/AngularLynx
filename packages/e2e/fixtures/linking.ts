@@ -11,6 +11,8 @@ import {
   LynxAppState,
   LynxLinking,
   LynxTracking,
+  LynxWifi,
+  WifiError,
 } from '@blotch/angular-lynx';
 
 /** A scheme no app declares or handles, for canOpenURL's "no". */
@@ -46,6 +48,11 @@ const UNDECLARED_URL = 'angularlynx-e2e-undeclared://x';
  * Explorer has no module: `unsupported`. It's on this page because the
  * storage page fills the Android emulator's screen: a line more there pushed
  * its Biometrics row off it.
+ *
+ * "Wi-Fi" reads the phone's network with LynxWifi (issue #923), which the
+ * app has because the harness turns on angular.json's `wifi`: the network's
+ * name, `none` off Wi-Fi, or the error's code. A host without the module
+ * answers `unavailable`.
  */
 @Component({
   selector: 'app-linking',
@@ -73,6 +80,9 @@ const UNDECLARED_URL = 'angularlynx-e2e-undeclared://x';
     <text flatten="false" style="margin-top: 8px;" (bindtap)="requestTracking()"
       >Tracking: {{ tracking() }}</text
     >
+    <text flatten="false" style="margin-top: 8px;" (bindtap)="readWifi()"
+      >Wi-Fi: {{ wifi() }}</text
+    >
   `,
 })
 export class LinkingRoute implements OnInit {
@@ -82,6 +92,8 @@ export class LinkingRoute implements OnInit {
   readonly returns = signal(0);
   readonly #tracking = inject(LynxTracking);
   readonly tracking = signal('tap');
+  readonly #wifi = inject(LynxWifi);
+  readonly wifi = signal('tap');
 
   constructor() {
     const appState = inject(LynxAppState);
@@ -112,6 +124,15 @@ export class LinkingRoute implements OnInit {
     void this.#tracking
       .requestPermission()
       .then((status) => this.tracking.set(status));
+  }
+
+  readWifi(): void {
+    this.wifi.set('…');
+    this.#wifi.currentNetwork().then(
+      (network) => this.wifi.set(network?.ssid ?? 'none'),
+      (error: unknown) =>
+        this.wifi.set(error instanceof WifiError ? error.code : 'error'),
+    );
   }
 
   openSheet(): void {

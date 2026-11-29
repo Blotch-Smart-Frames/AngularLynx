@@ -170,6 +170,18 @@ describe('renderEjectedProject', () => {
     }
   });
 
+  it('has the Wi-Fi module only when the app sets wifi', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/WifiModule.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/WifiModule.kt`],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(
+        render(platform, undefined, { wifi: { join: true } }).has(module),
+      ).toBe(true);
+    }
+  });
+
   it('has the tracking module only when the app asks for tracking', () => {
     for (const [platform, module] of [
       ['ios', 'App/TrackingModule.swift'],
@@ -243,5 +255,19 @@ describe('renderEjectedProject', () => {
     expect(signingIn.get('Config/App.entitlements')?.toString()).toContain(
       '<key>com.apple.developer.applesignin</key>',
     );
+  });
+
+  // As with storeReview: an ejected project without motion has no module to
+  // turn on later.
+  it('has the motion module only when the app sets motion', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/MotionModule.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/MotionModule.kt`],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(render(platform, undefined, { motion: true }).has(module)).toBe(
+        true,
+      );
+    }
   });
 });

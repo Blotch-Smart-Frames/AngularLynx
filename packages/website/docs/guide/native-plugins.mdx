@@ -52,7 +52,7 @@ The manifest says, for each platform, where its sources are and what to register
 Some names are taken:
 
 - **A module's name** can't start with `AngularLynx` or `Lynx`, the shell's and Lynx's own modules' prefixes.
-- **An element's tag** needs a hyphen, as a custom element's does. It can't be one Lynx, XElement or the shell already draws (`scroll-view`, `list-item`, `blur-view`, …), or start with `x-` or `lynx-`, which Lynx's own elements use.
+- **An element's tag** needs a hyphen, as a custom element's does, and lowercase letters, digits and hyphens only, starting with a letter. It can't be one Lynx, XElement or the shell already draws (`scroll-view`, `list-item`, `blur-view`, …), or start with `x-` or `lynx-`, which Lynx's own elements use.
 
 Autolink finds a library's modules and elements from markers in its sources (`@LynxNativeModule`, `@LynxElement`). Swift can't carry them, so a plugin names its classes in `modules` and `elements` instead. The file has a name of its own because a plugin isn't an Autolink library: its sources are compiled into your app, with no `build.gradle` or podspec of their own.
 
@@ -66,7 +66,7 @@ Then list the plugin in the build target's options:
 
 `ng build --platform` checks the manifest before it builds and names the file and key of anything wrong. A plugin can leave out a platform, or a key: it then adds nothing there.
 
-**Name the plugin's types after it.** Your Swift is compiled into the app with the shell's, as one module, so a class of the same name as one of the shell's (`HapticsModule`, `ShareModule`, `BlurView`, `DevServer`, …) or another plugin's would clash: the build stops and names the file and the type. Give every type in a plugin, helpers too, a prefix of its own, such as `Greeter`. On Android, keep the plugin's classes in a package of its own, never the shell's `dev.angularlynx.shell`.
+**Name the plugin's types after it.** Your Swift is compiled into the app with the shell's, as one module, so a class of the same name as one of the shell's (`HapticsModule`, `ShareModule`, `BlurView`, `DevServer`, …) or another plugin's would clash: the build stops and names the file and the type. Give every type in a plugin, helpers too, a prefix of its own, such as `Greeter`; only `private` and `fileprivate` types can share a name, in different files. Swift files need names of their own too, whatever folder they're in: Swift takes a file's name once in a module, so a plugin can't have a `Module.swift` beside another plugin's, or an `AppDelegate.swift` beside the shell's. On Android, keep the plugin's classes in a package of its own, never the shell's `dev.angularlynx.shell`.
 
 ## Write a module
 
@@ -140,7 +140,11 @@ declare module '@blotch/angular-lynx' {
 }
 ```
 
+Import the file where you call the module, so it's in the compilation:
+
 ```typescript
+import './greeter';
+
 const greeting = await inject(LynxNativeModule)
   .getNativeModule('Greeter')
   ?.greet('Ada');

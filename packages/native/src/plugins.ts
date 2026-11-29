@@ -1,6 +1,7 @@
 import {
-  cpSync,
+  copyFileSync,
   existsSync,
+  mkdirSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -101,11 +102,12 @@ const PLATFORM_KEYS: Record<PlatformName, readonly string[]> = {
 
 /**
  * A custom element's name, as HTML has them: lowercase, starting with a
- * letter, with a hyphen, which keeps a plugin's tags apart from Lynx's
- * elements without one (`view`, `image`), and is the rule the runtime's
- * `registerNativeElement()` has.
+ * letter, with a hyphen anywhere after it (`native--switch`, `native-`),
+ * which keeps a plugin's tags apart from Lynx's elements without one
+ * (`view`, `image`). Letters, digits and hyphens only, as the runtime's
+ * `registerNativeElement()` takes.
  */
-const TAG = /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/;
+const TAG = /^[a-z][a-z0-9-]*-[a-z0-9-]*$/;
 
 /**
  * The tags something else already draws, which a plugin's element would
@@ -266,6 +268,13 @@ const readPlugin = (entry: string, projectRoot: string): NativePlugin => {
     );
   }
   const dir = path.resolve(projectRoot, entry);
+  // The generated projects are in Angular's cache, under the project folder:
+  // a plugin around it would hash and copy them, and node_modules.
+  if (!path.relative(dir, projectRoot).startsWith('..')) {
+    throw new NativeConfigError(
+      `nativePlugins entry "${entry}" is the project's folder or one it is in. A native plugin is a folder of its own, e.g. "native/greeter": the project's holds its build output, which a plugin's files can't include.`,
+    );
+  }
   const manifestFile = path.join(dir, PLUGIN_MANIFEST);
   // In messages, the manifest as the app lists it.
   const label = path.posix.join(
@@ -295,7 +304,9 @@ const readPlugin = (entry: string, projectRoot: string): NativePlugin => {
       );
     }
   }
-  const platforms = manifest['platforms'] ?? {};
+  // Only a manifest without the key has no platforms: `null` is a mistake.
+  const platforms =
+    manifest['platforms'] === undefined ? {} : manifest['platforms'];
   if (!isObject(platforms)) {
     throw new NativeConfigError(`${label}: platforms must be an object.`);
   }
@@ -496,7 +507,9 @@ export const pluginInputFiles = (
 /**
  * Copies each plugin's sources for `platform` into `<into>/<name>`, after
  * deleting what an earlier copy left there. Links are copied as the files
- * they point at, so the generated project holds no link into the app.
+ * they point at, so the generated project holds no link into the app: file
+ * by file, from listFiles, as cpSync's `dereference` follows a link only at
+ * the top of the copy and copies one below it as a link.
  *
  * @param plugins - From readNativePlugins.
  * @param platform - Which half of each plugin to copy.
@@ -511,36 +524,132 @@ export const copyPluginSources = (
   rmSync(into, { recursive: true, force: true });
   for (const plugin of plugins) {
     const { sourceDir } = plugin[platform];
-    if (sourceDir) {
-      cpSync(sourceDir, path.join(into, plugin.name), {
-        recursive: true,
-        dereference: true,
-      });
+    if (!sourceDir) continue;
+    for (const { relative, absolute } of listFiles(sourceDir)) {
+      const copy = path.join(into, plugin.name, relative);
+      mkdirSync(path.dirname(copy), { recursive: true });
+      copyFileSync(absolute, copy);
     }
   }
+};
+
+/** A type a Swift or Objective-C file declares at its top level. */
+export type SwiftType = {
+  readonly name: string;
+  /**
+   * Declared `private` or `fileprivate`, so seen only in its file: two files
+   * can each have one of a name, but not one beside a type the whole module
+   * sees, which Swift calls an invalid redeclaration.
+   */
+  readonly fileLocal: boolean;
 };
 
 /**
  * The types a Swift or Objective-C file declares at its top level: `class`,
  * `struct`, `enum`, `protocol`, `actor` and `typealias` at the start of a
- * line, after any attributes and modifiers, and `@interface`. Swift compiles
- * every file of the app into one module, so two such types of one name fail
- * the build.
+ * line, after any attributes and modifiers, and a class's primary
+ * `@interface`. Swift compiles every file of the app into one module, so two
+ * such types of one name fail the build, unless both are file-local. An
+ * Objective-C class extension (`@interface Helper ()`) or category
+ * (`@interface Helper (Extra)`) adds to a class declared elsewhere, as a
+ * `.m` does to its header's, so it declares nothing.
+ *
+ * A name the file declares twice is one type: the file is either declaring it
+ * in each branch of an `#if`, of which only one compiles, or failing in the
+ * compiler on its own, which names the file.
  *
  * @param source - The file's text.
+ * @param options - Whether the language's block comments nest: Swift's do,
+ *   and Objective-C's, which are C's, don't.
  */
-export const swiftTypeNames = (source: string): readonly string[] =>
-  [
-    ...source.matchAll(
-      /^(?:@\w+(?:\([^)]*\))?\s+|(?:public|internal|private|fileprivate|open|final)\s+)*(?:class|struct|enum|protocol|actor|typealias)\s+([A-Za-z_]\w*)/gm,
-    ),
-    ...source.matchAll(/^@interface\s+([A-Za-z_]\w*)/gm),
-  ].map(([, name]) => name!);
+export const swiftTypes = (
+  source: string,
+  { nested = true }: { readonly nested?: boolean } = {},
+): readonly SwiftType[] => {
+  const types = new Map<string, boolean>();
+  const add = (name: string, fileLocal: boolean) =>
+    types.set(name, (types.get(name) ?? true) && fileLocal);
+  const code = withoutCommentsAndStrings(source, { nested });
+  for (const [, modifiers, name] of code.matchAll(
+    /^((?:@\w+(?:\([^)]*\))?\s+|(?:public|internal|private|fileprivate|open|final)\s+)*)(?:class|struct|enum|protocol|actor|typealias)\s+([A-Za-z_]\w*)/gm,
+  )) {
+    add(name!, /\b(?:private|fileprivate)\s/.test(modifiers!));
+  }
+  for (const [, name] of code.matchAll(
+    /^@interface\s+([A-Za-z_]\w*)\b(?!\s*\()/gm,
+  )) {
+    add(name!, false);
+  }
+  return [...types].map(([name, fileLocal]) => ({ name, fileLocal }));
+};
+
+/**
+ * The source without its comments and string literals, each replaced by the
+ * line breaks in it, so a declaration in an example in a comment or a string
+ * isn't read as one, and a `/*` in a line comment or a string doesn't start
+ * a block comment. A nested block comment (`nested`, as Swift's and Kotlin's
+ * are) ends at the `*\/` that matches its own `/*`; Java's and C's end at the
+ * first. A `"""` string runs to the next `"""`, as Swift's, Kotlin's and
+ * Java's multiline strings do; a string in `"` or a character in `'` ends at
+ * its unescaped quote or the end of the line, so one this misreads, such as a
+ * raw string's backslash, hides no more than its line.
+ *
+ * @param source - The file's text.
+ * @param options - Whether the language's block comments nest.
+ */
+const withoutCommentsAndStrings = (
+  source: string,
+  { nested }: { readonly nested: boolean },
+): string => {
+  const lineBreaks = (text: string) => text.replaceAll(/[^\n]/g, '');
+  let code = '';
+  let depth = 0;
+  let index = 0;
+  while (index < source.length) {
+    if (depth > 0) {
+      if (nested && source.startsWith('/*', index)) {
+        depth += 1;
+        index += 2;
+      } else if (source.startsWith('*/', index)) {
+        depth -= 1;
+        index += 2;
+      } else {
+        if (source.charAt(index) === '\n') code += '\n';
+        index += 1;
+      }
+    } else if (source.startsWith('/*', index)) {
+      depth = 1;
+      index += 2;
+    } else if (source.startsWith('//', index)) {
+      const end = source.indexOf('\n', index);
+      index = end === -1 ? source.length : end;
+    } else if (source.startsWith('"""', index)) {
+      const close = source.indexOf('"""', index + 3);
+      const end = close === -1 ? source.length : close + 3;
+      code += lineBreaks(source.slice(index, end));
+      index = end;
+    } else if (source.charAt(index) === '"' || source.charAt(index) === "'") {
+      const quote = source.charAt(index);
+      index += 1;
+      while (index < source.length) {
+        const char = source.charAt(index);
+        if (char === '\n') break;
+        index += char === '\\' ? 2 : 1;
+        if (char === quote) break;
+      }
+    } else {
+      code += source.charAt(index);
+      index += 1;
+    }
+  }
+  return code;
+};
 
 /**
  * Checks that no plugin's Swift declares a type the iOS shell or another
  * plugin declares: the app's sources are one Swift module, and Xcode's
- * "invalid redeclaration" names neither the plugin nor the fix.
+ * "invalid redeclaration" names neither the plugin nor the fix. File-local
+ * types of one name in different files pass, as they do in Swift.
  *
  * @param plugins - From readNativePlugins.
  * @param appDir - The generated project's App/ folder, with the shell's
@@ -551,13 +660,25 @@ export const checkSwiftTypes = (
   plugins: readonly NativePlugin[],
   appDir: string,
 ): void => {
-  const declared = new Map<string, string>();
+  const declared = new Map<string, { owner: string; fileLocal: boolean }>();
+  const declare = (
+    { name, fileLocal }: SwiftType,
+    owner: string,
+  ): string | undefined => {
+    const other = declared.get(name);
+    if (other === undefined) {
+      declared.set(name, { owner, fileLocal });
+      return undefined;
+    }
+    return other.fileLocal && fileLocal ? undefined : other.owner;
+  };
   for (const file of readdirSync(appDir)) {
     if (/\.(swift|h|m)$/.test(file)) {
-      for (const name of swiftTypeNames(
+      for (const type of swiftTypes(
         readFileSync(path.join(appDir, file), 'utf8'),
+        { nested: file.endsWith('.swift') },
       )) {
-        declared.set(name, 'the shell');
+        declare(type, 'the shell');
       }
     }
   }
@@ -567,15 +688,60 @@ export const checkSwiftTypes = (
     for (const { relative, absolute } of listFiles(sourceDir)) {
       if (!/\.(swift|h|m)$/.test(relative)) continue;
       const file = path.posix.join(plugin.name, relative);
-      for (const name of swiftTypeNames(readFileSync(absolute, 'utf8'))) {
-        const other = declared.get(name);
+      for (const type of swiftTypes(readFileSync(absolute, 'utf8'), {
+        nested: relative.endsWith('.swift'),
+      })) {
+        const other = declare(type, `the plugin file ${file}`);
         if (other !== undefined) {
           throw new NativeConfigError(
-            `The native plugin file ${file} declares ${name}, which ${other} declares too, and the app's Swift is one module. Give the plugin's types a prefix of its own, e.g. ${pascal(plugin.name)}${name}.`,
+            `The native plugin file ${file} declares ${type.name}, which ${other} declares too, and the app's Swift is one module. Give the plugin's types a prefix of its own, e.g. ${pascal(plugin.name)}${type.name}.`,
           );
         }
-        declared.set(name, `the plugin file ${file}`);
       }
+    }
+  }
+};
+
+/**
+ * Checks that no two Swift files of the app, the shell's and the plugins',
+ * have one name: the compiler takes a file name once in a module ("filename
+ * used twice"), wherever the files are, and, with names that differ only in
+ * capitals, writes their objects over each other on a Mac's disk. Objective-C
+ * files may share a name, as Xcode gives each object a name of its own.
+ *
+ * @param plugins - From readNativePlugins.
+ * @param appDir - The generated project's App/ folder, with the shell's
+ *   sources at its top.
+ * @throws NativeConfigError naming the plugin's file and the other.
+ */
+export const checkSwiftFileNames = (
+  plugins: readonly NativePlugin[],
+  appDir: string,
+): void => {
+  // Each file name, in lowercase, to the file and whether it's the shell's.
+  const named = new Map<string, { file: string; shell: boolean }>();
+  for (const file of readdirSync(appDir)) {
+    if (file.endsWith('.swift')) {
+      named.set(file.toLowerCase(), { file: `App/${file}`, shell: true });
+    }
+  }
+  for (const plugin of plugins) {
+    const { sourceDir } = plugin.ios;
+    if (!sourceDir) continue;
+    for (const { relative } of listFiles(sourceDir)) {
+      if (!relative.endsWith('.swift')) continue;
+      const file = path.posix.join(plugin.name, relative);
+      const base = path.posix.basename(relative);
+      const other = named.get(base.toLowerCase());
+      if (other !== undefined) {
+        const rename = `${pascal(plugin.name)}${base.charAt(0).toUpperCase()}${base.slice(1)}`;
+        throw new NativeConfigError(
+          other.shell
+            ? `The native plugin file ${file} has the name of the shell's ${other.file}, which Swift takes once in the app's module. Rename it, e.g. to ${rename}.`
+            : `The native plugin files ${other.file} and ${file} have one name (capitals aside), which Swift takes once in the app's module. Rename one, e.g. to ${rename}.`,
+        );
+      }
+      named.set(base.toLowerCase(), { file, shell: false });
     }
   }
 };
@@ -593,8 +759,12 @@ export const checkJvmPackages = (plugins: readonly NativePlugin[]): void => {
     if (!sourceDir) continue;
     for (const { relative, absolute } of listFiles(sourceDir)) {
       if (!/\.(kt|java)$/.test(relative)) continue;
+      // Kotlin's block comments nest, as Swift's do; Java's end at the
+      // first */.
       const declared = /^\s*package\s+([\w.]+)/m.exec(
-        readFileSync(absolute, 'utf8'),
+        withoutCommentsAndStrings(readFileSync(absolute, 'utf8'), {
+          nested: relative.endsWith('.kt'),
+        }),
       )?.[1];
       if (declared !== undefined && isShellPackage(declared)) {
         throw new NativeConfigError(
@@ -701,7 +871,7 @@ export const androidPluginsKotlin = (
   const modules = plugins.flatMap(({ android }) =>
     android.modules.map(
       ({ name, className }) =>
-        `        builder.registerModule(${kotlinString(name)}, ${className}::class.java, activity)`,
+        `        builder.registerModule(${kotlinString(name)}, ${kotlinName(className)}::class.java, activity)`,
     ),
   );
   const elements = plugins.flatMap(({ android }) =>
@@ -709,7 +879,7 @@ export const androidPluginsKotlin = (
       [
         `        builder.addBehavior(object : Behavior(${kotlinString(tag)}) {`,
         '            override fun createUI(context: LynxContext): LynxUI<*> =',
-        `                ${className}(context)`,
+        `                ${kotlinName(className)}(context)`,
         '        })',
       ].join('\n'),
     ),
@@ -741,6 +911,55 @@ export const androidPluginsKotlin = (
     '',
   ].join('\n');
 };
+
+/**
+ * Kotlin's hard keywords, which can't be an identifier, even a part of a
+ * qualified name, unless it's in backticks
+ * (https://kotlinlang.org/docs/keyword-reference.html). A Java package can
+ * have the ones Java doesn't reserve, such as `in`, `is`, `fun`, `object` and
+ * `when`.
+ */
+const KOTLIN_HARD_KEYWORDS: ReadonlySet<string> = new Set([
+  'as',
+  'break',
+  'class',
+  'continue',
+  'do',
+  'else',
+  'false',
+  'for',
+  'fun',
+  'if',
+  'in',
+  'interface',
+  'is',
+  'null',
+  'object',
+  'package',
+  'return',
+  'super',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'typealias',
+  'typeof',
+  'val',
+  'var',
+  'when',
+  'while',
+]);
+
+/**
+ * A qualified JVM class name as Kotlin source spells it, with the parts that
+ * are hard keywords in backticks: `com.example.in.Greeter` →
+ * ``com.example.`in`.Greeter``.
+ */
+const kotlinName = (qualified: string): string =>
+  qualified
+    .split('.')
+    .map((part) => (KOTLIN_HARD_KEYWORDS.has(part) ? `\`${part}\`` : part))
+    .join('.');
 
 /**
  * A Kotlin string literal, without templates.

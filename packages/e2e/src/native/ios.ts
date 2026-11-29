@@ -190,6 +190,11 @@ export const runOnIosSimulator = async ({
   // prepareIos() started adding it while the simulator booted.
   if (host.kind === 'shell') {
     await ensureLibraryPhoto(udid, logFile);
+    // save-photo.yaml's add-only access, granted before the app runs. On
+    // GitHub's iOS 27.2 Simulator, an add sent the moment the person allowed
+    // it in the prompt has reached the Photos daemon, right after it dropped
+    // its cached authorizations for the new answer, and never been answered.
+    await simctl(['privacy', udid, 'grant', 'photos-add', appId], logFile);
   }
 
   // The app's own log, for JavaScript errors and for debugging failures,

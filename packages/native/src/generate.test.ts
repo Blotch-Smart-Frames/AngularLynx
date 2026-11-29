@@ -175,6 +175,35 @@ describe('prepareProject', () => {
     }
   });
 
+  it('brings the Wi-Fi module back once the app sets wifi, regenerates it as its parts change, and drops it once it stops', () => {
+    const location = { location: 'Find your Wi-Fi network' };
+    for (const [platform, module, readCode] of [
+      ['ios', 'App/WifiModule.swift', 'import CoreLocation'],
+      [
+        'android',
+        'app/src/main/java/dev/angularlynx/shell/WifiModule.kt',
+        'fun currentNetwork(',
+      ],
+    ] as const) {
+      const file = path.join(workDir, platform, module);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      expect(prepare(platform, { wifi: { join: true } }).regenerated).toBe(
+        true,
+      );
+      expect(readFileSync(file, 'utf8')).not.toContain(readCode);
+      expect(
+        prepare(platform, {
+          permissions: location,
+          wifi: { join: true, readCurrentNetwork: true },
+        }).regenerated,
+      ).toBe(true);
+      expect(readFileSync(file, 'utf8')).toContain(readCode);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
   it('brings the tracking module back once the app asks for tracking, and drops it once it stops', () => {
     for (const [platform, module] of [
       ['ios', 'App/TrackingModule.swift'],
@@ -243,6 +272,21 @@ describe('prepareProject', () => {
       false,
       false,
     ]);
+  });
+
+  it('brings the motion module back once the app sets motion, and drops it once it stops', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/MotionModule.swift'],
+      ['android', 'app/src/main/java/dev/angularlynx/shell/MotionModule.kt'],
+    ] as const) {
+      const file = path.join(workDir, platform, module);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      expect(prepare(platform, { motion: true }).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
   });
 
   it('leaves out the canvas code for an app that never draws, and puts it back when it does', () => {
@@ -517,6 +561,95 @@ describe('prepareProject', () => {
       expect(
         existsSync(path.join(removed.dir, 'App/Plugins/greeter/Views')),
       ).toBe(false);
+    });
+
+    it("writes the plugins again after a write that failed, whatever the plugins' files are then", () => {
+      writePlugin();
+      const first = prepare('ios', options);
+
+      // A write that fails once it has deleted the last copy, as a copy that
+      // can't read a file would.
+      writePlugin('final class GreeterModule { let edited = true }');
+      const failing = {
+        ...iosGenerator,
+        writePlugins: (dir: string) => {
+          rmSync(path.join(dir, 'App/Plugins'), { recursive: true });
+          throw new Error('copy failed');
+        },
+      };
+      expect(() =>
+        prepareProject({
+          platform: 'ios',
+          generator: failing,
+          projectRoot: root,
+          workDir,
+          app: app(options),
+          bundleDir: dist,
+          packageVersion: '1.0.0',
+        }),
+      ).toThrow('copy failed');
+
+      // Back to the files the project last had its plugins from.
+      writePlugin();
+      expect(prepare('ios', options)).toMatchObject({
+        pluginsUpdated: true,
+        hash: first.hash,
+      });
+      expect(
+        existsSync(
+          path.join(first.dir, 'App/Plugins/greeter/GreeterModule.swift'),
+        ),
+      ).toBe(true);
+    });
+
+    it("tells a file's end from the next file's path", () => {
+      const ios = path.join(root, 'native/greeter/ios');
+      mkdirSync(ios, { recursive: true });
+      writeFileSync(
+        path.join(root, 'native/greeter/angular-lynx-plugin.json'),
+        '{}',
+      );
+      writeFileSync(
+        path.join(ios, 'A.swift'),
+        ['hello', 'native/greeter/ios/B.swift'].join(''),
+      );
+      prepare('ios', options);
+
+      // The same bytes in a row, as two files.
+      writeFileSync(path.join(ios, 'A.swift'), 'hello');
+      writeFileSync(path.join(ios, 'B.swift'), '');
+      expect(prepare('ios', options).pluginsUpdated).toBe(true);
+    });
+
+    it("checks a plugin against the shell's sources an app keeps, fresh or not", () => {
+      // Without storeReview, the shell's StoreReviewModule.swift is left out.
+      writePlugin();
+      writeFileSync(
+        path.join(root, 'native/greeter/ios/Views/Review.swift'),
+        'final class StoreReviewModule {}',
+      );
+      const fresh = prepare('ios', options);
+      expect(fresh.regenerated).toBe(true);
+      expect(
+        existsSync(path.join(fresh.dir, 'App/StoreReviewModule.swift')),
+      ).toBe(false);
+      writePlugin('final class GreeterModule { let edited = true }');
+      expect(prepare('ios', options).pluginsUpdated).toBe(true);
+
+      expect(() => prepare('ios', { ...options, storeReview: true })).toThrow(
+        'The native plugin file greeter/Views/Review.swift declares StoreReviewModule, which the shell declares too',
+      );
+    });
+
+    it("refuses a plugin's Swift file of the same name as one of the shell's", () => {
+      writePlugin();
+      writeFileSync(
+        path.join(root, 'native/greeter/ios/Views/AppDelegate.swift'),
+        'final class GreeterAppDelegate {}',
+      );
+      expect(() => prepare('ios', options)).toThrow(
+        "The native plugin file greeter/Views/AppDelegate.swift has the name of the shell's App/AppDelegate.swift",
+      );
     });
 
     it('fails before generating anything for a plugin folder without a manifest', () => {

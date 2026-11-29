@@ -7,6 +7,8 @@
   "type": "module",
   "scripts": {
     "e2e": "node src/run.ts",
+    "test": "vitest run",
+    "test:ci:coverage": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",

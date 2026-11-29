@@ -417,9 +417,11 @@ jobs:
     runs-on: xcode-27
     # The flows split across two machines, each with its own simulator: on
     # one, every opt-in feature's flows took the Layer 6 step from 24
-    # minutes to past its 30-minute limit (#1028). A shard takes every other
-    # flow (flowsFor in src/native/maestro.ts), so a new flow lands on one of
-    # them, and every flow still runs on every pull request. Each shard
+    # minutes to past its 30-minute limit (#1028). The flows are split by
+    # their times in FLOWS (splitIntoShards in src/native/maestro.ts), so the
+    # shards take about as long, counting shard 1's build of the shells with
+    # code left out, and every flow still runs on every pull request. Taking
+    # every other flow left one shard minutes behind the other. Each shard
     # builds the shell itself, which costs less than handing it over from
     # another job: the build overlaps the simulator's boot, and a job
     # waiting for it couldn't. When a shard's Layer 6 step nears 15

@@ -629,6 +629,17 @@ describe('checkIosResources', () => {
     );
   });
 
+  it('refuses two bundles of one name in one plugin, which Xcode copies to one place', () => {
+    plugin('native/kit', only('ios', {}), {
+      'ios/UI/Kit.bundle/a.png': '',
+      'ios/UI/Kit.bundle/b.png': '',
+      'ios/Data/Kit.bundle/c.json': '',
+    });
+    expect(() => checkIosResources(read('native/kit'), appDir())).toThrow(
+      'The native plugin file kit/ios/UI/Kit.bundle/a.png is copied into the app as Kit.bundle, as the plugin file kit/ios/Data/Kit.bundle/c.json is.',
+    );
+  });
+
   it("refuses a plugin's Info.plist, which the app's processed one is copied as", () => {
     plugin('native/plist', only('ios', {}), { 'ios/Info.plist': '' });
     expect(() => checkIosResources(read('native/plist'), appDir())).toThrow(

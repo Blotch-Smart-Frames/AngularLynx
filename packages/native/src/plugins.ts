@@ -942,9 +942,11 @@ export const checkIosResources = (
     string,
     { readonly owner: string; readonly by: string }
   >();
+  // Each name at the top of the app to what has it, and for a `.bundle` the
+  // folder it's copied from: a bundle's files share its name.
   const files = new Map<
     string,
-    { readonly owner: string; readonly by: string }
+    { readonly by: string; readonly root?: string }
   >();
   for (const name of visibleEntries(appDir)) {
     const file = path.join(appDir, name);
@@ -959,9 +961,9 @@ export const checkIosResources = (
       // The target leaves it out of its resources (membershipExceptions),
       // and processes it into the app's own Info.plist, which a plugin's
       // file of the name would be copied over: "Multiple commands produce".
-      files.set(name, { owner: '', by: "the shell's App/Info.plist" });
+      files.set(name, { by: "the shell's App/Info.plist" });
     } else if (!isFolder(file) && !IOS_SOURCE.test(name)) {
-      files.set(name, { owner: '', by: `the shell file ${name}` });
+      files.set(name, { by: `the shell file ${name}` });
     }
   }
   for (const plugin of plugins) {
@@ -982,13 +984,18 @@ export const checkIosResources = (
       const name = bundledName(parts);
       if (name === undefined) continue;
       const file = path.posix.join(label, relative);
+      const bundle = parts.findIndex((part) => part.endsWith('.bundle'));
+      const root =
+        bundle === -1
+          ? undefined
+          : path.posix.join(plugin.name, ...parts.slice(0, bundle + 1));
       const other = files.get(name);
       if (other === undefined) {
         files.set(name, {
-          owner: plugin.name,
           by: `the plugin file ${file}`,
+          ...(root !== undefined && { root }),
         });
-      } else if (other.owner !== plugin.name || !name.endsWith('.bundle')) {
+      } else if (root === undefined || other.root !== root) {
         throw new NativeConfigError(
           `The native plugin file ${file} is copied into the app as ${name}, as ${other.by} is. Xcode copies a plugin's resources to the top of the app, out of their folders: give the file a name of its own.`,
         );

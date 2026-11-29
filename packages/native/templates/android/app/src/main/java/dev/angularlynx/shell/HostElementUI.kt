@@ -67,27 +67,47 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
             // the element's view alone, and whose insertView() hands the view to the element.
             is UIShadowProxy -> drawParent.view.addView(mView, 0)
             // Not the parent's insertView(), which counts the siblings shown elsewhere too.
-            is UIGroup<*> -> drawParent.view.addView(mView, indexAmongAttached(drawParent.view))
+            is UIGroup<*> -> addAmongAttached(drawParent.view)
         }
         requestLayout()
     }
 
     /**
-     * Where the element's view goes among [container]'s: just after the nearest sibling before it
-     * in Lynx's drawing order whose view is there, or else first. Lynx's own `UIGroup.insertView()`
+     * Puts the element's view among [container]'s: just after the nearest sibling before it in
+     * Lynx's drawing order whose view is there, or else first. Lynx's own `UIGroup.insertView()`
      * counts every sibling before it that has a view, including one whose view is shown elsewhere,
      * so with two siblings shown elsewhere the index it gives can be past the views [container]
      * holds, which Android rejects.
+     *
+     * The sibling's view can be in a view inside [container] rather than in it: a `<scroll-view>`'s
+     * `addView()` hands its children to a layout of its own. The element's view then goes into that
+     * same layout, beside the sibling's.
      */
-    private fun indexAmongAttached(container: ViewGroup): Int {
+    private fun addAmongAttached(container: ViewGroup) {
         var ui = previousDrawUI
         while (ui != null) {
-            if (ui is LynxUI<*> && ui.view.parent === container) {
-                return container.indexOfChild(ui.view) + 1
+            val sibling = (ui as? LynxUI<*>)?.view
+            val holder = sibling?.parent as? ViewGroup
+            if (holder != null && holder.isIn(container)) {
+                holder.addView(mView, holder.indexOfChild(sibling) + 1)
+                return
             }
             ui = ui.previousDrawUI
         }
-        return 0
+        container.addView(mView, 0)
+    }
+
+    /**
+     * Whether this is [container] or a view inside it, and not, say, the frame of a sibling that's
+     * shown elsewhere too.
+     */
+    private fun ViewGroup.isIn(container: ViewGroup): Boolean {
+        var view: ViewGroup? = this
+        while (view != null) {
+            if (view === container) return true
+            view = view.parent as? ViewGroup
+        }
+        return false
     }
 
     override fun handleLayout() {

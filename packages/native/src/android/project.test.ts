@@ -1042,7 +1042,7 @@ describe('androidGenerator', () => {
     // goes back into the proxy's own.
     const back = kotlin.slice(kotlin.indexOf('fun returnChildren()'));
     expect(back.slice(0, back.indexOf('\n    }'))).toContain(
-      'is UIShadowProxy -> parent.view.addView(mView, 0)',
+      'is UIShadowProxy -> drawParent.view.addView(mView, 0)',
     );
     // Not Lynx's insertView(), which counts the siblings whose views are
     // shown elsewhere too, and throws once that's past the views the parent
@@ -1051,9 +1051,20 @@ describe('androidGenerator', () => {
       'parent.insertView(this)',
     );
     expect(kotlin).toContain(
-      'is UIGroup<*> -> parent.view.addView(mView, indexAmongAttached(parent.view))',
+      'is UIGroup<*> -> addAmongAttached(drawParent.view)',
     );
-    expect(kotlin).toContain('ui.view.parent === container');
+    // A <scroll-view>'s addView() puts its children in a layout of its own,
+    // so the view goes in beside the sibling's, wherever that is inside the
+    // parent's view.
+    expect(kotlin).toContain('holder != null && holder.isIn(container)');
+    expect(kotlin).toContain(
+      'holder.addView(mView, holder.indexOfChild(sibling) + 1)',
+    );
+    // A flattened parent has no view: Lynx put the element's in the draw
+    // parent's (LynxUIOwner.insertIntoDrawList), so it goes back there.
+    expect(kotlin).toContain(
+      'if (parent?.isFlatten == true) parent.drawParent else parent',
+    );
   });
 
   it("leaves Lynx's INFO lines out of a release build's Android log", () => {

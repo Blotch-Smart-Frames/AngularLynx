@@ -279,9 +279,12 @@ const fakeState = (caller: string): FakeGeolocationState => {
  */
 export const setLocation = (location: FakeLocation | null): void => {
   const state = fakeState('setLocation');
-  state.location = location;
-  if (!location) return;
-  for (const [id, watch] of state.watches) deliver(id, watch, location);
+  // A copy, so a spec that moves one object and sets it again still moves
+  // the phone: each watch compares the new position with the one it kept.
+  const stored = location && { ...location };
+  state.location = stored;
+  if (!stored) return;
+  for (const [id, watch] of state.watches) deliver(id, watch, stored);
 };
 
 /**

@@ -190,6 +190,20 @@ describe('LynxGeolocation under the testing library', () => {
     expect(screen.getByText('Points: 2')).toBeInTheDocument();
   });
 
+  it('moves the phone when a spec changes the object it set and sets it again', async () => {
+    setLocationPermission('precise');
+    const here = { ...WESTMINSTER };
+    setLocation(here);
+    await render(RunTracker);
+    await settle();
+    expect(screen.getByText('Points: 1')).toBeInTheDocument();
+    // About 110 meters north, on the same object.
+    here.latitude = 51.5017;
+    setLocation(here);
+    await settle();
+    expect(screen.getByText('Points: 2')).toBeInTheDocument();
+  });
+
   it('ends a watch when the permission is taken away or Location turns off', async () => {
     setLocationPermission('precise');
     await render(RunTracker);

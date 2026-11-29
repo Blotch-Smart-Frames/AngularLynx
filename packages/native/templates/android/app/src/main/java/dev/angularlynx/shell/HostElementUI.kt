@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import com.lynx.tasm.behavior.LynxContext
 import com.lynx.tasm.behavior.TouchEventDispatcher
+import com.lynx.tasm.behavior.ui.LynxUI
 import com.lynx.tasm.behavior.ui.UIGroup
 import com.lynx.tasm.behavior.ui.UIShadowProxy
 import com.lynx.tasm.behavior.ui.view.UIView
@@ -59,10 +60,28 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
             // With a box-shadow, Lynx wraps the element in a proxy that draws the shadow and holds
             // the element's view alone, and whose insertView() hands the view to the element.
             is UIShadowProxy -> parent.view.addView(mView, 0)
-            // The parent works out where among its children's views the element's goes.
-            is UIGroup<*> -> parent.insertView(this)
+            // Not the parent's insertView(), which counts the siblings shown elsewhere too.
+            is UIGroup<*> -> parent.view.addView(mView, indexAmongAttached(parent.view))
         }
         requestLayout()
+    }
+
+    /**
+     * Where the element's view goes among [container]'s: just after the nearest sibling before it
+     * in Lynx's drawing order whose view is there, or else first. Lynx's own `UIGroup.insertView()`
+     * counts every sibling before it that has a view, including one whose view is shown elsewhere,
+     * so with two siblings shown elsewhere the index it gives can be past the views [container]
+     * holds, which Android rejects.
+     */
+    private fun indexAmongAttached(container: ViewGroup): Int {
+        var ui = previousDrawUI
+        while (ui != null) {
+            if (ui is LynxUI<*> && ui.view.parent === container) {
+                return container.indexOfChild(ui.view) + 1
+            }
+            ui = ui.previousDrawUI
+        }
+        return 0
     }
 
     override fun handleLayout() {

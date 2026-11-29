@@ -919,6 +919,16 @@ describe('androidGenerator', () => {
     expect(back.slice(0, back.indexOf('\n    }'))).toContain(
       'is UIShadowProxy -> parent.view.addView(mView, 0)',
     );
+    // Not Lynx's insertView(), which counts the siblings whose views are
+    // shown elsewhere too, and throws once that's past the views the parent
+    // holds: after the sibling before it whose view is there.
+    expect(back.slice(0, back.indexOf('\n    }'))).not.toContain(
+      'parent.insertView(this)',
+    );
+    expect(kotlin).toContain(
+      'is UIGroup<*> -> parent.view.addView(mView, indexAmongAttached(parent.view))',
+    );
+    expect(kotlin).toContain('ui.view.parent === container');
   });
 
   it("leaves Lynx's INFO lines out of a release build's Android log", () => {

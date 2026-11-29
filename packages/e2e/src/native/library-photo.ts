@@ -23,7 +23,10 @@ type PhotoJob =
   | { readonly status: 'adding'; readonly pid: number }
   // The simulator came from CI's warm simulator cache (warm-simulator.ts)
   // with the photo in its library, so the job only waited for the boot.
-  | { readonly status: 'present'; readonly seconds: number }
+  // `seconds` is how long the boot took, unless the wait for it failed: the
+  // photo is in the library either way, and adding it again would only put a
+  // second copy beside it.
+  | { readonly status: 'present'; readonly seconds?: number }
   | { readonly status: 'added'; readonly seconds: number }
   | { readonly status: 'failed'; readonly message: string };
 
@@ -185,7 +188,9 @@ export const ensureLibraryPhoto = async (udid: string, logFile: string) => {
   rmSync(jobFile(udid), { force: true });
   if (outcome?.status === 'present') {
     console.log(
-      `The library photo came with the warm simulator, which finished booting ${outcome.seconds}s after the boot started.`,
+      outcome.seconds === undefined
+        ? 'The library photo came with the warm simulator.'
+        : `The library photo came with the warm simulator, which finished booting ${outcome.seconds}s after the boot started.`,
     );
     return;
   }
@@ -241,6 +246,9 @@ if (import.meta.main) {
   } catch (error) {
     const message = error instanceof CheckError ? error.message : String(error);
     console.error(message);
-    writeJob(udid, { status: 'failed', message });
+    writeJob(
+      udid,
+      present ? { status: 'present' } : { status: 'failed', message },
+    );
   }
 }

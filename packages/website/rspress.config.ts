@@ -300,6 +300,10 @@ export default defineConfig({
         { text: 'Build Your App', link: '/guide/building-for-production' },
         { text: 'Run on iOS and Android', link: '/guide/native-apps' },
         { text: 'Add Native Code', link: '/guide/native-plugins' },
+        {
+          text: 'Show Children in a Sheet',
+          link: '/guide/native-plugins-hosted-children',
+        },
         { text: 'Publish to the App Stores', link: '/guide/publishing' },
         {
           text: 'Embed in a Native App',

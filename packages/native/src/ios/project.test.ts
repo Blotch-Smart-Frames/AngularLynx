@@ -969,6 +969,57 @@ describe('iosGenerator', () => {
     );
   });
 
+  it("gives plugins an element that keeps its children's touches outside the LynxView", () => {
+    iosGenerator.configure(dir, app(), dir);
+    // Lynx hit-tests from the LynxView, so a child moved into a system sheet
+    // drew but got no taps. HostElementUI moves its own view, with Lynx's
+    // views in it, and roots an event handler of its own at it while it's
+    // elsewhere, as Lynx's <overlay> does, and only then: in the LynxView,
+    // two handlers would send each event twice.
+    const swift = readFileSync(
+      path.join(dir, 'App/HostElementUI.swift'),
+      'utf8',
+    );
+    expect(swift).toContain('class HostElementUI: LynxUI<UIView>');
+    expect(swift).toContain(
+      'LynxEventHandler(rootView: view, withRootUI: self)',
+    );
+    expect(swift).toContain('func showChildren(in container: UIView)');
+    expect(swift).toContain('func returnChildren()');
+    // Lynx sets props before the element's view is in a window, so a
+    // subclass that presents from it hears when it is.
+    expect(swift).toContain('func viewDidMoveToWindow() {}');
+    expect(swift).toContain('host?.viewDidMoveToWindow()');
+    const back = swift.slice(swift.indexOf('func returnChildren()'));
+    expect(back.slice(0, back.indexOf('\n  }'))).toContain(
+      'handler.removeEventGestures()',
+    );
+    // Back beside the nearest sibling still in the parent's view, rather than
+    // at the element's index among its siblings, which counts the ones shown
+    // elsewhere too and the parent's views that aren't elements'.
+    expect(back.slice(0, back.indexOf('\n  }'))).toContain(
+      'returnView(to: parent)',
+    );
+    const returnView = swift.slice(swift.indexOf('func returnView('));
+    expect(returnView.slice(0, returnView.indexOf('\n  }'))).toContain(
+      'belowSubview: sibling',
+    );
+    expect(returnView.slice(0, returnView.indexOf('\n  }'))).toContain(
+      'aboveSubview: sibling',
+    );
+    // The handler finds a touch's target while UIKit hit-tests, from its root
+    // view, as a LynxView's does; without it every tap was dropped.
+    const hitTest = swift.slice(swift.indexOf('override func hitTest('));
+    expect(hitTest.slice(0, hitTest.indexOf('\n  }'))).toContain(
+      'findTouchTarget',
+    );
+    // Lynx's layout moves the view to the element's place on the page, which
+    // means nothing in the container.
+    expect(swift).toMatch(
+      /override func frameDidChange\(\) \{\s*super\.frameDidChange\(\)[^}]*pinToContainer\(\)/,
+    );
+  });
+
   it('asks for 120 fps while a finger moves in the window, without taking part in its touches', () => {
     iosGenerator.configure(dir, app(), dir);
     // A page that follows a finger (the stack's swipe back, a sheet's drag)

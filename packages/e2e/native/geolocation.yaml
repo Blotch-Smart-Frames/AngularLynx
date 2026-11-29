@@ -1,0 +1,43 @@
+# Layer 6, the app's own builds only: LynxGeolocation (issue #916). The
+# harness asks for angular.json's `permissions.location` (addLocation in
+# src/scaffold.ts), which keeps the geolocation module in the shells, writes
+# NSLocationWhenInUseUsageDescription and declares Android's location
+# permissions. The flow puts the simulator or the emulator at the Palace of
+# Westminster, and the linking page's "Location" line finds the phone with
+# getCurrentPosition(), which first shows the system's prompt on a fresh
+# install (iOS's, or Android's through MainActivity's PermissionHost). Seeing
+# the coordinates proves the shell registered the module, asked, and read
+# Core Location or LocationManager. A host without the module shows
+# "unavailable", which the flow doesn't accept.
+#
+# The Wi-Fi and geolocation modules share the location permission, so when
+# wifi.yaml ran first in the same session (FLOWS in src/native/maestro.ts
+# lists it first, though CI's iOS shards split the two), its read has
+# answered the prompt and this flow sees the coordinates at once; otherwise
+# it answers the prompt itself.
+appId: ${APP_ID}
+---
+- setLocation:
+    latitude: 51.5007
+    longitude: -0.1246
+- runFlow: open-app.yaml
+- tapOn: Open storage
+- tapOn: Open canvas
+- tapOn: Open linking
+- tapOn: 'Location: tap'
+# The prompt, or nothing on a simulator where an earlier run already
+# answered it: each platform asks once per install.
+- extendedWaitUntil:
+    visible: 'Allow While Using App|(Allow only while|While) using the app|Location: 51\.50, -0\.12'
+    timeout: 15000
+- runFlow:
+    when:
+      visible: 'Allow While Using App|(Allow only while|While) using the app'
+    commands:
+      - takeScreenshot: geolocation-prompt
+      - tapOn: 'Allow While Using App|(Allow only while|While) using the app'
+- extendedWaitUntil:
+    visible: 'Location: 51\.50, -0\.12'
+    timeout: 30000
+    label: 'The phone is where Maestro put it (on failure the "Location:" line says why)'
+- takeScreenshot: geolocation

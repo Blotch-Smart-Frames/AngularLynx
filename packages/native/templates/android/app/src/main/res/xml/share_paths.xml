@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The folder FileProvider shares LynxShare's files from (ShareModule.kt
-  writes them there), and nothing else of the app's.
+  The folders FileProvider shares from, and nothing else of the app's:
+  LynxShare's files (ShareModule.kt writes them there), and the folder the
+  camera app writes LynxImagePicker's photo to (ImagePickerModule.kt), which
+  only an app with angular.json's permissions.camera keeps.
 -->
 <paths>
     <cache-path name="shared" path="angular-lynx-share/" />
+    <!-- angular-lynx:image-picker-camera -->
+    <cache-path name="camera" path="angular-lynx-camera/" />
+    <!-- /angular-lynx:image-picker-camera -->
 </paths>

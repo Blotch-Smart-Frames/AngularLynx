@@ -181,20 +181,26 @@ const installNativeFakes = (): void => {
  * __SetAttribute (→ attrs) only when it changes, else the collapsed baked value
  * (→ text) stands — mirroring that both target the same native text property.
  */
+const drawsOwnText = (el: FakeEl): boolean =>
+  el.tag === 'text' && el.children.length === 0 && el.attrs.has('text');
+
 const leafText = (el: FakeEl): string =>
   (el.attrs.has('text') ? (el.attrs.get('text') as string) : (el.text ?? '')) ??
   '';
 
 /**
  * Raw-text leaves under `el`, in document order, through LIVE painting nodes
- * only (a dead subtree is invisible on-device).
+ * only (a dead subtree is invisible on-device). A `<text>` with no children
+ * draws its own `text` attribute, as iOS and Android do, which a raw-text
+ * alone in it folds into (see LynxElement's #folded).
  */
 const rawTextLeaves = (el: FakeEl): FakeEl[] => {
+  if (drawsOwnText(el)) return [el];
   const out: FakeEl[] = [];
   const walk = (n: FakeEl): void => {
     for (const c of n.children) {
       if (!c.hasPaintingNode) continue;
-      if (c.tag === 'raw-text') out.push(c);
+      if (c.tag === 'raw-text' || drawsOwnText(c)) out.push(c);
       else walk(c);
     }
   };
@@ -882,7 +888,10 @@ describe('loose text', () => {
   it('leaves text in a <text> as it is', () => {
     const fixture = TestBed.createComponent(InTextHost);
     fixture.detectChanges();
-    expect(shape(byClass('t'))).toEqual(['raw:Hello']);
+    // Alone in it, the text is the <text>'s own `text` attribute (see
+    // LynxElement's #folded), with no anonymous <text> around it.
+    expect(shape(byClass('t'))).toEqual([]);
+    expect(byClass('t').attrs.get('text')).toBe('Hello');
   });
 
   it('draws text projected into a <view>', () => {

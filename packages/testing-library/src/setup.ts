@@ -26,10 +26,13 @@ import { LynxTestingEnv } from '@lynx-js/testing-environment';
 import { installShellModule } from './back-button.js';
 import { installBiometricsModule } from './biometrics.js';
 import { installFilePickerModule } from './file-picker.js';
+import { installImagePickerModule } from './image-picker.js';
+import { installAudioRecorderModule } from './audio-recorder.js';
 import { installBarcodeScannerModule } from './barcode-scanner.js';
 import { installBluetoothModule } from './bluetooth.js';
 import { installCalendarModule } from './calendar.js';
 import { installNfcModule } from './nfc.js';
+import { installPhotoLibraryModule } from './photo-library.js';
 import { installLinkingModule } from './linking.js';
 import { installShortcutsModule } from './shortcuts.js';
 import { installShareTargetModule } from './share-target.js';
@@ -39,6 +42,9 @@ import {
   installAppleSignInModule,
 } from './apple-sign-in.js';
 import { installTrackingModule } from './tracking.js';
+import { installWifiModule } from './wifi.js';
+import { installGeolocationModule } from './geolocation.js';
+import { installMotionModule } from './motion.js';
 
 // ─── CSS fetch intercept ─────────────────────────────────────────────────────
 
@@ -149,9 +155,22 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxNfc's sessions, which tapNfcTag() brings tags to and nfcWrites()
   // lists the writes of (see nfc.ts).
   installNfcModule(threadGlobals);
+  // LynxAudioRecorder's recordings, which setMicrophonePermission() and
+  // setRecordedAudio() steer and emitAudioLevel() meters (see
+  // audio-recorder.ts).
+  installAudioRecorderModule(threadGlobals);
+  // LynxWifi's network and joins, which setWifiNetwork() and
+  // queueWifiJoinResult() steer and wifiJoins() lists (see wifi.ts).
+  installWifiModule(threadGlobals);
   // LynxAppleSignIn's sign-ins, which setAppleSignInResult() and the other
   // setters in apple-sign-in.ts steer.
   installAppleSignInModule(threadGlobals);
+  // LynxPhotoLibrary saves into the library savedPhotos() lists, with the
+  // permission setPhotoLibraryPermission() sets (see photo-library.ts).
+  installPhotoLibraryModule(threadGlobals);
+  // LynxMotion's sensors, which emitMotion(), setHeading() and
+  // shakeDevice() sample (see motion.ts).
+  installMotionModule(threadGlobals);
   // LynxBackButton enables the back handler pressBackButton() checks (see
   // back-button.ts).
   installShellModule(threadGlobals);
@@ -161,9 +180,15 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxBluetooth finds the devices addBluetoothDevice() adds (see
   // bluetooth.ts).
   installBluetoothModule(threadGlobals);
+  // LynxGeolocation finds the phone where setLocation() puts it, with the
+  // permission setLocationPermission() sets (see geolocation.ts).
+  installGeolocationModule(threadGlobals);
   // LynxFilePicker's picks and saves, which setPickedFiles(),
   // setFilePickerCanceled() and savedFiles() steer (see file-picker.ts).
   installFilePickerModule(threadGlobals);
+  // LynxImagePicker's library and camera, which setPickedImage(),
+  // setTakenPhoto() and failImagePicker() steer (see image-picker.ts).
+  installImagePickerModule(threadGlobals);
 };
 
 // ─── Install LynxTestingEnv ──────────────────────────────────────────────────

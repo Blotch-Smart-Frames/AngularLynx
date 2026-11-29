@@ -288,10 +288,12 @@ const hide = (sign: number): void =>
 const byId = (id: number): FakeEl => created.find((el) => el.id === id)!;
 
 /**
- * The text an element shows, its raw texts' in order.
+ * The text an element shows, its raw texts' in order. A `<text>` with no
+ * children shows its own `text` attribute, as iOS and Android draw it, which
+ * a raw-text alone in it is folded into (see LynxElement's #folded).
  */
 const textOf = (el: FakeEl): string =>
-  el.tag === 'raw-text'
+  el.tag === 'raw-text' || (el.tag === 'text' && el.children.length === 0)
     ? String(el.attrs.get('text') ?? el.text ?? '')
     : el.children.map(textOf).join('');
 

@@ -205,6 +205,77 @@ const LIST_ITEM_LAYOUT: {
   recyclable: listItemFlag,
 };
 
+/**
+ * What setAttribute does with an attribute's name, whatever its value:
+ * `PLAIN_ATTRIBUTE` for a name none of its checks take, which goes straight
+ * to __SetAttribute (an image's `mode`); `URL_ATTRIBUTE` for one that does
+ * only that after an `<image>`'s object URL is read (`src`, `placeholder`);
+ * and `SPECIAL_ATTRIBUTE` for the rest, which go through its checks.
+ */
+const SPECIAL_ATTRIBUTE = 0;
+const PLAIN_ATTRIBUTE = 1;
+const URL_ATTRIBUTE = 2;
+type AttributeKind =
+  | typeof SPECIAL_ATTRIBUTE
+  | typeof PLAIN_ATTRIBUTE
+  | typeof URL_ATTRIBUTE;
+
+/**
+ * The names setAttribute does something with besides __SetAttribute, on some
+ * element: each has a check in it, and a name a new check reads goes here
+ * too, or the check never sees it (the tests of each name's check fail
+ * without it here). The names of ATTRIBUTE_STYLED_TAGS, LIST_ITEM_LAYOUT and
+ * BLUR_MATERIAL_ATTRIBUTES, and every `data-*`, are special as well (see
+ * attributeKind).
+ */
+const SPECIAL_ATTRIBUTE_NAMES: ReadonlySet<string> = new Set([
+  'text',
+  'hidden',
+  'alt',
+  'lang',
+  'enable-new-animator',
+  'class',
+  'style',
+  'id',
+  'content',
+  'accessibility-traits',
+]);
+
+/**
+ * Each name's AttributeKind, once it has been asked for. setAttribute asked
+ * every write fifteen questions of its name before it reached
+ * __SetAttribute, a function's call among them for some, and every element
+ * Angular makes has its static attributes and its bound ones written there:
+ * the questions were about 3% of the JavaScript mounting a screen of 15,000
+ * images, which write two each (issue #1031, under `node --jitless`
+ * benchmarks/harness/node-mount.mjs). A template's attribute names are few,
+ * so they're asked once each. Names made up as the app runs (an
+ * ElementRef's setAttribute() with a name from data) could grow it without
+ * end, so it stops keeping them at MAX_ATTRIBUTE_KINDS, and asks the
+ * questions of each name after that on each write.
+ */
+const attributeKinds = new Map<string, AttributeKind>();
+const MAX_ATTRIBUTE_KINDS = 1024;
+
+/**
+ * Works out `name`'s AttributeKind, for a name attributeKinds doesn't have,
+ * and keeps it there.
+ */
+const attributeKind = (name: string): AttributeKind => {
+  const kind: AttributeKind =
+    SPECIAL_ATTRIBUTE_NAMES.has(name) ||
+    ATTRIBUTE_STYLED_TAGS.has(name) ||
+    BLUR_MATERIAL_ATTRIBUTES.has(name) ||
+    name in LIST_ITEM_LAYOUT ||
+    name.startsWith('data-')
+      ? SPECIAL_ATTRIBUTE
+      : name === 'src' || name === 'placeholder'
+        ? URL_ATTRIBUTE
+        : PLAIN_ATTRIBUTE;
+  if (attributeKinds.size < MAX_ATTRIBUTE_KINDS) attributeKinds.set(name, kind);
+  return kind;
+};
+
 const HIDDEN_STYLE = 'display: none; overflow: hidden';
 
 /**
@@ -968,10 +1039,55 @@ export class LynxElement implements BaseLynxElement {
    * safe because `#doRemove()` cancels animations before a removal, so none
    * survive into a remount.
    */
-  #nativeRef: ElementRef;
+  #nativeRef: ElementRef | undefined;
   get element(): ElementRef {
-    return this.#nativeRef;
+    // A raw-text has none until it needs one (see #folded): whatever reads
+    // it here needs a real one.
+    return this.#nativeRef ?? this.#makeRawText();
   }
+  /**
+   * Whether this raw-text's text is its parent `<text>`'s `text` attribute
+   * rather than a native raw-text of its own, which it then doesn't have
+   * (#nativeRef is undefined).
+   *
+   * `<text>{{ value }}</text>` is the commonest text there is, and each one
+   * cost native a second element: a raw-text, made, appended and given its
+   * text, with a shadow node of its own on iOS and Android. A `<text>` with
+   * no children draws its own `text` attribute instead (Lynx 4.1:
+   * `LynxBaseTextShadowNode`'s `generateAttributedString` on iOS,
+   * `TextShadowNode` on Android, each only while the text has no children),
+   * which is what React Lynx compiles `<text>{expression}</text>` to since
+   * engine 3.1. On an iPhone, a screen of 5,000 texts took two to three times
+   * as long to mount as Flutter's (#1002).
+   *
+   * So LynxDocument.createText() makes the wrapper alone, and the raw-text
+   * folds into the first parent it goes in if that's a `<text>` it would be
+   * alone in (see #takesFoldedText). It stays the parent's child for Angular
+   * and the runtime (#jsParent, #children, the text normalization), and only
+   * where its text goes differs (see #writeText). It gets a native raw-text
+   * of its own (#makeRawText) as soon as it wouldn't be alone any more: a
+   * sibling goes in (see #prepareInsert), the `<text>` goes in another text
+   * (an inline text draws children only on Android), or it moves. A removal
+   * clears the attribute (see #doRemove).
+   */
+  #folded = false;
+  /**
+   * The text of this `<text>`'s only child, when the build plugin compiled
+   * away the text node of `<text>{{ value }}</text>` (or of any one
+   * interpolation, `<text>Total: {{ n }}</text>`), so the interpolation
+   * writes this element (see setLoneText): a string while it's drawn as this element's own `text`
+   * attribute, and the raw-text made for it once it can't be.
+   *
+   * A folded run (see #folded) still cost the main thread an Angular text
+   * node and a LynxElement for it, about 4 µs of PrimJS a text on the iOS
+   * Simulator, where a `<text>` binding its `text` attribute costs neither
+   * (#1013). React Lynx's compiler makes the same attribute of a JSX text's
+   * lone expression. So the text is the `<text>`'s own until something would
+   * join it or put it in another text (see #prepareInsert): it then becomes
+   * a folded run (see #makeLoneRun), and everything after sees the folded run
+   * it would have been.
+   */
+  #loneText: string | LynxElement | undefined;
   /**
    * The unique id of #nativeRef, read once when the ref is set: a unique id
    * never changes for the element it names, and asking native again is a
@@ -986,6 +1102,8 @@ export class LynxElement implements BaseLynxElement {
    * crashes the main thread (see create-list-element.ts), so it keys on this.
    */
   get uniqueId(): number {
+    // A raw-text with no native element has no id yet (see #folded).
+    if (this.#nativeRef === undefined) this.#makeRawText();
     return this.#uniqueId;
   }
   tagName = '';
@@ -1408,6 +1526,31 @@ export class LynxElement implements BaseLynxElement {
    * the Lepus engine — see #pendingRemovals / #byNativeId).
    */
   static #pendingTextNormalization = new Set<LynxElement>();
+  /**
+   * Folded runs (see #folded) whose text their <text>'s `text` attribute
+   * hasn't been given yet. Written at the end of the cycle, by
+   * commitPendingTextNormalization, the last pass before every flush, once
+   * the cycle's inserts are in and nothing will unfold them before the
+   * flush.
+   *
+   * Written at once, a value could reach native for the wrong element: Lynx
+   * keeps the element's attribute writes until the flush (`updated_attr_map_`,
+   * `Element::SetAttribute`, Lynx 4.1), and a null queues a reset without
+   * taking the value out. At the flush it applies the value first, and a
+   * `<text>` that has children by then hands it to its first raw-text
+   * (`TextElement::ProcessAttributeForNormalLayoutMode`). A run that folded
+   * and then had a run put before it in one cycle would have shown the first
+   * run's text twice.
+   */
+  static #pendingFoldedText = new Set<LynxElement>();
+  /**
+   * `<text>`s whose lone text (see #loneText) their `text` attribute hasn't
+   * been given yet, written at the end of the cycle with the folded runs'
+   * (see #pendingFoldedText), for the same reason: one that becomes a folded
+   * run and then has a run put before it in the same cycle mustn't have
+   * written its text already.
+   */
+  static #pendingLoneText = new Set<LynxElement>();
 
   /**
    * Elements with attributes removed this cycle, which reach Lynx only when
@@ -1594,7 +1737,10 @@ export class LynxElement implements BaseLynxElement {
     if (elements.length === 0) return;
     LynxElement.#unsettled = [];
     const registry = LynxElement.#byNativeId;
-    for (const el of elements) {
+    // Indexed: a `for…of` makes an iterator result for each element, an
+    // object of PrimJS's heap for every element the cycle made (issue #1012).
+    for (let i = 0; i < elements.length; i++) {
+      const el = elements[i]!;
       const id = el.#uniqueId;
       const entry = registry.get(id);
       if (entry === el) {
@@ -1783,7 +1929,7 @@ export class LynxElement implements BaseLynxElement {
     return element;
   }
 
-  constructor(element: ElementRef) {
+  constructor(element: ElementRef | null) {
     // Every layout read asks for the flush its UI method waits for: an
     // element's (getBoundingClientRect, ResizeObserver) and an
     // IntersectionObserver's, which measures from timers and other events'
@@ -1817,6 +1963,13 @@ export class LynxElement implements BaseLynxElement {
         if (target) target.#noteFieldText(text);
       });
     }
+    // A raw-text made without its native element (see #folded) is
+    // registered when it's given one (see #makeRawText): nothing can look up
+    // an id it doesn't have.
+    if (element === null) {
+      this.#uniqueId = -1;
+      return;
+    }
     this.#nativeRef = element;
     this.#uniqueId = __GetElementUniqueID(element);
     // Register as the canonical wrapper for this native ref. #canonicalFor()
@@ -1826,12 +1979,185 @@ export class LynxElement implements BaseLynxElement {
   }
 
   /**
+   * @internal A raw-text with no native element yet (see #folded), for
+   * LynxDocument.createText().
+   */
+  static rawText(value: string): LynxElement {
+    const el = new LynxElement(null);
+    el.markUnplaced();
+    el.tagName = 'raw-text';
+    el.setInitialText(value);
+    return el;
+  }
+
+  /**
+   * Gives a raw-text made without one (see LynxElement.rawText) its native
+   * element, with the text it shows. A folded one (see #folded) takes its
+   * text out of its parent's `text` attribute and goes in the parent as its
+   * only child, which it is: whatever would put another child there makes
+   * it first (see #prepareInsert).
+   */
+  #makeRawText(): ElementRef {
+    const folded = this.#folded;
+    const ref = __CreateRawText(this.#text ?? '');
+    this.#setNativeRef(ref);
+    if (folded) {
+      const parent = this.#jsParent!.element;
+      // Taken off first: iOS and Android ignore it once the text has a
+      // child, but Lynx's layout in the element (TextElement's content_)
+      // keeps it. A null resets it, as a removed attribute is (see
+      // commitPendingAttributeRemovals). #setNativeRef dropped any text not
+      // written yet (see #pendingFoldedText), so a reset is all native gets
+      // in this flush.
+      __SetAttribute(parent, 'text', null);
+      __AppendElement(parent, ref);
+      // Made outside change detection (a layout read), it reaches native
+      // only with a flush.
+      requestSettleFlush();
+    }
+    return ref;
+  }
+
+  /**
+   * Whether a raw-text with no native element yet, appended here, can fold
+   * into this element's `text` attribute (see #folded): a Lynx or HTML
+   * `<text>` holding nothing else, natively either (a `<q>`'s marks, a static
+   * block's elements), that isn't in another text, whose children would be
+   * inline text, or rebuilt at its next insert. Not on Lynx for Web, whose
+   * `<x-text>` draws no `text` attribute, nor in an app that renders on the
+   * server, whose snapshot has a raw-text for each (see serializeElementTree
+   * and LynxHydrateDocument.createText).
+   */
+  #takesFoldedText(): boolean {
+    return (
+      !__WEB__ &&
+      !__ENABLE_SSR__ &&
+      this.tagName === 'text' &&
+      this.#nativeRef !== undefined &&
+      !this.#anonymous &&
+      !this.#paintingDead &&
+      !this.#quoteMarks &&
+      !this.#staticBlock &&
+      !this.#children?.length &&
+      // Its lone text is its `text` attribute already (see #loneText).
+      typeof this.#loneText !== 'string' &&
+      this.#jsParent?.tagName !== 'text'
+    );
+  }
+
+  /**
+   * Gives this `<text>` the run its lone text would have been (see
+   * #loneText), as Angular's text node would have made it: folded into this
+   * element, which #takesFoldedText allows wherever a lone text is drawn as
+   * the attribute, or a raw-text of its own anywhere else (Lynx for Web, a
+   * text in another text). Its text goes with it, and the attribute's write
+   * waiting for the end of the cycle is the folded run's now. First, where
+   * Angular's text node would have been: anything else in the `<text>` was
+   * put there by something other than its template.
+   */
+  #makeLoneRun(): LynxElement {
+    const text = this.#loneText;
+    const run = LynxElement.rawText(typeof text === 'string' ? text : '');
+    this.#loneText = run;
+    LynxElement.#pendingLoneText.delete(this);
+    const first = this.#children?.[0];
+    if (first) this.insertBefore(run, first);
+    else this.appendChild(run);
+    return run;
+  }
+
+  /**
+   * @internal Sets the text of a `<text>` whose only child, an
+   * interpolation, the build plugin pointed at the `<text>` in place of a
+   * text node (`<text>{{ value }}</text>`, `<text>Total: {{ n }}</text>`),
+   * collapsed as the renderer gives a text node's (see renderer.setValue). Where a
+   * folded run would be drawn, it's this element's `text` attribute, with no
+   * child at all (see #loneText); anywhere else, or once it can't be, it's
+   * the run's.
+   */
+  setLoneText(value: string): void {
+    const text = this.#loneText;
+    if (
+      typeof text === 'string' ||
+      (text === undefined && this.#takesFoldedText())
+    ) {
+      // Noted as setAttribute notes every write (see nativeWriteEpoch).
+      this.#wrote();
+      this.#loneText = value;
+      // Trimmed and written at the end of the cycle, as a folded run's is
+      // (see #pendingFoldedText): alone in its <text>, it's the whole line.
+      LynxElement.#pendingLoneText.add(this);
+      // Set outside change detection, it reaches native only with a flush.
+      requestSettleFlush();
+      return;
+    }
+    (text ?? this.#makeLoneRun()).setAttribute('text', value);
+  }
+
+  /**
+   * Whether this element, going in a parent that isn't a text, changes an
+   * inline context the normalization pass has to settle: it's a text or a
+   * run, except a `<text>` whose only run is folded into it (see #folded),
+   * which was trimmed as its whole context when it folded, and stays it
+   * outside a text. In a text it isn't folded any more (see #prepareInsert),
+   * and the parent's being a text queues the pass anyway. Every `@for` row
+   * of `<text>{{ value }}</text>` is one.
+   */
+  #needsNormalizingIn(): boolean {
+    if (this.tagName === 'raw-text') return true;
+    if (this.tagName !== 'text') return false;
+    // Its lone text is trimmed as the whole line, as a folded run's is.
+    if (typeof this.#loneText === 'string') return false;
+    const children = this.#children;
+    return !(children?.length === 1 && children[0]!.#folded);
+  }
+
+  /**
+   * Folds `child`, a raw-text with no native element, into this <text>'s
+   * `text` attribute (see #folded), which #takesFoldedText allows. Alone in
+   * it, it's the whole inline context, so its edges go now, as #setRawText
+   * does, and it needs no normalization pass: whatever makes it not alone
+   * (an insert beside it, its <text> going in a text) queues one itself.
+   */
+  #fold(child: LynxElement): void {
+    child.#folded = true;
+    const shown = trimTextEdges(child.#rawText ?? '');
+    child.#text = shown;
+    // A <text> with no children has no `text` to clear: an unfold or a
+    // removal took it off (see #makeRawText and #doRemove). Written at the
+    // end of the cycle (see #pendingFoldedText).
+    if (shown !== '') LynxElement.#pendingFoldedText.add(child);
+    this.#adoptChild(child);
+  }
+
+  /**
+   * Writes a raw-text's displayed text where it's drawn: its native element,
+   * or its parent's `text` attribute while it's folded (see #folded). One
+   * with neither, in no tree yet, is made with #text when it needs a native
+   * element.
+   */
+  #writeText(shown: unknown): void {
+    const native = this.#nativeRef;
+    if (native !== undefined) {
+      __SetAttribute(native, 'text', shown);
+    } else if (this.#folded) {
+      // At the end of the cycle (see #pendingFoldedText), from #text, which
+      // the callers set to `shown`.
+      LynxElement.#pendingFoldedText.add(this);
+    }
+  }
+
+  /**
    * Swaps in a new native element (a rebuilt one, or an anchor's other
    * kind) and registers this wrapper under its id, after deregisterNative
    * dropped the old one.
    */
   #setNativeRef(ref: ElementRef): void {
     this.#nativeRef = ref;
+    // Its text is its own element's now (see #folded), and its <text> isn't
+    // given it (see #pendingFoldedText).
+    this.#folded = false;
+    LynxElement.#pendingFoldedText.delete(this);
     this.#uniqueId = __GetElementUniqueID(ref);
     this.#register();
   }
@@ -1843,6 +2169,8 @@ export class LynxElement implements BaseLynxElement {
    * registry doesn't retain wrappers for dead native refs.
    */
   deregisterNative(): void {
+    // A raw-text with no native element was never registered (see #folded).
+    if (this.#nativeRef === undefined) return;
     const id = this.#uniqueId;
     const registry = LynxElement.#byNativeId;
     // Only clear if WE are the registered wrapper — a later element that reused
@@ -1976,7 +2304,9 @@ export class LynxElement implements BaseLynxElement {
     this.#staticBlock = { block, scope };
     // The root's own creation asked for the flush that sends them (see
     // LynxDocument.createElement).
-    if (build) buildStaticBlock(this.element, block, scope);
+    if (build) {
+      buildStaticBlock(this.element, block, scope, this.tagName === 'text');
+    }
   }
 
   /**
@@ -1999,13 +2329,47 @@ export class LynxElement implements BaseLynxElement {
    */
   #setDisplayedText(displayed: string): void {
     if (this.#text === displayed) return;
-    __SetAttribute(this.element, 'text', displayed);
+    this.#writeText(displayed);
     this.#text = displayed;
   }
   setAttribute(name: string, value: any): void {
     // A class, id, data-* or `hidden` asks for no flush itself (see
-    // nativeWriteEpoch). Noted where it is once, for every path below.
-    this.#wrote();
+    // nativeWriteEpoch). Noted where it is once, for every path below: as
+    // #wrote() does, written out, as a call for each attribute of each
+    // element mounted is one too many (issue #1031).
+    nativeWriteEpoch++;
+    if (isBindingListItem()) LynxElement.#noteBindingWrite(this);
+    // A name none of the checks below take, as most are (an image's `mode`
+    // and `src`), goes straight to native (see attributeKind). A removal
+    // goes the long way, as does every write to an apple-sign-in-button,
+    // which draws each of its attributes itself.
+    if (value != null && this.tagName !== 'apple-sign-in-button') {
+      // The cache read here, and the write below rather than
+      // #writePlainAttribute's: each call is one more for each attribute of
+      // each element mounted.
+      const kind = attributeKinds.get(name) ?? attributeKind(name);
+      if (kind !== SPECIAL_ATTRIBUTE) {
+        // An object URL (`URL.createObjectURL(blob)`) names a Blob that
+        // only this thread holds (network/blob.ts), which the native <image>
+        // can't load: it gets the Blob's bytes as a data: URL instead. The
+        // web preview's object URLs are the browser's own, and stay as they
+        // are. (An apple-sign-in-button's `src` is no image's.)
+        if (
+          kind === URL_ATTRIBUTE &&
+          this.tagName === 'image' &&
+          typeof value === 'string' &&
+          value.startsWith('blob:')
+        ) {
+          value = dataURLForObjectURL(value) ?? value;
+        }
+        this.#removedAttributes?.delete(name);
+        __SetAttribute(this.element, name, value);
+        // See #writePlainAttribute.
+        if (!isInsideChangeDetection()) requestSettleFlush();
+        (this.#attrs ??= new Map()).set(name, value);
+        return;
+      }
+    }
     // A raw-text's text (renderer.setValue), the commonest write there is:
     // none of the names below is `text`, so it skips their checks.
     if (name === 'text' && this.tagName === 'raw-text') {
@@ -2171,17 +2535,6 @@ export class LynxElement implements BaseLynxElement {
       ) {
         value = sanitizeSvgContent(value);
       }
-      // An object URL (`URL.createObjectURL(blob)`) names a Blob that only
-      // this thread holds (network/blob.ts), which the native <image> can't
-      // load: it gets the Blob's bytes as a data: URL instead. The web
-      // preview's object URLs are the browser's own, and stay as they are.
-      if (
-        this.tagName === 'image' &&
-        (name === 'src' || name === 'placeholder') &&
-        typeof value === 'string'
-      ) {
-        value = dataURLForObjectURL(value) ?? value;
-      }
       if (name === 'accessibility-traits') {
         this.#ownTraits = value ?? null;
         value = withAddedTraits(this.#ownTraits, this.#addedTraits);
@@ -2191,20 +2544,12 @@ export class LynxElement implements BaseLynxElement {
         (this.#removedAttributes ??= new Set()).add(name);
         LynxElement.#pendingAttributeRemovals.add(this);
         requestSettleFlush();
-      } else {
-        this.#removedAttributes?.delete(name);
-        __SetAttribute(this.element, name, value);
-        // Set outside change detection (from a timer, a promise, a gesture),
-        // it reaches native only with a flush (see scheduleSettleFlush).
-        // setAttribute() noted where the write was.
-        requestSettleFlush();
-      }
-      // Mirror for recreation. removeAttribute() funnels here with value=null,
-      // so drop the key then rather than replaying a cleared attribute.
-      if (value == null) {
+        // Mirror for recreation. removeAttribute() funnels here with
+        // value=null, so drop the key then rather than replaying a cleared
+        // attribute.
         this.#attrs?.delete(name);
       } else {
-        (this.#attrs ??= new Map()).set(name, value);
+        this.#writePlainAttribute(name, value);
       }
       if (this.tagName === 'blur-view' && BLUR_MATERIAL_ATTRIBUTES.has(name)) {
         this.updateBlurMaterial();
@@ -2215,6 +2560,22 @@ export class LynxElement implements BaseLynxElement {
         updateAppleSignInButton(this.element, this.#attrs);
       }
     }
+  }
+
+  /**
+   * Writes an attribute native takes as it is, and keeps it for a recreated
+   * element (see #recreateSubtree).
+   */
+  #writePlainAttribute(name: string, value: unknown): void {
+    this.#removedAttributes?.delete(name);
+    __SetAttribute(this.element, name, value);
+    // Set outside change detection (from a timer, a promise, a gesture), it
+    // reaches native only with a flush (see scheduleSettleFlush), which
+    // requestSettleFlush asks for. Inside one, as most writes are, end()
+    // flushes, and setAttribute() counted the write already: so it isn't
+    // called, a call for each attribute of each element mounted.
+    if (!isInsideChangeDetection()) requestSettleFlush();
+    (this.#attrs ??= new Map()).set(name, value);
   }
 
   /**
@@ -2233,6 +2594,20 @@ export class LynxElement implements BaseLynxElement {
    * #708). #rawText holds the untrimmed value, the pass's source.
    */
   #setRawText(value: unknown): void {
+    // Folded into its <text> (see #folded), it's alone there, and the
+    // <text> isn't anonymous: what's below comes down to writing the
+    // trimmed text to the <text>, which an interpolation's every change
+    // does.
+    if (this.#folded && typeof value === 'string') {
+      const shown = trimTextEdges(value);
+      this.#removedAttributes?.delete('text');
+      // At the end of the cycle (see #pendingFoldedText).
+      LynxElement.#pendingFoldedText.add(this);
+      requestSettleFlush();
+      this.#text = shown;
+      this.#rawText = value;
+      return;
+    }
     // Alone in its outermost <text>, as most interpolations are
     // (`<text>{{ name() }}</text>`), it's the whole context: both its edges
     // go, and native gets that once, now, rather than the untrimmed text now
@@ -2240,7 +2615,9 @@ export class LynxElement implements BaseLynxElement {
     // or removal around it later in the cycle queues the pass, which starts
     // again from #rawText. Otherwise #text is the provisional display until
     // the pass corrects it (#setDisplayedText).
-    const soleLeaf = typeof value === 'string' && this.#isSoleTextLeaf();
+    // A folded one is alone in its <text> (see #folded).
+    const soleLeaf =
+      typeof value === 'string' && (this.#folded || this.#isSoleTextLeaf());
     const shown = soleLeaf ? trimTextEdges(value) : value;
     if (shown == null) {
       // At the flush, unless it's set again first: see #removedAttributes.
@@ -2248,7 +2625,7 @@ export class LynxElement implements BaseLynxElement {
       LynxElement.#pendingAttributeRemovals.add(this);
     } else {
       this.#removedAttributes?.delete('text');
-      __SetAttribute(this.element, 'text', shown);
+      this.#writeText(shown);
     }
     // Set outside change detection (from a timer, a promise, a gesture), it
     // reaches native only with a flush (see scheduleSettleFlush).
@@ -3531,8 +3908,9 @@ export class LynxElement implements BaseLynxElement {
   #renewQuoteMark(): ElementRef {
     this.deregisterNative();
     // #setQuoteDepth gave it its text when its <q> was made.
-    this.#setNativeRef(__CreateRawText(this.#text as string));
-    return this.#nativeRef;
+    const ref = __CreateRawText(this.#text as string);
+    this.#setNativeRef(ref);
+    return ref;
   }
 
   /**
@@ -3684,11 +4062,98 @@ export class LynxElement implements BaseLynxElement {
     // of this element first (see #prepareInsert), and Lynx then can't find
     // the reference among the children and inserts nothing.
     if (newChild === refChild) return;
+    if (refChild !== null && this.#appendRow(newChild, refChild)) return;
     if (this.#holdsFlow()) {
       this.#flowInsert(newChild, refChild);
     } else {
       this.#attach(newChild, refChild);
     }
+  }
+
+  /**
+   * Inserts `newChild` the way an `@for` puts each row of a screen it builds
+   * in, and returns whether it did: a new element with nothing in it yet (a
+   * row's view or image) going before the anchor of a tail this element has
+   * out of place natively (see #appendsBeforeTail), so it's appended. It's
+   * what #flowInsert and #attach do for it, with the checks they make read
+   * here as fields: each of the dozen calls they make for it does nothing
+   * for such an element, and on PrimJS a call costs more than the work.
+   * With it, a screen of 15,000 views took about 8% less JavaScript to
+   * build under `node --jitless` (benchmarks/harness/node-mount.mjs), and
+   * mounted 7% faster on the iOS Simulator (issue #1012). Anything else
+   * takes the general path.
+   */
+  #appendRow(newChild: LynxElement, refChild: LynxElement): boolean {
+    if (__WEB__) return false;
+    // New, with nothing in it: in no parent to move it from (see
+    // #prepareInsert), and nothing in it that could form a cycle (see
+    // #wouldFormCycle) or that its new parent changes.
+    if (newChild.#jsParent !== undefined || newChild.#children !== null) {
+      return false;
+    }
+    // The tail it goes before is out of place already (see
+    // #appendsBeforeTail), which it never is in a text, an anonymous text or
+    // a <q>, nor outside change detection.
+    const displaced = LynxElement.#displacedTails.get(this);
+    if (
+      displaced === undefined ||
+      displaced[0] !== refChild ||
+      refChild.#jsParent !== this ||
+      !isInsideChangeDetection()
+    ) {
+      return false;
+    }
+    // Neither text nor an inline tag, which flow and are normalized (see
+    // #flowInsert and #needsNormalizingIn), nor an anchor, nor an element
+    // that passes or reads what's around it.
+    const tag = newChild.tagName;
+    if (
+      tag === 'comment' ||
+      tag === 'raw-text' ||
+      tag === 'text' ||
+      tag === 'list' ||
+      newChild === this ||
+      newChild.#folded ||
+      newChild.#inlineFlow ||
+      newChild.#webText ||
+      newChild.#passesTextStyles ||
+      newChild.#passedSizeSeen !== undefined ||
+      newChild.#quoteMarks !== null ||
+      newChild.#holdsQuote ||
+      newChild.#staticBlock !== null ||
+      newChild.#destroyed ||
+      newChild.#paintingDead
+    ) {
+      return false;
+    }
+    // No raw-text folded into this element needs a native one first (see
+    // #prepareInsert): a parent with a tail out of place is no text.
+    const children = this.#children!;
+    // From the end, where the tail is: a few anchors and elements at most.
+    const at = children.lastIndexOf(refChild);
+    /* v8 ignore next -- refChild is a child here (its #jsParent is this) */
+    if (at < 0) return false;
+    // Angular may have asked for its removal before putting it in (see
+    // #cancelPendingRemoval), which the size tells without hashing it.
+    const removals = LynxElement.#pendingRemovals;
+    if (removals.size !== 0) removals.delete(newChild);
+    // Both have native elements already: neither is a raw-text (see
+    // `element`), so the getter's check is skipped.
+    __AppendElement(this.#nativeRef!, newChild.#nativeRef!);
+    newChild.#jsParent = this;
+    // In before the tail, which moves up one: a step for each of its few
+    // children, where splice() makes an array of what it removes (and the
+    // build's Array.prototype.splice, which clears the slots an array
+    // vacates for PrimJS's collector, an arguments object too).
+    children.push(refChild);
+    for (let i = children.length - 1; i > at; i--)
+      children[i] = children[i - 1]!;
+    children[at] = newChild;
+    // As #flowInsert, for loose text already in this element.
+    if (this.#hasFlow && this.#holdsFlow()) {
+      LynxElement.#pendingFlow.add(this);
+    }
+    return true;
   }
 
   /**
@@ -3726,7 +4191,7 @@ export class LynxElement implements BaseLynxElement {
       }
       if (moving) newChild.#restartWebLayoutChanges();
       this.#adoptChild(newChild, refChild);
-      if (isTextish(this) || isTextish(newChild)) {
+      if (isTextish(this) || newChild.#needsNormalizingIn()) {
         LynxElement.#enqueueTextNormalization(newChild);
       }
     }
@@ -3939,6 +4404,22 @@ export class LynxElement implements BaseLynxElement {
   appendChild(newChild: LynxElement): void {
     this.#wroteChild(newChild);
     if (newChild.isRootPageElement) return;
+    // The commonest insert there is, `<text>{{ value }}</text>`'s text going
+    // in its new <text>: a raw-text in no tree, with no native element,
+    // folds into the <text> (see #folded) without #prepareInsert's checks
+    // for an element that has a parent or a native element.
+    if (
+      newChild.#jsParent === undefined &&
+      newChild.#nativeRef === undefined &&
+      this.#takesFoldedText()
+    ) {
+      // Taken out by Angular earlier in the cycle, and back (see
+      // #prepareInsert).
+      newChild.#cancelPendingRemoval();
+      newChild.#keepIfDestroyed();
+      this.#fold(newChild);
+      return;
+    }
     if (this.#holdsFlow()) {
       this.#flowInsert(newChild, null);
     } else {
@@ -3981,6 +4462,27 @@ export class LynxElement implements BaseLynxElement {
    * has no parent, and pays no native call more for it.
    */
   #prepareInsert(newParent: LynxElement): ElementRef | null {
+    // A folded raw-text (see #folded) is no longer its parent's only child
+    // once this goes in beside it, nor this one once it moves, nor drawn by
+    // an inline text on Android once its <text> goes in another: each takes
+    // a native raw-text first, so the insert below finds the native tree it
+    // expects.
+    if (this.#folded) this.#makeRawText();
+    // A lone text (see #loneText) becomes the folded run it would have been
+    // first, which the checks below then give a raw-text: in `newParent`,
+    // beside this, or in this, going in a text.
+    if (typeof newParent.#loneText === 'string') newParent.#makeLoneRun();
+    if (newParent.tagName === 'text' && typeof this.#loneText === 'string') {
+      this.#makeLoneRun();
+    }
+    const siblings = newParent.#children;
+    if (siblings?.length === 1 && siblings[0]!.#folded) {
+      siblings[0]!.#makeRawText();
+    }
+    if (newParent.tagName === 'text' && this.#children?.length === 1) {
+      const only = this.#children[0]!;
+      if (only.#folded) only.#makeRawText();
+    }
     // A move out of a parent, or within it, changes the parent's children.
     LynxElement.#settleTailIn(this.#jsParent);
     this.#cancelPendingRemoval();
@@ -4005,6 +4507,13 @@ export class LynxElement implements BaseLynxElement {
     // Guard against a cycle-forming attach (see wouldFormCycle) — the same hang
     // insertBefore protects against.
     if (this.#wouldFormCycle(newChild)) return;
+    // A raw-text with no native element yet, alone in this <text>, is drawn
+    // as its `text` attribute (see #folded). appendChild folds most of them
+    // itself; this is an insert before nothing.
+    if (newChild.#nativeRef === undefined && this.#takesFoldedText()) {
+      this.#fold(newChild);
+      return;
+    }
     const moving = isWebMove(newChild);
     if (from) __RemoveElement(from, newChild.element);
     // A <q>'s children go before its closing mark (see markQuote).
@@ -4021,7 +4530,7 @@ export class LynxElement implements BaseLynxElement {
     // #pendingTextNormalization). Enqueue newChild; the pass resolves it to the
     // outermost text root, so this covers both a run joining a text and a text
     // root being attached elsewhere.
-    if (isTextish(this) || isTextish(newChild)) {
+    if (isTextish(this) || newChild.#needsNormalizingIn()) {
       LynxElement.#enqueueTextNormalization(newChild);
     }
   }
@@ -4742,10 +5251,14 @@ export class LynxElement implements BaseLynxElement {
     LynxElement.#settleDisplacedTails();
     LynxElement.#tailInserts.clear();
     noteFlush();
-    if (LynxElement.#pendingClasses.size === 0) return;
-    const elements = [...LynxElement.#pendingClasses];
-    LynxElement.#pendingClasses.clear();
-    for (const el of elements) el.#writeDeferredClasses();
+    const pending = LynxElement.#pendingClasses;
+    if (pending.size === 0) return;
+    // Straight from the set, which each write takes its element out of (see
+    // #writeDeferredClasses), as forEach allows: a copy made with a spread
+    // made an iterator result for each element, an object of PrimJS's heap
+    // for every row of a screen built in one cycle (issue #1012).
+    pending.forEach((el) => el.#writeDeferredClasses());
+    pending.clear();
   }
 
   /**
@@ -4800,7 +5313,9 @@ export class LynxElement implements BaseLynxElement {
       // Queued only by a removal, which made the set.
       const removed = el.#removedAttributes!;
       for (const name of removed) {
-        __SetAttribute(el.element, name, null);
+        // A raw-text's own, which may be its parent's (see #folded).
+        if (name === 'text' && el.tagName === 'raw-text') el.#writeText(null);
+        else __SetAttribute(el.element, name, null);
       }
       removed.clear();
     }
@@ -4949,7 +5464,51 @@ export class LynxElement implements BaseLynxElement {
   }
 
   static commitPendingTextNormalization(): void {
-    if (LynxElement.#pendingTextNormalization.size === 0) return;
+    if (LynxElement.#pendingTextNormalization.size > 0) {
+      LynxElement.#normalizeDirtyTexts();
+    }
+    // Last, as the pass above may write a folded run's text.
+    if (LynxElement.#pendingFoldedText.size > 0) {
+      LynxElement.#commitFoldedText();
+    }
+    if (LynxElement.#pendingLoneText.size > 0) {
+      LynxElement.#commitLoneText();
+    }
+  }
+
+  /**
+   * Gives each `<text>` with a lone text (see #loneText) its `text`
+   * attribute, trimmed as a whole line, as a folded run's is (see #fold). One
+   * whose text became a run meanwhile was taken out of the set, and one
+   * removed is given it when it's rebuilt (see #recreateSubtree).
+   */
+  static #commitLoneText(): void {
+    const texts = LynxElement.#pendingLoneText;
+    for (const el of texts) {
+      const text = el.#loneText;
+      if (typeof text === 'string' && !el.#paintingDead) {
+        __SetAttribute(el.element, 'text', trimTextEdges(text));
+      }
+    }
+    texts.clear();
+  }
+
+  /**
+   * Gives each folded run's <text> its `text` attribute, now that the
+   * cycle's inserts are in (see #pendingFoldedText). A run that unfolded or
+   * left meanwhile was taken out of the set.
+   */
+  static #commitFoldedText(): void {
+    const runs = [...LynxElement.#pendingFoldedText];
+    LynxElement.#pendingFoldedText.clear();
+    for (const run of runs) {
+      // What it shows: set by its fold, its value or the normalization pass
+      // (a removed value shows '').
+      __SetAttribute(run.#jsParent!.element, 'text', run.#text);
+    }
+  }
+
+  static #normalizeDirtyTexts(): void {
     const dirty = [...LynxElement.#pendingTextNormalization];
     LynxElement.#pendingTextNormalization.clear();
     const roots = new Set<LynxElement>();
@@ -5229,6 +5788,9 @@ export class LynxElement implements BaseLynxElement {
   #doRemove(): void {
     // Its parent's tail goes back first: this may be in it.
     LynxElement.#settleTailIn(this.#jsParent);
+    // A raw-text with no native element and no parent is in no tree (see
+    // #folded): there's nothing to take out.
+    if (this.#nativeRef === undefined && !this.#folded) return;
     // The native parent, not parentNode()'s wrapper: the parent may have been
     // released already (an ancestor's removal earlier in this commit released
     // the subtree), and looking it up would register a new wrapper for it.
@@ -5291,7 +5853,16 @@ export class LynxElement implements BaseLynxElement {
     // While the element is still in the tree, the animations under it that
     // iOS's platform animator would keep running (see #endPlatformAnimations).
     if (LynxElement.#platformAnimated.size > 0) this.#endPlatformAnimations();
-    __RemoveElement(parent, this.element);
+    if (this.#folded) {
+      // Its text was its parent's `text` attribute (see #folded), which goes
+      // with it. It's rebuilt with a native element of its own if it comes
+      // back, as any removed element is (see #recreateSubtree).
+      this.#folded = false;
+      LynxElement.#pendingFoldedText.delete(this);
+      __SetAttribute(parent, 'text', null);
+    } else {
+      __RemoveElement(parent, this.element);
+    }
     // The native painting nodes of this element and its entire subtree are now
     // gone (Lynx tears them down for a non-move removal — is_move=false). Unlink
     // from the JS parent and mark the subtree painting-dead so the next re-insert
@@ -5538,6 +6109,10 @@ export class LynxElement implements BaseLynxElement {
         if (name === 'enable-new-animator') this.#notePlatformAnimator(value);
       }
     }
+    // Its lone text went with its old element (see #loneText).
+    if (typeof this.#loneText === 'string') {
+      LynxElement.#pendingLoneText.add(this);
+    }
     // A drawn Apple button's new parts, drawn as its attributes ask.
     if (this.tagName === 'apple-sign-in-button') {
       updateAppleSignInButton(fresh, this.#attrs);
@@ -5595,7 +6170,12 @@ export class LynxElement implements BaseLynxElement {
     // A static block's elements went with the old element: they have no
     // wrappers to rebuild them, so the block builds them again.
     if (this.#staticBlock) {
-      buildStaticBlock(fresh, this.#staticBlock.block, this.#staticBlock.scope);
+      buildStaticBlock(
+        fresh,
+        this.#staticBlock.block,
+        this.#staticBlock.scope,
+        this.tagName === 'text',
+      );
     }
     // Its loose text changed while it was out (see commitPendingFlow).
     if (this.#regroupWhenRecreated) {
@@ -5639,6 +6219,9 @@ export class LynxElement implements BaseLynxElement {
   nextSibling(): LynxElement | null {
     // If in a virtual tree, use virtual sibling tracking
     if (this._virtualParent) return this._virtualNext;
+    // A folded raw-text is its <text>'s only child, and the <text> isn't
+    // anonymous (see #folded).
+    if (this.#folded) return null;
     // Native's order, which has a tail out of place until the end of the
     // cycle (see #appendsBeforeTail). All of them, not just #jsParent's:
     // a hydrated element has none, and its native parent may be one.

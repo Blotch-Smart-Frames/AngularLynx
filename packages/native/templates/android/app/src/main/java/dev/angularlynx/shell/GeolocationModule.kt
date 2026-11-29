@@ -167,18 +167,19 @@ class GeolocationModule : LynxContextModule {
             ?: DEFAULT_TIMEOUT_MS
         val maximumAge = options?.getDouble("maximumAge", 0.0)?.toLong() ?: 0L
         whenPermitted(reply) { manager ->
+            // The oldest fix that answers, for a fix Android already has and
+            // one a provider hands over first alike: one from before the
+            // request only within maximumAge. Not getCurrentLocation(), which
+            // takes any fix from the last few seconds, older than a maximumAge
+            // of 0 allows.
+            val oldest = SystemClock.elapsedRealtimeNanos() - maximumAge * 1_000_000
             if (maximumAge > 0) {
-                lastKnown(manager)?.takeIf { ageMillis(it) <= maximumAge }?.let {
+                lastKnown(manager)?.takeIf { it.elapsedRealtimeNanos >= oldest }?.let {
                     return@whenPermitted reply.ok(JavaOnlyMap().apply { putMap("position", position(it)) })
                 }
             }
             val provider = provider(manager, precise)
                 ?: return@whenPermitted reply.fail(OFF, OFF_MESSAGE)
-            // The oldest fix that answers: one from before the request, which
-            // a provider can hand over first, only within maximumAge. Not
-            // getCurrentLocation(), which takes any fix from the last few
-            // seconds, older than a maximumAge of 0 allows.
-            val oldest = SystemClock.elapsedRealtimeNanos() - maximumAge * 1_000_000
             lateinit var deadline: Runnable
             val listener = object : LocationListenerCompat {
                 override fun onLocationChanged(found: Location) {
@@ -198,7 +199,15 @@ class GeolocationModule : LynxContextModule {
             val request = LocationRequestCompat.Builder(0L)
                 .setQuality(quality(precise))
                 .build()
-            LocationManagerCompat.requestLocationUpdates(manager, provider, request, executor, listener)
+            try {
+                LocationManagerCompat.requestLocationUpdates(manager, provider, request, executor, listener)
+            } catch (error: RuntimeException) {
+                // A permission taken back meanwhile throws: nothing is left
+                // waiting for a deadline that answers nobody.
+                requests -= listener
+                location.removeCallbacks(deadline)
+                throw error
+            }
         }
     }
 
@@ -386,9 +395,6 @@ class GeolocationModule : LynxContextModule {
         manager.getProviders(true)
             .mapNotNull { manager.getLastKnownLocation(it) }
             .maxByOrNull { it.elapsedRealtimeNanos }
-
-    private fun ageMillis(found: Location): Long =
-        (SystemClock.elapsedRealtimeNanos() - found.elapsedRealtimeNanos) / 1_000_000
 
     /** Ends every watch, as Location turning off does. */
     private fun endWatches(failure: Failure) {

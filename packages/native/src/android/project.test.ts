@@ -25,6 +25,7 @@ import {
   ANDROID_SHARE_TARGET_SOURCE,
   ANDROID_TRACKING_SOURCE,
   ANDROID_NFC_SOURCE,
+  ANDROID_AUDIO_RECORDER_SOURCE,
   ANDROID_WIFI_SOURCE,
   ANDROID_GEOLOCATION_SOURCE,
   ANDROID_MOTION_SOURCE,
@@ -898,6 +899,38 @@ describe('androidGenerator', () => {
     expect(read('app/src/main/AndroidManifest.xml')).not.toContain('LOCATION');
   });
 
+  it('keeps the audio recorder and its registration only in an app with permissions.microphone', () => {
+    const module = path.join(dir, ANDROID_AUDIO_RECORDER_SOURCE);
+    const activity = path.join(
+      dir,
+      'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+    );
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+    };
+
+    generate({ permissions: { microphone: 'Records voice notes' } });
+    expect(existsSync(module)).toBe(true);
+    const activitySource = readFileSync(activity, 'utf8');
+    expect(activitySource).toContain(
+      'registerModule(AudioRecorderModule.NAME, AudioRecorderModule::class.java, permissionHost)',
+    );
+    expect(
+      readFileSync(path.join(dir, 'app/src/main/AndroidManifest.xml'), 'utf8'),
+    ).toContain('android.permission.RECORD_AUDIO');
+
+    generate({});
+    expect(existsSync(module)).toBe(false);
+    const kept = readFileSync(activity, 'utf8');
+    expect(kept).not.toContain('AudioRecorderModule');
+    expect(kept).not.toContain('angular-lynx:audio-recorder');
+    expect(kept).toContain('// angular-lynx:canvas');
+  });
+
   it("writes the shortcuts' resources, which the launcher activity points Android to", () => {
     const xml = path.join(dir, 'app/src/main/res/xml/shortcuts.xml');
     const strings = path.join(dir, 'app/src/main/res/values/shortcuts.xml');
@@ -1012,6 +1045,7 @@ describe('androidGenerator.leaveOut', () => {
       tracking: 'Shows you ads',
       nfc: 'Reads cards',
       savePhotos: 'Save',
+      microphone: 'Records voice notes',
       location: 'Shows shops near you',
     },
     filePicker: true,

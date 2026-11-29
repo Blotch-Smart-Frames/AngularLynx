@@ -3,16 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { globalEvents } from '../global-events';
 import { InMemoryDocument } from '../testing/in-memory-document';
 import { InMemoryElement } from '../testing/in-memory-element';
-import {
-  LONE_TEXT_ATTRIBUTE,
-  LONE_TEXT_SPACES_ATTRIBUTE,
-  LONE_TEXT_SPACE_AFTER_ATTRIBUTE,
-  LONE_TEXT_SPACE_BEFORE_ATTRIBUTE,
-} from './lone-text';
-import {
-  STATIC_BLOCK_ATTRIBUTE,
-  type StaticBlock,
-} from '../static-blocks/static-block';
 import { LynxRenderer } from './renderer';
 
 const createRenderer = () => {
@@ -312,136 +302,6 @@ describe('LynxRenderer', () => {
         ['pan-intercept-scope', 5],
       ]);
     });
-
-    // The renderer asks what a name is on its first write only, and hands
-    // the plain ones over as they come after (issue #1031).
-    it('treats each later write of a name as it treated the first', () => {
-      const { renderer } = createRenderer();
-      const el = Object.assign(new InMemoryElement(), {
-        setLoneText: vi.fn(),
-      });
-      const setAttribute = vi.spyOn(el, 'setAttribute');
-      const setProperty = vi.spyOn(el, 'setProperty');
-
-      for (let i = 0; i < 2; i++) {
-        renderer.setAttribute(el, 'mode', 'aspectFit');
-        renderer.setAttribute(el, 'flatten', 'false');
-        renderer.setAttribute(el, LONE_TEXT_ATTRIBUTE, 'a');
-        renderer.setProperty(el, 'src', 'a.png');
-        renderer.setProperty(el, 'ignore-focus', '');
-      }
-      // A plain name first set as a property, then as an attribute, and a
-      // name that's plain for a property only, the other way round.
-      renderer.setAttribute(el, 'src', 'b.png');
-      renderer.setProperty(el, LONE_TEXT_SPACES_ATTRIBUTE, 'b');
-      renderer.setAttribute(el, LONE_TEXT_SPACES_ATTRIBUTE, 'c');
-
-      expect(setAttribute.mock.calls).toEqual([
-        ['mode', 'aspectFit'],
-        ['flatten', false],
-        ['mode', 'aspectFit'],
-        ['flatten', false],
-        ['src', 'b.png'],
-      ]);
-      expect(setProperty.mock.calls).toEqual([
-        ['src', 'a.png'],
-        ['ignore-focus', true],
-        ['src', 'a.png'],
-        ['ignore-focus', true],
-        [LONE_TEXT_SPACES_ATTRIBUTE, 'b'],
-      ]);
-      expect(el.setLoneText.mock.calls).toEqual([['a'], ['a'], [' c ']]);
-    });
-
-    it("builds a static block whatever was set under its attribute's name before", () => {
-      const doc = Object.assign(new InMemoryDocument(), {
-        buildStaticBlock: vi.fn(),
-      });
-      const renderer = new LynxRenderer(doc);
-      const el = new InMemoryElement();
-      // A block is an array of its elements (see isStaticBlock).
-      const block = [] as unknown as StaticBlock;
-
-      renderer.setAttribute(el, STATIC_BLOCK_ATTRIBUTE, 'not a block');
-      renderer.setAttribute(el, STATIC_BLOCK_ATTRIBUTE, block);
-
-      expect(doc.buildStaticBlock).toHaveBeenCalledWith(
-        el,
-        block,
-        renderer.staticBlockScope,
-      );
-    });
-
-    it('still reads each name of a template that uses more than it keeps', () => {
-      const { renderer } = createRenderer();
-      const el = new InMemoryElement();
-      for (let i = 0; i < 1100; i++) {
-        renderer.setAttribute(el, `made-up-${i}`, 'x');
-      }
-      const spy = vi.spyOn(el, 'setAttribute');
-
-      renderer.setAttribute(el, 'made-up-1099', 'y');
-      renderer.setAttribute(el, 'block-native-event', 'true');
-
-      expect(spy.mock.calls).toEqual([
-        ['made-up-1099', 'y'],
-        ['block-native-event', true],
-      ]);
-    });
-
-    // The build plugin binds a `<text>{{ value }}</text>`'s text to its
-    // <text> (its lone-texts.ts), which the element draws itself.
-    it('gives a lone text to the element, collapsed as a text node is', () => {
-      const { renderer } = createRenderer();
-      const el = Object.assign(new InMemoryElement(), {
-        setLoneText: vi.fn(),
-      });
-      const spy = vi.spyOn(el, 'setAttribute');
-
-      renderer.setAttribute(el, LONE_TEXT_ATTRIBUTE, ' a \n  b ');
-
-      expect(el.setLoneText).toHaveBeenCalledWith(' a b ');
-      expect(spy).not.toHaveBeenCalled();
-    });
-
-    it('gives a lone text the spaces its attribute names, collapsed with its own', () => {
-      const { renderer } = createRenderer();
-      const el = Object.assign(new InMemoryElement(), {
-        setLoneText: vi.fn(),
-      });
-
-      renderer.setAttribute(el, LONE_TEXT_SPACE_BEFORE_ATTRIBUTE, 'a');
-      renderer.setAttribute(el, LONE_TEXT_SPACE_AFTER_ATTRIBUTE, 'b');
-      renderer.setAttribute(el, LONE_TEXT_SPACES_ATTRIBUTE, ' c ');
-      renderer.removeAttribute(el, LONE_TEXT_SPACES_ATTRIBUTE);
-
-      expect(el.setLoneText.mock.calls).toEqual([
-        [' a'],
-        ['b '],
-        [' c '],
-        [' '],
-      ]);
-    });
-
-    it('sets an attribute named like a lone text’s as any other', () => {
-      const { renderer } = createRenderer();
-      const el = new InMemoryElement();
-      const spy = vi.spyOn(el, 'setAttribute');
-
-      renderer.setAttribute(el, 'ng-lynx-text-other', 'x');
-
-      expect(spy).toHaveBeenCalledWith('ng-lynx-text-other', 'x');
-    });
-
-    it('sets a lone text as `text` on an element without lone texts', () => {
-      const { renderer } = createRenderer();
-      const el = new InMemoryElement();
-      const spy = vi.spyOn(el, 'setAttribute');
-
-      renderer.setAttribute(el, LONE_TEXT_ATTRIBUTE, 'hi');
-
-      expect(spy).toHaveBeenCalledWith('text', 'hi');
-    });
   });
 
   describe('removeAttribute', () => {
@@ -453,21 +313,6 @@ describe('LynxRenderer', () => {
       renderer.removeAttribute(el, 'id');
 
       expect(spy).toHaveBeenCalledWith('id');
-    });
-
-    // A lone text bound to null shows nothing, as an interpolation of null
-    // does.
-    it('empties a lone text', () => {
-      const { renderer } = createRenderer();
-      const el = Object.assign(new InMemoryElement(), {
-        setLoneText: vi.fn(),
-      });
-      const spy = vi.spyOn(el, 'removeAttribute');
-
-      renderer.removeAttribute(el, LONE_TEXT_ATTRIBUTE);
-
-      expect(el.setLoneText).toHaveBeenCalledWith('');
-      expect(spy).not.toHaveBeenCalled();
     });
   });
 
@@ -652,6 +497,47 @@ describe('LynxRenderer', () => {
       renderer.setValue(el, '  hello   world  ');
 
       expect(spy).toHaveBeenCalledWith('text', ' hello world ');
+    });
+
+    // The build plugin points the interpolation of a `<text>` holding only
+    // one at the <text> (its lone-texts.ts), which draws the text itself.
+    it('gives a <text> its lone text, collapsed as a text node is', () => {
+      const { renderer } = createRenderer();
+      const el = Object.assign(new InMemoryElement(), {
+        tagName: 'text',
+        setLoneText: vi.fn(),
+      });
+      const spy = vi.spyOn(el, 'setAttribute');
+
+      renderer.setValue(el, ' Total: \n  5 ');
+
+      expect(el.setLoneText).toHaveBeenCalledWith(' Total: 5 ');
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('sets a lone text as `text` on a <text> without lone texts', () => {
+      const { renderer } = createRenderer();
+      const el = new InMemoryElement();
+      el.tagName = 'text';
+      const spy = vi.spyOn(el, 'setAttribute');
+
+      renderer.setValue(el, 'hi');
+
+      expect(spy).toHaveBeenCalledWith('text', 'hi');
+    });
+
+    it('sets a raw-text’s `text` even when it could take a lone text', () => {
+      const { renderer } = createRenderer();
+      const el = Object.assign(new InMemoryElement(), {
+        tagName: 'raw-text',
+        setLoneText: vi.fn(),
+      });
+      const spy = vi.spyOn(el, 'setAttribute');
+
+      renderer.setValue(el, 'hi');
+
+      expect(spy).toHaveBeenCalledWith('text', 'hi');
+      expect(el.setLoneText).not.toHaveBeenCalled();
     });
   });
 

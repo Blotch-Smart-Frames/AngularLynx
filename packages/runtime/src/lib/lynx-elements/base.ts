@@ -97,12 +97,6 @@ export const templateAttributeValue = (
 };
 
 /**
- * Whether templateAttributeValue changes a template's value for `name`.
- */
-export const hasTemplateTransform = (name: string): boolean =>
-  INPUT_TRANSFORMS.has(name);
-
-/**
  * @Directive() is required so that ng-packagr's Angular partial compiler
  * recognizes this base class as an Angular artifact. The selector is left
  * empty — the class is never used directly as a directive.

@@ -219,6 +219,20 @@ describe('renderEjectedProject', () => {
     }
   });
 
+  it('has the audio recorder only when the app sets permissions.microphone', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/AudioRecorderModule.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/AudioRecorderModule.kt`],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(
+        render(platform, undefined, {
+          permissions: { microphone: 'Records voice notes' },
+        }).has(module),
+      ).toBe(true);
+    }
+  });
+
   // Sign in with Apple is iOS's alone: the Android shell has no module.
   it('has the Sign in with Apple module and its entitlement only when the app sets signInWithApple', () => {
     const ejected = render('ios');

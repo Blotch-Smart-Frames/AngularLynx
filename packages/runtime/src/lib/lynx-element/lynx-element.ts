@@ -1073,8 +1073,9 @@ export class LynxElement implements BaseLynxElement {
   #folded = false;
   /**
    * The text of this `<text>`'s only child, when the build plugin compiled
-   * `<text>{{ value }}</text>` to a binding of LONE_TEXT_ATTRIBUTE (see
-   * setLoneText): a string while it's drawn as this element's own `text`
+   * away the text node of `<text>{{ value }}</text>` (or of any one
+   * interpolation, `<text>Total: {{ n }}</text>`), so the interpolation
+   * writes this element (see setLoneText): a string while it's drawn as this element's own `text`
    * attribute, and the raw-text made for it once it can't be.
    *
    * A folded run (see #folded) still cost the main thread an Angular text
@@ -2066,9 +2067,10 @@ export class LynxElement implements BaseLynxElement {
   }
 
   /**
-   * @internal Sets the text of a `<text>` whose only child the build plugin
-   * compiled to LONE_TEXT_ATTRIBUTE (`<text>{{ value }}</text>`), collapsed
-   * as the renderer gives a text node's (see renderer.setValue). Where a
+   * @internal Sets the text of a `<text>` whose only child, an
+   * interpolation, the build plugin pointed at the `<text>` in place of a
+   * text node (`<text>{{ value }}</text>`, `<text>Total: {{ n }}</text>`),
+   * collapsed as the renderer gives a text node's (see renderer.setValue). Where a
    * folded run would be drawn, it's this element's `text` attribute, with no
    * child at all (see #loneText); anywhere else, or once it can't be, it's
    * the run's.

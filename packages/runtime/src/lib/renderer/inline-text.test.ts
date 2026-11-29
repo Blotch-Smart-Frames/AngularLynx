@@ -23,7 +23,16 @@ import {
   provideZonelessChangeDetection,
   RendererFactory2,
   signal,
+  type Type,
   ViewEncapsulation,
+  ɵɵadvance,
+  ɵɵdefineComponent,
+  ɵɵelementEnd,
+  ɵɵelementStart,
+  ɵɵtext,
+  ɵɵtextInterpolate,
+  ɵɵtextInterpolate1,
+  ɵɵtextInterpolate2,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
@@ -327,54 +336,131 @@ class ToggleHost {
 }
 
 /**
- * A `<text>{{ label() }}</text>` as the build plugin compiles it: the text
- * bound to its <text> (its lone-texts.ts), with no text node.
+ * Gives `type` the definition Angular's compiler writes for a component, with
+ * its template function as the build plugin's lone-texts.ts leaves it: the
+ * text node of a `<text>` holding only an interpolation taken out, and the
+ * interpolation, as Angular compiled it, writing the `<text>`. These tests
+ * compile their other templates with JIT, which the plugin never sees.
  */
-@Component({
-  selector: 'lone-host',
-  standalone: true,
-  encapsulation: ViewEncapsulation.None,
-  schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  template: `<text class="lone" [attr.ng-lynx-text]="label()"></text>`,
-})
+const defineCompiled = <T>(
+  type: Type<T>,
+  definition: Omit<Parameters<typeof ɵɵdefineComponent<T>>[0], 'type'>,
+): void => {
+  Object.assign(type, {
+    ɵfac: () => new type(),
+    ɵcmp: ɵɵdefineComponent({ ...definition, type }),
+  });
+};
+
+/**
+ * `<text class="lone">{{ label() }}</text>`, as the build plugin compiles it.
+ */
 class LoneHost {
   readonly label = signal<string | null>('');
 }
+defineCompiled(LoneHost, {
+  selectors: [['lone-host']],
+  decls: 2,
+  vars: 1,
+  consts: [[1, 'lone']],
+  template: (rf, ctx) => {
+    if (rf & 1) {
+      ɵɵelementStart(0, 'text', 0);
+      ɵɵelementEnd();
+    }
+    if (rf & 2) {
+      ɵɵtextInterpolate(ctx.label());
+    }
+  },
+  encapsulation: ViewEncapsulation.None,
+});
 
 /**
- * A lone text projected into another <text>, where it can't be the
- * <text>'s attribute.
+ * `<text class="lone">Done: {{ done() }} of {{ total() }}</text>`, as the
+ * build plugin compiles it: text around the values, and two of them (#1027).
  */
-@Component({
-  selector: 'projected-lone-host',
-  standalone: true,
-  imports: [WrapText],
+class LabelHost {
+  readonly done = signal<number | null>(1);
+  readonly total = signal(3);
+}
+defineCompiled(LabelHost, {
+  selectors: [['label-host']],
+  decls: 2,
+  vars: 2,
+  consts: [[1, 'lone']],
+  template: (rf, ctx) => {
+    if (rf & 1) {
+      ɵɵelementStart(0, 'text', 0);
+      ɵɵelementEnd();
+    }
+    if (rf & 2) {
+      ɵɵtextInterpolate2('Done: ', ctx.done(), ' of ', ctx.total());
+    }
+  },
   encapsulation: ViewEncapsulation.None,
-  schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  template: `<wrap-text
-    ><text class="inner" [attr.ng-lynx-text]="label()"></text
-  ></wrap-text>`,
-})
+});
+
+/**
+ * `<wrap-text><text class="inner">{{ label() }}</text></wrap-text>`: a lone
+ * text projected into another <text>, where it can't be the <text>'s
+ * attribute.
+ */
 class ProjectedLoneHost {
   readonly label = signal('');
 }
+defineCompiled(ProjectedLoneHost, {
+  selectors: [['projected-lone-host']],
+  decls: 3,
+  vars: 1,
+  consts: [[1, 'inner']],
+  template: (rf, ctx) => {
+    if (rf & 1) {
+      ɵɵelementStart(0, 'wrap-text');
+      ɵɵelementStart(1, 'text', 0);
+      ɵɵelementEnd();
+      ɵɵelementEnd();
+    }
+    if (rf & 2) {
+      ɵɵadvance();
+      ɵɵtextInterpolate(ctx.label());
+    }
+  },
+  dependencies: [WrapText],
+  encapsulation: ViewEncapsulation.None,
+});
 
 /**
- * `<text>A<text> {{ label() }} </text>C</text>` as the build plugin
- * compiles it: the inner text's whitespace is in its attribute's name.
+ * `<text class="outer">A<text class="inner"> {{ label() }} </text>C</text>`,
+ * as the build plugin compiles it: the inner text's whitespace comes with
+ * its value.
  */
-@Component({
-  selector: 'spaced-lone-host',
-  standalone: true,
-  encapsulation: ViewEncapsulation.None,
-  schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  template: `<text class="outer"
-    >A<text class="inner" [attr.ng-lynx-text-spaces]="label()"></text>C</text
-  >`,
-})
 class SpacedLoneHost {
   readonly label = signal<string | null>('B');
 }
+defineCompiled(SpacedLoneHost, {
+  selectors: [['spaced-lone-host']],
+  decls: 5,
+  vars: 1,
+  consts: [
+    [1, 'outer'],
+    [1, 'inner'],
+  ],
+  template: (rf, ctx) => {
+    if (rf & 1) {
+      ɵɵelementStart(0, 'text', 0);
+      ɵɵtext(1, 'A');
+      ɵɵelementStart(2, 'text', 1);
+      ɵɵelementEnd();
+      ɵɵtext(4, 'C');
+      ɵɵelementEnd();
+    }
+    if (rf & 2) {
+      ɵɵadvance(2);
+      ɵɵtextInterpolate1(' ', ctx.label(), ' ');
+    }
+  },
+  encapsulation: ViewEncapsulation.None,
+});
 
 describe('inline text whitespace normalization', () => {
   beforeAll(() => {
@@ -962,10 +1048,11 @@ describe('inline text whitespace normalization', () => {
     });
   });
 
-  describe("a <text>'s lone text (the build plugin's binding)", () => {
+  describe("a <text>'s lone text (the build plugin's interpolation)", () => {
     /**
-     * The build plugin compiles `<text>{{ value }}</text>` to a binding of
-     * the text on its <text>, with no text node (its lone-texts.ts). The
+     * The build plugin compiles `<text>{{ value }}</text>` to an
+     * interpolation writing its <text>, with no text node (its
+     * lone-texts.ts). The
      * <text> draws it as its `text` attribute, with no child, and as the
      * folded run it would have been as soon as it can't (see LynxElement's
      * #loneText).
@@ -991,6 +1078,30 @@ describe('inline text whitespace normalization', () => {
       expect(created).not.toHaveBeenCalled();
       expect(native('lone').children).toEqual([]);
       expect(native('lone').attrs.get('text')).toBe('hello world');
+    });
+
+    it('is text around values, and several values, with no child', () => {
+      const created = vi.fn(globalThis.__CreateRawText);
+      vi.stubGlobal('__CreateRawText', created);
+      const fixture = TestBed.createComponent(LabelHost);
+      fixture.detectChanges();
+      expect(created).not.toHaveBeenCalled();
+      expect(native('lone').children).toEqual([]);
+      expect(native('lone').attrs.get('text')).toBe('Done: 1 of 3');
+
+      fixture.componentInstance.done.set(2);
+      fixture.detectChanges();
+      expect(native('lone').attrs.get('text')).toBe('Done: 2 of 3');
+
+      fixture.componentInstance.total.set(4);
+      fixture.detectChanges();
+      expect(native('lone').attrs.get('text')).toBe('Done: 2 of 4');
+
+      // A null value shows nothing, between the text around it.
+      fixture.componentInstance.done.set(null);
+      fixture.detectChanges();
+      expect(native('lone').attrs.get('text')).toBe('Done: of 4');
+      expect(created).not.toHaveBeenCalled();
     });
 
     it('writes each new value, and nothing for null', () => {
@@ -1093,7 +1204,7 @@ describe('inline text whitespace normalization', () => {
       );
       const lone = doc.createElement('text') as any;
       doc.page.appendChild(lone);
-      renderer.setAttribute(lone, 'ng-lynx-text-spaces', 'B');
+      renderer.setValue(lone, ' B ');
       cycle();
       expect((lone.element as FakeEl).attrs.get('text')).toBe('B');
     });

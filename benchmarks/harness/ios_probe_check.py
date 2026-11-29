@@ -33,9 +33,12 @@ def check(trace):
         int(r["start"][0]) + int(r["duration"][0])
         for r in tables(trace, "hitches-frame-lifetimes")["hitches-frame-lifetimes"]
     )
-    refresh = statistics.median(b - a for a, b in zip(swaps, swaps[1:])) / 1e6 if len(swaps) > 1 else 0
+    # A trace whose screen never changed has no gaps; its taps still have
+    # Hitches' lifetimes to compare.
+    gaps = [(b - a) / 1e6 for a, b in zip(swaps, swaps[1:])]
     print(f"### {os.path.basename(trace)}\n")
-    print(f"Shortest gap between two swaps (the display's fastest refresh): {min(b - a for a, b in zip(swaps, swaps[1:])) / 1e6:.2f} ms\n")
+    shortest = f"{min(gaps):.2f} ms" if gaps else "– (fewer than two swaps)"
+    print(f"Shortest gap between two swaps (the display's fastest refresh): {shortest}\n")
     print("| tap | touch up to probe frame (ms) | commit to probe frame (ms) | swap − probe frame (ms) | frame lifetime end − probe frame (ms) |")
     print("|---|---|---|---|---|")
     after_swap, after_lifetime = [], []
@@ -62,7 +65,7 @@ def check(trace):
         if found:
             print(f"{name} − probe frame: median {statistics.median(found):.2f} ms, "
                   f"from {min(found):.2f} to {max(found):.2f} ms, {len(found)} taps")
-    print(f"median gap between swaps: {refresh:.2f} ms\n")
+    print(f"median gap between swaps: {f'{statistics.median(gaps):.2f} ms' if gaps else '–'}\n")
 
 
 if __name__ == "__main__":

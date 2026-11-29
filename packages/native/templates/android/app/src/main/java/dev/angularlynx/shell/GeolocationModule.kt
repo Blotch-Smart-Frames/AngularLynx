@@ -534,6 +534,8 @@ class GeolocationModule : LynxContextModule {
             putDouble("latitude", found.latitude)
             putDouble("longitude", found.longitude)
             putDouble("accuracy", if (found.hasAccuracy()) found.accuracy.toDouble() else 0.0)
+            // Above the WGS 84 ellipsoid, as the web and the iOS module give
+            // it, not the sea level Android 14's mslAltitudeMeters measures.
             if (found.hasAltitude()) putDouble("altitude", found.altitude)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && found.hasVerticalAccuracy()) {
                 putDouble("altitudeAccuracy", found.verticalAccuracyMeters.toDouble())

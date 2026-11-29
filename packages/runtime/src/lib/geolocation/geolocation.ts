@@ -131,7 +131,11 @@ export type GeolocationPosition = {
    * 68% confidence). An `approximate` position is off by kilometers.
    */
   readonly accuracy: number;
-  /** Meters above sea level, or null when the platform doesn't know it. */
+  /**
+   * Meters above the WGS 84 ellipsoid, as the web gives it (not above sea
+   * level, which can differ by tens of meters), or null when the platform
+   * doesn't know it.
+   */
   readonly altitude: number | null;
   /** How far off `altitude` may be, in meters, or null. */
   readonly altitudeAccuracy: number | null;

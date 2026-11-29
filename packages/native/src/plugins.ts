@@ -497,7 +497,15 @@ const readFolder = (
       ? path.resolve(dir, value)
       : undefined;
   const inside = resolved && path.relative(dir, resolved);
-  if (!resolved || !inside || inside.startsWith('..') || !isFolder(resolved)) {
+  if (
+    !resolved ||
+    !inside ||
+    // By its first component, so a folder named "..shared" is inside, and
+    // absolute, as Windows gives for a folder on another drive.
+    path.isAbsolute(inside) ||
+    inside.split(path.sep)[0] === '..' ||
+    !isFolder(resolved)
+  ) {
     throw new NativeConfigError(
       `${label}: ${field} "${String(value)}" is not a folder inside the plugin.`,
     );
@@ -1341,11 +1349,11 @@ export const iosPluginsSwift = (plugins: readonly NativePlugin[]): string => {
   const lines = plugins.flatMap(({ ios }) => [
     ...ios.modules.map(
       ({ name, className }) =>
-        `    config.register(${className}.self, withName: ${JSON.stringify(name)}, param: pluginHost)`,
+        `    config.register(${swiftName(className)}.self, withName: ${JSON.stringify(name)}, param: pluginHost)`,
     ),
     ...ios.elements.map(
       ({ tag, className }) =>
-        `    config.registerUI(${className}.self, withName: ${JSON.stringify(tag)})`,
+        `    config.registerUI(${swiftName(className)}.self, withName: ${JSON.stringify(tag)})`,
     ),
   ]);
   const hasModules = plugins.some(({ ios }) => ios.modules.length > 0);
@@ -1438,6 +1446,80 @@ export const androidPluginsKotlin = (
     '',
   ].join('\n');
 };
+
+/**
+ * Swift's keywords that can't be an identifier unless it's in backticks: the
+ * ones the language reference lists for declarations, statements, and
+ * expressions and types
+ * (https://docs.swift.org/swift-book/documentation/the-swift-programming-language/lexicalstructure/#Keywords-and-Punctuation).
+ */
+const SWIFT_KEYWORDS: ReadonlySet<string> = new Set([
+  'associatedtype',
+  'borrowing',
+  'class',
+  'consuming',
+  'deinit',
+  'enum',
+  'extension',
+  'fileprivate',
+  'func',
+  'import',
+  'init',
+  'inout',
+  'internal',
+  'let',
+  'nonisolated',
+  'open',
+  'operator',
+  'precedencegroup',
+  'private',
+  'protocol',
+  'public',
+  'rethrows',
+  'static',
+  'struct',
+  'subscript',
+  'typealias',
+  'var',
+  'break',
+  'case',
+  'catch',
+  'continue',
+  'default',
+  'defer',
+  'do',
+  'else',
+  'fallthrough',
+  'for',
+  'guard',
+  'if',
+  'in',
+  'repeat',
+  'return',
+  'throw',
+  'switch',
+  'where',
+  'while',
+  'Any',
+  'as',
+  'await',
+  'false',
+  'is',
+  'nil',
+  'self',
+  'Self',
+  'super',
+  'throws',
+  'true',
+  'try',
+]);
+
+/**
+ * A Swift class name as source spells it, in backticks when it's a keyword,
+ * as its declaration must be: `switch` → `` `switch` ``.
+ */
+const swiftName = (name: string): string =>
+  SWIFT_KEYWORDS.has(name) ? `\`${name}\`` : name;
 
 /**
  * Kotlin's hard keywords, which can't be an identifier, even a part of a

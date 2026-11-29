@@ -716,8 +716,10 @@ export const resolveAppOptions = (
   }
 
   // Only the list's shape here: the folders are read when the project is
-  // generated (readNativePlugins), which has the project root.
-  const nativePlugins = options.nativePlugins ?? [];
+  // generated (readNativePlugins), which has the project root. Read from the
+  // options as given: compact() drops an empty object, which would then pass
+  // as no plugins rather than be rejected.
+  const nativePlugins = rawOptions.nativePlugins ?? [];
   if (
     !Array.isArray(nativePlugins) ||
     !nativePlugins.every((entry) => typeof entry === 'string' && entry)

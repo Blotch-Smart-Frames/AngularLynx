@@ -1,6 +1,6 @@
 ---
 name: angular-parity
-description: Check AngularLynx's public API against the official Angular docs, to see whether it's idiomatic Angular and as close to Angular as it can be. Finds the Angular counterpart of each export, directive, builder option and schematic, compares names, shapes and behavior, and sorts every difference into one that has a good Lynx reason (recorded with a detailed explanation on the website, if it isn't already) and one that doesn't (fixed, or filed as an issue). Use when the user asks whether an API is idiomatic or "Angular-like", to cross-check against angular.dev, to audit Angular parity, or before opening a PR that adds or reshapes a public API.
+description: Check AngularLynx's public API against the official Angular docs, to see whether it's idiomatic Angular and as close to Angular as it can be. Finds the Angular counterpart of each export, directive, builder option and schematic, compares names, shapes and behavior, checks that an app's configuration lives in angular.json with no extra config files, and sorts every difference into one that has a good Lynx reason (recorded with a detailed explanation on the website, if it isn't already) and one that doesn't (fixed, or filed as an issue). Use when the user asks whether an API is idiomatic or "Angular-like", to cross-check against angular.dev, to audit Angular parity, or before opening a PR that adds or reshapes a public API.
 metadata:
   internal: true
 ---
@@ -54,6 +54,7 @@ The public surface is everything an app writes or configures:
 | Testing library            | `packages/testing-library/src/index.ts`                                                   |
 | Builder options            | `packages/build/builders/*/schema.json`, which is what `angular.json` accepts             |
 | Schematics                 | `packages/runtime/schematics/collection.json` and each schematic's `schema.json`          |
+| Files the tools read       | Any file besides `angular.json`, `package.json` and the tsconfigs that the build, the native builder or the schematics read from an app (`grep -rln "readFile\|existsSync" packages/build packages/native/src packages/rsbuild-plugin-angular-lynx/src`, leaving out tests, then read what each one opens) |
 | Element directives, inputs | The `LYNX_ELEMENTS` directives, and the attribute and event names their templates take    |
 | The UI components          | `packages/ui`, only when the user asks: many follow shadcn's component API on purpose     |
 
@@ -223,6 +224,28 @@ say, quoted or linked, not a habit.
   `@schematics/angular`'s, and `ng` commands behave as they do in a web app.
 - Tests: what works with `TestBed` and `ComponentFixture` on the web works under `ng test` here.
 
+**Configuration: angular.json, and no extra config files**
+
+An Angular project is configured in `angular.json`, through its builders' options. Angular has no
+per-feature config files beside the source, so an AngularLynx app shouldn't need one either
+(#1051, which moved native plugins out of `angular-lynx-plugin.json`). For each thing an app
+configures, check:
+
+- **It's a builder option**, declared in `packages/build/builders/*/schema.json`. Then the CLI
+  validates it before the build, editors complete it, and `configurations` and
+  `ng build --configuration` override it, as for any Angular option. A separate file gets none of
+  that, and is one more format to document and keep in step forever.
+- **A list of things is an array of objects**, as Angular's own `assets` (`{ glob, input,
+  output }`), `fileReplacements` (`{ replace, with }`) and `budgets` are, not a list of paths to
+  files that each describe one.
+- **The app needs no file that `ng new` and `ng add` don't make.** A file the app must write, or
+  must keep beside its code (a manifest, a `*.config.json`, a dotfile), is a `fixable` difference.
+  An optional file for running without the Angular CLI (`lynx.config.ts` for plain rspeedy) is
+  fine, as long as `angular.json` alone is enough.
+- **A package describes itself in its `package.json`**, as Angular's packages do with
+  `schematics` and `ng-update`, not in a file of our own.
+- **Another tool's format** (Lynx Autolink's `lynx.lib.json`, Capacitor's) is a reason to keep its
+  key names inside the `angular.json` entry, not a reason to keep its file.
 **Parity, the other way round**
 
 - Does Angular's own API for this already work on Lynx, so the AngularLynx one isn't needed? If
@@ -253,6 +276,8 @@ say, quoted or linked, not a habit.
   changes (memory, or ask). A breaking change is said in the PR, and once apps depend on the API,
   it gets an `ng update` migration in `packages/runtime/schematics/migrations.json`.
 - An old Angular did it that way. Compare with the pinned version.
+- Another tool keeps it in its own file. Configuration goes in `angular.json` (step 4), and only
+  the other tool's key names carry over.
 
 An Angular API that doesn't work on Lynx at all is a `gap`, not a difference: it's a bug or a
 missing feature, and goes to step 7 with the fixable ones. Whatever the docs or the code can't

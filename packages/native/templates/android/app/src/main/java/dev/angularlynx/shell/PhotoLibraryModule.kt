@@ -105,8 +105,11 @@ class PhotoLibraryModule(context: Context, param: Any?) : LynxModule(context, pa
         if (waitingForStorage.size > 1) return
         val host = permissions
         val asked = try {
-            host?.requestPermissions(STORAGE) {
-                preferences.edit().putBoolean(ASKED, true).apply()
+            host?.requestPermissions(STORAGE) { results ->
+                // An empty answer is a prompt closed without a choice (the
+                // activity going away mid-request), which refused nothing:
+                // counting it as asked would read as denied for good.
+                if (results.isNotEmpty()) preferences.edit().putBoolean(ASKED, true).apply()
                 answerWaiting()
             } ?: false
         } catch (_: IllegalStateException) {

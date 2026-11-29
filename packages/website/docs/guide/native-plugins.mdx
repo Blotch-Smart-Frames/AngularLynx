@@ -67,7 +67,7 @@ Then list the plugin in the build target's options:
 }
 ```
 
-`ng build --platform` checks the manifest before it builds and names the file and key of anything wrong. A plugin can leave out a platform, or a key: it then adds nothing there.
+`ng build --platform` checks the manifest before it builds and names the file and key of anything wrong. A plugin can leave out a platform, which then gets nothing from it. Left out, `modules` and `elements` register nothing, and `sourceDir` and `resDir` take their defaults; without `packageName`, every Android class needs its package.
 
 **Name the plugin's types after it.** Your Swift is compiled into the app with the shell's, as one module, so a class of the same name as one of the shell's (`HapticsModule`, `ShareModule`, `BlurView`, `DevServer`, …) or another plugin's would clash: the build stops and names the file and the type. Give every type in a plugin, helpers too, a prefix of its own, such as `Greeter`; only `private` and `fileprivate` types can share a name, in different files. Swift files need names of their own too, whatever folder they're in: Swift takes a file's name once in a module, so a plugin can't have a `Module.swift` beside another plugin's, or an `AppDelegate.swift` beside the shell's. On Android, keep the plugin's classes in a package of its own, never the shell's `dev.angularlynx.shell`.
 
@@ -106,6 +106,7 @@ An app has one asset catalog, one top folder and one `R`. A color set, a file or
 - The build stops before then, and names the file and the name.
 - Give them a prefix of your own, such as `GreeterAccent` and `greeter_accent`.
 - A plugin can define its own resource again under other qualifiers, which is how it has a night color.
+- On iOS, names differing only in capitals clash too, as a Mac's disk doesn't tell them apart. On Android, a resource file is named in lowercase, digits and `_`, as `R` names it: `greeter_badge.xml`, not `GreeterBadge.xml`.
 
 ## Write a module
 

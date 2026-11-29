@@ -568,6 +568,9 @@ describe('LynxGeolocation', () => {
       const started = runInInjectionContext(injector, () =>
         geolocation.watchPosition({}, (p) => positions.push(p)),
       );
+      // The start has reached the shell, which is still answering it.
+      await settle();
+      expect(module['startWatch']).toHaveBeenCalledOnce();
       injector.destroy();
       await settle();
       expect(module['stopWatch']).not.toHaveBeenCalled();
@@ -582,6 +585,23 @@ describe('LynxGeolocation', () => {
       const watch = await started;
       expect(watch.watching()).toBe(false);
       expect(module['stopWatch']).toHaveBeenCalledOnce();
+    });
+
+    it('asks the shell for nothing when the owner goes before the start is sent', async () => {
+      const { module } = stubModule();
+      stubEmitter();
+      const { geolocation } = await create();
+      const parent = TestBed.inject(EnvironmentInjector);
+      const injector = createEnvironmentInjector([], parent);
+      const started = runInInjectionContext(injector, () =>
+        geolocation.watchPosition({}, () => undefined),
+      );
+      // Before the start waits for the service's listener.
+      injector.destroy();
+      const watch = await started;
+      expect(watch.watching()).toBe(false);
+      expect(module['startWatch']).not.toHaveBeenCalled();
+      expect(module['stopWatch']).not.toHaveBeenCalled();
     });
 
     it('leaves the DestroyRef once it is stopped by hand', async () => {
@@ -731,6 +751,38 @@ describe('LynxGeolocation', () => {
       expect(geolocation.state()).toBe('denied');
       TestBed.resetTestingModule();
       expect(listeners.size).toBe(0);
+    });
+
+    it('attaches no listener for a permission answer that comes after the service is gone', async () => {
+      const { listeners } = stubBrowser('granted');
+      const parent = (
+        globalThis as unknown as {
+          parent: { navigator: { permissions: { query: any } } };
+        }
+      ).parent;
+      const status = await parent.navigator.permissions.query();
+      let answer!: (value: unknown) => void;
+      parent.navigator.permissions.query.mockImplementationOnce(
+        () => new Promise((resolve) => (answer = resolve)),
+      );
+      await create();
+      TestBed.resetTestingModule();
+      answer(status);
+      await settle();
+      expect(listeners.size).toBe(0);
+    });
+
+    it('hands a stopped watch no position the browser still calls it with', async () => {
+      const { watchers } = stubBrowser();
+      const { geolocation } = await create();
+      const positions: unknown[] = [];
+      const started = geolocation.watchPosition({}, (p) => positions.push(p));
+      const [, watcher] = [...watchers][0]!;
+      watcher.ok(browserPosition);
+      const watch = await started;
+      await watch.stop();
+      watcher.ok(browserPosition);
+      expect(positions).toHaveLength(1);
     });
 
     it('listens for no changes in a browser whose status has no events', async () => {

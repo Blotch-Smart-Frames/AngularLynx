@@ -78,7 +78,7 @@ constructor() {
 }
 ```
 
-**Ask when the person can see why**, such as when they tap "Find shops near me", rather than as the app launches: iOS asks once, and Android stops asking after a second refusal. A person the system no longer asks has to allow it in Settings. Call `requestPermission()` to ask at a moment of your choosing; `getCurrentPosition()` and `watchPosition()` ask by themselves.
+**Ask when the person can see why**, such as when they tap "Find shops near me", rather than as the app launches: iOS asks once. Android 11 and later stop asking after a second refusal, and earlier versions once the person ticks "Don't ask again". A person the system no longer asks has to allow it in Settings. Call `requestPermission()` to ask at a moment of your choosing; `getCurrentPosition()` and `watchPosition()` ask by themselves.
 
 **Only while the app is in use.** iOS stops a watch while the app is in the background, and Android slows it to a few positions an hour. Stop a watch the app doesn't need there ([`LynxAppState`](/api/angular-lynx/app-state) says when). Background location, and alerts as the phone enters or leaves an area, aren't supported yet.
 
@@ -108,7 +108,7 @@ Whether the app may find the phone, and how closely, as a signal. Reading it nev
 
 ### `requestPermission()`
 
-Shows the system's prompt if the person hasn't been asked, and resolves with the `state` after they answer. Once they've answered, it resolves at once without showing anything, except on Android after a single refusal, where it asks once more.
+Shows the system's prompt if the person hasn't been asked, and resolves with the `state` after they answer. Once they've answered, it resolves at once without showing anything, except on Android, which asks again after a refusal until the system stops asking (see `denied` below).
 
 In the web preview, the browser asks only as the page reads the location, so it reads it once. That can take up to 10 seconds even when the browser already has its answer: show the app as busy until it resolves.
 
@@ -158,14 +158,14 @@ Watching drains the battery, `precise` most: stop the watch once the app has wha
 
 ### `GeolocationState`
 
-| Value         | Means                                                                                                                                                                         |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unknown`     | The person hasn't been asked yet, so `requestPermission()` shows the prompt                                                                                                   |
-| `denied`      | The person refused, or a policy such as parental controls forbids it. Android asks once more after a first refusal; after that, and on iOS, they have to allow it in Settings |
-| `approximate` | Allowed, to within a few kilometers                                                                                                                                           |
-| `precise`     | Allowed, as closely as the phone can tell                                                                                                                                     |
-| `off`         | Location is off for the whole phone, whatever the app was allowed                                                                                                             |
-| `unsupported` | The host has no location: Lynx Explorer, or an app without `permissions.location`                                                                                             |
+| Value         | Means                                                                                                                                                                                                                                                    |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unknown`     | The person hasn't been asked yet, so `requestPermission()` shows the prompt                                                                                                                                                                              |
+| `denied`      | The person refused, or a policy such as parental controls forbids it. Android 11 and later ask once more after a first refusal, and earlier versions until the person ticks "Don't ask again"; after that, and on iOS, they have to allow it in Settings |
+| `approximate` | Allowed, to within a few kilometers                                                                                                                                                                                                                      |
+| `precise`     | Allowed, as closely as the phone can tell                                                                                                                                                                                                                |
+| `off`         | Location is off for the whole phone, whatever the app was allowed                                                                                                                                                                                        |
+| `unsupported` | The host has no location: Lynx Explorer, or an app without `permissions.location`                                                                                                                                                                        |
 
 ### `GeolocationError`
 

@@ -46,8 +46,10 @@ const UNAVAILABLE_MESSAGE =
  *   yet, a moment after the service is created).
  *   {@link LynxGeolocation.requestPermission} asks.
  * - `denied`: the person refused, or a policy such as parental controls
- *   forbids it. iOS doesn't ask again, and Android stops asking after a
- *   second refusal: the person then has to allow it in Settings.
+ *   forbids it. iOS doesn't ask again. Android 11 and later ask again after
+ *   a first refusal and stop after a second; earlier versions stop once the
+ *   person ticks "Don't ask again". The person then has to allow it in
+ *   Settings.
  * - `approximate`: allowed, but only to within a few kilometers (iOS's
  *   Precise Location turned off, or Android 12's "Approximate" choice).
  * - `precise`: allowed, as closely as the phone can tell.
@@ -583,8 +585,9 @@ export class LynxGeolocation {
   /**
    * Asks the person whether the app may find the phone, if they haven't been
    * asked, and resolves with the {@link state} after they answer. iOS asks
-   * once; Android asks again after a first refusal, and stops after a
-   * second, when it stays `denied` until the person allows it in Settings.
+   * once. Android 11 and later ask again after a first refusal and stop
+   * after a second; earlier versions stop once the person ticks "Don't ask
+   * again". It then stays `denied` until the person allows it in Settings.
    * In the web preview it reads the location, since a browser asks only
    * then: it can take up to 10 seconds even once the browser has its
    * answer, so show the app as busy meanwhile.
@@ -728,6 +731,10 @@ export class LynxGeolocation {
         );
       } else {
         await this.#listening;
+        // An owner that went meanwhile has had its watch ended, so the shell
+        // isn't asked to start one, which could show the permission prompt
+        // for a screen the person has left.
+        if (ownerGone) return watch;
         await callModule('startWatch', [
           { watch: id, accuracy, distanceFilter },
         ]);
@@ -806,12 +813,14 @@ export class LynxGeolocation {
     status: BrowserPermissionStatus | undefined,
   ): void {
     if (this.#permissionStatus || !status?.addEventListener) return;
-    this.#permissionStatus = status;
     const changed = () => void this.#readBrowserState(browser);
-    status.addEventListener('change', changed);
+    // The cleanup first: a query that answers after the service is destroyed
+    // throws here, before a listener that would keep the service alive.
     this.#destroyRef.onDestroy(() =>
       status.removeEventListener?.('change', changed),
     );
+    this.#permissionStatus = status;
+    status.addEventListener('change', changed);
   }
 
   #browserPosition(
@@ -922,8 +931,10 @@ export class LynxGeolocation {
     position: NativePosition,
     { filter }: { readonly filter: boolean },
   ): void {
-    // An ended watch hears nothing more: the shells' events find no watch
-    // by its id, and the browser's watch is cleared as it ends.
+    // An ended watch hears nothing more. The shells' events find no watch by
+    // its id; a browser can still call a watch cleared from another
+    // watch's callback, from the batch it's calling.
+    if (!watch.watching()) return;
     if (
       filter &&
       watch.last &&

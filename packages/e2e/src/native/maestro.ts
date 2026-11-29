@@ -729,6 +729,13 @@ const METAL_STALL_LOG = [
  * (#1041). Checking here, before any flow runs, catches a new flow that leaves
  * it out on its first run rather than as a flake weeks later.
  */
+/**
+ * A Maestro tap on "Open canvas", in any form a flow can write it: the
+ * command's value plain or quoted (`tapOn: 'Open canvas'`), or the `text` of
+ * a `tapOn` map.
+ */
+const OPENS_CANVAS = /^\s*-?\s*(?:tapOn|text):\s*(['"]?)Open canvas\1\s*$/m;
+
 const checkCanvasFlows = (flows: readonly Flow[]) => {
   const ran = {
     start: Date.parse('2026-11-29T06:25:00Z'),
@@ -736,7 +743,7 @@ const checkCanvasFlows = (flows: readonly Flow[]) => {
   };
   const unguarded = flows.filter(
     (flow) =>
-      /tapOn: Open canvas$/m.test(
+      OPENS_CANVAS.test(
         readFileSync(
           path.join(REPO_ROOT, 'packages/e2e/native', flow.file),
           'utf8',

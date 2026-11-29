@@ -196,6 +196,20 @@ launch and mount benchmarks run without it. When it's on, it emits
 Every time in their messages is `CACurrentMediaTime()`, the app's own clock,
 in whole microseconds: Instruments shows a `%f` to four decimals.
 
+The Frame was checked against the frames iOS showed, on the iPhone 14 Pro on
+2026-11-29: one run of the tap screen in AngularLynx and in ReactLynx,
+recorded with Instruments' Display and Hitches instruments as well
+(`harness/ios_probe_check.py`, which reads the traces `ios_tap.py
+--instrument Display --instrument Hitches --keep-traces` keeps). In all 22
+taps after each run's first, Hitches' frame lifetime for the tap's change
+ended exactly one frame (16.68 ms: the apps draw at 60 Hz) after the probe's
+Frame target time, and the display swapped the change in then too (in 20;
+Display's table has no swap for the other two). The first tap of a run lands
+while the screen still changes every frame after launch, so its swap can't be
+told apart. So the change reaches the screen one frame after the probe's
+Frame, the same in every app: the tap benchmarks' times compare the apps as
+they are, and a tap's change is on the glass 16.7 ms after its `frame_ms`.
+
 ## Build
 
 - Release builds only: no development client, no dev server, no debugger.

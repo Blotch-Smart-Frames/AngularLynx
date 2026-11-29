@@ -59,6 +59,8 @@ Two things the runs showed, which shape how they're read:
 
 The first session, run while the Mac was building the other apps, is in `results/ios/pilot` and isn't charted.
 
+The check of the tap benchmarks' probe against Instruments' own frames (step 8) is in `results/ios/probe-check`, its run's taps and what `ios_probe_check.py` found, and isn't charted either.
+
 [`results/android-emulator`](results/android-emulator) holds AngularLynx against ReactLynx on an Android emulator (below), with what its session showed in its README. It isn't charted either.
 
 ## Running it
@@ -109,6 +111,15 @@ python3 harness/summarize.py results/ios/scroll-*.csv
 python3 harness/ios_tap_session.py --device <UDID> --rival react-lynx --runs 10
 python3 harness/ios_tap_session.py --device <UDID> --rival react-lynx --handler main-thread --runs 10
 python3 harness/summarize_taps.py results/ios/tap-*.csv results/ios/update-*.csv results/ios/busy-*.csv results/ios/first-tap-*.csv
+
+# 8. The probe's frames against the frames iOS showed (SPEC.md, "Probe"): one
+#    run with Instruments' Display and Hitches instruments too, its traces kept
+python3 harness/ios_tap.py --device <UDID> --bench tap --runs 1 \
+  --instrument Display --instrument Hitches --keep-traces <folder> \
+  --app angular-lynx=com.angularlynx.bench.angularlynx=<AngularLynx .app> \
+  --app react-lynx=com.angularlynx.bench.rival=<ReactLynx .app> \
+  --out results/ios/probe-check/tap-<date>-react-lynx.csv
+python3 harness/ios_probe_check.py <folder>/*.trace
 ```
 
 The tap benchmarks need [XcodeGen](https://github.com/yonaskolb/XcodeGen)

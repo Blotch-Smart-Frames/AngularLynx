@@ -26,13 +26,14 @@ export const LYNX_IOS = {
   version: '4.1.0',
   /**
    * Counts rebuilds of one Lynx version whose frameworks changed (2 added
-   * XElement, 3 ANGLE); BUILD in the script. It's part of the cache folder,
-   * so a machine that cached an older zip downloads the new one instead of
-   * linking frameworks the shell no longer matches.
+   * XElement, 3 ANGLE, 4 SDWebImage's signed release); BUILD in the script.
+   * It's part of the cache folder, so a machine that cached an older zip
+   * downloads the new one instead of linking frameworks the shell no longer
+   * matches.
    */
-  build: 3,
-  url: 'https://github.com/Blotch-Smart-Frames/AngularLynx/releases/download/lynx-ios-4.1.0-3/lynx-ios-4.1.0-3.zip',
-  sha256: 'bc47a48227c9eebb1606ae17d23c0ff4ccc483e667a4e89b47dcb0590fdf0be1' as
+  build: 4,
+  url: 'https://github.com/Blotch-Smart-Frames/AngularLynx/releases/download/lynx-ios-4.1.0-4/lynx-ios-4.1.0-4.zip',
+  sha256: '996d8f3ff10ad565fd2503c3946d9929c0cc3f4cb1dcabec04647f31d32044c9' as
     | string
     | undefined,
 } as const;

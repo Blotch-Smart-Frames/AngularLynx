@@ -1,11 +1,11 @@
 import Lynx
 import UIKit
 
-/// `NativeModules.Greeter`, which the plugin's manifest registers under that
+/// `NativeModules.Greeter`, which the app's angular.json registers under that
 /// name. Lynx calls a module's methods on its own thread, off the main one.
 final class GreeterModule: NSObject, LynxModule {
   /// The name Lynx would register the module under without one, which the
-  /// manifest's `"Greeter"` replaces.
+  /// `"Greeter"` in angular.json replaces.
   static var name: String { "Greeter" }
 
   static var methodLookup: [String: String] {

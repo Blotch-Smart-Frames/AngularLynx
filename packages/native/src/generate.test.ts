@@ -490,21 +490,6 @@ describe('prepareProject', () => {
       const plugin = path.join(root, 'native/greeter');
       mkdirSync(path.join(plugin, 'ios/Views'), { recursive: true });
       mkdirSync(path.join(plugin, 'android/com/example'), { recursive: true });
-      writeFileSync(
-        path.join(plugin, 'angular-lynx-plugin.json'),
-        JSON.stringify({
-          platforms: {
-            ios: {
-              modules: { Greeter: 'GreeterModule' },
-              elements: { 'native-switch': 'NativeSwitch' },
-            },
-            android: {
-              packageName: 'com.example',
-              modules: { Greeter: 'GreeterModule' },
-            },
-          },
-        }),
-      );
       writeFileSync(path.join(plugin, 'ios/GreeterModule.swift'), swift);
       writeFileSync(
         path.join(plugin, 'ios/Views/NativeSwitch.swift'),
@@ -515,7 +500,18 @@ describe('prepareProject', () => {
         'package com.example\nclass GreeterModule',
       );
     };
-    const options = { nativePlugins: ['native/greeter'] };
+    const greeter = {
+      path: 'native/greeter',
+      ios: {
+        modules: { Greeter: 'GreeterModule' },
+        elements: { 'native-switch': 'NativeSwitch' },
+      },
+      android: {
+        packageName: 'com.example',
+        modules: { Greeter: 'GreeterModule' },
+      },
+    };
+    const options = { nativePlugins: [greeter] };
 
     it("copies the plugins' Swift into App/ and registers it", () => {
       writePlugin();
@@ -701,19 +697,16 @@ describe('prepareProject', () => {
       const ios = path.join(root, 'native/greeter/ios');
       mkdirSync(ios, { recursive: true });
       writeFileSync(
-        path.join(root, 'native/greeter/angular-lynx-plugin.json'),
-        '{}',
-      );
-      writeFileSync(
         path.join(ios, 'A.swift'),
         ['hello', 'native/greeter/ios/B.swift'].join(''),
       );
-      prepare('ios', options);
+      const bare = { nativePlugins: [{ path: 'native/greeter' }] };
+      prepare('ios', bare);
 
       // The same bytes in a row, as two files.
       writeFileSync(path.join(ios, 'A.swift'), 'hello');
       writeFileSync(path.join(ios, 'B.swift'), '');
-      expect(prepare('ios', options).pluginsUpdated).toBe(true);
+      expect(prepare('ios', bare).pluginsUpdated).toBe(true);
     });
 
     it("checks a plugin against the shell's sources an app keeps, fresh or not", () => {
@@ -781,12 +774,49 @@ describe('prepareProject', () => {
       );
     });
 
-    it('fails before generating anything for a plugin folder without a manifest', () => {
-      mkdirSync(path.join(root, 'native/empty'), { recursive: true });
+    it("updates only the plugins when an entry's registration changes", () => {
+      writePlugin();
+      const first = prepare('ios', options);
+      writeFileSync(path.join(first.dir, 'kept'), '');
+
+      // In angular.json now, not a file in the plugin: an edit to it is still
+      // the plugins', which Xcode's other state outlives.
+      const edited = prepare('ios', {
+        nativePlugins: [
+          { ...greeter, ios: { modules: { Hello: 'GreeterModule' } } },
+        ],
+      });
+      expect(edited).toMatchObject({
+        regenerated: false,
+        pluginsUpdated: true,
+      });
+      expect(edited.hash).not.toBe(first.hash);
+      expect(existsSync(path.join(first.dir, 'kept'))).toBe(true);
+      const registry = readFileSync(
+        path.join(edited.dir, 'App/AngularLynxPlugins.swift'),
+        'utf8',
+      );
+      expect(registry).toContain('withName: "Hello"');
+      expect(registry).not.toContain('NativeSwitch');
+    });
+
+    it('fails before generating anything for a plugin folder that does not exist', () => {
       expect(() =>
-        prepare('android', { nativePlugins: ['native/empty'] }),
-      ).toThrow(/has no angular-lynx-plugin\.json/);
+        prepare('android', { nativePlugins: [{ path: 'native/empty' }] }),
+      ).toThrow('nativePlugins entry "native/empty" is not a folder');
       expect(existsSync(path.join(workDir, 'android'))).toBe(false);
+    });
+
+    it('fails before generating anything for a plugin that still has an angular-lynx-plugin.json', () => {
+      writePlugin();
+      writeFileSync(
+        path.join(root, 'native/greeter/angular-lynx-plugin.json'),
+        '{}',
+      );
+      expect(() => prepare('ios', options)).toThrow(
+        'has an angular-lynx-plugin.json, which is no longer read',
+      );
+      expect(existsSync(path.join(workDir, 'ios'))).toBe(false);
     });
   });
 

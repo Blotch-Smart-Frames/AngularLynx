@@ -89,11 +89,20 @@ export const VARIANTS: readonly {
   },
 ];
 
-/** The plugin the first variant builds with, in the repository's checkout. */
-const PLUGIN_DIR = path.join(
-  REPO_ROOT,
-  'examples/native-plugin/native/greeter',
-);
+/** The example whose plugin the first variant builds with. */
+const PLUGIN_EXAMPLE_DIR = path.join(REPO_ROOT, 'examples/native-plugin');
+
+/**
+ * The plugin the first variant builds with: the example's own entry in its
+ * angular.json, so the variant registers what the example does.
+ */
+const PLUGIN_ENTRY = (
+  Object.values(readAngularJson(PLUGIN_EXAMPLE_DIR).projects)[0]!.architect
+    .build.options['nativePlugins'] as readonly { path: string }[]
+)[0]!;
+
+/** The plugin's folder, in the repository's checkout. */
+const PLUGIN_DIR = path.join(PLUGIN_EXAMPLE_DIR, PLUGIN_ENTRY.path);
 
 /**
  * A file of the plugin's in the generated project, and the calls in the
@@ -367,7 +376,12 @@ export const compileFeatureVariants = async ({
             ),
             ...(!filePicker && { filePicker: false }),
             ...(plugin && {
-              nativePlugins: [path.relative(projectRoot, PLUGIN_DIR)],
+              nativePlugins: [
+                {
+                  ...PLUGIN_ENTRY,
+                  path: path.relative(projectRoot, PLUGIN_DIR),
+                },
+              ],
             }),
           },
         });

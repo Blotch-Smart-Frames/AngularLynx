@@ -35,12 +35,6 @@ describe('renderEjectedProject', () => {
       const plugin = path.join(projectRoot, 'native/greeter');
       mkdirSync(path.join(plugin, 'ios'), { recursive: true });
       writeFileSync(
-        path.join(plugin, 'angular-lynx-plugin.json'),
-        JSON.stringify({
-          platforms: { ios: { modules: { Greeter: 'GreeterModule' } } },
-        }),
-      );
-      writeFileSync(
         path.join(plugin, 'ios/GreeterModule.swift'),
         'final class GreeterModule {}',
       );
@@ -48,7 +42,14 @@ describe('renderEjectedProject', () => {
         platform: 'ios',
         projectRoot,
         projectName: 'my-app',
-        app: { nativePlugins: ['native/greeter'] },
+        app: {
+          nativePlugins: [
+            {
+              path: 'native/greeter',
+              ios: { modules: { Greeter: 'GreeterModule' } },
+            },
+          ],
+        },
         generatorVersion: '1.2.3',
       });
       expect(

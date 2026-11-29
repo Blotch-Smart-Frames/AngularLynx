@@ -20,7 +20,28 @@
             "scripts": [],
             "appName": "Native Plugin",
             "appId": "dev.angularlynx.examples.nativeplugin",
-            "nativePlugins": ["native/greeter"]
+            "nativePlugins": [
+              {
+                "path": "native/greeter",
+                "ios": {
+                  "sourceDir": "ios",
+                  "modules": { "Greeter": "GreeterModule" },
+                  "elements": {
+                    "native-switch": "NativeSwitch",
+                    "native-sheet": "NativeSheet"
+                  }
+                },
+                "android": {
+                  "packageName": "com.example.greeter",
+                  "sourceDir": "android",
+                  "modules": { "Greeter": "GreeterModule" },
+                  "elements": {
+                    "native-switch": "NativeSwitch",
+                    "native-sheet": "NativeSheet"
+                  }
+                }
+              }
+            ]
           }
         },
         "serve": {

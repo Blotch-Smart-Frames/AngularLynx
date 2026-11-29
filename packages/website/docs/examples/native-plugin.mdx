@@ -6,7 +6,7 @@ An app with a native plugin of its own, in `native/greeter`: a `Greeter` module,
 
 ## What it shows
 
-- **`nativePlugins` in angular.json** — `["native/greeter"]`, and the plugin's `angular-lynx-plugin.json`, which names the module's and the element's classes on each platform. See [Add native code](/guide/native-plugins).
+- **`nativePlugins` in angular.json** — the plugin's folder, `native/greeter`, and the module's and the elements' classes on each platform. See [Add native code](/guide/native-plugins).
 - **`NativeModuleMap`** — `greeter.ts` types the module, so `getNativeModule('Greeter')` returns a typed proxy whose call is a promise.
 - **`registerNativeElement()`** — `native-switch.ts` has the runtime create the plugin's element for the tag, and types its `checked` attribute and its `change` event.
 - **The plugin's own resources** — the switch is on in the plugin's color, light and dark: a color set in `ios/Greeter.xcassets`, and `android/res`'s `values/` and `values-night/` colors, with the color state lists in `color/` that `R.color.greeter_switch_thumb` names. See [Add resources](/guide/native-plugins#add-resources).

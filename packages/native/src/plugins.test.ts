@@ -12,9 +12,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { NativeConfigError } from './options.ts';
+import { NativeConfigError, type NativePluginOptions } from './options.ts';
 import {
-  PLUGIN_MANIFEST,
+  LEGACY_PLUGIN_MANIFEST,
   RESERVED_TAGS,
   androidPluginsKotlin,
   androidResources,
@@ -40,45 +40,50 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 /**
- * Writes a plugin folder under the project root, with its manifest.
+ * Each plugin folder's nativePlugins entry, as plugin() wrote it.
+ */
+let entries: Map<string, NativePluginOptions>;
+
+beforeEach(() => {
+  entries = new Map();
+});
+
+/**
+ * Writes a plugin folder under the project root, and the nativePlugins entry
+ * read() gives for it: `description` beside its path.
  */
 const plugin = (
   folder: string,
-  manifest: unknown,
+  description: object,
   files: Record<string, string> = {},
 ) => {
   const dir = path.join(root, folder);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(
-    path.join(dir, PLUGIN_MANIFEST),
-    typeof manifest === 'string' ? manifest : JSON.stringify(manifest),
-  );
   for (const [file, contents] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     writeFileSync(path.join(dir, file), contents);
   }
+  entries.set(folder, { path: folder, ...description });
 };
 
 /**
- * A manifest with one platform, for the cases about one key.
+ * An entry with one platform, for the cases about one key.
  */
 const only = (platform: 'ios' | 'android', value: unknown) => ({
-  platforms: { [platform]: value },
+  [platform]: value,
 });
 
 const GREETER = {
-  platforms: {
-    ios: {
-      sourceDir: 'ios',
-      modules: { Greeter: 'GreeterModule' },
-      elements: { 'native-switch': 'NativeSwitch' },
-    },
-    android: {
-      packageName: 'com.example.greeter',
-      sourceDir: 'android',
-      modules: { Greeter: 'GreeterModule' },
-      elements: { 'native-switch': 'com.example.other.NativeSwitch' },
-    },
+  ios: {
+    sourceDir: 'ios',
+    modules: { Greeter: 'GreeterModule' },
+    elements: { 'native-switch': 'NativeSwitch' },
+  },
+  android: {
+    packageName: 'com.example.greeter',
+    sourceDir: 'android',
+    modules: { Greeter: 'GreeterModule' },
+    elements: { 'native-switch': 'com.example.other.NativeSwitch' },
   },
 };
 
@@ -88,7 +93,14 @@ const greeterFiles = {
     'package com.example.greeter\nclass GreeterModule',
 };
 
-const read = (...entries: string[]) => readNativePlugins(entries, root);
+/**
+ * Reads the plugins in these folders, by the entries plugin() wrote.
+ */
+const read = (...folders: string[]) =>
+  readNativePlugins(
+    folders.map((folder) => entries.get(folder) ?? { path: folder }),
+    root,
+  );
 
 describe('readNativePlugins', () => {
   it('reads nothing when the app lists no plugins', () => {
@@ -126,12 +138,8 @@ describe('readNativePlugins', () => {
     ]);
   });
 
-  it('takes ios/ and android/ as the source folders when the manifest names none', () => {
-    plugin(
-      'native/defaults',
-      { platforms: { ios: {}, android: {} } },
-      { 'ios/A.swift': '' },
-    );
+  it('takes ios/ and android/ as the source folders when the entry names none', () => {
+    plugin('native/defaults', { ios: {}, android: {} }, { 'ios/A.swift': '' });
     const [defaults] = read('native/defaults');
     expect(defaults!.ios.sourceDir).toBe(
       path.join(root, 'native/defaults/ios'),
@@ -147,29 +155,32 @@ describe('readNativePlugins', () => {
     expect(ios!.ios.modules).toEqual([
       { name: 'Only', className: 'OnlyModule' },
     ]);
-    plugin('native/empty-manifest', {});
-    expect(read('native/empty-manifest')[0]!.ios).toEqual({
+    plugin('native/path-only', {});
+    expect(read('native/path-only')[0]!.ios).toEqual({
       modules: [],
       elements: [],
     });
   });
 
-  it('says which folder has no manifest', () => {
-    mkdirSync(path.join(root, 'native/empty'), { recursive: true });
-    expect(() => read('native/empty')).toThrow(
-      `nativePlugins entry "native/empty" has no ${PLUGIN_MANIFEST}`,
+  it('says which entry names no folder', () => {
+    expect(() => read('native/missing')).toThrow(
+      new NativeConfigError(
+        'nativePlugins entry "native/missing" is not a folder. path is the plugin\'s folder, relative to the project root, e.g. "native/greeter".',
+      ),
     );
+    writeFileSync(path.join(root, 'file'), '');
+    expect(() => read('file')).toThrow(/"file" is not a folder/);
   });
 
-  it('says which manifest is not JSON, or not an object', () => {
-    plugin('native/broken', '{');
-    expect(() => read('native/broken')).toThrow(NativeConfigError);
-    expect(() => read('native/broken')).toThrow(
-      /native\/broken\/angular-lynx-plugin\.json is not valid JSON/,
-    );
-    plugin('native/list', []);
-    expect(() => read('native/list')).toThrow(
-      'native/list/angular-lynx-plugin.json must hold a JSON object.',
+  it(`refuses a folder that still has an ${LEGACY_PLUGIN_MANIFEST}, which is no longer read`, () => {
+    plugin('native/greeter', GREETER, {
+      ...greeterFiles,
+      [LEGACY_PLUGIN_MANIFEST]: JSON.stringify({ platforms: GREETER }),
+    });
+    expect(() => read('native/greeter')).toThrow(
+      new NativeConfigError(
+        `nativePlugins entry "native/greeter" has an ${LEGACY_PLUGIN_MANIFEST}, which is no longer read: a plugin is described in angular.json. Move the "ios" and "android" its "platforms" holds into this entry, beside "path", and delete the file.`,
+      ),
     );
   });
 
@@ -189,51 +200,42 @@ describe('readNativePlugins', () => {
 
   it("rejects a key it doesn't know, so a typo is not ignored", () => {
     // cspell:ignore modlues
-    plugin('native/top', { ios: {} });
+    // The manifest's wrapper, which an entry doesn't have.
+    plugin('native/top', { platforms: {} });
     expect(() => read('native/top')).toThrow(
-      /native\/top\/angular-lynx-plugin\.json has "ios"\. A plugin has "platforms"/,
+      'nativePlugins entry "native/top" has "platforms". An entry takes "path", "ios", "android".',
     );
-    plugin('native/platform', { platforms: { harmony: {} } });
+    plugin('native/platform', { harmony: {} });
     expect(() => read('native/platform')).toThrow(
-      /platforms has "harmony"\. Native plugins add to "ios" and "android"/,
+      /entry "native\/platform" has "harmony"\. An entry takes/,
     );
     plugin('native/typo', only('ios', { modlues: {} }));
     expect(() => read('native/typo')).toThrow(
-      /native\/typo\/angular-lynx-plugin\.json: platforms\.ios has no "modlues"/,
+      'nativePlugins entry "native/typo": ios has no "modlues". It takes "sourceDir", "modules", "elements".',
     );
     // packageName is Android's alone, as in lynx.lib.json.
     plugin('native/package', only('ios', { packageName: 'com.example' }));
-    expect(() => read('native/package')).toThrow(
-      /platforms\.ios has no "packageName"/,
-    );
+    expect(() => read('native/package')).toThrow(/: ios has no "packageName"/);
   });
 
-  it('rejects platforms or a platform that is not an object', () => {
-    plugin('native/platforms', { platforms: [] });
-    expect(() => read('native/platforms')).toThrow(
-      'platforms must be an object.',
-    );
+  it('rejects a platform that is not an object', () => {
     plugin('native/ios', only('ios', 'ios'));
     expect(() => read('native/ios')).toThrow(
-      'platforms.ios must be an object.',
+      'nativePlugins entry "native/ios": ios must be an object.',
     );
+    plugin('native/list', only('android', []));
+    expect(() => read('native/list')).toThrow(': android must be an object.');
   });
 
-  it('rejects a null platforms or platform, rather than reading it as none', () => {
-    plugin('native/platforms', { platforms: null });
-    expect(() => read('native/platforms')).toThrow(
-      'platforms must be an object.',
-    );
+  it('rejects a null platform, rather than reading it as none', () => {
     plugin('native/ios', only('ios', null));
-    expect(() => read('native/ios')).toThrow(
-      'platforms.ios must be an object.',
-    );
+    expect(() => read('native/ios')).toThrow(': ios must be an object.');
   });
 
   it('rejects a sourceDir that is not a folder inside the plugin', () => {
     plugin('native/missing', only('android', { sourceDir: 'android' }));
     expect(() => read('native/missing')).toThrow(
-      /platforms\.android\.sourceDir "android" is not a folder inside the plugin/,
+      /android\.sourceDir "android" is not a folder inside the plugin/,
     );
     plugin('native/outside', only('ios', { sourceDir: '..' }));
     expect(() => read('native/outside')).toThrow(/is not a folder inside/);
@@ -257,18 +259,18 @@ describe('readNativePlugins', () => {
   it('rejects a map whose values are not class names', () => {
     plugin('native/values', only('ios', { modules: { Greeter: 1 } }));
     expect(() => read('native/values')).toThrow(
-      /platforms\.ios\.modules must map each name to a class name/,
+      /ios\.modules must map each name to a class name/,
     );
     plugin('native/array', only('ios', { elements: ['native-switch'] }));
     expect(() => read('native/array')).toThrow(
-      /platforms\.ios\.elements must map each name to a class name/,
+      /ios\.elements must map each name to a class name/,
     );
   });
 
   it('rejects a tag without a hyphen', () => {
     plugin('native/tag', only('ios', { elements: { switch: 'NativeSwitch' } }));
     expect(() => read('native/tag')).toThrow(
-      /platforms\.ios\.elements "switch" is not a custom element's name/,
+      /ios\.elements "switch" is not a custom element's name/,
     );
   });
 
@@ -293,7 +295,7 @@ describe('readNativePlugins', () => {
     (tag) => {
       plugin('native/odd', only('ios', { elements: { [tag]: 'Switch' } }));
       expect(() => read('native/odd')).toThrow(
-        `platforms.ios.elements "${tag}" is not a custom element's name`,
+        `ios.elements "${tag}" is not a custom element's name`,
       );
     },
   );
@@ -329,7 +331,7 @@ describe('readNativePlugins', () => {
   it('rejects a module name that is not an identifier', () => {
     plugin('native/name', only('ios', { modules: { 'my-module': 'M' } }));
     expect(() => read('native/name')).toThrow(
-      /platforms\.ios\.modules "my-module" is not a valid module name/,
+      /ios\.modules "my-module" is not a valid module name/,
     );
   });
 
@@ -356,14 +358,14 @@ describe('readNativePlugins', () => {
       only('ios', { modules: { G: 'App.GreeterModule' } }),
     );
     expect(() => read('native/swift')).toThrow(
-      /platforms\.ios\.modules\.G "App\.GreeterModule" is not a Swift class name/,
+      /ios\.modules\.G "App\.GreeterModule" is not a Swift class name/,
     );
   });
 
   it('rejects an Android class without a package, or in the shell', () => {
     plugin('native/bare', only('android', { elements: { 'a-b': 'Switch' } }));
     expect(() => read('native/bare')).toThrow(
-      /platforms\.android\.elements\.a-b "Switch" is not a fully qualified class name/,
+      /android\.elements\.a-b "Switch" is not a fully qualified class name/,
     );
     plugin(
       'native/shell',
@@ -378,7 +380,7 @@ describe('readNativePlugins', () => {
     for (const packageName of ['Com.Example', 'dev.angularlynx.shell', 1]) {
       plugin('native/package', only('android', { packageName }));
       expect(() => read('native/package')).toThrow(
-        /platforms\.android\.packageName ".*" is not a Java package of the plugin's own/,
+        /android\.packageName ".*" is not a Java package of the plugin's own/,
       );
     }
   });
@@ -406,7 +408,7 @@ describe('readNativePlugins', () => {
 });
 
 describe("readNativePlugins' Android resources", () => {
-  it('takes android/res as the resource folder when the manifest names none', () => {
+  it('takes android/res as the resource folder when the entry names none', () => {
     plugin('native/greeter', GREETER, {
       ...greeterFiles,
       'android/res/values/colors.xml': '<resources/>',
@@ -435,11 +437,11 @@ describe("readNativePlugins' Android resources", () => {
   it('rejects a resDir that is not a folder inside the plugin, or on iOS', () => {
     plugin('native/missing', only('android', { resDir: 'res' }));
     expect(() => read('native/missing')).toThrow(
-      /platforms\.android\.resDir "res" is not a folder inside the plugin/,
+      /android\.resDir "res" is not a folder inside the plugin/,
     );
     // iOS has no res folder: its resources are compiled from the sources.
     plugin('native/ios', only('ios', { resDir: 'res' }));
-    expect(() => read('native/ios')).toThrow(/platforms\.ios has no "resDir"/);
+    expect(() => read('native/ios')).toThrow(/ios has no "resDir"/);
   });
 });
 
@@ -901,12 +903,12 @@ describe('pluginInputFiles', () => {
    * A plugin's inputs from the project root, each folder's with a `/` at the
    * end.
    */
-  const inputs = (entry: string) =>
-    pluginInputFiles([entry], root).map(
+  const inputs = (folder: string) =>
+    pluginInputFiles([{ path: folder }], root).map(
       ({ absolute, folder }) => `${fromRoot(absolute)}${folder ? '/' : ''}`,
     );
 
-  it('lists every manifest and source file, sorted, for the input hash', () => {
+  it('lists every file and folder in the plugin, sorted, for the input hash', () => {
     plugin('native/greeter', GREETER, {
       ...greeterFiles,
       'ios/Sub/NativeSwitch.swift': 'final class NativeSwitch {}',
@@ -916,7 +918,6 @@ describe('pluginInputFiles', () => {
     expect(files).toEqual([
       'native/greeter/android/',
       'native/greeter/android/GreeterModule.kt',
-      `native/greeter/${PLUGIN_MANIFEST}`,
       'native/greeter/ios/',
       // An empty folder counts too: the resource checks read folders.
       'native/greeter/ios/Empty/',
@@ -935,7 +936,6 @@ describe('pluginInputFiles', () => {
       path.join(root, 'native/linked/ios'),
     );
     expect(inputs('native/linked')).toEqual([
-      `native/linked/${PLUGIN_MANIFEST}`,
       'native/linked/ios/',
       'native/linked/ios/Shared.swift',
     ]);
@@ -954,7 +954,6 @@ describe('pluginInputFiles', () => {
       path.join(root, 'native/looped/ios/Two'),
     );
     expect(inputs('native/looped')).toEqual([
-      `native/looped/${PLUGIN_MANIFEST}`,
       'native/looped/ios/',
       'native/looped/ios/One/',
       'native/looped/ios/One/Shared.swift',
@@ -967,7 +966,7 @@ describe('pluginInputFiles', () => {
       path.join(root, 'native/looped'),
       path.join(root, 'shared/Back'),
     );
-    expect(() => pluginInputFiles(['native/looped'], root)).toThrow(
+    expect(() => pluginInputFiles([{ path: 'native/looped' }], root)).toThrow(
       new NativeConfigError(
         `ios/One/Back in ${path.join(root, 'native/looped')} links to a folder it is in, ${path.join(root, 'native/looped')}, so its files would never end. Link to a folder outside it.`,
       ),

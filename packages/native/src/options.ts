@@ -143,14 +143,71 @@ export type NativeAppOptions = {
    */
   readonly splash?: SplashOptions;
   /**
-   * The app's native plugins: folders, relative to the project root, each
-   * with an `angular-lynx-plugin.json` naming the Swift and Kotlin it adds
-   * to the generated projects and the modules and elements to register from
-   * them (see plugins.ts).
+   * The app's native plugins: each a folder, relative to the project root, of
+   * the Swift and Kotlin it adds to the generated projects, and the modules
+   * and elements to register from them (see plugins.ts).
    */
-  readonly nativePlugins?: readonly string[];
+  readonly nativePlugins?: readonly NativePluginOptions[];
   readonly ios?: IosOptions;
   readonly android?: AndroidOptions;
+};
+
+/**
+ * One of angular.json's `nativePlugins`: a folder of the app's own Swift and
+ * Kotlin, and what each platform registers from it. In angular.json, beside
+ * the app's other options, as Angular's `assets` and `fileReplacements` take
+ * objects: the builder's schema checks it and editors complete it, and
+ * `configurations` override it as they do any option.
+ *
+ * Each platform's keys are those of Lynx Autolink's `lynx.lib.json`
+ * (`platforms.ios.sourceDir`, `platforms.android.packageName` and
+ * `sourceDir`), so the same keys mean the same things, plus `modules` and
+ * `elements`, which name the classes to register: Autolink finds them from
+ * markers in the sources (`@LynxNativeModule`, `@LynxElement`), which Swift
+ * can't carry. A plugin isn't an Autolink library, so it has no
+ * `lynx.lib.json` of its own: its sources are compiled into the app, with no
+ * `build.gradle` or podspec, which Lynx's Autolink tools require of a folder
+ * with one.
+ */
+export type NativePluginOptions = {
+  /** The plugin's folder, relative to the project root: `native/greeter`. */
+  readonly path: string;
+  readonly ios?: NativePluginPlatform;
+  readonly android?: NativePluginPlatform & {
+    /**
+     * The Java package the plugin's classes are in, as Autolink's
+     * `packageName`. A class named without one is in this package.
+     */
+    readonly packageName?: string;
+    /**
+     * The plugin's Android resources (`values/`, `values-night/`,
+     * `drawable/`, `font/`, …), relative to the plugin's folder, as a
+     * module's `src/main/res` is laid out. Defaults to `res` in the source
+     * folder when that folder is there. Autolink has no key for it: an
+     * Autolink library is a Gradle module with resources of its own.
+     */
+    readonly resDir?: string;
+  };
+};
+
+/** One platform's half of a native plugin. */
+export type NativePluginPlatform = {
+  /**
+   * The folder of source files, relative to the plugin's folder, copied into
+   * the generated project: Swift on iOS, Kotlin and Java on Android. Defaults
+   * to `ios` or `android`, as Autolink's does, when that folder is there.
+   */
+  readonly sourceDir?: string;
+  /**
+   * Each native module, as the name the app's code calls it by
+   * (`getNativeModule('<name>')`) to its class.
+   */
+  readonly modules?: Readonly<Record<string, string>>;
+  /**
+   * Each native element, as the tag templates use (with a hyphen, as a
+   * custom element's) to its `LynxUI` class.
+   */
+  readonly elements?: Readonly<Record<string, string>>;
 };
 
 /**
@@ -436,8 +493,12 @@ export type ResolvedApp = {
   readonly splash: ResolvedSplash;
   /** `MyApp`: the iOS product (and so .app/.ipa) name. */
   readonly productName: string;
-  /** {@link NativeAppOptions.nativePlugins}, as listed. */
-  readonly nativePlugins: readonly string[];
+  /**
+   * {@link NativeAppOptions.nativePlugins}, as listed: compact() would drop
+   * a platform given as `{}`, which takes its source folder by the default,
+   * where one left out adds nothing.
+   */
+  readonly nativePlugins: readonly NativePluginOptions[];
   /** `my-app`: the base name of Android artifacts. */
   readonly artifactName: string;
   readonly ios: IosOptions;
@@ -517,6 +578,10 @@ const PERMISSIONS: readonly Permission[] = [
   'tracking',
   'nfc',
 ];
+
+/** A `nativePlugins` entry, for messages. */
+const PLUGIN_EXAMPLE =
+  '{ "path": "native/greeter", "ios": { "modules": { "Greeter": "GreeterModule" } } }';
 
 /**
  * Applies defaults and validates the options, so the generators never see a
@@ -715,18 +780,37 @@ export const resolveAppOptions = (
     );
   }
 
-  // Only the list's shape here: the folders are read when the project is
-  // generated (readNativePlugins), which has the project root. Read from the
-  // options as given: compact() drops an empty object, which would then pass
-  // as no plugins rather than be rejected.
-  const nativePlugins = rawOptions.nativePlugins ?? [];
-  if (
-    !Array.isArray(nativePlugins) ||
-    !nativePlugins.every((entry) => typeof entry === 'string' && entry)
-  ) {
+  // Only the list's shape here: each entry is read when the project is
+  // generated (readNativePlugins), which has the project root to find its
+  // folder in. Read from the options as given: compact() drops an empty
+  // object, which would then pass as no plugins rather than be rejected, and
+  // an empty platform, which isn't the same as none.
+  const nativePlugins: unknown = rawOptions.nativePlugins ?? [];
+  if (!Array.isArray(nativePlugins)) {
     throw new NativeConfigError(
-      'nativePlugins must list folders relative to the project root, e.g. ["native/greeter"].',
+      `nativePlugins must list the app's plugins, e.g. [${PLUGIN_EXAMPLE}].`,
     );
+  }
+  for (const entry of nativePlugins as unknown[]) {
+    // The folder alone was the entry while each plugin had a file of its own
+    // describing it. Angular's schema check stops one first in ng build, but
+    // not a caller of the builder's API.
+    if (typeof entry === 'string') {
+      throw new NativeConfigError(
+        `nativePlugins entry "${entry}" is a folder alone. Give each plugin as an object with its folder as path and what it registers on each platform, e.g. ${PLUGIN_EXAMPLE}.`,
+      );
+    }
+    if (
+      typeof entry !== 'object' ||
+      entry === null ||
+      Array.isArray(entry) ||
+      typeof (entry as { path?: unknown }).path !== 'string' ||
+      !(entry as { path: string }).path
+    ) {
+      throw new NativeConfigError(
+        `nativePlugins must give each plugin as an object with its folder, relative to the project root, as path, e.g. ${PLUGIN_EXAMPLE}.`,
+      );
+    }
   }
 
   const productName = name.replace(/[^A-Za-z0-9]/g, '') || 'App';
@@ -760,7 +844,7 @@ export const resolveAppOptions = (
     icon: options.icon,
     splash,
     productName,
-    nativePlugins,
+    nativePlugins: nativePlugins as readonly NativePluginOptions[],
     artifactName,
     ios: options.ios ?? {},
     android,

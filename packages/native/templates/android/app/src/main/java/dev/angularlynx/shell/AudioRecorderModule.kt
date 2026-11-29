@@ -88,9 +88,12 @@ class AudioRecorderModule : LynxContextModule {
     // Whether the person refused when this module asked.
     private var refused = false
 
+    // How the person's answer came out for those waiting on it.
+    private enum class Answer { GRANTED, DENIED, BUSY, CLOSED }
+
     // Who's waiting for the prompt this module has open, so a second start
     // joins it instead of opening another.
-    private val askers = mutableListOf<(Boolean?) -> Unit>()
+    private val askers = mutableListOf<(Answer) -> Unit>()
 
     private class Recording(
         val id: Int,
@@ -149,11 +152,13 @@ class AudioRecorderModule : LynxContextModule {
         destroyed = true
         (appContext as? Application)?.unregisterActivityLifecycleCallbacks(lifecycle)
         handler.post {
-            recording?.let { release(it) }
+            // Nobody can stop it into a clip now, so its file goes too.
+            recording?.let {
+                release(it)
+                it.file.delete()
+            }
             recording = null
-            val waiting = askers.toList()
-            askers.clear()
-            waiting.forEach { it(null) }
+            answerAll(Answer.CLOSED)
             thread.quitSafely()
         }
         super.destroy()
@@ -169,11 +174,11 @@ class AudioRecorderModule : LynxContextModule {
     @LynxMethod
     fun requestPermission(callback: Callback) {
         handler.post {
-            whenAnswered { granted ->
-                if (granted == null) {
-                    callback.invoke(failure(FAILED, PAGE_CLOSED))
-                } else {
-                    callback.invoke(JavaOnlyMap().apply { putString("permission", permissionState()) })
+            whenAnswered { answer ->
+                when (answer) {
+                    Answer.CLOSED -> callback.invoke(failure(FAILED, PAGE_CLOSED))
+                    Answer.BUSY -> callback.invoke(failure(BUSY, PROMPT_OPEN))
+                    else -> callback.invoke(JavaOnlyMap().apply { putString("permission", permissionState()) })
                 }
             }
         }
@@ -182,11 +187,12 @@ class AudioRecorderModule : LynxContextModule {
     @LynxMethod
     fun start(options: ReadableMap?, callback: Callback) {
         handler.post {
-            whenAnswered { granted ->
-                when (granted) {
-                    null -> callback.invoke(failure(FAILED, PAGE_CLOSED))
-                    false -> callback.invoke(failure(DENIED, "The person didn't allow the microphone."))
-                    true -> callback.invoke(begin(options))
+            whenAnswered { answer ->
+                when (answer) {
+                    Answer.CLOSED -> callback.invoke(failure(FAILED, PAGE_CLOSED))
+                    Answer.BUSY -> callback.invoke(failure(BUSY, PROMPT_OPEN))
+                    Answer.DENIED -> callback.invoke(failure(DENIED, "The person didn't allow the microphone."))
+                    Answer.GRANTED -> callback.invoke(begin(options))
                 }
             }
         }
@@ -222,11 +228,13 @@ class AudioRecorderModule : LynxContextModule {
     @LynxMethod
     fun stop(callback: Callback) {
         handler.post {
-            val clip = finish() ?: ended
-            if (clip == null) {
-                callback.invoke(failure(FAILED, "Nothing is recording."))
-            } else {
-                callback.invoke(JavaOnlyMap().apply { putMap("clip", clip) })
+            val finished = finish()
+            val error = finished?.error
+            val clip = if (finished != null) finished.clip else ended
+            when {
+                error != null -> callback.invoke(failure(FAILED, error))
+                clip != null -> callback.invoke(JavaOnlyMap().apply { putMap("clip", clip) })
+                else -> callback.invoke(failure(FAILED, "Nothing is recording."))
             }
         }
     }
@@ -249,14 +257,15 @@ class AudioRecorderModule : LynxContextModule {
         handler.post {
             // Only this module's own recordings: the runtime gives back the uri it
             // was handed, and the module reads no other file.
-            val file = options?.getString("uri", null)
-                ?.let { Uri.parse(it) }
-                ?.takeIf { it.scheme == "file" }
-                ?.path
-                ?.let { File(it).canonicalFile }
-                ?.takeIf { it.parentFile == folder().canonicalFile && it.isFile }
+            // Resolving the path can throw too, and the call must answer.
             val bytes = try {
-                file?.readBytes()
+                options?.getString("uri", null)
+                    ?.let { Uri.parse(it) }
+                    ?.takeIf { it.scheme == "file" }
+                    ?.path
+                    ?.let { File(it).canonicalFile }
+                    ?.takeIf { it.parentFile == folder().canonicalFile && it.isFile }
+                    ?.readBytes()
             } catch (_: IOException) {
                 null
             }
@@ -282,10 +291,12 @@ class AudioRecorderModule : LynxContextModule {
 
     /**
      * Calls [done] with whether the app may record, asking the person first
-     * when it doesn't know, or with null once the page has closed.
+     * when it doesn't know: [Answer.BUSY] while another module's prompt is
+     * open, which says nothing about the microphone, and [Answer.CLOSED] once
+     * the page has closed.
      */
-    private fun whenAnswered(done: (Boolean?) -> Unit) {
-        if (granted()) return done(true)
+    private fun whenAnswered(done: (Answer) -> Unit) {
+        if (granted()) return done(Answer.GRANTED)
         askers += done
         if (askers.size > 1) return
         val host = mParam as? PermissionHost
@@ -297,21 +308,27 @@ class AudioRecorderModule : LynxContextModule {
                 } ?: false
             } catch (_: IllegalStateException) {
                 // The activity's launcher throws once the activity is going.
-                false
+                handler.post { answerAll(Answer.CLOSED) }
+                return@post
             }
-            // No host can't ask, which is as good as refused; another
-            // module's prompt being open is only for now, but this start has
-            // nothing to wait on.
-            if (!asked) handler.post { answered() }
+            if (asked) return@post
+            // No host can't ask, which is as good as refused. Another
+            // module's prompt being open (the Wi-Fi module's location prompt)
+            // is only for now: the person refused nothing.
+            handler.post { if (host == null) answered() else answerAll(Answer.BUSY) }
         }
     }
 
     private fun answered() {
         val allowed = granted()
         refused = !allowed
+        answerAll(if (allowed) Answer.GRANTED else Answer.DENIED)
+    }
+
+    private fun answerAll(answer: Answer) {
         val waiting = askers.toList()
         askers.clear()
-        waiting.forEach { it(allowed) }
+        waiting.forEach { it(answer) }
     }
 
     private fun folder(): File = File(appContext.cacheDir, "recordings")
@@ -360,6 +377,8 @@ class AudioRecorderModule : LynxContextModule {
                 if (recording !== current) return@post
                 recording = null
                 release(current)
+                // It ended without a clip the app can have, so its file goes.
+                current.file.delete()
                 emit("ended", current.id) {
                     putString("error", FAILED)
                     putString("message", "The recorder failed (error $what).")
@@ -394,8 +413,11 @@ class AudioRecorderModule : LynxContextModule {
         emit("paused", current.id) {}
     }
 
-    /** Stops the recording and describes its file. */
-    private fun finish(): JavaOnlyMap? {
+    /** A stopped recording: its clip, or why its file couldn't be finished. */
+    private class Finished(val clip: JavaOnlyMap?, val error: String?)
+
+    /** Stops the recording and describes its file. Null when nothing records. */
+    private fun finish(): Finished? {
         val current = recording ?: return null
         val durationMs = current.elapsed
         recording = null
@@ -403,17 +425,25 @@ class AudioRecorderModule : LynxContextModule {
             current.recorder.stop()
             true
         } catch (_: RuntimeException) {
-            // stop() throws when nothing was recorded yet: the file is empty.
+            // stop() throws when the encoder had nothing yet, such as a stop
+            // right after start(): the file isn't a playable MPEG-4.
             false
         }
         release(current)
-        return JavaOnlyMap().apply {
-            putString("uri", Uri.fromFile(current.file).toString())
-            putString("name", current.file.name)
-            putDouble("durationMs", durationMs.toDouble())
-            putString("mimeType", "audio/mp4")
-            putDouble("size", if (stopped) current.file.length().toDouble() else 0.0)
+        if (!stopped) {
+            current.file.delete()
+            return Finished(null, "The recording was too short to keep: nothing had been recorded yet.")
         }
+        return Finished(
+            JavaOnlyMap().apply {
+                putString("uri", Uri.fromFile(current.file).toString())
+                putString("name", current.file.name)
+                putDouble("durationMs", durationMs.toDouble())
+                putString("mimeType", "audio/mp4")
+                putDouble("size", current.file.length().toDouble())
+            },
+            null,
+        )
     }
 
     private fun release(current: Recording) {
@@ -427,9 +457,17 @@ class AudioRecorderModule : LynxContextModule {
         val elapsed = current.elapsed
         val maxDuration = current.maxDuration
         if (maxDuration != null && elapsed >= maxDuration) {
-            val clip = finish() ?: return
-            ended = clip
-            emit("ended", current.id) { putMap("clip", clip) }
+            val finished = finish() ?: return
+            ended = finished.clip
+            emit("ended", current.id) {
+                val clip = finished.clip
+                if (clip != null) {
+                    putMap("clip", clip)
+                } else {
+                    putString("error", FAILED)
+                    putString("message", finished.error ?: "The recording couldn't be finished.")
+                }
+            }
             return
         }
         val amplitude = try {
@@ -477,5 +515,6 @@ class AudioRecorderModule : LynxContextModule {
         private const val BUSY = "busy"
         private const val FAILED = "failed"
         private const val PAGE_CLOSED = "The page closed before the person answered."
+        private const val PROMPT_OPEN = "Another permission prompt is open: try again once it's answered."
     }
 }

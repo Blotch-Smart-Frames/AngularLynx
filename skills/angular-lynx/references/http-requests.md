@@ -239,7 +239,9 @@ async saveEdit(blob: Blob): Promise<void> {
     await this.photos.save({ blob, name: 'edit.jpg' });
   } catch (error) {
     if (error instanceof PhotoLibraryError && error.code === 'permission-denied') {
-      this.askForSettings.set(true); // only Settings can change it now
+      // Only Settings can change a 'denied'; on Android 7 to 9 a refusal without
+      // "Don't ask again" stays 'undetermined', and the next save asks again.
+      if (this.photos.addPermission() === 'denied') this.askForSettings.set(true);
       return;
     }
     throw error;

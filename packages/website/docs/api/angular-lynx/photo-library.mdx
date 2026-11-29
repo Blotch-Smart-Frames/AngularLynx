@@ -12,7 +12,7 @@ The photo library is opt-in. Set `permissions.savePhotos` in the build target's 
 "permissions": { "savePhotos": "Save your edits to Photos" }
 ```
 
-An app without it has no photo library code, on iOS or Android, and `save()` rejects with `unavailable`. Android needs no permission for it, so the manifest stays the same.
+An app without it has no photo library code, on iOS or Android, and `save()` rejects with `unavailable`. On Android 10 and later it needs no permission; for Android 7 to 9 the manifest gets the storage permissions, capped at Android 9 (`maxSdkVersion="28"`).
 
 ## Usage
 
@@ -30,8 +30,9 @@ canvas.toBlob(
         error instanceof PhotoLibraryError &&
         error.code === 'permission-denied'
       ) {
-        // Only Settings can change it now.
-        this.askForSettings.set(true);
+        // Only Settings can change a "denied". On Android 7 to 9 a refusal
+        // without "Don't ask again" stays "undetermined": the next save asks.
+        if (photos.addPermission() === 'denied') this.askForSettings.set(true);
         return;
       }
       throw error;
@@ -115,12 +116,12 @@ type PhotoLibraryErrorCode =
   'permission-denied' | 'unsupported-type' | 'unavailable' | 'failed';
 ```
 
-| `code`              | When                                                                                                                 |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `permission-denied` | The person didn't let the app add to the library, now or before. Send them to Settings to change it                  |
-| `unsupported-type`  | The file isn't an image or a video, by its Blob's type or its name's extension, or the library can't read its format |
-| `unavailable`       | The host has no photo library: no `permissions.savePhotos`, or not a `--platform` app                                |
-| `failed`            | The file couldn't be written to the library, such as when the phone is out of space                                  |
+| `code`              | When                                                                                                                         |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `permission-denied` | The person didn't let the app add to the library, now or before. If `addPermission` is `denied`, only Settings can change it |
+| `unsupported-type`  | The file isn't an image or a video, by its Blob's type or its name's extension, or the library can't read its format         |
+| `unavailable`       | The host has no photo library: no `permissions.savePhotos`, or not a `--platform` app                                        |
+| `failed`            | The file couldn't be written to the library, such as when the phone is out of space                                          |
 
 ## Reading the library
 

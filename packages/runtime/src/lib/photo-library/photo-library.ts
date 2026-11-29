@@ -46,7 +46,10 @@ const PERMISSIONS: readonly PhotoLibraryPermission[] = [
 /**
  * Why {@link LynxPhotoLibrary.save} saved nothing:
  * - `permission-denied`: the person didn't let the app add to the library,
- *   now or before. Only Settings can change it once they've said no.
+ *   now or before. Only Settings can change it once
+ *   {@link LynxPhotoLibrary.addPermission} is `denied`; on Android 7 to 9 a
+ *   refusal without "Don't ask again" leaves it `undetermined`, and the next
+ *   save asks again.
  * - `unsupported-type`: the file isn't an image or a video, by its Blob's
  *   type or its name's extension, or the library refused its format.
  * - `unavailable`: the host has no photo library. Only the apps
@@ -219,7 +222,8 @@ const UNAVAILABLE =
  *     this.saved.set(true);
  *   } catch (error) {
  *     if (error instanceof PhotoLibraryError && error.code === 'permission-denied') {
- *       this.askForSettings.set(true);
+ *       // Only Settings can change a 'denied'; an 'undetermined' asks again.
+ *       if (photos.addPermission() === 'denied') this.askForSettings.set(true);
  *       return;
  *     }
  *     throw error;

@@ -724,6 +724,36 @@ describe('LynxGeolocation', () => {
       expect((await create()).geolocation.state()).toBe('unknown');
     });
 
+    it('reads a browser without the Permissions API as allowed once it gives a position, and refused once it refuses', async () => {
+      const { geolocation: browser } = stubBrowser(null);
+      const { geolocation } = await create();
+      expect(geolocation.state()).toBe('unknown');
+      await expect(geolocation.requestPermission()).resolves.toBe('precise');
+      // A watch's refusal takes it back.
+      browser.watchPosition.mockImplementationOnce(
+        (_ok: Success, fail: Failure) => {
+          // A browser answers after watchPosition() returns.
+          queueMicrotask(() => fail({ code: 1, message: 'No' }));
+          return 1;
+        },
+      );
+      await expect(
+        geolocation.watchPosition({}, () => undefined),
+      ).rejects.toMatchObject({ code: 'denied' });
+      await settle();
+      expect(geolocation.state()).toBe('unknown');
+      // So does a refused read, and a missing fix leaves it as it was.
+      await geolocation.requestPermission();
+      browser.getCurrentPosition.mockImplementationOnce(
+        (_ok: Success, fail: Failure) => fail({ code: 2, message: 'No fix' }),
+      );
+      await expect(geolocation.requestPermission()).resolves.toBe('precise');
+      browser.getCurrentPosition.mockImplementationOnce(
+        (_ok: Success, fail: Failure) => fail({ code: 1, message: 'No' }),
+      );
+      await expect(geolocation.requestPermission()).resolves.toBe('unknown');
+    });
+
     it('is unsupported in a browser without geolocation, and rejects with unavailable', async () => {
       stubBrowser('granted', false);
       const { geolocation } = await create();

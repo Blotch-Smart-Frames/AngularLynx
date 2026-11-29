@@ -536,6 +536,12 @@ export class LynxGeolocation {
 
   readonly #destroyRef = inject(DestroyRef);
 
+  /**
+   * Whether the browser last gave the page a position (rather than refusing
+   * it), for a browser whose Permissions API can't say.
+   */
+  #browserAllowed = false;
+
   /** The browser's permission status the service listens to for changes. */
   #permissionStatus?: BrowserPermissionStatus;
 
@@ -782,20 +788,20 @@ export class LynxGeolocation {
     if (!browser.geolocation) {
       state = 'unsupported';
     } else {
+      // A browser without the Permissions API's geolocation says nothing,
+      // so what the page last heard reading the location stands in: a
+      // position means it's allowed.
+      state = this.#browserAllowed ? 'precise' : 'unknown';
       try {
         const answer = await browser.permissions?.query({
           name: 'geolocation',
         });
         this.#followBrowserPermission(browser, answer);
-        state =
-          answer?.state === 'granted'
-            ? 'precise'
-            : answer?.state === 'denied'
-              ? 'denied'
-              : 'unknown';
+        if (answer?.state === 'granted') state = 'precise';
+        else if (answer?.state === 'denied') state = 'denied';
+        else if (answer) state = 'unknown';
       } catch {
-        // A browser without the Permissions API's geolocation says nothing
-        // until the page reads the location.
+        // As without the API.
       }
     }
     if (read === this.#reads) this.#state.set(state);
@@ -835,8 +841,14 @@ export class LynxGeolocation {
     }
     return new Promise((resolve, reject) =>
       geolocation.getCurrentPosition(
-        (position) => resolve(fromBrowser(position)),
-        (error) => reject(browserError(error)),
+        (position) => {
+          this.#browserAllowed = true;
+          resolve(fromBrowser(position));
+        },
+        (error) => {
+          if (error.code === 1) this.#browserAllowed = false;
+          reject(browserError(error));
+        },
         {
           enableHighAccuracy: request.accuracy !== 'approximate',
           timeout: request.timeout ?? DEFAULT_TIMEOUT,
@@ -869,12 +881,14 @@ export class LynxGeolocation {
       let settled = false;
       const id = geolocation.watchPosition(
         (position) => {
+          this.#browserAllowed = true;
           settled = true;
           resolve();
           this.#delivered(watch, fromBrowser(position), { filter: true });
         },
         (error) => {
           if (settled && error.code !== 1) return;
+          if (error.code === 1) this.#browserAllowed = false;
           geolocation.clearWatch(id);
           if (settled) {
             watch.end(browserError(error));

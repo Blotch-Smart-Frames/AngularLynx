@@ -70,6 +70,19 @@ What each platform draws:
 - **iOS draws it green when on,** as UIKit does whatever your app's tint color. Its colors follow your app's color scheme, which [`provideIconTheme()`](/dolan/icon#dark-mode) sets.
 - **Material uses the theme's colors:** `primary` when on, `secondary` with a `muted-foreground` outline when off.
 
+### Tint
+
+`tint` colors the track while the switch is on, in every look, as UIKit's `onTintColor` does: a color written out, or a theme variable. Without it, each look keeps its own: the system green on iOS, the theme's primary color elsewhere. Material's pressed state layer takes it too.
+
+```html
+<ui-switch
+  variant="glass"
+  tint="var(--brand)"
+  [(checked)]="wifi"
+  accessibility-label="Wi-Fi"
+/>
+```
+
 ### Disabled
 
 ```angular-html
@@ -105,13 +118,14 @@ A disabled switch dims and ignores taps and drags.
 
 ### UiSwitch
 
-| Input                 | Type                   | Default     | Description                                       |
-| --------------------- | ---------------------- | ----------- | ------------------------------------------------- |
-| `checked`             | `boolean`              | `false`     | Whether it's on. Supports `[(checked)]`.          |
-| `disabled`            | `boolean`              | `false`     | Dims the switch and ignores taps and drags.       |
-| `variant`             | `'default' \| 'glass'` | `'default'` | `'glass'` draws each platform's own switch.       |
-| `accessibility-label` | `string`               | —           | What a screen reader calls it, such as `'Wi-Fi'`. |
-| `class`               | `string`               | `''`        | Extra Tailwind classes for the switch.            |
+| Input                 | Type                   | Default     | Description                                                |
+| --------------------- | ---------------------- | ----------- | ---------------------------------------------------------- |
+| `checked`             | `boolean`              | `false`     | Whether it's on. Supports `[(checked)]`.                   |
+| `disabled`            | `boolean`              | `false`     | Dims the switch and ignores taps and drags.                |
+| `variant`             | `'default' \| 'glass'` | `'default'` | `'glass'` draws each platform's own switch.                |
+| `tint`                | `string`               | —           | The track's color while it's on, such as `'var(--brand)'`. |
+| `accessibility-label` | `string`               | —           | What a screen reader calls it, such as `'Wi-Fi'`.          |
+| `class`               | `string`               | `''`        | Extra Tailwind classes for the switch.                     |
 
 | Output          | Type      | Description                                         |
 | --------------- | --------- | --------------------------------------------------- |

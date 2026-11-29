@@ -370,6 +370,7 @@ The element is laid out on the page like any other, and keeps the width and heig
 
 - **Give it the container's width**, and keep it out of the way: below the page, or `position: absolute` off screen.
 - **Style its children, not the element itself.** Its own background and border stay behind on the page.
+- **Read taps there, not positions, on Android.** A touch's `pageX` and `pageY` in the container are measured from the element, and its `x` and `y` are off by the element's place on the page. Which child it reaches is right.
 
 ```html
 <native-sheet

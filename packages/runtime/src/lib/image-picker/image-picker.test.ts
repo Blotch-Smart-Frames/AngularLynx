@@ -420,16 +420,41 @@ describe('LynxImagePicker in the web preview', () => {
     expect(page.inputs[0]!.attributes.has('capture')).toBe(false);
   });
 
-  it('asks a phone’s browser for the back camera with capture', async () => {
+  it('asks a phone’s browser for the back camera with capture, and re-encodes the photo', async () => {
     const page = stubPage();
+    stubBitmap(100, 50);
 
     const taken = createPicker().pick({ source: 'camera' });
     const input = page.inputs[0]!;
     expect(input.attributes.get('capture')).toBe('environment');
     expect(input.accept).toBe('image/*');
+    page.choose(fileOf([1, 2], 'image/png', 'image.png'));
+
+    const photo = await taken;
+    expect(photo).toMatchObject({ name: 'image.jpg', type: 'image/jpeg' });
+    expect(page.canvas.toBlob).toHaveBeenCalledWith(
+      expect.any(Function),
+      'image/jpeg',
+      0.9,
+    );
+  });
+
+  it('rejects with failed, rather than keep the original, when the browser can’t decode the camera’s photo', async () => {
+    const page = stubPage();
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => {
+        throw new Error('no');
+      }),
+    );
+
+    const taken = createPicker().pick({ source: 'camera' });
     page.choose(fileOf([1, 2], 'image/jpeg', 'image.jpg'));
 
-    expect(await taken).toMatchObject({ name: 'image.jpg' });
+    expect(await rejection(taken)).toEqual({
+      code: 'failed',
+      message: "The picked image couldn't be read: the browser can't decode it",
+    });
   });
 
   it('uses the frame’s own document where it has no frame element', async () => {

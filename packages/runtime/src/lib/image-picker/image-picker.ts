@@ -330,7 +330,11 @@ const pickOnWeb = (
       void settle(async () => {
         const file = input.files?.[0];
         if (!file) return null;
+        // A photo from the camera is always a JPEG without metadata, as the
+        // shells hand it back.
+        const camera = source === 'camera';
         const converting =
+          camera ||
           maxDimension !== undefined ||
           quality !== undefined ||
           !PORTABLE_TYPES.has(file.type);
@@ -343,6 +347,11 @@ const pickOnWeb = (
               quality ?? DEFAULT_QUALITY,
             )
           : null;
+        // Keeping the original here would break that promise, and hand back
+        // where the photo was taken.
+        if (camera && !jpeg) {
+          throw new Error("the browser can't decode it");
+        }
         const picked = jpeg ?? file;
         const type = jpeg ? 'image/jpeg' : file.type;
         // The input lives in the page's document, so its File belongs to the

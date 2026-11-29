@@ -289,7 +289,7 @@ The icons draw with the light theme's colors until you say otherwise, and the gl
 
 ## Accessibility
 
-- **Each item is one button,** named by its `label` and then its badge: "Inbox, 3". The selected item has the `selected` trait, so iOS VoiceOver announces it.
+- **Each item is one button,** named by its `label` and then its badge: "Inbox, 3". The label and badge inside it aren't elements of their own, so TalkBack doesn't read them again after the item. The selected item has the `selected` trait, so iOS VoiceOver announces it, and the selection capsule behind it is hidden from screen readers.
 - **On iOS, the row of items has the `tabbar` trait,** as a native tab bar does.
 - **Away on a pushed screen,** the dock is hidden from screen readers and takes no taps.
 - **The minimized dock is one button,** "Show tab bar", with the selected item's label as its value. The hidden items are hidden from screen readers too. While the glass dock searches, the same button goes back, with the last item's label as its value.

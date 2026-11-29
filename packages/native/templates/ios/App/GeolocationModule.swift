@@ -42,15 +42,30 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
   private static let eventName = "angularLynxGeolocation"
 
   /// A one-off request for the position: its own manager, so its accuracy
-  /// doesn't change a watch's, and the deadline that answers `timeout`.
+  /// doesn't change a watch's, the oldest fix that answers it, and the
+  /// deadline that answers `timeout`.
   private final class Request {
     let manager: CLLocationManager
     let callback: LynxCallbackBlock
+    let oldest: Date
     var deadline: DispatchWorkItem?
 
-    init(manager: CLLocationManager, callback: @escaping LynxCallbackBlock) {
+    init(manager: CLLocationManager, callback: @escaping LynxCallbackBlock, oldest: Date) {
       self.manager = manager
       self.callback = callback
+      self.oldest = oldest
+    }
+  }
+
+  /// A watch's manager, its distance filter, and the last fix it sent.
+  private final class Watch {
+    let manager: CLLocationManager
+    let distance: CLLocationDistance
+    var last: CLLocation?
+
+    init(manager: CLLocationManager, distance: CLLocationDistance) {
+      self.manager = manager
+      self.distance = distance
     }
   }
 
@@ -70,7 +85,7 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
 
   /// The watches running, by the id the runtime gave them, and each one's
   /// manager's id back to it.
-  private var watches: [Int: CLLocationManager] = [:]
+  private var watches: [Int: Watch] = [:]
   private var watchIDs: [ObjectIdentifier: Int] = [:]
 
   /// The state the app last heard, so a `state` event goes out only when it
@@ -110,9 +125,9 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
         request.manager.delegate = nil
       }
       self.requests.removeAll()
-      for manager in self.watches.values {
-        manager.stopUpdatingLocation()
-        manager.delegate = nil
+      for watch in self.watches.values {
+        watch.manager.stopUpdatingLocation()
+        watch.manager.delegate = nil
       }
       self.watches.removeAll()
       self.watchIDs.removeAll()
@@ -163,17 +178,24 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
         return
       }
       let manager = self.makeManager(precise: precise)
-      let request = Request(manager: manager, callback: callback)
+      // A fix from before the request, which Core Location hands over first
+      // when it has one, answers only within maximumAge: 0, as the web's
+      // default, asks for a fix found afresh.
+      let request = Request(
+        manager: manager, callback: callback,
+        oldest: Date(timeIntervalSinceNow: -maximumAge / 1000))
       let key = ObjectIdentifier(manager)
       self.requests[key] = request
-      let deadline = DispatchWorkItem { [weak self] in
-        self?.finish(key, ["error": "timeout", "message": "No position came in time."])
+      // finish() does nothing for a request that has answered already.
+      let deadline = DispatchWorkItem {
+        self.finish(key, ["error": "timeout", "message": "No position came in time."])
       }
       request.deadline = deadline
       DispatchQueue.main.asyncAfter(deadline: .now() + timeout / 1000, execute: deadline)
-      // One position, as soon as Core Location has one as accurate as asked
-      // (or its best within about ten seconds), then it stops by itself.
-      manager.requestLocation()
+      // Updates rather than requestLocation(), which answers once, possibly
+      // with a fix older than maximumAge allows: finish() stops them at the
+      // first fresh one.
+      manager.startUpdatingLocation()
     }
   }
 
@@ -190,7 +212,7 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
       // A watch runs while the app is in use only: the app has no
       // background location mode, so iOS pauses it in the background.
       manager.pausesLocationUpdatesAutomatically = false
-      self.watches[id] = manager
+      self.watches[id] = Watch(manager: manager, distance: distance)
       self.watchIDs[ObjectIdentifier(manager)] = id
       manager.startUpdatingLocation()
       callback([:])
@@ -214,14 +236,19 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
       permissionWaiters.removeAll()
       waiting.forEach { $0() }
     }
+    // The watches running now: one started after the services read below
+    // began started with the newer answer, so this one mustn't end it.
+    let running = Array(watches.keys)
     withServices { on in
       let state = self.state(servicesOn: on)
-      // The watches can't go on once the app may not find the phone.
-      if state == "denied" || state == "off" {
-        for id in Array(self.watches.keys) {
+      // The watches can't go on once the app may not find the phone,
+      // including when an Allow Once grant expires and iOS goes back to
+      // not determined. The runtime asks again if the app starts another.
+      if state == "denied" || state == "off" || state == "unknown" {
+        for id in running where self.watches[id] != nil {
           self.endWatch(id)
           self.send([
-            "type": "watchStopped", "watch": id, "error": state,
+            "type": "watchStopped", "watch": id, "error": state == "off" ? "off" : "denied",
             "message": Self.message(for: state),
           ])
         }
@@ -236,11 +263,20 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
     let key = ObjectIdentifier(manager)
     // A location without a horizontal accuracy isn't valid.
     let valid = locations.filter { $0.horizontalAccuracy >= 0 }
-    if requests[key] != nil {
-      guard let last = valid.last else { return }
-      finish(key, ["position": Self.position(last)])
-    } else if let id = watchIDs[key] {
+    if let request = requests[key] {
+      guard let fresh = valid.last(where: { $0.timestamp >= request.oldest }) else { return }
+      finish(key, ["position": Self.position(fresh)])
+    } else if let id = watchIDs[key], let watch = watches[id] {
       for location in valid {
+        // Core Location also sends a more accurate fix of a place it has
+        // reported, nearer than the distance filter: the filter is the
+        // distance from the last fix sent, as on Android and the web.
+        if watch.distance > 0, let last = watch.last,
+          location.distance(from: last) < watch.distance
+        {
+          continue
+        }
+        watch.last = location
         send(["type": "position", "watch": id, "position": Self.position(location)])
       }
     }
@@ -250,6 +286,9 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
     let key = ObjectIdentifier(manager)
     let code = (error as? CLError)?.code
     if requests[key] != nil {
+      // locationUnknown is for now: Core Location keeps trying until the
+      // deadline.
+      if code == .locationUnknown { return }
       if code == .denied {
         finish(key, ["error": "denied", "message": Self.message(for: "denied")])
       } else {
@@ -362,7 +401,7 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
   }
 
   private func endWatch(_ id: Int) {
-    guard let manager = watches.removeValue(forKey: id) else { return }
+    guard let manager = watches.removeValue(forKey: id)?.manager else { return }
     watchIDs.removeValue(forKey: ObjectIdentifier(manager))
     manager.stopUpdatingLocation()
     manager.delegate = nil
@@ -389,8 +428,10 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
       "accuracy": location.horizontalAccuracy,
       "timestamp": (location.timestamp.timeIntervalSince1970 * 1000).rounded(),
     ]
+    // Above the WGS 84 ellipsoid, as the web and Android give it:
+    // `altitude` is above sea level.
     if location.verticalAccuracy >= 0 {
-      position["altitude"] = location.altitude
+      position["altitude"] = location.ellipsoidalAltitude
       position["altitudeAccuracy"] = location.verticalAccuracy
     }
     if location.course >= 0 { position["heading"] = location.course }

@@ -64,9 +64,11 @@ export class VoiceNote {
 
   async send() {
     const clip = await this.recording()!.stop();
-    const body = new FormData();
-    body.append('note', await clip.blob(), clip.name);
-    await fetch('https://example.com/notes', { method: 'POST', body });
+    // A Blob body is sent with its type, audio/mp4. Lynx has no FormData.
+    await fetch(`https://example.com/notes/${clip.name}`, {
+      method: 'PUT',
+      body: await clip.blob(),
+    });
     this.status.set(`Sent ${Math.round(clip.durationMs / 1000)} s`);
   }
 }
@@ -136,7 +138,7 @@ await inject(LynxShare).share({
 | `durationMs` | `number`        | How long it plays, in milliseconds                                        |
 | `mimeType`   | `string`        | `audio/mp4` (AAC) on a phone; the browser's own format in the web preview |
 | `size`       | `number`        | Its size, in bytes                                                        |
-| `blob()`     | `Promise<Blob>` | Its bytes, for `LynxShare`, `FormData` or `fetch()`                       |
+| `blob()`     | `Promise<Blob>` | Its bytes, for `LynxShare` or a `fetch()` body                            |
 
 A phone records AAC in mono at 44.1 kHz and 64,000 bits a second, about 480 kB a minute.
 

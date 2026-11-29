@@ -157,7 +157,7 @@ export type AudioClip = {
   readonly size: number;
   /**
    * Its bytes, read from the file, as {@link LynxShare}'s `share({ files })`
-   * and an upload (`FormData`, `fetch()`'s body) take them.
+   * and an upload (`fetch()`'s body, sent with its type) take them.
    */
   blob(): Promise<Blob>;
 };
@@ -417,9 +417,11 @@ const nativeHost = (emitter: GlobalEventEmitter | undefined): RecorderHost => {
  *
  * async send() {
  *   const clip = await this.recording()!.stop();
- *   const body = new FormData();
- *   body.append('note', await clip.blob(), clip.name);
- *   await fetch('https://example.com/notes', { method: 'POST', body });
+ *   // A Blob body is sent with its type, audio/mp4. Lynx has no FormData.
+ *   await fetch(`https://example.com/notes/${clip.name}`, {
+ *     method: 'PUT',
+ *     body: await clip.blob(),
+ *   });
  * }
  * ```
  */

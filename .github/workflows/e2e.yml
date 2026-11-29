@@ -374,15 +374,19 @@ jobs:
           path: ${{ runner.temp }}/app
           if-no-files-found: error
       # The command the harness's --build-native runs, in the app it kept.
-      # Usually about 3 minutes, and 11 when Gradle's cache misses.
+      # Usually about 3 minutes, and 11 when Gradle's cache misses. Its output
+      # goes to the artifacts folder too, as the harness's commands do, so a
+      # failed build's upload has it beside the harness's logs. (shell: bash
+      # adds pipefail, so tee doesn't hide the build's exit code.)
       - name: Build the Android shell
         timeout-minutes: 15
         working-directory: ${{ runner.temp }}/e2e-work/my-app
+        shell: bash
         env:
           # One Gradle build per job, so a daemon would only linger, still
           # able to write to ~/.gradle while actions/cache saves it.
           GRADLE_OPTS: -Dorg.gradle.daemon=false
-        run: npx ng build --platform android
+        run: npx ng build --platform android 2>&1 | tee "$RUNNER_TEMP/e2e-artifacts/android-build.log"
       # dist/android, which the android job puts back in the app's dist/. Not
       # the AAB, which is for Google Play.
       - name: Upload the APK

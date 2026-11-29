@@ -30,13 +30,14 @@ import {
  * (issue #837), the build most apps get, and a canvas that draws only in 2D
  * (#847), what a chart or a signature pad gets.
  *
- * The first is also built without `permissions.biometrics` and
- * `permissions.camera`, as most apps are, which leaves the biometrics module
- * (#918) and the barcode scanner's (#917) out. The E2E app asks for both, so
- * its own build has the modules. Both are built
- * without `storeReview`, `calendar`, `permissions.tracking` and
+ * The first is also built without `permissions.biometrics`,
+ * `permissions.camera` and `permissions.savePhotos`, as most apps are, which
+ * leaves the biometrics module (#918), the barcode scanner's (#917) and the
+ * photo library's (#927) out. The E2E app asks for all three, so its own
+ * build has the modules. Both are built
+ * without `storeReview`, `calendar`, `motion`, `permissions.tracking` and
  * `permissions.nfc`, which the E2E app sets and most apps don't (#931, #926,
- * #935, #921), and without `signInWithApple`, which leaves the iOS shell's
+ * #920, #935, #921), and without `signInWithApple`, which leaves the iOS shell's
  * Sign in with Apple module and its entitlement out (#932), and without
  * `shareTarget`, which leaves the share target module out of both shells,
  * with the iOS Share Extension and its App Group (#936). `no-canvas` is
@@ -48,6 +49,12 @@ import {
  * registration the builder writes for one is compiled too: unit tests read
  * the Swift and Kotlin it writes, but only Xcode and Gradle check the Lynx
  * calls in it and the plugin's classes they name.
+ *
+ * The E2E app turns on both parts of angular.json's `wifi` (#923). `no-canvas`
+ * is built without it, which leaves the Wi-Fi module out, and `canvas-2d`
+ * with `"join": true` alone, which keeps the module without its location
+ * code (`// angular-lynx:wifi-read`): only a build shows the module still
+ * compiles once those lines are taken out.
  */
 export const VARIANTS: readonly {
   readonly name: string;
@@ -55,6 +62,9 @@ export const VARIANTS: readonly {
   readonly biometrics: boolean;
   readonly filePicker: boolean;
   readonly camera: boolean;
+  readonly savePhotos: boolean;
+  /** Whether it sets `"wifi": { "join": true }`, and no more of `wifi`. */
+  readonly wifiJoin: boolean;
   readonly plugin?: boolean;
 }[] = [
   {
@@ -63,6 +73,8 @@ export const VARIANTS: readonly {
     biometrics: false,
     filePicker: false,
     camera: false,
+    savePhotos: false,
+    wifiJoin: false,
     plugin: true,
   },
   {
@@ -71,6 +83,8 @@ export const VARIANTS: readonly {
     biometrics: true,
     filePicker: true,
     camera: true,
+    savePhotos: true,
+    wifiJoin: true,
   },
 ];
 
@@ -113,6 +127,7 @@ const PROBES: Record<
     biometrics: string;
     filePicker: string;
     camera: string;
+    savePhotos: string;
   }
 > = {
   ios: {
@@ -121,6 +136,7 @@ const PROBES: Record<
     biometrics: 'App/BiometricsModule.swift',
     filePicker: 'App/FilePickerModule.swift',
     camera: 'App/BarcodeScannerModule.swift',
+    savePhotos: 'App/PhotoLibraryModule.swift',
   },
   android: {
     canvas: 'app/src/main/java/dev/angularlynx/shell/Canvas2DContext.kt',
@@ -128,6 +144,7 @@ const PROBES: Record<
     biometrics: 'app/src/main/java/dev/angularlynx/shell/BiometricsModule.kt',
     filePicker: 'app/src/main/java/dev/angularlynx/shell/FilePickerModule.kt',
     camera: 'app/src/main/java/dev/angularlynx/shell/BarcodeScannerModule.kt',
+    savePhotos: 'app/src/main/java/dev/angularlynx/shell/PhotoLibraryModule.kt',
   },
 };
 
@@ -186,6 +203,24 @@ const NFC_PROBES: Record<Platform, string> = {
 };
 
 /**
+ * The Wi-Fi module, which a variant keeps only with `wifiJoin`, and then
+ * without the lines that read the network (issue #923).
+ */
+const WIFI_PROBES: Record<Platform, string> = {
+  ios: 'App/WifiModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/WifiModule.kt',
+};
+
+/**
+ * The motion module, which the variants build without, as for
+ * STORE_REVIEW_PROBES (issue #920).
+ */
+const MOTION_PROBES: Record<Platform, string> = {
+  ios: 'App/MotionModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/MotionModule.kt',
+};
+
+/**
  * Compiles the app's native project once per VARIANTS entry, without
  * running it, with the native builder in `nativeDir`.
  *
@@ -236,6 +271,8 @@ export const compileFeatureVariants = async ({
       biometrics,
       filePicker,
       camera,
+      savePhotos,
+      wifiJoin,
       plugin,
     } of VARIANTS) {
       step(`The ${platform} project with ${name}`);
@@ -274,8 +311,8 @@ export const compileFeatureVariants = async ({
           workDir: path.join(variantDir, 'work'),
           outputDir: path.join(variantDir, 'out'),
           log,
-          // Without storeReview, calendar, signInWithApple, tracking and nfc,
-          // which the E2E app sets and most apps don't, and the app's
+          // Without storeReview, calendar, signInWithApple, tracking, nfc and
+          // motion, which the E2E app sets and most apps don't, and the app's
           // permissions without the ones the variant leaves out. The plugin
           // is relative to the project's root, as angular.json would list it.
           overrides: {
@@ -283,13 +320,16 @@ export const compileFeatureVariants = async ({
             calendar: false,
             signInWithApple: false,
             shareTarget: false,
+            wifi: wifiJoin ? { join: true } : {},
+            motion: false,
             permissions: Object.fromEntries(
               Object.entries(appPermissions).filter(
                 ([permission]) =>
                   permission !== 'tracking' &&
                   permission !== 'nfc' &&
                   (biometrics || permission !== 'biometrics') &&
-                  (camera || permission !== 'camera'),
+                  (camera || permission !== 'camera') &&
+                  (savePhotos || permission !== 'savePhotos'),
               ),
             ),
             ...(!filePicker && { filePicker: false }),
@@ -311,7 +351,13 @@ export const compileFeatureVariants = async ({
             );
           }
         }
-        const kept = { ...features, biometrics, filePicker, camera };
+        const kept = {
+          ...features,
+          biometrics,
+          filePicker,
+          camera,
+          savePhotos,
+        };
         for (const [feature, file] of Object.entries(PROBES[platform]) as [
           keyof typeof kept,
           string,
@@ -323,10 +369,14 @@ export const compileFeatureVariants = async ({
           }
         }
         // Sign in with Apple is iOS's alone: Android has no module to probe.
+        // Its entitlement is in Config/App.entitlements, which a variant
+        // with wifiJoin has for Hotspot Configuration's.
+        const entitlements = path.join(projectDir, 'Config/App.entitlements');
         if (
           platform === 'ios' &&
           (existsSync(path.join(projectDir, APPLE_SIGN_IN_PROBE)) ||
-            existsSync(path.join(projectDir, 'Config/App.entitlements')))
+            (existsSync(entitlements) &&
+              readFileSync(entitlements, 'utf8').includes('applesignin')))
         ) {
           failures.push(
             `${name}: the generated project still has ${APPLE_SIGN_IN_PROBE} or its entitlement, though the variant builds without signInWithApple.`,
@@ -356,9 +406,30 @@ export const compileFeatureVariants = async ({
             `${name}: the generated project still has ${NFC_PROBES[platform]}, though the variant builds without permissions.nfc.`,
           );
         }
+        const wifiModule = path.join(projectDir, WIFI_PROBES[platform]);
+        if (existsSync(wifiModule) !== wifiJoin) {
+          failures.push(
+            `${name}: the generated project ${wifiJoin ? 'has no' : 'still has'} ${WIFI_PROBES[platform]}, though the variant builds ${wifiJoin ? 'with' : 'without'} wifi.`,
+          );
+        } else if (
+          wifiJoin &&
+          // A marker line, not the doc comment that names it.
+          /^\s*\/\/ angular-lynx:wifi-read$/m.test(
+            readFileSync(wifiModule, 'utf8'),
+          )
+        ) {
+          failures.push(
+            `${name}: ${WIFI_PROBES[platform]} still has the lines that read the network, though the variant builds without wifi.readCurrentNetwork.`,
+          );
+        }
         if (existsSync(path.join(projectDir, CALENDAR_PROBES[platform]))) {
           failures.push(
             `${name}: the generated project still has ${CALENDAR_PROBES[platform]}, though the variant builds without calendar.`,
+          );
+        }
+        if (existsSync(path.join(projectDir, MOTION_PROBES[platform]))) {
+          failures.push(
+            `${name}: the generated project still has ${MOTION_PROBES[platform]}, though the variant builds without motion.`,
           );
         }
         check(

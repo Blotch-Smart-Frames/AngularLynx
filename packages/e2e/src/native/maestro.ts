@@ -61,11 +61,20 @@ export type Flow = {
 /** When a flow ran, in milliseconds since the epoch. */
 export type FlowWindow = { readonly start: number; readonly end: number };
 
+/**
+ * What a {@link DeviceFaultCheck} found: what it says the device did, or that
+ * and `restart`, for a fault that lasts until the device restarts, so the
+ * flow runs again only after {@link FlowRunOptions.recover}.
+ */
+export type DeviceFault =
+  | string
+  | { readonly reason: string; readonly restart: true };
+
 /** Reads the app's log for a device fault (see {@link Flow.deviceFault}). */
 export type DeviceFaultCheck = (
   appLog: string,
   ran?: FlowWindow,
-) => string | undefined;
+) => DeviceFault | undefined;
 
 /**
  * A WebKit process that took this long to start was held up by the
@@ -376,6 +385,82 @@ export const stalledMetalCompiler = (
 };
 
 /**
+ * A photo library add the simulator's Photos daemon hadn't answered
+ * this long after the app sent it was held up by the simulator rather than
+ * the app. It answers in under a second (0.2s on a passing run of
+ * 2026-11-28, 0.1s on a local Simulator), and save-photo.yaml's page gives up
+ * after 20 seconds, so the limit sits under that.
+ */
+const UNANSWERED_PHOTO_SAVE_SECONDS = 15;
+
+/**
+ * What PhotoKit logs in the app for each `performChanges` it sends to
+ * the Photos daemon, and for its reply, both with the change's ID.
+ */
+const PHOTO_CHANGE_SENT = /PhotoKit changes: \[([0-9A-F-]+)\] Request sent\b/;
+const PHOTO_CHANGE_REPLIED =
+  /PhotoKit changes: \[([0-9A-F-]+)\] Reply received\b/;
+
+/**
+ * Says so when a photo library change the app sent in `appLog` got no reply
+ * for {@link UNANSWERED_PHOTO_SAVE_SECONDS}, by the sending process's own
+ * last line or the reply's arrival; otherwise undefined. With `ran`, only a
+ * change sent while the flow ran counts.
+ *
+ * On GitHub's iOS 27.2 Simulator, the Photos daemon sometimes takes an add and never
+ * answers it (runs 46191432671, 46200203580 and 46204301352 of 2026-11-28 and
+ * 2026-11-29, #927): it logged "Request received" and nothing more, while
+ * other runs of the same commit replied in 70ms. It stays stuck for the rest
+ * of the boot: the run that saved three times sent two more adds, and the daemon
+ * never logged receiving them. So this asks for a restart, and the flow runs
+ * again on a simulator booted afresh.
+ */
+export const unansweredPhotoSave: DeviceFaultCheck = (appLog, ran) => {
+  const sent = new Map<string, { time: number; process: string }>();
+  const lastLine = new Map<string, number>();
+  const stuck = (seconds: number) => seconds >= UNANSWERED_PHOTO_SAVE_SECONDS;
+  const fault = (reason: string): DeviceFault => ({ reason, restart: true });
+  for (const line of appLog.split('\n')) {
+    const time = logLineTime(line);
+    if (time === undefined) {
+      continue;
+    }
+    const process = LOG_LINE_PROCESS.exec(line)?.[1];
+    if (process === undefined) {
+      continue;
+    }
+    lastLine.set(process, time);
+    const request = PHOTO_CHANGE_SENT.exec(line)?.[1];
+    if (request !== undefined) {
+      if (ran === undefined || (time >= ran.start && time <= ran.end)) {
+        sent.set(request, { time, process });
+      }
+      continue;
+    }
+    const reply = PHOTO_CHANGE_REPLIED.exec(line)?.[1];
+    const asked = reply === undefined ? undefined : sent.get(reply);
+    if (reply !== undefined && asked !== undefined) {
+      const seconds = (time - asked.time) / 1000;
+      if (stuck(seconds)) {
+        return fault(
+          `the simulator's Photos daemon took ${Math.round(seconds)}s to answer the app's photo library change`,
+        );
+      }
+      sent.delete(reply);
+    }
+  }
+  for (const { time, process } of sent.values()) {
+    const seconds = ((lastLine.get(process) ?? time) - time) / 1000;
+    if (stuck(seconds)) {
+      return fault(
+        `the simulator's Photos daemon hadn't answered the app's photo library change ${Math.round(seconds)}s after the app sent it`,
+      );
+    }
+  }
+  return undefined;
+};
+
+/**
  * A {@link Flow.deviceFault} that finds whichever of `checks` comes first.
  */
 const anyDeviceFault =
@@ -485,6 +570,28 @@ export const FLOWS: readonly Flow[] = [
     only: { host: 'shell' },
   },
   {
+    file: 'wifi.yaml',
+    description:
+      "reads the phone's Wi-Fi network, after iOS asks for the person's location",
+    // Only the app's own builds have the Wi-Fi module, and only with
+    // angular.json's wifi, which the harness sets. Lynx Explorer has none,
+    // and answers unavailable.
+    only: { host: 'shell' },
+    // Through the canvas page, as linking.yaml.
+    deviceFault: stalledMetalCompiler,
+  },
+  {
+    file: 'motion.yaml',
+    description: 'reads the motion sensors, which only the emulator has',
+    // Only the app's own builds have the motion module, and only with
+    // angular.json's motion, which the harness sets. Lynx Explorer has none,
+    // and reports no sensors.
+    only: { host: 'shell' },
+    // It reaches the photo page through the canvas page, whose WebGL
+    // context it can be the first flow to make (see stalledMetalCompiler).
+    deviceFault: stalledMetalCompiler,
+  },
+  {
     file: 'linking.yaml',
     description:
       'says which apps it can open, and on Android opens a link in a browser tab',
@@ -576,6 +683,14 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
     deviceFault: slowEventEditorLaunch,
   },
+  {
+    file: 'save-photo.yaml',
+    description: 'saves a photo to the library with LynxPhotoLibrary',
+    // Only the app's own builds have the photo library module. Lynx Explorer
+    // rejects with unavailable.
+    only: { host: 'shell' },
+    deviceFault: anyDeviceFault(unansweredPhotoSave, stalledMetalCompiler),
+  },
 ];
 
 /**
@@ -647,8 +762,9 @@ export type FlowRunOptions = {
   readonly appLog?: () => string;
   /**
    * Brings the device back after Maestro lost it (see
-   * {@link DEVICE_LOST_RETRIES}), before the flows it failed run again. The
-   * iOS Simulator restarts.
+   * {@link DEVICE_LOST_RETRIES}), or after a device fault that lasts until
+   * it restarts (see {@link DeviceFault}), before the flows that failed run
+   * again. The iOS Simulator restarts.
    */
   readonly recover?: () => Promise<void>;
 };
@@ -1078,6 +1194,8 @@ export const runFlows = async (
       deviceLostRetries < DEVICE_LOST_RETRIES &&
       [...reported.values()].some((message) => DEVICE_LOST.test(message));
     const deviceFaulted: Flow[] = [];
+    // Whether a device fault this session lasts until the device restarts.
+    let restart = false;
     for (const [flow, outcome] of parseResults(output, pending, reported)) {
       // Failed before touching the app, so it runs again.
       if (
@@ -1103,10 +1221,12 @@ export const runFlows = async (
               flowWindow(options.outputDir, flow),
             ));
         if (fault) {
+          const reason = typeof fault === 'string' ? fault : fault.reason;
+          restart ||= typeof fault !== 'string';
           deviceFaultRetries.set(flow, retries + 1);
           deviceFaultFailures.set(flow, outcome);
           console.warn(
-            `! native/${flow.file} failed (${outcome.reason}), and ${fault}; running it again (${retries + 1} of ${DEVICE_FAULT_RETRIES}).`,
+            `! native/${flow.file} failed (${outcome.reason}), and ${reason}; running it again (${retries + 1} of ${DEVICE_FAULT_RETRIES}).`,
           );
           deviceFaulted.push(flow);
           continue;
@@ -1118,6 +1238,11 @@ export const runFlows = async (
       deviceLostRetries++;
       console.warn(
         `! Maestro lost the device; ${deviceFaulted.length} flow(s) failed in that session, and run again in a new one once the device is back (${deviceLostRetries} of ${DEVICE_LOST_RETRIES}).`,
+      );
+      await options.recover?.();
+    } else if (restart && deviceFaulted.length > 0) {
+      console.warn(
+        '! That device fault lasts until the device restarts; restarting it before the flow runs again.',
       );
       await options.recover?.();
     }

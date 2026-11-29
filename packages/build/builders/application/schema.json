@@ -262,11 +262,12 @@
           "type": "string"
         },
         "photos": {
-          "type": "string"
+          "type": "string",
+          "description": "Why the app reads the photo library (NSPhotoLibraryUsageDescription), on iOS only: Android declares nothing for it, since Google Play rejects READ_MEDIA_IMAGES without a core need. LynxImagePicker and LynxPhotoLibrary don't need it."
         },
         "savePhotos": {
           "type": "string",
-          "description": "Why the app adds images to the photo library: iOS shows it the first time someone taps Save Image in LynxShare's share sheet. Defaults to \"Saves the images you choose to your photo library.\""
+          "description": "Why the app adds images and videos to the photo library: iOS shows it the first time LynxPhotoLibrary saves, or someone taps Save Image in LynxShare's share sheet. Without it, the app has no photo library module, and Save Image's reason is \"Saves the images you choose to your photo library.\" Android needs no permission (LynxPhotoLibrary saves from Android 10)."
         },
         "contacts": {
           "type": "string"
@@ -339,6 +340,28 @@
           "additionalProperties": false
         }
       ]
+    },
+    "wifi": {
+      "type": "object",
+      "description": "Which parts of LynxWifi the app uses. Each adds an iOS capability a free Personal Team can't sign. Without it, the native module, its entitlements and its Android permissions are left out of both apps.",
+      "additionalProperties": false,
+      "properties": {
+        "join": {
+          "type": "boolean",
+          "default": false,
+          "description": "join() and leave(): the Hotspot Configuration entitlement on iOS (NEHotspotConfigurationManager), and CHANGE_WIFI_STATE and CHANGE_NETWORK_STATE on Android (WifiNetworkSpecifier, WifiNetworkSuggestion)."
+        },
+        "readCurrentNetwork": {
+          "type": "boolean",
+          "default": false,
+          "description": "currentNetwork(): the Access WiFi Information entitlement on iOS (NEHotspotNetwork), and ACCESS_WIFI_STATE on Android. Both give the network's name only to an app with the person's location, so it needs permissions.location too."
+        }
+      }
+    },
+    "motion": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the app reads the phone's motion sensors and compass, and hears it shaken, with LynxMotion: Core Motion and the compass heading on iOS, SensorManager on Android. Neither asks for a permission. false leaves the native module out of both apps."
     },
     "deepLinkSchemes": {
       "type": "array",

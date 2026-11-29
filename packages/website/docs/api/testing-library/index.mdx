@@ -387,6 +387,65 @@ await waitForUpdate();
 expect(screen.getByText('Email me the booking')).toBeInTheDocument();
 ```
 
+### `setWifiNetwork()`
+
+```typescript
+function setWifiNetwork(network: { ssid: string; bssid?: string } | null): void;
+```
+
+Puts the spec's phone on `network`, which [`LynxWifi.currentNetwork()`](/api/angular-lynx/wifi) resolves from then on, or off Wi-Fi with `null`. Each test starts off Wi-Fi. A successful `join()` puts the phone on the network it joined, and `leave()` puts it back where it was.
+
+```typescript
+setWifiNetwork({ ssid: 'Home' });
+await render(FrameSetup);
+await waitForUpdate();
+
+expect(screen.getByText('Home')).toBeInTheDocument();
+```
+
+### `denyWifiNetworkRead()`
+
+```typescript
+function denyWifiNetworkRead(
+  code?: 'denied' | 'notFound' | 'canceled' | 'unavailable' | 'failed',
+  message?: string,
+): void;
+```
+
+Makes `currentNetwork()` reject with a `WifiError` of `code` from then on: `denied` by default, with the message an Android app without the location permission gets. `allowWifiNetworkRead()` lets it read the network again.
+
+### `queueWifiJoinResult()`
+
+```typescript
+function queueWifiJoinResult(
+  result:
+    'joined' | 'denied' | 'notFound' | 'canceled' | 'unavailable' | 'failed',
+  message?: string,
+): void;
+```
+
+Answers the next `LynxWifi.join()` with `result`: `joined`, which puts the phone on the network, or a `WifiError` of that code. Each call answers one join, in order. Without one, a join succeeds.
+
+```typescript
+queueWifiJoinResult('notFound');
+fireEvent.tap(screen.getByText('Connect'));
+await waitForUpdate();
+
+expect(screen.getByText('Is the frame switched on?')).toBeInTheDocument();
+```
+
+### `wifiJoins()`
+
+```typescript
+function wifiJoins(): readonly {
+  ssid: string;
+  password?: string;
+  joinOnce: boolean;
+}[];
+```
+
+The networks the app joined through `LynxWifi.join()` in this test, oldest first, answered or not. `wifiLeaves()` lists the names the app left. Each test starts with none.
+
 ### `setAppleSignInResult()`
 
 ```typescript
@@ -456,6 +515,36 @@ await waitForUpdate();
 expect(
   screen.getByText('Member: https://example.com/m/42'),
 ).toBeInTheDocument();
+```
+
+### `savedPhotos()`
+
+```typescript
+function savedPhotos(): readonly {
+  readonly id: string;
+  readonly name: string;
+  readonly type: string;
+  readonly bytes: Uint8Array;
+}[];
+function setPhotoLibraryPermission(
+  permission: 'granted' | 'limited' | 'denied' | 'undetermined' | 'unsupported',
+): void;
+```
+
+Stand in for the phone's photo library behind [`LynxPhotoLibrary`](/api/angular-lynx/photo-library):
+
+- **`savedPhotos()`** lists what `save()` added in this test, oldest first, with the ID it resolved with.
+- **`setPhotoLibraryPermission()`** sets what the person has answered. `denied` makes `save()` reject with `permission-denied`, and `unsupported` with `unavailable`. Each test starts `undetermined`: the first save asks, and the person allows it.
+
+Set the permission before rendering: the service reads it when it's created, and again after each save. Saves reach the app through the background thread, so wait with `waitForUpdate()`.
+
+```typescript
+await render(Editor);
+
+fireEvent.tap(screen.getByText('Save to Photos'));
+await waitForUpdate();
+
+expect(savedPhotos()).toMatchObject([{ name: 'edit.jpg', type: 'image/jpeg' }]);
 ```
 
 ### `pressBackButton()`
@@ -602,6 +691,44 @@ expect(screen.getByText('Still locked')).toBeInTheDocument();
 expect(biometricPrompts()).toEqual([
   { reason: 'Unlock your notes', allowDeviceCredential: false },
 ]);
+```
+
+### Motion
+
+```typescript
+function emitMotion(motion: EmittedMotion): void;
+function setHeading(heading: number | EmittedHeading): void;
+function shakeDevice(): void;
+
+type EmittedMotion = {
+  acceleration?: { x: number; y: number; z: number }; // m/s², with gravity
+  rotation?: { x: number; y: number; z: number }; // rad/s
+  orientation?: { alpha: number; beta: number; gamma: number }; // degrees
+  timestamp?: number;
+};
+type EmittedHeading = {
+  magneticHeading: number;
+  trueHeading?: number | null;
+  accuracy?: number | null;
+  timestamp?: number;
+};
+```
+
+The testing library stands in for a phone with every sensor, for [`LynxMotion`](/api/angular-lynx/motion). Each function sends what the shells send, through the background thread: wait for it with `waitForUpdate()`.
+
+- **`emitMotion()`** sends a sample to the app's `watchAcceleration()`, `watchRotation()` and `watchOrientation()` watches.
+- **`setHeading()`** sends a compass heading to its `watchHeading()` watches: degrees from magnetic north, or an object with the true heading and accuracy too.
+- **`shakeDevice()`** runs its `onShake()` handlers.
+
+A sensor nothing watches isn't running, so nothing reaches the app, as on a phone. A sample without a `timestamp` counts as a second after the latest one sent, of any sensor (or now, if that's later), so a watch whose `interval` is a second or less never skips it. A sample with one is stamped as given, so a sample a spec stamps closer to the one before than a watch's `interval` may be skipped: `1000` and `1050` reach a 100 ms watch once. Stamp them at least its `interval` apart. For a watch slower than a second, stamp every sample that way.
+
+```typescript
+await render(Level);
+emitMotion({ orientation: { alpha: 0, beta: 0, gamma: 12 } });
+shakeDevice();
+await waitForUpdate();
+
+expect(screen.getByText('12°')).toBeInTheDocument();
 ```
 
 ### `*ByAccessibilityLabel`

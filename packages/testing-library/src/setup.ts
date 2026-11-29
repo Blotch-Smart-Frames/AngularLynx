@@ -30,6 +30,7 @@ import { installBarcodeScannerModule } from './barcode-scanner.js';
 import { installBluetoothModule } from './bluetooth.js';
 import { installCalendarModule } from './calendar.js';
 import { installNfcModule } from './nfc.js';
+import { installPhotoLibraryModule } from './photo-library.js';
 import { installLinkingModule } from './linking.js';
 import { installShortcutsModule } from './shortcuts.js';
 import { installShareTargetModule } from './share-target.js';
@@ -39,6 +40,8 @@ import {
   installAppleSignInModule,
 } from './apple-sign-in.js';
 import { installTrackingModule } from './tracking.js';
+import { installWifiModule } from './wifi.js';
+import { installMotionModule } from './motion.js';
 
 // ─── CSS fetch intercept ─────────────────────────────────────────────────────
 
@@ -149,9 +152,18 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxNfc's sessions, which tapNfcTag() brings tags to and nfcWrites()
   // lists the writes of (see nfc.ts).
   installNfcModule(threadGlobals);
+  // LynxWifi's network and joins, which setWifiNetwork() and
+  // queueWifiJoinResult() steer and wifiJoins() lists (see wifi.ts).
+  installWifiModule(threadGlobals);
   // LynxAppleSignIn's sign-ins, which setAppleSignInResult() and the other
   // setters in apple-sign-in.ts steer.
   installAppleSignInModule(threadGlobals);
+  // LynxPhotoLibrary saves into the library savedPhotos() lists, with the
+  // permission setPhotoLibraryPermission() sets (see photo-library.ts).
+  installPhotoLibraryModule(threadGlobals);
+  // LynxMotion's sensors, which emitMotion(), setHeading() and
+  // shakeDevice() sample (see motion.ts).
+  installMotionModule(threadGlobals);
   // LynxBackButton enables the back handler pressBackButton() checks (see
   // back-button.ts).
   installShellModule(threadGlobals);

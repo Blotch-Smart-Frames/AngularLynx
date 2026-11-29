@@ -4,11 +4,14 @@ import {
   AppleSignInError,
   BiometricsError,
   CalendarError,
+  ContactsError,
+  type ContactSelection,
   LYNX_ELEMENTS,
   LynxAppleSignIn,
   LynxBiometrics,
   LynxCalendar,
   LynxClipboard,
+  LynxContacts,
   FilePickerError,
   LynxFilePicker,
   LynxLocalStorage,
@@ -150,6 +153,15 @@ const collectedFromArrays = async (): Promise<string> => {
  * request stayed open for 2 seconds or more. On a Simulator signed in to no
  * Apple Account that's `failed (held)` once iOS's alert closes, and
  * `unsupported` without the module.
+ *
+ * "Pick contact", "Pick phone" and "Pick email", below it, open
+ * LynxContacts' picker (issue #925), which every app has, for a whole
+ * contact, one number or one address: the "Contacts" line shows what was
+ * picked (the name, with how many numbers and addresses for a contact, or
+ * the one value), `canceled`, or the ContactsError's code. "Read contacts"
+ * reads the address book with getAll(), which the app can because the
+ * harness sets angular.json's `permissions.contacts`, and shows how many it
+ * read. Lynx Explorer has neither module: `unavailable`.
  */
 @Component({
   selector: 'app-storage',
@@ -218,6 +230,29 @@ const collectedFromArrays = async (): Promise<string> => {
         (bindtap)="signInWithApple()"
       />
     </view>
+    <view style="display: flex; flex-direction: row; margin-top: 8px;">
+      <text flatten="false" (bindtap)="pickContact('contact')"
+        >Pick contact</text
+      >
+      <text
+        flatten="false"
+        style="margin-left: 16px;"
+        (bindtap)="pickContact('phone')"
+        >Pick phone</text
+      >
+      <text
+        flatten="false"
+        style="margin-left: 16px;"
+        (bindtap)="pickContact('email')"
+        >Pick email</text
+      >
+    </view>
+    <view style="display: flex; flex-direction: row; margin-top: 8px;">
+      <text flatten="false" (bindtap)="readContacts()">Read contacts</text>
+      <text flatten="false" style="margin-left: 16px;"
+        >Contacts: {{ contacts() }}</text
+      >
+    </view>
   `,
 })
 export class StorageRoute implements OnInit {
@@ -236,6 +271,8 @@ export class StorageRoute implements OnInit {
   readonly #calendar = inject(LynxCalendar);
   readonly calendar = signal('tap');
   readonly #appleSignIn = inject(LynxAppleSignIn);
+  readonly #contacts = inject(LynxContacts);
+  readonly contacts = signal('tap');
   readonly apple = signal('…');
 
   ngOnInit(): void {
@@ -307,6 +344,41 @@ export class StorageRoute implements OnInit {
       (error: unknown) =>
         this.files.set(
           error instanceof FilePickerError ? error.code : String(error),
+        ),
+    );
+  }
+
+  pickContact(select: ContactSelection): void {
+    this.contacts.set('…');
+    this.#contacts.pick({ select }).then(
+      (contact) => {
+        if (!contact) {
+          this.contacts.set('canceled');
+        } else if (select === 'contact') {
+          this.contacts.set(
+            `${contact.name} ${contact.phones.length}p ${contact.emails.length}e`,
+          );
+        } else {
+          this.contacts.set(
+            `${contact.name} ${[...contact.phones, ...contact.emails].join(' ')}`,
+          );
+        }
+      },
+      (error: unknown) =>
+        this.contacts.set(
+          error instanceof ContactsError ? error.code : String(error),
+        ),
+    );
+  }
+
+  readContacts(): void {
+    this.contacts.set('…');
+    this.#contacts.getAll().then(
+      (all) =>
+        this.contacts.set(`${all.length} read, ${this.#contacts.permission()}`),
+      (error: unknown) =>
+        this.contacts.set(
+          error instanceof ContactsError ? error.code : String(error),
         ),
     );
   }

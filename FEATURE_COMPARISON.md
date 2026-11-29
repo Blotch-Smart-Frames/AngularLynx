@@ -84,6 +84,7 @@
 | Tracking permission (ATT)     |             ✅ (`LynxTracking`)              |           ❌            |    ❌    |
 | Wi-Fi network read and join   |               ✅ (`LynxWifi`)                |           ❌            |    ❌    |
 | Geolocation                   |            ✅ (`LynxGeolocation`)            |           ❌            |    ❌    |
+| Contact picker and contacts   |             ✅ (`LynxContacts`)              |           ❌            |    ❌    |
 | Document picker and file save |            ✅ (`LynxFilePicker`)             |           ❌            |    ❌    |
 | Save to the photo library     |           ✅ (`LynxPhotoLibrary`)            |           ❌            |    ❌    |
 | Motion sensors and compass    |              ✅ (`LynxMotion`)               |           ❌            |    ❌    |

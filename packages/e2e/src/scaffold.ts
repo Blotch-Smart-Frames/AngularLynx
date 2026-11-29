@@ -178,6 +178,7 @@ export const scaffoldApp = async (
   addTracking(appDir);
   addNfc(appDir);
   addMicrophone(appDir);
+  addContacts(appDir);
   addLocation(appDir);
   addSavePhotosPermission(appDir);
   addWifi(appDir);
@@ -1697,6 +1698,36 @@ const addShareTarget = (appDir: string) => {
   );
   options['shareTarget'] = {
     mimeTypes: ['text/plain', 'text/uri-list', 'image/*'],
+  };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Asks to read the address book (`permissions.contacts`), so the native
+ * builds keep the shells' module that reads it (#925), which contacts.yaml's
+ * "Read contacts" runs. The picker is in every app. compile-features.ts
+ * builds the shells without it, as most apps get them.
+ */
+const addContacts = (appDir: string) => {
+  step(
+    'Layer 2: ask to read the contacts, so the native builds keep the module',
+  );
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addContacts() in packages/e2e/src/scaffold.ts.",
+  );
+  options['permissions'] = {
+    ...(options['permissions'] as Record<string, string> | undefined),
+    contacts: 'Finds your friends in the end-to-end tests',
   };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };

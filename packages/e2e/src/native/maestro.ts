@@ -762,6 +762,17 @@ export const FLOWS: readonly Flow[] = [
     deviceFault: stalledMetalCompiler,
   },
   {
+    file: 'contacts.yaml',
+    // Measured on a local iOS 27 Simulator; replace with CI's median once
+    // it has run there.
+    seconds: 33,
+    description:
+      "picks a contact, a number and an address with LynxContacts' picker, and reads the address book",
+    // Only the app's own iOS build: Lynx Explorer has no contacts modules,
+    // and CI's Android emulator has no contacts to pick.
+    only: { platform: 'ios', host: 'shell' },
+  },
+  {
     file: 'calendar.yaml',
     seconds: 35,
     description: "opens LynxCalendar's event editor and cancels it",

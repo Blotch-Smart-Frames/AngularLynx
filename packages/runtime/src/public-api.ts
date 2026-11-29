@@ -345,6 +345,16 @@ export type {
   CalendarEvent,
   CalendarSheetResult,
 } from './lib/calendar';
+export { ContactsError, LynxContacts } from './lib/contacts';
+export type {
+  Contact,
+  ContactField,
+  ContactSelection,
+  ContactsErrorCode,
+  ContactsPermission,
+  GetContactsOptions,
+  PickContactOptions,
+} from './lib/contacts';
 export { AppleSignInError, LynxAppleSignIn } from './lib/apple-sign-in';
 export { LynxNfc, NfcError } from './lib/nfc';
 // The NDEF codec LynxNfc uses, for the testing library's fake NFC module,

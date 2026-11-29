@@ -9,7 +9,7 @@ import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
 import { REPO_ROOT } from '../../../release/src/packages.ts';
-import { runAllowFailure, type RunResult } from '../process.ts';
+import { CheckError, runAllowFailure, type RunResult } from '../process.ts';
 
 export type Platform = 'ios' | 'android';
 
@@ -51,11 +51,17 @@ export type Flow = {
    * For a flow the device itself can hold up: reads the app's log after the
    * flow failed, and says what in it shows the device was at fault, or
    * returns undefined. The flow then runs once more in a new session (see
-   * {@link runFlows}), and fails the run only if it fails again. The log is
+   * {@link runFlows}), or as many times as {@link deviceFaultRetries} says,
+   * and fails the run only if it fails every time. The log is
    * the session's, so it can hold other flows' lines; `ran` is when this
    * flow ran, for a check that has to tell them apart.
    */
   readonly deviceFault?: DeviceFaultCheck;
+  /**
+   * How many times the flow runs again for a {@link deviceFault}, for a fault
+   * one more run may not clear. {@link DEVICE_FAULT_RETRIES} by default.
+   */
+  readonly deviceFaultRetries?: number;
 };
 
 /** When a flow ran, in milliseconds since the epoch. */
@@ -145,7 +151,7 @@ const logLineTime = (line: string): number | undefined => {
  * The ID of the process that logged a `log stream` line: the column after
  * the activity ID ("0x5a3b24a            75118  0    myapp: ...").
  */
-const LOG_LINE_PROCESS = /^\S+ \S+\s+\S+\s+\S+\s+\S+\s+(\d+)\s/;
+export const LOG_LINE_PROCESS = /^\S+ \S+\s+\S+\s+\S+\s+\S+\s+(\d+)\s/;
 
 /**
  * A screen iOS draws in a process of its own, which the app hosts: what the
@@ -414,6 +420,15 @@ const PHOTO_CHANGE_REPLIED =
  * of the boot: the run that saved three times sent two more adds, and the daemon
  * never logged receiving them. So this asks for a restart, and the flow runs
  * again on a simulator booted afresh.
+ *
+ * What holds it up is the daemon rebuilding the library's thumbnails (the
+ * simulator's sample photos and the harness's): each stuck add came while it
+ * had started "Rebuilding thumbs for batch of 6 assets" and opened a
+ * VideoToolbox tile decompression session, which never finished, and each
+ * answered add came without one (#1041). That happened on the first boot in
+ * 21 of 33 iOS jobs from 2026-11-27 to 2026-11-29, and on the restarted one in
+ * 3 of 21, so save-photo.yaml runs again up to twice. Restarting only the daemon
+ * didn't help: it began the same rebuild.
  */
 export const unansweredPhotoSave: DeviceFaultCheck = (appLog, ran) => {
   const sent = new Map<string, { time: number; process: string }>();
@@ -568,6 +583,10 @@ export const FLOWS: readonly Flow[] = [
     // permissions.tracking, which the harness asks for. Lynx Explorer has
     // none, and answers unsupported.
     only: { host: 'shell' },
+    // Through the canvas page, as linking.yaml. It can be the first flow
+    // there on its shard: on run 46230656420 (#1041) the simulator took 22s
+    // to start the Metal compiler, so "Open linking" did nothing.
+    deviceFault: stalledMetalCompiler,
   },
   {
     file: 'wifi.yaml',
@@ -725,8 +744,57 @@ export const FLOWS: readonly Flow[] = [
     // rejects with unavailable.
     only: { host: 'shell' },
     deviceFault: anyDeviceFault(unansweredPhotoSave, stalledMetalCompiler),
+    // Twice: a restarted simulator's Photos daemon still left the add
+    // unanswered 3 times in 21 (see unansweredPhotoSave).
+    deviceFaultRetries: 2,
   },
 ];
+
+/**
+ * A made-up app log in which a process asked the Metal compiler for shaders
+ * and was still waiting 12 seconds later, for {@link checkCanvasFlows}.
+ */
+const METAL_STALL_LOG = [
+  '2026-11-29 06:25:19.647066+0000 0x1e686    Default     0x0                  47366  0    myapp: (Metal) Metal Compiling Shader',
+  '2026-11-29 06:25:31.647066+0000 0x1e686    Default     0x0                  47366  0    myapp: (Lynx) still waiting',
+].join('\n');
+
+/**
+ * Fails the run when a flow that opens the canvas page can't tell a Metal
+ * compiler the simulator never started from the app's own failure (see
+ * {@link stalledMetalCompiler}). Whichever such flow comes first on a shard
+ * makes the app's first WebGL context, so each needs the check: tracking.yaml
+ * went without it, and failed now and then on a tap the stall swallowed
+ * (#1041). Checking here, before any flow runs, catches a new flow that leaves
+ * it out on its first run rather than as a flake weeks later.
+ */
+/**
+ * A Maestro tap on "Open canvas", in any form a flow can write it: the
+ * command's value plain or quoted (`tapOn: 'Open canvas'`), or the `text` of
+ * a `tapOn` map.
+ */
+const OPENS_CANVAS = /^\s*-?\s*(?:tapOn|text):\s*(['"]?)Open canvas\1\s*$/m;
+
+const checkCanvasFlows = (flows: readonly Flow[]) => {
+  const ran = {
+    start: Date.parse('2026-11-29T06:25:00Z'),
+    end: Date.parse('2026-11-29T06:26:00Z'),
+  };
+  const unguarded = flows.filter(
+    (flow) =>
+      OPENS_CANVAS.test(
+        readFileSync(
+          path.join(REPO_ROOT, 'packages/e2e/native', flow.file),
+          'utf8',
+        ),
+      ) && !flow.deviceFault?.(METAL_STALL_LOG, ran),
+  );
+  if (unguarded.length > 0) {
+    throw new CheckError(
+      `${unguarded.map((flow) => `native/${flow.file}`).join(', ')} open${unguarded.length === 1 ? 's' : ''} the canvas page without stalledMetalCompiler in its deviceFault (src/native/maestro.ts). Add it, as linking.yaml has.`,
+    );
+  }
+};
 
 /**
  * The photo native/photo.yaml picks, which the harness adds to the device's
@@ -937,7 +1005,8 @@ const DEVICE_LOST = /DeviceUnreachableException|Device became unreachable/;
  * failed. The same commit passed on a re-run. That counts every failure of
  * the session, not just the ones Maestro blamed on the device: the flows
  * before it can have failed on the same stall, as app.yaml did. A flow still
- * runs again at most {@link DEVICE_FAULT_RETRIES} times for either kind of
+ * runs again at most {@link DEVICE_FAULT_RETRIES} times (or its own
+ * {@link Flow.deviceFaultRetries}) for either kind of
  * device fault.
  */
 const DEVICE_LOST_RETRIES = 1;
@@ -1234,6 +1303,7 @@ export const runFlows = async (
   flows: readonly Flow[],
   options: FlowRunOptions,
 ): Promise<Map<Flow, FlowOutcome>> => {
+  checkCanvasFlows(flows);
   const outcomes = new Map<Flow, FlowOutcome>();
   let driverRetries = 0;
   let stallRetries = 0;
@@ -1268,7 +1338,8 @@ export const runFlows = async (
       ) {
         continue;
       }
-      // One allowance per flow for both kinds of device fault, so a flow
+      // One allowance per flow (DEVICE_FAULT_RETRIES, or the flow's own
+      // deviceFaultRetries) for both kinds of device fault, so a flow
       // run again because Maestro lost the device doesn't get another run
       // when its log then shows a slow launch: a flow that fails twice
       // fails the run. The second failure is the one reported, as for any
@@ -1276,7 +1347,8 @@ export const runFlows = async (
       // first can be only Maestro's DeviceUnreachableException. (The first
       // stands only when the session ends before the flow runs again.)
       const retries = deviceFaultRetries.get(flow) ?? 0;
-      if (outcome.status === 'failed' && retries < DEVICE_FAULT_RETRIES) {
+      const allowed = flow.deviceFaultRetries ?? DEVICE_FAULT_RETRIES;
+      if (outcome.status === 'failed' && retries < allowed) {
         const fault = deviceLost
           ? 'Maestro lost the device in that session'
           : (simulatorLaunchFault(options.outputDir, flow) ??
@@ -1290,7 +1362,7 @@ export const runFlows = async (
           deviceFaultRetries.set(flow, retries + 1);
           deviceFaultFailures.set(flow, outcome);
           console.warn(
-            `! native/${flow.file} failed (${outcome.reason}), and ${reason}; running it again (${retries + 1} of ${DEVICE_FAULT_RETRIES}).`,
+            `! native/${flow.file} failed (${outcome.reason}), and ${reason}; running it again (${retries + 1} of ${allowed}).`,
           );
           deviceFaulted.push(flow);
           continue;

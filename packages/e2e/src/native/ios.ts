@@ -1,7 +1,15 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { check, run, runAllowFailure, start, step, stop } from '../process.ts';
+import {
+  check,
+  run,
+  runAllowFailure,
+  start,
+  step,
+  stop,
+  waitFor,
+} from '../process.ts';
 import { EXPLORER, getExplorer } from './explorer.ts';
 import {
   ensureLibraryPhoto,
@@ -11,6 +19,7 @@ import {
   flowsFor,
   type NativeHost,
   judgeFlow,
+  LOG_LINE_PROCESS,
   runFlows,
   type Shard,
 } from './maestro.ts';
@@ -169,6 +178,83 @@ const JS_ERROR_PATTERN =
   /\[lynx\].*\b(Uncaught|TypeError|ReferenceError|SyntaxError|RangeError|lynx_console.*error|js error)/i;
 
 /**
+ * How long the warm-up launch waits for the app's process to log its first
+ * line. The slowest first launch seen took 25s before it did (see
+ * {@link warmUpLaunch}); the limit leaves room for a slower one, and a
+ * launch that takes longer only costs the flows a wait they'd have had anyway.
+ */
+const WARM_UP_START_MS = 90_000;
+
+/**
+ * How long the warm-up launch keeps the app open once it has started, so it
+ * loads its bundle and draws its first screen (about two seconds on GitHub's
+ * runners) before it's stopped.
+ */
+const WARM_UP_RUN_MS = 5_000;
+
+/**
+ * Launches the app once, waits for it to start, and stops it, before Maestro
+ * runs any flow.
+ *
+ * On GitHub's macOS runners the simulator sometimes takes 15 to 25 seconds to
+ * start the first process of an app installed moments before: the process
+ * exists, but logs nothing and draws nothing until then (issue #1041: 25s
+ * before UIKit's first line on run 46229701255, the launch itself 17s on run
+ * 46231328691; #862 had 24s). Later launches of the same app take 2 to 6
+ * seconds. Every flow waits 20s for the app's first screen (open-app.yaml),
+ * so the first flow of a session failed on a blank screen now and then,
+ * whichever it was. Paying for that first launch here keeps it out of the
+ * flows. It isn't a test: a launch that fails or stays silent is only
+ * reported, and the flows run either way.
+ */
+const warmUpLaunch = async (
+  udid: string,
+  appId: string,
+  appLog: () => string,
+  logFile: string,
+) => {
+  const startedAt = Date.now();
+  const launched = await runAllowFailure(
+    'xcrun',
+    ['simctl', 'launch', udid, appId],
+    { cwd: process.cwd(), logFile, echo: false, timeout: { ms: 120_000 } },
+  );
+  // simctl prints "<bundle id>: <pid>" once the simulator started it.
+  const pid = new RegExp(`${appId.replaceAll('.', '\\.')}: (\\d+)`).exec(
+    launched.output,
+  )?.[1];
+  if (launched.code !== 0 || pid === undefined) {
+    console.warn(
+      `The warm-up launch of ${appId} failed (simctl exited with code ${launched.code}); running the flows anyway.`,
+    );
+    return;
+  }
+  const logged = () =>
+    appLog()
+      .split('\n')
+      .some((line) => LOG_LINE_PROCESS.exec(line)?.[1] === pid);
+  try {
+    await waitFor(`${appId} to start`, logged, {
+      timeoutMs: WARM_UP_START_MS,
+    });
+    console.log(
+      `Warmed up ${appId}: it started in ${((Date.now() - startedAt) / 1000).toFixed(1)}s.`,
+    );
+    await new Promise((resolve) => setTimeout(resolve, WARM_UP_RUN_MS));
+  } catch {
+    console.warn(
+      `${appId} logged nothing in ${WARM_UP_START_MS / 1000}s after its warm-up launch; running the flows anyway.`,
+    );
+  }
+  await runAllowFailure('xcrun', ['simctl', 'terminate', udid, appId], {
+    cwd: process.cwd(),
+    logFile,
+    echo: false,
+    timeout: { ms: 60_000 },
+  });
+};
+
+/**
  * Layer 6 on iOS: installs the app's own simulator build, or Lynx Explorer
  * opening the bundle, on the simulator and runs the Maestro flows against it.
  */
@@ -234,6 +320,8 @@ export const runOnIosSimulator = async ({
   const logStreams = [streamLog()];
   const appLog = () => logStreams.map((stream) => stream.output()).join('');
 
+  await warmUpLaunch(udid, appId, appLog, logFile);
+
   /**
    * Restarts the simulator after Maestro lost it, so the flows that failed
    * run again on one that answers. On the run where Maestro lost it (#862),
@@ -261,6 +349,9 @@ export const runOnIosSimulator = async ({
       );
     }
     logStreams.push(streamLog());
+    // A new boot's first launch of the app can be as slow as the first
+    // boot's.
+    await warmUpLaunch(udid, appId, appLog, logFile);
   };
 
   /**

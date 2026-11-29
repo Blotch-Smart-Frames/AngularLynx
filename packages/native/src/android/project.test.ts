@@ -1090,12 +1090,18 @@ describe('androidGenerator', () => {
       '(outer.parent as? ViewGroup)?.removeView(outer)',
     );
     expect(returned).not.toContain('hosted.removeView(outer)');
+    expect(returned).toContain('proxy?.view?.scrollTo(0, 0)');
     expect(returned).toContain('proxy?.layout()');
     // The proxy draws the shadow around the element's place on the page, so
-    // in the frame its view goes up and left by as much, and the element's
-    // stays at that place inside it: at the frame's top left.
+    // in the frame its view covers the element's frame and is scrolled by
+    // that place, and the element's stays at that place inside it: at the
+    // frame's top left. Not moved up and left: with a negative place the
+    // proxy's view started inside the element, and a native control in that
+    // strip got no touches.
     const layout = kotlin.slice(kotlin.indexOf('private fun layOutInFrame()'));
-    expect(layout).toContain('proxy.view.layout(-left, -top, width, height)');
+    expect(layout).toContain('proxy.view.layout(0, 0, width, height)');
+    expect(layout).toContain('proxy.view.scrollTo(left, top)');
+    expect(layout).not.toContain('-left, -top');
     expect(layout).toContain(
       'mView.layout(left, top, left + width, top + height)',
     );

@@ -89,7 +89,9 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
         // Not the parent's insertView(), which counts the siblings shown elsewhere too.
         if (drawParent is UIGroup<*>) addAmongAttached(placed, outer, drawParent.view)
         // The proxy's view fills its parent's, with the element's at its place on the page: laid
-        // out as the frame left it, the shadow and the element would be off by that place.
+        // out and scrolled as the frame left it, the shadow and the element would be off by that
+        // place.
+        proxy?.view?.scrollTo(0, 0)
         proxy?.layout()
         requestLayout()
     }
@@ -145,10 +147,13 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
      * the element's place on the page, which means nothing in the frame.
      *
      * The shadow proxy draws the shadow and outline around that place on the page, in a view that
-     * holds the element's there. That view then goes up and to the left by as much, so the element
-     * is at the frame's top left, with its shadow and outline around it. Lynx lays the proxy's view
-     * out again to fill the frame whenever it lays the proxy out, and then the element: this runs
-     * after it.
+     * holds the element's there. That view covers the element's frame, and is scrolled by that
+     * place, so the element is at the frame's top left, with its shadow and outline around it.
+     * Scrolled rather than moved up and to the left: with a negative place (an element pulled up
+     * past its parent's top), a moved view would start inside the element, and Android sends no
+     * touch to the part of a child outside its parent, such as a native control at the element's
+     * top. Lynx lays the proxy's view out again to fill the frame whenever it lays the proxy out,
+     * and then the element: this runs after it.
      */
     private fun layOutInFrame() {
         val proxy = shadowProxy
@@ -156,7 +161,8 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
             mView.layout(0, 0, width, height)
             return
         }
-        proxy.view.layout(-left, -top, width, height)
+        proxy.view.layout(0, 0, width, height)
+        proxy.view.scrollTo(left, top)
         mView.layout(left, top, left + width, top + height)
     }
 

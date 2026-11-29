@@ -615,6 +615,50 @@ export const checkSwiftTypes = (
 };
 
 /**
+ * Checks that no two Swift files of the app, the shell's and the plugins',
+ * have one name: the compiler takes a file name once in a module ("filename
+ * used twice"), wherever the files are, and, with names that differ only in
+ * capitals, writes their objects over each other on a Mac's disk. Objective-C
+ * files may share a name, as Xcode gives each object a name of its own.
+ *
+ * @param plugins - From readNativePlugins.
+ * @param appDir - The generated project's App/ folder, with the shell's
+ *   sources at its top.
+ * @throws NativeConfigError naming the plugin's file and the other.
+ */
+export const checkSwiftFileNames = (
+  plugins: readonly NativePlugin[],
+  appDir: string,
+): void => {
+  // Each file name, in lowercase, to the file and whether it's the shell's.
+  const named = new Map<string, { file: string; shell: boolean }>();
+  for (const file of readdirSync(appDir)) {
+    if (file.endsWith('.swift')) {
+      named.set(file.toLowerCase(), { file: `App/${file}`, shell: true });
+    }
+  }
+  for (const plugin of plugins) {
+    const { sourceDir } = plugin.ios;
+    if (!sourceDir) continue;
+    for (const { relative } of listFiles(sourceDir)) {
+      if (!relative.endsWith('.swift')) continue;
+      const file = path.posix.join(plugin.name, relative);
+      const base = path.posix.basename(relative);
+      const other = named.get(base.toLowerCase());
+      if (other !== undefined) {
+        const rename = `${pascal(plugin.name)}${base.charAt(0).toUpperCase()}${base.slice(1)}`;
+        throw new NativeConfigError(
+          other.shell
+            ? `The native plugin file ${file} has the name of the shell's ${other.file}, which Swift takes once in the app's module. Rename it, e.g. to ${rename}.`
+            : `The native plugin files ${other.file} and ${file} have one name (capitals aside), which Swift takes once in the app's module. Rename one, e.g. to ${rename}.`,
+        );
+      }
+      named.set(base.toLowerCase(), { file, shell: false });
+    }
+  }
+};
+
+/**
  * Checks that no plugin's Kotlin or Java is in the Android shell's package,
  * where a class of the same name as one of the shell's would fail the build.
  *

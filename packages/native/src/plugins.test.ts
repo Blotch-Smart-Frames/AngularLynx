@@ -16,6 +16,7 @@ import {
   RESERVED_TAGS,
   androidPluginsKotlin,
   checkJvmPackages,
+  checkSwiftFileNames,
   checkSwiftTypes,
   copyPluginSources,
   iosPluginsSwift,
@@ -552,6 +553,55 @@ describe('checkSwiftTypes', () => {
     expect(() => checkSwiftTypes(read('native/b'), appDir())).toThrow(
       'The native plugin file b/Two.swift declares State, which the plugin file b/Three.swift declares too',
     );
+  });
+});
+
+describe('checkSwiftFileNames', () => {
+  const appDir = () => {
+    const dir = path.join(root, 'App');
+    mkdirSync(path.join(dir, 'Plugins/old'), { recursive: true });
+    writeFileSync(path.join(dir, 'AppDelegate.swift'), '');
+    writeFileSync(path.join(dir, 'Plugins/old/Module.swift'), '');
+    return dir;
+  };
+
+  it("refuses two plugins' Swift files of one name, capitals aside", () => {
+    plugin('native/a', only('ios', {}), { 'ios/Module.swift': '' });
+    plugin('native/b', only('ios', {}), { 'ios/Views/module.swift': '' });
+    expect(() =>
+      checkSwiftFileNames(read('native/a', 'native/b'), appDir()),
+    ).toThrow(
+      "The native plugin files a/Module.swift and b/Views/module.swift have one name (capitals aside), which Swift takes once in the app's module. Rename one, e.g. to BModule.swift.",
+    );
+  });
+
+  it("refuses a plugin's Swift file of the same name as one of the shell's", () => {
+    plugin('native/greeter-kit', only('ios', {}), {
+      'ios/AppDelegate.swift': '',
+    });
+    expect(() =>
+      checkSwiftFileNames(read('native/greeter-kit'), appDir()),
+    ).toThrow(
+      "The native plugin file greeter-kit/AppDelegate.swift has the name of the shell's App/AppDelegate.swift, which Swift takes once in the app's module. Rename it, e.g. to GreeterKitAppDelegate.swift.",
+    );
+  });
+
+  it("passes distinct names, other files of one name, and a last copy's files", () => {
+    plugin('native/a', only('ios', {}), {
+      'ios/Module.swift': '',
+      'ios/Module.h': '',
+      'ios/Module.m': '',
+      'ios/README.md': '',
+    });
+    plugin('native/b', only('ios', {}), {
+      'ios/Other.swift': '',
+      'ios/Module.m': '',
+      'ios/README.md': '',
+    });
+    plugin('native/c', only('android', {}));
+    expect(() =>
+      checkSwiftFileNames(read('native/a', 'native/b', 'native/c'), appDir()),
+    ).not.toThrow();
   });
 });
 

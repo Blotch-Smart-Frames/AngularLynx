@@ -519,6 +519,17 @@ describe('prepareProject', () => {
       ).toBe(false);
     });
 
+    it("refuses a plugin's Swift file of the same name as one of the shell's", () => {
+      writePlugin();
+      writeFileSync(
+        path.join(root, 'native/greeter/ios/Views/AppDelegate.swift'),
+        'final class GreeterAppDelegate {}',
+      );
+      expect(() => prepare('ios', options)).toThrow(
+        "The native plugin file greeter/Views/AppDelegate.swift has the name of the shell's App/AppDelegate.swift",
+      );
+    });
+
     it('fails before generating anything for a plugin folder without a manifest', () => {
       mkdirSync(path.join(root, 'native/empty'), { recursive: true });
       expect(() =>

@@ -13,6 +13,7 @@ import {
 } from '../options.ts';
 import { PERMISSION_MAP } from '../permissions.ts';
 import {
+  checkSwiftFileNames,
   checkSwiftTypes,
   copyPluginSources,
   iosPluginsSwift,
@@ -155,6 +156,7 @@ export const iosGenerator: PlatformGenerator = {
   // which registers nothing.
   writePlugins: (dir, app, projectRoot) => {
     const plugins = readNativePlugins(app.nativePlugins, projectRoot);
+    checkSwiftFileNames(plugins, path.join(dir, 'App'));
     checkSwiftTypes(plugins, path.join(dir, 'App'));
     copyPluginSources(plugins, 'ios', path.join(dir, IOS_PLUGIN_SOURCES));
     writeFileSync(

@@ -145,9 +145,12 @@ Import the file where you call the module, so it's in the compilation:
 ```typescript
 import './greeter';
 
+// undefined where the host has no Greeter module: no module, or a call
+// that rejects.
 const greeting = await inject(LynxNativeModule)
   .getNativeModule('Greeter')
-  ?.greet('Ada');
+  ?.greet('Ada')
+  .catch(() => undefined);
 ```
 
 ## Write an element
@@ -275,7 +278,7 @@ That's true for [`ng serve --platform`](/guide/native-apps#develop-in-the-real-a
 
 **Elsewhere, your plugin isn't there.** Lynx Explorer and the web preview don't have it:
 
-- `getNativeModule()` gives you `undefined` in the web preview, which isn't Lynx, and in a Lynx host either `undefined` or a module whose calls reject, as for any module the host lacks. Handle both, as the example does.
+- `getNativeModule()` gives you `undefined` in the web preview, which isn't Lynx, and in a Lynx host either `undefined` or a module whose calls reject, as for any module the host lacks. Handle both, as the call above does.
 - On Android, a registered tag with no element behind it stops the elements after it from rendering.
 - On the web, it's a plain inline element that shows its children.
 

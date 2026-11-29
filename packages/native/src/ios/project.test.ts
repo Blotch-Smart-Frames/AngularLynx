@@ -969,6 +969,39 @@ describe('iosGenerator', () => {
     );
   });
 
+  it('asks for 120 fps while a finger moves in the window, without taking part in its touches', () => {
+    iosGenerator.configure(dir, app(), dir);
+    // A page that follows a finger (the stack's swipe back, a sheet's drag)
+    // changes from touch events, so no animation asks for a rate, and iOS
+    // draws it at 60 fps. The window shows the shell each touch event after
+    // sending it. Not a gesture recognizer: Lynx's touch handler waits for
+    // every recognizer outside the LynxView to fail, and one that only
+    // watches never does, so the stack's swipe back stopped working.
+    const swift = readFileSync(
+      path.join(dir, 'App/AnimationFrameRate.swift'),
+      'utf8',
+    );
+    expect(swift).not.toContain('UIGestureRecognizer');
+    expect(swift).toMatch(
+      /final class ShellWindow: UIWindow \{\s*override func sendEvent\(_ event: UIEvent\) \{\s*super\.sendEvent\(event\)\s*TouchFrameRate\.shared\.windowSent\(event\)/,
+    );
+    const rate = swift.slice(swift.indexOf('final class TouchFrameRate'));
+    expect(rate).toContain('$0.phase == .moved');
+    expect(rate).toContain(
+      'link.preferredFrameRateRange = AnimationFrameRate.fastMotion',
+    );
+    // The scene's window is one, so a system sheet's or popover's touches
+    // count too.
+    const delegate = readFileSync(
+      path.join(dir, 'App/AppDelegate.swift'),
+      'utf8',
+    );
+    expect(delegate).toContain(
+      'let window = ShellWindow(windowScene: windowScene)',
+    );
+    expect(delegate).not.toContain('UIWindow(windowScene:');
+  });
+
   it("writes the shortcuts' App Intents where Xcode compiles them, and none for an app without shortcuts", () => {
     const file = path.join(dir, 'App/AppShortcuts.swift');
     iosGenerator.configure(dir, app(), dir);

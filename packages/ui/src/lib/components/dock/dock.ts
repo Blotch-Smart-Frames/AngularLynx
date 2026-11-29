@@ -439,10 +439,14 @@ export class UiDockAccessory {}
             <!-- Core Animation and Android's animators move the capsule,
                  so it slides while Angular builds the screen of the item
                  tapped (see markTapped). Android moves a transform only on
-                 a view of its own. -->
+                 a view of its own. It's hidden from screen readers:
+                 VoiceOver takes each view directly in the tab bar row for
+                 a tab, and read the capsule as an unlabeled button over
+                 the selected item. -->
             <view
               enable-new-animator="false"
               flatten="false"
+              accessibility-elements-hidden="true"
               [class]="capsuleClass()"
               [style]="capsuleStyle()"
             ></view>
@@ -1339,12 +1343,19 @@ const navigationOver = (event: RouterEvent): boolean =>
         >
           <text
             class="text-[10px] font-semibold leading-4 text-destructive-foreground"
+            accessibility-element="false"
             >{{ badgeText() }}</text
           >
         </view>
       }
     </view>
-    <text [class]="labelClass()">{{ label() }}</text>
+    <!-- The label and the badge are in the host's accessibility label,
+         and not elements of their own: on Android, where a screen reader
+         doesn't take an element's children as its own, they'd each be
+         read again after the tab. -->
+    <text [class]="labelClass()" accessibility-element="false">{{
+      label()
+    }}</text>
   `,
 })
 export class UiDockItem {

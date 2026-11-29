@@ -2,11 +2,14 @@ package dev.angularlynx.shell
 
 import android.os.Build
 import android.view.WindowManager
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.core.view.WindowCompat
 import com.lynx.tasm.behavior.Behavior
 import com.lynx.tasm.behavior.LynxContext
 import com.lynx.tasm.behavior.shadow.ShadowNode
 import com.lynx.tasm.behavior.ui.LynxUI
+import com.lynx.tasm.event.LynxDetailEvent
 import com.lynx.xelement.LynxUIOverlayAutoRegistry
 import com.lynx.xelement.LynxUIOverlayShadowNodeAutoRegistry
 
@@ -31,6 +34,16 @@ import com.lynx.xelement.LynxUIOverlayShadowNodeAutoRegistry
  *
  * An overlay that sets `android-adapt-edge-to-edge` itself still gets what it
  * asks for on Android 15 and later.
+ *
+ * Android's back also reaches the overlay as `requestclose`, which the app
+ * closes it on (dolan's bottom sheet animates down, then hides it). XElement
+ * sends the event from the Dialog's key listener for KEYCODE_BACK, but the
+ * shell opts in to predictive back (enableOnBackInvokedCallback), and from
+ * Android 13 that sends back to the window's OnBackInvokedCallbacks instead,
+ * never as a key. The Dialog's own callback then canceled it: the overlay
+ * vanished in a frame, `requestclose` never came, and an app bound to it still
+ * held it open, so it couldn't open it again. A callback of the overlay's own,
+ * ahead of the Dialog's, sends the event as the key did.
  */
 class EdgeToEdgeOverlay(context: LynxContext) : LynxUIOverlayAutoRegistry(context) {
     init {
@@ -48,6 +61,17 @@ class EdgeToEdgeOverlay(context: LynxContext) : LynxUIOverlayAutoRegistry(contex
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                     }
                 }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // Registered once, on the window the Dialog shows in: the
+                // dispatcher keeps it while the Dialog is hidden, and only an
+                // overlay that's showing can take back.
+                window.onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_OVERLAY,
+                    OnBackInvokedCallback {
+                        lynxContext.eventEmitter.sendCustomEvent(LynxDetailEvent(sign, "requestclose"))
+                    },
+                )
             }
         }
     }

@@ -1012,6 +1012,61 @@ describe('androidGenerator', () => {
     );
   });
 
+  it("gives plugins an element that keeps its children's touches outside the LynxView", () => {
+    androidGenerator.configure(dir, app(), dir);
+    // LynxView's dispatchTouchEvent hit-tests from the page's root, so a
+    // child moved into a BottomSheetDialog drew but got no taps. The element
+    // moves its own view into a frame that dispatches from the element, as
+    // Lynx's <overlay> does for its dialog, and lays the children out, which
+    // the LynxView's layout pass no longer reaches.
+    const kotlin = readFileSync(
+      path.join(
+        dir,
+        'app/src/main/java/dev/angularlynx/shell/HostElementUI.kt',
+      ),
+      'utf8',
+    );
+    expect(kotlin).toContain(
+      'open class HostElementUI(context: LynxContext) : UIView(context)',
+    );
+    expect(kotlin).toContain('fun showChildren(container: ViewGroup)');
+    expect(kotlin).toContain('fun returnChildren()');
+    expect(kotlin).toContain(
+      'TouchEventDispatcher(host.lynxContext.lynxUIOwner)',
+    );
+    expect(kotlin).toContain('dispatcher.onTouchEvent(ev, host)');
+    expect(kotlin).toContain('host.layoutChildren()');
+    expect(kotlin).toContain('override fun handleLayout()');
+    // With a box-shadow, the element's parent is Lynx's UIShadowProxy, whose
+    // insertView() hands the view to the element itself: the element's view
+    // goes back into the proxy's own.
+    const back = kotlin.slice(kotlin.indexOf('fun returnChildren()'));
+    expect(back.slice(0, back.indexOf('\n    }'))).toContain(
+      'is UIShadowProxy -> drawParent.view.addView(mView, 0)',
+    );
+    // Not Lynx's insertView(), which counts the siblings whose views are
+    // shown elsewhere too, and throws once that's past the views the parent
+    // holds: after the sibling before it whose view is there.
+    expect(back.slice(0, back.indexOf('\n    }'))).not.toContain(
+      'parent.insertView(this)',
+    );
+    expect(kotlin).toContain(
+      'is UIGroup<*> -> addAmongAttached(drawParent.view)',
+    );
+    // A <scroll-view>'s addView() puts its children in a layout of its own,
+    // so the view goes in beside the sibling's, wherever that is inside the
+    // parent's view.
+    expect(kotlin).toContain('holder != null && holder.isIn(container)');
+    expect(kotlin).toContain(
+      'holder.addView(mView, holder.indexOfChild(sibling) + 1)',
+    );
+    // A flattened parent has no view: Lynx put the element's in the draw
+    // parent's (LynxUIOwner.insertIntoDrawList), so it goes back there.
+    expect(kotlin).toContain(
+      'if (parent?.isFlatten == true) parent.drawParent else parent',
+    );
+  });
+
   it("leaves Lynx's INFO lines out of a release build's Android log", () => {
     androidGenerator.configure(dir, app(), dir);
     const application = readFileSync(
@@ -1288,5 +1343,32 @@ describe('shareTargetStringsXml', () => {
         '    </string-array>',
       ].join('\n'),
     );
+  });
+});
+
+describe('EdgeToEdgeOverlay', () => {
+  const overlay = () =>
+    readFileSync(
+      path.join(
+        TEMPLATES_DIR,
+        'android/app/src/main/java/dev/angularlynx/shell/EdgeToEdgeOverlay.kt',
+      ),
+      'utf8',
+    );
+
+  // With predictive back (enableOnBackInvokedCallback), Android 13 and later
+  // send back to the overlay Dialog's OnBackInvokedCallback, never as the
+  // KEYCODE_BACK XElement listens for, and the Dialog cancels itself: the
+  // sheet vanished without its animation and `requestclose` never came, so
+  // the app still thought it open and couldn't open it again.
+  it('hands the back gesture to the overlay as requestclose, ahead of the Dialog', () => {
+    const source = overlay();
+    expect(source).toContain(
+      'onBackInvokedDispatcher.registerOnBackInvokedCallback(',
+    );
+    expect(source).toContain('OnBackInvokedDispatcher.PRIORITY_OVERLAY');
+    expect(source).toMatch(/LynxDetailEvent\(sign, "requestclose"\)/);
+    // Only where the callback exists: below Android 13 the key still comes.
+    expect(source).toContain('Build.VERSION_CODES.TIRAMISU');
   });
 });

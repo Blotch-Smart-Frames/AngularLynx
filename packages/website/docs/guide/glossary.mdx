@@ -157,3 +157,13 @@ Near-field communication: a phone reads a small tag, such as a card or a sticker
 ### NDEF
 
 The NFC Data Exchange Format: the list of records an NFC tag holds, such as a link or some text.
+
+## Native code
+
+### Selector
+
+The name Objective-C gives a method, which Swift writes as `#selector(greet(_:))`. Lynx calls a native module's methods, and sets an element's props, by these names: a module's `methodLookup` maps each JavaScript method name to one. See [Add native code](/guide/native-plugins#write-a-module).
+
+### View controller
+
+An iOS object (`UIViewController`) that owns a screen's views and presents other screens, such as a sheet or an alert, over its own. The app's [LynxView](#lynxview) sits in one. A native module or element presents its screens from it.

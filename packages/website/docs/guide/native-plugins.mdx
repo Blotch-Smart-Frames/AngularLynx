@@ -294,6 +294,17 @@ final class NativeSheet: HostElementUI, UISheetPresentationControllerDelegate {
     }
   }
 
+  // The app removed the element: the sheet goes with it, without a `close`.
+  override func willMove(toSuperComponent newSuperUI: LynxUI<UIView>?) {
+    super.willMove(toSuperComponent: newSuperUI)
+    guard newSuperUI == nil else { return }
+    open = false
+    if let sheet, !dismissing {
+      dismissing = true
+      sheet.dismiss(animated: true) { [weak self] in self?.closed() }
+    }
+  }
+
   private func present() {
     guard var top = view().window?.rootViewController else { return }
     while let presented = top.presentedViewController { top = presented }
@@ -347,6 +358,17 @@ class NativeSheet(context: LynxContext) : HostElementUI(context) {
         }
     }
 
+    // The app removed the element: the sheet goes with it, without a `close`.
+    override fun destroy() {
+        open = false
+        val sheet = dialog
+        if (sheet != null && !closing) {
+            closing = true
+            sheet.dismiss()
+        }
+        super.destroy()
+    }
+
     private fun show() {
         val sheet = BottomSheetDialog(mView.context)
         val content = FrameLayout(sheet.context)
@@ -373,6 +395,7 @@ class NativeSheet(context: LynxContext) : HostElementUI(context) {
 The element is laid out on the page like any other, and keeps the width and height it has there:
 
 - **Give it the container's width**, and keep it out of the way: below the page, or `position: absolute` off screen.
+- **Close your container when the element goes.** Lynx removes the element's view, but knows nothing of your sheet or dialog: on iOS when `willMove(toSuperComponent:)` gets `nil`, and on Android in `destroy()`, as above.
 - **Style its children, not the element itself.** Its own background and border stay behind on the page.
 - **Read taps there, not positions, on Android.** A touch's `pageX` and `pageY` in the container are measured from the element, and its `x` and `y` are off by the element's place on the page. Which child it reaches is right.
 

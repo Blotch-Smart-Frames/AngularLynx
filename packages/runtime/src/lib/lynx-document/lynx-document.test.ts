@@ -756,10 +756,30 @@ describe('LynxDocument', () => {
   // ─── createText ───────────────────────────────────────────────────────────
 
   describe('createText', () => {
-    it('calls __CreateRawText with the given value', () => {
+    it('makes no native raw-text until one is needed, then one with the value', () => {
       const doc = new LynxDocument();
-      doc.createText('hello');
+      const text = doc.createText('hello');
+      // It may be drawn as its <text>'s `text` attribute instead (see
+      // LynxElement's #folded).
+      expect(asMock(globalThis.__CreateRawText)).not.toHaveBeenCalled();
+      void text.element;
       expect(asMock(globalThis.__CreateRawText)).toHaveBeenCalledWith('hello');
+    });
+
+    it.each([
+      ['__WEB__', 'Lynx for Web'],
+      ['__ENABLE_SSR__', 'an app rendered on the server'],
+    ])('makes the native raw-text at once with %s (%s)', (define) => {
+      vi.stubGlobal(define, true);
+      try {
+        const doc = new LynxDocument();
+        doc.createText('hello');
+        expect(asMock(globalThis.__CreateRawText)).toHaveBeenCalledWith(
+          'hello',
+        );
+      } finally {
+        vi.stubGlobal(define, false);
+      }
     });
 
     it('returns a LynxElement', () => {
@@ -769,7 +789,7 @@ describe('LynxDocument', () => {
 
     it('preserves an empty string', () => {
       const doc = new LynxDocument();
-      doc.createText('');
+      void doc.createText('').element;
       expect(asMock(globalThis.__CreateRawText)).toHaveBeenCalledWith('');
     });
   });

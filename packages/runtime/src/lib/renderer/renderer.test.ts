@@ -498,6 +498,47 @@ describe('LynxRenderer', () => {
 
       expect(spy).toHaveBeenCalledWith('text', ' hello world ');
     });
+
+    // The build plugin points the interpolation of a `<text>` holding only
+    // one at the <text> (its lone-texts.ts), which draws the text itself.
+    it('gives a <text> its lone text, collapsed as a text node is', () => {
+      const { renderer } = createRenderer();
+      const el = Object.assign(new InMemoryElement(), {
+        tagName: 'text',
+        setLoneText: vi.fn(),
+      });
+      const spy = vi.spyOn(el, 'setAttribute');
+
+      renderer.setValue(el, ' Total: \n  5 ');
+
+      expect(el.setLoneText).toHaveBeenCalledWith(' Total: 5 ');
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('sets a lone text as `text` on a <text> without lone texts', () => {
+      const { renderer } = createRenderer();
+      const el = new InMemoryElement();
+      el.tagName = 'text';
+      const spy = vi.spyOn(el, 'setAttribute');
+
+      renderer.setValue(el, 'hi');
+
+      expect(spy).toHaveBeenCalledWith('text', 'hi');
+    });
+
+    it('sets a raw-text’s `text` even when it could take a lone text', () => {
+      const { renderer } = createRenderer();
+      const el = Object.assign(new InMemoryElement(), {
+        tagName: 'raw-text',
+        setLoneText: vi.fn(),
+      });
+      const spy = vi.spyOn(el, 'setAttribute');
+
+      renderer.setValue(el, 'hi');
+
+      expect(spy).toHaveBeenCalledWith('text', 'hi');
+      expect(el.setLoneText).not.toHaveBeenCalled();
+    });
   });
 
   describe('listen', () => {

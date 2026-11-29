@@ -1362,6 +1362,8 @@ describe('unit-test builder', () => {
       'calendar',
       'signInWithApple',
       'shareTarget',
+      'wifi',
+      'motion',
       'deepLinkSchemes',
       'appLinkDomains',
       'canOpenURLSchemes',

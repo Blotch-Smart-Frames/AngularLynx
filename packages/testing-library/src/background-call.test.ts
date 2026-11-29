@@ -18,6 +18,8 @@ import {
   LynxNativeModule,
   LynxSecureStorage,
 } from '@blotch/angular-lynx';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { render, screen, waitForUpdate } from './index.js';
 
@@ -97,6 +99,53 @@ describe('background calls under the testing library', () => {
       'NativeModules: Missing.ping is not available',
     );
     await expect(modules.call('getDeviceId')).resolves.toBeUndefined();
+  });
+
+  // Removing a relayed listener used to leave the main thread holding the
+  // function, and what it closes over, for the page's lifetime (issue #995).
+  it('lets go of a GlobalEventEmitter listener once it is removed', async () => {
+    // A full collection shows whether anything still holds the listener.
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    const emitter = new LynxNativeModule().getJSModule<{
+      addListener(event: string, fn: (value: string) => void): Promise<void>;
+      removeListener(event: string, fn: (value: string) => void): Promise<void>;
+    }>('GlobalEventEmitter')!;
+    // Global events arrive on the background thread, whose stand-in for the
+    // listener calls the main thread's, so they're sent from it.
+    const env = (globalThis as any).lynxTestingEnv;
+    const emit = (value: string) => {
+      env.switchToBackgroundThread();
+      try {
+        env.backgroundThread.globalThis.lynx
+          .getJSModule('GlobalEventEmitter')
+          .emit('refresh', [value]);
+      } finally {
+        env.switchToMainThread();
+      }
+    };
+    const seen: string[] = [];
+    // Made in a function of its own: what the spec's closures share would
+    // keep the state alive otherwise.
+    let held!: WeakRef<object>;
+    const screenListener = () => {
+      const state = { title: 'Inbox', rows: new Uint8Array(10_000) };
+      held = new WeakRef(state);
+      return (value: string) => seen.push(`${state.title}: ${value}`);
+    };
+    let listener: ((value: string) => void) | undefined = screenListener();
+
+    await emitter.addListener('refresh', listener!);
+    emit('now');
+    await settle();
+    await emitter.removeListener('refresh', listener!);
+    emit('later');
+    listener = undefined;
+    await settle();
+    gc();
+
+    expect(seen).toEqual(['Inbox: now']);
+    expect(held.deref()).toBeUndefined();
   });
 
   it("rejects a call to a Lynx API the environment's background thread lacks", async () => {

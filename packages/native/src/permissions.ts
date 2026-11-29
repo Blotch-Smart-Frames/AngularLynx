@@ -48,6 +48,12 @@ export const PERMISSION_MAP: Record<
     android: ['android.permission.RECORD_AUDIO'],
     androidFeatures: ['android.hardware.microphone'],
   },
+  // Where the phone is, while the app is in use, through LynxGeolocation.
+  // iOS asks with this reason the first time the app asks for the location.
+  // Android asks at runtime for both, and Android 12 and later let the
+  // person grant only the coarse one ("Approximate"). The shells'
+  // geolocation module is only in apps that ask for this: App Store Connect
+  // flags an app whose code uses Core Location without the reason.
   location: {
     ios: ['NSLocationWhenInUseUsageDescription'],
     android: [
@@ -56,12 +62,19 @@ export const PERMISSION_MAP: Record<
     ],
     androidFeatures: ['android.hardware.location'],
   },
+  // Reading the photo library, on iOS only. Nothing in the shells reads it:
+  // LynxImagePicker uses PHPicker and Android's Photo Picker, which need no
+  // permission. Android declares nothing for it, since Google Play rejects
+  // an app that declares READ_MEDIA_IMAGES without a core need for the
+  // whole library (its Photo and Video Permissions policy).
   photos: {
     ios: ['NSPhotoLibraryUsageDescription'],
-    android: ['android.permission.READ_MEDIA_IMAGES'],
+    android: [],
   },
-  // Adding to the photo library only, as the share sheet's Save Image does
-  // (LynxShare). Android needs no permission for it.
+  // Adding to the photo library only, as the share sheet's Save Image and
+  // LynxPhotoLibrary do. The shells' photo library module is only in apps
+  // that ask for this. Android 10 and later need no permission for it, and
+  // LynxPhotoLibrary saves nothing before that.
   savePhotos: {
     ios: ['NSPhotoLibraryAddUsageDescription'],
     android: [],

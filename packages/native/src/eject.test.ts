@@ -132,6 +132,18 @@ describe('renderEjectedProject', () => {
     }
   });
 
+  it('has the Wi-Fi module only when the app sets wifi', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/WifiModule.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/WifiModule.kt`],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(
+        render(platform, undefined, { wifi: { join: true } }).has(module),
+      ).toBe(true);
+    }
+  });
+
   it('has the tracking module only when the app asks for tracking', () => {
     for (const [platform, module] of [
       ['ios', 'App/TrackingModule.swift'],
@@ -179,6 +191,20 @@ describe('renderEjectedProject', () => {
     );
   });
 
+  it('has the geolocation module only when the app asks for location', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/GeolocationModule.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/GeolocationModule.kt`],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(
+        render(platform, undefined, {
+          permissions: { location: 'Shows shops near you' },
+        }).has(module),
+      ).toBe(true);
+    }
+  });
+
   it('has the NFC module only when the app sets permissions.nfc', () => {
     for (const [platform, module] of [
       ['ios', 'App/NfcModule.swift'],
@@ -188,6 +214,20 @@ describe('renderEjectedProject', () => {
       expect(
         render(platform, undefined, {
           permissions: { nfc: 'Reads cards' },
+        }).has(module),
+      ).toBe(true);
+    }
+  });
+
+  it('has the audio recorder only when the app sets permissions.microphone', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/AudioRecorderModule.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/AudioRecorderModule.kt`],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(
+        render(platform, undefined, {
+          permissions: { microphone: 'Records voice notes' },
         }).has(module),
       ).toBe(true);
     }
@@ -205,5 +245,19 @@ describe('renderEjectedProject', () => {
     expect(signingIn.get('Config/App.entitlements')?.toString()).toContain(
       '<key>com.apple.developer.applesignin</key>',
     );
+  });
+
+  // As with storeReview: an ejected project without motion has no module to
+  // turn on later.
+  it('has the motion module only when the app sets motion', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/MotionModule.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/MotionModule.kt`],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(render(platform, undefined, { motion: true }).has(module)).toBe(
+        true,
+      );
+    }
   });
 });

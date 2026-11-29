@@ -7,7 +7,13 @@ import {
   ensureLibraryPhoto,
   startAddingLibraryPhoto,
 } from './library-photo.ts';
-import { flowsFor, type NativeHost, judgeFlow, runFlows } from './maestro.ts';
+import {
+  flowsFor,
+  type NativeHost,
+  judgeFlow,
+  runFlows,
+  type Shard,
+} from './maestro.ts';
 
 /** The simulator the E2E tests create and reuse, so a developer's own stays untouched. */
 const DEVICE_NAME = 'AngularLynx E2E';
@@ -171,11 +177,14 @@ export const runOnIosSimulator = async ({
   artifactsDir,
   logFile,
   keepRunning = false,
+  shard,
 }: {
   host: NativeHost;
   artifactsDir: string;
   logFile: string;
   keepRunning?: boolean;
+  /** Run only this part of the flows (see {@link Shard}). */
+  shard?: Shard;
 }) => {
   step(
     `Layer 6: iOS Simulator (${host.kind === 'shell' ? "the app's own build" : 'Lynx Explorer'})`,
@@ -190,6 +199,11 @@ export const runOnIosSimulator = async ({
   // prepareIos() started adding it while the simulator booted.
   if (host.kind === 'shell') {
     await ensureLibraryPhoto(udid, logFile);
+    // save-photo.yaml's add-only access, granted before the app runs. On
+    // GitHub's iOS 27.2 Simulator, an add sent the moment the person allowed
+    // it in the prompt has reached the Photos daemon, right after it dropped
+    // its cached authorizations for the new answer, and never been answered.
+    await simctl(['privacy', udid, 'grant', 'photos-add', appId], logFile);
   }
 
   // The app's own log, for JavaScript errors and for debugging failures,
@@ -271,7 +285,7 @@ export const runOnIosSimulator = async ({
 
   const failures: string[] = [];
   try {
-    const outcomes = await runFlows(flowsFor('ios', host), {
+    const outcomes = await runFlows(flowsFor('ios', host, shard), {
       device: udid,
       appId,
       host,

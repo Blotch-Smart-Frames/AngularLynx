@@ -1,0 +1,61 @@
+# Layer 6, the app's own builds only: LynxWifi (issue #923). The harness
+# turns on both parts of angular.json's `wifi`, with `permissions.location`
+# (addWifi in src/scaffold.ts), which keeps the Wi-Fi module in the shells
+# and gives the iOS app the Hotspot Configuration and Access WiFi Information
+# entitlements. The linking page's "Wi-Fi" line calls currentNetwork() and
+# shows the network's name, `none`, or the error's code. A host without the
+# module answers `unavailable`, which the flow doesn't accept, so it fails if
+# the shell stops registering the module.
+#
+# The first read asks for the person's location, which both platforms need
+# to give the network's name: the prompt is what proves the module's
+# location code ran. Maestro grants only the camera (open-app.yaml), so the
+# Android app asks too, through MainActivity's PermissionHost (issue #990).
+# The Simulator has no Wi-Fi, so once allowed it reads `none`; an emulator
+# is on its virtual `AndroidWifi`, or reads `none` when that's down.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open storage
+- tapOn: Open canvas
+- tapOn: Open linking
+- tapOn: 'Wi-Fi: tap'
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # The prompt, or, on a simulator where an earlier run already
+      # answered it, the answer: iOS asks once per install.
+      - extendedWaitUntil:
+          visible: 'Allow While Using App|Wi-Fi: none'
+          timeout: 15000
+      - runFlow:
+          when:
+            visible: Allow While Using App
+          commands:
+            - takeScreenshot: wifi-location-prompt
+            - tapOn: Allow While Using App
+      - extendedWaitUntil:
+          visible: 'Wi-Fi: none'
+          timeout: 15000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      # Android 11 and later word the button "While using the app", and
+      # Android 10 "Allow only while using the app". Asking for fine and
+      # coarse location together, as the module does, selects Precise, which
+      # Android needs to give the network's name.
+      - extendedWaitUntil:
+          visible: '(Allow only while|While) using the app|Wi-Fi: (AndroidWifi|none)'
+          timeout: 15000
+      - runFlow:
+          when:
+            visible: '(Allow only while|While) using the app'
+          commands:
+            - takeScreenshot: wifi-location-prompt
+            - tapOn: '(Allow only while|While) using the app'
+      - extendedWaitUntil:
+          visible: 'Wi-Fi: (AndroidWifi|none)'
+          timeout: 15000
+- takeScreenshot: wifi

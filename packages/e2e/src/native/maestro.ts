@@ -581,6 +581,20 @@ export const FLOWS: readonly Flow[] = [
     deviceFault: stalledMetalCompiler,
   },
   {
+    file: 'geolocation.yaml',
+    description:
+      'finds the phone where the simulator is, after the location prompt',
+    // Only the app's own builds have the geolocation module, and only with
+    // permissions.location, which the harness asks for. Lynx Explorer has
+    // none, and rejects with unavailable. It shares the location prompt
+    // with wifi.yaml: it sees the coordinates at once when wifi.yaml's read
+    // answered it earlier in the session, and answers it itself otherwise,
+    // as on a shard of its own.
+    only: { host: 'shell' },
+    // Through the canvas page, as linking.yaml.
+    deviceFault: stalledMetalCompiler,
+  },
+  {
     file: 'motion.yaml',
     description: 'reads the motion sensors, which only the emulator has',
     // Only the app's own builds have the motion module, and only with

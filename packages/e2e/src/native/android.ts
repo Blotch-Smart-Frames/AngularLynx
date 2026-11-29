@@ -49,6 +49,20 @@ export const runOnAndroidEmulator = async ({
     run('adb', args, { cwd: process.cwd(), logFile, echo: false });
   await adb(['wait-for-device']);
   await adb(['install', '-r', apk]);
+  // An install over an earlier run's app keeps the runtime permissions it
+  // was granted, on an emulator a local run reuses. The location is revoked,
+  // so each run starts unasked, as CI's fresh emulator does, and wifi.yaml
+  // shows the location prompt the Wi-Fi and geolocation modules share. The
+  // app's own build declares both (the harness asks for
+  // permissions.location); revoking one that isn't granted does nothing.
+  if (host.kind === 'shell') {
+    for (const permission of [
+      'android.permission.ACCESS_FINE_LOCATION',
+      'android.permission.ACCESS_COARSE_LOCATION',
+    ]) {
+      await adb(['shell', 'pm', 'revoke', appId, permission]);
+    }
+  }
   // The emulator's library is empty. MediaProvider indexes a file pushed to
   // shared storage when it's written; the broadcast covers older Androids.
   const photo = '/sdcard/Pictures/angular-lynx-e2e.jpg';

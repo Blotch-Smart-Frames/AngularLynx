@@ -34,8 +34,9 @@ import {
  * photo library's (#927) out. The E2E app asks for all three, so its own
  * build has the modules. Both are built
  * without `storeReview`, `calendar`, `motion`, `permissions.tracking`,
- * `permissions.nfc` and `permissions.microphone`, which the E2E app sets and
- * most apps don't (#931, #926, #920, #935, #921, #922), and without `signInWithApple`, which leaves the iOS shell's
+ * `permissions.nfc`, `permissions.microphone` and `permissions.location`,
+ * which the E2E app sets and most apps don't (#931, #926, #920, #935, #921,
+ * #922, #916), and without `signInWithApple`, which leaves the iOS shell's
  * Sign in with Apple module and its entitlement out (#932), and without
  * `shareTarget`, which leaves the share target module out of both shells,
  * with the iOS Share Extension and its App Group (#936). `no-canvas` is
@@ -188,6 +189,15 @@ const WIFI_PROBES: Record<Platform, string> = {
 };
 
 /**
+ * The geolocation module, which the variants build without, as most apps
+ * are: the E2E app sets angular.json's `permissions.location` (issue #916).
+ */
+const GEOLOCATION_PROBES: Record<Platform, string> = {
+  ios: 'App/GeolocationModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/GeolocationModule.kt',
+};
+
+/**
  * The motion module, which the variants build without, as for
  * STORE_REVIEW_PROBES (issue #920).
  */
@@ -282,8 +292,9 @@ export const compileFeatureVariants = async ({
           outputDir: path.join(variantDir, 'out'),
           log,
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
-          // microphone and motion, which the E2E app sets and most apps don't, and the app's
-          // permissions without the ones the variant leaves out.
+          // microphone, motion and location, which the E2E app sets and most
+          // apps don't, and the app's permissions without the ones the variant
+          // leaves out.
           overrides: {
             storeReview: false,
             calendar: false,
@@ -297,6 +308,7 @@ export const compileFeatureVariants = async ({
                   permission !== 'tracking' &&
                   permission !== 'nfc' &&
                   permission !== 'microphone' &&
+                  permission !== 'location' &&
                   (biometrics || permission !== 'biometrics') &&
                   (camera || permission !== 'camera') &&
                   (savePhotos || permission !== 'savePhotos'),
@@ -353,6 +365,11 @@ export const compileFeatureVariants = async ({
         if (existsSync(path.join(projectDir, TRACKING_PROBES[platform]))) {
           failures.push(
             `${name}: the generated project still has ${TRACKING_PROBES[platform]}, though the variant builds without permissions.tracking.`,
+          );
+        }
+        if (existsSync(path.join(projectDir, GEOLOCATION_PROBES[platform]))) {
+          failures.push(
+            `${name}: the generated project still has ${GEOLOCATION_PROBES[platform]}, though the variant builds without permissions.location.`,
           );
         }
         if (existsSync(path.join(projectDir, NFC_PROBES[platform]))) {

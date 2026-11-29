@@ -27,6 +27,7 @@ import {
   ANDROID_NFC_SOURCE,
   ANDROID_AUDIO_RECORDER_SOURCE,
   ANDROID_WIFI_SOURCE,
+  ANDROID_GEOLOCATION_SOURCE,
   ANDROID_MOTION_SOURCE,
   ANDROID_WEBGL_SOURCES,
   androidGenerator,
@@ -867,6 +868,37 @@ describe('androidGenerator', () => {
     expect(kept).toContain('// angular-lynx:canvas');
   });
 
+  it('keeps the geolocation module, its registration and the location permissions only in an app with permissions.location', () => {
+    const module = path.join(dir, ANDROID_GEOLOCATION_SOURCE);
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+    };
+
+    generate({ permissions: { location: 'Shows shops near you' } });
+    expect(existsSync(module)).toBe(true);
+    // It asks through the activity's permission prompt.
+    expect(read(activity)).toContain(
+      'registerModule(GeolocationModule.NAME, GeolocationModule::class.java, permissionHost)',
+    );
+    expect(read('app/src/main/AndroidManifest.xml')).toContain(
+      'android.permission.ACCESS_COARSE_LOCATION',
+    );
+
+    generate({});
+    expect(existsSync(module)).toBe(false);
+    expect(read(activity)).not.toMatch(
+      /GeolocationModule|angular-lynx:geolocation/,
+    );
+    expect(read(activity)).toContain('// angular-lynx:canvas');
+    expect(read('app/src/main/AndroidManifest.xml')).not.toContain('LOCATION');
+  });
+
   it('keeps the audio recorder and its registration only in an app with permissions.microphone', () => {
     const module = path.join(dir, ANDROID_AUDIO_RECORDER_SOURCE);
     const activity = path.join(
@@ -1014,6 +1046,7 @@ describe('androidGenerator.leaveOut', () => {
       nfc: 'Reads cards',
       savePhotos: 'Save',
       microphone: 'Records voice notes',
+      location: 'Shows shops near you',
     },
     filePicker: true,
     storeReview: true,

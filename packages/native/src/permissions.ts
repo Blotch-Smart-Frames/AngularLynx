@@ -48,6 +48,12 @@ export const PERMISSION_MAP: Record<
     android: ['android.permission.RECORD_AUDIO'],
     androidFeatures: ['android.hardware.microphone'],
   },
+  // Where the phone is, while the app is in use, through LynxGeolocation.
+  // iOS asks with this reason the first time the app asks for the location.
+  // Android asks at runtime for both, and Android 12 and later let the
+  // person grant only the coarse one ("Approximate"). The shells'
+  // geolocation module is only in apps that ask for this: App Store Connect
+  // flags an app whose code uses Core Location without the reason.
   location: {
     ios: ['NSLocationWhenInUseUsageDescription'],
     android: [

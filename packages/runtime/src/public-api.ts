@@ -59,6 +59,16 @@ export type {
 export { LynxGlobalData } from './lib/data-flow/global-data';
 export { LynxInitData } from './lib/data-flow/init-data';
 export { LynxErrorHandler } from './lib/error-handler/lynx-error-handler';
+export { GeolocationError, LynxGeolocation } from './lib/geolocation';
+export type {
+  GeolocationAccuracy,
+  GeolocationErrorCode,
+  GeolocationOptions,
+  GeolocationPosition,
+  GeolocationState,
+  GeolocationWatch,
+  GeolocationWatchOptions,
+} from './lib/geolocation';
 export { LynxExposure, LynxGlobalExposure } from './lib/exposure';
 export type {
   ExposureEventDetail,

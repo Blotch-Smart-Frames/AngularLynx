@@ -169,6 +169,16 @@ describe('readNativePlugins', () => {
     );
   });
 
+  it.each(['.', 'native/..', '..'])(
+    'rejects %s, the project folder or one around it',
+    (entry) => {
+      plugin('.', only('ios', {}));
+      expect(() => read(entry)).toThrow(
+        `nativePlugins entry "${entry}" is the project's folder or one it is in. A native plugin is a folder of its own, e.g. "native/greeter": the project's holds its build output, which a plugin's files can't include.`,
+      );
+    },
+  );
+
   it('rejects an entry outside the project', () => {
     expect(() => read('/tmp/plugin')).toThrow(/relative to the project root/);
   });

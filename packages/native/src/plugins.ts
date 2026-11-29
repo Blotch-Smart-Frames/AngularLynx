@@ -268,6 +268,13 @@ const readPlugin = (entry: string, projectRoot: string): NativePlugin => {
     );
   }
   const dir = path.resolve(projectRoot, entry);
+  // The generated projects are in Angular's cache, under the project folder:
+  // a plugin around it would hash and copy them, and node_modules.
+  if (!path.relative(dir, projectRoot).startsWith('..')) {
+    throw new NativeConfigError(
+      `nativePlugins entry "${entry}" is the project's folder or one it is in. A native plugin is a folder of its own, e.g. "native/greeter": the project's holds its build output, which a plugin's files can't include.`,
+    );
+  }
   const manifestFile = path.join(dir, PLUGIN_MANIFEST);
   // In messages, the manifest as the app lists it.
   const label = path.posix.join(

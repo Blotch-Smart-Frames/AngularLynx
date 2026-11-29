@@ -9,7 +9,7 @@ npx @blotch/dolan <command> [options]
 - **Run every command from your project folder.**
 - **`npx` runs your installed copy** once `@blotch/dolan` is a dependency (see [installation](/dolan/#installation)). The shorter `npx dolan <command>` works too.
 - **`npx @blotch/dolan --help`** lists the commands, and `<command> --help` lists a command's options. `--version` prints the version.
-- **Every command except `info` needs a `dolan.config.json`.** Run [`init`](#init) first.
+- **Every command except `init` and `info` needs a `dolan.config.json`.** Run [`init`](#init) first: it writes the file.
 - **In CI, a script or an AI agent, the commands ask nothing.** See [Without a terminal](#without-a-terminal).
 
 | Command                                   | What it does                                            |

@@ -101,11 +101,13 @@ node scripts/use-local-packages.mjs
 
 CI builds this app for Lynx on every PR (`.github/workflows/script-sizes.yml`)
 and fails when its main-thread script, background script or
-`main.lynx.bundle` grows more than 10 KB or 2% (whichever is larger) past
-`.github/script-sizes.json`. A PR that means to grow them updates that file:
-copy the `script-sizes.json` the run uploads, or run
-`node .github/scripts/script-sizes.mts --update` after building this app and
-`examples/hello-world` with `DEBUG=rspeedy npx ng build --environment lynx`.
+`main.lynx.bundle` is over its error limit in `.github/script-sizes.json`.
+The limits work as angular.json's budgets do: a PR that means to grow a
+script past one raises it in the same change, to the value the PR comment
+suggests. The comment also shows what the PR changed, against master built
+by the same run. To check the limits yourself, build this app and
+`examples/hello-world` with `DEBUG=rspeedy npx ng build --environment lynx`,
+then run `node .github/scripts/script-sizes.mts`.
 
 ## Commands
 

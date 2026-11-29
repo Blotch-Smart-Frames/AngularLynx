@@ -1,41 +1,19 @@
 {
-  "budget": {
-    "bytes": 10000,
-    "percent": 2
-  },
   "apps": {
     "benchmark app": {
       "dir": "benchmarks/apps/angular-lynx",
-      "sizes": {
-        "main-thread": {
-          "raw": 615544,
-          "gzip": 188866
-        },
-        "background": {
-          "raw": 47741,
-          "gzip": 16440
-        },
-        "bundle": {
-          "raw": 796151,
-          "gzip": 352626
-        }
+      "limits": {
+        "main-thread": { "maximumWarning": "630kB", "maximumError": "640kB" },
+        "background": { "maximumWarning": "55kB", "maximumError": "60kB" },
+        "bundle": { "maximumWarning": "810kB", "maximumError": "825kB" }
       }
     },
     "hello-world": {
       "dir": "examples/hello-world",
-      "sizes": {
-        "main-thread": {
-          "raw": 303439,
-          "gzip": 97646
-        },
-        "background": {
-          "raw": 48165,
-          "gzip": 16716
-        },
-        "bundle": {
-          "raw": 400522,
-          "gzip": 182983
-        }
+      "limits": {
+        "main-thread": { "maximumWarning": "310kB", "maximumError": "315kB" },
+        "background": { "maximumWarning": "55kB", "maximumError": "60kB" },
+        "bundle": { "maximumWarning": "410kB", "maximumError": "415kB" }
       }
     }
   }

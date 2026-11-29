@@ -1,12 +1,17 @@
 name: Script sizes
 
-# Builds the benchmark app (benchmarks/apps/angular-lynx) and hello-world
-# for Lynx, compares their main-thread script, background script and
-# main.lynx.bundle with
-# .github/script-sizes.json, posts the comparison on the PR, and fails when a
-# script has grown past its budget (.github/scripts/script-sizes.mts says how
-# much). Nothing checked these sizes before #835: the canvas 2D context grew
-# every app's bundle by 166 KB and nobody noticed for about ten PRs.
+# Builds the benchmark app (benchmarks/apps/angular-lynx) and hello-world for
+# Lynx twice, side by side: once with the PR's changes, and once as master is
+# without them. It fails when the PR's main-thread script, background script
+# or main.lynx.bundle is over its limit in .github/script-sizes.json, and
+# posts the sizes on the PR with what the PR changed. Nothing checked these
+# sizes before #835: the canvas 2D context grew every app's bundle by 166 KB
+# and nobody noticed for about ten PRs.
+#
+# Master is built only for the change column, which the limits don't need.
+# It used to come from a file of sizes checked in to the repository, which
+# went stale: master grew past it, and every PR after showed that growth as
+# its own.
 #
 # A workflow of its own, not a job in ci.yml: commenting needs
 # pull-requests: write, and angular-release-builds.yml calls ci.yml with
@@ -15,25 +20,22 @@ name: Script sizes
 on:
   pull_request:
     branches: [master]
-  push:
-    branches: [master]
-  workflow_dispatch:
 
 concurrency:
   group: script-sizes-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  script-sizes:
+  build:
+    name: Build ${{ matrix.side }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: read
-      # To post the comparison on the PR, and edit it on the next push.
-      pull-requests: write
+    strategy:
+      matrix:
+        side: [master, pr]
     env:
       NG_BUILD_MAX_WORKERS: 2
       # Keeps the scripts the bundle carries in dist/.lynx/main/, which
@@ -41,6 +43,16 @@ jobs:
       DEBUG: rspeedy
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The merge commit's parents too, for the master side.
+          fetch-depth: 2
+      # A PR's run checks out the commit GitHub made by merging the PR into
+      # master's tip, and that commit's first parent is the tip itself. So
+      # the two sides differ by exactly the PR's changes, however far master
+      # has moved since the branch was cut.
+      - name: Check out the master commit the PR merges into
+        if: matrix.side == 'master'
+        run: git checkout --quiet --detach HEAD^1
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -67,35 +79,80 @@ jobs:
         working-directory: examples/hello-world
         run: npx ng build --environment lynx
       # The benchmark app installs the packages packed as `npm publish` packs
-      # them (see its README), so it measures this commit's packages.
+      # them (see its README), so it measures this side's packages.
       - name: Build the benchmark app
         working-directory: benchmarks/apps/angular-lynx
         run: |
           node scripts/use-local-packages.mjs
           npx ng build --environment lynx
-      - name: Compare with the baseline
-        id: compare
-        run: node .github/scripts/script-sizes.mts --report "$RUNNER_TEMP/script-sizes.md"
-      - name: Write the job summary
-        if: ${{ !cancelled() }}
+      # Measured in the compare job, by the PR's copy of script-sizes.mts,
+      # so a PR that changes what's measured measures both sides that way.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lynx-scripts-${{ matrix.side }}
+          path: |
+            benchmarks/apps/angular-lynx/dist
+            examples/hello-world/dist
+          # The scripts are in dist/.lynx/, which counts as hidden.
+          include-hidden-files: true
+          if-no-files-found: error
+          # Long enough to re-run a failed compare job.
+          retention-days: 1
+
+  compare:
+    name: Compare
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # To post the comparison on the PR, and edit it on the next push.
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github
+          fetch-depth: 2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      # Each into a folder of its name, holding the apps' dist/ folders at
+      # their paths in the repository.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: lynx-scripts-*
+          path: ${{ runner.temp }}
+      # The limits are the PR's, as this checkout is the PR's merge commit.
+      - name: Check the limits and compare with master
         run: |
-          if [ -f "$RUNNER_TEMP/script-sizes.md" ]; then
-            cat "$RUNNER_TEMP/script-sizes.md" >> "$GITHUB_STEP_SUMMARY"
-          fi
-      # Edits the comment it posted before rather than adding one per push.
-      # A fork's PR gets a read-only token, so this can't comment there; the
-      # job summary still has the table.
-      - name: Comment on the PR
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        continue-on-error: true
+          node .github/scripts/script-sizes.mts \
+            --base "$RUNNER_TEMP/lynx-scripts-master" \
+            --head "$RUNNER_TEMP/lynx-scripts-pr" \
+            --base-name master \
+            --report "$RUNNER_TEMP/script-sizes.md"
+      - name: Say which commits were compared
+        if: ${{ !cancelled() }}
         env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           report="$RUNNER_TEMP/script-sizes.md"
           [ -f "$report" ] || exit 0
-          echo "[This run]($RUN_URL) has the measured sizes as \`script-sizes.json\` in its artifacts, to copy over \`.github/script-sizes.json\`." >> "$report"
+          master=$(git rev-parse HEAD^1)
+          echo "Master is [\`${master:0:8}\`]($COMMIT_URL/$master), the commit GitHub merged this PR into for [this run]($RUN_URL), which built both." >> "$report"
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+      # Edits the comment it posted before rather than adding one per push.
+      # A fork's PR gets a read-only token, so this can't comment there; the
+      # job summary still has the table.
+      - name: Comment on the PR
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          report="$RUNNER_TEMP/script-sizes.md"
+          [ -f "$report" ] || exit 0
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- script-sizes -->"))) | .id' | head -n 1)
           if [ -n "$id" ]; then
@@ -103,17 +160,3 @@ jobs:
           else
             gh pr comment "$PR" --body-file "$report"
           fi
-      # The sizes this commit measured, in the baseline's own format, so a PR
-      # that means to grow a script can take them without building both apps
-      # itself.
-      - name: Write the measured sizes
-        if: ${{ !cancelled() && steps.compare.outcome != 'skipped' }}
-        run: |
-          node .github/scripts/script-sizes.mts --update
-          cp .github/script-sizes.json "$RUNNER_TEMP/script-sizes.json"
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && steps.compare.outcome != 'skipped' }}
-        with:
-          name: script-sizes
-          path: ${{ runner.temp }}/script-sizes.json
-          retention-days: 14

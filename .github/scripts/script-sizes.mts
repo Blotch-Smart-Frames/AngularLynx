@@ -1,12 +1,17 @@
-// Compares an app's Lynx scripts with the sizes checked in to
-// .github/script-sizes.json, and fails when one has grown past its budget
-// (see script-sizes.yml, which builds the apps first).
+// Checks each app's Lynx scripts against the limits in
+// .github/script-sizes.json, and fails when one is over its error limit.
+// Given a second build to compare with, it also shows what changed (see
+// script-sizes.yml, which builds master and the PR side by side).
 //
-// Usage: node .github/scripts/script-sizes.mts [--update] [--report <file>]
+// Usage: node .github/scripts/script-sizes.mts [--base <dir>]
+//          [--base-name <name>] [--report <file>]
 //
-//   (no flag)        measure, compare, and exit 1 if a script is over budget
-//   --update         write the measured sizes into the baseline instead
-//   --report <file>  also write the comparison as Markdown, for the PR comment
+//   (no flag)          measure the apps in the current checkout and check them
+//   --base <dir>       also show the change from this checkout, or a folder
+//                      holding just each app's dist/ at the same paths
+//   --head <dir>       measure this one instead of the current checkout
+//   --base-name <name> what the report calls the base (Base if left out)
+//   --report <file>    also write the result as Markdown, for the PR comment
 //
 // Nothing checked how big an app's scripts were until the canvas 2D context
 // (#695) grew every app's main.lynx.bundle by 166 KB, apps that draw no canvas
@@ -18,16 +23,24 @@
 // lynx`: the scripts the bundle carries stay in dist/.lynx/main/ only when
 // DEBUG names rspeedy (LynxEncodePlugin deletes them otherwise).
 //
-// The baseline is the PR's own copy of the file, so a PR that means to grow a
-// script raises the baseline in the same change (`--update`), where review
-// sees it. The budget is against that fixed baseline, not the last PR, so
-// small growth adds up until it fails rather than slipping through a few KB
-// at a time.
+// The limits work as angular.json's budgets and Vitest's coverage thresholds
+// do: fixed numbers a PR raises when it means to grow a script, where review
+// sees it. Growth of a few KB per PR adds up until one PR crosses a limit,
+// which a check of each PR's own change never catches. Angular's budgets
+// can't do this job themselves: their types measure the files a build
+// ships, and the main-thread script ships inside the bundle.
+//
+// This replaced a file of measured sizes that each PR was compared with.
+// That file went stale: a PR measured the sizes on its own branch, master
+// moved on under it, and every PR after showed master's growth as its own.
+// A limit isn't a measurement, so it can't drift that way, and the change
+// column comes from master built by the same run.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 
-const BASELINE_PATH = '.github/script-sizes.json';
+const CONFIG_PATH = '.github/script-sizes.json';
 
 /** The files measured, by the name the report gives them, under dist/. */
 const SCRIPTS = {
@@ -37,31 +50,69 @@ const SCRIPTS = {
 } as const;
 type Script = keyof typeof SCRIPTS;
 
+/** As in angular.json's budgets: a size such as `630kB`. */
+type Limits = { maximumWarning: string; maximumError: string };
+
+type Config = {
+  /** By the name the report gives each app. script-sizes.yml builds every one. */
+  apps: Record<string, { dir: string; limits: Record<Script, Limits> }>;
+};
+
+/**
+ * The room a limit leaves above the size it's set for, whichever of the two
+ * is larger. The bytes keep a small script, such as a 50 KB background
+ * script, from passing its limit on a few hundred bytes; the percent scales
+ * with the main-thread script. The report suggests limits by this, both when
+ * a script needs more room and when one has shrunk enough for its limits to
+ * come down.
+ */
+const HEADROOM = {
+  maximumWarning: { bytes: 5_000, percent: 1.5 },
+  maximumError: { bytes: 10_000, percent: 3 },
+};
+/** Suggested limits are rounded up to this, so they read as round numbers. */
+const LIMIT_STEP = 5_000;
+
 type Size = {
   raw: number;
   gzip: number;
 };
 
-type Baseline = {
-  /**
-   * How far a script may grow past its baseline before the check fails, raw:
-   * whichever of the two is larger. The bytes keep a small script, such as a
-   * 50 KB background script, from failing on a few hundred bytes; the percent
-   * scales with the main-thread script.
-   */
-  budget: { bytes: number; percent: number };
-  apps: Record<string, { dir: string; sizes: Record<Script, Size> }>;
+const { values } = parseArgs({
+  options: {
+    base: { type: 'string' },
+    head: { type: 'string', default: '.' },
+    'base-name': { type: 'string', default: 'Base' },
+    report: { type: 'string' },
+  },
+});
+const { base, head, 'base-name': baseName, report: reportPath } = values;
+
+const config = JSON.parse(readFileSync(CONFIG_PATH, 'utf8')) as Config;
+
+/** Angular's units: decimal, so 1 kB is 1000 bytes. */
+const UNITS: Record<string, number> = { b: 1, kb: 1e3, mb: 1e6 };
+
+const parseSize = (size: string): number => {
+  const match = size.trim().match(/^(\d+(?:\.\d+)?)\s*(b|kb|mb)$/i);
+  if (!match) {
+    // A typo shouldn't quietly turn a limit off, as an unparsable budget
+    // does in Angular.
+    throw new Error(
+      `${CONFIG_PATH} has a limit of "${size}". Write it as angular.json's budgets do, such as 630kB.`,
+    );
+  }
+  return Math.round(Number(match[1]) * UNITS[match[2]!.toLowerCase()]!);
 };
 
-const args = process.argv.slice(2);
-const update = args.includes('--update');
-const reportIndex = args.indexOf('--report');
-const reportPath = reportIndex < 0 ? undefined : args[reportIndex + 1];
-if (reportIndex >= 0 && !reportPath) {
-  throw new Error('--report needs a file to write the report to');
-}
-
-const baseline = JSON.parse(readFileSync(BASELINE_PATH, 'utf8')) as Baseline;
+const suggestLimits = (size: number): Limits => {
+  const limit = ({ bytes, percent }: { bytes: number; percent: number }) =>
+    `${Math.ceil((size + Math.max(bytes, (size * percent) / 100)) / LIMIT_STEP) * (LIMIT_STEP / 1000)}kB`;
+  return {
+    maximumWarning: limit(HEADROOM.maximumWarning),
+    maximumError: limit(HEADROOM.maximumError),
+  };
+};
 
 const measure = (file: string): Size => {
   if (!existsSync(file)) {
@@ -74,95 +125,99 @@ const measure = (file: string): Size => {
   return { raw: bytes.length, gzip: gzipSync(bytes, { level: 9 }).length };
 };
 
-const measured = Object.fromEntries(
-  Object.entries(baseline.apps).map(([app, { dir }]) => [
-    app,
-    Object.fromEntries(
-      Object.entries(SCRIPTS).map(([script, file]) => [
-        script,
-        measure(join(dir, 'dist', file)),
-      ]),
-    ) as Record<Script, Size>,
-  ]),
-);
-
-if (update) {
-  for (const [app, sizes] of Object.entries(measured)) {
-    baseline.apps[app]!.sizes = sizes;
-  }
-  writeFileSync(BASELINE_PATH, `${JSON.stringify(baseline, null, 2)}\n`);
-  console.log(`Wrote the measured sizes to ${BASELINE_PATH}.`);
-  process.exit(0);
-}
-
-const allowance = (before: number) =>
-  Math.max(
-    baseline.budget.bytes,
-    Math.round((before * baseline.budget.percent) / 100),
-  );
+const sizesIn = (root: string, dir: string) =>
+  Object.fromEntries(
+    Object.entries(SCRIPTS).map(([script, file]) => [
+      script,
+      measure(join(root, dir, 'dist', file)),
+    ]),
+  ) as Record<Script, Size>;
 
 const kb = (bytes: number) => `${(bytes / 1000).toFixed(1)} KB`;
 const signedKb = (bytes: number) =>
   bytes === 0 ? '0' : `${bytes > 0 ? '+' : '−'}${kb(Math.abs(bytes))}`;
 const percent = (change: number, before: number) =>
   `${change > 0 ? '+' : change < 0 ? '−' : ''}${((Math.abs(change) / before) * 100).toFixed(1)}%`;
+const limitsText = ({ maximumWarning, maximumError }: Limits) =>
+  `\`${maximumWarning}\` / \`${maximumError}\``;
 
 const over: string[] = [];
-const under: string[] = [];
+const warned: string[] = [];
+const lower: string[] = [];
 const rows: string[] = [];
-for (const [app, sizes] of Object.entries(measured)) {
+for (const [app, { dir, limits }] of Object.entries(config.apps)) {
+  const before = base === undefined ? undefined : sizesIn(base, dir);
+  const now = sizesIn(head, dir);
   for (const script of Object.keys(SCRIPTS) as Script[]) {
-    const before = baseline.apps[app]!.sizes[script];
-    const now = sizes[script];
-    const change = now.raw - before.raw;
-    const limit = allowance(before.raw);
+    const size = now[script];
+    const warning = parseSize(limits[script].maximumWarning);
+    const error = parseSize(limits[script].maximumError);
+    const suggested = suggestLimits(size.raw);
     let status = '';
-    if (change > limit) {
-      status = `❌ over by ${kb(change - limit)}`;
+    if (size.raw > error) {
+      status = `❌ ${kb(size.raw - error)} over; raise to ${limitsText(suggested)}`;
       over.push(`${app} ${script}`);
-    } else if (-change > limit) {
-      // Not a failure, but worth keeping: until the baseline comes down, the
-      // next PR can grow the script back by as much without failing.
-      status = '⬇️ update the baseline';
-      under.push(`${app} ${script}`);
+    } else if (size.raw > warning) {
+      status = `⚠️ ${kb(size.raw - warning)} past the warning`;
+      warned.push(`${app} ${script}`);
+    } else if (parseSize(suggested.maximumError) < error) {
+      // Not a failure, but worth doing: until the limits come down, a later
+      // PR can take back what this one saved without failing.
+      status = `⬇️ lower to ${limitsText(suggested)}`;
+      lower.push(`${app} ${script}`);
     }
+    const was = before?.[script];
+    const sizeColumns =
+      was === undefined
+        ? [kb(size.raw), kb(size.gzip)]
+        : [
+            kb(was.raw),
+            kb(size.raw),
+            `${signedKb(size.raw - was.raw)} (${percent(size.raw - was.raw, was.raw)})`,
+            `${kb(was.gzip)} → ${kb(size.gzip)}`,
+          ];
     rows.push(
-      `| ${app} | ${script} | ${kb(before.raw)} | ${kb(now.raw)} | ${signedKb(change)} (${percent(change, before.raw)}) | ${kb(before.gzip)} → ${kb(now.gzip)} | ${status} |`,
+      `| ${[app, script, ...sizeColumns, `${kb(warning)} / ${kb(error)}`, status].join(' | ')} |`,
     );
   }
 }
 
-const { bytes, percent: budgetPercent } = baseline.budget;
+const verdicts: string[] = [];
+if (over.length > 0) {
+  verdicts.push(
+    `❌ **Over the limit:** ${over.join(', ')}. If the growth is meant, raise the limits in \`${CONFIG_PATH}\` with this PR, to the values in the last column.`,
+  );
+}
+if (warned.length > 0) {
+  verdicts.push(
+    `⚠️ **Past the warning limit:** ${warned.join(', ')}. This passes, but leaves little room before the error limit.`,
+  );
+}
+if (over.length === 0 && warned.length === 0) {
+  verdicts.push('✅ Every script is under its limits.');
+}
+if (lower.length > 0) {
+  verdicts.push(
+    `⬇️ **Smaller than its limits need:** ${lower.join(', ')}. Lower them in \`${CONFIG_PATH}\` to the values in the last column, so a later PR can't grow them back unnoticed.`,
+  );
+}
+
 const report = [
   // script-sizes.yml finds its own comment by this line, to edit it.
   '<!-- script-sizes -->',
   '## Lynx script sizes',
   '',
-  over.length > 0
-    ? `❌ **Over budget:** ${over.join(', ')}. If the growth is meant, run the update below and commit \`${BASELINE_PATH}\` with this PR.`
-    : '✅ Every script is within its budget.',
+  verdicts.join('\n\n'),
   '',
-  '| App | Script | Baseline | This PR | Change | Gzip | |',
-  '| --- | --- | ---: | ---: | ---: | ---: | --- |',
+  base === undefined
+    ? '| App | Script | Size | Gzip | Warning / error at | |'
+    : `| App | Script | ${baseName} | This PR | Change | Gzip | Warning / error at | |`,
+  base === undefined
+    ? '| --- | --- | ---: | ---: | ---: | --- |'
+    : '| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |',
   ...rows,
   '',
-  `A script fails once it's more than ${kb(bytes)} or ${budgetPercent}% (whichever is larger) over \`${BASELINE_PATH}\`. Gzip is shown, not checked.`,
-  ...(under.length > 0
-    ? [
-        '',
-        `⬇️ **Smaller than the baseline:** ${under.join(', ')}. Run the update below so the next PR can't grow them back unnoticed.`,
-      ]
-    : []),
-  '',
-  'To update the baseline, build the packages (`npm run build`), then:',
-  '',
-  '```sh',
-  ...Object.values(baseline.apps).map(
-    ({ dir }) =>
-      `(cd ${dir} && DEBUG=rspeedy npx ng build --environment lynx)${dir.startsWith('benchmarks/') ? '  # after node scripts/use-local-packages.mjs' : ''}`,
-  ),
-  'node .github/scripts/script-sizes.mts --update',
-  '```',
+  `A script fails once it's over its error limit in \`${CONFIG_PATH}\`, and is flagged past its warning limit, as angular.json's budgets work. A suggested limit leaves ${kb(HEADROOM.maximumWarning.bytes)} or ${HEADROOM.maximumWarning.percent}% (warning) and ${kb(HEADROOM.maximumError.bytes)} or ${HEADROOM.maximumError.percent}% (error) above the size, whichever is larger. Gzip is shown, not checked.`,
   '',
 ].join('\n');
 

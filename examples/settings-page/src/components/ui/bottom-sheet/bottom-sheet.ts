@@ -1331,7 +1331,12 @@ export class UiBottomSheet implements OnDestroy {
     this.detent.set(detent);
     const target = this.#restingHeight(detent);
     const run = ++this.#settleRun;
-    if (this.#reduceMotion() || this.#height() === target) {
+    // At once only when it's drawn there already: a drag up to the tallest
+    // detent leaves it laid out there, but drawn lower (#visibleHeight).
+    if (
+      this.#reduceMotion() ||
+      (this.#height() === target && this.#visibleHeight() === null)
+    ) {
       this.#height.set(target);
       this.#visibleHeight.set(null);
       this.#motion.set('rest');

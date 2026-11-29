@@ -1074,10 +1074,17 @@ describe('UiBottomSheet detents and glass variant', () => {
       expect(transforms.size).toBe(heights.length);
 
       // Let go past the threshold: on up to the large detent, where it's
-      // laid out already.
+      // laid out already, but not yet drawn: it moves the rest of the way
+      // there, rather than jumping.
       fireEvent.touchend(sheet.handle, { eventType: 'catchEvent' });
       await waitForUpdate();
       expect(sheet.host.detent()).toBe('large');
+      expect(style(sheet.panel, 'transform')).not.toBe('translateY(0px)');
+      await nextFrame();
+      expect(style(sheet.panel, 'transition')).toBe(
+        `transform ${DURATION.slow}ms ${EASING.sheet}`,
+      );
+      expect(style(sheet.panel, 'transform')).toBe('translateY(0px)');
       await settled();
       expect(style(sheet.panel, 'height')).toBe(`${LARGE}px`);
       expect(style(sheet.panel, 'transform')).toBe('translateY(0px)');

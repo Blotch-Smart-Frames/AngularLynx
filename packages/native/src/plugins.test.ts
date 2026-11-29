@@ -628,6 +628,13 @@ describe('checkIosResources', () => {
       'is copied into the app as PrivacyInfo.xcprivacy, as the shell file PrivacyInfo.xcprivacy is.',
     );
   });
+
+  it("refuses a plugin's Info.plist, which the app's processed one is copied as", () => {
+    plugin('native/plist', only('ios', {}), { 'ios/Info.plist': '' });
+    expect(() => checkIosResources(read('native/plist'), appDir())).toThrow(
+      "The native plugin file plist/ios/Info.plist is copied into the app as Info.plist, as the shell's App/Info.plist is.",
+    );
+  });
 });
 
 describe('RESERVED_TAGS', () => {

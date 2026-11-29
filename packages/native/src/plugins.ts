@@ -955,12 +955,12 @@ export const checkIosResources = (
           by: `the shell names too (${asset.file})`,
         });
       }
-    } else if (
-      !isFolder(file) &&
-      !IOS_SOURCE.test(name) &&
-      // The target leaves it out of its resources (membershipExceptions).
-      name !== 'Info.plist'
-    ) {
+    } else if (name === 'Info.plist') {
+      // The target leaves it out of its resources (membershipExceptions),
+      // and processes it into the app's own Info.plist, which a plugin's
+      // file of the name would be copied over: "Multiple commands produce".
+      files.set(name, { owner: '', by: "the shell's App/Info.plist" });
+    } else if (!isFolder(file) && !IOS_SOURCE.test(name)) {
       files.set(name, { owner: '', by: `the shell file ${name}` });
     }
   }

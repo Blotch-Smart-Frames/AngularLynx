@@ -164,19 +164,26 @@ describe('LynxMotion under the testing library', () => {
     }
     const { componentRef } = await render(Host);
     await settle();
+    const env = (globalThis as any).lynxTestingEnv;
+    /** The listeners on the shells' event, on the background thread. */
+    const listeners = (): unknown[] =>
+      env.backgroundThread.globalThis.lynx.getJSModule('GlobalEventEmitter')
+        .listeners['angularLynxMotion'] ?? [];
+    expect(listeners()).toHaveLength(1);
     shakeDevice();
     await settle();
     expect(shaken).toHaveBeenCalledOnce();
 
     componentRef.instance.shown.set(false);
     await settle();
+    // The stand-in the relay added for the listener is gone from the emitter.
+    expect(listeners()).toHaveLength(0);
     // A handler on the destroyed service: what the relay kept of its
     // listener would reach it if the listener still held the service.
     const late = vi.fn();
     service!.onShake(late);
     // Sent straight from the background thread, as a shell would: the fake
     // module's own check that something listens would stop shakeDevice().
-    const env = (globalThis as any).lynxTestingEnv;
     env.switchToBackgroundThread();
     try {
       env.backgroundThread.globalThis.lynx

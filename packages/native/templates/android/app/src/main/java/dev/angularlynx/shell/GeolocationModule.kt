@@ -10,7 +10,6 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.os.Build
-import android.os.CancellationSignal
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -29,6 +28,7 @@ import com.lynx.react.bridge.ReadableMap
 import com.lynx.tasm.behavior.LynxContext
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.ceil
 
 /**
  * The native module behind the runtime's `LynxGeolocation`, which calls it as
@@ -94,8 +94,8 @@ class GeolocationModule : LynxContextModule {
     // changes.
     private var reportedState: String? = null
 
-    // The one-off requests running, which destroy() cancels.
-    private val requests = mutableSetOf<CancellationSignal>()
+    // The one-off requests running, which destroy() stops.
+    private val requests = mutableSetOf<LocationListenerCompat>()
 
     // The watches running, by the id the runtime gave them.
     private val watches = HashMap<Int, LocationListenerCompat>()
@@ -161,7 +161,10 @@ class GeolocationModule : LynxContextModule {
     @LynxMethod
     fun getCurrentPosition(options: ReadableMap?, callback: Callback) = serve(callback) { reply ->
         val precise = options?.getString("accuracy", PRECISE) != APPROXIMATE
-        val timeout = options?.getDouble("timeout", 0.0)?.toLong()?.takeIf { it > 0 } ?: DEFAULT_TIMEOUT_MS
+        // A timeout under a millisecond is still one: rounded up, not to 0,
+        // which would read as none.
+        val timeout = options?.getDouble("timeout", 0.0)?.let { ceil(it).toLong() }?.takeIf { it > 0 }
+            ?: DEFAULT_TIMEOUT_MS
         val maximumAge = options?.getDouble("maximumAge", 0.0)?.toLong() ?: 0L
         whenPermitted(reply) { manager ->
             if (maximumAge > 0) {
@@ -171,24 +174,31 @@ class GeolocationModule : LynxContextModule {
             }
             val provider = provider(manager, precise)
                 ?: return@whenPermitted reply.fail(OFF, OFF_MESSAGE)
-            val signal = CancellationSignal()
-            requests += signal
-            val deadline = Runnable {
-                signal.cancel()
-                requests -= signal
-                reply.fail(TIMEOUT, "No position came in time.")
-            }
-            location.postDelayed(deadline, timeout)
-            // Android gives up on its own after 30 seconds, with null.
-            LocationManagerCompat.getCurrentLocation(manager, provider, signal, executor) { found ->
-                location.removeCallbacks(deadline)
-                requests -= signal
-                if (found != null) {
+            // The oldest fix that answers: one from before the request, which
+            // a provider can hand over first, only within maximumAge. Not
+            // getCurrentLocation(), which takes any fix from the last few
+            // seconds, older than a maximumAge of 0 allows.
+            val oldest = SystemClock.elapsedRealtimeNanos() - maximumAge * 1_000_000
+            lateinit var deadline: Runnable
+            val listener = object : LocationListenerCompat {
+                override fun onLocationChanged(found: Location) {
+                    if (found.elapsedRealtimeNanos < oldest || !requests.remove(this)) return
+                    location.removeCallbacks(deadline)
+                    LocationManagerCompat.removeUpdates(manager, this)
                     reply.ok(JavaOnlyMap().apply { putMap("position", position(found)) })
-                } else {
-                    reply.fail(FAILED, "Android found no position.")
                 }
             }
+            deadline = Runnable {
+                if (!requests.remove(listener)) return@Runnable
+                LocationManagerCompat.removeUpdates(manager, listener)
+                reply.fail(TIMEOUT, "No position came in time.")
+            }
+            requests += listener
+            location.postDelayed(deadline, timeout)
+            val request = LocationRequestCompat.Builder(0L)
+                .setQuality(quality(precise))
+                .build()
+            LocationManagerCompat.requestLocationUpdates(manager, provider, request, executor, listener)
         }
     }
 
@@ -206,13 +216,7 @@ class GeolocationModule : LynxContextModule {
             val provider = provider(manager, precise)
                 ?: return@whenPermitted reply.fail(OFF, OFF_MESSAGE)
             val request = LocationRequestCompat.Builder(if (precise) PRECISE_INTERVAL_MS else APPROXIMATE_INTERVAL_MS)
-                .setQuality(
-                    if (precise) {
-                        LocationRequestCompat.QUALITY_HIGH_ACCURACY
-                    } else {
-                        LocationRequestCompat.QUALITY_BALANCED_POWER_ACCURACY
-                    },
-                )
+                .setQuality(quality(precise))
                 .setMinUpdateDistanceMeters(distance)
                 .build()
             val listener = object : LocationListenerCompat {
@@ -252,7 +256,7 @@ class GeolocationModule : LynxContextModule {
                 } catch (_: IllegalArgumentException) {
                     // It wasn't registered: the module went before it started.
                 }
-                requests.toList().forEach { it.cancel() }
+                manager?.let { manager -> requests.forEach { LocationManagerCompat.removeUpdates(manager, it) } }
                 requests.clear()
                 manager?.let { manager -> watches.values.forEach { LocationManagerCompat.removeUpdates(manager, it) } }
                 watches.clear()
@@ -369,6 +373,13 @@ class GeolocationModule : LynxContextModule {
             LocationManagerCompat.hasProvider(manager, it) && manager.isProviderEnabled(it)
         }
     }
+
+    private fun quality(precise: Boolean) =
+        if (precise) {
+            LocationRequestCompat.QUALITY_HIGH_ACCURACY
+        } else {
+            LocationRequestCompat.QUALITY_BALANCED_POWER_ACCURACY
+        }
 
     /** The newest position any provider already has. */
     private fun lastKnown(manager: LocationManager): Location? =

@@ -431,7 +431,7 @@ jobs:
     name: ios (${{ matrix.shard }}/2)
     # Within it, the harness stops a Maestro session that hangs
     # (src/native/maestro.ts), and the Layer 6 step has a limit of its own.
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -581,10 +581,15 @@ jobs:
       # and Explorer's flows added about 4.5 minutes to the run's slowest job.
       # The nightly run, a manual one and the release gate test Explorer too.
       - name: 'Layer 6: iOS Simulator'
-        # Per shard, the shell's build takes about 6 minutes, starting
-        # Maestro 2, the shell's flows about 5 and Explorer's about 2, and a
-        # restart after a device fault (src/native/maestro.ts) 5 more.
-        timeout-minutes: 30
+        # Per shard, the shell's build takes 6 to 11 minutes, starting
+        # Maestro 2, the shell's flows about 8 and Explorer's 2 to 5, and each
+        # restart after a device fault (src/native/maestro.ts) about 9 more:
+        # 3 to reboot and 5 for a new Maestro session's driver. save-photo.yaml
+        # can need two (#1041), so with Explorer a shard can take 42 minutes,
+        # where 30 cut off run 46240474386's Explorer flows. More flows call
+        # for another shard (above), but another shard doesn't help here: the
+        # restarts land on whichever shard runs the flow that needs them.
+        timeout-minutes: 45
         env:
           EXPLORER: ${{ github.event_name != 'pull_request' && '--explorer' || '' }}
           SHARD: ${{ matrix.shard }}/2

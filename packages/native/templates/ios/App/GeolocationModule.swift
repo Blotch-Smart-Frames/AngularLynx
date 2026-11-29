@@ -71,6 +71,10 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
 
   private weak var context: LynxContext?
 
+  /// Where `withServices` reads whether Location is on (see there).
+  private let servicesQueue = DispatchQueue(
+    label: "dev.angularlynx.geolocation.services", qos: .userInitiated)
+
   /// Reads and asks for the app's authorization. Making it shows nothing:
   /// only `requestWhenInUseAuthorization()` shows iOS's prompt. Made on the
   /// main thread on first use, since it calls its delegate there.
@@ -208,7 +212,11 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
     let distance = (options?["distanceFilter"] as? NSNumber)?.doubleValue ?? 0
     whenPermitted(callback) {
       let manager = self.makeManager(precise: precise)
-      manager.distanceFilter = distance > 0 ? distance : kCLDistanceFilterNone
+      // Every fix, filtered by distance from the last one sent in
+      // didUpdateLocations: Core Location's own filter measures from the
+      // last fix it delivered, which includes the ones the module dropped,
+      // so the two together could withhold a move past the filter.
+      manager.distanceFilter = kCLDistanceFilterNone
       // A watch runs while the app is in use only: the app has no
       // background location mode, so iOS pauses it in the background.
       manager.pausesLocationUpdatesAutomatically = false
@@ -268,9 +276,8 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
       finish(key, ["position": Self.position(fresh)])
     } else if let id = watchIDs[key], let watch = watches[id] {
       for location in valid {
-        // Core Location also sends a more accurate fix of a place it has
-        // reported, nearer than the distance filter: the filter is the
-        // distance from the last fix sent, as on Android and the web.
+        // The watch's distance filter, from the last fix sent, as on Android
+        // and the web (Core Location's own is off: see startWatch).
         if watch.distance > 0, let last = watch.last,
           location.distance(from: last) < watch.distance
         {
@@ -325,12 +332,18 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
   }
 
   /// Runs `body` on the main thread with whether Location is on for the
-  /// phone, read on another queue: iOS warns that reading it on the main
+  /// phone, read on `servicesQueue`: iOS warns that reading it on the main
   /// thread can block the UI. Makes the authorization manager first.
+  ///
+  /// The queue is serial, so the reads happen in the order they're asked
+  /// for, and each hands its answer to the main queue after the one before:
+  /// a body never runs with an answer older than one a body already used,
+  /// which could send `off`, and end the watches, after Location came back
+  /// on.
   private func withServices(_ body: @escaping (Bool) -> Void) {
     DispatchQueue.main.async {
       self.makeAuthorization()
-      DispatchQueue.global(qos: .userInitiated).async {
+      self.servicesQueue.async {
         let on = CLLocationManager.locationServicesEnabled()
         DispatchQueue.main.async {
           guard !self.destroyed else { return }
@@ -430,7 +443,8 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
     ]
     // Above the WGS 84 ellipsoid, as the web and Android give it:
     // `altitude` is above sea level.
-    if location.verticalAccuracy >= 0 {
+    // Core Location's altitude is invalid when its accuracy isn't positive.
+    if location.verticalAccuracy > 0 {
       position["altitude"] = location.ellipsoidalAltitude
       position["altitudeAccuracy"] = location.verticalAccuracy
     }

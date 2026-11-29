@@ -21,6 +21,18 @@ export {
 } from './file-picker.js';
 export type { FakePickedFile, SavedFile } from './file-picker.js';
 export {
+  failImagePicker,
+  imagePickerRequests,
+  setPickedImage,
+  setTakenPhoto,
+} from './image-picker.js';
+export type {
+  FakeImage,
+  FakeImageSource,
+  ImagePickerRequest,
+  ImagePickFailure,
+} from './image-picker.js';
+export {
   cancelBarcodeScan,
   failBarcodeScan,
   queueBarcodeScan,

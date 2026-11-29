@@ -115,6 +115,7 @@ export { ImagePickerError, LynxImagePicker } from './lib/image-picker';
 export type {
   ImagePickerErrorCode,
   ImagePickerOptions,
+  ImagePickerSource,
   PickedImage,
 } from './lib/image-picker';
 export { loadLazyBundle } from './lib/lazy-bundle';

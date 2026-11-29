@@ -704,12 +704,41 @@ export const LIBRARY_PHOTO = path.join(
   'packages/e2e/native/photo.jpg',
 );
 
-/** The flows to run on a platform's host. */
-export const flowsFor = (platform: Platform, host: NativeHost): Flow[] =>
+/**
+ * One of `count` parts of a host's flows, numbered from 1, for CI to run on
+ * that many machines at once (`run-native.ts --shard 1/2`). Every opt-in
+ * feature adds flows, and on one simulator the iOS job's flows ran into its
+ * limit (#1028).
+ */
+export type Shard = { readonly index: number; readonly count: number };
+
+/** Reads `--shard`'s `<index>/<count>`, such as `1/2`. */
+export const parseShard = (value: string): Shard | undefined => {
+  const match = /^(\d+)\/(\d+)$/.exec(value);
+  if (!match) {
+    return undefined;
+  }
+  const [index, count] = [Number(match[1]), Number(match[2])];
+  return index >= 1 && index <= count ? { index, count } : undefined;
+};
+
+/**
+ * The flows to run on a platform's host, or on its `shard`. A shard takes
+ * every `count`th flow rather than a run of them, so a new flow, added at the
+ * end, goes to whichever shard is next, and the slow flows (the canvas
+ * page's and the system sheets') spread across the shards.
+ */
+export const flowsFor = (
+  platform: Platform,
+  host: Pick<NativeHost, 'kind'>,
+  shard?: Shard,
+): Flow[] =>
   FLOWS.filter(
     ({ only }) =>
       (only?.platform === undefined || only.platform === platform) &&
       (only?.host === undefined || only.host === host.kind),
+  ).filter(
+    (_, position) => !shard || position % shard.count === shard.index - 1,
   );
 
 /**

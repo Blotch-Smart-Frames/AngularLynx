@@ -101,7 +101,17 @@ options, its defaults), confirm it in source 3 or 4, at the pinned version.
    `node_modules/@angular/<package>/types/*.d.ts` (or `index.d.ts`) in the audited checkout. They
    settle what a doc page leaves vague. A detached worktree has no `node_modules`: use the main
    checkout's only when its `@angular/core/package.json` has the pinned version, and otherwise
-   read the package's source at the tag (`packages/<package>/src` in `angular/angular`).
+   read the package's source at its tag, in the repository that owns it:
+
+   | Packages                                                           | Repository             | Source                                                       |
+   | ------------------------------------------------------------------ | ---------------------- | ------------------------------------------------------------ |
+   | `core`, `common`, `router`, `forms`, `platform-*`, `localize`      | `angular/angular`      | `packages/<package>/src`                                     |
+   | `@angular/build`, `@schematics/angular`, `@angular/cli`            | `angular/angular-cli`  | `packages/angular/build/src`, `packages/schematics/angular`  |
+   | `@angular/cdk`, `@angular/material`                                | `angular/components`   | `src/cdk`, `src/material`                                    |
+
+   Each tags its releases `v<version>`, with its own version numbers: read the installed
+   version of that package, not `@angular/core`'s. A builder option's schema is at
+   `packages/angular/build/src/builders/<builder>/schema.json` in `angular/angular-cli`.
 
 Where Angular has nothing for the concept, look at the packages the Angular team ships for the
 same job before deciding there's no counterpart:

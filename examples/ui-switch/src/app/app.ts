@@ -97,6 +97,33 @@ import { UiSwitch } from '../components/ui/switch';
           </view>
         </view>
 
+        <!-- Tinted: the track takes the app's color while it's on, as
+             UIKit's onTintColor does, in every look. A color written out,
+             or a theme variable. -->
+        <view class="flex-col gap-3 flex">
+          <text class="text-lg font-semibold text-foreground">Tinted</text>
+          <view class="flex-col rounded-[20px] bg-card px-4 flex">
+            <view class="h-14 flex-row items-center flex justify-between">
+              <text class="text-base text-card-foreground">Low Power Mode</text>
+              <ui-switch
+                variant="glass"
+                tint="#d9480f"
+                [(checked)]="lowPower"
+                accessibility-label="Low Power Mode"
+              />
+            </view>
+            <view class="h-[0.5px] bg-border"></view>
+            <view class="h-14 flex-row items-center flex justify-between">
+              <text class="text-base text-card-foreground">Wi-Fi</text>
+              <ui-switch
+                tint="var(--chart-2)"
+                [(checked)]="wifi"
+                accessibility-label="Wi-Fi"
+              />
+            </view>
+          </view>
+        </view>
+
         <!-- Display current state -->
         <view class="rounded-md border border-border bg-muted p-4">
           <text class="mb-2 text-sm font-medium text-foreground">State</text>

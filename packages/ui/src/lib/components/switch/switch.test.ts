@@ -36,6 +36,7 @@ import { UiSwitch, type SwitchVariant } from './switch';
         [(checked)]="checked"
         [disabled]="disabled()"
         [variant]="variant()"
+        [tint]="tint()"
         accessibility-label="Wi-Fi"
         class="ml-2"
         (changed)="changes.push($event)"
@@ -47,6 +48,7 @@ class SwitchHost {
   readonly checked = signal(false);
   readonly disabled = signal(false);
   readonly variant = signal<SwitchVariant>('default');
+  readonly tint = signal<string | undefined>(undefined);
   readonly changes: boolean[] = [];
 }
 
@@ -588,6 +590,57 @@ describe('UiSwitch', () => {
       expect(style(thumb(), 'transition')).toBe('none');
       await touch('touchstart', 20);
       expect(style(lens()!, 'transition')).toBe('none');
+    });
+  });
+
+  describe('tint', () => {
+    const BRAND = 'rgb(217, 72, 15)';
+
+    it("draws the track in the tint while it's on, in every look, as UISwitch's onTintColor does", async () => {
+      for (const platform of [IOS_26, IOS_18, ANDROID, WEB]) {
+        for (const variant of ['default', 'glass'] as const) {
+          const { host, fill, update, unmount } = await renderSwitch(platform);
+          await update(() => {
+            host.variant.set(variant);
+            host.tint.set(BRAND);
+          });
+          // Off, each look's own track.
+          expect(style(fill(), 'background-color')).not.toBe(BRAND);
+          await update(() => host.checked.set(true));
+          expect(style(fill(), 'background-color')).toBe(BRAND);
+          // The inline color, not the theme's class under it.
+          expect(fill().classList).not.toContain('bg-primary');
+          unmount();
+        }
+      }
+    });
+
+    it("tints Material's pressed state layer while it's on", async () => {
+      const { host, track, update } = await renderSwitch(ANDROID);
+      await update(() => {
+        host.variant.set('glass');
+        host.tint.set('var(--brand)');
+        host.checked.set(true);
+      });
+      const halo = Array.from(track().children).find(
+        (child) => style(child, 'width') === '40px',
+      )!;
+      expect(style(halo, 'background-color')).toBe('var(--brand)');
+      expect(halo.classList).not.toContain('bg-primary');
+
+      // Off, the halo is the foreground's, with no tint.
+      await update(() => host.checked.set(false));
+      expect(style(halo, 'background-color')).toBe('');
+      expect(halo.classList).toContain('bg-foreground');
+    });
+
+    it("keeps each look's own colors without a tint", async () => {
+      const { host, fill, update } = await renderSwitch(IOS_26);
+      await update(() => {
+        host.variant.set('glass');
+        host.checked.set(true);
+      });
+      expect(style(fill(), 'background-color')).toBe('rgb(52, 199, 89)');
     });
   });
 

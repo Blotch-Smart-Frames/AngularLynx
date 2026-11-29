@@ -126,9 +126,10 @@ const LENS_INSET = 2;
 
 /**
  * iOS's track colors, in the app's color scheme as UIKit draws them in the
- * phone's: the system green UISwitch takes when it's on (whatever the app's
- * tint), and a translucent gray when it's off, measured on the iOS 27
- * Simulator for iOS 26 and Apple's fill colors before it.
+ * phone's: the system green UISwitch takes when it's on (unless it's given an
+ * `onTintColor`, which `tint` stands for), and a translucent gray when it's
+ * off, measured on the iOS 27 Simulator for iOS 26 and Apple's fill colors
+ * before it.
  */
 const IOS_TRACK = {
   glass: {
@@ -252,6 +253,7 @@ type Press = {
  * ```html
  * <ui-switch [(checked)]="wifi" accessibility-label="Wi-Fi" />
  * <ui-switch variant="glass" [(checked)]="wifi" accessibility-label="Wi-Fi" />
+ * <ui-switch variant="glass" tint="var(--brand)" [(checked)]="wifi" accessibility-label="Wi-Fi" />
  * ```
  *
  * A tap toggles it, and so does dragging the thumb across: it lands on the
@@ -366,6 +368,13 @@ export class UiSwitch implements FormCheckboxControl {
   readonly accessibilityLabel = input<string | undefined>(undefined, {
     alias: 'accessibility-label',
   });
+  /**
+   * The track's color while the switch is on, in every look, as UIKit's
+   * `onTintColor` is: a CSS color such as `'#d9480f'` or `'var(--brand)'`.
+   * Unset, each look keeps its own: the system green on iOS, the theme's
+   * primary color elsewhere. Material's pressed state layer takes it too.
+   */
+  readonly tint = input<string | undefined>(undefined);
   readonly userClass = input<string>('', { alias: 'class' });
 
   /** The new state, after each tap or drag that changes it. */
@@ -444,13 +453,21 @@ export class UiSwitch implements FormCheckboxControl {
     return { width: px(width), height: px(height) };
   });
 
+  /** The tint, while the switch shows on: it then paints the track. */
+  readonly #onTint = computed(() =>
+    this.shownChecked() ? this.tint() : undefined,
+  );
+
   protected readonly trackClass = computed(() => {
     const look = this.look();
     const on = this.shownChecked();
+    // A tinted track takes its color inline, without the theme's class
+    // under it.
+    const onClass = this.#onTint() ? null : 'bg-primary';
     return cn(
       'rounded-full absolute bottom-0 left-0 right-0 top-0',
-      look === 'default' && (on ? 'bg-primary' : 'bg-input'),
-      look === 'material' && (on ? 'bg-primary' : 'bg-secondary'),
+      look === 'default' && (on ? onClass : 'bg-input'),
+      look === 'material' && (on ? onClass : 'bg-secondary'),
     );
   });
 
@@ -460,8 +477,10 @@ export class UiSwitch implements FormCheckboxControl {
       look === 'glass' || look === 'frosted'
         ? IOS_TRACK[look][this.#scheme()]
         : null;
-    let background: string | null = null;
-    if (colors) background = this.shownChecked() ? colors.on : colors.off;
+    let background: string | null = this.#onTint() ?? null;
+    if (colors && !background) {
+      background = this.shownChecked() ? colors.on : colors.off;
+    }
     return {
       'background-color': background,
       transition: this.#animate() ? TRACK_FADE : 'none',
@@ -485,7 +504,7 @@ export class UiSwitch implements FormCheckboxControl {
   protected readonly haloClass = computed(() =>
     cn(
       'rounded-full absolute',
-      this.shownChecked() ? 'bg-primary' : 'bg-foreground',
+      this.shownChecked() ? !this.#onTint() && 'bg-primary' : 'bg-foreground',
     ),
   );
 
@@ -558,6 +577,7 @@ export class UiSwitch implements FormCheckboxControl {
       halo: {
         ...shape(MATERIAL_HALO, MATERIAL_HALO),
         opacity: holding ? '0.1' : '0',
+        'background-color': this.#onTint() ?? null,
       },
     };
   });

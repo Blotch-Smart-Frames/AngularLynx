@@ -62,9 +62,10 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * permission. The store review module stays only in an app with
  * `storeReview`, the calendar module only in one with `calendar`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
- * only in one with `permissions.nfc`, the motion module only in one with
- * `motion`, and the Wi-Fi module only in one with `wifi`, with only the parts
- * it turns on.
+ * only in one with `permissions.nfc`, the audio recorder's module only in one
+ * with `permissions.microphone`, the geolocation module only in one with
+ * `permissions.location`, the motion module only in one with `motion`, and
+ * the Wi-Fi module only in one with `wifi`, with only the parts it turns on.
  */
 export const androidGenerator: PlatformGenerator = {
   configure: (dir, app, projectRoot) => {
@@ -238,6 +239,28 @@ export const androidGenerator: PlatformGenerator = {
         'nfc',
       );
     }
+    // As on iOS, the recorder is only for an app that says why it uses the
+    // microphone (`permissions.microphone`, which also declares
+    // RECORD_AUDIO): the module and MainActivity's lines that register it
+    // (`// angular-lynx:audio-recorder`).
+    if (!app.permissions.microphone) {
+      removeTemplateFiles(dir, [ANDROID_AUDIO_RECORDER_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'audio-recorder',
+      );
+    }
+    // As on iOS, the geolocation module is only for an app that says why it
+    // finds the phone (`permissions.location`, which also declares the
+    // location permissions): the module and MainActivity's lines that
+    // register it (`// angular-lynx:geolocation`).
+    if (!app.permissions.location) {
+      removeTemplateFiles(dir, [ANDROID_GEOLOCATION_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'geolocation',
+      );
+    }
     // The photo library module, and the lines that register it, are only
     // for an app that asks for savePhotos.
     if (!app.permissions.savePhotos) {
@@ -270,6 +293,21 @@ export const androidGenerator: PlatformGenerator = {
       removeMarkedLines(
         path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
         'motion',
+      );
+    }
+    // As on iOS, LynxImagePicker's camera is only for an app that says why
+    // it uses the camera (`permissions.camera`, which also declares CAMERA):
+    // the module's takePhoto, MainActivity's camera launcher
+    // (`// angular-lynx:image-picker-camera`), and the folder FileProvider
+    // shares the photo from.
+    if (!app.permissions.camera) {
+      for (const file of ANDROID_IMAGE_PICKER_CAMERA_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'image-picker-camera');
+      }
+      const paths = path.join(dir, FILE_PROVIDER_PATHS);
+      writeFileSync(
+        paths,
+        replaceMarker(readFileSync(paths, 'utf8'), 'image-picker-camera', ''),
       );
     }
     leaveOutCanvas(dir, features);
@@ -311,8 +349,37 @@ export const ANDROID_WIFI_SOURCE = `${SHELL_SOURCES}/WifiModule.kt`;
 /** The module behind `LynxCalendar`, which only `calendar` keeps. */
 export const ANDROID_CALENDAR_SOURCE = `${SHELL_SOURCES}/CalendarModule.kt`;
 
+/**
+ * The module behind `LynxAudioRecorder`, which only `permissions.microphone`
+ * keeps.
+ */
+export const ANDROID_AUDIO_RECORDER_SOURCE = `${SHELL_SOURCES}/AudioRecorderModule.kt`;
+
 /** The module behind `LynxNfc`, which only `permissions.nfc` keeps. */
 export const ANDROID_NFC_SOURCE = `${SHELL_SOURCES}/NfcModule.kt`;
+
+/**
+ * The files with LynxImagePicker's camera in them, between
+ * `// angular-lynx:image-picker-camera` markers, which only an app with
+ * `permissions.camera` keeps.
+ */
+export const ANDROID_IMAGE_PICKER_CAMERA_MARKED = [
+  `${SHELL_SOURCES}/ImagePickerModule.kt`,
+  `${SHELL_SOURCES}/MainActivity.kt`,
+] as const;
+
+/**
+ * The folders FileProvider shares from: the camera's, between
+ * `<!-- angular-lynx:image-picker-camera -->` markers, is only in an app
+ * with `permissions.camera`.
+ */
+const FILE_PROVIDER_PATHS = 'app/src/main/res/xml/share_paths.xml';
+
+/**
+ * The module behind `LynxGeolocation`, which only `permissions.location`
+ * keeps.
+ */
+export const ANDROID_GEOLOCATION_SOURCE = `${SHELL_SOURCES}/GeolocationModule.kt`;
 
 /**
  * The module behind `LynxTracking`, which only an app with

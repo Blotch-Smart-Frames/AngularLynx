@@ -48,6 +48,12 @@ export const PERMISSION_MAP: Record<
     android: ['android.permission.RECORD_AUDIO'],
     androidFeatures: ['android.hardware.microphone'],
   },
+  // Where the phone is, while the app is in use, through LynxGeolocation.
+  // iOS asks with this reason the first time the app asks for the location.
+  // Android asks at runtime for both, and Android 12 and later let the
+  // person grant only the coarse one ("Approximate"). The shells'
+  // geolocation module is only in apps that ask for this: App Store Connect
+  // flags an app whose code uses Core Location without the reason.
   location: {
     ios: ['NSLocationWhenInUseUsageDescription'],
     android: [
@@ -67,11 +73,20 @@ export const PERMISSION_MAP: Record<
   },
   // Adding to the photo library only, as the share sheet's Save Image and
   // LynxPhotoLibrary do. The shells' photo library module is only in apps
-  // that ask for this. Android 10 and later need no permission for it, and
-  // LynxPhotoLibrary saves nothing before that.
+  // that ask for this. Android 10 and later let an app add its own media
+  // without a permission; Android 7 to 9 need WRITE_EXTERNAL_STORAGE, which
+  // the module asks for as it first saves there. READ_EXTERNAL_STORAGE goes
+  // with it: Android 8 and 9 mount shared storage writable for an app only
+  // when it holds both, so with WRITE alone a save works until the app
+  // restarts. Declared here, it also stops Android adding READ by itself,
+  // uncapped. Both are capped at Android 9, so newer phones neither list nor
+  // grant them.
   savePhotos: {
     ios: ['NSPhotoLibraryAddUsageDescription'],
-    android: [],
+    android: [
+      { name: 'android.permission.READ_EXTERNAL_STORAGE', maxSdkVersion: 28 },
+      { name: 'android.permission.WRITE_EXTERNAL_STORAGE', maxSdkVersion: 28 },
+    ],
   },
   contacts: {
     ios: ['NSContactsUsageDescription'],

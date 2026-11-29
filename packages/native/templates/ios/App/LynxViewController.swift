@@ -146,6 +146,16 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let tracking = NSClassFromString("AngularLynxTrackingModule") as? LynxModule.Type {
       config.register(tracking)
     }
+    // The microphone's recorder behind LynxAudioRecorder
+    // (AudioRecorderModule), by name too: the generator leaves its source out
+    // of an app whose angular.json doesn't set permissions.microphone, since
+    // App Store Connect flags an app whose code uses the microphone without
+    // a microphone usage description.
+    if let audioRecorder = NSClassFromString("AngularLynxAudioRecorderModule")
+      as? LynxModule.Type
+    {
+      config.register(audioRecorder)
+    }
     // Core NFC's reader behind LynxNfc (NfcModule), by name too: the
     // generator leaves its source out of an app whose angular.json doesn't
     // set permissions.nfc, with the usage description and entitlement it
@@ -158,6 +168,13 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     // angular.json doesn't set wifi, with the entitlements it needs.
     if let wifi = NSClassFromString("AngularLynxWifiModule") as? LynxModule.Type {
       config.register(wifi)
+    }
+    // Core Location behind LynxGeolocation (GeolocationModule), by name
+    // too: the generator leaves its source out of an app whose angular.json
+    // doesn't set permissions.location, since App Store Connect flags Core
+    // Location code without NSLocationWhenInUseUsageDescription.
+    if let geolocation = NSClassFromString("AngularLynxGeolocationModule") as? LynxModule.Type {
+      config.register(geolocation)
     }
     // Bundled files for the main thread's fetch and Image (AssetsModule).
     config.register(AssetsModule.self)

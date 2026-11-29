@@ -445,7 +445,7 @@ export const xCircleIcon = {
 };
 export const alertCircleIcon = {
   name: 'alert-circle' as const,
-  body: '<circle cx="12" cy="12" r="10" /> <path d="M12 8 L12 12"/> <path d="M12 16 L12.01 16"/>',
+  body: '<circle cx="12" cy="12" r="10" /> <path d="M12 8 L12 12"/> <circle cx="12" cy="16" r="1" fill="currentColor" stroke="none"/>',
 };
 export const plusCircleIcon = {
   name: 'plus-circle' as const,
@@ -519,11 +519,11 @@ export const thumbsDownIcon = {
 };
 export const smileIcon = {
   name: 'smile' as const,
-  body: '<circle cx="12" cy="12" r="10" /> <path d="M8 14s1.5 2 4 2 4-2 4-2" /> <path d="M9 9 L9.01 9"/> <path d="M15 9 L15.01 9"/>',
+  body: '<circle cx="12" cy="12" r="10" /> <path d="M8 14s1.5 2 4 2 4-2 4-2" /> <circle cx="9" cy="9" r="1" fill="currentColor" stroke="none"/> <circle cx="15" cy="9" r="1" fill="currentColor" stroke="none"/>',
 };
 export const frownIcon = {
   name: 'frown' as const,
-  body: '<circle cx="12" cy="12" r="10" /> <path d="M16 16s-1.5-2-4-2-4 2-4 2" /> <path d="M9 9 L9.01 9"/> <path d="M15 9 L15.01 9"/>',
+  body: '<circle cx="12" cy="12" r="10" /> <path d="M16 16s-1.5-2-4-2-4 2-4 2" /> <circle cx="9" cy="9" r="1" fill="currentColor" stroke="none"/> <circle cx="15" cy="9" r="1" fill="currentColor" stroke="none"/>',
 };
 export const handIcon = {
   name: 'hand' as const,
@@ -685,7 +685,7 @@ export const laptopIcon = {
 };
 export const serverIcon = {
   name: 'server' as const,
-  body: '<rect width="20" height="8" x="2" y="2" rx="2" ry="2" /> <rect width="20" height="8" x="2" y="14" rx="2" ry="2" /> <path d="M6 6 L6.01 6"/> <path d="M6 18 L6.01 18"/>',
+  body: '<rect width="20" height="8" x="2" y="2" rx="2" ry="2" /> <rect width="20" height="8" x="2" y="14" rx="2" ry="2" /> <circle cx="6" cy="6" r="1" fill="currentColor" stroke="none"/> <circle cx="6" cy="18" r="1" fill="currentColor" stroke="none"/>',
 };
 export const cpuIcon = {
   name: 'cpu' as const,

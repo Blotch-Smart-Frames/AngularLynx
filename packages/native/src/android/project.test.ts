@@ -25,7 +25,10 @@ import {
   ANDROID_SHARE_TARGET_SOURCE,
   ANDROID_TRACKING_SOURCE,
   ANDROID_NFC_SOURCE,
+  ANDROID_IMAGE_PICKER_CAMERA_MARKED,
+  ANDROID_AUDIO_RECORDER_SOURCE,
   ANDROID_WIFI_SOURCE,
+  ANDROID_GEOLOCATION_SOURCE,
   ANDROID_MOTION_SOURCE,
   ANDROID_WEBGL_SOURCES,
   androidGenerator,
@@ -199,12 +202,24 @@ describe('usesPermissions', () => {
 });
 
 describe('permissionEntries and the photo library', () => {
-  it('declares nothing for photos or savePhotos', () => {
-    // Google Play rejects READ_MEDIA_IMAGES without a core need, and saving
-    // needs no permission from Android 10, the first LynxPhotoLibrary saves on.
+  it('declares nothing for photos', () => {
+    // Google Play rejects READ_MEDIA_IMAGES without a core need: the Photo
+    // Picker needs no permission.
+    expect(permissionEntries(app({ permissions: { photos: 'x' } }))).toBe('');
+  });
+
+  it('declares the storage permissions for savePhotos, up to Android 9 only', () => {
+    // Android 7 to 9 need them to add to MediaStore (issue #968): WRITE, and
+    // READ, without which Android 8 and 9 don't mount storage writable; from
+    // Android 10 an app adds its own media without either.
     expect(
       permissionEntries(app({ permissions: { photos: 'x', savePhotos: 'y' } })),
-    ).toBe('');
+    ).toBe(
+      [
+        '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="28" />',
+        '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />',
+      ].join('\n'),
+    );
   });
 });
 
@@ -227,7 +242,7 @@ describe('androidGenerator and the photo library', () => {
       expect(existsSync(path.join(dir, shell, file))).toBe(true);
     }
     expect(read(`${shell}/MainActivity.kt`)).toContain(
-      'registerModule(PhotoLibraryModule.NAME',
+      'registerModule(PhotoLibraryModule.NAME, PhotoLibraryModule::class.java, permissionHost)',
     );
   });
 
@@ -718,7 +733,11 @@ describe('androidGenerator', () => {
     });
     expect(read(ANDROID_WIFI_SOURCE)).toContain('fun currentNetwork(');
     expect(read(ANDROID_WIFI_SOURCE)).toContain('fun join(');
-    expect(read(activity)).toContain('registerModule(WifiModule.NAME');
+    // With the activity's permission prompt, which a read asks for the
+    // location through (issue #990).
+    expect(read(activity)).toContain(
+      'registerModule(WifiModule.NAME, WifiModule::class.java, permissionHost)',
+    );
     for (const permission of [
       'ACCESS_WIFI_STATE',
       'CHANGE_WIFI_STATE',
@@ -739,8 +758,10 @@ describe('androidGenerator', () => {
     const joinOnly = read(ANDROID_WIFI_SOURCE);
     expect(joinOnly).toContain('fun join(');
     expect(joinOnly).not.toMatch(
-      /fun currentNetwork|LocationManager\b|Manifest\.permission|^\s*\/\/ angular-lynx:wifi-read/m,
+      /fun currentNetwork|LocationManager\b|Manifest\.permission|as\? PermissionHost|^\s*\/\/ angular-lynx:wifi-read/m,
     );
+    // It still gives up the networks it joined when Lynx lets it go.
+    expect(joinOnly).toMatch(/override fun destroy\(\)[\s\S]*request\.release/);
     expect(read(manifest)).toContain('CHANGE_WIFI_STATE');
     expect(read(manifest)).not.toContain('LOCATION');
 
@@ -749,8 +770,9 @@ describe('androidGenerator', () => {
     const readOnly = read(ANDROID_WIFI_SOURCE);
     expect(readOnly).toContain('fun currentNetwork(');
     expect(readOnly).not.toMatch(
-      /fun join|fun leave|WifiNetworkSpecifier\.Builder|^\s*\/\/ angular-lynx:wifi-join/m,
+      /fun join|fun leave|WifiNetworkSpecifier\.Builder|requests\.clear|^\s*\/\/ angular-lynx:wifi-join/m,
     );
+    expect(readOnly).toContain('requestPermissions(LOCATION_PERMISSIONS)');
     expect(read(manifest)).toContain('ACCESS_WIFI_STATE');
     expect(read(manifest)).not.toMatch(
       /CHANGE_WIFI_STATE|CHANGE_NETWORK_STATE/,
@@ -856,6 +878,109 @@ describe('androidGenerator', () => {
     const kept = readFileSync(activity, 'utf8');
     expect(kept).not.toContain('NfcModule');
     expect(kept).not.toContain('angular-lynx:nfc');
+    expect(kept).toContain('// angular-lynx:canvas');
+  });
+
+  it("keeps LynxImagePicker's camera only in an app with permissions.camera", () => {
+    const module = path.join(dir, ANDROID_IMAGE_PICKER_CAMERA_MARKED[0]);
+    const activity = path.join(dir, ANDROID_IMAGE_PICKER_CAMERA_MARKED[1]);
+    const paths = path.join(dir, 'app/src/main/res/xml/share_paths.xml');
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+    };
+
+    generate({ permissions: { camera: 'Takes a photo of the receipt' } });
+    expect(readFileSync(module, 'utf8')).toContain('fun takePhoto(');
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'ActivityResultContracts.TakePicture()',
+    );
+    // The library picker waits for the camera too.
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'if (photoTaken != null) return false',
+    );
+    expect(readFileSync(paths, 'utf8')).toContain('angular-lynx-camera/');
+
+    generate({});
+    const kept = readFileSync(module, 'utf8');
+    expect(kept).not.toMatch(
+      /fun takePhoto|Manifest\.permission|FileProvider\.|\/\/ angular-lynx:image-picker-camera/,
+    );
+    // The library picker stays.
+    expect(kept).toContain('fun pick(');
+    const activityKept = readFileSync(activity, 'utf8');
+    expect(activityKept).not.toMatch(
+      /TakePicture|takePicture|\/\/ angular-lynx:image-picker-camera/,
+    );
+    expect(activityKept).toContain('override fun pickImage(');
+    const pathsKept = readFileSync(paths, 'utf8');
+    expect(pathsKept).not.toContain('angular-lynx-camera/');
+    expect(pathsKept).toContain('angular-lynx-share/');
+  });
+
+  it('keeps the geolocation module, its registration and the location permissions only in an app with permissions.location', () => {
+    const module = path.join(dir, ANDROID_GEOLOCATION_SOURCE);
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+    };
+
+    generate({ permissions: { location: 'Shows shops near you' } });
+    expect(existsSync(module)).toBe(true);
+    // It asks through the activity's permission prompt.
+    expect(read(activity)).toContain(
+      'registerModule(GeolocationModule.NAME, GeolocationModule::class.java, permissionHost)',
+    );
+    expect(read('app/src/main/AndroidManifest.xml')).toContain(
+      'android.permission.ACCESS_COARSE_LOCATION',
+    );
+
+    generate({});
+    expect(existsSync(module)).toBe(false);
+    expect(read(activity)).not.toMatch(
+      /GeolocationModule|angular-lynx:geolocation/,
+    );
+    expect(read(activity)).toContain('// angular-lynx:canvas');
+    expect(read('app/src/main/AndroidManifest.xml')).not.toContain('LOCATION');
+  });
+
+  it('keeps the audio recorder and its registration only in an app with permissions.microphone', () => {
+    const module = path.join(dir, ANDROID_AUDIO_RECORDER_SOURCE);
+    const activity = path.join(
+      dir,
+      'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+    );
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+    };
+
+    generate({ permissions: { microphone: 'Records voice notes' } });
+    expect(existsSync(module)).toBe(true);
+    const activitySource = readFileSync(activity, 'utf8');
+    expect(activitySource).toContain(
+      'registerModule(AudioRecorderModule.NAME, AudioRecorderModule::class.java, permissionHost)',
+    );
+    expect(
+      readFileSync(path.join(dir, 'app/src/main/AndroidManifest.xml'), 'utf8'),
+    ).toContain('android.permission.RECORD_AUDIO');
+
+    generate({});
+    expect(existsSync(module)).toBe(false);
+    const kept = readFileSync(activity, 'utf8');
+    expect(kept).not.toContain('AudioRecorderModule');
+    expect(kept).not.toContain('angular-lynx:audio-recorder');
     expect(kept).toContain('// angular-lynx:canvas');
   });
 
@@ -969,10 +1094,13 @@ describe('androidGenerator.leaveOut', () => {
   // those don't change with the canvas's.
   const withEveryModule = app({
     permissions: {
+      camera: 'Takes a photo',
       biometrics: 'Unlock',
       tracking: 'Shows you ads',
       nfc: 'Reads cards',
       savePhotos: 'Save',
+      microphone: 'Records voice notes',
+      location: 'Shows shops near you',
     },
     filePicker: true,
     storeReview: true,

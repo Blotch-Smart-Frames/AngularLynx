@@ -26,13 +26,14 @@ export const LYNX_IOS = {
   version: '4.1.0',
   /**
    * Counts rebuilds of one Lynx version whose frameworks changed (2 added
-   * XElement, 3 ANGLE); BUILD in the script. It's part of the cache folder,
-   * so a machine that cached an older zip downloads the new one instead of
-   * linking frameworks the shell no longer matches.
+   * XElement, 3 ANGLE, 4 SDWebImage's signed release); BUILD in the script.
+   * It's part of the cache folder, so a machine that cached an older zip
+   * downloads the new one instead of linking frameworks the shell no longer
+   * matches.
    */
-  build: 3,
-  url: 'https://github.com/Blotch-Smart-Frames/AngularLynx/releases/download/lynx-ios-4.1.0-3/lynx-ios-4.1.0-3.zip',
-  sha256: 'bc47a48227c9eebb1606ae17d23c0ff4ccc483e667a4e89b47dcb0590fdf0be1' as
+  build: 4,
+  url: 'https://github.com/Blotch-Smart-Frames/AngularLynx/releases/download/lynx-ios-4.1.0-4/lynx-ios-4.1.0-4.zip',
+  sha256: '996d8f3ff10ad565fd2503c3946d9929c0cc3f4cb1dcabec04647f31d32044c9' as
     | string
     | undefined,
 } as const;
@@ -109,7 +110,12 @@ export const resolveLynxFrameworks = async (
     // whole: before issue #1000, a build script deleted every file in it
     // through a symlink and left the marker, and every iOS build then failed
     // on a missing Info.plist. A damaged cache is downloaded again.
-    const missing = missingFiles(frameworks);
+    // SDWebImage's signature and manifest too: without them the app still
+    // builds, and only App Store Connect notices.
+    const missing = [
+      ...missingFiles(frameworks),
+      ...missingSdWebImageFiles(frameworks),
+    ];
     if (missing.length === 0) {
       return frameworks;
     }
@@ -163,6 +169,11 @@ const assertComplete = (dir: string, source: string) => {
   if (missing.length > 0) {
     throw new Error(`${source} is missing ${missing.join(', ')}.`);
   }
+  if (missingSdWebImageFiles(dir).length > 0) {
+    throw new Error(
+      `${source} has an SDWebImage.xcframework without its publisher's signature and privacy manifest, which App Store Connect rejects (ITMS-91061, ITMS-91065). Rebuild it with packages/native/scripts/build-lynx-ios-frameworks.sh, which ships SDWebImage's signed release.`,
+    );
+  }
 };
 
 /**
@@ -178,6 +189,18 @@ const missingFiles = (dir: string): string[] => [
     ? []
     : [ANGLE_IOS_HEADERS]),
 ];
+
+/**
+ * What a frameworks folder lacks of SDWebImage's signature and privacy
+ * manifest. A folder from before build 4 has the SDWebImage compiled from its
+ * pod, without either. The app builds and runs with it, and App Store Connect
+ * then rejects it (ITMS-91061, ITMS-91065), so nothing should link it.
+ */
+const missingSdWebImageFiles = (dir: string): string[] =>
+  [
+    'SDWebImage.xcframework/_CodeSignature',
+    'SDWebImage.xcframework/ios-arm64/SDWebImage.framework/PrivacyInfo.xcprivacy',
+  ].filter((file) => !existsSync(path.join(dir, file)));
 
 /** The Lynx version a frameworks folder was built from, if it says. */
 export const readFrameworksVersion = (dir: string): string | undefined => {

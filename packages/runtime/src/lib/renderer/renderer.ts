@@ -44,6 +44,18 @@ const collapseWhitespace = (value: string): string =>
   value.replace(/[ \t\n\r\f\v]+/g, ' ');
 
 /**
+ * Sets a lone text on a main-thread LynxElement: the text of a `<text>`
+ * whose text node the build plugin compiled away (see setValue), which the
+ * element draws as its `text` attribute where it can. Another document's
+ * element has no lone texts, and shows the text as a `text` attribute.
+ */
+const setLoneText = (el: BaseLynxElement, value: string): void => {
+  const lone = el as BaseLynxElement & { setLoneText?(value: string): void };
+  if (lone.setLoneText) lone.setLoneText(value);
+  else el.setAttribute('text', value);
+};
+
+/**
  * Marks an element created for a tag Lynx has no element for (a component's
  * host, or a web tag such as `div`) with the tag's class. It renders as a
  * `<view>` (or the element `registerHostElement` names), so a type selector
@@ -245,8 +257,19 @@ export class LynxRenderer implements Renderer2 {
    * Angular calls setValue for text nodes created via createText(). In the
    * browser DOM this sets node.nodeValue. In Lynx, raw-text elements store
    * their content in the 'text' attribute.
+   *
+   * It's also handed a `<text>`: for a `<text>` whose only child is an
+   * interpolation (`<text>{{ value }}</text>`, `<text>Total: {{ n }}</text>`),
+   * the build plugin takes out the text node and points the interpolation at
+   * the `<text>` (its lone-texts.ts), which Angular's interpolation writes as
+   * it would its text node. The `<text>` draws the text itself, with no text
+   * node or LynxElement for it (#1013, #1027).
    */
   setValue(node: BaseLynxElement, value: string): void {
+    if (node.tagName === 'text') {
+      setLoneText(node, collapseWhitespace(value));
+      return;
+    }
     node.setAttribute('text', collapseWhitespace(value));
   }
   /**

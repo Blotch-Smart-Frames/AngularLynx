@@ -159,8 +159,8 @@ const ROW_HEIGHT = 44;
 /**
  * Renders the menu on a platform (none for Material), measuring elements as
  * `boundingClientRect` would on a phone: the safe area (the element that
- * holds the menu) a phone's screen, the menu's content 120pt tall with its
- * rows ROW_HEIGHT apart from its top, in document order, and anything
+ * holds the menu) a phone's screen, the menu's content as tall as its rows,
+ * which are ROW_HEIGHT apart from its top, in document order, and anything
  * else, the trigger, at `trigger`.
  */
 const renderMenu = async (
@@ -183,7 +183,7 @@ const renderMenu = async (
       const data = element.querySelector(':scope > blur-view[ui-glass]')
         ? { left: 0, top: 0, width: 402, height: 800 }
         : element === content
-          ? { left: 0, top: 0, width: 250, height: 120 }
+          ? { left: 0, top: 0, width: 250, height: rows.length * ROW_HEIGHT }
           : rows.includes(element)
             ? {
                 left: 0,

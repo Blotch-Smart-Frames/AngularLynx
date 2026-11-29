@@ -229,6 +229,20 @@ describe('renderEjectedProject', () => {
     );
   });
 
+  it('has the geolocation module only when the app asks for location', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/GeolocationModule.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/GeolocationModule.kt`],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(
+        render(platform, undefined, {
+          permissions: { location: 'Shows shops near you' },
+        }).has(module),
+      ).toBe(true);
+    }
+  });
+
   it('has the NFC module only when the app sets permissions.nfc', () => {
     for (const [platform, module] of [
       ['ios', 'App/NfcModule.swift'],
@@ -238,6 +252,20 @@ describe('renderEjectedProject', () => {
       expect(
         render(platform, undefined, {
           permissions: { nfc: 'Reads cards' },
+        }).has(module),
+      ).toBe(true);
+    }
+  });
+
+  it('has the audio recorder only when the app sets permissions.microphone', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/AudioRecorderModule.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/AudioRecorderModule.kt`],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(
+        render(platform, undefined, {
+          permissions: { microphone: 'Records voice notes' },
         }).has(module),
       ).toBe(true);
     }

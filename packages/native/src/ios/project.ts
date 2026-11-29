@@ -52,8 +52,10 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `storeReview`, the calendar module only in one with `calendar`, the
  * Sign in with Apple module only in one with `signInWithApple`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
- * only in one with `permissions.nfc`, the motion module only in one with
- * `motion`, the Share Extension, its target and
+ * only in one with `permissions.nfc`, the audio recorder's module only in one
+ * with `permissions.microphone`, the geolocation module only in one with
+ * `permissions.location`, the motion module only in one with `motion`,
+ * the Share Extension, its target and
  * its module only in one with `shareTarget`, and the Wi-Fi module only in
  * one with `wifi`, with only the parts it turns on.
  */
@@ -223,6 +225,20 @@ export const iosGenerator: PlatformGenerator = {
     if (!app.permissions.nfc) {
       removeTemplateFiles(dir, [IOS_NFC_SOURCE]);
     }
+    // App Store Connect flags an app whose code uses the microphone without
+    // NSMicrophoneUsageDescription (ITMS-90683), which only
+    // `permissions.microphone` writes, so the recorder goes with it.
+    // LynxViewController registers the module by name.
+    if (!app.permissions.microphone) {
+      removeTemplateFiles(dir, [IOS_AUDIO_RECORDER_SOURCE]);
+    }
+    // Core Location goes with its usage description, which only
+    // `permissions.location` writes: App Store Connect flags an app whose
+    // code uses Core Location without NSLocationWhenInUseUsageDescription
+    // (ITMS-90683), and iOS shows no prompt without it.
+    if (!app.permissions.location) {
+      removeTemplateFiles(dir, [IOS_GEOLOCATION_SOURCE]);
+    }
     // Saving to the photo library is only for an app that says why, with
     // its own reason for the prompt. Every app has a reason for the share
     // sheet's Save Image (see infoPlistEntries), but App Review asks about
@@ -236,6 +252,17 @@ export const iosGenerator: PlatformGenerator = {
     // The location code especially, which App Store Connect flags in an app
     // without a location usage description.
     leaveOutWifi(dir, app.wifi, IOS_WIFI_SOURCE);
+    // LynxImagePicker's camera goes with NSCameraUsageDescription, which
+    // only `permissions.camera` writes: App Store Connect flags an app whose
+    // code uses the camera without it (ITMS-90683), and iOS ends one that
+    // opens the camera without it. Every other app keeps only the library
+    // picker (`// angular-lynx:image-picker-camera`).
+    if (!app.permissions.camera) {
+      removeMarkedLines(
+        path.join(dir, IOS_IMAGE_PICKER_SOURCE),
+        'image-picker-camera',
+      );
+    }
     // An app that doesn't read the motion sensors (angular.json's `motion`)
     // ships no Core Motion or compass code it never calls. LynxViewController
     // registers the module by name, so the shell builds without it.
@@ -283,14 +310,32 @@ export const IOS_APPLE_SIGN_IN_SOURCES = [
   'App/AppleSignInButton.swift',
 ] as const;
 
+/**
+ * The module behind `LynxAudioRecorder`, which only `permissions.microphone`
+ * keeps.
+ */
+export const IOS_AUDIO_RECORDER_SOURCE = 'App/AudioRecorderModule.swift';
+
 /** The module behind `LynxNfc`, which only `permissions.nfc` keeps. */
 export const IOS_NFC_SOURCE = 'App/NfcModule.swift';
+
+/**
+ * LynxImagePicker's module, whose camera (`// angular-lynx:image-picker-camera`)
+ * only an app with `permissions.camera` keeps.
+ */
+export const IOS_IMAGE_PICKER_SOURCE = 'App/ImagePickerModule.swift';
 
 /** The module behind `LynxWifi`, which only `wifi` keeps. */
 export const IOS_WIFI_SOURCE = 'App/WifiModule.swift';
 
 /** The module behind `LynxMotion`, which only `motion` keeps. */
 export const IOS_MOTION_SOURCE = 'App/MotionModule.swift';
+
+/**
+ * The module behind `LynxGeolocation`, which only `permissions.location`
+ * keeps.
+ */
+export const IOS_GEOLOCATION_SOURCE = 'App/GeolocationModule.swift';
 
 /**
  * The module behind `LynxTracking`, which only an app with

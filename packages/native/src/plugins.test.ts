@@ -474,7 +474,7 @@ describe('androidResources', () => {
             <string-array name="greetings"><item>Hi</item></string-array>
           </resources>`,
         'res/values-night/colors.xml':
-          '<resources><color name="brand">#654321</color></resources>',
+          "<resources><color tools:comment=\"not name='other'\" name='brand'>#654321</color></resources>",
         'res/drawable/ic_wave.xml': '<vector/>',
         'res/drawable-hdpi/photo.9.png': '',
         'res/font/source_sans.ttf': '',

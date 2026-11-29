@@ -1031,11 +1031,16 @@ const valueResources = (
       undeclared = undefined;
       continue;
     }
-    const attribute = (name: string): string | undefined =>
-      new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`)
-        .exec(attributes!)
-        ?.slice(1)
-        .find((value) => value !== undefined);
+    // Each attribute whole, from the first, so a value that holds
+    // `name="…"` is read as the value it is.
+    const values = new Map(
+      [
+        ...attributes!.matchAll(
+          /([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g,
+        ),
+      ].map(([, key, double, single]) => [key!, double ?? single!]),
+    );
+    const attribute = (name: string): string | undefined => values.get(name);
     const styleableAttr =
       depth === 2 && open[1] === 'declare-styleable' && tag === 'attr';
     const type =

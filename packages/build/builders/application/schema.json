@@ -269,7 +269,7 @@
         },
         "savePhotos": {
           "type": "string",
-          "description": "Why the app adds images and videos to the photo library: iOS shows it the first time LynxPhotoLibrary saves, or someone taps Save Image in LynxShare's share sheet. Without it, the app has no photo library module, and Save Image's reason is \"Saves the images you choose to your photo library.\" Android needs no permission (LynxPhotoLibrary saves from Android 10)."
+          "description": "Why the app adds images and videos to the photo library: iOS shows it the first time LynxPhotoLibrary saves, or someone taps Save Image in LynxShare's share sheet. Without it, the app has no photo library module, and Save Image's reason is \"Saves the images you choose to your photo library.\" Android 10 and later need no permission; Android 7 to 9 get the storage permissions, which LynxPhotoLibrary asks for on its first save."
         },
         "contacts": {
           "type": "string"

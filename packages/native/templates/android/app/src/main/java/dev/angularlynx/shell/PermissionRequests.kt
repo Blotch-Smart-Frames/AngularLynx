@@ -22,4 +22,14 @@ interface PermissionHost {
      * declare (which counts as refused).
      */
     fun requestPermissions(names: Array<String>, done: (Map<String, Boolean>) -> Unit): Boolean
+
+    /**
+     * Whether Android would show its prompt again for [name], which the
+     * person refused: true after a refusal they may still change their mind
+     * about, false once they've ticked "Don't ask again" (and for a
+     * permission never asked for). Only an activity can tell, so a module
+     * that reports `denied` and `undetermined` apart asks it here. Any
+     * thread.
+     */
+    fun canAskAgain(name: String): Boolean = false
 }

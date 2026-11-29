@@ -15,13 +15,16 @@ const PHOTO_LIBRARY_MODULE = 'AngularLynxPhotoLibrary';
  * Whether the app may add to the photo library, as
  * {@link LynxPhotoLibrary.addPermission} reports it:
  * - `granted`: it may. Android 10 and later always let an app add its own
- *   photos and videos.
+ *   photos and videos; Android 7 to 9 once the person allows the storage
+ *   permission.
  * - `limited`: iOS's limited library access. Adding still works, so
  *   {@link LynxPhotoLibrary.save} treats it as `granted`.
  * - `denied`: the person said no, or a restriction such as Screen Time
  *   doesn't allow it. Only Settings can change it now.
  * - `undetermined`: the app hasn't asked yet; the first `save()` asks. It's
- *   also what the signal holds until the native module first answers.
+ *   also what the signal holds until the native module first answers, and,
+ *   on Android 7 to 9, what it stays after a refusal Android would still ask
+ *   again about (without "Don't ask again").
  * - `unsupported`: the host has no photo library module (Lynx Explorer, an
  *   app without `permissions.savePhotos`).
  */
@@ -43,7 +46,10 @@ const PERMISSIONS: readonly PhotoLibraryPermission[] = [
 /**
  * Why {@link LynxPhotoLibrary.save} saved nothing:
  * - `permission-denied`: the person didn't let the app add to the library,
- *   now or before. Only Settings can change it once they've said no.
+ *   now or before. Only Settings can change it once
+ *   {@link LynxPhotoLibrary.addPermission} is `denied`; on Android 7 to 9 a
+ *   refusal without "Don't ask again" leaves it `undetermined`, and the next
+ *   save asks again.
  * - `unsupported-type`: the file isn't an image or a video, by its Blob's
  *   type or its name's extension, or the library refused its format.
  * - `unavailable`: the host has no photo library. Only the apps
@@ -188,7 +194,9 @@ const UNAVAILABLE =
  *   with angular.json's `permissions.savePhotos` as the reason. The app
  *   can't read the library with it.
  * - **Android:** MediaStore, into `Pictures/<app name>` or
- *   `Movies/<app name>`. Android 10 and later need no permission for it.
+ *   `Movies/<app name>`. Android 10 and later need no permission for it;
+ *   Android 7 to 9 need the storage permission, which the first save asks
+ *   for.
  * - **Web preview:** downloads the file, as the browser has no photo
  *   library.
  *
@@ -214,7 +222,8 @@ const UNAVAILABLE =
  *     this.saved.set(true);
  *   } catch (error) {
  *     if (error instanceof PhotoLibraryError && error.code === 'permission-denied') {
- *       this.askForSettings.set(true);
+ *       // Only Settings can change a 'denied'; an 'undetermined' asks again.
+ *       if (photos.addPermission() === 'denied') this.askForSettings.set(true);
  *       return;
  *     }
  *     throw error;

@@ -202,12 +202,24 @@ describe('usesPermissions', () => {
 });
 
 describe('permissionEntries and the photo library', () => {
-  it('declares nothing for photos or savePhotos', () => {
-    // Google Play rejects READ_MEDIA_IMAGES without a core need, and saving
-    // needs no permission from Android 10, the first LynxPhotoLibrary saves on.
+  it('declares nothing for photos', () => {
+    // Google Play rejects READ_MEDIA_IMAGES without a core need: the Photo
+    // Picker needs no permission.
+    expect(permissionEntries(app({ permissions: { photos: 'x' } }))).toBe('');
+  });
+
+  it('declares the storage permissions for savePhotos, up to Android 9 only', () => {
+    // Android 7 to 9 need them to add to MediaStore (issue #968): WRITE, and
+    // READ, without which Android 8 and 9 don't mount storage writable; from
+    // Android 10 an app adds its own media without either.
     expect(
       permissionEntries(app({ permissions: { photos: 'x', savePhotos: 'y' } })),
-    ).toBe('');
+    ).toBe(
+      [
+        '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="28" />',
+        '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />',
+      ].join('\n'),
+    );
   });
 });
 
@@ -230,7 +242,7 @@ describe('androidGenerator and the photo library', () => {
       expect(existsSync(path.join(dir, shell, file))).toBe(true);
     }
     expect(read(`${shell}/MainActivity.kt`)).toContain(
-      'registerModule(PhotoLibraryModule.NAME',
+      'registerModule(PhotoLibraryModule.NAME, PhotoLibraryModule::class.java, permissionHost)',
     );
   });
 

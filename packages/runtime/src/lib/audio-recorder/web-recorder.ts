@@ -203,7 +203,9 @@ export const browserHost = (web: WebWindow): RecorderHost => {
   const elapsed = (s: Session): number =>
     s.recorded + (s.since === undefined ? 0 : now() - s.since);
 
-  /** Lets go of the microphone, the meter and the visibility listener. */
+  /**
+   * Lets go of the microphone, the meter and the visibility listener.
+   */
   const release = (s: Session) => {
     if (s.timer !== undefined) web.clearInterval(s.timer);
     s.timer = undefined;
@@ -219,7 +221,9 @@ export const browserHost = (web: WebWindow): RecorderHost => {
     s.since = undefined;
   };
 
-  /** Asks the recorder to stop, and resolves with the clip it made. */
+  /**
+   * Asks the recorder to stop, and resolves with the clip it made.
+   */
   const finish = (s: Session): Promise<RawClip> => {
     if (!s.settled && s.recorder.state !== 'inactive') {
       s.recorded = elapsed(s);
@@ -229,7 +233,9 @@ export const browserHost = (web: WebWindow): RecorderHost => {
     return s.done;
   };
 
-  /** Microphone access the person refused, as getUserMedia() names it. */
+  /**
+   * Microphone access the person refused, as getUserMedia() names it.
+   */
   const isRefusal = (error: unknown) => {
     const name = (error as { name?: string } | undefined)?.name;
     return name === 'NotAllowedError' || name === 'SecurityError';
@@ -252,7 +258,9 @@ export const browserHost = (web: WebWindow): RecorderHost => {
     return refused ? 'denied' : 'undetermined';
   };
 
-  /** Starts `recorder`, after which the session is the page's. */
+  /**
+   * Starts `recorder`, after which the session is the page's.
+   */
   const begin = (
     stream: WebMediaStream,
     maxDuration: number | undefined,

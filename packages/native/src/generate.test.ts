@@ -571,6 +571,57 @@ describe('prepareProject', () => {
       );
     });
 
+    it("copies the plugins' Android resources to a resource folder of their own", () => {
+      writePlugin();
+      const res = path.join(root, 'native/greeter/android/res/values-night');
+      mkdirSync(res, { recursive: true });
+      writeFileSync(
+        path.join(res, 'colors.xml'),
+        '<resources><color name="greeter_tone">#fff</color></resources>',
+      );
+      const project = prepare('android', options);
+      expect(
+        readFileSync(
+          path.join(
+            project.dir,
+            'app/src/main/plugin-res/greeter/values-night/colors.xml',
+          ),
+          'utf8',
+        ),
+      ).toContain('greeter_tone');
+      // Not with the Kotlin, where Gradle reads no resources.
+      expect(
+        existsSync(
+          path.join(project.dir, 'app/src/main/java/plugins/greeter/res'),
+        ),
+      ).toBe(false);
+      expect(
+        readFileSync(path.join(project.dir, 'app/build.gradle.kts'), 'utf8'),
+      ).toContain('file("src/main/plugin-res")');
+
+      // One of the shell's names is refused, rather than failing in Gradle.
+      writeFileSync(
+        path.join(res, 'colors.xml'),
+        '<resources><color name="window_background">#fff</color></resources>',
+      );
+      expect(() => prepare('android', options)).toThrow(
+        /defines the color window_background, which the shell defines too \(src\/main\/res\/values-night\/colors\.xml\)/,
+      );
+    });
+
+    it("refuses an iOS asset of the same name as one of the shell's", () => {
+      writePlugin();
+      const color = path.join(
+        root,
+        'native/greeter/ios/Greeter.xcassets/LaunchBackground.colorset',
+      );
+      mkdirSync(color, { recursive: true });
+      writeFileSync(path.join(color, 'Contents.json'), '{}');
+      expect(() => prepare('ios', options)).toThrow(
+        /names the asset LaunchBackground, which the shell names too \(Assets\.xcassets\/LaunchBackground\.colorset\)/,
+      );
+    });
+
     it("updates only the plugins when a plugin's file changes", () => {
       writePlugin();
       const first = prepare('ios', options);
@@ -682,6 +733,40 @@ describe('prepareProject', () => {
 
       expect(() => prepare('ios', { ...options, storeReview: true })).toThrow(
         'The native plugin file greeter/Views/Review.swift declares StoreReviewModule, which the shell declares too',
+      );
+    });
+
+    it("checks a plugin's resources against the shell's an app keeps", () => {
+      // Without permissions.biometrics, the shell's values/biometrics.xml is
+      // left out with the module.
+      writePlugin();
+      const res = path.join(root, 'native/greeter/android/res/values');
+      mkdirSync(res, { recursive: true });
+      writeFileSync(
+        path.join(res, 'strings.xml'),
+        '<resources><string name="angular_lynx_biometrics_reason">Hi</string></resources>',
+      );
+      expect(prepare('android', options).regenerated).toBe(true);
+      expect(() =>
+        prepare('android', {
+          ...options,
+          permissions: { biometrics: 'Unlock' },
+        }),
+      ).toThrow(
+        'defines the string angular_lynx_biometrics_reason, which the shell defines too',
+      );
+    });
+
+    it('checks the resources again when a plugin gains an empty folder', () => {
+      writePlugin();
+      mkdirSync(path.join(root, 'native/greeter/android/res/values'), {
+        recursive: true,
+      });
+      expect(prepare('android', options).regenerated).toBe(true);
+      // No file changes, but a folder Android reads no resources from does.
+      mkdirSync(path.join(root, 'native/greeter/android/res/images'));
+      expect(() => prepare('android', options)).toThrow(
+        'is not a folder Android reads resources from',
       );
     });
 

@@ -18,8 +18,10 @@ my-app/
     angular-lynx-plugin.json
     ios/GreeterModule.swift
     ios/NativeSwitch.swift
+    ios/Greeter.xcassets/
     android/com/example/greeter/GreeterModule.kt
     android/com/example/greeter/NativeSwitch.kt
+    android/res/values/colors.xml
 ```
 
 The manifest says, for each platform, where its sources are and what to register from them. It has the shape of [Lynx Autolink](https://lynxjs.org/guide/autolink)'s `lynx.lib.json`, so `platforms`, `sourceDir` and `packageName` mean what they mean there, plus `modules` and `elements`:
@@ -46,6 +48,7 @@ The manifest says, for each platform, where its sources are and what to register
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `sourceDir`   | A folder inside the plugin, `ios` or `android` by default. Every file in it goes into the generated project: Swift on iOS, Kotlin and Java on Android.             |
 | `packageName` | Android only: the Java package of the plugin's classes. A class the manifest names without a package is in it.                                                     |
+| `resDir`      | Android only: the plugin's [resources](#add-resources), laid out as a module's `src/main/res`. A folder inside the plugin, `res` in `sourceDir` by default.        |
 | `modules`     | The name your code calls each module by, and its class: on iOS a Swift class, by its name alone, and on Android a class in `packageName` or a fully qualified one. |
 | `elements`    | The tag your templates use for each element, and its `LynxUI` class.                                                                                               |
 
@@ -64,9 +67,61 @@ Then list the plugin in the build target's options:
 }
 ```
 
-`ng build --platform` checks the manifest before it builds and names the file and key of anything wrong. A plugin can leave out a platform, or a key: it then adds nothing there.
+`ng build --platform` checks the manifest before it builds and names the file and key of anything wrong. A plugin can leave out a platform, which then gets nothing from it. Left out, `modules` and `elements` register nothing, and `sourceDir` and `resDir` take their defaults; without `packageName`, every Android class needs its package.
 
 **Name the plugin's types after it.** Your Swift is compiled into the app with the shell's, as one module, so a class of the same name as one of the shell's (`HapticsModule`, `ShareModule`, `BlurView`, `DevServer`, …) or another plugin's would clash: the build stops and names the file and the type. Give every type in a plugin, helpers too, a prefix of its own, such as `Greeter`; only `private` and `fileprivate` types can share a name, in different files. Swift files need names of their own too, whatever folder they're in: Swift takes a file's name once in a module, so a plugin can't have a `Module.swift` beside another plugin's, or an `AppDelegate.swift` beside the shell's. On Android, keep the plugin's classes in a package of its own, never the shell's `dev.angularlynx.shell`.
+
+## Add resources
+
+A plugin can bring colors, images, fonts and other files for its code, beside its sources.
+
+### On iOS
+
+Put them in the iOS folder. Xcode builds what's there as it builds the app's own files:
+
+- **An asset catalog** (`Greeter.xcassets`, with color sets, image sets and data sets) is compiled with the app's into one. `UIColor(named: "GreeterAccent")` finds its color set, light and dark.
+- **Any other file that isn't a source**, such as a font or a JSON file, is copied to the top of the app, out of its folders. `Bundle.main.url(forResource:withExtension:)` finds it.
+- **A file in an `.lproj` folder** is localized as usual.
+
+### On Android
+
+Put them in `android/res`, laid out as a module's `src/main/res`: `values/colors.xml`, `values-night/colors.xml`, `color/`, `drawable/`, `font/`, `xml/`, …
+
+- The builder copies the folder into the generated project as a resource folder of the app's, beside the shell's own.
+- So they're in the app's `R`, whose package is the shell's.
+- `resDir` names another folder, if yours isn't `android/res`.
+
+A color state list in `res/color/`, using a color from `res/values/colors.xml`:
+
+```xml title="native/greeter/android/res/color/greeter_switch_thumb.xml"
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/greeter_accent" android:state_checked="true" />
+    <item android:color="#FFECECEC" />
+</selector>
+```
+
+The element's code reads it through the shell's `R`:
+
+```kotlin title="native/greeter/android/com/example/greeter/NativeSwitch.kt"
+import androidx.core.content.ContextCompat
+import dev.angularlynx.shell.R
+
+override fun createView(context: Context): Switch =
+    Switch(context).apply {
+        thumbTintList = ContextCompat.getColorStateList(context, R.color.greeter_switch_thumb)
+    }
+```
+
+### Name the resources after the plugin
+
+{/* cspell:ignore xcstrings stringsdict */}
+
+An app has one asset catalog, one top folder and one `R`. A color set, a file or a resource of the same name as one of the shell's (`LaunchBackground`, `Info.plist`, `Assets.car`, `window_background`, `app_name`, …) or another plugin's would replace it or fail the build.
+
+- The build stops before then, and names the file and the name.
+- Give them a prefix of your own, such as `GreeterAccent` and `greeter_accent`.
+- A plugin can define its own resource again under other qualifiers, which is how it has a night color.
+- On iOS, names differing only in capitals clash too, as a Mac's disk doesn't tell them apart. A string catalog (`Greeter.xcstrings`) can't share its table's name with a `.strings` or `.stringsdict` file either. On Android, a resource file is named in lowercase, digits and `_`, as `R` names it: `greeter_badge.xml`, not `GreeterBadge.xml`.
 
 ## Write a module
 
@@ -293,7 +348,7 @@ Keep the screens that use your elements to the apps you build.
 ## What plugins can't do yet
 
 - Add native dependencies: Gradle libraries, Swift packages or frameworks.
-- Add entries to `Info.plist`, entitlements or `AndroidManifest.xml`, or Android resources. The [`permissions`](/guide/native-apps#set-the-app-identity) option covers the common permissions.
+- Add entries to `Info.plist`, entitlements or `AndroidManifest.xml`. The [`permissions`](/guide/native-apps#set-the-app-identity) option covers the common permissions.
 - Use Objective-C classes in the manifest.
 - Give an element a shadow node, so it measures itself.
 - Come from an npm package.

@@ -122,6 +122,19 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // The app's native plugins' resources (angular.json's nativePlugins),
+    // which the generator copies into src/main/plugin-res, a folder each.
+    // Each is a resource folder of the module beside src/main/res, so a
+    // plugin's values/colors.xml doesn't replace the shell's file of that
+    // name, and its resources are in the app's R (dev.angularlynx.shell.R).
+    // The generator has already refused a resource the shell or another
+    // plugin defines.
+    sourceSets.getByName("main").res.directories +=
+        file("src/main/plugin-res").listFiles { file -> file.isDirectory }
+            .orEmpty()
+            .map { "src/main/plugin-res/${it.name}" }
+            .sorted()
+
     buildFeatures {
         resValues = true
     }

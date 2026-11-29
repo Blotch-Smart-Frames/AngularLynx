@@ -17,6 +17,7 @@ import {
 } from '../options.ts';
 import { PERMISSION_MAP } from '../permissions.ts';
 import {
+  checkIosResources,
   checkSwiftFileNames,
   checkSwiftTypes,
   copyPluginSources,
@@ -158,12 +159,15 @@ export const iosGenerator: PlatformGenerator = {
   },
   // The plugins' Swift, under App/ like the shell's own: App/ is a
   // synchronized folder, which compiles every source file in it, so the
-  // project file needs no change. The registration replaces the template's,
-  // which registers nothing.
+  // project file needs no change. Their resources come with them, as the
+  // folder's: asset catalogs compiled with the shell's, other files copied
+  // into the app. The registration replaces the template's, which registers
+  // nothing.
   writePlugins: (dir, app, projectRoot) => {
     const plugins = readNativePlugins(app.nativePlugins, projectRoot);
     checkSwiftFileNames(plugins, path.join(dir, 'App'));
     checkSwiftTypes(plugins, path.join(dir, 'App'));
+    checkIosResources(plugins, path.join(dir, 'App'));
     copyPluginSources(plugins, 'ios', path.join(dir, IOS_PLUGIN_SOURCES));
     writeFileSync(
       path.join(dir, 'App/AngularLynxPlugins.swift'),

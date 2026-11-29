@@ -17,9 +17,13 @@ import {
   PLUGIN_MANIFEST,
   RESERVED_TAGS,
   androidPluginsKotlin,
+  androidResources,
+  checkAndroidResources,
+  checkIosResources,
   checkJvmPackages,
   checkSwiftFileNames,
   checkSwiftTypes,
+  copyPluginResources,
   copyPluginSources,
   iosPluginsSwift,
   pluginInputFiles,
@@ -401,6 +405,464 @@ describe('readNativePlugins', () => {
   });
 });
 
+describe("readNativePlugins' Android resources", () => {
+  it('takes android/res as the resource folder when the manifest names none', () => {
+    plugin('native/greeter', GREETER, {
+      ...greeterFiles,
+      'android/res/values/colors.xml': '<resources/>',
+    });
+    expect(read('native/greeter')[0]!.android.resDir).toBe(
+      path.join(root, 'native/greeter/android/res'),
+    );
+  });
+
+  it('takes the folder resDir names, inside or outside the sources', () => {
+    plugin('native/named', only('android', { resDir: 'resources' }), {
+      'resources/values/colors.xml': '<resources/>',
+    });
+    expect(read('native/named')[0]!.android).toEqual({
+      resDir: path.join(root, 'native/named/resources'),
+      modules: [],
+      elements: [],
+    });
+  });
+
+  it('has none without res/ or resDir', () => {
+    plugin('native/greeter', GREETER, greeterFiles);
+    expect(read('native/greeter')[0]!.android.resDir).toBeUndefined();
+  });
+
+  it('rejects a resDir that is not a folder inside the plugin, or on iOS', () => {
+    plugin('native/missing', only('android', { resDir: 'res' }));
+    expect(() => read('native/missing')).toThrow(
+      /platforms\.android\.resDir "res" is not a folder inside the plugin/,
+    );
+    // iOS has no res folder: its resources are compiled from the sources.
+    plugin('native/ios', only('ios', { resDir: 'res' }));
+    expect(() => read('native/ios')).toThrow(/platforms\.ios has no "resDir"/);
+  });
+});
+
+describe('androidResources', () => {
+  let count = 0;
+  /**
+   * The resources of a plugin folder of its own, so one case's files aren't
+   * another's.
+   */
+  const resources = (files: Record<string, string>) => {
+    const folder = `native/res-${++count}`;
+    plugin(folder, only('android', { resDir: 'res' }), files);
+    return androidResources(path.join(root, folder, 'res'), 'res/res');
+  };
+
+  it("names each value's resource, and each file's by its folder and name", () => {
+    expect(
+      resources({
+        'res/values/colors.xml': `<?xml version="1.0" encoding="utf-8"?>
+          <!-- <color name="commented">#000</color> -->
+          <resources xmlns:tools="http://schemas.android.com/tools">
+            <color name="brand">#123456</color>
+            <string name="greeting"><![CDATA[<b>Hi</b>]]></string>
+            <style name="Theme.Greeter" parent="Theme.Material3.DayNight">
+              <item name="colorPrimary">@color/brand</item>
+            </style>
+            <item type="dimen" name="gap">4dp</item>
+            <declare-styleable name="GreeterView">
+              <attr name="tone" format="color" />
+              <attr name="android:text" />
+            </declare-styleable>
+            <string-array name="greetings"><item>Hi</item></string-array>
+          </resources>`,
+        'res/values-night/colors.xml':
+          "<resources><color tools:comment=\"not name='other'\" name='brand'>#654321</color></resources>",
+        'res/drawable/ic_wave.xml': '<vector/>',
+        'res/drawable-hdpi/photo.9.png': '',
+        'res/font/source_sans.ttf': '',
+        'res/.DS_Store': '',
+        // Gradle's merger skips these too.
+        'res/drawable/Thumbs.db': '',
+        'res/values/colors.xml~': '',
+        'res/values/picasa.ini': '',
+        'res/_drafts/old.png': '',
+      }).map(({ type, name, file }) => `${type}/${name} ${file}`),
+    ).toEqual([
+      'drawable/ic_wave res/res/drawable/ic_wave.xml',
+      'drawable/photo res/res/drawable-hdpi/photo.9.png',
+      'font/source_sans res/res/font/source_sans.ttf',
+      'color/brand res/res/values/colors.xml',
+      'string/greeting res/res/values/colors.xml',
+      // As R names it: R.style.Theme_Greeter.
+      'style/Theme_Greeter res/res/values/colors.xml',
+      'dimen/gap res/res/values/colors.xml',
+      'styleable/GreeterView res/res/values/colors.xml',
+      // A new attribute, declared with its format; android:text is the
+      // platform's.
+      'attr/tone res/res/values/colors.xml',
+      'array/greetings res/res/values/colors.xml',
+      'color/brand res/res/values-night/colors.xml',
+    ]);
+  });
+
+  it("declares a styleable's attribute by its format or its values, not by how its tag closes", () => {
+    expect(
+      resources({
+        'res/values/attrs.xml': `<resources>
+            <declare-styleable name="Wave">
+              <attr name="tone"></attr>
+              <attr name="shade" />
+              <attr name="size" format="dimension"></attr>
+              <attr name="mode">
+                <enum name="calm" value="0" />
+                <enum name="rough" value="1" />
+              </attr>
+              <attr name="edges"><flag name="top" value="1" /></attr>
+            </declare-styleable>
+          </resources>`,
+      }).map(({ type, name }) => `${type}/${name}`),
+    ).toEqual(['styleable/Wave', 'attr/size', 'attr/mode', 'attr/edges']);
+  });
+
+  it('rejects a file or folder Android reads no resources from', () => {
+    expect(() => resources({ 'res/colors.xml': '' })).toThrow(
+      'res/res/colors.xml is not in a resource folder, such as values/ or drawable/.',
+    );
+    expect(() => resources({ 'res/images/a.png': '' })).toThrow(
+      'res/res/images is not a folder Android reads resources from, such as values/, values-night/, drawable/ or font/.',
+    );
+    expect(() => resources({ 'res/drawable/icons/a.png': '' })).toThrow(
+      'res/res/drawable/icons: Android reads no folders inside a resource folder. Put its files in drawable/ itself.',
+    );
+    expect(() => resources({ 'res/values/colors.json': '' })).toThrow(
+      'res/res/values/colors.json: a values folder holds XML files.',
+    );
+    // As Android's resource compiler: R names a file by it.
+    expect(() => resources({ 'res/drawable/Badge.xml': '' })).toThrow(
+      'res/res/drawable/Badge.xml: a resource file is named in lowercase a-z, 0-9 and _, starting with a letter or _, e.g. badge.xml.',
+    );
+    expect(() => resources({ 'res/raw/2nd-wave.mp3': '' })).toThrow(
+      'res/res/raw/2nd-wave.mp3: a resource file is named',
+    );
+  });
+});
+
+describe('checkAndroidResources', () => {
+  /**
+   * The generated project's app/, with the shell's resources.
+   */
+  const appDir = () => {
+    const dir = path.join(root, 'app');
+    for (const [file, contents] of Object.entries({
+      'src/main/res/values/colors.xml':
+        '<resources><color name="splash_background">#fff</color></resources>',
+      'src/main/res/values/themes.xml':
+        '<resources><style name="Theme.App" parent="Theme.Material3.DayNight" /></resources>',
+      'src/main/res/drawable/ic_launcher_foreground.xml': '<vector/>',
+      'src/debug/res/xml/network_security_config.xml': '<network/>',
+      'build.gradle.kts':
+        'resValue("string", "app_name", appConfig("appName"))',
+    })) {
+      mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      writeFileSync(path.join(dir, file), contents);
+    }
+    return dir;
+  };
+
+  it("refuses a plugin resource of the same name as one of the shell's", () => {
+    plugin('native/brand', only('android', {}), {
+      'android/res/values/colors.xml':
+        '<resources><color name="splash_background">#000</color></resources>',
+    });
+    expect(() => checkAndroidResources(read('native/brand'), appDir())).toThrow(
+      "The native plugin file brand/android/res/values/colors.xml defines the color splash_background, which the shell defines too (src/main/res/values/colors.xml), and an app has one R. Give the plugin's resources a prefix of its own, e.g. brand_splash_background.",
+    );
+    plugin('native/named', only('android', {}), {
+      'android/res/values/strings.xml':
+        '<resources><string name="app_name">Hi</string></resources>',
+    });
+    expect(() => checkAndroidResources(read('native/named'), appDir())).toThrow(
+      'defines the string app_name, which the shell defines too (build.gradle.kts)',
+    );
+    plugin('native/theme', only('android', {}), {
+      'android/res/values/themes.xml':
+        '<resources><style name="Theme_App" /></resources>',
+    });
+    expect(() => checkAndroidResources(read('native/theme'), appDir())).toThrow(
+      'defines the style Theme_App, which the shell defines too',
+    );
+  });
+
+  it("refuses two plugins' resources of the same name, and passes the rest", () => {
+    plugin('native/a', only('android', {}), {
+      'android/res/values/colors.xml':
+        '<resources><color name="a_tone">#000</color></resources>',
+      'android/res/values-night/colors.xml':
+        '<resources><color name="a_tone">#fff</color></resources>',
+      'android/res/drawable/wave.xml': '<vector/>',
+    });
+    plugin('native/b', only('android', {}), {
+      'android/res/drawable-night/wave.xml': '<vector/>',
+    });
+    plugin('native/c', only('ios', {}));
+    expect(() =>
+      checkAndroidResources(read('native/a', 'native/c'), appDir()),
+    ).not.toThrow();
+    expect(() =>
+      checkAndroidResources(read('native/a', 'native/b'), appDir()),
+    ).toThrow(
+      'The native plugin file b/android/res/drawable-night/wave.xml defines the drawable wave, which the plugin file a/android/res/drawable/wave.xml defines too',
+    );
+  });
+
+  it('reads no resValue from an app without a build.gradle.kts', () => {
+    plugin('native/named', only('android', {}), {
+      'android/res/values/strings.xml':
+        '<resources><string name="app_name">Hi</string></resources>',
+    });
+    const dir = path.join(root, 'bare');
+    mkdirSync(path.join(dir, 'src/main/res'), { recursive: true });
+    expect(() =>
+      checkAndroidResources(read('native/named'), dir),
+    ).not.toThrow();
+  });
+});
+
+describe('copyPluginResources', () => {
+  it("copies each plugin's resource folder over the last copy", () => {
+    plugin('native/greeter', GREETER, {
+      ...greeterFiles,
+      'android/res/values/colors.xml': '<resources/>',
+    });
+    plugin('native/no-res', only('android', {}));
+    const into = path.join(root, 'out/plugin-res');
+    mkdirSync(path.join(into, 'stale'), { recursive: true });
+    copyPluginResources(read('native/greeter', 'native/no-res'), into);
+    expect(
+      readFileSync(path.join(into, 'greeter/values/colors.xml'), 'utf8'),
+    ).toBe('<resources/>');
+    expect(existsSync(path.join(into, 'stale'))).toBe(false);
+    expect(existsSync(path.join(into, 'no-res'))).toBe(false);
+  });
+
+  it('copies a linked file or folder at any depth as files', () => {
+    plugin('native/greeter', GREETER, {
+      ...greeterFiles,
+      'android/res/values/colors.xml': '<resources/>',
+    });
+    mkdirSync(path.join(root, 'shared/drawable'), { recursive: true });
+    writeFileSync(path.join(root, 'shared/drawable/dot.xml'), '<shape/>');
+    writeFileSync(path.join(root, 'shared/strings.xml'), '<resources/>');
+    symlinkSync(
+      path.join(root, 'shared/drawable'),
+      path.join(root, 'native/greeter/android/res/drawable'),
+    );
+    symlinkSync(
+      path.join(root, 'shared/strings.xml'),
+      path.join(root, 'native/greeter/android/res/values/strings.xml'),
+    );
+    const into = path.join(root, 'out/plugin-res');
+    copyPluginResources(read('native/greeter'), into);
+    for (const file of ['drawable/dot.xml', 'values/strings.xml']) {
+      expect(lstatSync(path.join(into, 'greeter', file)).isFile()).toBe(true);
+    }
+  });
+});
+
+describe('checkIosResources', () => {
+  /**
+   * The generated project's App/, with the shell's catalog and a resource.
+   */
+  const appDir = () => {
+    const dir = path.join(root, 'App');
+    for (const file of [
+      'Assets.xcassets/Contents.json',
+      'Assets.xcassets/AppIcon.appiconset/Contents.json',
+      'Assets.xcassets/LaunchBackground.colorset/Contents.json',
+      'Info.plist',
+      'AppDelegate.swift',
+      'PrivacyInfo.xcprivacy',
+    ]) {
+      mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      writeFileSync(path.join(dir, file), '{}');
+    }
+    return dir;
+  };
+
+  it("refuses an asset of the same name as one in the shell's catalog", () => {
+    plugin('native/brand', only('ios', {}), {
+      'ios/Brand.xcassets/Contents.json': '{}',
+      'ios/Brand.xcassets/LaunchBackground.colorset/Contents.json': '{}',
+    });
+    expect(() => checkIosResources(read('native/brand'), appDir())).toThrow(
+      "The native plugin file brand/ios/Brand.xcassets/LaunchBackground.colorset names the asset LaunchBackground, which the shell names too (Assets.xcassets/LaunchBackground.colorset). The app compiles every catalog into one, where Xcode keeps one of the two and only warns: give the plugin's assets a prefix of its own, e.g. BrandLaunchBackground.",
+    );
+  });
+
+  it("counts a catalog inside a .bundle as the bundle's, not the app's assets", () => {
+    plugin('native/kit', only('ios', {}), {
+      'ios/Kit.bundle/Brand.xcassets/Contents.json': '{}',
+      'ios/Kit.bundle/Brand.xcassets/LaunchBackground.colorset/Contents.json':
+        '{}',
+    });
+    expect(() => checkIosResources(read('native/kit'), appDir())).not.toThrow();
+    plugin('native/other', only('ios', {}), {
+      'ios/Kit.bundle/a.png': '',
+    });
+    expect(() =>
+      checkIosResources(read('native/kit', 'native/other'), appDir()),
+    ).toThrow(
+      'The native plugin file other/ios/Kit.bundle/a.png is copied into the app as Kit.bundle, as the plugin file kit/ios/Kit.bundle/Brand.xcassets/Contents.json is.',
+    );
+  });
+
+  it("refuses two plugins' assets or files of the same name, and passes the rest", () => {
+    plugin('native/a', only('ios', {}), {
+      'ios/A.swift': '',
+      'ios/Colors.xcassets/Contents.json': '{}',
+      'ios/Colors.xcassets/Tone.colorset/Contents.json': '{}',
+      // A folder that provides a namespace puts its name before its assets'.
+      'ios/Colors.xcassets/Icons/Contents.json':
+        '{"properties":{"provides-namespace":true}}',
+      'ios/Colors.xcassets/Icons/Wave.imageset/Contents.json': '{}',
+      // A folder without a Contents.json is a group without a namespace.
+      'ios/Colors.xcassets/Plain/Leaf.colorset/Contents.json': '{}',
+      'ios/Fonts/Source.ttf': '',
+      'ios/en.lproj/Localizable.strings': '',
+      // Copied as one folder.
+      'ios/Kit.bundle/a.png': '',
+      'ios/Kit.bundle/b.png': '',
+      // actool reports what's wrong with it.
+      'ios/Colors.xcassets/Broken/Contents.json': '{',
+      'ios/Colors.xcassets/Broken/Tint.colorset/Contents.json': '{}',
+      'ios/.hidden/Source.ttf': '',
+    });
+    plugin('native/b', only('ios', {}), {
+      'ios/B.swift': '',
+      'ios/B.h': '',
+      'ios/Colors.xcassets/Contents.json': '{}',
+      'ios/Colors.xcassets/Wave.imageset/Contents.json': '{}',
+      'ios/Main.storyboard': '',
+      'ios/fr.lproj/Localizable.strings': '',
+    });
+    plugin('native/c', only('ios', {}), {
+      'ios/Colors.xcassets/Contents.json': '{}',
+      'ios/Colors.xcassets/Tone.colorset/Contents.json': '{}',
+    });
+    plugin('native/d', only('ios', {}), { 'ios/More/Source.ttf': '' });
+    plugin('native/e', only('ios', {}), {
+      'ios/en.lproj/Localizable.strings': '',
+    });
+    plugin('native/f', only('ios', {}), { 'ios/PrivacyInfo.xcprivacy': '' });
+
+    expect(() =>
+      checkIosResources(read('native/a', 'native/b'), appDir()),
+    ).not.toThrow();
+    expect(() =>
+      checkIosResources(read('native/a', 'native/c'), appDir()),
+    ).toThrow(
+      'The native plugin file c/ios/Colors.xcassets/Tone.colorset names the asset Tone, which the plugin file a/ios/Colors.xcassets/Tone.colorset names too.',
+    );
+    expect(() =>
+      checkIosResources(read('native/a', 'native/d'), appDir()),
+    ).toThrow(
+      "The native plugin file d/ios/More/Source.ttf is copied into the app as Source.ttf, as the plugin file a/ios/Fonts/Source.ttf is. Xcode copies a plugin's resources to the top of the app, out of their folders: give the file a name of its own.",
+    );
+    expect(() =>
+      checkIosResources(read('native/a', 'native/e'), appDir()),
+    ).toThrow('is copied into the app as en.lproj/Localizable.strings');
+    expect(() => checkIosResources(read('native/f'), appDir())).toThrow(
+      'is copied into the app as PrivacyInfo.xcprivacy, as the shell file PrivacyInfo.xcprivacy is.',
+    );
+
+    // A string catalog can't share its table's name with a .strings or
+    // .stringsdict table, in any language.
+    plugin('native/j', only('ios', {}), { 'ios/Localizable.xcstrings': '{}' });
+    plugin('native/k', only('ios', {}), {
+      'ios/Greeter.xcstrings': '{}',
+      'ios/fr.lproj/Localizable.stringsdict': '',
+    });
+    expect(() =>
+      checkIosResources(read('native/a', 'native/j'), appDir()),
+    ).toThrow(
+      'The native plugin file j/ios/Localizable.xcstrings and the plugin file a/ios/en.lproj/Localizable.strings are a string catalog and a strings table both named Localizable, which Xcode refuses in one app',
+    );
+    expect(() =>
+      checkIosResources(read('native/j', 'native/k'), appDir()),
+    ).toThrow('both named Localizable');
+    expect(() =>
+      checkIosResources(read('native/b', 'native/k'), appDir()),
+    ).not.toThrow();
+
+    // Xcode writes these at the top of every app: the compiled catalogs and
+    // the bundle's type.
+    plugin('native/h', only('ios', {}), { 'ios/Prebuilt/Assets.car': '' });
+    plugin('native/i', only('ios', {}), { 'ios/PkgInfo': '' });
+    expect(() => checkIosResources(read('native/h'), appDir())).toThrow(
+      "The native plugin file h/ios/Prebuilt/Assets.car is copied into the app as Assets.car, as the app's compiled asset catalog is.",
+    );
+    expect(() => checkIosResources(read('native/i'), appDir())).toThrow(
+      'The native plugin file i/ios/PkgInfo is copied into the app as PkgInfo, as the PkgInfo Xcode writes for the app is.',
+    );
+
+    // A Mac's volume is case-insensitive, where Logo.png and logo.png are
+    // one file.
+    plugin('native/g', only('ios', {}), { 'ios/Fonts/source.TTF': '' });
+    expect(() =>
+      checkIosResources(read('native/a', 'native/g'), appDir()),
+    ).toThrow(
+      'The native plugin file g/ios/Fonts/source.TTF is copied into the app as source.TTF, as the plugin file a/ios/Fonts/Source.ttf is.',
+    );
+  });
+
+  it("refuses an image in a sprite atlas of the same name as another plugin's", () => {
+    plugin('native/a', only('ios', {}), {
+      'ios/A.xcassets/Contents.json': '{}',
+      'ios/A.xcassets/Sprites.spriteatlas/Contents.json':
+        '{"properties":{"provides-namespace":true}}',
+      'ios/A.xcassets/Sprites.spriteatlas/Wave.imageset/Contents.json': '{}',
+      'ios/A.xcassets/Plain.spriteatlas/Contents.json': '{}',
+      'ios/A.xcassets/Plain.spriteatlas/Tide.imageset/Contents.json': '{}',
+    });
+    plugin('native/b', only('ios', {}), {
+      'ios/B.xcassets/Contents.json': '{}',
+      'ios/B.xcassets/Sprites/Contents.json':
+        '{"properties":{"provides-namespace":true}}',
+      'ios/B.xcassets/Sprites/Wave.imageset/Contents.json': '{}',
+    });
+    plugin('native/c', only('ios', {}), {
+      'ios/C.xcassets/Contents.json': '{}',
+      'ios/C.xcassets/Tide.imageset/Contents.json': '{}',
+    });
+    expect(() =>
+      checkIosResources(read('native/a', 'native/b'), appDir()),
+    ).toThrow(
+      'The native plugin file b/ios/B.xcassets/Sprites/Wave.imageset names the asset Sprites/Wave, which the plugin file a/ios/A.xcassets/Sprites.spriteatlas/Wave.imageset names too.',
+    );
+    expect(() =>
+      checkIosResources(read('native/a', 'native/c'), appDir()),
+    ).toThrow(
+      'The native plugin file c/ios/C.xcassets/Tide.imageset names the asset Tide, which the plugin file a/ios/A.xcassets/Plain.spriteatlas/Tide.imageset names too.',
+    );
+  });
+
+  it('refuses two bundles of one name in one plugin, which Xcode copies to one place', () => {
+    plugin('native/kit', only('ios', {}), {
+      'ios/UI/Kit.bundle/a.png': '',
+      'ios/UI/Kit.bundle/b.png': '',
+      'ios/Data/Kit.bundle/c.json': '',
+    });
+    expect(() => checkIosResources(read('native/kit'), appDir())).toThrow(
+      'The native plugin file kit/ios/UI/Kit.bundle/a.png is copied into the app as Kit.bundle, as the plugin file kit/ios/Data/Kit.bundle/c.json is.',
+    );
+  });
+
+  it("refuses a plugin's Info.plist, which the app's processed one is copied as", () => {
+    plugin('native/plist', only('ios', {}), { 'ios/Info.plist': '' });
+    expect(() => checkIosResources(read('native/plist'), appDir())).toThrow(
+      "The native plugin file plist/ios/Info.plist is copied into the app as Info.plist, as the shell's App/Info.plist is.",
+    );
+  });
+});
+
 describe('RESERVED_TAGS', () => {
   // A Lynx element the runtime creates that a plugin could register under
   // its tag would replace it on Android without a word.
@@ -435,16 +897,31 @@ const fromRoot = (file: string) =>
   path.relative(root, file).split(path.sep).join('/');
 
 describe('pluginInputFiles', () => {
+  /**
+   * A plugin's inputs from the project root, each folder's with a `/` at the
+   * end.
+   */
+  const inputs = (entry: string) =>
+    pluginInputFiles([entry], root).map(
+      ({ absolute, folder }) => `${fromRoot(absolute)}${folder ? '/' : ''}`,
+    );
+
   it('lists every manifest and source file, sorted, for the input hash', () => {
     plugin('native/greeter', GREETER, {
       ...greeterFiles,
       'ios/Sub/NativeSwitch.swift': 'final class NativeSwitch {}',
     });
-    const files = pluginInputFiles(['native/greeter'], root).map(fromRoot);
+    mkdirSync(path.join(root, 'native/greeter/ios/Empty'));
+    const files = inputs('native/greeter');
     expect(files).toEqual([
+      'native/greeter/android/',
       'native/greeter/android/GreeterModule.kt',
       `native/greeter/${PLUGIN_MANIFEST}`,
+      'native/greeter/ios/',
+      // An empty folder counts too: the resource checks read folders.
+      'native/greeter/ios/Empty/',
       'native/greeter/ios/GreeterModule.swift',
+      'native/greeter/ios/Sub/',
       'native/greeter/ios/Sub/NativeSwitch.swift',
     ]);
   });
@@ -457,8 +934,9 @@ describe('pluginInputFiles', () => {
       path.join(root, 'shared'),
       path.join(root, 'native/linked/ios'),
     );
-    expect(pluginInputFiles(['native/linked'], root).map(fromRoot)).toEqual([
+    expect(inputs('native/linked')).toEqual([
       `native/linked/${PLUGIN_MANIFEST}`,
+      'native/linked/ios/',
       'native/linked/ios/Shared.swift',
     ]);
   });
@@ -475,10 +953,13 @@ describe('pluginInputFiles', () => {
       path.join(root, 'shared'),
       path.join(root, 'native/looped/ios/Two'),
     );
-    expect(pluginInputFiles(['native/looped'], root).map(fromRoot)).toEqual([
+    expect(inputs('native/looped')).toEqual([
       `native/looped/${PLUGIN_MANIFEST}`,
+      'native/looped/ios/',
+      'native/looped/ios/One/',
       'native/looped/ios/One/Shared.swift',
       'native/looped/ios/Own.swift',
+      'native/looped/ios/Two/',
       'native/looped/ios/Two/Shared.swift',
     ]);
 
@@ -527,6 +1008,34 @@ describe('copyPluginSources', () => {
     expect(
       readFileSync(path.join(into, 'linked/Shared/Shared.swift'), 'utf8'),
     ).toBe('struct Shared {}');
+  });
+
+  it('leaves the Android resource folder out of the sources it is in', () => {
+    plugin('native/greeter', GREETER, {
+      ...greeterFiles,
+      'android/res/values/colors.xml': '<resources/>',
+    });
+    const into = path.join(root, 'out/plugins');
+    copyPluginSources(read('native/greeter'), 'android', into);
+    expect(
+      readFileSync(path.join(into, 'greeter/GreeterModule.kt'), 'utf8'),
+    ).toContain('class GreeterModule');
+    // Under src/main/java, Gradle would read none of it.
+    expect(existsSync(path.join(into, 'greeter/res'))).toBe(false);
+  });
+
+  it('copies a folder whose name only starts like the resource folder', () => {
+    plugin('native/greeter', GREETER, {
+      ...greeterFiles,
+      'android/res/values/colors.xml': '<resources/>',
+      'android/resources/Helper.kt': 'class Helper',
+    });
+    const into = path.join(root, 'out/plugins');
+    copyPluginSources(read('native/greeter'), 'android', into);
+    expect(
+      readFileSync(path.join(into, 'greeter/resources/Helper.kt'), 'utf8'),
+    ).toBe('class Helper');
+    expect(existsSync(path.join(into, 'greeter/res'))).toBe(false);
   });
 });
 
@@ -844,6 +1353,25 @@ describe('checkJvmPackages', () => {
     });
     expect(() => checkJvmPackages(read('native/java'))).toThrow(
       "The native plugin file java/Sneaky.java is in the shell's package",
+    );
+  });
+
+  it('reads a block comment between tokens as a space, as Java and Kotlin do', () => {
+    plugin('native/between', only('android', {}), {
+      'android/Helper.java':
+        'package/* note */dev.angularlynx.shell;\nclass Helper {}',
+    });
+    expect(() => checkJvmPackages(read('native/between'))).toThrow(
+      "The native plugin file between/Helper.java is in the shell's package",
+    );
+    // A comment after a dot leaves a space there, which the whole name
+    // spans, as Java's and Kotlin's do.
+    plugin('native/dot', only('android', {}), {
+      'android/Helper.java':
+        'package dev./* note */angularlynx.shell;\nclass Helper {}',
+    });
+    expect(() => checkJvmPackages(read('native/dot'))).toThrow(
+      "The native plugin file dot/Helper.java is in the shell's package",
     );
   });
 

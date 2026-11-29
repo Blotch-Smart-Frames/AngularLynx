@@ -1,6 +1,7 @@
 {
   "import": ["../../cspell.json"],
   "words": [
+    "androidx",
     "apksigner",
     "assetlinks",
     "bindclose",
@@ -14,6 +15,7 @@
     "globaldata",
     "initdata",
     "logcat",
+    "lproj",
     "lynxsdk",
     "Macrobenchmark",
     "Multiplatform",
@@ -28,6 +30,7 @@
     "simctl",
     "Tidepool",
     "TTFD",
+    "xcassets",
     "xcrun",
     "xelement",
     "xmark"

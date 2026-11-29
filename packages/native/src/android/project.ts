@@ -23,7 +23,9 @@ import {
 import { type AndroidPermission, PERMISSION_MAP } from '../permissions.ts';
 import {
   androidPluginsKotlin,
+  checkAndroidResources,
   checkJvmPackages,
+  copyPluginResources,
   copyPluginSources,
   readNativePlugins,
 } from '../plugins.ts';
@@ -135,16 +137,19 @@ export const androidGenerator: PlatformGenerator = {
     }
   },
   // The plugins' Kotlin and Java: Gradle compiles everything under
-  // src/main/java, whatever its package. The registration replaces the
-  // template's, which registers nothing.
+  // src/main/java, whatever its package. Their resources, a resource folder
+  // each, which build.gradle.kts adds to the app module's. The registration
+  // replaces the template's, which registers nothing.
   writePlugins: (dir, app, projectRoot) => {
     const plugins = readNativePlugins(app.nativePlugins, projectRoot);
     checkJvmPackages(plugins);
+    checkAndroidResources(plugins, path.join(dir, 'app'));
     copyPluginSources(
       plugins,
       'android',
       path.join(dir, ANDROID_PLUGIN_SOURCES),
     );
+    copyPluginResources(plugins, path.join(dir, ANDROID_PLUGIN_RESOURCES));
     writeFileSync(
       path.join(dir, SHELL_SOURCES, 'AngularLynxPlugins.kt'),
       androidPluginsKotlin(plugins),
@@ -451,6 +456,12 @@ export const biometricsStringsXml = (reason: string): string =>
 
 /** Where the plugins' Kotlin and Java go, a folder per plugin. */
 export const ANDROID_PLUGIN_SOURCES = 'app/src/main/java/plugins';
+
+/**
+ * Where the plugins' Android resources go, a resource folder per plugin,
+ * which the template's build.gradle.kts adds to the app module's.
+ */
+export const ANDROID_PLUGIN_RESOURCES = 'app/src/main/plugin-res';
 
 /**
  * The shell's `<canvas>`, its `AngularLynxWebGL` module and its contexts, and

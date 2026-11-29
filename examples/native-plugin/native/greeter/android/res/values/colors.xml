@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The switch's color when it's on, in the light. -->
+    <color name="greeter_accent">#FFD9480F</color>
+</resources>

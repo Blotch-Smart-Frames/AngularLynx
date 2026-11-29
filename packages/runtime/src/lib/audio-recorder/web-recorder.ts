@@ -216,6 +216,12 @@ export const browserHost = (web: WebWindow): RecorderHost => {
 
   const pause = (s: Session) => {
     if (s.since === undefined || s.requested || s.settled) return;
+    // At its maxDuration already, before the tick that would have ended it:
+    // it ends, rather than pausing past its limit.
+    if (s.maxDuration !== undefined && elapsed(s) >= s.maxDuration) {
+      void finish(s);
+      return;
+    }
     s.recorder.pause();
     s.recorded = elapsed(s);
     s.since = undefined;
@@ -395,6 +401,8 @@ export const browserHost = (web: WebWindow): RecorderHost => {
           audio: true,
         });
         for (const track of stream.getTracks()) track.stop();
+        // Allowed after all, such as in the browser's settings.
+        refused = false;
         return 'granted';
       } catch (error) {
         if (isRefusal(error)) {
@@ -430,6 +438,7 @@ export const browserHost = (web: WebWindow): RecorderHost => {
             "The browser couldn't open the microphone.",
         );
       }
+      refused = false;
       try {
         session = begin(stream, maxDuration, sink);
       } catch (error) {
@@ -452,6 +461,13 @@ export const browserHost = (web: WebWindow): RecorderHost => {
     resume: async () => {
       const s = session;
       if (!s || s.settled || s.requested || s.since !== undefined) return;
+      // A phone can't record in the background either: it stays paused.
+      if (web.document?.hidden) {
+        throw new AudioRecorderError(
+          'failed',
+          "The page is in the background, where the recording can't carry on.",
+        );
+      }
       s.recorder.resume();
       s.since = now();
     },

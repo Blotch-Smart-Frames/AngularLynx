@@ -490,6 +490,27 @@ describe('the web preview recorder', () => {
     expect(await firefox.permission()).toBe('denied');
   });
 
+  it('forgets a refusal once the microphone opens', async () => {
+    let allow = false;
+    const getUserMedia = async () => {
+      if (!allow) {
+        throw Object.assign(new Error('no'), { name: 'NotAllowedError' });
+      }
+      return stream();
+    };
+    for (const via of ['requestPermission', 'start'] as const) {
+      allow = false;
+      const host = browserHost(
+        fakeWindow({ noPermissions: true, getUserMedia }) as never,
+      );
+      expect(await host.requestPermission()).toBe('denied');
+      allow = true;
+      if (via === 'start') await host.start(1, {}, sink().sink);
+      else await host.requestPermission();
+      expect(await host.permission()).toBe('undetermined');
+    }
+  });
+
   it("doesn't take a microphone in use for a refusal", async () => {
     const host = browserHost(
       fakeWindow({
@@ -545,6 +566,29 @@ describe('the web preview recorder', () => {
     vi.setSystemTime(5200);
     expect((await host.stop()).durationMs).toBe(500);
     expect(page.listeners.size).toBe(0);
+  });
+
+  it("doesn't resume while the page is in the background", async () => {
+    const host = browserHost(fakeWindow() as never);
+    await host.start(1, {}, sink().sink);
+    hide();
+    await expect(host.resume()).rejects.toMatchObject({ code: 'failed' });
+    expect(recorders[0]!.state).toBe('paused');
+    page.hidden = false;
+    await host.resume();
+    expect(recorders[0]!.state).toBe('recording');
+  });
+
+  it('ends a recording paused past its maxDuration, rather than pausing it', async () => {
+    const host = browserHost(fakeWindow() as never);
+    const { sink: s, events } = sink();
+    await host.start(1, { maxDuration: 500 }, s);
+    vi.setSystemTime(520);
+    await host.pause();
+    await Promise.resolve();
+    expect(events).toEqual([
+      { clip: expect.objectContaining({ durationMs: 520 }) },
+    ]);
   });
 
   it('starts paused in a page that went to the background meanwhile', async () => {

@@ -429,6 +429,11 @@ const PHOTO_CHANGE_REPLIED =
  * 21 of 33 iOS jobs from 2026-11-27 to 2026-11-29, and on the restarted one in
  * 3 of 21, so save-photo.yaml runs again up to twice. Restarting only the daemon
  * didn't help: it began the same rebuild.
+ *
+ * The rebuild came from the runtime's sample photos, whose thumbnails iOS 27
+ * migrates and rebuilds on the first boot, HEIC included, so the harness now
+ * empties a new simulator's library before it boots (emptySamplePhotoLibrary
+ * in ios.ts, #1053). This check stays for a stall that has another cause.
  */
 export const unansweredPhotoSave: DeviceFaultCheck = (appLog, ran) => {
   const sent = new Map<string, { time: number; process: string }>();

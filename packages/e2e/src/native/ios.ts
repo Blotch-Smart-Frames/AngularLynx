@@ -1,4 +1,5 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 
 import {
@@ -51,6 +52,47 @@ const simctl = async (args: string[], logFile: string) =>
       echo: false,
     })
   ).output;
+
+/**
+ * Empties the photo library of a simulator `simctl create` just made, before
+ * its first boot, so the Photos daemon starts with a library of its own
+ * rather than the runtime's sample photos (#1053).
+ *
+ * `simctl create` copies the runtime's SampleContent into the new device:
+ * five JPEGs and IMG_0006.HEIC, with a Photos.sqlite whose thumbnails are an
+ * older version (25, where iOS 27 wants 31). On the first boot the daemon
+ * migrates the library, deletes every thumbnail and rebuilds all six
+ * ("Rebuilding thumbs for batch of 6 assets"), decoding the HEIC in a
+ * VideoToolbox HEVC tile decompression session. On GitHub's macOS runners
+ * that session never finishes, and every photo library change waits behind
+ * it: save-photo.yaml's add went unanswered in 21 of 33 iOS jobs, each
+ * costing a reboot. A local Simulator gets through it in about 10 seconds,
+ * which is why it only showed on CI.
+ *
+ * With the library gone, the daemon creates an empty one on the first boot,
+ * with nothing to migrate or decode. No flow uses the sample photos:
+ * photo.yaml picks the harness's own, the newest in the library.
+ *
+ * Only before the first boot: a simulator that has booted has a library the
+ * daemon already migrated, and runs fine with it.
+ */
+const emptySamplePhotoLibrary = (udid: string) => {
+  const media = path.join(
+    homedir(),
+    'Library/Developer/CoreSimulator/Devices',
+    udid,
+    'data/Media',
+  );
+  if (!existsSync(media)) {
+    console.warn(
+      `${DEVICE_NAME} has no photo library at ${media}; booting it as it is.`,
+    );
+    return;
+  }
+  for (const folder of ['DCIM', 'PhotoData']) {
+    rmSync(path.join(media, folder), { recursive: true, force: true });
+  }
+};
 
 /**
  * Boots the E2E simulator, creating it on the newest iOS runtime that runs a
@@ -108,14 +150,16 @@ const bootSimulator = async (
     const device = list.devices[runtime.identifier]?.find(
       (candidate) => candidate.name === DEVICE_NAME,
     );
-    const udid =
-      device?.udid ??
-      (
+    let udid = device?.udid;
+    if (udid === undefined) {
+      udid = (
         await simctl(
           ['create', DEVICE_NAME, deviceType.identifier, runtime.identifier],
           logFile,
         )
       ).trim();
+      emptySamplePhotoLibrary(udid);
+    }
     if (device?.state === 'Booted') {
       return udid;
     }

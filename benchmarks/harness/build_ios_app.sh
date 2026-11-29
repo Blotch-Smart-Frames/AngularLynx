@@ -90,6 +90,13 @@ case "$app" in
     fi
     ;;
   react-lynx)
+    # --project-only needs the Lynx frameworks, which build-ios.mjs links into
+    # the project (downloading them the first time) only in a full build: on
+    # a fresh checkout, or with the cache they link to gone, one first.
+    if [ ! -e build/native/ios/Frameworks ]; then
+      BENCH_SCREEN="$screen" APP_ID="$bundle_id" FIXTURE_ORIGIN="$origin" TEAM_ID="$team" \
+        node scripts/build-ios.mjs >"$log" 2>&1
+    fi
     # The project only, so the probe goes into App/ before xcodebuild, also
     # for the Simulator, for which build-ios.mjs builds an .app itself.
     BENCH_SCREEN="$screen" APP_ID="$bundle_id" FIXTURE_ORIGIN="$origin" TEAM_ID="$team" \

@@ -33,9 +33,9 @@ import {
  * leaves the biometrics module (#918), the barcode scanner's (#917) and the
  * photo library's (#927) out. The E2E app asks for all three, so its own
  * build has the modules. Both are built
- * without `storeReview`, `calendar`, `motion`, `permissions.tracking` and
- * `permissions.nfc`, which the E2E app sets and most apps don't (#931, #926,
- * #920, #935, #921), and without `signInWithApple`, which leaves the iOS shell's
+ * without `storeReview`, `calendar`, `motion`, `permissions.tracking`,
+ * `permissions.nfc` and `permissions.microphone`, which the E2E app sets and
+ * most apps don't (#931, #926, #920, #935, #921, #922), and without `signInWithApple`, which leaves the iOS shell's
  * Sign in with Apple module and its entitlement out (#932), and without
  * `shareTarget`, which leaves the share target module out of both shells,
  * with the iOS Share Extension and its App Group (#936). `no-canvas` is
@@ -169,6 +169,16 @@ const NFC_PROBES: Record<Platform, string> = {
 };
 
 /**
+ * The audio recorder's module, which the variants build without, as most
+ * apps are: the E2E app sets angular.json's `permissions.microphone` (issue
+ * #922).
+ */
+const AUDIO_RECORDER_PROBES: Record<Platform, string> = {
+  ios: 'App/AudioRecorderModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/AudioRecorderModule.kt',
+};
+
+/**
  * The Wi-Fi module, which a variant keeps only with `wifiJoin`, and then
  * without the lines that read the network (issue #923).
  */
@@ -271,8 +281,8 @@ export const compileFeatureVariants = async ({
           workDir: path.join(variantDir, 'work'),
           outputDir: path.join(variantDir, 'out'),
           log,
-          // Without storeReview, calendar, signInWithApple, tracking, nfc and
-          // motion, which the E2E app sets and most apps don't, and the app's
+          // Without storeReview, calendar, signInWithApple, tracking, nfc,
+          // microphone and motion, which the E2E app sets and most apps don't, and the app's
           // permissions without the ones the variant leaves out.
           overrides: {
             storeReview: false,
@@ -286,6 +296,7 @@ export const compileFeatureVariants = async ({
                 ([permission]) =>
                   permission !== 'tracking' &&
                   permission !== 'nfc' &&
+                  permission !== 'microphone' &&
                   (biometrics || permission !== 'biometrics') &&
                   (camera || permission !== 'camera') &&
                   (savePhotos || permission !== 'savePhotos'),
@@ -347,6 +358,13 @@ export const compileFeatureVariants = async ({
         if (existsSync(path.join(projectDir, NFC_PROBES[platform]))) {
           failures.push(
             `${name}: the generated project still has ${NFC_PROBES[platform]}, though the variant builds without permissions.nfc.`,
+          );
+        }
+        if (
+          existsSync(path.join(projectDir, AUDIO_RECORDER_PROBES[platform]))
+        ) {
+          failures.push(
+            `${name}: the generated project still has ${AUDIO_RECORDER_PROBES[platform]}, though the variant builds without permissions.microphone.`,
           );
         }
         const wifiModule = path.join(projectDir, WIFI_PROBES[platform]);

@@ -566,7 +566,16 @@
       "// android-api-names": "Android's and ML Kit's own names, in their British spelling, which flagWords would otherwise flag.",
       "name": "android-api-names",
       "pattern": "/\\b(?:handleOnBackCancelled|CODE_SCANNER_CANCELLED)\\b/g"
+    },
+    {
+      "// web-api-names": "The browser's own names, in their British spelling, which flagWords would otherwise flag.",
+      "name": "web-api-names",
+      "pattern": "/\\bcreateAnalyser\\b/g"
     }
   ],
-  "ignoreRegExpList": ["angular-internal-symbols", "android-api-names"]
+  "ignoreRegExpList": [
+    "angular-internal-symbols",
+    "android-api-names",
+    "web-api-names"
+  ]
 }

@@ -67,6 +67,19 @@ export type {
   CalendarSheetFailure,
 } from './calendar.js';
 export {
+  audioRecording,
+  emitAudioLevel,
+  failAudioRecording,
+  interruptAudioRecording,
+  setMicrophonePermission,
+  setRecordedAudio,
+} from './audio-recorder.js';
+export type {
+  FakeAudioRecordingInfo,
+  FakeMicrophonePermission,
+  FakeRecordedAudio,
+} from './audio-recorder.js';
+export {
   failNfcSession,
   nfcSession,
   nfcWrites,

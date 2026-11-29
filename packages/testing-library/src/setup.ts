@@ -26,6 +26,7 @@ import { LynxTestingEnv } from '@lynx-js/testing-environment';
 import { installShellModule } from './back-button.js';
 import { installBiometricsModule } from './biometrics.js';
 import { installFilePickerModule } from './file-picker.js';
+import { installAudioRecorderModule } from './audio-recorder.js';
 import { installBarcodeScannerModule } from './barcode-scanner.js';
 import { installBluetoothModule } from './bluetooth.js';
 import { installCalendarModule } from './calendar.js';
@@ -152,6 +153,10 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxNfc's sessions, which tapNfcTag() brings tags to and nfcWrites()
   // lists the writes of (see nfc.ts).
   installNfcModule(threadGlobals);
+  // LynxAudioRecorder's recordings, which setMicrophonePermission() and
+  // setRecordedAudio() steer and emitAudioLevel() meters (see
+  // audio-recorder.ts).
+  installAudioRecorderModule(threadGlobals);
   // LynxWifi's network and joins, which setWifiNetwork() and
   // queueWifiJoinResult() steer and wifiJoins() lists (see wifi.ts).
   installWifiModule(threadGlobals);

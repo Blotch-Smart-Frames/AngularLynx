@@ -54,7 +54,8 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * permission. The store review module stays only in an app with
  * `storeReview`, the calendar module only in one with `calendar`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
- * only in one with `permissions.nfc`, the motion module only in one with
+ * only in one with `permissions.nfc`, the audio recorder's module only in one
+ * with `permissions.microphone`, the motion module only in one with
  * `motion`, and the Wi-Fi module only in one with `wifi`, with only the parts
  * it turns on.
  */
@@ -211,6 +212,17 @@ export const androidGenerator: PlatformGenerator = {
         'nfc',
       );
     }
+    // As on iOS, the recorder is only for an app that says why it uses the
+    // microphone (`permissions.microphone`, which also declares
+    // RECORD_AUDIO): the module and MainActivity's lines that register it
+    // (`// angular-lynx:audio-recorder`).
+    if (!app.permissions.microphone) {
+      removeTemplateFiles(dir, [ANDROID_AUDIO_RECORDER_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'audio-recorder',
+      );
+    }
     // The photo library module, and the lines that register it, are only
     // for an app that asks for savePhotos.
     if (!app.permissions.savePhotos) {
@@ -283,6 +295,12 @@ export const ANDROID_WIFI_SOURCE = `${SHELL_SOURCES}/WifiModule.kt`;
 
 /** The module behind `LynxCalendar`, which only `calendar` keeps. */
 export const ANDROID_CALENDAR_SOURCE = `${SHELL_SOURCES}/CalendarModule.kt`;
+
+/**
+ * The module behind `LynxAudioRecorder`, which only `permissions.microphone`
+ * keeps.
+ */
+export const ANDROID_AUDIO_RECORDER_SOURCE = `${SHELL_SOURCES}/AudioRecorderModule.kt`;
 
 /** The module behind `LynxNfc`, which only `permissions.nfc` keeps. */
 export const ANDROID_NFC_SOURCE = `${SHELL_SOURCES}/NfcModule.kt`;

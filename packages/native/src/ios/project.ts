@@ -44,7 +44,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `storeReview`, the calendar module only in one with `calendar`, the
  * Sign in with Apple module only in one with `signInWithApple`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
- * only in one with `permissions.nfc`, the motion module only in one with
+ * only in one with `permissions.nfc`, the audio recorder's module only in one
+ * with `permissions.microphone`, the motion module only in one with
  * `motion`, the Share Extension, its target and
  * its module only in one with `shareTarget`, and the Wi-Fi module only in
  * one with `wifi`, with only the parts it turns on.
@@ -198,6 +199,13 @@ export const iosGenerator: PlatformGenerator = {
     if (!app.permissions.nfc) {
       removeTemplateFiles(dir, [IOS_NFC_SOURCE]);
     }
+    // App Store Connect flags an app whose code uses the microphone without
+    // NSMicrophoneUsageDescription (ITMS-90683), which only
+    // `permissions.microphone` writes, so the recorder goes with it.
+    // LynxViewController registers the module by name.
+    if (!app.permissions.microphone) {
+      removeTemplateFiles(dir, [IOS_AUDIO_RECORDER_SOURCE]);
+    }
     // Saving to the photo library is only for an app that says why, with
     // its own reason for the prompt. Every app has a reason for the share
     // sheet's Save Image (see infoPlistEntries), but App Review asks about
@@ -257,6 +265,12 @@ export const IOS_APPLE_SIGN_IN_SOURCES = [
   'App/AppleSignInModule.swift',
   'App/AppleSignInButton.swift',
 ] as const;
+
+/**
+ * The module behind `LynxAudioRecorder`, which only `permissions.microphone`
+ * keeps.
+ */
+export const IOS_AUDIO_RECORDER_SOURCE = 'App/AudioRecorderModule.swift';
 
 /** The module behind `LynxNfc`, which only `permissions.nfc` keeps. */
 export const IOS_NFC_SOURCE = 'App/NfcModule.swift';

@@ -33,6 +33,7 @@ import {
   IOS_SHARE_TARGET_SOURCE,
   IOS_TRACKING_SOURCE,
   IOS_NFC_SOURCE,
+  IOS_AUDIO_RECORDER_SOURCE,
   IOS_WIFI_SOURCE,
   IOS_WEBGL_SOURCES,
   iosGenerator,
@@ -739,6 +740,36 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxNfcModule")');
+  });
+
+  it('keeps the audio recorder and its usage description only in an app with permissions.microphone', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      return {
+        module: existsSync(path.join(dir, IOS_AUDIO_RECORDER_SOURCE)),
+        reason:
+          /<key>NSMicrophoneUsageDescription<\/key>\s*<string>Records voice notes<\/string>/.test(
+            readFileSync(path.join(dir, 'App/Info.plist'), 'utf8'),
+          ),
+      };
+    };
+    expect(
+      generate({ permissions: { microphone: 'Records voice notes' } }),
+    ).toEqual({ module: true, reason: true });
+    expect(generate({})).toEqual({ module: false, reason: false });
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_AUDIO_RECORDER_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxAudioRecorderModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxAudioRecorderModule")');
   });
 
   it('keeps the Wi-Fi module only in an app with wifi, with only the parts it turns on', () => {

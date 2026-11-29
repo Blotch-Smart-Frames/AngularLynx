@@ -517,6 +517,40 @@ expect(
 ).toBeInTheDocument();
 ```
 
+### `setMicrophonePermission()`
+
+```typescript
+function setMicrophonePermission(
+  permission: 'granted' | 'denied' | 'undetermined' | 'unsupported',
+): void;
+function setRecordedAudio(audio: FakeRecordedAudio): void;
+function emitAudioLevel(level: number): void;
+function interruptAudioRecording(): void;
+function failAudioRecording(message?: string): void;
+function audioRecording(): FakeAudioRecordingInfo | undefined;
+```
+
+Steer [`LynxAudioRecorder`](/api/angular-lynx/audio-recorder), whose native module the setup fakes. Each test starts with a person who hasn't been asked for the microphone: the first `start()` asks, and they allow it.
+
+- **`setMicrophonePermission()`** sets what the person answered. `denied` has `start()` reject with `denied`, and `unsupported` with `unavailable`. Set it before rendering: `permission()` reads it at startup and each time the app comes back.
+- **`setRecordedAudio()`** sets what the clips hold: `bytes` (what `blob()` resolves with), `mimeType` (`audio/mp4` by default) and `durationMs`. Without `durationMs`, a clip is as long as it recorded by the clock, which `vi.useFakeTimers()` moves, pauses left out.
+- **`emitAudioLevel()`** sends the open recording's `level` (0 to 1), as a phone does about ten times a second. Once the recording is as long as its `maxDuration`, it ends instead, and `stop()` resolves with the clip.
+- **`interruptAudioRecording()`** pauses it, as a phone call or going to the background does.
+- **`failAudioRecording()`** ends it with a `failed` error, which `stop()` rejects with.
+- **`audioRecording()`** says what's open: its `state` (`recording` or `paused`) and `maxDuration`.
+
+```typescript
+setRecordedAudio({ bytes: new Uint8Array([1, 2, 3]), durationMs: 4200 });
+await render(VoiceNote);
+fireEvent.tap(screen.getByText('Record'));
+await waitForUpdate();
+emitAudioLevel(0.5);
+fireEvent.tap(screen.getByText('Send'));
+await waitForUpdate();
+
+expect(screen.getByText('Sent 4 s')).toBeInTheDocument();
+```
+
 ### `savedPhotos()`
 
 ```typescript

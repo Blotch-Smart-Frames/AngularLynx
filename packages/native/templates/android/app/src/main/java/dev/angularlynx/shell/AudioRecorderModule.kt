@@ -1,0 +1,481 @@
+package dev.angularlynx.shell
+
+import android.Manifest
+import android.app.Activity
+import android.app.Application
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Base64
+import androidx.core.content.ContextCompat
+import com.lynx.jsbridge.LynxContextModule
+import com.lynx.jsbridge.LynxMethod
+import com.lynx.react.bridge.Callback
+import com.lynx.react.bridge.JavaOnlyArray
+import com.lynx.react.bridge.JavaOnlyMap
+import com.lynx.react.bridge.ReadableMap
+import com.lynx.tasm.behavior.LynxContext
+import java.io.File
+import java.io.IOException
+import kotlin.math.log10
+
+/**
+ * The native module behind the runtime's `LynxAudioRecorder`, which calls it
+ * as `NativeModules.AngularLynxAudioRecorder` (from the background thread,
+ * where NativeModules lives). The iOS shell has one of the same name.
+ *
+ * It records AAC into an MPEG-4 file (`.m4a`) in the app's cache folder with
+ * `MediaRecorder`, one recording at a time:
+ *
+ * - `permission` answers `{ permission }`: `granted`, `denied` (the person
+ *   refused when this module asked) or `undetermined`, without asking.
+ *   Android can't tell an app whether a permission it doesn't hold was ever
+ *   asked for, so until this module has asked, it's `undetermined`.
+ * - `requestPermission` asks for `RECORD_AUDIO` through MainActivity's
+ *   prompt (the [PermissionHost] MainActivity registers the module with),
+ *   and answers `{ permission }` once the person has chosen.
+ * - `start` takes `{ recording, maxDuration? }`, asks first if it needs to,
+ *   and answers `{}` once it records, or `{ error, message }`: `denied`,
+ *   `busy` while another recording is open or the microphone is taken, or
+ *   `failed`.
+ * - `pause` and `resume` answer `{}`.
+ * - `stop` ends the recording and answers `{ clip }`: `{ uri, name,
+ *   durationMs, mimeType, size }`. Once it ended by itself, it answers with
+ *   that clip.
+ * - `cancel` ends it and deletes the file.
+ * - `read` takes `{ uri }` and answers `{ base64 }`, the bytes of a clip this
+ *   module recorded.
+ *
+ * What the app didn't ask for at that moment arrives as the
+ * `angularLynxAudioRecorder` global event, carrying the `recording` id
+ * `start` was given: `level` about ten times a second while it records
+ * (`{ level, durationMs }`), `paused` when the app went to the background
+ * (Android gives an app in the background only silence from the microphone,
+ * so it records in the foreground only), and `ended` once it reached
+ * `maxDuration` (`{ clip }`) or failed (`{ error, message }`).
+ *
+ * The generator keeps this file, and the lines in MainActivity that register
+ * it, only in an app whose angular.json sets `permissions.microphone`, which
+ * also declares `RECORD_AUDIO`. So it's looked up by name.
+ */
+class AudioRecorderModule : LynxContextModule {
+    // Lynx creates a module through whichever of its constructors it finds.
+    constructor(context: LynxContext) : super(context)
+    constructor(context: LynxContext, param: Any?) : super(context, param)
+
+    private val appContext: Context = mContext.applicationContext
+
+    // Every field below is read and written on this one thread. The methods
+    // (which Lynx calls from its JavaScript thread), the meter's ticks, the
+    // recorder's errors and the activity's lifecycle all post to it, so
+    // nothing needs a lock.
+    private val thread = HandlerThread(TAG).apply { start() }
+    private val handler = Handler(thread.looper)
+
+    // The activity's permission prompt runs on the UI thread.
+    private val main = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var destroyed = false
+
+    // Whether the person refused when this module asked.
+    private var refused = false
+
+    // Who's waiting for the prompt this module has open, so a second start
+    // joins it instead of opening another.
+    private val askers = mutableListOf<(Boolean?) -> Unit>()
+
+    private class Recording(
+        val id: Int,
+        val recorder: MediaRecorder,
+        val file: File,
+        val maxDuration: Long?,
+    ) {
+        // How long it recorded before its latest start or resume.
+        var recorded = 0L
+
+        // When it last started or resumed, or null while it's paused.
+        var since: Long? = SystemClock.elapsedRealtime()
+
+        val elapsed: Long
+            get() = recorded + (since?.let { SystemClock.elapsedRealtime() - it } ?: 0L)
+    }
+
+    private var recording: Recording? = null
+
+    // The clip of the recording that ended by itself, for the stop after it.
+    private var ended: JavaOnlyMap? = null
+
+    private val tick = object : Runnable {
+        override fun run() {
+            meter()
+            if (recording != null) handler.postDelayed(this, LEVEL_INTERVAL)
+        }
+    }
+
+    // The app going to the background, where Android gives it only silence.
+    // onActivityStopped rather than paused: Android's own permission prompt
+    // pauses the activity.
+    private val lifecycle = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityStopped(stopped: Activity) {
+            handler.post { systemPaused() }
+        }
+
+        override fun onActivityCreated(created: Activity, state: Bundle?) = Unit
+
+        override fun onActivityStarted(started: Activity) = Unit
+
+        override fun onActivityResumed(resumed: Activity) = Unit
+
+        override fun onActivityPaused(paused: Activity) = Unit
+
+        override fun onActivitySaveInstanceState(saved: Activity, state: Bundle) = Unit
+
+        override fun onActivityDestroyed(destroyed: Activity) = Unit
+    }
+
+    init {
+        (appContext as? Application)?.registerActivityLifecycleCallbacks(lifecycle)
+    }
+
+    override fun destroy() {
+        destroyed = true
+        (appContext as? Application)?.unregisterActivityLifecycleCallbacks(lifecycle)
+        handler.post {
+            recording?.let { release(it) }
+            recording = null
+            val waiting = askers.toList()
+            askers.clear()
+            waiting.forEach { it(null) }
+            thread.quitSafely()
+        }
+        super.destroy()
+    }
+
+    @LynxMethod
+    fun permission(callback: Callback) {
+        handler.post {
+            callback.invoke(JavaOnlyMap().apply { putString("permission", permissionState()) })
+        }
+    }
+
+    @LynxMethod
+    fun requestPermission(callback: Callback) {
+        handler.post {
+            whenAnswered { granted ->
+                if (granted == null) {
+                    callback.invoke(failure(FAILED, PAGE_CLOSED))
+                } else {
+                    callback.invoke(JavaOnlyMap().apply { putString("permission", permissionState()) })
+                }
+            }
+        }
+    }
+
+    @LynxMethod
+    fun start(options: ReadableMap?, callback: Callback) {
+        handler.post {
+            whenAnswered { granted ->
+                when (granted) {
+                    null -> callback.invoke(failure(FAILED, PAGE_CLOSED))
+                    false -> callback.invoke(failure(DENIED, "The person didn't allow the microphone."))
+                    true -> callback.invoke(begin(options))
+                }
+            }
+        }
+    }
+
+    @LynxMethod
+    fun pause(callback: Callback) {
+        handler.post {
+            pauseRecording()
+            callback.invoke(JavaOnlyMap())
+        }
+    }
+
+    @LynxMethod
+    fun resume(callback: Callback) {
+        handler.post {
+            val current = recording
+            if (current == null || current.since != null) {
+                callback.invoke(JavaOnlyMap())
+                return@post
+            }
+            try {
+                current.recorder.resume()
+            } catch (error: IllegalStateException) {
+                callback.invoke(failure(FAILED, error.message ?: "The recording couldn't carry on."))
+                return@post
+            }
+            current.since = SystemClock.elapsedRealtime()
+            callback.invoke(JavaOnlyMap())
+        }
+    }
+
+    @LynxMethod
+    fun stop(callback: Callback) {
+        handler.post {
+            val clip = finish() ?: ended
+            if (clip == null) {
+                callback.invoke(failure(FAILED, "Nothing is recording."))
+            } else {
+                callback.invoke(JavaOnlyMap().apply { putMap("clip", clip) })
+            }
+        }
+    }
+
+    @LynxMethod
+    fun cancel(callback: Callback) {
+        handler.post {
+            recording?.let {
+                recording = null
+                release(it)
+                it.file.delete()
+            }
+            ended = null
+            callback.invoke(JavaOnlyMap())
+        }
+    }
+
+    @LynxMethod
+    fun read(options: ReadableMap?, callback: Callback) {
+        handler.post {
+            // Only this module's own recordings: the runtime gives back the uri it
+            // was handed, and the module reads no other file.
+            val file = options?.getString("uri", null)
+                ?.let { Uri.parse(it) }
+                ?.takeIf { it.scheme == "file" }
+                ?.path
+                ?.let { File(it).canonicalFile }
+                ?.takeIf { it.parentFile == folder().canonicalFile && it.isFile }
+            val bytes = try {
+                file?.readBytes()
+            } catch (_: IOException) {
+                null
+            }
+            if (bytes == null) {
+                callback.invoke(failure(FAILED, "The recording couldn't be read."))
+            } else {
+                callback.invoke(JavaOnlyMap().apply { putString("base64", Base64.encodeToString(bytes, Base64.NO_WRAP)) })
+            }
+        }
+    }
+
+    // ─── Helpers ────────────────────────────────────────────────────────────
+
+    private fun granted(): Boolean =
+        ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun permissionState(): String = when {
+        granted() -> "granted"
+        refused -> "denied"
+        else -> "undetermined"
+    }
+
+    /**
+     * Calls [done] with whether the app may record, asking the person first
+     * when it doesn't know, or with null once the page has closed.
+     */
+    private fun whenAnswered(done: (Boolean?) -> Unit) {
+        if (granted()) return done(true)
+        askers += done
+        if (askers.size > 1) return
+        val host = mParam as? PermissionHost
+        main.post {
+            if (destroyed) return@post
+            val asked = try {
+                host?.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO)) {
+                    handler.post { answered() }
+                } ?: false
+            } catch (_: IllegalStateException) {
+                // The activity's launcher throws once the activity is going.
+                false
+            }
+            // No host can't ask, which is as good as refused; another
+            // module's prompt being open is only for now, but this start has
+            // nothing to wait on.
+            if (!asked) handler.post { answered() }
+        }
+    }
+
+    private fun answered() {
+        val allowed = granted()
+        refused = !allowed
+        val waiting = askers.toList()
+        askers.clear()
+        waiting.forEach { it(allowed) }
+    }
+
+    private fun folder(): File = File(appContext.cacheDir, "recordings")
+
+    private fun begin(options: ReadableMap?): JavaOnlyMap {
+        if (recording != null) return failure(BUSY, "Another recording is still open: stop it first.")
+        val id = options?.getDouble("recording", 0.0)?.toInt() ?: 0
+        val maxDuration = options
+            ?.takeIf { it.hasKey("maxDuration") }
+            ?.getDouble("maxDuration", 0.0)
+            ?.toLong()
+            ?.takeIf { it > 0 }
+        val directory = folder().apply { mkdirs() }
+        val file = File(directory, "recording-${System.currentTimeMillis()}.m4a")
+        val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            MediaRecorder(appContext)
+        } else {
+            @Suppress("DEPRECATION")
+            MediaRecorder()
+        }
+        try {
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            recorder.setAudioSamplingRate(44_100)
+            recorder.setAudioChannels(1)
+            // A voice needs no more, and a minute takes about 480 kB.
+            recorder.setAudioEncodingBitRate(64_000)
+            recorder.setOutputFile(file.absolutePath)
+            recorder.prepare()
+            recorder.start()
+        } catch (error: Exception) {
+            recorder.release()
+            file.delete()
+            // start() throws IllegalStateException when another app holds
+            // the microphone, such as a call.
+            return if (error is IllegalStateException) {
+                failure(BUSY, "The microphone is in use: another app may be recording, or a call is on.")
+            } else {
+                failure(FAILED, error.message ?: "The recording couldn't start.")
+            }
+        }
+        val current = Recording(id, recorder, file, maxDuration)
+        recorder.setOnErrorListener { _, what, _ ->
+            handler.post {
+                if (recording !== current) return@post
+                recording = null
+                release(current)
+                emit("ended", current.id) {
+                    putString("error", FAILED)
+                    putString("message", "The recorder failed (error $what).")
+                }
+            }
+        }
+        recording = current
+        ended = null
+        // getMaxAmplitude() is the loudest sample since it was last read, so
+        // the first tick reads from here.
+        recorder.maxAmplitude.let { }
+        handler.postDelayed(tick, LEVEL_INTERVAL)
+        return JavaOnlyMap()
+    }
+
+    private fun pauseRecording() {
+        val current = recording ?: return
+        if (current.since == null) return
+        try {
+            current.recorder.pause()
+        } catch (_: IllegalStateException) {
+            return
+        }
+        current.recorded = current.elapsed
+        current.since = null
+    }
+
+    private fun systemPaused() {
+        val current = recording ?: return
+        if (current.since == null) return
+        pauseRecording()
+        emit("paused", current.id) {}
+    }
+
+    /** Stops the recording and describes its file. */
+    private fun finish(): JavaOnlyMap? {
+        val current = recording ?: return null
+        val durationMs = current.elapsed
+        recording = null
+        val stopped = try {
+            current.recorder.stop()
+            true
+        } catch (_: RuntimeException) {
+            // stop() throws when nothing was recorded yet: the file is empty.
+            false
+        }
+        release(current)
+        return JavaOnlyMap().apply {
+            putString("uri", Uri.fromFile(current.file).toString())
+            putString("name", current.file.name)
+            putDouble("durationMs", durationMs.toDouble())
+            putString("mimeType", "audio/mp4")
+            putDouble("size", if (stopped) current.file.length().toDouble() else 0.0)
+        }
+    }
+
+    private fun release(current: Recording) {
+        handler.removeCallbacks(tick)
+        current.recorder.release()
+    }
+
+    private fun meter() {
+        val current = recording ?: return
+        if (current.since == null) return
+        val elapsed = current.elapsed
+        val maxDuration = current.maxDuration
+        if (maxDuration != null && elapsed >= maxDuration) {
+            val clip = finish() ?: return
+            ended = clip
+            emit("ended", current.id) { putMap("clip", clip) }
+            return
+        }
+        val amplitude = try {
+            current.recorder.maxAmplitude
+        } catch (_: IllegalStateException) {
+            0
+        }
+        // The loudest sample since the last tick, in dBFS, from -60 to 0 as
+        // 0..1, as the iOS shell and the web preview scale it.
+        val level = if (amplitude <= 0) {
+            0.0
+        } else {
+            val db = 20 * log10(amplitude / 32767.0)
+            ((db - LEVEL_FLOOR_DB) / -LEVEL_FLOOR_DB).coerceIn(0.0, 1.0)
+        }
+        emit("level", current.id) {
+            putDouble("level", level)
+            putDouble("durationMs", elapsed.toDouble())
+        }
+    }
+
+    private fun emit(type: String, recording: Int, fill: JavaOnlyMap.() -> Unit) {
+        if (destroyed) return
+        val payload = JavaOnlyMap().apply {
+            putString("type", type)
+            putInt("recording", recording)
+            fill()
+        }
+        mLynxContext.sendGlobalEvent(EVENT, JavaOnlyArray().apply { pushMap(payload) })
+    }
+
+    private fun failure(code: String, message: String) = JavaOnlyMap().apply {
+        putString("error", code)
+        putString("message", message)
+    }
+
+    companion object {
+        /** The name the runtime calls it by, and MainActivity registers it with. */
+        const val NAME = "AngularLynxAudioRecorder"
+        private const val EVENT = "angularLynxAudioRecorder"
+        private const val TAG = "AngularLynxAudioRecorder"
+        private const val LEVEL_INTERVAL = 100L
+        private const val LEVEL_FLOOR_DB = -60.0
+        private const val DENIED = "denied"
+        private const val BUSY = "busy"
+        private const val FAILED = "failed"
+        private const val PAGE_CLOSED = "The page closed before the person answered."
+    }
+}

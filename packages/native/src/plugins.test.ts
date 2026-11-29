@@ -424,6 +424,36 @@ describe('pluginInputFiles', () => {
       'native/linked/ios/Shared.swift',
     ]);
   });
+
+  it('refuses a link back to a folder it is in, and follows two links to one folder', () => {
+    plugin('native/looped', only('ios', {}), { 'ios/Own.swift': '' });
+    mkdirSync(path.join(root, 'shared'));
+    writeFileSync(path.join(root, 'shared/Shared.swift'), '');
+    symlinkSync(
+      path.join(root, 'shared'),
+      path.join(root, 'native/looped/ios/One'),
+    );
+    symlinkSync(
+      path.join(root, 'shared'),
+      path.join(root, 'native/looped/ios/Two'),
+    );
+    expect(pluginInputFiles(['native/looped'], root).map(fromRoot)).toEqual([
+      `native/looped/${PLUGIN_MANIFEST}`,
+      'native/looped/ios/One/Shared.swift',
+      'native/looped/ios/Own.swift',
+      'native/looped/ios/Two/Shared.swift',
+    ]);
+
+    symlinkSync(
+      path.join(root, 'native/looped'),
+      path.join(root, 'shared/Back'),
+    );
+    expect(() => pluginInputFiles(['native/looped'], root)).toThrow(
+      new NativeConfigError(
+        `ios/One/Back in ${path.join(root, 'native/looped')} links to a folder it is in, ${path.join(root, 'native/looped')}, so its files would never end. Link to a folder outside it.`,
+      ),
+    );
+  });
 });
 
 describe('copyPluginSources', () => {

@@ -355,7 +355,7 @@ class AudioRecorderModule : LynxContextModule {
             recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
             recorder.setAudioSamplingRate(44_100)
             recorder.setAudioChannels(1)
-            // A voice needs no more, and a minute takes about 480 kB.
+            // Enough for a voice, at a fraction of music's bit rate.
             recorder.setAudioEncodingBitRate(64_000)
             recorder.setOutputFile(file.absolutePath)
             recorder.prepare()

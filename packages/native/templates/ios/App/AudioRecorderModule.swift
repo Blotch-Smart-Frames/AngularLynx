@@ -207,7 +207,7 @@ final class AudioRecorderModule: NSObject, LynxContextModule, AVAudioRecorderDel
           AVFormatIDKey: kAudioFormatMPEG4AAC,
           AVSampleRateKey: 44_100,
           AVNumberOfChannelsKey: 1,
-          // A voice needs no more, and a minute takes about 480 kB.
+          // Enough for a voice, at a fraction of music's bit rate.
           AVEncoderBitRateKey: 64_000,
           AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
         ])

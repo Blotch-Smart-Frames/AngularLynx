@@ -294,7 +294,6 @@ class Tapper:
         # Without its DSTROOTPath: with one, xcodebuild installs the runner on
         # a phone as a "root", which only Apple's internal iOS builds accept.
         self.xctestrun = os.path.join(self.derived, "Build", "Products", f"tapper-{platform}.xctestrun")
-        self.runner = os.path.join(self.derived, "Build", "Products", f"Debug-{platform}", "Tapper-Runner.app")
         shutil.copy(found[0], self.xctestrun)
         subprocess.run(
             ["plutil", "-remove", "TestConfigurations.0.TestTargets.0.DSTROOTPath", self.xctestrun],
@@ -303,11 +302,14 @@ class Tapper:
 
     def build(self):
         subprocess.run(["xcodegen", "generate", "--quiet"], cwd=TAPPER, check=True)
-        destination = "generic/platform=iOS Simulator" if self.simulator else "generic/platform=iOS"
+        # For the device itself, as ios_scroll.py builds its runner, which
+        # gets automation mode on the phone. Built for any iOS device, and
+        # installed beforehand with devicectl, the tapper never did: "Timed
+        # out while enabling automation mode".
         subprocess.run(
             [
                 "xcodebuild", "build-for-testing", "-project", "Tapper.xcodeproj", "-scheme", "Tapper",
-                "-destination", destination, "-derivedDataPath", self.derived, "-allowProvisioningUpdates",
+                "-destination", f"id={self.device}", "-derivedDataPath", self.derived, "-allowProvisioningUpdates",
             ],
             cwd=TAPPER, check=True, capture_output=True,
         )
@@ -443,15 +445,20 @@ def main():
     # draws it: found once per app, before any timed run (when it's swapped
     # in, by its first install's warm-up launch).
     points = {}
+    installed = None
     if swap:
-        # The runner goes on first, and stays: iOS removes a developer's
-        # profile, and the phone's trust in it, with the last app it signed,
-        # so the team's apps never all leave the phone at once, even between
-        # two installs. Then room for it: none of the apps is installed until
-        # its turn.
-        install(args.device, args.simulator, tapper.runner)
-        for _, bundle_id in apps:
+        # The first app goes on before anything comes off, and the runner
+        # stays once it's on: iOS removes a developer's profile, and the
+        # phone's trust in it, with the last app it signed, so the team's
+        # apps never all leave the phone at once, even between two installs.
+        # xcodebuild installs the runner itself, with the first app's warm-up
+        # test, as it does ios_scroll.py's. Then room for both: the other
+        # apps aren't installed until their turn.
+        installed = apps[0][1]
+        install(args.device, args.simulator, paths[installed])
+        for _, bundle_id in apps[1:]:
             uninstall(args.device, args.simulator, bundle_id)
+    unwarmed = {installed} if installed else set()
     for name, bundle_id in apps:
         if args.bench != "first-tap":
             points[name] = POINTS[args.bench]
@@ -459,7 +466,6 @@ def main():
             launch(args.device, args.simulator, bundle_id)
             points[name] = tapper.locate(bundle_id, heart)
             print(f"{name}: the heart is at {points[name]}", flush=True)
-    installed = None
 
     if args.simulator:
         device, os_build = "simulator", ""
@@ -478,14 +484,15 @@ def main():
     for run in range(1, args.runs + 1):
         order = apps if run % 2 else list(reversed(apps))
         for name, bundle_id in order:
-            fresh = swap and installed != bundle_id
+            fresh = swap and (installed != bundle_id or bundle_id in unwarmed)
             if fresh:
-                # The outgoing app first, for the free team's limit of
-                # three: the runner keeps the team on the phone meanwhile.
-                if installed:
+                if installed != bundle_id:
+                    # The outgoing app first, for the free team's limit of
+                    # three: the runner keeps the team on the phone meanwhile.
                     uninstall(args.device, args.simulator, installed)
-                install(args.device, args.simulator, paths[bundle_id])
-                installed = bundle_id
+                    install(args.device, args.simulator, paths[bundle_id])
+                    installed = bundle_id
+                unwarmed.discard(bundle_id)
                 located = tapper.warm(bundle_id, heart if args.bench == "first-tap" and name not in points else None)
                 if located:
                     points[name] = located

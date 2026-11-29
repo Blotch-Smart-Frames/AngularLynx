@@ -114,9 +114,10 @@ python3 harness/summarize_taps.py results/ios/tap-*.csv results/ios/update-*.csv
 The tap benchmarks need [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 (`brew install xcodegen`) for the tapper's project, and the phone set to
 allow UI automation (Settings → Developer → Enable UI Automation). The
-tapper's test runner goes on the phone before either app comes off, and stays
-for the whole session while the two apps take turns beside it: iOS forgets it
-trusts a developer when the last app that developer signed leaves the phone.
+first app goes on the phone before the other comes off, xcodebuild installs
+the tapper's test runner with its first test, and the runner stays for the
+whole session while the two apps take turns beside it: iOS forgets it trusts
+a developer when the last app that developer signed leaves the phone.
 Add `--simulator` to `ios_tap.py` to check the harness on a simulator,
 with apps built by `sh harness/build_ios_app.sh --simulator …`;
 `--keep-traces <folder>` keeps each run's trace and the tapper's log.

@@ -945,7 +945,15 @@ export const androidResources = (
         );
       }
       if (type !== 'values') {
-        return [{ type, name: fileName.split('.')[0]!, file: fileLabel }];
+        const name = fileName.split('.')[0]!;
+        // As Android's resource compiler requires, since R names the file by
+        // it: rejected here rather than by Gradle.
+        if (!/^[a-z_][a-z0-9_]*$/.test(name)) {
+          throw new NativeConfigError(
+            `${fileLabel}: a resource file is named in lowercase a-z, 0-9 and _, starting with a letter or _, e.g. badge.xml.`,
+          );
+        }
+        return [{ type, name, file: fileLabel }];
       }
       if (!fileName.endsWith('.xml')) {
         throw new NativeConfigError(

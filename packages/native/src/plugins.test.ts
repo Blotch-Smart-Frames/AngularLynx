@@ -530,6 +530,13 @@ describe('androidResources', () => {
     expect(() => resources({ 'res/values/colors.json': '' })).toThrow(
       'res/res/values/colors.json: a values folder holds XML files.',
     );
+    // As Android's resource compiler: R names a file by it.
+    expect(() => resources({ 'res/drawable/Badge.xml': '' })).toThrow(
+      'res/res/drawable/Badge.xml: a resource file is named in lowercase a-z, 0-9 and _, starting with a letter or _, e.g. badge.xml.',
+    );
+    expect(() => resources({ 'res/raw/2nd-wave.mp3': '' })).toThrow(
+      'res/res/raw/2nd-wave.mp3: a resource file is named',
+    );
   });
 });
 

@@ -33,7 +33,7 @@
 // the ReactLynx shell is built from the same code as the AngularLynx
 // benchmark app's (issue #858).
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -44,6 +44,8 @@ import {
   copyBundle,
   renderEjectedProject,
 } from '@blotch/angular-lynx-native';
+
+import { syncProject } from './sync-project.mjs';
 
 const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BUILD_DIR = path.join(APP_DIR, 'build');
@@ -110,9 +112,7 @@ for (const artifact of artifacts) console.log(`Built ${artifact}`);
 /**
  * Writes the generated project into build/native/ios, with the eject marker
  * and NSLocalNetworkUsageDescription, and without the native code FEATURES
- * leaves out. Only files whose contents changed are
- * written, so Xcode's incremental build state survives a rebuild; files the
- * template no longer has are removed.
+ * leaves out, with syncProject().
  */
 function renderProject() {
   const files = renderEjectedProject({
@@ -139,28 +139,5 @@ function renderProject() {
   }
   if (!files.has(EJECT_MARKER)) throw new Error('renderEjectedProject() wrote no eject marker');
 
-  // Left alone: the bundle (copied in by buildNativeApp) and the link to the
-  // Lynx frameworks it makes.
-  const keep = (relative) => relative.startsWith('LynxBundle/') || relative === 'Frameworks';
-  for (const relative of listFiles(IOS_DIR)) {
-    if (!files.has(relative) && !keep(relative)) rmSync(path.join(IOS_DIR, relative), { force: true });
-  }
-  for (const [relative, contents] of files) {
-    const target = path.join(IOS_DIR, relative);
-    if (existsSync(target) && readFileSync(target).equals(contents)) continue;
-    mkdirSync(path.dirname(target), { recursive: true });
-    writeFileSync(target, contents);
-  }
-}
-
-function listFiles(dir, prefix = '') {
-  const absolute = path.join(dir, prefix);
-  if (!existsSync(absolute)) return [];
-  return readdirSync(absolute).flatMap((name) => {
-    const relative = path.posix.join(prefix, name);
-    const full = path.join(dir, relative);
-    // Frameworks is a symlink to the cached XCFrameworks: don't walk it.
-    if (relative === 'Frameworks') return [relative];
-    return statSync(full).isDirectory() ? listFiles(dir, relative) : [relative];
-  });
+  syncProject(IOS_DIR, files);
 }

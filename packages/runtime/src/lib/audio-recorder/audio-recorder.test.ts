@@ -145,6 +145,24 @@ describe('LynxAudioRecorder', () => {
     expect(recorder.permission()).toBe('granted');
   });
 
+  it("keeps the person's answer over a read of the permission that started before it", async () => {
+    const module = stubModule({ permission: { permission: 'undetermined' } });
+    const recorder = await createRecorder();
+    let answerRead: Done | undefined;
+    module.permission.mockImplementation((done: Done) => {
+      answerRead = done;
+    });
+    active.set(false);
+    TestBed.tick();
+    active.set(true);
+    TestBed.tick();
+    await settle();
+    expect(await recorder.requestPermission()).toBe('granted');
+    answerRead!({ permission: 'undetermined' });
+    await settle();
+    expect(recorder.permission()).toBe('granted');
+  });
+
   it('reads an unknown permission, or none, as unsupported', async () => {
     stubModule({ permission: { permission: 'maybe' } });
     expect((await createRecorder()).permission()).toBe('unsupported');

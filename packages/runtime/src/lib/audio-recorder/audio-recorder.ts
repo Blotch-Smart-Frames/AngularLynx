@@ -115,7 +115,8 @@ const toError = (code: unknown, message?: string): AudioRecorderError => {
 export type AudioRecordingOptions = {
   /**
    * The longest the recording may be, in milliseconds, not counting the
-   * time it's paused. It stops by itself once it's this long: its
+   * time it's paused. It stops by itself once it's this long, within the
+   * tenth of a second its length is measured in: its
    * {@link AudioRecording.state} turns `stopped`, and
    * {@link AudioRecording.stop} resolves with the clip. No limit when left
    * out.
@@ -437,6 +438,12 @@ export class LynxAudioRecorder {
   readonly permission: Signal<MicrophonePermission> =
     this.#permission.asReadonly();
 
+  /**
+   * How many requests and starts have asked the person, so a read of the
+   * permission that started before one doesn't overwrite its answer.
+   */
+  #asked = 0;
+
   /** The recording that's open, which a second start() refuses. */
   #open?: Recording;
   #recordings = 0;
@@ -457,11 +464,14 @@ export class LynxAudioRecorder {
   }
 
   async #refreshPermission(): Promise<void> {
+    const asked = this.#asked;
+    let permission: MicrophonePermission;
     try {
-      this.#permission.set(await this.#host.permission());
+      permission = await this.#host.permission();
     } catch {
-      this.#permission.set('unsupported');
+      permission = 'unsupported';
     }
+    if (asked === this.#asked) this.#permission.set(permission);
   }
 
   /**
@@ -475,6 +485,7 @@ export class LynxAudioRecorder {
    * for.
    */
   async requestPermission(): Promise<MicrophonePermission> {
+    this.#asked++;
     try {
       this.#permission.set(await this.#host.requestPermission());
     } catch {
@@ -506,6 +517,7 @@ export class LynxAudioRecorder {
     if (this.#open) {
       throw new AudioRecorderError('busy', DEFAULT_MESSAGES.busy);
     }
+    this.#asked++;
     const recording = new Recording(this.#host, () => {
       this.#open = undefined;
     });

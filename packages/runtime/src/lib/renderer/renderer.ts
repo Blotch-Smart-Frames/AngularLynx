@@ -13,7 +13,7 @@ import {
   type StaticBlock,
   isStaticBlock,
 } from '../static-blocks/static-block';
-import { LONE_TEXT_ATTRIBUTE } from './lone-text';
+import { loneTextEdges } from './lone-text';
 
 /**
  * Collapse every run of whitespace to a single space — WITHOUT trimming the ends.
@@ -45,7 +45,7 @@ const collapseWhitespace = (value: string): string =>
   value.replace(/[ \t\n\r\f\v]+/g, ' ');
 
 /**
- * Sets a lone text (see LONE_TEXT_ATTRIBUTE) on a main-thread LynxElement,
+ * Sets a lone text (see LONE_TEXT_ATTRIBUTE in lone-text.ts) on a main-thread LynxElement,
  * which draws it as its `text` attribute where it can. Another document's
  * element has no lone texts, and shows the text as a `text` attribute.
  */
@@ -206,9 +206,10 @@ export class LynxRenderer implements Renderer2 {
       return;
     }
     // The build plugin's lone texts: the text a text node would have held,
-    // collapsed as setValue collapses it.
-    if (name === LONE_TEXT_ATTRIBUTE) {
-      setLoneText(el, collapseWhitespace(String(value)));
+    // with the spaces around it, collapsed as setValue collapses it.
+    const edges = loneTextEdges(name);
+    if (edges) {
+      setLoneText(el, collapseWhitespace(edges[0] + String(value) + edges[1]));
       return;
     }
     // A static attribute reaches here as a string: `flatten="false"` is
@@ -220,10 +221,11 @@ export class LynxRenderer implements Renderer2 {
     name: string,
     _namespace?: string | null,
   ): void {
-    // A lone text bound to null or undefined shows nothing, as an
-    // interpolation of one does.
-    if (name === LONE_TEXT_ATTRIBUTE) {
-      setLoneText(el, '');
+    // A lone text bound to null or undefined shows no value, as an
+    // interpolation of one does, between the spaces it had around it.
+    const edges = loneTextEdges(name);
+    if (edges) {
+      setLoneText(el, collapseWhitespace(edges[0] + edges[1]));
       return;
     }
     el.removeAttribute(name);

@@ -27,13 +27,23 @@ import {
 export const LONE_TEXT_ATTRIBUTE = 'ng-lynx-text';
 
 /**
+ * The same attribute for a value with whitespace before it, after it, or
+ * both, which the runtime puts back as a space (see the runtime's copy):
+ * a lone text loses it, but a `<text>` that goes in another text keeps it
+ * between its run and the runs beside it.
+ */
+export const LONE_TEXT_SPACE_BEFORE_ATTRIBUTE = 'ng-lynx-text-space-before';
+export const LONE_TEXT_SPACE_AFTER_ATTRIBUTE = 'ng-lynx-text-space-after';
+export const LONE_TEXT_SPACES_ATTRIBUTE = 'ng-lynx-text-spaces';
+
+/**
  * Instructions an element's creation can hold between its start and its
  * children that add no node: its own listeners.
  */
 const LISTENERS = new Set(['ɵɵlistener', 'ɵɵdomListener']);
 
-/** Whitespace the runtime collapses and trims off a lone run's edges. */
-const EDGE_WHITESPACE = /^[ \t\n\r\f\v]*$/;
+/** Whitespace the runtime collapses to one space. */
+const WHITESPACE = /^[ \t\n\r\f\v]*$/;
 
 /** One statement of a block, with its instruction calls if it's made of them. */
 type Statement = {
@@ -66,9 +76,10 @@ type Statement = {
  * Only a Lynx `<text>` (not an HTML text tag) holding one interpolation and
  * nothing else, with no directive or component that could match it (a
  * component would project the text), and an interpolation whose text around
- * the value is whitespace at most: a run alone in its `<text>` loses its
- * edge spaces anyway, and anything else would take a binding more. i18n has
- * instructions of its own, so an i18n text is never one.
+ * the value is whitespace at most: that's one space or none on each side
+ * once the runtime collapses it, which the attribute's name says, and any
+ * other text would take a binding more. i18n has instructions of its own,
+ * so an i18n text is never one.
  *
  * @param code - The module's code as Angular compiled it.
  * @param filename - The module's path, for the parser.
@@ -215,11 +226,14 @@ const loneTexts = (
 
 /**
  * Whether an interpolation's call writes its value alone, give or take
- * whitespace around it, and which argument the value is.
+ * whitespace around it: the value, and the attribute that says which sides
+ * had whitespace.
  */
-const loneValue = (call: Call): ts.Expression | null => {
+const loneValue = (
+  call: Call,
+): { value: ts.Expression; attribute: string } | null => {
   if (call.name === 'ɵɵtextInterpolate' && call.args.length === 1) {
-    return call.args[0]!;
+    return { value: call.args[0]!, attribute: LONE_TEXT_ATTRIBUTE };
   }
   if (
     call.name === 'ɵɵtextInterpolate1' &&
@@ -230,10 +244,18 @@ const loneValue = (call: Call): ts.Expression | null => {
     if (
       prefix !== null &&
       suffix !== null &&
-      EDGE_WHITESPACE.test(prefix) &&
-      EDGE_WHITESPACE.test(suffix)
+      WHITESPACE.test(prefix) &&
+      WHITESPACE.test(suffix)
     ) {
-      return call.args[1]!;
+      const attribute =
+        prefix && suffix
+          ? LONE_TEXT_SPACES_ATTRIBUTE
+          : prefix
+            ? LONE_TEXT_SPACE_BEFORE_ATTRIBUTE
+            : suffix
+              ? LONE_TEXT_SPACE_AFTER_ATTRIBUTE
+              : LONE_TEXT_ATTRIBUTE;
+      return { value: call.args[1]!, attribute };
     }
   }
   return null;
@@ -290,7 +312,7 @@ const foldTemplate = (
   // which interpolations become attribute bindings.
   const firstDelta = new Map<number, number>();
   const lastDelta = new Map<number, number>();
-  const bound = new Map<number, ts.Expression>();
+  const bound = new Map<number, { value: ts.Expression; attribute: string }>();
   const folded = new Set<number>();
   for (const index of candidates.keys()) {
     // The one statement that writes the text's slot, right after the
@@ -305,11 +327,11 @@ const foldTemplate = (
     if (writers.length !== 1) continue;
     const at = writers[0]!;
     const calls = statements[at]!.calls!;
-    const value = calls.length === 1 ? loneValue(calls[0]!) : null;
+    const lone = calls.length === 1 ? loneValue(calls[0]!) : null;
     const before = statements[at - 1];
-    if (!value || before?.calls?.[0]?.name !== 'ɵɵadvance') continue;
+    if (!lone || before?.calls?.[0]?.name !== 'ɵɵadvance') continue;
     folded.add(index);
-    bound.set(at, value);
+    bound.set(at, lone);
     lastDelta.set(at - 1, (lastDelta.get(at - 1) ?? 0) - 1);
     // The next advance, if anything after it is bound, starts from the
     // `<text>` now rather than its text.
@@ -333,12 +355,12 @@ const foldTemplate = (
 
   // The update block.
   statements.forEach((statement, i) => {
-    const value = bound.get(i);
-    if (value) {
+    const lone = bound.get(i);
+    if (lone) {
       const { namespace } = statement.calls![0]!;
       replace(
         statement.node,
-        `${namespace}.ɵɵattribute(${JSON.stringify(LONE_TEXT_ATTRIBUTE)}, ${value.getText(sourceFile)});`,
+        `${namespace}.ɵɵattribute(${JSON.stringify(lone.attribute)}, ${lone.value.getText(sourceFile)});`,
       );
       return;
     }

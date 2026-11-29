@@ -2,7 +2,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { LONE_TEXT_ATTRIBUTE, foldLoneTexts } from './lone-texts.js';
+import {
+  LONE_TEXT_ATTRIBUTE,
+  LONE_TEXT_SPACES_ATTRIBUTE,
+  LONE_TEXT_SPACE_AFTER_ATTRIBUTE,
+  LONE_TEXT_SPACE_BEFORE_ATTRIBUTE,
+  foldLoneTexts,
+} from './lone-texts.js';
 import type { Dependency } from './static-blocks.js';
 
 const FILE = '/proj/src/app/card.ts';
@@ -54,8 +60,8 @@ const statementsOf = (code: string, flag: 1 | 2): string[] =>
     .map((line) => line.trim())
     .filter(Boolean);
 
-const attribute = (value: string) =>
-  `i0.ɵɵattribute("${LONE_TEXT_ATTRIBUTE}", ${value});`;
+const attribute = (value: string, name = LONE_TEXT_ATTRIBUTE) =>
+  `i0.ɵɵattribute("${name}", ${value});`;
 
 const LONE = component({
   creation: [
@@ -184,21 +190,35 @@ describe('foldLoneTexts', () => {
     ]);
   });
 
-  it('drops whitespace around the value, which the runtime trims anyway', () => {
-    const folded = fold(
-      component({
-        creation: [
-          'i0.ɵɵelementStart(0, "text");',
-          'i0.ɵɵtext(1);',
-          'i0.ɵɵelementEnd();',
-        ],
-        update: [
-          'i0.ɵɵadvance();',
-          'i0.ɵɵtextInterpolate1(" ", ctx.a(), "\\n ");',
-        ],
-      }),
-    );
-    expect(statementsOf(folded, 2)).toEqual([attribute('ctx.a()')]);
+  // Whitespace is a space once the runtime collapses it, which a lone text
+  // loses but a <text> in another text keeps beside the runs around it.
+  it('names the sides of the value that had whitespace', () => {
+    const interpolated = (call: string) =>
+      statementsOf(
+        fold(
+          component({
+            creation: [
+              'i0.ɵɵelementStart(0, "text");',
+              'i0.ɵɵtext(1);',
+              'i0.ɵɵelementEnd();',
+            ],
+            update: ['i0.ɵɵadvance();', call],
+          }),
+        ),
+        2,
+      );
+    expect(
+      interpolated('i0.ɵɵtextInterpolate1(" ", ctx.a(), "\\n ");'),
+    ).toEqual([attribute('ctx.a()', LONE_TEXT_SPACES_ATTRIBUTE)]);
+    expect(interpolated('i0.ɵɵtextInterpolate1(" ", ctx.a(), "");')).toEqual([
+      attribute('ctx.a()', LONE_TEXT_SPACE_BEFORE_ATTRIBUTE),
+    ]);
+    expect(interpolated('i0.ɵɵtextInterpolate1("", ctx.a(), " ");')).toEqual([
+      attribute('ctx.a()', LONE_TEXT_SPACE_AFTER_ATTRIBUTE),
+    ]);
+    expect(interpolated('i0.ɵɵtextInterpolate1("", ctx.a(), "");')).toEqual([
+      attribute('ctx.a()'),
+    ]);
   });
 
   it('keeps the listeners of the <text>', () => {
@@ -426,7 +446,9 @@ describe('foldLoneTexts', () => {
         update: ['i0.ɵɵadvance();', 'i0.ɵɵtextInterpolate1(" ", ctx.a());'],
       }),
     );
-    expect(statementsOf(folded, 2)).toEqual([attribute('ctx.a()')]);
+    expect(statementsOf(folded, 2)).toEqual([
+      attribute('ctx.a()', LONE_TEXT_SPACE_BEFORE_ATTRIBUTE),
+    ]);
   });
 
   describe('leaves the template', () => {
@@ -532,7 +554,7 @@ describe('foldLoneTexts', () => {
     });
   });
 
-  it('has the runtime’s attribute name', () => {
+  it('has the runtime’s attribute names', () => {
     const source = fs.readFileSync(
       path.join(
         import.meta.dirname,
@@ -540,8 +562,13 @@ describe('foldLoneTexts', () => {
       ),
       'utf-8',
     );
-    expect(source).toContain(
-      `export const LONE_TEXT_ATTRIBUTE = '${LONE_TEXT_ATTRIBUTE}';`,
-    );
+    for (const [name, value] of Object.entries({
+      LONE_TEXT_ATTRIBUTE,
+      LONE_TEXT_SPACE_BEFORE_ATTRIBUTE,
+      LONE_TEXT_SPACE_AFTER_ATTRIBUTE,
+      LONE_TEXT_SPACES_ATTRIBUTE,
+    })) {
+      expect(source).toContain(`export const ${name} = '${value}';`);
+    }
   });
 });

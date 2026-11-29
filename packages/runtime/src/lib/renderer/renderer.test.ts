@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { globalEvents } from '../global-events';
 import { InMemoryDocument } from '../testing/in-memory-document';
 import { InMemoryElement } from '../testing/in-memory-element';
-import { LONE_TEXT_ATTRIBUTE } from './lone-text';
+import {
+  LONE_TEXT_ATTRIBUTE,
+  LONE_TEXT_SPACES_ATTRIBUTE,
+  LONE_TEXT_SPACE_AFTER_ATTRIBUTE,
+  LONE_TEXT_SPACE_BEFORE_ATTRIBUTE,
+} from './lone-text';
 import { LynxRenderer } from './renderer';
 
 const createRenderer = () => {
@@ -317,6 +322,35 @@ describe('LynxRenderer', () => {
 
       expect(el.setLoneText).toHaveBeenCalledWith(' a b ');
       expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('gives a lone text the spaces its attribute names, collapsed with its own', () => {
+      const { renderer } = createRenderer();
+      const el = Object.assign(new InMemoryElement(), {
+        setLoneText: vi.fn(),
+      });
+
+      renderer.setAttribute(el, LONE_TEXT_SPACE_BEFORE_ATTRIBUTE, 'a');
+      renderer.setAttribute(el, LONE_TEXT_SPACE_AFTER_ATTRIBUTE, 'b');
+      renderer.setAttribute(el, LONE_TEXT_SPACES_ATTRIBUTE, ' c ');
+      renderer.removeAttribute(el, LONE_TEXT_SPACES_ATTRIBUTE);
+
+      expect(el.setLoneText.mock.calls).toEqual([
+        [' a'],
+        ['b '],
+        [' c '],
+        [' '],
+      ]);
+    });
+
+    it('sets an attribute named like a lone text’s as any other', () => {
+      const { renderer } = createRenderer();
+      const el = new InMemoryElement();
+      const spy = vi.spyOn(el, 'setAttribute');
+
+      renderer.setAttribute(el, 'ng-lynx-text-other', 'x');
+
+      expect(spy).toHaveBeenCalledWith('ng-lynx-text-other', 'x');
     });
 
     it('sets a lone text as `text` on an element without lone texts', () => {

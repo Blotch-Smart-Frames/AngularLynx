@@ -359,6 +359,23 @@ class ProjectedLoneHost {
   readonly label = signal('');
 }
 
+/**
+ * `<text>A<text> {{ label() }} </text>C</text>` as the build plugin
+ * compiles it: the inner text's whitespace is in its attribute's name.
+ */
+@Component({
+  selector: 'spaced-lone-host',
+  standalone: true,
+  encapsulation: ViewEncapsulation.None,
+  schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  template: `<text class="outer"
+    >A<text class="inner" [attr.ng-lynx-text-spaces]="label()"></text>C</text
+  >`,
+})
+class SpacedLoneHost {
+  readonly label = signal<string | null>('B');
+}
+
 describe('inline text whitespace normalization', () => {
   beforeAll(() => {
     TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
@@ -1054,6 +1071,31 @@ describe('inline text whitespace normalization', () => {
       expect(native('inner').attrs.get('text') ?? null).toBeNull();
       expect(childTexts(native('inner'))).toEqual(['raw-text:inside']);
       expect(renderedText('wrap')).toBe('inside');
+    });
+
+    it('keeps the spaces around its value beside the runs of another text', () => {
+      const fixture = TestBed.createComponent(SpacedLoneHost);
+      fixture.detectChanges();
+      expect(renderedText('outer')).toBe('A B C');
+
+      // An interpolation of null shows the spaces around it alone.
+      fixture.componentInstance.label.set(null);
+      fixture.detectChanges();
+      expect(renderedText('outer')).toBe('A C');
+    });
+
+    it('loses the spaces around its value alone in its <text>', () => {
+      const doc = new LynxDocument();
+      doc.createRootElement();
+      const renderer = TestBed.inject(RendererFactory2).createRenderer(
+        null,
+        null,
+      );
+      const lone = doc.createElement('text') as any;
+      doc.page.appendChild(lone);
+      renderer.setAttribute(lone, 'ng-lynx-text-spaces', 'B');
+      cycle();
+      expect((lone.element as FakeEl).attrs.get('text')).toBe('B');
     });
 
     it('becomes a run when its <text> goes in another text', () => {

@@ -15,7 +15,7 @@ import styles from './index.module.scss';
  */
 const features = [
   { label: 'Signals', link: '/guide/concepts/signals' },
-  { label: 'Routing', link: '/guide/routing' },
+  { label: 'Routing', link: '/guide/routing/' },
   { label: 'Forms', link: '/guide/forms' },
   { label: '@defer', link: '/guide/defer' },
   { label: 'HTTP', link: '/guide/http' },
@@ -31,7 +31,7 @@ const features = [
   { label: 'Overlays', link: '/guide/overlays' },
   { label: 'Accessibility', link: '/guide/accessibility' },
   { label: 'Storage', link: '/guide/persistent-storage' },
-  { label: 'i18n', link: '/guide/i18n' },
+  { label: 'i18n', link: '/guide/i18n/' },
   { label: 'Canvas & WebGL', link: '/api/elements/canvas' },
   { label: 'Main-thread scripts', link: '/guide/main-thread/' },
   { label: 'Native modules', link: '/api/angular-lynx/native-module' },

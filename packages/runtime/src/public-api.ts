@@ -59,6 +59,16 @@ export type {
 export { LynxFont } from './lib/font';
 export { LynxHaptics } from './lib/haptics';
 export type { HapticImpactStyle, HapticNotificationType } from './lib/haptics';
+export { LynxMotion } from './lib/motion';
+export type {
+  LynxAcceleration,
+  LynxHeading,
+  LynxMotionAvailability,
+  LynxMotionOptions,
+  LynxOrientation,
+  LynxRotationRate,
+  LynxShakeOptions,
+} from './lib/motion';
 export { reportFullyDrawn } from './lib/fully-drawn';
 export {
   FILE_PICKER_MAX_BYTES,
@@ -282,8 +292,20 @@ export type {
 } from './lib/resource-prefetch';
 export { LynxSessionStorage } from './lib/session-storage';
 export type { SessionStorageSubscription } from './lib/session-storage';
+export { LynxPhotoLibrary, PhotoLibraryError } from './lib/photo-library';
+export type {
+  PhotoLibraryErrorCode,
+  PhotoLibraryFile,
+  PhotoLibraryPermission,
+} from './lib/photo-library';
 export { LynxShare, ShareError } from './lib/share';
 export type { ShareData, ShareErrorCode, ShareFile } from './lib/share';
+export { LynxShareTarget } from './lib/share-target';
+export type {
+  ReceivedShare,
+  ReceivedShareFile,
+  ShareTargetHandler,
+} from './lib/share-target';
 export { LynxStoreReview } from './lib/store-review';
 export { LynxTracking } from './lib/tracking';
 export type { TrackingStatus } from './lib/tracking';
@@ -319,6 +341,8 @@ export type {
   AppleSignInResult,
   AppleSignInScope,
 } from './lib/apple-sign-in';
+export { LynxWifi, WifiError } from './lib/wifi';
+export type { WifiErrorCode, WifiJoinOptions, WifiNetwork } from './lib/wifi';
 export { LynxBackButton } from './lib/back-button';
 export { BiometricsError, LynxBiometrics } from './lib/biometrics';
 export type {

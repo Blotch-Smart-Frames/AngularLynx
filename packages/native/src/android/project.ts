@@ -10,6 +10,7 @@ import path from 'node:path';
 
 import {
   type NativeFeatures,
+  leaveOutWifi,
   removeMarkedLines,
   removeTemplateFiles,
 } from '../features.ts';
@@ -52,8 +53,10 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * permission, and the Bluetooth module only in an app with the `bluetooth`
  * permission. The store review module stays only in an app with
  * `storeReview`, the calendar module only in one with `calendar`, the
- * tracking module only in one with `permissions.tracking`, and the NFC
- * module only in one with `permissions.nfc`.
+ * tracking module only in one with `permissions.tracking`, the NFC module
+ * only in one with `permissions.nfc`, the motion module only in one with
+ * `motion`, and the Wi-Fi module only in one with `wifi`, with only the parts
+ * it turns on.
  */
 export const androidGenerator: PlatformGenerator = {
   configure: (dir, app, projectRoot) => {
@@ -67,6 +70,7 @@ export const androidGenerator: PlatformGenerator = {
     manifest = replaceMarker(manifest, 'permissions', permissionEntries(app));
     manifest = replaceMarker(manifest, 'deep-links', deepLinkEntries(app));
     manifest = replaceMarker(manifest, 'queries', queriesEntries(app));
+    manifest = replaceMarker(manifest, 'share-target', shareTargetEntries(app));
     writeFileSync(manifestPath, manifest);
 
     // The template's shortcuts.xml is an empty list, which an app without
@@ -104,6 +108,14 @@ export const androidGenerator: PlatformGenerator = {
 
     writeAndroidIcon(dir, app, projectRoot);
     writeAndroidSplash(dir, app, projectRoot);
+
+    // The types ShareTargetModule checks each shared file against.
+    if (app.shareTarget) {
+      writeFileSync(
+        path.join(dir, SHARE_TARGET_STRINGS),
+        shareTargetStringsXml(app.shareTarget.mimeTypes),
+      );
+    }
 
     // The prompt's subtitle when the app gives none, as iOS shows
     // NSFaceIDUsageDescription. leaveOut deletes the file without it.
@@ -164,6 +176,20 @@ export const androidGenerator: PlatformGenerator = {
         'calendar',
       );
     }
+    // An app that isn't a share target (angular.json's `shareTarget`) has
+    // no intent filters for it (configure writes none), and leaves out the
+    // module, its types and MainActivity's lines that hand it the intents
+    // (`// angular-lynx:share-target`).
+    if (!app.shareTarget) {
+      removeTemplateFiles(dir, [
+        ANDROID_SHARE_TARGET_SOURCE,
+        SHARE_TARGET_STRINGS,
+      ]);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'share-target',
+      );
+    }
     // As on iOS, an app that doesn't say why it tracks
     // (`permissions.tracking`) leaves out the module, the lines that register
     // it and Play's advertising ID library (`// angular-lynx:tracking`),
@@ -183,6 +209,40 @@ export const androidGenerator: PlatformGenerator = {
       removeMarkedLines(
         path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
         'nfc',
+      );
+    }
+    // The photo library module, and the lines that register it, are only
+    // for an app that asks for savePhotos.
+    if (!app.permissions.savePhotos) {
+      removeTemplateFiles(
+        dir,
+        ANDROID_PHOTO_LIBRARY_SOURCES.map((file) =>
+          path.join(SHELL_SOURCES, file),
+        ),
+      );
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'photo-library',
+      );
+    }
+    // As on iOS, an app keeps only the Wi-Fi code of the parts of `wifi` it
+    // turns on, and none, nor MainActivity's lines that register the module
+    // (`// angular-lynx:wifi`), without either.
+    if (!app.wifi.join && !app.wifi.readCurrentNetwork) {
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'wifi',
+      );
+    }
+    leaveOutWifi(dir, app.wifi, ANDROID_WIFI_SOURCE);
+    // As on iOS, an app that doesn't read the motion sensors leaves the
+    // module out, with the lines in MainActivity that register it
+    // (`// angular-lynx:motion`).
+    if (!app.motion) {
+      removeTemplateFiles(dir, [ANDROID_MOTION_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'motion',
       );
     }
     leaveOutCanvas(dir, features);
@@ -218,6 +278,9 @@ const SHELL_SOURCES = 'app/src/main/java/dev/angularlynx/shell';
 /** The module behind `LynxStoreReview`, which only `storeReview` keeps. */
 export const ANDROID_STORE_REVIEW_SOURCE = `${SHELL_SOURCES}/StoreReviewModule.kt`;
 
+/** The module behind `LynxWifi`, which only `wifi` keeps. */
+export const ANDROID_WIFI_SOURCE = `${SHELL_SOURCES}/WifiModule.kt`;
+
 /** The module behind `LynxCalendar`, which only `calendar` keeps. */
 export const ANDROID_CALENDAR_SOURCE = `${SHELL_SOURCES}/CalendarModule.kt`;
 
@@ -248,6 +311,9 @@ const ANDROID_STORE_REVIEW_MARKED = [
   'app/build.gradle.kts',
 ];
 
+/** The module behind `LynxMotion`, which only `motion` keeps. */
+export const ANDROID_MOTION_SOURCE = `${SHELL_SOURCES}/MotionModule.kt`;
+
 /**
  * The shell's biometrics module, `AngularLynxBiometrics` (LynxBiometrics, and
  * the values LynxSecureStorage keeps behind a fingerprint or a face), which
@@ -260,6 +326,12 @@ export const ANDROID_BIOMETRICS_SOURCES = ['BiometricsModule.kt'] as const;
  * which only an app with `filePicker` keeps.
  */
 export const ANDROID_FILE_PICKER_SOURCES = ['FilePickerModule.kt'] as const;
+
+/**
+ * The shell's photo library module, `AngularLynxPhotoLibrary`
+ * (LynxPhotoLibrary), which only an app with `permissions.savePhotos` keeps.
+ */
+export const ANDROID_PHOTO_LIBRARY_SOURCES = ['PhotoLibraryModule.kt'] as const;
 
 /** The prompt's default reason, from `permissions.biometrics`. */
 const BIOMETRICS_STRINGS = `${RESOURCES}/values/biometrics.xml`;
@@ -351,15 +423,47 @@ export const properties = (app: ResolvedApp): string =>
     '',
   ].join('\n');
 
+/**
+ * The manifest permissions `LynxWifi`'s parts need, all granted at install:
+ * reading the network (`WifiManager.getConnectionInfo`, with the location
+ * permission `permissions.location` adds) and joining one
+ * (`WifiNetworkSuggestion`, and `ConnectivityManager.requestNetwork` for a
+ * `WifiNetworkSpecifier`).
+ */
+const wifiPermissions = (app: ResolvedApp): readonly string[] => [
+  ...(app.wifi.readCurrentNetwork
+    ? [
+        'android.permission.ACCESS_WIFI_STATE',
+        'android.permission.ACCESS_NETWORK_STATE',
+      ]
+    : []),
+  ...(app.wifi.join
+    ? [
+        'android.permission.ACCESS_WIFI_STATE',
+        'android.permission.CHANGE_WIFI_STATE',
+        'android.permission.ACCESS_NETWORK_STATE',
+        'android.permission.CHANGE_NETWORK_STATE',
+      ]
+    : []),
+];
+
 export const permissionEntries = (app: ResolvedApp): string => {
   const entries = Object.keys(app.permissions).map(
     (permission) => PERMISSION_MAP[permission as keyof typeof PERMISSION_MAP],
   );
   const features = [
-    ...new Set(entries.flatMap((entry) => entry.androidFeatures ?? [])),
+    ...new Set([
+      ...entries.flatMap((entry) => entry.androidFeatures ?? []),
+      ...(app.wifi.join || app.wifi.readCurrentNetwork
+        ? ['android.hardware.wifi']
+        : []),
+    ]),
   ];
   return [
-    ...usesPermissions(entries.flatMap((entry) => entry.android)),
+    ...usesPermissions([
+      ...entries.flatMap((entry) => entry.android),
+      ...wifiPermissions(app),
+    ]),
     ...features.map(
       (name) =>
         `<uses-feature android:name="${escapeXml(name)}" android:required="false" />`,
@@ -447,6 +551,57 @@ export const deepLinkEntries = (app: ResolvedApp): string =>
           ),
           '</intent-filter>',
         ]),
+  ].join('\n');
+
+/** The module behind `LynxShareTarget`, which only `shareTarget` keeps. */
+export const ANDROID_SHARE_TARGET_SOURCE = `${SHELL_SOURCES}/ShareTargetModule.kt`;
+
+/** `shareTarget.mimeTypes`, which ShareTargetModule reads. */
+const SHARE_TARGET_STRINGS = 'app/src/main/res/values/share_target.xml';
+
+/**
+ * The intent filters that put the app in other apps' share sheets for
+ * `shareTarget.mimeTypes`: one for a share of one thing (`ACTION_SEND`) and
+ * one for several (`ACTION_SEND_MULTIPLE`), each with every type.
+ *
+ * Android shares a link as text: Chrome sends a page's URL as `text/plain`,
+ * and few apps send `text/uri-list`. So `text/uri-list` keeps its own type
+ * and also takes `text/plain`, and ShareTargetModule hands the app only the shares whose
+ * text is one link when `text/plain` itself isn't listed.
+ */
+export const shareTargetEntries = (app: ResolvedApp): string => {
+  if (!app.shareTarget) return '';
+  const types = [
+    ...new Set(
+      app.shareTarget.mimeTypes.flatMap((type) =>
+        type === 'text/uri-list' ? ['text/uri-list', 'text/plain'] : [type],
+      ),
+    ),
+  ];
+  return ['SEND', 'SEND_MULTIPLE']
+    .flatMap((action) => [
+      '<intent-filter>',
+      `    <action android:name="android.intent.action.${action}" />`,
+      '    <category android:name="android.intent.category.DEFAULT" />',
+      ...types.map(
+        (type) => `    <data android:mimeType="${escapeXml(type)}" />`,
+      ),
+      '</intent-filter>',
+    ])
+    .join('\n');
+};
+
+/** res/values/share_target.xml: the types the app takes, for ShareTargetModule. */
+export const shareTargetStringsXml = (mimeTypes: readonly string[]): string =>
+  [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<!-- Written by @blotch/angular-lynx-native from shareTarget in angular.json. -->',
+    '<resources>',
+    '    <string-array name="angular_lynx_share_mime_types" translatable="false">',
+    ...mimeTypes.map((type) => `        <item>${escapeXml(type)}</item>`),
+    '    </string-array>',
+    '</resources>',
+    '',
   ].join('\n');
 
 /** What an intent filter for links a browser can follow opens on. */

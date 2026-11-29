@@ -69,11 +69,11 @@ Tap the title to see the year's months. Tap it again to see a list of years.
 
 ### Languages
 
-The calendar writes every word from Angular's `LOCALE_ID`: the title, the weekdays and what screen readers say for each day. Set `LOCALE_ID` with [`provideLocale()`](/guide/i18n#set-up), and register each language's data with [`registerLocaleData()`](https://angular.dev/api/common/registerLocaleData). It doesn't need the [`intl` build option](/guide/i18n#use-intl).
+The calendar writes every word from Angular's `LOCALE_ID`: the title, the weekdays and what screen readers say for each day. Set `LOCALE_ID` with [`provideLocale()`](/guide/i18n/#set-up), and register each language's data with [`registerLocaleData()`](https://angular.dev/api/common/registerLocaleData). It doesn't need the [`intl` build option](/guide/i18n/intl).
 
 The title follows the locale's own order: `November 2026` in English, `2026年11月` in Japanese.
 
-The arrows' screen reader labels are inputs. Mark them for [translation](/guide/i18n#mark-text-for-translation) like any other attribute:
+The arrows' screen reader labels are inputs. Mark them for [translation](/guide/i18n/#mark-text-for-translation) like any other attribute:
 
 ```angular-html
 <ui-calendar
@@ -135,4 +135,4 @@ expect(
 ## Related
 
 - [Date Picker](/dolan/date-picker): a field that opens a calendar in a sheet
-- [Internationalization](/guide/i18n)
+- [Internationalization](/guide/i18n/)

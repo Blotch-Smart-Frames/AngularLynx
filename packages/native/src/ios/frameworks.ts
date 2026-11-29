@@ -106,7 +106,17 @@ export const resolveLynxFrameworks = async (
   const dir = path.join(cacheRoot(), `${LYNX_IOS.version}-${LYNX_IOS.build}`);
   const frameworks = path.join(dir, 'LynxFrameworks');
   if (existsSync(path.join(dir, '.complete'))) {
-    return frameworks;
+    // .complete says the download finished, not that the folder is still
+    // whole: before issue #1000, a build script deleted every file in it
+    // through a symlink and left the marker, and every iOS build then failed
+    // on a missing Info.plist. A damaged cache is downloaded again.
+    const missing = missingFiles(frameworks);
+    if (missing.length === 0) {
+      return frameworks;
+    }
+    log(
+      `The cached Lynx ${LYNX_IOS.version} frameworks for iOS are missing ${missing.join(', ')}; downloading them again`,
+    );
   }
   if (!LYNX_IOS.sha256) {
     throw new Error(
@@ -150,17 +160,7 @@ export const resolveLynxFrameworks = async (
 };
 
 const assertComplete = (dir: string, source: string) => {
-  const missing = [
-    ...IOS_FRAMEWORKS.filter(
-      (name) =>
-        !existsSync(path.join(dir, `${name}.xcframework`, 'Info.plist')),
-    ).map((name) => `${name}.xcframework`),
-    // A folder from before ANGLE (build 2) has every Lynx framework but
-    // these, and the shell wouldn't compile against it.
-    ...(existsSync(path.join(dir, ANGLE_IOS_HEADERS, 'EGL/egl.h'))
-      ? []
-      : [ANGLE_IOS_HEADERS]),
-  ];
+  const missing = missingFiles(dir);
   if (missing.length > 0) {
     throw new Error(`${source} is missing ${missing.join(', ')}.`);
   }
@@ -183,6 +183,20 @@ const assertComplete = (dir: string, source: string) => {
     );
   }
 };
+
+/**
+ * What a frameworks folder lacks of what the shell links and compiles against.
+ */
+const missingFiles = (dir: string): string[] => [
+  ...IOS_FRAMEWORKS.filter(
+    (name) => !existsSync(path.join(dir, `${name}.xcframework`, 'Info.plist')),
+  ).map((name) => `${name}.xcframework`),
+  // A folder from before ANGLE (build 2) has every Lynx framework but
+  // these, and the shell wouldn't compile against it.
+  ...(existsSync(path.join(dir, ANGLE_IOS_HEADERS, 'EGL/egl.h'))
+    ? []
+    : [ANGLE_IOS_HEADERS]),
+];
 
 /** The Lynx version a frameworks folder was built from, if it says. */
 export const readFrameworksVersion = (dir: string): string | undefined => {

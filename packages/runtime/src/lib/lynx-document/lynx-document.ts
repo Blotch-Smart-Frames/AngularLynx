@@ -179,6 +179,11 @@ export class LynxDocument implements LynxDocumentBase {
   }
   createText(value: string): LynxElement {
     scheduleSettleFlushForNewElement();
+    // Its native element waits for its parent: alone in a <text>, it's drawn
+    // as the <text>'s `text` attribute and has none (see LynxElement's
+    // #folded). Lynx for Web's <x-text> draws no `text` attribute, and a
+    // server render's snapshot has a raw-text for each.
+    if (!__WEB__ && !__ENABLE_SSR__) return LynxElement.rawText(value);
     const text = __CreateRawText(value);
     const lynxElement = new LynxElement(text);
     // Its native element is in no tree yet (see LynxElement's #unplaced).

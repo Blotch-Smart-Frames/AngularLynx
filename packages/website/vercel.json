@@ -125,7 +125,7 @@
     },
     {
       "source": "/examples/tab-navigation",
-      "destination": "/guide/routing",
+      "destination": "/guide/routing/tabs",
       "permanent": true
     },
     {

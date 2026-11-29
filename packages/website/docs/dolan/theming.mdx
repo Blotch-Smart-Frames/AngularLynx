@@ -21,7 +21,7 @@ page {
 - Each token holds a complete `rgba()` color. `tailwind.css` (or, on Tailwind 3, `tailwind-plugin.ts`) maps the classes straight to the variable: `bg-primary` becomes `background-color: var(--primary)`.
 - `dolan init` copied both files into `src/styles/`. They're yours to edit.
 
-The tokens are complete colors because of how Lynx parses them. Lynx accepts only comma-separated `hsl()`, while the usual shadcn/ui setup produces space-separated `hsl(var(--x) / 1)`. Lynx drops that value without a warning, and the element renders transparent. See [CSS on Lynx](/guide/styling) for the other color rules.
+The tokens are complete colors because of how Lynx parses them. Lynx accepts only comma-separated `hsl()`, while the usual shadcn/ui setup produces space-separated `hsl(var(--x) / 1)`. Lynx drops that value without a warning, and the element renders transparent. See [CSS on Lynx](/guide/styling/) for the other color rules.
 
 ## Opacity modifiers
 
@@ -44,18 +44,18 @@ page {
 
 - `bg-primary` reads `--primary`: `background-color: var(--primary)`.
 - `bg-primary/50` reads `--primary-rgb`: `background-color: rgba(var(--primary-rgb), 0.5)`. Tailwind 4 writes the modifier as `color-mix()`, which Lynx can't read, and the build turns it into the same `rgba()`.
-- **Keep each pair the same color.** If you change `--primary`, change `--primary-rgb` too. [`dolan doctor`](/dolan/cli#doctor) warns when a pair doesn't match.
+- **Keep each pair the same color.** If you change `--primary`, change `--primary-rgb` too. [`dolan doctor`](/dolan/cli/#doctor) warns when a pair doesn't match.
 - **Write the channels with commas.** Lynx fills `rgba()` with the variable's text before it reads the color, so `24, 24, 27` becomes three arguments.
 
 `--destructive-subtle` (a faint red) and `--glass-dim` (black at 35%) are already translucent, so they have no twin and take no modifier.
 
 ### Themes from before a component's colors
 
-Some components read colors the theme gained after you may have copied it: [Glass](/dolan/glass) reads the `glass-*` colors. `dolan update` adds them if you never edited the theme. If you did, [`dolan doctor`](/dolan/cli#doctor) lists the variables your theme lacks, with the lines to add, and the colors your `tailwind.css` or plugin doesn't map.
+Some components read colors the theme gained after you may have copied it: [Glass](/dolan/glass) reads the `glass-*` colors. `dolan update` adds them if you never edited the theme. If you did, [`dolan doctor`](/dolan/cli/#doctor) lists the variables your theme lacks, with the lines to add, and the colors your `tailwind.css` or plugin doesn't map.
 
 ### Themes from before opacity modifiers
 
-Themes copied by an older dolan have no `-rgb` variables. [`dolan update`](/dolan/cli#update) brings them in if you never edited the theme, and keeps your files if you did. Without the twins, the plain classes still work, and a modifier draws nothing. [`dolan doctor`](/dolan/cli#doctor) lists the missing twins with the line to add.
+Themes copied by an older dolan have no `-rgb` variables. [`dolan update`](/dolan/cli/updates#update) brings them in if you never edited the theme, and keeps your files if you did. Without the twins, the plain classes still work, and a modifier draws nothing. [`dolan doctor`](/dolan/cli/#doctor) lists the missing twins with the line to add.
 
 ## Tokens
 
@@ -147,7 +147,7 @@ page {
 
 - Change the same tokens in `dark.css`.
 - Charts and icons draw with a TypeScript copy of these colors, because Lynx's SVG renderer can't read CSS variables. Pass your new values to `provideChartTheme()` (see [Chart](/dolan/chart)) and `provideIconTheme()` (see [Icon](/dolan/icon#dark-mode)). The icon copy also colors Spinner and Pagination's arrows.
-- [`dolan update`](/dolan/cli#update) merges theme changes too, so your edits survive updates.
+- [`dolan update`](/dolan/cli/updates#update) merges theme changes too, so your edits survive updates.
 
 ### Add a token
 
@@ -270,7 +270,7 @@ Generated from `default.css` and `dark.css`. Each opaque color also has a `-rgb`
 ## Related
 
 - [UI Components](/dolan/): install the theme with `dolan init`
-- [CSS on Lynx](/guide/styling): color formats and other CSS differences
+- [CSS on Lynx](/guide/styling/): color formats and other CSS differences
 - [Tailwind CSS](/guide/tailwindcss): the Tailwind setup the theme builds on
 - [Dark mode](/guide/dark-mode): switching themes at runtime
 - [Dynamic Color](/dolan/dynamic-color): the wallpaper's colors on Android

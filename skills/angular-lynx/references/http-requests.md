@@ -185,12 +185,76 @@ export(): void {
 ```
 
 - **`text` and `url`** work too, alone or with files; `url` must be absolute. Nothing to share, a file without a name or a relative URL rejects with a `TypeError`.
-- **iOS Save Image** adds an image to Photos. iOS asks the person first, with angular.json's `permissions.savePhotos` reason (default "Saves the images you choose to your photo library."); `ng build --platform` always writes one, since iOS ends an app without it.
+- **iOS Save Image** adds an image to Photos. iOS asks the person first, with angular.json's `permissions.savePhotos` reason (default "Saves the images you choose to your photo library."); `ng build --platform` always writes one, since iOS ends an app without it. To save without the sheet, see [Save to the photo library](#save-to-the-photo-library).
 - **Android can't tell whether sharing finished:** `share()` resolves `true` as soon as the person picks an app, and `false` when they close the sheet, including with its own Copy button.
 - **Web preview:** the page's `navigator.share()`; a browser that can't share files downloads them and resolves `true`. Call it from a tap handler with the files ready.
 - **Rejects with `ShareError`**, `code` `unavailable` (Lynx Explorer, specs, or a browser that can't share text or links) or `failed` (couldn't open, already open, browser refused).
 - **Specs:** provide a stand-in: `{ provide: LynxShare, useValue: { share: async (data) => true } }`.
 - **Your own native app** registers an `AngularLynxShare` module with `share(request, callback)`, where `request` is `{ files: [{ base64, name, type }], title?, text?, url? }`, calling back `{ shared }` or `{ error, message }`: see the website's "Embed in a Native App" guide.
+
+## Receive shares from other apps
+
+`LynxShareTarget` puts the app in other apps' share sheets ("Share to …") and hands over what the person shares. It's opt-in: set `"shareTarget": { "mimeTypes": [...] }` in the build target's options (`text/plain`, `text/uri-list`, `image/*`, `video/*`, `application/pdf`, ...). Register the handler somewhere created as the app starts, such as a root service, so the share that starts the app reaches it:
+
+```typescript
+import { Injectable, inject, signal } from '@angular/core';
+import { LynxShareTarget, type ReceivedShare } from '@blotch/angular-lynx';
+
+@Injectable({ providedIn: 'root' })
+export class Inbox {
+  readonly items = signal<readonly ReceivedShare[]>([]);
+
+  constructor() {
+    inject(LynxShareTarget).onShare((share) =>
+      this.items.update((items) => [...items, share]),
+    );
+  }
+}
+
+// providedIn: 'root' makes Inbox only when something injects it: the root
+// component does, so the handler is there as the app starts.
+export class App {
+  readonly #inbox = inject(Inbox);
+}
+```
+
+- **`ReceivedShare`** is `{ files, title?, text?, url? }`, a `ShareData` with each file `{ blob, name, type, size }`, so `file.blob` goes as a request body (with its `type` as the `Content-Type`; `FormData` bodies throw) or on to `LynxShare` as it is.
+- **Every handler registered when a share arrives gets it**, so handlers registered as the service starts all get the share that started the app. A share that arrives while none is registered waits for the first one alone, called after the registering code finishes. `onShare()` returns a remover, a handler registered in an injection context goes with it, and an async handler's rejection goes to `ErrorHandler`.
+- **iOS** runs a Share Extension, which can't run Angular: it copies the share to the app's App Group (`group.<appId>`) and opens the app. App Groups need `ios.teamId` with a paid team; the Simulator needs none. iOS lists apps by kind (text, link, image, video, file), so a non-media type such as `application/pdf` offers the app for any file, and the extension drops the files of other types.
+- **Android** gets intent filters. It shares a link as text: a share whose text is one link with `://` arrives as `url` when the app takes `text/uri-list` (`mimeTypes` lists it, `text/*` or `*/*`); a `mailto:` or `tel:` link stays text, so it arrives only when the app takes `text/plain`. An app that takes `text/plain` but not `text/uri-list` gets a link as `text`, on iOS too.
+- **20 MiB of files per share at most**: the bytes cross as base64, and a file that doesn't fit is left out.
+- **Nothing arrives** in the web preview, Lynx Explorer or an app without the option. **Specs:** `await receiveShare({ text, url, title, files: [{ blob, name }] })` from the testing library.
+
+## Save to the photo library
+
+Lynx has no photo library API. `LynxPhotoLibrary.save()` adds an image or a video to it in one tap, without the share sheet, and resolves with the new item's ID. It's opt-in: set `"permissions": { "savePhotos": "Save your edits to Photos" }` in the build target's options in angular.json. Without it the app has no photo library code, and `save()` rejects with `unavailable`.
+
+```typescript
+import { LynxPhotoLibrary, PhotoLibraryError } from '@blotch/angular-lynx';
+
+readonly photos = inject(LynxPhotoLibrary);
+
+async saveEdit(blob: Blob): Promise<void> {
+  try {
+    await this.photos.save({ blob, name: 'edit.jpg' });
+  } catch (error) {
+    if (error instanceof PhotoLibraryError && error.code === 'permission-denied') {
+      this.askForSettings.set(true); // only Settings can change it now
+      return;
+    }
+    throw error;
+  }
+}
+```
+
+- **What it takes:** `{ blob, name? }`, an image or a video by the Blob's `type`, or the name's extension when the Blob has none. A `PickedImage` and a canvas's `toBlob()` Blob both work. Anything else rejects with `unsupported-type`.
+- **iOS** asks for add-only access the first time, with the `savePhotos` reason; the app can't read the library with it. The ID is the `PHAsset`'s local identifier.
+- **Android 10 and later** need no permission: it goes into `Pictures/<app name>` or `Movies/<app name>`, and the ID is a `content://` URI. **Android 7 to 9 aren't supported yet:** `save()` rejects with `unavailable` there.
+- **`addPermission`** is a signal of `granted`, `limited`, `denied`, `undetermined` or `unsupported`, read when the service is first injected and after each save. Use it to show a Settings hint after a no; `save()` asks by itself when it's `undetermined`.
+- **Rejects with `PhotoLibraryError`**, `code` `permission-denied`, `unsupported-type`, `unavailable` (no `savePhotos`, Android before 10, Lynx Explorer) or `failed` (couldn't write, such as a full phone).
+- **Web preview:** downloads the file. Call it from a tap handler.
+- **Specs:** the testing library's `savedPhotos()` lists what was saved (`{ id, name, type, bytes }`), and `setPhotoLibraryPermission('denied')`, before `render()`, makes the person say no. Each test starts `undetermined`, and the first save is allowed.
+- **`permissions.photos`** (reading the whole library) is iOS only, and neither this nor `LynxImagePicker` needs it. Android declares nothing for it, since Google Play rejects `READ_MEDIA_IMAGES` without a core need.
 
 ## Scan a QR code or barcode
 

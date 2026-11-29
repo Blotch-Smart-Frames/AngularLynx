@@ -12,7 +12,7 @@ How fast an AngularLynx app starts, how smoothly it scrolls, how much memory and
 
 ## What it shows
 
-Measured on an iPhone 14 Pro, each other app in its own session against AngularLynx. ReactLynx, React Native and Angular Native launched on 17 November 2026 (iOS 27.0.1). The scrolling ran on 27 November, NativeScript Angular on 28 November, Ionic Angular on 28 and 29 November and Flutter on 29 November (iOS 27.2.1). Each number is a median; for a launch, launching the app again right after it last ran.
+Measured on an iPhone 14 Pro, each other app in its own session against AngularLynx. ReactLynx, React Native and Angular Native launched on 17 November 2026 (iOS 27.0.1). The scrolling ran on 27 and 29 November, NativeScript Angular on 28 November, Ionic Angular on 28 and 29 November and Flutter on 29 November (iOS 27.2.1). Each number is a median; for a launch, launching the app again right after it last ran.
 
 - **The first screen is complete sooner than in React Native, Angular Native, NativeScript Angular and Ionic Angular.** AngularLynx's list is drawn about 170 ms after launch. React Native 0.81 takes about 215 ms, React Native 0.88 about 205 ms, Angular Native about 230 ms and NativeScript Angular about 225 ms. In Ionic Angular's session, Ionic Angular took about 340 ms and AngularLynx about 230 ms.
 - **ReactLynx is a little sooner still,** about 175 ms against AngularLynx's 195 ms in their session. Both run on the same Lynx engine in the same native app, so that gap is Angular's own cost.
@@ -24,9 +24,10 @@ Measured on an iPhone 14 Pro, each other app in its own session against AngularL
 - **On 28 November AngularLynx built every screen sooner than NativeScript Angular,** 5,000 views in about 320 ms against 630 ms. AngularLynx's own time for them halved since 17 November, on a newer master and iOS.
 - **Ionic Angular builds text sooner than AngularLynx, and 5,000 views.** 1,500 texts took it about 250 ms against AngularLynx's 335 ms, 5,000 texts 275 ms against 635 ms and 5,000 views 260 ms against 350 ms. AngularLynx was sooner at 1,500 views (225 ms against 245 ms) and at images: 1,500 in 235 ms against 265 ms, 5,000 in 315 ms against 350 ms. Ionic Angular's mark comes from its web page, so it may come before WebKit has drawn every element (see [Limits](#limits)).
 - **Flutter builds every big screen sooner than AngularLynx.** In their session on 29 November, 5,000 views took Flutter about 110 ms against AngularLynx's 270 ms, and 5,000 texts 185 ms against 595 ms.
-- **Scrolling is as smooth as in React Native and ReactLynx:** about 85 frames a second, with next to no [hitches](/guide/glossary#hitch), in all three.
-- **Scrolling takes less CPU than React Native and more than ReactLynx.** AngularLynx spends about 745 ms of CPU on a swipe through new rows. React Native 0.81 spends about 1,055 ms, ReactLynx about 415 ms.
-- **After scrolling, AngularLynx takes less memory than React Native 0.81:** about 72 MB, against 81 MB. ReactLynx takes about 59 MB.
+- **Scrolling is smooth in every app,** with next to no [hitches](/guide/glossary#hitch). Angular Native has the most, 2 ms of them a second of scrolling, which Apple still counts as good.
+- **Every app scrolls at about 85 frames a second except React Native 0.88,** which draws about 110 on the phone's 120 Hz screen. Why it draws more often isn't known yet.
+- **Scrolling takes less CPU than in React Native and Angular Native, and more than in ReactLynx.** AngularLynx spends about 745 ms of CPU on a swipe through new rows. Angular Native spends about 930 ms, React Native 0.88 about 990 ms, React Native 0.81 about 1,055 ms and ReactLynx about 415 ms.
+- **After scrolling, AngularLynx takes less memory than React Native and Angular Native:** about 72 MB, against 81 MB for React Native 0.81 and about 97 MB for both React Native 0.88 and Angular Native. ReactLynx takes about 59 MB.
 - **The download is mid-sized:** 10.1 MB. Ionic Angular's is 1.0 MB, because its screens are a web page that the phone's own WebKit draws. Flutter's is 6.8 MB, NativeScript Angular's 9.5 MB and ReactLynx's 9.0 MB, against 11.1 MB for React Native 0.81, 14.3 MB for Angular Native and 15.2 MB for React Native 0.88.
 
 Android isn't measured yet: it needs a physical phone.
@@ -45,11 +46,11 @@ Each app built to open on a screen of 1,500 or 5,000 plain views, texts or image
 
 Each app launched, then its Pokédex swiped up fast, always further down the list. The first swipe isn't measured; the next ten are. Each swipe brings rows the app hasn't built yet, with their images and types to fetch. About the sixth loads the list's second page.
 
-These runs are newer than the launches: 27 November 2026, on iOS 27.2.1. AngularLynx is the tip of master that day (Angular 22.3.0), ReactLynx is `@lynx-js/react` 0.129.4 and React Native 0.81 is on Expo 54.0.38, all else as in the [version table](#the-app). React Native 0.88 and Angular Native aren't measured scrolling yet.
+These runs are newer than the launches, all on iOS 27.2.1: ReactLynx and React Native 0.81 on 27 November 2026, React Native 0.88 and Angular Native on 29 November. AngularLynx is master from 27 November (Angular 22.3.0): `a5854d36` for the 27 November sessions, `a81a7cf4` for the 29 November ones. ReactLynx is `@lynx-js/react` 0.129.4 and React Native 0.81 is on Expo 54.0.38. React Native 0.88 is 0.88.1 on Expo 58.0.26, and Angular Native is `@ng-native` 0.29.0 on the same Expo, with Angular 22.3.0. All else is as in the [version table](#the-app).
 
 In these runs AngularLynx's app fetched each row's types as its list built the row, while the list scrolled. React Native and ReactLynx fetch every row's types when the row's page arrives. Since 28 November, AngularLynx's app does too.
 
-On the iOS Simulator, that change cut the instructions AngularLynx runs per swipe by about a fifth. The iPhone hasn't been measured again since, so the charts below are from before it.
+On the iOS Simulator, that change cut the instructions AngularLynx runs per swipe by about a fifth. The 29 November sessions still ran AngularLynx's app from before it, so every chart below is.
 
 <ScrollCharts />
 

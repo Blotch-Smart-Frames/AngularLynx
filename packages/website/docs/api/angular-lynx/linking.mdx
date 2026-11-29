@@ -34,7 +34,10 @@ class LynxLinking {}
 | Lynx Explorer                                                    | Rejects with `unavailable` | Rejects with `unavailable` | `false`                    |
 | Unit tests ([testing library](/api/testing-library/#openedurls)) | Records the URL            | Records the URL            | `true`                     |
 
-Links to the app arrive only in the apps `--platform` builds (`ng build` or `ng serve`), from a scheme in angular.json's [`deepLinkSchemes`](/api/build/#native-app-options). In the web preview and Lynx Explorer, [`getInitialURL()`](#lynxlinkinggetinitialurl) is `null` and no [`onURL()`](#lynxlinkingonurl) handler is called; in unit tests, the testing library's [`render()`](/api/testing-library/#rendercomponent-options) starts the app with one (its `initialURL` option), and [`openLink()`](/api/testing-library/#openlink) sends one while it's open.
+Links to the app arrive only in the apps `--platform` builds (`ng build` or `ng serve`), from a scheme in angular.json's [`deepLinkSchemes`](/api/build/#native-app-options).
+
+- **In the web preview and Lynx Explorer**, [`getInitialURL()`](#lynxlinkinggetinitialurl) is `null` and no [`onURL()`](#lynxlinkingonurl) handler is called.
+- **In unit tests**, the testing library's [`render()`](/api/testing-library/#rendercomponent-options) starts the app with one (its `initialURL` option). [`openLink()`](/api/testing-library/#openlink) sends one while it's open.
 
 ### `LynxLinking.openURL()`
 
@@ -42,7 +45,16 @@ Links to the app arrive only in the apps `--platform` builds (`ng build` or `ng 
 openURL(url: string): Promise<void>;
 ```
 
-Opens `url` where the system opens it: the default browser for `http` and `https`, the mail app for `mailto:`, the phone for `tel:`, and another app for its own scheme. An http(s) link that an installed app claims, through a universal link on iOS or an App Link on Android, opens that app. Resolves once the URL is handed over. Rejects with a [`LinkingError`](#linkingerror) when nothing on the device opens it, and with a `TypeError` when `url` isn't absolute.
+Opens `url` where the system opens it:
+
+- `http` and `https`: the default browser
+- `mailto:`: the mail app
+- `tel:`: the phone
+- another app's own scheme: that app
+
+An http(s) link that an installed app claims opens that app. It claims it through a universal link on iOS or an App Link on Android.
+
+Resolves once the URL is handed over. Rejects with a [`LinkingError`](#linkingerror) when nothing on the device opens it, and with a `TypeError` when `url` isn't absolute.
 
 ### `LynxLinking.openInApp()`
 
@@ -53,10 +65,13 @@ openInApp(url: string, options?: OpenInAppOptions): Promise<void>;
 Opens an `http` or `https` `url` in a browser sheet over the app, so the person comes straight back to where they were. Resolves once they're back in the app:
 
 - **iOS:** when they close the sheet.
-- **Android:** when the app comes back to the front. Android doesn't say when a Custom Tab closes, so this is the closest it can tell: the person closed the tab, or switched back to the app another way, which leaves the tab behind it.
+- **Android:** when the app comes back to the front. Android doesn't say when a Custom Tab closes, so this is the closest it can tell. The person closed the tab, or switched back to the app another way, which leaves the tab behind it.
 - **Web:** when they close the tab or come back to the app's tab.
 
-Rejects with a `TypeError` for any other scheme, which the sheets can't show (use `openURL()` for those), and with a [`LinkingError`](#linkingerror) when the sheet can't open, such as while another is open.
+Rejects with:
+
+- a `TypeError` for any other scheme, which the sheets can't show. Use `openURL()` for those.
+- a [`LinkingError`](#linkingerror) when the sheet can't open, such as while another is open.
 
 The sheet keeps its own cookies on iOS, apart from Safari's. On Android it shares the browser's. To sign in through a page and get a result back, use [`LynxWebAuthSession`](/api/angular-lynx/web-auth-session) instead.
 
@@ -66,7 +81,12 @@ The sheet keeps its own cookies on iOS, apart from Safari's. On Android it share
 canOpenURL(url: string): Promise<boolean>;
 ```
 
-Resolves whether something on the device opens `url`. iOS answers only for the schemes the app declares, and Android 11 and later only for the apps the app says it looks for, so list the schemes you ask about in [`canOpenURLSchemes`](/api/build/#native-app-options) in angular.json. `http`, `https`, `mailto`, `tel` and `sms` are always declared. For any other scheme, the answer is `false`.
+Resolves whether something on the device opens `url`.
+
+- **iOS** answers only for the schemes the app declares.
+- **Android 11 and later** answer only for the apps the app says it looks for.
+
+So list the schemes you ask about in [`canOpenURLSchemes`](/api/build/#native-app-options) in angular.json. `http`, `https`, `mailto`, `tel` and `sms` are always declared. For any other scheme, the answer is `false`.
 
 ### `LynxLinking.getInitialURL()`
 
@@ -74,7 +94,11 @@ Resolves whether something on the device opens `url`. iOS answers only for the s
 getInitialURL(): string | null;
 ```
 
-The link that started the app, such as `myapp://orders/42`, or `null` when the person started it another way, from its icon for instance. It stays the same for as long as the app runs. React Native's `Linking.getInitialURL()` is asynchronous; this answers at once, because the app is given the link before it starts. With [`provideRouter()`](/api/angular-lynx/routing#providerouter), the router's first screen is already the link's route.
+The link that started the app, such as `myapp://orders/42`. It's `null` when the person started it another way, from its icon for instance.
+
+- **It stays the same** for as long as the app runs.
+- **It answers at once**, because the app is given the link before it starts. React Native's `Linking.getInitialURL()` is asynchronous.
+- **With [`provideRouter()`](/api/angular-lynx/routing/#providerouter)**, the router's first screen is already the link's route.
 
 ### `LynxLinking.onURL()`
 
@@ -87,9 +111,15 @@ onURL(
 type LynxLinkHandler = (url: string) => void;
 ```
 
-Calls `handler` with each link that opens the app while it's running, in front or in the background, as React Native's `url` event does. The link that started the app isn't one of them: read it with `getInitialURL()`. Links that arrived while the app was still starting wait for the first handler. Called from an injection context, such as a constructor, the handler is removed when its component or service is destroyed; pass `injector` to tie it to another one. The function it returns removes it sooner. A handler's error goes to the app's `ErrorHandler`, and the other handlers are still called.
+Calls `handler` with each link that opens the app while it's running, in front or in the background, as React Native's `url` event does.
 
-With [`provideRouter()`](/api/angular-lynx/routing#providerouter), the router navigates to each link's route as well; [`provideDeepLinkRoute()`](/api/angular-lynx/routing#providedeeplinkroute) changes that.
+- **The link that started the app isn't one of them.** Read it with `getInitialURL()`.
+- **Links that arrived while the app was still starting** wait for the first handler.
+- **Called from an injection context**, such as a constructor, the handler is removed when its component or service is destroyed. Pass `injector` to tie it to another one.
+- **The function it returns** removes it sooner.
+- **A handler's error** goes to the app's `ErrorHandler`, and the other handlers are still called.
+
+With [`provideRouter()`](/api/angular-lynx/routing/#providerouter), the router navigates to each link's route as well; [`provideDeepLinkRoute()`](/api/angular-lynx/routing/#providedeeplinkroute) changes that.
 
 ### `OpenInAppOptions`
 

@@ -18,7 +18,7 @@ This also adds [Icon](/dolan/icon), whose icons and theme colors the tabs draw w
 
 ## Usage
 
-Give each tab a `route`, an `icon` and a `label`, and put the bar under a [`<lynx-tab-outlet>`](/guide/routing#keep-each-tab-alive-as-a-tab-bar-does), which keeps each tab as a native tab bar does:
+Give each tab a `route`, an `icon` and a `label`, and put the bar under a [`<lynx-tab-outlet>`](/guide/routing/tabs), which keeps each tab as a native tab bar does:
 
 ```typescript title="src/app/app.ts"
 import { Component } from '@angular/core';
@@ -42,7 +42,7 @@ import { UiTabBar, UiTabBarItem } from '../components/ui/tab-bar';
 export class App {}
 ```
 
-- **A tap navigates** to the tab's `route`, with Angular's own [`RouterLink`](/guide/routing#navigate-between-screens). Set up the router with `provideRouter()` from `@blotch/angular-lynx`.
+- **A tap navigates** to the tab's `route`, with Angular's own [`RouterLink`](/guide/routing/#navigate-between-screens). Set up the router with `provideRouter()` from `@blotch/angular-lynx`.
 - **The tab of the current route is selected:** its icon and label take the theme's `primary` color, and the others its `muted-foreground`.
 - **A tab stays selected on the routes under it.** The Inbox tab at `/inbox` is still selected at `/inbox/42`.
 - **A tab shows selected as soon as it's tapped,** before the screen it shows has been built, so a tab that takes a moment to build doesn't look like a missed tap. If the navigation ends somewhere else (a guard says no or redirects, or it fails), the tab of the route the app is on is selected again.
@@ -67,14 +67,14 @@ export class Home {}
 
 ### Away on a pushed screen
 
-Give a tab a [`<lynx-stack-outlet>`](/guide/routing#the-tab-bar-or-dock-goes-away-on-a-pushed-screen), and a screen it pushes over the tab's first screen takes the bar away, as iOS's `hidesBottomBarWhenPushed` and Material's navigation bar do. The example's Inbox is one: open a message.
+Give a tab a [`<lynx-stack-outlet>`](/guide/routing/stack#the-tab-bar-or-dock-goes-away-on-a-pushed-screen), and a screen it pushes over the tab's first screen takes the bar away, as iOS's `hidesBottomBarWhenPushed` and Material's navigation bar do. The example's Inbox is one: open a message.
 
 - **While it's away,** the bar lies over the bottom of the screen rather than under the outlet, so the pushed screen runs to the bottom edge.
 - **Where screens move as iOS's do,** the screen underneath carries the bar: it moves a little left with that screen, and the pushed screen slides over it, rounded corner and shadow and all.
 - **Where they move as Android's do,** it slides down off the screen.
 - **Back, Android's back button or a swipe brings it back,** following the finger while it drags. While it's away, screen readers skip it and it takes no taps.
 
-A route keeps the bar with `data: { bottomBar: 'visible' }`. See [`LynxStackChrome`](/api/angular-lynx/routing#lynxstackchrome) for what the stack says, and [`LynxStackBottomBar`](/api/angular-lynx/routing#lynxstackbottombar) for how a screen carries the bar.
+A route keeps the bar with `data: { bottomBar: 'visible' }`. See [`LynxStackChrome`](/api/angular-lynx/routing/stack-outlet#lynxstackchrome) for what the stack says, and [`LynxStackBottomBar`](/api/angular-lynx/routing/stack-outlet#lynxstackbottombar) for how a screen carries the bar.
 
 ### Badges
 
@@ -196,7 +196,7 @@ The icons draw with the light theme's colors until you say otherwise, as every i
 
 ## Related
 
-- [Routing and navigation](/guide/routing): set up the router and its routes
+- [Routing and navigation](/guide/routing/): set up the router and its routes
 - [Safe area](/guide/safe-area): the inset the bar pads for
 - [Dock](/dolan/dock): the same navigation as a floating Liquid Glass bar
 - [Tabs](/dolan/tabs): switch panels within one screen instead of routed screens

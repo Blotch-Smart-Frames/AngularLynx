@@ -81,9 +81,10 @@ export class Counter {
 }
 ```
 
-- **Put text classes on the `<text>`.** `text-white` on the blue `<view>` wouldn't color its label, because only `font-size` inherits on Lynx by default. See [Inheritance](/guide/styling#inheritance).
+- **Put text classes on the `<text>`.** `text-white` on the blue `<view>` wouldn't color its label, because only `font-size` inherits on Lynx by default. See [Inheritance](/guide/styling/inheritance).
 - **Rows need `flex flex-row`.** Elements stack in a column by default, and `flex-row` alone does nothing.
 - **Sizes run 12.5% smaller than on the web.** Tailwind's scale uses `rem`, which is 14px on Lynx. For an exact size, use an arbitrary `px` value such as `w-[44px]`.
+  - With the [UI components' theme](/dolan/theming), `1rem` is 16px, so sizes match the web.
 
 <Go example="tailwind-4" defaultFile="src/app/app.ts" />
 
@@ -192,7 +193,7 @@ import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
 export class Badge {}
 ```
 
-The component's own rules are scoped to its template, as on the web. See [Component styles](/guide/styling#component-styles).
+The component's own rules are scoped to its template, as on the web. See [Component styles](/guide/styling/component-styles).
 
 ## What doesn't work
 
@@ -205,7 +206,7 @@ These are the gaps you'll notice first:
 - **Two filters on one element**, such as `blur-sm grayscale`, don't combine. Lynx takes one filter function.
 - **`ring-offset-*` doesn't widen a ring**, and **`drop-shadow-<color>`** doesn't color a drop shadow.
 
-[CSS on Lynx](/guide/styling) lists every CSS difference.
+[CSS on Lynx](/guide/styling/) lists every CSS difference.
 
 ## Tailwind 3
 
@@ -268,7 +269,7 @@ The [UI components](/dolan/) add semantic color utilities such as `bg-background
 
 ## Related
 
-- [CSS on Lynx](/guide/styling)
+- [CSS on Lynx](/guide/styling/)
 - [Dark mode](/guide/dark-mode)
 - [Safe area](/guide/safe-area): the `*-safe` padding utilities
 - [`add-tailwind` schematic](/api/schematics#add-tailwind)

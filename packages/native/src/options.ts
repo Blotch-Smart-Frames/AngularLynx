@@ -79,6 +79,32 @@ export type NativeAppOptions = {
    * Personal Team can't sign that entitlement.
    */
   readonly signInWithApple?: boolean;
+  /**
+   * Puts the app in other apps' share sheets for the types it lists, e.g.
+   * `{ "mimeTypes": ["text/plain", "text/uri-list", "image/*"] }`, so the
+   * runtime's `LynxShareTarget` receives what the person shares to it: an
+   * `ACTION_SEND` intent filter on Android, and a Share Extension on iOS,
+   * which hands the share to the app through an App Group. Off by default,
+   * which leaves the native module, the extension and the App Groups
+   * entitlement out of both apps: a free Personal Team can't sign App
+   * Groups.
+   */
+  readonly shareTarget?: ShareTargetOptions | false;
+  /**
+   * Whether the app reads the phone's Wi-Fi network and joins others with
+   * the runtime's `LynxWifi` (see {@link WifiOptions}). Off by default, which
+   * leaves the native module, its entitlements and its manifest permissions
+   * out of both apps.
+   */
+  readonly wifi?: WifiOptions;
+  /**
+   * Whether the app reads the phone's motion sensors and compass, and hears
+   * it shaken, with the runtime's `LynxMotion`: Core Motion and
+   * `CLLocationManager`'s heading on iOS, and `SensorManager` on Android.
+   * None of them needs a permission. Off by default, which leaves the native
+   * module out of both apps.
+   */
+  readonly motion?: boolean;
   /** Custom URL schemes that open the app, e.g. `["myapp"]`. */
   readonly deepLinkSchemes?: readonly string[];
   /**
@@ -313,6 +339,33 @@ export type AdaptiveIcon = {
   readonly background?: string;
 };
 
+/**
+ * {@link NativeAppOptions.wifi}: which of `LynxWifi`'s parts the app uses.
+ * Each adds an iOS capability, which a free Personal Team can't sign, so the
+ * app asks only for the parts it calls.
+ */
+export type WifiOptions = {
+  /**
+   * `join()` and `leave()`: the Hotspot Configuration entitlement
+   * (`NEHotspotConfigurationManager`) on iOS, and `CHANGE_WIFI_STATE` and
+   * `CHANGE_NETWORK_STATE` on Android.
+   */
+  readonly join?: boolean;
+  /**
+   * `currentNetwork()`: the Access Wi-Fi Information entitlement
+   * (`NEHotspotNetwork`) on iOS, and `ACCESS_WIFI_STATE` on Android. Both
+   * platforms also need the person's location to give the network's name,
+   * so it needs `permissions.location`, whose reason iOS shows.
+   */
+  readonly readCurrentNetwork?: boolean;
+};
+
+/** {@link NativeAppOptions.wifi} with its defaults applied. */
+export type ResolvedWifi = {
+  readonly join: boolean;
+  readonly readCurrentNetwork: boolean;
+};
+
 /** {@link NativeAppOptions.textScaling} as an object. */
 export type TextScaling = {
   /**
@@ -330,6 +383,20 @@ export type ResolvedTextScaling = {
   readonly max?: number;
 };
 
+/** angular.json's `shareTarget`. */
+export type ShareTargetOptions = {
+  /**
+   * The MIME types the app receives, such as `text/plain` for text,
+   * `text/uri-list` for links, `image/*` for photos or `application/pdf`.
+   */
+  readonly mimeTypes: readonly string[];
+};
+
+/** {@link ShareTargetOptions}, checked, with each type in lowercase once. */
+export type ResolvedShareTarget = {
+  readonly mimeTypes: readonly string[];
+};
+
 /** {@link NativeAppOptions} with every default applied and every value checked. */
 export type ResolvedApp = {
   readonly name: string;
@@ -345,6 +412,10 @@ export type ResolvedApp = {
   readonly storeReview: boolean;
   readonly calendar: boolean;
   readonly signInWithApple: boolean;
+  /** {@link NativeAppOptions.shareTarget}, or undefined when it's off. */
+  readonly shareTarget: ResolvedShareTarget | undefined;
+  readonly wifi: ResolvedWifi;
+  readonly motion: boolean;
   readonly deepLinkSchemes: readonly string[];
   /** {@link NativeAppOptions.appLinkDomains} in lowercase, each once. */
   readonly appLinkDomains: readonly string[];
@@ -503,20 +574,24 @@ export const resolveAppOptions = (
   // Checked here because the generators keep the module, or the Info.plist
   // keys, for any truthy value, so a string such as "false" would quietly
   // ship them.
+  // The switches are read from the options as given: compact() drops an
+  // empty object, which would then pass as false rather than be rejected.
   const filePicker = resolveSwitch(
     'filePicker',
-    options.filePicker,
+    rawOptions.filePicker,
     'to let the person pick and save files with LynxFilePicker',
   );
   const fileSharing = resolveSwitch(
     'fileSharing',
-    options.fileSharing,
+    rawOptions.fileSharing,
     "to list the app's Documents folder in the iOS Files app",
   );
 
   // Checked here because the generators keep the module for any truthy
-  // value, so a string such as "false" would quietly ship it.
-  const storeReview = options.storeReview ?? false;
+  // value, so a string such as "false" would quietly ship it. Read from the
+  // options as given: compact() drops an empty object, which would then
+  // pass as false rather than be rejected.
+  const storeReview = rawOptions.storeReview ?? false;
   if (typeof storeReview !== 'boolean') {
     throw new NativeConfigError(
       `storeReview ${JSON.stringify(storeReview)} is not valid. Use true to ask for ratings in the app with LynxStoreReview, or false.`,
@@ -526,7 +601,7 @@ export const resolveAppOptions = (
   // Checked for the same reason as filePicker.
   const calendar = resolveSwitch(
     'calendar',
-    options.calendar,
+    rawOptions.calendar,
     'to add events to the calendar with LynxCalendar',
   );
 
@@ -534,8 +609,16 @@ export const resolveAppOptions = (
   // Personal Team's signing fail.
   const signInWithApple = resolveSwitch(
     'signInWithApple',
-    options.signInWithApple,
+    rawOptions.signInWithApple,
     "to offer Sign in with Apple's native sheet with LynxAppleSignIn",
+  );
+
+  const wifi = resolveWifi(options.wifi, permissions);
+  // As for calendar.
+  const motion = resolveSwitch(
+    'motion',
+    rawOptions.motion,
+    'to read the motion sensors and compass with LynxMotion',
   );
 
   const deepLinkSchemes = options.deepLinkSchemes ?? [];
@@ -644,6 +727,9 @@ export const resolveAppOptions = (
     storeReview,
     calendar,
     signInWithApple,
+    shareTarget: resolveShareTarget(options.shareTarget),
+    wifi,
+    motion,
     deepLinkSchemes,
     appLinkDomains,
     canOpenURLSchemes,
@@ -655,6 +741,47 @@ export const resolveAppOptions = (
     ios: options.ios ?? {},
     android,
   };
+};
+
+/**
+ * A MIME type, or a wildcard for its subtype (`image/*`) or for everything
+ * (`*\/*`), as Android's intent filters take them.
+ */
+const SHARE_MIME_TYPE =
+  /^(?:\*\/\*|[a-z0-9][a-z0-9!#$&^_.+-]*\/(?:\*|[a-z0-9][a-z0-9!#$&^_.+-]*))$/;
+
+/**
+ * Checks `shareTarget`: an object with at least one MIME type, each in
+ * lowercase once (MIME types are case-insensitive, and Android's intent
+ * filters match them case-sensitively in lowercase).
+ */
+const resolveShareTarget = (
+  value: unknown,
+): ResolvedShareTarget | undefined => {
+  if (value === undefined || value === false) return undefined;
+  const mimeTypes = (value as { mimeTypes?: unknown } | null)?.mimeTypes;
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !Array.isArray(mimeTypes) ||
+    mimeTypes.length === 0 ||
+    mimeTypes.some((type) => typeof type !== 'string')
+  ) {
+    throw new NativeConfigError(
+      `shareTarget ${JSON.stringify(value)} is not valid. Give the types the app receives, e.g. { "mimeTypes": ["text/plain", "image/*"] }, or false.`,
+    );
+  }
+  const types = [
+    ...new Set((mimeTypes as string[]).map((type) => type.toLowerCase())),
+  ];
+  for (const type of types) {
+    if (!SHARE_MIME_TYPE.test(type)) {
+      throw new NativeConfigError(
+        `shareTarget.mimeTypes entry "${type}" is not a MIME type. Give a type and subtype, such as "text/plain", "image/*" or "application/pdf".`,
+      );
+    }
+  }
+  return { mimeTypes: types };
 };
 
 /**
@@ -673,6 +800,51 @@ const resolveSwitch = (
     );
   }
   return value;
+};
+
+/**
+ * Checks `wifi`: an object of the two switches, each a boolean, since the
+ * generators keep the module, the entitlements and the permissions for any
+ * truthy value. Reading the network's name needs the person's location on
+ * both platforms, so `readCurrentNetwork` needs `permissions.location`, whose
+ * reason iOS shows: without it, iOS shows no prompt and the name stays hidden.
+ */
+const resolveWifi = (
+  wifi: unknown,
+  permissions: Partial<Record<Permission, string>>,
+): ResolvedWifi => {
+  if (wifi === undefined) return { join: false, readCurrentNetwork: false };
+  if (typeof wifi !== 'object' || wifi === null || Array.isArray(wifi)) {
+    throw new NativeConfigError(
+      `wifi ${JSON.stringify(wifi)} is not valid. Use an object of the parts of LynxWifi the app uses, e.g. { "join": true, "readCurrentNetwork": true }.`,
+    );
+  }
+  for (const key of Object.keys(wifi)) {
+    if (key !== 'join' && key !== 'readCurrentNetwork') {
+      throw new NativeConfigError(
+        `Unknown wifi option "${key}". Supported: join, readCurrentNetwork.`,
+      );
+    }
+  }
+  const { join, readCurrentNetwork } = wifi as WifiOptions;
+  const resolved = {
+    join: resolveSwitch(
+      'wifi.join',
+      join,
+      'to join Wi-Fi networks with LynxWifi',
+    ),
+    readCurrentNetwork: resolveSwitch(
+      'wifi.readCurrentNetwork',
+      readCurrentNetwork,
+      "to read the phone's Wi-Fi network with LynxWifi",
+    ),
+  };
+  if (resolved.readCurrentNetwork && !permissions.location) {
+    throw new NativeConfigError(
+      'wifi.readCurrentNetwork needs permissions.location too: iOS and Android give the network\'s name only to an app with the person\'s location. Add the reason iOS shows, e.g. "permissions": { "location": "Find your Wi-Fi network to set up the device" }.',
+    );
+  }
+  return resolved;
 };
 
 /**

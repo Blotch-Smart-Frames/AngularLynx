@@ -32,7 +32,7 @@ export class ProfileCard {}
 - **Import `LYNX_ELEMENTS`** in every component that uses Lynx elements. The template type checker and `ng test` need it. The build accepts the tags without it.
 - **Common HTML tags render as Lynx elements.** A `<div>` renders as a `<view>`, and a `<p>` as a `<text>`. That gets ported web code on screen. See [HTML tags](#html-tags).
 
-Style elements with CSS classes or `style`, as on the web. Lynx CSS has some gaps, such as no `:hover` and no `@media`. See [CSS on Lynx](/guide/styling).
+Style elements with CSS classes or `style`, as on the web. Lynx CSS has some gaps, such as no `:hover` and no `@media`. See [CSS on Lynx](/guide/styling/).
 
 ## Put all text in `<text>`
 
@@ -182,6 +182,6 @@ Every element, including the ones with no HTML equivalent, has a reference page 
 ## Related
 
 - [Handling taps and events](/guide/elements/event-handling)
-- [CSS on Lynx](/guide/styling): every CSS difference from the web
+- [CSS on Lynx](/guide/styling/): every CSS difference from the web
 - [Content projection](/guide/content-projection): `<ng-content>` and the `<text>` rules
 - [`LYNX_ELEMENTS`](/api/angular-lynx/elements): every element directive

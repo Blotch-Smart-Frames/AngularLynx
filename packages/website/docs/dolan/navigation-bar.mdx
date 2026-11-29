@@ -163,7 +163,7 @@ The other designs mark the edge with the bar's own background instead: the frost
 
 ### Two bars at once
 
-`ui-bar-scroll` and the bars find each other through `UiBarState`, a root service, which fits one screen at a time. Each screen of a [`<lynx-stack-outlet>`](/guide/routing#slide-screens-in-and-out-as-a-native-app-does), which keeps the screens under the top one alive, gets its own already. When two screens with bars show at once otherwise, such as a sheet with its own navigation bar over a screen, give the sheet's component its own:
+`ui-bar-scroll` and the bars find each other through `UiBarState`, a root service, which fits one screen at a time. Each screen of a [`<lynx-stack-outlet>`](/guide/routing/stack), which keeps the screens under the top one alive, gets its own already. When two screens with bars show at once otherwise, such as a sheet with its own navigation bar over a screen, give the sheet's component its own:
 
 ```typescript
 @Component({ providers: [UiBarState], … })
@@ -214,7 +214,7 @@ The icons draw with the light theme's colors until you say otherwise, and the gl
 ## Related
 
 - [Toolbar](/dolan/toolbar): the items and groups, and a bar of actions along the bottom
-- [Routing and navigation](/guide/routing#go-back): going back through the router
+- [Routing and navigation](/guide/routing/#go-back): going back through the router
 - [Dock](/dolan/dock): a floating glass tab bar for the app's top-level screens
 - [Glass](/dolan/glass): the glass the bar's controls are drawn with
 - [Safe area](/guide/safe-area): the inset the bar clears

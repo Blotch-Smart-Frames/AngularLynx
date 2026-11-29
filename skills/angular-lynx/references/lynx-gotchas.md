@@ -204,7 +204,7 @@ Lynx has no date field and no date picker. Don't build a calendar by hand: `npx 
 
 ### No `navigator.share()` or `File`
 
-Share with `LynxShare`: `await sharing.share({ files: [{ blob, name: 'photo.jpg' }], title, text, url })` opens the phone's share sheet and resolves `true`, or `false` when closed (on Android, `true` once the person picks an app). Only the `--platform` apps (`ng build` and `ng serve`) and the web preview have it; Lynx Explorer and specs reject with `unavailable`. See [http-requests.md](http-requests.md#share-files-and-links).
+Share with `LynxShare`: `await sharing.share({ files: [{ blob, name: 'photo.jpg' }], title, text, url })` opens the phone's share sheet and resolves `true`, or `false` when closed (on Android, `true` once the person picks an app). Only the `--platform` apps (`ng build` and `ng serve`) and the web preview have it; Lynx Explorer and specs reject with `unavailable`. See [http-requests.md](http-requests.md#share-files-and-links). To save an image or a video to Photos in one tap, use `LynxPhotoLibrary.save({ blob, name })`, turned on with `permissions.savePhotos` (Android 10 and later only); see [http-requests.md](http-requests.md#save-to-the-photo-library).
 
 ### No `<select>`, `<input type="checkbox">`, `<input type="radio">`
 
@@ -284,6 +284,30 @@ An app whose login is a third-party service (Google, Facebook) must also offer a
 ### Read and write NFC tags with `LynxNfc`
 
 Lynx has no Web NFC. Set `"permissions": { "nfc": "<reason>" }` in the `build` target's options (iOS also needs `ios.teamId` of a paid team: a Personal Team can't sign the NFC Tag Reading entitlement), inject `LynxNfc` in a field and call `await this.#nfc.read({ alertMessage })`. It resolves `{ records, writable, capacity, id? }` (`id`, the tag's serial in hex, is Android's only), each record `{ type: 'text', value, lang }`, `{ type: 'url', value }`, `{ type: 'mime', mediaType, data }` or `{ type: 'other', tnf, recordType, data }`. `write(records, { alertMessage, successMessage })` replaces the next tag's records (a text record's `lang` defaults to `en`), and `await scan(options, onTag)` calls back with each tag until `scan.stop()`, with `scanning()` and `error()` signals. `write()` rejects with a `TypeError`, before anything opens, for no records or an invalid one (a `mime` record without a media type, a text `lang` over 63 characters); records too big for the tag reject later with the `NfcError` `tooLarge`. `scan()` also ends by itself when iOS's sheet closes or times out, with the reason in `error()`. One call is open at a time. iOS shows its scan sheet with `alertMessage` and closes it after a minute; Android shows nothing, so show your own prompt while a call is open. Calls reject with an `NfcError`: `unsupported` (no reader, the Simulator, an emulator, the web preview, Lynx Explorer, or no `permissions.nfc`), `disabled` (Android's NFC off), `canceled`, `timeout`, `busy`, `tagNotNdef`, `readOnly`, `tooLarge` or `failed`. `state()` is `ready`, `disabled`, `unsupported` or `unknown`, read again each time the app comes back. In specs, `tapNfcTag({ records })` brings a tag near the phone.
+
+### Read and join Wi-Fi with `LynxWifi`
+
+Lynx has no Wi-Fi API. Set `"wifi": { "join": true, "readCurrentNetwork": true }` in the `build` target's options (only the parts you call: each adds an iOS capability a free Personal Team can't sign), with `"permissions": { "location": "Find your Wi-Fi network" }` for `readCurrentNetwork`. Inject `LynxWifi` in a field. `await this.#wifi.currentNetwork()` resolves `{ ssid, bssid? }` or `null` off Wi-Fi; on iOS the first call asks for the person's location, which iOS needs (with Precise Location) to give the name. **On Android it rejects with `WifiError` `denied` unless `ACCESS_FINE_LOCATION` is already granted and Location is on: the shell doesn't ask for the permission yet**, so let the person type the name. `await this.#wifi.join({ ssid: 'Blotch-1234', password: 'correct horse', joinOnce: true })` joins (`password` left out for an open network, `joinOnce` `false` by default; a `TypeError` for a name over 32 bytes or a password not 8 to 63 printable ASCII characters): iOS asks the person first; Android 10+ shows its picker dialog with `joinOnce` and then sends all the app's traffic, `fetch()` included, over that network, which usually has no internet, so `await this.#wifi.leave(ssid)` when done with the device; without `joinOnce` Android adds a suggestion the phone joins later, and `join()` resolves before it does. On iOS with `join` alone, `join()` resolves once the person allows the network, which iOS doesn't confirm the phone joined; with `readCurrentNetwork` too it checks. Errors: `denied`, `notFound` (out of range, wrong password, or Android's dialog closed), `canceled`, `unavailable` (the part isn't turned on, `join()` on Android 9 or earlier, the web preview, Lynx Explorer), `failed`.
+
+### No `DeviceMotionEvent` or `DeviceOrientationEvent`: use `LynxMotion`
+
+Read the accelerometer, the gyroscope, the orientation and the compass, and hear a shake, with `LynxMotion`, after setting `"motion": true` in the `build` target's options (no permission; without it the native module is left out of the iOS and Android apps, which then sample nothing and whose `availability()` reports no sensors; the web preview reads the browser's events either way). Call it from an injection context, such as a constructor, so each watch stops with the component, or keep the function it returns:
+
+```typescript
+readonly #motion = inject(LynxMotion);
+readonly tilt = signal(0);
+
+constructor() {
+  this.#motion.watchOrientation({ interval: 50 }, ({ gamma }) => this.tilt.set(gamma));
+  this.#motion.onShake(() => this.undo());
+}
+```
+
+- `watchAcceleration()` gives `{ x, y, z, timestamp }` in m/s² with gravity (face up: z ≈ 9.81, on iOS too), `watchRotation()` rad/s around each axis, `watchOrientation()` `DeviceOrientationEvent`'s `alpha`/`beta`/`gamma` in degrees (`alpha` from where the phone faced at the start, not north, in the shells; in the web preview, a browser that sends only absolute orientation gives an `alpha` from north), and `watchHeading()` `{ magneticHeading, trueHeading, accuracy }` (`trueHeading` only on iOS with location access, otherwise `null`). Each takes `{ interval, injector }` first or the handler alone; `interval` defaults to 16 ms and is at least 5.
+- **Every sample is main-thread work.** Ask for the slowest interval the screen can use (50–100 ms for a level or a compass). The shells batch samples at most every 16 ms and hear shakes natively, so `onShake()` costs nothing until one comes.
+- `await motion.availability()` gives `{ acceleration, rotation, orientation, heading }`; the iOS Simulator has no sensors, the Android emulator does (extended controls → Virtual sensors). In the web preview it reads the page's `DeviceMotionEvent` and `DeviceOrientationEvent`, which Safari sends only after `DeviceMotionEvent.requestPermission()` from a tap.
+- In specs, `emitMotion({ acceleration, rotation, orientation })`, `setHeading(90)` and `shakeDevice()` from the testing library send samples to the watches the app has; each sample counts as a second after the last unless you pass `timestamp` (do, a watch's `interval` apart, for a watch slower than a second).
+- Step counting (`CMPedometer`, `TYPE_STEP_COUNTER`) isn't there yet.
 
 ### Bundled images need `baseHref` on the web
 

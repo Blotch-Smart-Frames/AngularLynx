@@ -132,6 +132,18 @@ describe('renderEjectedProject', () => {
     }
   });
 
+  it('has the Wi-Fi module only when the app sets wifi', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/WifiModule.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/WifiModule.kt`],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(
+        render(platform, undefined, { wifi: { join: true } }).has(module),
+      ).toBe(true);
+    }
+  });
+
   it('has the tracking module only when the app asks for tracking', () => {
     for (const [platform, module] of [
       ['ios', 'App/TrackingModule.swift'],
@@ -156,6 +168,27 @@ describe('renderEjectedProject', () => {
         true,
       );
     }
+  });
+
+  it('has the share target module, and on iOS the Share Extension, only when the app sets shareTarget', () => {
+    const shareTarget = { mimeTypes: ['image/*'] };
+    for (const [platform, module] of [
+      ['ios', 'App/ShareTargetModule.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/ShareTargetModule.kt`],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(render(platform, undefined, { shareTarget }).has(module)).toBe(
+        true,
+      );
+    }
+    expect(render('ios').has('ShareExtension/ShareViewController.swift')).toBe(
+      false,
+    );
+    const sharing = render('ios', undefined, { shareTarget });
+    expect(sharing.has('ShareExtension/ShareViewController.swift')).toBe(true);
+    expect(sharing.get('App.xcodeproj/project.pbxproj')?.toString()).toContain(
+      'ShareExtension.appex',
+    );
   });
 
   it('has the NFC module only when the app sets permissions.nfc', () => {
@@ -184,5 +217,19 @@ describe('renderEjectedProject', () => {
     expect(signingIn.get('Config/App.entitlements')?.toString()).toContain(
       '<key>com.apple.developer.applesignin</key>',
     );
+  });
+
+  // As with storeReview: an ejected project without motion has no module to
+  // turn on later.
+  it('has the motion module only when the app sets motion', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/MotionModule.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/MotionModule.kt`],
+    ] as const) {
+      expect(render(platform).has(module)).toBe(false);
+      expect(render(platform, undefined, { motion: true }).has(module)).toBe(
+        true,
+      );
+    }
   });
 });

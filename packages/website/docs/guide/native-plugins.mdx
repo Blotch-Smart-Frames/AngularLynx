@@ -140,7 +140,11 @@ declare module '@blotch/angular-lynx' {
 }
 ```
 
+Import the file where you call the module, so it's in the compilation:
+
 ```typescript
+import './greeter';
+
 const greeting = await inject(LynxNativeModule)
   .getNativeModule('Greeter')
   ?.greet('Ada');

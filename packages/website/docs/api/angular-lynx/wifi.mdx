@@ -139,7 +139,7 @@ Each method rejects with a `WifiError`, whose `code` says why:
 | `denied`      | The app may not read the network's name: no location permission, Precise Location or Location turned off                                                        |
 | `notFound`    | The phone didn't join the network: it isn't in range, or the password is wrong. On Android, also when the person closed its dialog, which it doesn't tell apart |
 | `canceled`    | The person refused, in iOS's prompt or, for a suggestion, in Android's Settings                                                                                 |
-| `unavailable` | The host can't: the part isn't in the app's `wifi`, Android before 10, the web preview or Lynx Explorer                                                         |
+| `unavailable` | The host can't: the part isn't in the app's `wifi`, `join()` before Android 10, the web preview or Lynx Explorer                                                |
 | `failed`      | The platform refused for another reason, given in the message                                                                                                   |
 
 | Platform                                       | `LynxWifi`                                                                                      |

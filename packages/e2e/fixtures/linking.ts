@@ -9,8 +9,12 @@ import {
 import {
   LYNX_ELEMENTS,
   LynxAppState,
+  LynxGeolocation,
   LynxLinking,
   LynxTracking,
+  LynxWifi,
+  WifiError,
+  type GeolocationError,
 } from '@blotch/angular-lynx';
 
 /** A scheme no app declares or handles, for canOpenURL's "no". */
@@ -46,6 +50,19 @@ const UNDECLARED_URL = 'angularlynx-e2e-undeclared://x';
  * Explorer has no module: `unsupported`. It's on this page because the
  * storage page fills the Android emulator's screen: a line more there pushed
  * its Biometrics row off it.
+ *
+ * "Wi-Fi" reads the phone's network with LynxWifi (issue #923), which the
+ * app has because the harness turns on angular.json's `wifi`: the network's
+ * name, `none` off Wi-Fi, or the error's code. A host without the module
+ * answers `unavailable`.
+ *
+ * "Location", beside "Returns" on a row of its own, since the page's lines
+ * fill the Android emulator's screen, finds the phone once with
+ * LynxGeolocation (issue #916), which
+ * the app has because the harness asks for `permissions.location`, and shows
+ * where it is to two decimals, or why it couldn't. geolocation.yaml puts the
+ * simulator or the emulator at a known place first, and answers the prompt.
+ * Lynx Explorer has no module: `unavailable`.
  */
 @Component({
   selector: 'app-linking',
@@ -67,11 +84,20 @@ const UNDECLARED_URL = 'angularlynx-e2e-undeclared://x';
       </view>
     </view>
     <text flatten="false" style="margin-top: 8px;">Sheet: {{ sheet() }}</text>
-    <text flatten="false" style="margin-top: 8px;"
-      >Returns: {{ returns() }}</text
-    >
+    <view style="display: flex; flex-direction: row; margin-top: 8px;">
+      <text flatten="false">Returns: {{ returns() }}</text>
+      <text
+        flatten="false"
+        style="margin-left: 16px; flex: 1;"
+        (bindtap)="findPhone()"
+        >Location: {{ location() }}</text
+      >
+    </view>
     <text flatten="false" style="margin-top: 8px;" (bindtap)="requestTracking()"
       >Tracking: {{ tracking() }}</text
+    >
+    <text flatten="false" style="margin-top: 8px;" (bindtap)="readWifi()"
+      >Wi-Fi: {{ wifi() }}</text
     >
   `,
 })
@@ -82,6 +108,10 @@ export class LinkingRoute implements OnInit {
   readonly returns = signal(0);
   readonly #tracking = inject(LynxTracking);
   readonly tracking = signal('tap');
+  readonly #wifi = inject(LynxWifi);
+  readonly wifi = signal('tap');
+  readonly #geolocation = inject(LynxGeolocation);
+  readonly location = signal('tap');
 
   constructor() {
     const appState = inject(LynxAppState);
@@ -112,6 +142,31 @@ export class LinkingRoute implements OnInit {
     void this.#tracking
       .requestPermission()
       .then((status) => this.tracking.set(status));
+  }
+
+  readWifi(): void {
+    this.wifi.set('…');
+    this.#wifi.currentNetwork().then(
+      (network) => this.wifi.set(network?.ssid ?? 'none'),
+      (error: unknown) =>
+        this.wifi.set(error instanceof WifiError ? error.code : 'error'),
+    );
+  }
+
+  findPhone(): void {
+    this.location.set('…');
+    // Longer than the default: a simulator's first fix after its location
+    // is set can take several seconds. A simulator or an emulator given a
+    // location hands over one fix, stamped when the location was set, and
+    // no newer one while it stays put, so the default maximumAge of 0 would
+    // wait for a fix that never comes. The flow sets it moments before.
+    this.#geolocation
+      .getCurrentPosition({ timeout: 30_000, maximumAge: 120_000 })
+      .then(
+        ({ latitude, longitude }) =>
+          this.location.set(`${latitude.toFixed(2)}, ${longitude.toFixed(2)}`),
+        (error: GeolocationError) => this.location.set(error.code),
+      );
   }
 
   openSheet(): void {

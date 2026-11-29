@@ -51,12 +51,36 @@ type Step = {
  */
 const prepared = new WeakMap<
   StaticBlock,
-  { scope: string; steps: readonly Step[] }
+  { scope: string; inText: boolean; steps: readonly Step[] }
 >();
 
-const prepare = (block: StaticBlock, scope: string): readonly Step[] => {
+/**
+ * Whether a `<text>` holding only `children` draws them as its own `text`
+ * attribute, with no raw-text, as LynxElement draws a run alone in its
+ * `<text>` (see its #folded): a lone text, in a `<text>` that isn't in
+ * another text (an inline text draws children only, on Android). Not on Lynx
+ * for Web, whose `<x-text>` doesn't draw the attribute, nor in an app that
+ * renders on the server, whose snapshot has a raw-text for each.
+ */
+const foldsText = (
+  children: readonly StaticNode[],
+  inText: boolean,
+): children is readonly [string] =>
+  !__WEB__ &&
+  !__ENABLE_SSR__ &&
+  !inText &&
+  children.length === 1 &&
+  typeof children[0] === 'string';
+
+const prepare = (
+  block: StaticBlock,
+  scope: string,
+  rootIsText: boolean,
+): readonly Step[] => {
   const cached = prepared.get(block);
-  if (cached && cached.scope === scope) return cached.steps;
+  if (cached && cached.scope === scope && cached.inText === rootIsText) {
+    return cached.steps;
+  }
   const steps: Step[] = [];
   const add = (node: StaticNode, parent: number): void => {
     if (typeof node === 'string') {
@@ -83,6 +107,20 @@ const prepare = (block: StaticBlock, scope: string): readonly Step[] => {
     // An Emulated component's elements all have its `_ngcontent-` class (see
     // EmulatedLynxRenderer.createElement), so its scoped CSS matches them.
     const all = scope ? (classes ? `${classes} ${scope}` : scope) : classes;
+    const inText =
+      parent === 0 ? rootIsText : steps[parent - 1]!.tag === 'text';
+    if (tag === 'text' && foldsText(children, inText)) {
+      attributes.push('text', children[0]);
+      steps.push({
+        tag: 'text',
+        parent,
+        classes: all,
+        style,
+        attributes,
+        text: '',
+      });
+      return;
+    }
     steps.push({
       tag: tag as Step['tag'],
       parent,
@@ -95,7 +133,7 @@ const prepare = (block: StaticBlock, scope: string): readonly Step[] => {
     for (const child of children) add(child, position);
   };
   for (const node of block) add(node, 0);
-  prepared.set(block, { scope, steps });
+  prepared.set(block, { scope, inText: rootIsText, steps });
   return steps;
 };
 
@@ -114,13 +152,16 @@ const prepare = (block: StaticBlock, scope: string): readonly Step[] => {
  * @param root - The root's native element, new and empty.
  * @param scope - The component's `_ngcontent-` class, or '' when its styles
  *   aren't scoped.
+ * @param rootIsText - Whether the root is a `<text>`, whose `<text>`s are
+ *   inline.
  */
 export const buildStaticBlock = (
   root: ElementRef,
   block: StaticBlock,
   scope: string,
+  rootIsText = false,
 ): void => {
-  const steps = prepare(block, scope);
+  const steps = prepare(block, scope, rootIsText);
   const pageId = getPageId();
   const built: ElementRef[] = [root];
   for (const step of steps) {

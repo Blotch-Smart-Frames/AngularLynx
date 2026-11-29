@@ -7,6 +7,7 @@
     "build": "rspeedy build",
     "build:ios": "node scripts/build-ios.mjs",
     "build:android": "node scripts/build-android.mjs",
+    "test": "node --test 'scripts/*.test.mjs'",
     "typecheck": "tsc -p src --noEmit"
   },
   "dependencies": {

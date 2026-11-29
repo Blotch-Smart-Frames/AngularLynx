@@ -245,6 +245,46 @@ expect(savedFiles()).toMatchObject([
 expect(savedFiles()[0]!.text).toContain('Total,42');
 ```
 
+### `setPickedImage()`
+
+```typescript
+function setPickedImage(image: FakeImage | null): void; // the library
+function setTakenPhoto(image: FakeImage | null): void; // the camera
+function failImagePicker(
+  code: 'unavailable' | 'denied' | 'failed',
+  source?: 'library' | 'camera', // both when it's left out
+): void;
+function imagePickerRequests(): readonly {
+  readonly source: 'library' | 'camera';
+  readonly maxDimension?: number;
+  readonly quality?: number;
+}[];
+
+type FakeImage = {
+  readonly name: string;
+  readonly type?: string; // image/jpeg without it
+  readonly content: string | Uint8Array; // text is stored as UTF-8
+};
+```
+
+Answers [`LynxImagePicker.pick()`](/api/angular-lynx/image-picker) for the rest of the test, since a spec has no library to pick from or camera to point:
+
+- **`setPickedImage()`** has the person pick `image` from the library, and **`setTakenPhoto()`** take it with the camera (`source: 'camera'`): `pick()` resolves with it. `null` closes the picker or the camera, and `pick()` resolves with `null`.
+- **`failImagePicker()`** rejects with `code`, such as `denied` for a person who won't let the app use the camera.
+- **`imagePickerRequests()`** lists the picks the app asked for, oldest first.
+
+The fake hands back the bytes as you gave them: it doesn't scale or re-encode them for `maxDimension` or `quality`. Until a spec gives it an image, `pick()` rejects with `unavailable`. Each test starts with nothing to pick and no requests.
+
+```typescript
+await render(ExpenseForm);
+
+setTakenPhoto({ name: 'receipt.jpg', content: jpegBytes });
+fireEvent.tap(screen.getByText('Take photo'));
+await waitForUpdate();
+
+expect(screen.getByText('Receipt added')).toBeInTheDocument();
+```
+
 ### `queueBarcodeScan()`
 
 ```typescript
@@ -387,6 +427,65 @@ await waitForUpdate();
 expect(screen.getByText('Email me the booking')).toBeInTheDocument();
 ```
 
+### `setWifiNetwork()`
+
+```typescript
+function setWifiNetwork(network: { ssid: string; bssid?: string } | null): void;
+```
+
+Puts the spec's phone on `network`, which [`LynxWifi.currentNetwork()`](/api/angular-lynx/wifi) resolves from then on, or off Wi-Fi with `null`. Each test starts off Wi-Fi. A successful `join()` puts the phone on the network it joined, and `leave()` puts it back where it was.
+
+```typescript
+setWifiNetwork({ ssid: 'Home' });
+await render(FrameSetup);
+await waitForUpdate();
+
+expect(screen.getByText('Home')).toBeInTheDocument();
+```
+
+### `denyWifiNetworkRead()`
+
+```typescript
+function denyWifiNetworkRead(
+  code?: 'denied' | 'notFound' | 'canceled' | 'unavailable' | 'failed',
+  message?: string,
+): void;
+```
+
+Makes `currentNetwork()` reject with a `WifiError` of `code` from then on: `denied` by default, with the message an Android app gets when the person refuses the location prompt. `allowWifiNetworkRead()` lets it read the network again.
+
+### `queueWifiJoinResult()`
+
+```typescript
+function queueWifiJoinResult(
+  result:
+    'joined' | 'denied' | 'notFound' | 'canceled' | 'unavailable' | 'failed',
+  message?: string,
+): void;
+```
+
+Answers the next `LynxWifi.join()` with `result`: `joined`, which puts the phone on the network, or a `WifiError` of that code. Each call answers one join, in order. Without one, a join succeeds.
+
+```typescript
+queueWifiJoinResult('notFound');
+fireEvent.tap(screen.getByText('Connect'));
+await waitForUpdate();
+
+expect(screen.getByText('Is the frame switched on?')).toBeInTheDocument();
+```
+
+### `wifiJoins()`
+
+```typescript
+function wifiJoins(): readonly {
+  ssid: string;
+  password?: string;
+  joinOnce: boolean;
+}[];
+```
+
+The networks the app joined through `LynxWifi.join()` in this test, oldest first, answered or not. `wifiLeaves()` lists the names the app left. Each test starts with none.
+
 ### `setAppleSignInResult()`
 
 ```typescript
@@ -456,6 +555,70 @@ await waitForUpdate();
 expect(
   screen.getByText('Member: https://example.com/m/42'),
 ).toBeInTheDocument();
+```
+
+### `setMicrophonePermission()`
+
+```typescript
+function setMicrophonePermission(
+  permission: 'granted' | 'denied' | 'undetermined' | 'unsupported',
+): void;
+function setRecordedAudio(audio: FakeRecordedAudio): void;
+function emitAudioLevel(level: number): void;
+function interruptAudioRecording(): void;
+function failAudioRecording(message?: string): void;
+function audioRecording(): FakeAudioRecordingInfo | undefined;
+```
+
+Steer [`LynxAudioRecorder`](/api/angular-lynx/audio-recorder), whose native module the setup fakes. Each test starts with a person who hasn't been asked for the microphone: the first `start()` asks, and they allow it.
+
+- **`setMicrophonePermission()`** sets what the person answered. `denied` has `start()` reject with `denied`, and `unsupported` with `unavailable`. Set it before rendering: `permission()` reads it at startup and each time the app comes back.
+- **`setRecordedAudio()`** sets what the clips hold: `bytes` (what `blob()` resolves with), `mimeType` (`audio/mp4` by default) and `durationMs`. Without `durationMs`, a clip is as long as it recorded by the clock, which `vi.useFakeTimers()` moves, pauses left out.
+- **`emitAudioLevel()`** sends the open recording's `level` (0 to 1), as a phone does about ten times a second. Once the recording is as long as its `maxDuration`, it ends instead, and `stop()` resolves with the clip.
+- **`interruptAudioRecording()`** pauses it, as a phone call or going to the background does.
+- **`failAudioRecording()`** ends it with a `failed` error, which `stop()` rejects with.
+- **`audioRecording()`** says what's open: its `state` (`recording` or `paused`) and `maxDuration`.
+
+```typescript
+setRecordedAudio({ bytes: new Uint8Array([1, 2, 3]), durationMs: 4200 });
+await render(VoiceNote);
+fireEvent.tap(screen.getByText('Record'));
+await waitForUpdate();
+emitAudioLevel(0.5);
+fireEvent.tap(screen.getByText('Send'));
+await waitForUpdate();
+
+expect(screen.getByText('Sending 4 s')).toBeInTheDocument();
+```
+
+### `savedPhotos()`
+
+```typescript
+function savedPhotos(): readonly {
+  readonly id: string;
+  readonly name: string;
+  readonly type: string;
+  readonly bytes: Uint8Array;
+}[];
+function setPhotoLibraryPermission(
+  permission: 'granted' | 'limited' | 'denied' | 'undetermined' | 'unsupported',
+): void;
+```
+
+Stand in for the phone's photo library behind [`LynxPhotoLibrary`](/api/angular-lynx/photo-library):
+
+- **`savedPhotos()`** lists what `save()` added in this test, oldest first, with the ID it resolved with.
+- **`setPhotoLibraryPermission()`** sets what the person has answered. `denied` makes `save()` reject with `permission-denied`, and `unsupported` with `unavailable`. Each test starts `undetermined`: the first save asks, and the person allows it.
+
+Set the permission before rendering: the service reads it when it's created, and again after each save. Saves reach the app through the background thread, so wait with `waitForUpdate()`.
+
+```typescript
+await render(Editor);
+
+fireEvent.tap(screen.getByText('Save to Photos'));
+await waitForUpdate();
+
+expect(savedPhotos()).toMatchObject([{ name: 'edit.jpg', type: 'image/jpeg' }]);
 ```
 
 ### `pressBackButton()`
@@ -535,6 +698,56 @@ expect(frame.writes).toEqual([
 
 The device it returns has `connected`, `writes` (what the app wrote, oldest first), `notify(service, characteristic, value)`, which reaches the app while it's subscribed, and `disconnect()`, which ends the connection from the device's side, as going out of range does. UUIDs are spelled either way, as [`canonicalBluetoothUUID()`](/api/angular-lynx/bluetooth#canonicalbluetoothuuid) reads them.
 
+### `setLocation()`
+
+```typescript
+function setLocation(location: FakeLocation | null): void;
+```
+
+Puts the phone at `location` for [`LynxGeolocation`](/api/angular-lynx/geolocation): what `getCurrentPosition()` resolves with, and the next position each running watch gets, unless it's nearer the last one than the watch's `distanceFilter`. Only `latitude` and `longitude` are needed; `accuracy` is 5 meters and `timestamp` now unless you give them. Until a spec sets one, or after `null`, the phone can't find itself, and `getCurrentPosition()` rejects with `timeout`.
+
+```typescript
+setLocationPermission('precise');
+setLocation({ latitude: 51.5007, longitude: -0.1246 });
+await render(Nearby);
+
+expect(await screen.findByText('2 shops near you')).toBeInTheDocument();
+```
+
+### `setLocationPermission()`
+
+```typescript
+function setLocationPermission(
+  permission: 'unknown' | 'denied' | 'approximate' | 'precise',
+): void;
+```
+
+Sets what the app is allowed, as if the person had answered the prompt or changed it in Settings: what `state()` reports. Each test starts at `unknown`, where the first call that needs the location shows the prompt. `denied` ends every running watch with `denied`, as it does on a phone.
+
+### `setLocationAnswer()`
+
+```typescript
+function setLocationAnswer(answer: 'denied' | 'approximate' | 'precise'): void;
+```
+
+What the person answers when the prompt shows: `precise` by default. The prompt shows only while the permission is `unknown`.
+
+### `setLocationEnabled()`
+
+```typescript
+function setLocationEnabled(enabled: boolean): void;
+```
+
+Turns Location on or off for the whole phone. Off, `state()` is `off` whatever the app is allowed, calls reject with `off`, and every running watch ends with `off`.
+
+### `locationPrompts()`
+
+```typescript
+function locationPrompts(): number;
+```
+
+How many times the location prompt showed in this test, so a spec can check the app asks at the right moment, and only once. Each test starts at 0.
+
 ### `setBluetoothState()`
 
 ```typescript
@@ -602,6 +815,44 @@ expect(screen.getByText('Still locked')).toBeInTheDocument();
 expect(biometricPrompts()).toEqual([
   { reason: 'Unlock your notes', allowDeviceCredential: false },
 ]);
+```
+
+### Motion
+
+```typescript
+function emitMotion(motion: EmittedMotion): void;
+function setHeading(heading: number | EmittedHeading): void;
+function shakeDevice(): void;
+
+type EmittedMotion = {
+  acceleration?: { x: number; y: number; z: number }; // m/s², with gravity
+  rotation?: { x: number; y: number; z: number }; // rad/s
+  orientation?: { alpha: number; beta: number; gamma: number }; // degrees
+  timestamp?: number;
+};
+type EmittedHeading = {
+  magneticHeading: number;
+  trueHeading?: number | null;
+  accuracy?: number | null;
+  timestamp?: number;
+};
+```
+
+The testing library stands in for a phone with every sensor, for [`LynxMotion`](/api/angular-lynx/motion). Each function sends what the shells send, through the background thread: wait for it with `waitForUpdate()`.
+
+- **`emitMotion()`** sends a sample to the app's `watchAcceleration()`, `watchRotation()` and `watchOrientation()` watches.
+- **`setHeading()`** sends a compass heading to its `watchHeading()` watches: degrees from magnetic north, or an object with the true heading and accuracy too.
+- **`shakeDevice()`** runs its `onShake()` handlers.
+
+A sensor nothing watches isn't running, so nothing reaches the app, as on a phone. A sample without a `timestamp` counts as a second after the latest one sent, of any sensor (or now, if that's later), so a watch whose `interval` is a second or less never skips it. A sample with one is stamped as given, so a sample a spec stamps closer to the one before than a watch's `interval` may be skipped: `1000` and `1050` reach a 100 ms watch once. Stamp them at least its `interval` apart. For a watch slower than a second, stamp every sample that way.
+
+```typescript
+await render(Level);
+emitMotion({ orientation: { alpha: 0, beta: 0, gamma: 12 } });
+shakeDevice();
+await waitForUpdate();
+
+expect(screen.getByText('12°')).toBeInTheDocument();
 ```
 
 ### `*ByAccessibilityLabel`

@@ -1,3 +1,5 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type * as BackgroundCallModule from './background-call';
 
@@ -995,6 +997,283 @@ describe('callOnBackground()', () => {
         expect(proxy['then']).toBeUndefined();
         expect(proxy[Symbol.toPrimitive]).toBeUndefined();
         await expect(Promise.resolve(proxy)).resolves.toBe(proxy);
+      });
+    });
+
+    // Removing a relayed listener used to leave the main thread holding the
+    // function, and everything it closes over, for the page's lifetime
+    // (issue #995).
+    describe('letting go of removed listeners', () => {
+      // V8 runs a full collection when asked, which shows whether anything
+      // still holds a function. The flag has to be set before the context
+      // that reads `gc` is made.
+      setFlagsFromString('--expose-gc');
+      const gc = runInNewContext('gc') as () => void;
+
+      /**
+       * Lynx's EventEmitter (lynx-core's eventEmitter.ts): each addListener
+       * holds the listener once more, and each removeListener lets go of one.
+       */
+      const lynxEmitter = () => {
+        const events = new Map<string, Array<(...args: any[]) => void>>();
+        return {
+          events,
+          addListener: (event: string, fn: (...args: any[]) => void) => {
+            events.set(event, [...(events.get(event) ?? []), fn]);
+          },
+          removeListener: (event: string, fn: (...args: any[]) => void) => {
+            const listeners = events.get(event) ?? [];
+            const index = listeners.indexOf(fn);
+            if (index >= 0) listeners.splice(index, 1);
+          },
+          removeAllListeners: (event?: string) => {
+            if (event === undefined) events.clear();
+            else events.delete(event);
+          },
+          emit: (event: string, args: unknown[]) => {
+            for (const fn of events.get(event) ?? []) fn(...args);
+          },
+        };
+      };
+
+      /**
+       * Both halves of the relay in one copy, wired to each other, with the
+       * background thread's GlobalEventEmitter, as the testing library's
+       * environment has them.
+       */
+      const loadBoth = async () => {
+        const on = {
+          main: {} as Record<string, Listener>,
+          background: {} as Record<string, Listener>,
+        };
+        const calls: Array<{ name: string; args: unknown[] }> = [];
+        const js = {
+          addEventListener: (type: string, fn: Listener) => {
+            on.main[type] = fn;
+          },
+          dispatchEvent: ({ type, data }: { type: string; data: string }) => {
+            if (type === 'AngularLynx.BackgroundCall') {
+              calls.push(JSON.parse(data));
+            }
+            void on.background[type]?.({ data });
+          },
+        };
+        const core = {
+          addEventListener: (type: string, fn: Listener) => {
+            on.background[type] = fn;
+          },
+          dispatchEvent: ({ type, data }: { type: string; data: string }) =>
+            void on.main[type]?.({ data }),
+        };
+        const emitter = lynxEmitter();
+        vi.stubGlobal('lynxTestingEnv', {
+          backgroundThread: {
+            globalThis: { lynx: { getCoreContext: () => core } },
+          },
+        });
+        const mod = await load({
+          mainThread: true,
+          lynx: {
+            getJSContext: () => js,
+            getCoreContext: () => core,
+            getJSModule: (name: string) =>
+              name === 'GlobalEventEmitter' ? emitter : undefined,
+          },
+        });
+        const proxy = mod.relayedModule('js', 'GlobalEventEmitter') as {
+          addListener(
+            event: string,
+            fn: (...args: any[]) => void,
+          ): Promise<void>;
+          removeListener(
+            event: string,
+            fn: (...args: any[]) => void,
+          ): Promise<void>;
+          removeAllListeners(event?: string): Promise<void>;
+          emit(event: string, args: unknown[]): Promise<void>;
+        };
+        return { mod, proxy, emitter, calls };
+      };
+
+      /**
+       * A listener holding a large object, and a WeakRef to the object, to
+       * see whether the relay keeps it after the listener has gone.
+       */
+      const heavyListener = (seen: unknown[]) => {
+        const payload = { bytes: new Uint8Array(10_000) };
+        const listener = (value: unknown) => {
+          if (payload.bytes.length > 0) seen.push(value);
+        };
+        return { listener, payload: new WeakRef(payload) };
+      };
+
+      /**
+       * Collects once the WeakRefs made in this turn may be cleared.
+       */
+      const collect = async () => {
+        await flush();
+        gc();
+      };
+
+      it("lets the main thread's function be collected once it's removed", async () => {
+        const { proxy, emitter } = await loadBoth();
+        const seen: unknown[] = [];
+        let { listener, payload } = heavyListener(seen);
+
+        await proxy.addListener('ping', listener);
+        await proxy.emit('ping', ['a']);
+        await flush();
+        await proxy.removeListener('ping', listener);
+        listener = undefined as never;
+        await collect();
+
+        expect(seen).toEqual(['a']);
+        expect(emitter.events.get('ping')).toEqual([]);
+        expect(payload.deref()).toBeUndefined();
+      });
+
+      it('keeps a function its emitter still holds for another event, or twice', async () => {
+        const { proxy } = await loadBoth();
+        const seen: unknown[] = [];
+        const listener = (value: unknown) => seen.push(value);
+
+        await proxy.addListener('ping', listener);
+        await proxy.addListener('ping', listener);
+        await proxy.addListener('pong', listener);
+        await proxy.removeListener('ping', listener);
+        await proxy.removeListener('pong', listener);
+        await proxy.emit('ping', ['still']);
+        await flush();
+        await proxy.removeListener('ping', listener);
+        await proxy.emit('ping', ['gone']);
+        await flush();
+
+        expect(seen).toEqual(['still']);
+      });
+
+      it('sends the functions it lets go of, so the background thread drops their stand-ins', async () => {
+        const { proxy, emitter, calls } = await loadBoth();
+        const listener = () => {};
+
+        await proxy.addListener('ping', listener);
+        const added = emitter.events.get('ping')![0];
+        await proxy.removeListener('ping', listener);
+        await proxy.addListener('ping', listener);
+        const addedAgain = emitter.events.get('ping')![0];
+
+        const [add, remove, again] = calls.map((call) => call.args);
+        const marker = (args: unknown[]) => (args[3] as unknown[])[1];
+        expect(add).toHaveLength(4);
+        expect(remove![4]).toEqual([
+          (marker(remove!) as { __angularLynxCallback: number })
+            .__angularLynxCallback,
+        ]);
+        // Added again, it's a new function to both threads.
+        expect(marker(again!)).not.toEqual(marker(add!));
+        expect(addedAgain).not.toBe(added);
+      });
+
+      it('lets go of the listeners removeAllListeners() removes', async () => {
+        const { proxy, mod } = await loadBoth();
+        const seen: unknown[] = [];
+        let ping = heavyListener(seen);
+        let pong = heavyListener(seen);
+        const other = mod.relayedModule('js', 'Other') as typeof proxy;
+        const kept = (value: unknown) => seen.push(`kept ${value}`);
+
+        await proxy.addListener('ping', ping.listener);
+        await proxy.addListener('pong', pong.listener);
+        await other.addListener('ping', kept).catch(() => {});
+        await proxy.removeAllListeners('ping');
+        const pingRef = ping.payload;
+        ping = undefined as never;
+        await collect();
+        expect(pingRef.deref()).toBeUndefined();
+        expect(pong.payload.deref()).toBeDefined();
+
+        await proxy.removeAllListeners();
+        const pongRef = pong.payload;
+        pong = undefined as never;
+        await collect();
+        expect(pongRef.deref()).toBeUndefined();
+
+        // Other modules' listeners, and calls that remove nothing, keep theirs.
+        await proxy.removeAllListeners();
+        await proxy.removeAllListeners(7 as never);
+        expect(mod.relayFunctions(kept)).toEqual(mod.relayFunctions(kept));
+      });
+
+      it('keeps a function that also went where the relay cannot follow', async () => {
+        const { proxy, mod } = await loadBoth();
+        const seen: unknown[] = [];
+        let { listener, payload } = heavyListener(seen);
+
+        await proxy.addListener('ping', listener);
+        mod.relayFunctions(listener);
+        await proxy.removeListener('ping', listener);
+        listener = undefined as never;
+        await collect();
+
+        expect(payload.deref()).toBeDefined();
+      });
+
+      it('keeps a pinned function that is then added and removed', async () => {
+        const { proxy, mod } = await loadBoth();
+        const seen: unknown[] = [];
+        let { listener, payload } = heavyListener(seen);
+
+        const marker = mod.relayFunctions(listener);
+        await proxy.addListener('ping', listener);
+        await proxy.removeListener('ping', listener);
+        listener = undefined as never;
+        await collect();
+
+        expect(payload.deref()).toBeDefined();
+        expect(marker).toBeDefined();
+      });
+
+      it('lets go of a listener removed without being added', async () => {
+        const { proxy, calls } = await loadBoth();
+
+        await proxy.removeListener('ping', () => {});
+
+        expect(calls[0]!.args[4]).toEqual([expect.any(Number)]);
+      });
+
+      it('drops the stand-ins even when the module is missing', async () => {
+        const { mod } = await loadBoth();
+        const missing = mod.relayedModule('js', 'Missing') as {
+          addListener(event: string, fn: () => void): Promise<void>;
+          removeListener(event: string, fn: () => void): Promise<void>;
+        };
+        const listener = () => {};
+
+        await expect(missing.addListener('ping', listener)).rejects.toThrow(
+          'lynx.getJSModule: Missing.addListener is not available',
+        );
+        await expect(missing.removeListener('ping', listener)).rejects.toThrow(
+          'lynx.getJSModule: Missing.removeListener is not available',
+        );
+      });
+
+      it('relays other functions given to addListener as it always has', async () => {
+        const { proxy, calls } = await loadBoth();
+        const context = { handle: () => {} };
+
+        await (proxy.addListener as (...args: unknown[]) => Promise<void>)(
+          'ping',
+          () => {},
+          context,
+        );
+        await (proxy.addListener as (...args: unknown[]) => Promise<void>)(
+          'ping',
+          'not a function',
+        );
+
+        expect((calls[0]!.args[3] as unknown[])[2]).toEqual({
+          handle: { __angularLynxCallback: expect.any(Number) },
+        });
+        expect((calls[1]!.args[3] as unknown[])[1]).toBe('not a function');
       });
     });
 

@@ -175,6 +175,35 @@ describe('prepareProject', () => {
     }
   });
 
+  it('brings the Wi-Fi module back once the app sets wifi, regenerates it as its parts change, and drops it once it stops', () => {
+    const location = { location: 'Find your Wi-Fi network' };
+    for (const [platform, module, readCode] of [
+      ['ios', 'App/WifiModule.swift', 'import CoreLocation'],
+      [
+        'android',
+        'app/src/main/java/dev/angularlynx/shell/WifiModule.kt',
+        'fun currentNetwork(',
+      ],
+    ] as const) {
+      const file = path.join(workDir, platform, module);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      expect(prepare(platform, { wifi: { join: true } }).regenerated).toBe(
+        true,
+      );
+      expect(readFileSync(file, 'utf8')).not.toContain(readCode);
+      expect(
+        prepare(platform, {
+          permissions: location,
+          wifi: { join: true, readCurrentNetwork: true },
+        }).regenerated,
+      ).toBe(true);
+      expect(readFileSync(file, 'utf8')).toContain(readCode);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
   it('brings the tracking module back once the app asks for tracking, and drops it once it stops', () => {
     for (const [platform, module] of [
       ['ios', 'App/TrackingModule.swift'],
@@ -208,6 +237,28 @@ describe('prepareProject', () => {
     }
   });
 
+  it('brings the geolocation module back once the app asks for location, and drops it once it stops', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/GeolocationModule.swift'],
+      [
+        'android',
+        'app/src/main/java/dev/angularlynx/shell/GeolocationModule.kt',
+      ],
+    ] as const) {
+      const file = path.join(workDir, platform, module);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      expect(
+        prepare(platform, {
+          permissions: { location: 'Shows shops near you' },
+        }).regenerated,
+      ).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
   it('brings the NFC module back once the app sets permissions.nfc, and drops it once it stops', () => {
     for (const [platform, module] of [
       ['ios', 'App/NfcModule.swift'],
@@ -218,6 +269,28 @@ describe('prepareProject', () => {
       expect(existsSync(file)).toBe(false);
       expect(
         prepare(platform, { permissions: { nfc: 'Reads cards' } }).regenerated,
+      ).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
+  it('brings the audio recorder back once the app sets permissions.microphone, and drops it once it stops', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/AudioRecorderModule.swift'],
+      [
+        'android',
+        'app/src/main/java/dev/angularlynx/shell/AudioRecorderModule.kt',
+      ],
+    ] as const) {
+      const file = path.join(workDir, platform, module);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      expect(
+        prepare(platform, {
+          permissions: { microphone: 'Records voice notes' },
+        }).regenerated,
       ).toBe(true);
       expect(existsSync(file)).toBe(true);
       expect(prepare(platform).regenerated).toBe(true);
@@ -243,6 +316,21 @@ describe('prepareProject', () => {
       false,
       false,
     ]);
+  });
+
+  it('brings the motion module back once the app sets motion, and drops it once it stops', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/MotionModule.swift'],
+      ['android', 'app/src/main/java/dev/angularlynx/shell/MotionModule.kt'],
+    ] as const) {
+      const file = path.join(workDir, platform, module);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      expect(prepare(platform, { motion: true }).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
   });
 
   it('leaves out the canvas code for an app that never draws, and puts it back when it does', () => {

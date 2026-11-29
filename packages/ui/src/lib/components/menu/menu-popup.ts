@@ -598,13 +598,15 @@ export class UiMenuPopup implements OnDestroy, MenuDragTarget {
   #hide(): void {
     const run = ++this.#run;
     const phase = this.phase();
+    // An opening still measuring its anchor is still `closed`, but has shown
+    // the rows already: the run above stops it, so they're hidden here.
+    this.rows()?.shown.set(false);
     // Only a menu that's open or opening closes: `open` turning false again
     // reaches here only after it turned true, which ends any closing.
     if (phase === 'closed') return;
     this.#stopResting();
     this.#rowOffsets = new Map();
     this.rows()?.highlighted.set(null);
-    this.rows()?.shown.set(false);
     if (phase === 'measuring') {
       this.#finishClose(true);
       return;
@@ -666,7 +668,9 @@ export class UiMenuPopup implements OnDestroy, MenuDragTarget {
    * open and its rows measured. Only inside the menu's frame: a tall menu
    * clips the rows past it. An app can add or take away a row while the
    * finger is down, which moves the rows after it: then none is chosen
-   * until they're measured again.
+   * until they're measured again. Rows that only move, as a keyed `@for`
+   * reordering its items does, keep the places measured as the menu opened
+   * until it opens again.
    */
   #rowAt(rows: MenuRows, point: MenuPoint): MenuRow | null {
     const frame = this.placement()?.frame;

@@ -285,7 +285,12 @@ describe('static blocks', () => {
     const compiled = render(CompiledCard);
     const folded = render(FoldedCard);
     expect(folded).toEqual(compiled);
-    expect(folded.join('\n')).toContain('raw-text [] "Hello there"');
+    // A text alone in its <text> is the <text>'s `text` attribute, as
+    // LynxElement draws one (see its #folded).
+    expect(folded.join('\n')).toMatch(
+      /text \[.*label\].* text="Hello there"$/m,
+    );
+    expect(folded.join('\n')).not.toContain('raw-text');
   });
 
   it('builds it without scope classes for an unscoped component', () => {
@@ -301,9 +306,59 @@ describe('static blocks', () => {
       'text',
       'image',
     ]);
-    expect(root.children[1]!.children[0]!.text).toBe('Hello there');
+    expect(root.children[1]!.children).toEqual([]);
+    expect(root.children[1]!.attrs.get('text')).toBe('Hello there');
     expect(staticBlockSize(BLOCK)).toBe(4);
   });
+
+  it('makes a raw-text for a text in a <text> that is in a text', () => {
+    const block: StaticBlock = [['text', 'inner', '', [], ['Hi']]];
+    const inText = makeEl('text');
+    buildStaticBlock(inText as never, block, '', true);
+    expect(tree(inText).slice(1)).toEqual([
+      '  text [inner]',
+      '    raw-text [] "Hi"',
+    ]);
+    // And on its own, the same block built in a view folds it.
+    const inView = makeEl('view');
+    buildStaticBlock(inView as never, block, '');
+    expect(tree(inView).slice(1)).toEqual(['  text [inner] text="Hi"']);
+  });
+
+  it('folds a text in a nested <view>, and not one in a nested <text>', () => {
+    const block: StaticBlock = [
+      ['view', 'box', '', [], [['text', 'a', '', [], ['A']]]],
+      ['text', 'outer', '', [], [['text', 'b', '', [], ['B']], ' and']],
+    ];
+    const root = makeEl('view');
+    buildStaticBlock(root as never, block, '');
+    expect(tree(root).slice(1)).toEqual([
+      '  view [box]',
+      '    text [a] text="A"',
+      '  text [outer]',
+      '    text [b]',
+      '      raw-text [] "B"',
+      '    raw-text [] " and"',
+    ]);
+  });
+
+  it.each(['__WEB__', '__ENABLE_SSR__'])(
+    'makes a raw-text for each text with %s',
+    (define) => {
+      vi.stubGlobal(define, true);
+      try {
+        const block: StaticBlock = [['text', 'web', '', [], ['Hi']]];
+        const root = makeEl('view');
+        buildStaticBlock(root as never, block, '');
+        expect(tree(root).slice(1)).toEqual([
+          '  text [web]',
+          '    raw-text [] "Hi"',
+        ]);
+      } finally {
+        vi.stubGlobal(define, false);
+      }
+    },
+  );
 
   it('builds the block again when its root is recreated', () => {
     const document = new LynxDocument();
@@ -359,7 +414,7 @@ describe('static blocks', () => {
     const root = document.createElement('view') as LynxElement;
     document.appendChild(root);
     document.buildStaticBlock(root, BLOCK, '');
-    const raw = (root.element as unknown as FakeEl).children[1]!.children[0]!;
+    const raw = (root.element as unknown as FakeEl).children[1]!;
     expect(staticBlockOwner(raw.id)?.element).toBe(root.element);
     // The document's events find it the same way.
     expect((globalEvents().targetFor(raw.id) as LynxElement).element).toBe(

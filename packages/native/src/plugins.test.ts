@@ -547,6 +547,21 @@ describe('swiftTypes', () => {
     ]);
   });
 
+  it('finds no type in a block comment, nested or not', () => {
+    expect(
+      swiftTypes(
+        [
+          '/* An example:',
+          'class AngularLynxPlugins {}',
+          '/* nested */',
+          'struct StillComment {}',
+          '*/',
+          '/* before */struct Real {}',
+        ].join('\n'),
+      ),
+    ).toEqual([{ name: 'Real', fileLocal: false }]);
+  });
+
   it('finds a type once when a file declares it in each branch of an #if', () => {
     expect(
       swiftTypes(
@@ -684,6 +699,37 @@ describe('checkJvmPackages', () => {
     });
     expect(() => checkJvmPackages(read('native/sneaky'))).toThrow(
       "The native plugin file sneaky/Helper.kt is in the shell's package, dev.angularlynx.shell.",
+    );
+  });
+
+  it('reads the package a file declares, not one in a comment before it', () => {
+    plugin('native/commented', only('android', {}), {
+      'android/Helper.kt': [
+        '/* Not:',
+        'package dev.angularlynx.shell',
+        '/* nested */',
+        'package dev.angularlynx.shell.too',
+        '*/',
+        'package com.example.helper',
+      ].join('\n'),
+      'android/Helper.java': [
+        '/*',
+        'package dev.angularlynx.shell;',
+        '*/',
+        'package com.example.helper;',
+      ].join('\n'),
+    });
+    expect(() => checkJvmPackages(read('native/commented'))).not.toThrow();
+
+    plugin('native/java', only('android', {}), {
+      // Java's block comments don't nest: the first */ ends this one.
+      'android/Sneaky.java': [
+        '/* /* */',
+        'package dev.angularlynx.shell;',
+      ].join('\n'),
+    });
+    expect(() => checkJvmPackages(read('native/java'))).toThrow(
+      "The native plugin file java/Sneaky.java is in the shell's package",
     );
   });
 

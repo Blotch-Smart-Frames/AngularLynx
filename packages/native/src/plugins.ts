@@ -561,15 +561,50 @@ export const swiftTypes = (source: string): readonly SwiftType[] => {
   const types = new Map<string, boolean>();
   const add = (name: string, fileLocal: boolean) =>
     types.set(name, (types.get(name) ?? true) && fileLocal);
-  for (const [, modifiers, name] of source.matchAll(
+  const code = withoutBlockComments(source, { nested: true });
+  for (const [, modifiers, name] of code.matchAll(
     /^((?:@\w+(?:\([^)]*\))?\s+|(?:public|internal|private|fileprivate|open|final)\s+)*)(?:class|struct|enum|protocol|actor|typealias)\s+([A-Za-z_]\w*)/gm,
   )) {
     add(name!, /\b(?:private|fileprivate)\s/.test(modifiers!));
   }
-  for (const [, name] of source.matchAll(/^@interface\s+([A-Za-z_]\w*)/gm)) {
+  for (const [, name] of code.matchAll(/^@interface\s+([A-Za-z_]\w*)/gm)) {
     add(name!, false);
   }
   return [...types].map(([name, fileLocal]) => ({ name, fileLocal }));
+};
+
+/**
+ * The source without its block comments, each replaced by the line breaks
+ * in it, so a declaration in an example in a comment isn't read as one. A
+ * nested comment (`nested`, as Swift's and Kotlin's are) ends at the `*\/`
+ * that matches its own `/*`. Strings aren't read, so a `/*` in one starts a
+ * comment here: the checks then miss a name rather than refuse a plugin.
+ *
+ * @param source - The file's text.
+ * @param options - Whether the language's block comments nest.
+ */
+const withoutBlockComments = (
+  source: string,
+  { nested }: { readonly nested: boolean },
+): string => {
+  let code = '';
+  let depth = 0;
+  let index = 0;
+  while (index < source.length) {
+    const pair = source.slice(index, index + 2);
+    if (pair === '/*' && (depth === 0 || nested)) {
+      depth += 1;
+      index += 2;
+    } else if (pair === '*/' && depth > 0) {
+      depth -= 1;
+      index += 2;
+    } else {
+      const char = source.charAt(index);
+      if (depth === 0 || char === '\n') code += char;
+      index += 1;
+    }
+  }
+  return code;
 };
 
 /**
@@ -683,8 +718,12 @@ export const checkJvmPackages = (plugins: readonly NativePlugin[]): void => {
     if (!sourceDir) continue;
     for (const { relative, absolute } of listFiles(sourceDir)) {
       if (!/\.(kt|java)$/.test(relative)) continue;
+      // Kotlin's block comments nest, as Swift's do; Java's end at the
+      // first */.
       const declared = /^\s*package\s+([\w.]+)/m.exec(
-        readFileSync(absolute, 'utf8'),
+        withoutBlockComments(readFileSync(absolute, 'utf8'), {
+          nested: relative.endsWith('.kt'),
+        }),
       )?.[1];
       if (declared !== undefined && isShellPackage(declared)) {
         throw new NativeConfigError(

@@ -569,6 +569,16 @@ let lastScopedClasses = '';
 let lastScopesPlain = true;
 
 /**
+ * The scope class a new element was last given first, the list of scope
+ * classes it makes (withScopeClass's, so setAttribute's cache above knows
+ * it), and whether the name is plain: every element a component's template
+ * makes is given the same one (see LynxElement's addScopeClass).
+ */
+let lastFirstScope = '';
+let lastFirstScopes: readonly string[] = NO_SCOPE_CLASSES;
+let lastFirstScopePlain = false;
+
+/**
  * The string to give an element written `name` with the scope classes
  * `scopes`, which `classes` spells out: one string for each name and list,
  * shared by every element given it. Lynx copies the string `__SetClasses` is
@@ -2339,6 +2349,13 @@ export class LynxElement implements BaseLynxElement {
     // element mounted is one too many (issue #1031).
     nativeWriteEpoch++;
     if (isBindingListItem()) LynxElement.#noteBindingWrite(this);
+    // Each element Angular makes with a static class has it written here,
+    // so it's asked for first: none of the checks below takes `class`, and
+    // they were a dozen steps more for each element (see #setClassAttribute).
+    if (name === 'class') {
+      this.#setClassAttribute(value);
+      return;
+    }
     // A name none of the checks below take, as most are (an image's `mode`
     // and `src`), goes straight to native (see attributeKind). A removal
     // goes the long way, as does every write to an apple-sign-in-button,
@@ -2403,99 +2420,7 @@ export class LynxElement implements BaseLynxElement {
     if (this.tagName === 'list-item' && name in LIST_ITEM_LAYOUT) {
       this.#noteListItemLayout(name as keyof typeof LIST_ITEM_LAYOUT, value);
     }
-    if (name === 'class') {
-      // Use __SetClasses (not __AddClass) because setAttribute replaces the
-      // entire class attribute with a space-separated list. __AddClass treats
-      // its argument as a single class name — passing 'foo bar baz' would set
-      // the literal class 'foo bar baz' rather than three separate classes,
-      // so no CSS rule would ever match. __SetClasses correctly parses the
-      // space-separated list. This matches how React Lynx handles className.
-      const written = String(value ?? '');
-      const scopes = this.#scopeClasses;
-      // What it had, to tell which classes changed (see #rulesChanged):
-      // unknown while native has classes the string doesn't. Kept as the
-      // string, and split only if #rulesChanged asks which changed, as it
-      // does for few elements: the split and the comparison were a tenth of
-      // the runtime's work for each `@for` row.
-      const before = this.#nativeClasses === false ? undefined : this.#classes;
-      // The split's names are plain, and the scope classes Angular and the
-      // runtime name are too; an odd one an app gave setRuntimeClass leaves
-      // the set to the next addClass.
-      let plain = true;
-      let classes: string;
-      // The names, each once, made only if they're needed: by the split
-      // below, or by #rulesChanged, if it asks which changed.
-      let names: Set<string> | null = null;
-      if (isPlainClassName(written)) {
-        // One name, as a static `class="box"` is: the same string the split
-        // below makes, the scope classes after it, each there once already,
-        // without the regular expression, the Set and the three arrays. Each
-        // element Angular makes has its static class written here, and
-        // skipping them took about 5% off the JavaScript of a screen of
-        // 15,000 views under `node --jitless` (issue #909,
-        // benchmarks/harness/node-mount.mjs).
-        classes = written;
-        if (scopes === lastScopes && written === lastScopedName) {
-          classes = lastScopedClasses;
-          plain = lastScopesPlain;
-        } else if (scopes) {
-          // Indexed: a `for…of` makes an iterator for each call, an object
-          // of PrimJS's heap for every element Angular gives a class.
-          for (let i = 0; i < scopes.length; i++) {
-            const scope = scopes[i];
-            if (scope === written) continue;
-            classes += ` ${scope}`;
-            if (!isPlainClassName(scope)) plain = false;
-          }
-          classes = sharedScopedClasses(written, scopes, classes);
-          lastScopes = scopes;
-          lastScopedName = written;
-          lastScopedClasses = classes;
-          lastScopesPlain = plain;
-        }
-      } else {
-        names = new Set(splitClasses(written));
-        if (scopes) {
-          for (let i = 0; i < scopes.length; i++) {
-            const scope = scopes[i];
-            names.add(scope);
-            if (!isPlainClassName(scope)) plain = false;
-          }
-        }
-        classes = [...names].join(' ');
-      }
-      if (
-        !__WEB__ &&
-        plain &&
-        this.#nativeClasses !== false &&
-        isInsideChangeDetection()
-      ) {
-        // Written at the end of the cycle, with the classes added and
-        // removed after it (see #pendingClasses).
-        this.#deferClasses(this.#classes);
-      } else {
-        // The whole string replaces whatever native has, what waited for the
-        // end of the cycle included.
-        if (typeof this.#nativeClasses === 'string') {
-          LynxElement.#pendingClasses.delete(this);
-        }
-        __SetClasses(this.element, classes);
-        this.#nativeClasses = plain;
-      }
-      this.#classes = classes;
-      this.#classesListed = plain;
-      if (!this.#rulesUnread()) {
-        this.#rulesChanged(
-          before === undefined
-            ? undefined
-            : () =>
-                changedTokens(
-                  splitClasses(before),
-                  names ?? new Set([written, ...(scopes ?? [])]),
-                ),
-        );
-      }
-    } else if (name === 'style') {
+    if (name === 'style') {
       this.setInlineStyles(value);
     } else if (name === 'id') {
       __SetID(this.element, value);
@@ -2559,6 +2484,113 @@ export class LynxElement implements BaseLynxElement {
       if (this.tagName === 'apple-sign-in-button') {
         updateAppleSignInButton(this.element, this.#attrs);
       }
+    }
+  }
+
+  /**
+   * Writes the whole class string Angular gives the element, as a static
+   * `class="box"` and a `[class]` binding do, with its scope classes after
+   * it (see #scopeClasses).
+   */
+  #setClassAttribute(value: unknown): void {
+    // Use __SetClasses (not __AddClass) because setAttribute replaces the
+    // entire class attribute with a space-separated list. __AddClass treats
+    // its argument as a single class name — passing 'foo bar baz' would set
+    // the literal class 'foo bar baz' rather than three separate classes,
+    // so no CSS rule would ever match. __SetClasses correctly parses the
+    // space-separated list. This matches how React Lynx handles className.
+    const written = String(value ?? '');
+    const scopes = this.#scopeClasses;
+    // What it had, to tell which classes changed (see #rulesChanged):
+    // unknown while native has classes the string doesn't. Kept as the
+    // string, and split only if #rulesChanged asks which changed, as it
+    // does for few elements: the split and the comparison were a tenth of
+    // the runtime's work for each `@for` row.
+    const before = this.#nativeClasses === false ? undefined : this.#classes;
+    // The split's names are plain, and the scope classes Angular and the
+    // runtime name are too; an odd one an app gave setRuntimeClass leaves
+    // the set to the next addClass.
+    let plain = true;
+    let classes: string;
+    // The names, each once, made only if they're needed: by the split
+    // below, or by #rulesChanged, if it asks which changed.
+    let names: Set<string> | null = null;
+    if (
+      scopes !== null &&
+      scopes === lastScopes &&
+      written === lastScopedName
+    ) {
+      // The name and scope classes the last element was given, as every row
+      // of a `@for` is: a name kept here passed the test below when it was
+      // kept, so it isn't tested again. The regular expression was the
+      // dearest step left for each element on PrimJS.
+      classes = lastScopedClasses;
+      plain = lastScopesPlain;
+    } else if (isPlainClassName(written)) {
+      // One name, as a static `class="box"` is: the same string the split
+      // below makes, the scope classes after it, each there once already,
+      // without the regular expression, the Set and the three arrays. Each
+      // element Angular makes has its static class written here, and
+      // skipping them took about 5% off the JavaScript of a screen of
+      // 15,000 views under `node --jitless` (issue #909,
+      // benchmarks/harness/node-mount.mjs).
+      classes = written;
+      if (scopes) {
+        // Indexed: a `for…of` makes an iterator for each call, an object
+        // of PrimJS's heap for every element Angular gives a class.
+        for (let i = 0; i < scopes.length; i++) {
+          const scope = scopes[i];
+          if (scope === written) continue;
+          classes += ` ${scope}`;
+          if (!isPlainClassName(scope)) plain = false;
+        }
+        classes = sharedScopedClasses(written, scopes, classes);
+        lastScopes = scopes;
+        lastScopedName = written;
+        lastScopedClasses = classes;
+        lastScopesPlain = plain;
+      }
+    } else {
+      names = new Set(splitClasses(written));
+      if (scopes) {
+        for (let i = 0; i < scopes.length; i++) {
+          const scope = scopes[i];
+          names.add(scope);
+          if (!isPlainClassName(scope)) plain = false;
+        }
+      }
+      classes = [...names].join(' ');
+    }
+    if (
+      !__WEB__ &&
+      plain &&
+      this.#nativeClasses !== false &&
+      isInsideChangeDetection()
+    ) {
+      // Written at the end of the cycle, with the classes added and
+      // removed after it (see #pendingClasses).
+      this.#deferClasses(this.#classes);
+    } else {
+      // The whole string replaces whatever native has, what waited for the
+      // end of the cycle included.
+      if (typeof this.#nativeClasses === 'string') {
+        LynxElement.#pendingClasses.delete(this);
+      }
+      __SetClasses(this.element, classes);
+      this.#nativeClasses = plain;
+    }
+    this.#classes = classes;
+    this.#classesListed = plain;
+    if (!this.#rulesUnread()) {
+      this.#rulesChanged(
+        before === undefined
+          ? undefined
+          : () =>
+              changedTokens(
+                splitClasses(before),
+                names ?? new Set([written, ...(scopes ?? [])]),
+              ),
+      );
     }
   }
 
@@ -4988,6 +5020,36 @@ export class LynxElement implements BaseLynxElement {
   }
 
   addScopeClass(name: string): void {
+    // A new element's first class, as the scope class an Emulated
+    // component's renderer gives each element it makes, during change
+    // detection: what addClass comes to for it, without its dozen calls.
+    // Native has no classes yet (see markNew), and the runtime reads none
+    // of the element's rules until it's put in a parent (see #rulesUnread),
+    // so the name only waits for the end of the cycle (see #deferClasses).
+    if (
+      this.#scopeClasses === null &&
+      this.#classes === '' &&
+      this.#nativeClasses === true &&
+      !__WEB__ &&
+      isInsideChangeDetection() &&
+      this.#rulesUnread()
+    ) {
+      if (name !== lastFirstScope) {
+        lastFirstScope = name;
+        lastFirstScopes = withScopeClass(null, name);
+        lastFirstScopePlain = isPlainClassName(name);
+      }
+      if (lastFirstScopePlain) {
+        // As #settle notes the write, and asks for no flush inside a cycle.
+        nativeWriteEpoch++;
+        if (isBindingListItem()) LynxElement.#noteBindingWrite(this);
+        this.#scopeClasses = lastFirstScopes;
+        this.#classes = name;
+        this.#classesListed = true;
+        this.#deferClasses('');
+        return;
+      }
+    }
     if (this.#scopeClasses?.includes(name)) return;
     this.#scopeClasses = withScopeClass(this.#scopeClasses, name);
     this.addClass(name);

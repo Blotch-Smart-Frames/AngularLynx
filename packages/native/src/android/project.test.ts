@@ -1158,6 +1158,52 @@ describe('androidGenerator', () => {
     // otherwise be drawn under a 12% black, darkening every color (#362).
     expect(activity).toContain('lynxView.defaultFocusHighlightEnabled = false');
   });
+
+  it('tells Lynx and the app the window and LynxView sizes before the LynxView is measured at them', () => {
+    androidGenerator.configure(dir, app(), dir);
+    const activity = readFileSync(
+      path.join(dir, 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt'),
+      'utf8',
+    );
+    // A fold, a rotation or a split-screen resize measures the container,
+    // which fills the window, before the LynxView: it hands both sizes on
+    // first.
+    const measure = activity.slice(
+      activity.indexOf('override fun onMeasure('),
+      activity.indexOf('container.addView'),
+    );
+    expect(measure).toContain('updateSizes(');
+    expect(measure.indexOf('updateSizes(')).toBeLessThan(
+      measure.indexOf('super.onMeasure('),
+    );
+    // In Lynx's foldable guide's order: the window's size, which rpx follows
+    // and which lays nothing out by itself, then the viewport, then the
+    // global props. Nothing when neither size changed.
+    const update = activity.slice(activity.indexOf('private fun updateSizes('));
+    const body = update.slice(0, update.indexOf('\n    }'));
+    expect(body).toMatch(
+      /if \(window == windowSize && viewport == viewportSize\) return/,
+    );
+    const metrics = body.indexOf(
+      'lynxView.updateScreenMetrics(window.width, window.height)',
+    );
+    const viewport = body.indexOf('lynxView.updateViewport(');
+    const props = body.indexOf('sendGlobalProps()');
+    expect(metrics).toBeGreaterThan(-1);
+    expect(viewport).toBeGreaterThan(metrics);
+    expect(props).toBeGreaterThan(viewport);
+    // LynxViewport reads them in dp.
+    for (const key of [
+      'screenWidth',
+      'screenHeight',
+      'viewportWidth',
+      'viewportHeight',
+    ]) {
+      expect(activity).toMatch(
+        new RegExp(`props\\["${key}"\\] = it\\.(width|height) / density`),
+      );
+    }
+  });
 });
 
 describe('findAndroidSdk', () => {

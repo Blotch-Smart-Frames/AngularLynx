@@ -7,7 +7,10 @@ import { globalEvents } from '../global-events';
 import type { LynxDocumentBase } from '../lynx-document';
 import { tagClassFor } from '../lynx-document/element-tags';
 import type { BaseLynxElement } from '../lynx-element';
-import { templateAttributeValue } from '../lynx-elements/base';
+import {
+  hasTemplateTransform,
+  templateAttributeValue,
+} from '../lynx-elements/base';
 import {
   STATIC_BLOCK_ATTRIBUTE,
   type StaticBlock,
@@ -43,6 +46,29 @@ import { loneTextEdges } from './lone-text';
  */
 const collapseWhitespace = (value: string): string =>
   value.replace(/[ \t\n\r\f\v]+/g, ' ');
+
+/**
+ * The names the renderer hands its element as they come: no static block, no
+ * lone text, and a value templateAttributeValue leaves as it is. Each of
+ * those is a question for each attribute of each element Angular makes, two
+ * of them calls, which a mount of 15,000 images asked twice for each (issue
+ * #1031): the names a template uses are few, so each is asked once, on its
+ * first write. Capped as LynxElement's attributeKinds is, for names made up
+ * as the app runs.
+ */
+const plainAttributeNames = new Set<string>();
+const MAX_PLAIN_ATTRIBUTE_NAMES = 1024;
+
+const notePlainAttributeName = (name: string): void => {
+  if (
+    plainAttributeNames.size < MAX_PLAIN_ATTRIBUTE_NAMES &&
+    name !== STATIC_BLOCK_ATTRIBUTE &&
+    loneTextEdges(name) === null &&
+    !hasTemplateTransform(name)
+  ) {
+    plainAttributeNames.add(name);
+  }
+};
 
 /**
  * Sets a lone text (see LONE_TEXT_ATTRIBUTE in lone-text.ts) on a main-thread LynxElement,
@@ -199,6 +225,10 @@ export class LynxRenderer implements Renderer2 {
     value: string | StaticBlock,
     _namespace?: string | null,
   ): void {
+    if (plainAttributeNames.has(name)) {
+      el.setAttribute(name, value);
+      return;
+    }
     // The build plugin's static blocks: the root's elements come from the
     // block, which Angular hands over as a static attribute of the root.
     if (name === STATIC_BLOCK_ATTRIBUTE && isStaticBlock(value)) {
@@ -215,6 +245,7 @@ export class LynxRenderer implements Renderer2 {
     // A static attribute reaches here as a string: `flatten="false"` is
     // read as false, as the element directive's input reads it.
     el.setAttribute(name, templateAttributeValue(name, value));
+    notePlainAttributeName(name);
   }
   removeAttribute(
     el: BaseLynxElement,
@@ -265,7 +296,12 @@ export class LynxRenderer implements Renderer2 {
    * inputs did.
    */
   setProperty(el: BaseLynxElement, name: string, value: any): void {
+    if (plainAttributeNames.has(name)) {
+      el.setProperty(name, value);
+      return;
+    }
     el.setProperty(name, templateAttributeValue(name, value));
+    notePlainAttributeName(name);
   }
   /**
    * Angular calls setValue for text nodes created via createText(). In the

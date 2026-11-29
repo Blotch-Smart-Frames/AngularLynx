@@ -39,11 +39,11 @@ const sizeOf = (data: Record<string, unknown>, key: string): number | null => {
  * split screen.
  *
  * Lynx 4 lays a page out again at its new size by itself, so `%`, `vw`, `vh`
- * and `rpx` lengths adapt without code. `@media` rules, Tailwind's `md:`
- * included, don't apply on iOS or Android yet: bind a class to these
- * instead. Read them too to change what's on the screen rather than how big
- * it is, such as showing a list and its details side by side once the page
- * is wide enough.
+ * and `rpx` lengths adapt without code, and `@media` rules, Tailwind's
+ * `md:` included, are matched again at the new size, though a `display` in
+ * one is unreliable on Lynx 4.1. Read these to change what's on the screen
+ * rather than how big it is, such as showing a list and its details side by
+ * side once the page is wide enough.
  *
  * They come from the host app's global props, as Lynx's foldable guide
  * describes: `viewportWidth` and `viewportHeight` for the LynxView,

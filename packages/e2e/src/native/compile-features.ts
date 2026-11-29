@@ -222,9 +222,14 @@ export const compileFeatureVariants = async ({
   );
   const failures: string[] = [];
   try {
+    const project = Object.values(readAngularJson(appDir).projects)[0]!;
     const appPermissions =
-      (Object.values(readAngularJson(appDir).projects)[0]!.architect.build
-        .options['permissions'] as Record<string, string> | undefined) ?? {};
+      (project.architect.build.options['permissions'] as
+        | Record<string, string>
+        | undefined) ?? {};
+    // The folder the builder resolves nativePlugins from, as buildFromBundle
+    // gives it.
+    const projectRoot = path.join(appDir, project.root ?? '');
     for (const {
       name,
       features,
@@ -272,7 +277,7 @@ export const compileFeatureVariants = async ({
           // Without storeReview, calendar, signInWithApple, tracking and nfc,
           // which the E2E app sets and most apps don't, and the app's
           // permissions without the ones the variant leaves out. The plugin
-          // is relative to the app, as angular.json would list it.
+          // is relative to the project's root, as angular.json would list it.
           overrides: {
             storeReview: false,
             calendar: false,
@@ -289,7 +294,7 @@ export const compileFeatureVariants = async ({
             ),
             ...(!filePicker && { filePicker: false }),
             ...(plugin && {
-              nativePlugins: [path.relative(appDir, PLUGIN_DIR)],
+              nativePlugins: [path.relative(projectRoot, PLUGIN_DIR)],
             }),
           },
         });

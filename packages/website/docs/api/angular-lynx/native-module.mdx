@@ -41,6 +41,7 @@ Lynx provides native modules and the module registry only on the [background thr
 
 - **Results are copied as JSON**, and arrive as a promise.
 - **Callbacks you pass,** such as a listener or a native method's callback, are called back on the main thread with their arguments copied as JSON. Setting a signal in one updates the screen.
+- **A listener you remove is let go.** Once `removeListener(event, listener)` has taken away each `addListener(event, listener)` of a module, such as `GlobalEventEmitter`, or `removeAllListeners()` has, the main thread forgets the listener, so it and what it holds can be garbage collected, and an event already on its way doesn't call it. Every other function you pass, such as a native method's callback, `on()`'s callback or a registered module's methods, is kept while the page is open, since the host can call it at any time.
 - **A module is a stand-in.** `getNativeModule()` and `getJSModule()` return an object whose methods each run on the background thread and return a promise of the result.
 
 See [Threads](/guide/concepts/threads).

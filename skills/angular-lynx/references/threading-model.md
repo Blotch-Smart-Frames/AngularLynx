@@ -40,7 +40,7 @@ When a user taps a button, the event handler executes in a synchronous native ca
 
 Reach them from your app in one of two ways:
 
-- **AngularLynx services relay for you:** `LynxNativeModule`, `LynxResourcePrefetch`, `LynxFont.addFont()`, `LynxAccessibility.announce()` and `LynxLogger` send their calls to the background thread. Results and callbacks come back as JSON.
+- **AngularLynx services relay for you:** `LynxNativeModule`, `LynxResourcePrefetch`, `LynxFont.addFont()`, `LynxAccessibility.announce()` and `LynxLogger` send their calls to the background thread. Results and callbacks come back as JSON. The main thread keeps each function it sends for the page's lifetime, except a listener given to a module's `addListener` (such as `getJSModule('GlobalEventEmitter')`'s): once `removeListener(event, fn)` has matched each `addListener(event, fn)`, or `removeAllListeners()` has run, it lets go of `fn` and whatever `fn` captures, and an event already on its way no longer calls it. So remove the listeners a component or service adds when it's destroyed, and pass the same function to `removeListener` that you passed to `addListener`.
 - **`fetch()`, `XMLHttpRequest`, `HttpClient` and `httpResource` relay too:** the runtime's main-thread `fetch` sends each request to the background thread's. See [http-requests.md](http-requests.md).
 - **Your own code:** define a `backgroundFn()` at the top level of a file, and call it with the `runOnBackground()` global. The background thread loads only the files that define one at top level (and their imports), so a `backgroundFn()` created inside a class or function never registers there.
 

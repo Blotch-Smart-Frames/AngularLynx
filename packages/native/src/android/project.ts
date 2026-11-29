@@ -209,6 +209,20 @@ export const androidGenerator: PlatformGenerator = {
         'nfc',
       );
     }
+    // The photo library module, and the lines that register it, are only
+    // for an app that asks for savePhotos.
+    if (!app.permissions.savePhotos) {
+      removeTemplateFiles(
+        dir,
+        ANDROID_PHOTO_LIBRARY_SOURCES.map((file) =>
+          path.join(SHELL_SOURCES, file),
+        ),
+      );
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'photo-library',
+      );
+    }
     // As on iOS, an app that doesn't read the motion sensors leaves the
     // module out, with the lines in MainActivity that register it
     // (`// angular-lynx:motion`).
@@ -297,6 +311,12 @@ export const ANDROID_BIOMETRICS_SOURCES = ['BiometricsModule.kt'] as const;
  * which only an app with `filePicker` keeps.
  */
 export const ANDROID_FILE_PICKER_SOURCES = ['FilePickerModule.kt'] as const;
+
+/**
+ * The shell's photo library module, `AngularLynxPhotoLibrary`
+ * (LynxPhotoLibrary), which only an app with `permissions.savePhotos` keeps.
+ */
+export const ANDROID_PHOTO_LIBRARY_SOURCES = ['PhotoLibraryModule.kt'] as const;
 
 /** The prompt's default reason, from `permissions.biometrics`. */
 const BIOMETRICS_STRINGS = `${RESOURCES}/values/biometrics.xml`;

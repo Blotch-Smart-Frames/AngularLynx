@@ -37,6 +37,11 @@ export type {
   FakeBluetoothWrite,
 } from './bluetooth.js';
 export { fireEvent, eventMap } from './fire-event.js';
+export { savedPhotos, setPhotoLibraryPermission } from './photo-library.js';
+export type {
+  FakePhotoLibraryPermission,
+  SavedPhoto,
+} from './photo-library.js';
 export { openedURLs, openLink } from './linking.js';
 export { emitMotion, setHeading, shakeDevice } from './motion.js';
 export type { EmittedHeading, EmittedMotion, MotionVector } from './motion.js';

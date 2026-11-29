@@ -30,6 +30,7 @@ import { installBarcodeScannerModule } from './barcode-scanner.js';
 import { installBluetoothModule } from './bluetooth.js';
 import { installCalendarModule } from './calendar.js';
 import { installNfcModule } from './nfc.js';
+import { installPhotoLibraryModule } from './photo-library.js';
 import { installLinkingModule } from './linking.js';
 import { installShortcutsModule } from './shortcuts.js';
 import { installShareTargetModule } from './share-target.js';
@@ -153,6 +154,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxAppleSignIn's sign-ins, which setAppleSignInResult() and the other
   // setters in apple-sign-in.ts steer.
   installAppleSignInModule(threadGlobals);
+  // LynxPhotoLibrary saves into the library savedPhotos() lists, with the
+  // permission setPhotoLibraryPermission() sets (see photo-library.ts).
+  installPhotoLibraryModule(threadGlobals);
   // LynxMotion's sensors, which emitMotion(), setHeading() and
   // shakeDevice() sample (see motion.ts).
   installMotionModule(threadGlobals);

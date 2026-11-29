@@ -83,6 +83,7 @@
 | Biometrics                    |            ✅ (`LynxBiometrics`)             |           ❌            |    ❌    |
 | Tracking permission (ATT)     |             ✅ (`LynxTracking`)              |           ❌            |    ❌    |
 | Document picker and file save |            ✅ (`LynxFilePicker`)             |           ❌            |    ❌    |
+| Save to the photo library     |           ✅ (`LynxPhotoLibrary`)            |           ❌            |    ❌    |
 | Motion sensors and compass    |              ✅ (`LynxMotion`)               |           ❌            |    ❌    |
 | System info service           |         ✅ (`LynxSystemInfoService`)         |      ❌ (raw API)       |    ❌    |
 

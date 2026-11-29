@@ -234,6 +234,7 @@
     "applesignin",
     "codesign",
     "Formatable",
+    "geolocation",
     "ITMS",
     "NFCNDEF",
     "NTAG",

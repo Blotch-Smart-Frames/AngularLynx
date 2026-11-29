@@ -41,6 +41,7 @@ import {
 } from './apple-sign-in.js';
 import { installTrackingModule } from './tracking.js';
 import { installWifiModule } from './wifi.js';
+import { installGeolocationModule } from './geolocation.js';
 import { installMotionModule } from './motion.js';
 
 // ─── CSS fetch intercept ─────────────────────────────────────────────────────
@@ -173,6 +174,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxBluetooth finds the devices addBluetoothDevice() adds (see
   // bluetooth.ts).
   installBluetoothModule(threadGlobals);
+  // LynxGeolocation finds the phone where setLocation() puts it, with the
+  // permission setLocationPermission() sets (see geolocation.ts).
+  installGeolocationModule(threadGlobals);
   // LynxFilePicker's picks and saves, which setPickedFiles(),
   // setFilePickerCanceled() and savedFiles() steer (see file-picker.ts).
   installFilePickerModule(threadGlobals);

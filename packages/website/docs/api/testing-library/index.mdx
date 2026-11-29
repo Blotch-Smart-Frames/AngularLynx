@@ -245,6 +245,46 @@ expect(savedFiles()).toMatchObject([
 expect(savedFiles()[0]!.text).toContain('Total,42');
 ```
 
+### `setPickedImage()`
+
+```typescript
+function setPickedImage(image: FakeImage | null): void; // the library
+function setTakenPhoto(image: FakeImage | null): void; // the camera
+function failImagePicker(
+  code: 'unavailable' | 'denied' | 'failed',
+  source?: 'library' | 'camera', // both when it's left out
+): void;
+function imagePickerRequests(): readonly {
+  readonly source: 'library' | 'camera';
+  readonly maxDimension?: number;
+  readonly quality?: number;
+}[];
+
+type FakeImage = {
+  readonly name: string;
+  readonly type?: string; // image/jpeg without it
+  readonly content: string | Uint8Array; // text is stored as UTF-8
+};
+```
+
+Answers [`LynxImagePicker.pick()`](/api/angular-lynx/image-picker) for the rest of the test, since a spec has no library to pick from or camera to point:
+
+- **`setPickedImage()`** has the person pick `image` from the library, and **`setTakenPhoto()`** take it with the camera (`source: 'camera'`): `pick()` resolves with it. `null` closes the picker or the camera, and `pick()` resolves with `null`.
+- **`failImagePicker()`** rejects with `code`, such as `denied` for a person who won't let the app use the camera.
+- **`imagePickerRequests()`** lists the picks the app asked for, oldest first.
+
+The fake hands back the bytes as you gave them: it doesn't scale or re-encode them for `maxDimension` or `quality`. Until a spec gives it an image, `pick()` rejects with `unavailable`. Each test starts with nothing to pick and no requests.
+
+```typescript
+await render(ExpenseForm);
+
+setTakenPhoto({ name: 'receipt.jpg', content: jpegBytes });
+fireEvent.tap(screen.getByText('Take photo'));
+await waitForUpdate();
+
+expect(screen.getByText('Receipt added')).toBeInTheDocument();
+```
+
 ### `queueBarcodeScan()`
 
 ```typescript

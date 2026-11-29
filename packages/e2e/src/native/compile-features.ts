@@ -30,8 +30,8 @@ import {
  *
  * The first is also built without `permissions.biometrics`,
  * `permissions.camera` and `permissions.savePhotos`, as most apps are, which
- * leaves the biometrics module (#918), the barcode scanner's (#917) and the
- * photo library's (#927) out. The E2E app asks for all three, so its own
+ * leaves the biometrics module (#918), the barcode scanner's (#917), the
+ * image picker's camera (#919) and the photo library's (#927) out. The E2E app asks for all three, so its own
  * build has the modules. Both are built
  * without `storeReview`, `calendar`, `motion`, `permissions.tracking` and
  * `permissions.nfc`, which the E2E app sets and most apps don't (#931, #926,

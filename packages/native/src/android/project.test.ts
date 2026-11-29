@@ -25,6 +25,7 @@ import {
   ANDROID_SHARE_TARGET_SOURCE,
   ANDROID_TRACKING_SOURCE,
   ANDROID_NFC_SOURCE,
+  ANDROID_IMAGE_PICKER_CAMERA_MARKED,
   ANDROID_WIFI_SOURCE,
   ANDROID_MOTION_SOURCE,
   ANDROID_WEBGL_SOURCES,
@@ -866,6 +867,42 @@ describe('androidGenerator', () => {
     expect(kept).toContain('// angular-lynx:canvas');
   });
 
+  it("keeps LynxImagePicker's camera only in an app with permissions.camera", () => {
+    const module = path.join(dir, ANDROID_IMAGE_PICKER_CAMERA_MARKED[0]);
+    const activity = path.join(dir, ANDROID_IMAGE_PICKER_CAMERA_MARKED[1]);
+    const paths = path.join(dir, 'app/src/main/res/xml/share_paths.xml');
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+    };
+
+    generate({ permissions: { camera: 'Takes a photo of the receipt' } });
+    expect(readFileSync(module, 'utf8')).toContain('fun takePhoto(');
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'ActivityResultContracts.TakePicture()',
+    );
+    expect(readFileSync(paths, 'utf8')).toContain('angular-lynx-camera/');
+
+    generate({});
+    const kept = readFileSync(module, 'utf8');
+    expect(kept).not.toMatch(
+      /fun takePhoto|Manifest\.permission|FileProvider\.|\/\/ angular-lynx:image-picker-camera/,
+    );
+    // The library picker stays.
+    expect(kept).toContain('fun pick(');
+    const activityKept = readFileSync(activity, 'utf8');
+    expect(activityKept).not.toMatch(
+      /TakePicture|takePicture|\/\/ angular-lynx:image-picker-camera/,
+    );
+    expect(activityKept).toContain('override fun pickImage(');
+    const pathsKept = readFileSync(paths, 'utf8');
+    expect(pathsKept).not.toContain('angular-lynx-camera/');
+    expect(pathsKept).toContain('angular-lynx-share/');
+  });
+
   it("writes the shortcuts' resources, which the launcher activity points Android to", () => {
     const xml = path.join(dir, 'app/src/main/res/xml/shortcuts.xml');
     const strings = path.join(dir, 'app/src/main/res/values/shortcuts.xml');
@@ -976,6 +1013,7 @@ describe('androidGenerator.leaveOut', () => {
   // those don't change with the canvas's.
   const withEveryModule = app({
     permissions: {
+      camera: 'Takes a photo',
       biometrics: 'Unlock',
       tracking: 'Shows you ads',
       nfc: 'Reads cards',

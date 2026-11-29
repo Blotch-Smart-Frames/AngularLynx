@@ -22,13 +22,19 @@ const createPicker = () =>
  * calls it directly. `finish` closes the open picker the way the platform
  * would.
  */
-const stubModule = () => {
+const stubModule = ({ camera = true } = {}) => {
   let done: Done | undefined;
   const pick = vi.fn((_options: unknown, callback: Done) => {
     done = callback;
   });
-  vi.stubGlobal('NativeModules', { AngularLynxImagePicker: { pick } });
-  return { pick, finish: (result: NativeResult) => done?.(result) };
+  const takePhoto = vi.fn((_options: unknown, callback: Done) => {
+    done = callback;
+  });
+  // An app without permissions.camera is built without takePhoto.
+  vi.stubGlobal('NativeModules', {
+    AngularLynxImagePicker: camera ? { pick, takePhoto } : { pick },
+  });
+  return { pick, takePhoto, finish: (result: NativeResult) => done?.(result) };
 };
 
 const rejection = async (
@@ -147,6 +153,117 @@ describe('LynxImagePicker', () => {
     });
   });
 
+  describe('with the camera', () => {
+    it('takes a photo with the module’s takePhoto, and resolves with it', async () => {
+      const { pick, takePhoto, finish } = stubModule();
+
+      const taken = createPicker().pick({
+        source: 'camera',
+        maxDimension: 2048,
+      });
+      await vi.waitFor(() => expect(takePhoto).toHaveBeenCalled());
+      expect(takePhoto).toHaveBeenCalledWith(
+        { maxDimension: 2048 },
+        expect.any(Function),
+      );
+      expect(pick).not.toHaveBeenCalled();
+      finish({
+        base64: bytesToBase64(new Uint8Array([0xff, 0xd8])),
+        name: 'IMG_20261129_142305.jpg',
+        type: 'image/jpeg',
+      });
+
+      const image = await taken;
+      expect(image).toMatchObject({
+        name: 'IMG_20261129_142305.jpg',
+        type: 'image/jpeg',
+      });
+      expect(await bytesOf(image)).toEqual([0xff, 0xd8]);
+    });
+
+    it('picks from the library with source library', async () => {
+      const { pick, takePhoto } = stubModule();
+
+      void createPicker().pick({ source: 'library' });
+      await vi.waitFor(() => expect(pick).toHaveBeenCalled());
+
+      expect(takePhoto).not.toHaveBeenCalled();
+    });
+
+    it('resolves with null when the person closes the camera', async () => {
+      const { takePhoto, finish } = stubModule();
+
+      const taken = createPicker().pick({ source: 'camera' });
+      await vi.waitFor(() => expect(takePhoto).toHaveBeenCalled());
+      finish({ canceled: true });
+
+      await expect(taken).resolves.toBeNull();
+    });
+
+    it.each(['denied', 'unavailable'] as const)(
+      'rejects with %s and the module’s message',
+      async (code) => {
+        const { takePhoto, finish } = stubModule();
+
+        const taken = createPicker().pick({ source: 'camera' });
+        await vi.waitFor(() => expect(takePhoto).toHaveBeenCalled());
+        finish({ error: code, message: 'From the shell.' });
+
+        expect(await rejection(taken)).toEqual({
+          code,
+          message: 'From the shell.',
+        });
+      },
+    );
+
+    it('gives a message of its own when the module gives none', async () => {
+      const { takePhoto, finish } = stubModule();
+
+      const taken = createPicker().pick({ source: 'camera' });
+      await vi.waitFor(() => expect(takePhoto).toHaveBeenCalled());
+      finish({ error: 'denied' });
+
+      expect(await rejection(taken)).toEqual({
+        code: 'denied',
+        message: "The app isn't allowed to use the camera.",
+      });
+    });
+
+    it('rejects with failed for a code it doesn’t know', async () => {
+      const { takePhoto, finish } = stubModule();
+
+      const taken = createPicker().pick({ source: 'camera' });
+      await vi.waitFor(() => expect(takePhoto).toHaveBeenCalled());
+      finish({ error: 'exploded', message: 'Boom.' });
+
+      expect(await rejection(taken)).toEqual({
+        code: 'failed',
+        message: 'Boom.',
+      });
+    });
+
+    it('rejects with unavailable in an app without permissions.camera', async () => {
+      stubModule({ camera: false });
+
+      const { code, message } = await rejection(
+        createPicker().pick({ source: 'camera' }),
+      );
+
+      expect(code).toBe('unavailable');
+      expect(message).toMatch(/permissions\.camera/);
+    });
+
+    it('refuses a source it doesn’t know', async () => {
+      const { pick, takePhoto } = stubModule();
+
+      await expect(
+        createPicker().pick({ source: 'scanner' as 'camera' }),
+      ).rejects.toThrow(/source must be 'library' or 'camera', not scanner/);
+      expect(pick).not.toHaveBeenCalled();
+      expect(takePhoto).not.toHaveBeenCalled();
+    });
+  });
+
   it('rejects with unavailable where the host has no picker, as in Lynx Explorer', async () => {
     vi.stubGlobal('NativeModules', {});
 
@@ -196,6 +313,8 @@ const stubPage = () => {
     accept: string;
     style: { display: string };
     files: ReturnType<typeof fileOf>[] | null;
+    attributes: Map<string, string>;
+    setAttribute(name: string, value: string): void;
     click: ReturnType<typeof vi.fn>;
     remove: ReturnType<typeof vi.fn>;
     listeners: Map<string, Listener>;
@@ -226,6 +345,10 @@ const stubPage = () => {
         accept: '',
         style: { display: '' },
         files: null,
+        attributes: new Map<string, string>(),
+        setAttribute(name: string, value: string) {
+          this.attributes.set(name, value);
+        },
         click: vi.fn(),
         remove: vi.fn(),
         listeners: new Map<string, Listener>(),
@@ -287,6 +410,26 @@ describe('LynxImagePicker in the web preview', () => {
     expect(image!.blob.type).toBe('image/png');
     expect(await bytesOf(image)).toEqual([1, 2, 3]);
     expect(input.remove).toHaveBeenCalled();
+  });
+
+  it('has no capture attribute for the library', async () => {
+    const page = stubPage();
+
+    void createPicker().pick();
+
+    expect(page.inputs[0]!.attributes.has('capture')).toBe(false);
+  });
+
+  it('asks a phone’s browser for the back camera with capture', async () => {
+    const page = stubPage();
+
+    const taken = createPicker().pick({ source: 'camera' });
+    const input = page.inputs[0]!;
+    expect(input.attributes.get('capture')).toBe('environment');
+    expect(input.accept).toBe('image/*');
+    page.choose(fileOf([1, 2], 'image/jpeg', 'image.jpg'));
+
+    expect(await taken).toMatchObject({ name: 'image.jpg' });
   });
 
   it('uses the frame’s own document where it has no frame element', async () => {

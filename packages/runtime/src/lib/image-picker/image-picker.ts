@@ -42,14 +42,31 @@ type NativeResult = {
 
 /**
  * Why {@link LynxImagePicker.pick} gave no image (a person closing the picker
- * isn't an error: it resolves with `null`):
+ * or the camera isn't an error: it resolves with `null`):
  * - `unavailable`: the host has no picker. Only the apps
  *   `ng build --platform` makes, and the web preview, have one; Lynx Explorer
- *   and tests don't.
+ *   and tests don't. For `source: 'camera'`, also an app whose angular.json
+ *   doesn't set `permissions.camera`, and a device without a camera, such as
+ *   the iOS Simulator.
+ * - `denied`: the person didn't let the app use the camera (`source:
+ *   'camera'` only). They can change that in the app's settings.
  * - `failed`: the picker couldn't open, a picker was already open, or the
  *   picked image couldn't be read.
  */
-export type ImagePickerErrorCode = 'unavailable' | 'failed';
+export type ImagePickerErrorCode = 'unavailable' | 'denied' | 'failed';
+
+/**
+ * The codes the shells' module answers with, which the runtime passes on,
+ * and the message each gets when the module gives none.
+ */
+const NATIVE_ERROR_MESSAGES: ReadonlyMap<string, string> = new Map<
+  ImagePickerErrorCode,
+  string
+>([
+  ['unavailable', 'This device has no camera.'],
+  ['denied', "The app isn't allowed to use the camera."],
+  ['failed', "The picked image couldn't be read."],
+]);
 
 /** The error a {@link LynxImagePicker} rejects with. */
 export class ImagePickerError extends Error {
@@ -62,8 +79,23 @@ export class ImagePickerError extends Error {
   }
 }
 
-/** How {@link LynxImagePicker.pick} prepares the image. */
+/**
+ * Where {@link LynxImagePicker.pick} gets the image: the photo library, or a
+ * new photo the person takes with the camera.
+ */
+export type ImagePickerSource = 'library' | 'camera';
+
+/** Where {@link LynxImagePicker.pick} gets the image, and how it prepares it. */
 export type ImagePickerOptions = {
+  /**
+   * `library` (the default) lets the person pick a photo they have.
+   * `camera` opens the camera to take a new one, which needs angular.json's
+   * `permissions.camera`: without it the app has no camera code, and
+   * `pick()` rejects with `unavailable`. A photo from the camera always comes
+   * back as a JPEG, upright and without the camera's metadata, such as where
+   * it was taken.
+   */
+  readonly source?: ImagePickerSource;
   /**
    * Scales the image down, if it's larger, so its longest side has at most
    * this many pixels. The image is re-encoded as a JPEG.
@@ -85,7 +117,8 @@ export type PickedImage = {
    * A file name for it, such as `IMG_0042.jpg`, with the extension of
    * {@link type}. Android's Photo Picker doesn't share the file's own name,
    * so there it's the photo's number in the library, such as
-   * `1000000020.jpg`.
+   * `1000000020.jpg`. A photo from the camera is named for when it was
+   * taken, such as `IMG_20261129_142305.jpg`.
    */
   readonly name: string;
   /** Its MIME type, such as `image/jpeg`: the same as `blob.type`. */
@@ -103,6 +136,7 @@ type WebFile = Blob & { readonly name: string };
 type WebInput = {
   type: string;
   accept: string;
+  setAttribute(name: string, value: string): void;
   readonly style: { display: string };
   readonly files: ArrayLike<WebFile> | null;
   click(): void;
@@ -240,18 +274,21 @@ const toJpeg = async (
 };
 
 /**
- * The web preview's picker: an `<input type="file" accept="image/*">`, as a
- * web app would use, opened from the person's tap.
- */
-/**
  * Ends the web preview's open picker, if any, with no image. A browser that
  * doesn't fire `cancel` never says the person closed its dialog, so the next
  * pick ends the last one instead of waiting behind it.
  */
 let endOpenWebPick: (() => void) | undefined;
 
+/**
+ * The web preview's picker: an `<input type="file" accept="image/*">`, as a
+ * web app would use, opened from the person's tap. For the camera it has
+ * `capture="environment"`, which a phone's browser opens the back camera for;
+ * a desktop browser has no camera to open, and shows its file dialog.
+ */
 const pickOnWeb = (
   document: WebDocument,
+  source: ImagePickerSource,
   maxDimension: number | undefined,
   quality: number | undefined,
 ): Promise<PickedImage | null> =>
@@ -260,6 +297,7 @@ const pickOnWeb = (
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/*';
+    if (source === 'camera') input.setAttribute('capture', 'environment');
     input.style.display = 'none';
     let settled = false;
     const settle = (
@@ -330,17 +368,26 @@ const pickOnWeb = (
 // ─── The shells ──────────────────────────────────────────────────────────────
 
 /**
- * Lets the person pick a photo, and hands it back as a `Blob`, ready for the
- * upload libraries apps already use, such as Firebase Storage's
- * `uploadBytes`, which sends it through `XMLHttpRequest`.
+ * Lets the person pick a photo, or take one with the camera, and hands it
+ * back as a `Blob`, ready for the upload libraries apps already use, such as
+ * Firebase Storage's `uploadBytes`, which sends it through `XMLHttpRequest`.
  *
  * Lynx has no `<input type="file">`, so the picker is the platform's own:
  * - **iOS:** `PHPickerViewController`, which runs outside the app, so the app
- *   needs no photo library permission and sees only the photo picked.
+ *   needs no photo library permission and sees only the photo picked. The
+ *   camera is `UIImagePickerController`'s.
  * - **Android:** the Photo Picker (`PickVisualMedia`), which needs no
  *   permission either. Where a phone doesn't have it, Android opens its
- *   document picker instead.
- * - **Web preview:** an `<input type="file" accept="image/*">`.
+ *   document picker instead. The camera is the phone's camera app
+ *   (`ACTION_IMAGE_CAPTURE`), once the person has allowed the app the
+ *   camera.
+ * - **Web preview:** an `<input type="file" accept="image/*">`, with
+ *   `capture="environment"` for the camera.
+ *
+ * The camera (`source: 'camera'`) is only in apps whose angular.json sets
+ * `permissions.camera`, with the reason iOS shows when it asks: App Store
+ * Connect turns away an app whose code uses the camera without one
+ * (ITMS-90683), so the shells leave the camera code out of other apps.
  *
  * The image comes back as it was picked when it's a JPEG, PNG, GIF or WebP.
  * With `maxDimension` or `quality`, or when it's a format other platforms
@@ -385,12 +432,17 @@ const pickOnWeb = (
 @Injectable({ providedIn: 'root' })
 export class LynxImagePicker {
   /**
-   * Lets the person pick one image. Resolves with it, or with `null` when
-   * they close the picker without choosing. Rejects with an
-   * {@link ImagePickerError}.
+   * Lets the person pick one image, or take one with `source: 'camera'`.
+   * Resolves with it, or with `null` when they close the picker or the
+   * camera without choosing. Rejects with an {@link ImagePickerError}.
    */
   async pick(options: ImagePickerOptions = {}): Promise<PickedImage | null> {
-    const { maxDimension, quality } = options;
+    const { source = 'library', maxDimension, quality } = options;
+    if (source !== 'library' && source !== 'camera') {
+      throw new RangeError(
+        `source must be 'library' or 'camera', not ${String(source)}.`,
+      );
+    }
     if (
       maxDimension !== undefined &&
       !(Number.isFinite(maxDimension) && maxDimension >= 1)
@@ -403,9 +455,9 @@ export class LynxImagePicker {
       throw new RangeError(`quality must be between 0 and 1, not ${quality}.`);
     }
     const document = webDocument();
-    if (document) return pickOnWeb(document, maxDimension, quality);
+    if (document) return pickOnWeb(document, source, maxDimension, quality);
     // The shells answer a second pick while one is open with an error.
-    return this.#pickNatively({
+    return this.#pickNatively(source, {
       ...(maxDimension !== undefined && {
         maxDimension: Math.floor(maxDimension),
       }),
@@ -413,25 +465,44 @@ export class LynxImagePicker {
     });
   }
 
-  async #pickNatively(request: NativeRequest): Promise<PickedImage | null> {
+  async #pickNatively(
+    source: ImagePickerSource,
+    request: NativeRequest,
+  ): Promise<PickedImage | null> {
     let result: NativeResult | undefined;
     try {
       // The module calls back on the background thread, where NativeModules
       // lives; callNativeModuleAsync keeps the callback there, so nothing
       // stays registered on either thread once it answers.
+      //
+      // The camera is a method of its own, takePhoto, rather than an option
+      // of pick: an app without permissions.camera is built without it (the
+      // generator takes its lines out of the module), so asking for it fails
+      // here, as asking a host without the module does.
       result = (await callOnBackground(
         'callNativeModuleAsync',
         IMAGE_PICKER_MODULE,
-        'pick',
+        source === 'camera' ? 'takePhoto' : 'pick',
         [request],
       )) as NativeResult | undefined;
     } catch {
       throw new ImagePickerError(
         'unavailable',
-        'This host has no image picker. Only the apps `ng build --platform` makes, and the web preview, have one.',
+        source === 'camera'
+          ? "This app has no camera. Only the apps `ng build --platform` makes with angular.json's permissions.camera, and the web preview, have one."
+          : 'This host has no image picker. Only the apps `ng build --platform` makes, and the web preview, have one.',
       );
     }
     if (result?.canceled) return null;
+    const { error: code, message }: NativeResult = result ?? {};
+    const fallback =
+      code === undefined ? undefined : NATIVE_ERROR_MESSAGES.get(code);
+    if (fallback !== undefined) {
+      throw new ImagePickerError(
+        code as ImagePickerErrorCode,
+        message ?? fallback,
+      );
+    }
     if (
       result?.base64 === undefined ||
       result.type === undefined ||

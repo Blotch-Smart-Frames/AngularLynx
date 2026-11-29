@@ -245,6 +245,21 @@ export const androidGenerator: PlatformGenerator = {
         'motion',
       );
     }
+    // As on iOS, LynxImagePicker's camera is only for an app that says why
+    // it uses the camera (`permissions.camera`, which also declares CAMERA):
+    // the module's takePhoto, MainActivity's camera launcher
+    // (`// angular-lynx:image-picker-camera`), and the folder FileProvider
+    // shares the photo from.
+    if (!app.permissions.camera) {
+      for (const file of ANDROID_IMAGE_PICKER_CAMERA_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'image-picker-camera');
+      }
+      const paths = path.join(dir, FILE_PROVIDER_PATHS);
+      writeFileSync(
+        paths,
+        replaceMarker(readFileSync(paths, 'utf8'), 'image-picker-camera', ''),
+      );
+    }
     leaveOutCanvas(dir, features);
   },
   bundleDir: (dir) => path.join(dir, 'app/src/main/assets'),
@@ -286,6 +301,23 @@ export const ANDROID_CALENDAR_SOURCE = `${SHELL_SOURCES}/CalendarModule.kt`;
 
 /** The module behind `LynxNfc`, which only `permissions.nfc` keeps. */
 export const ANDROID_NFC_SOURCE = `${SHELL_SOURCES}/NfcModule.kt`;
+
+/**
+ * The files with LynxImagePicker's camera in them, between
+ * `// angular-lynx:image-picker-camera` markers, which only an app with
+ * `permissions.camera` keeps.
+ */
+export const ANDROID_IMAGE_PICKER_CAMERA_MARKED = [
+  `${SHELL_SOURCES}/ImagePickerModule.kt`,
+  `${SHELL_SOURCES}/MainActivity.kt`,
+] as const;
+
+/**
+ * The folders FileProvider shares from: the camera's, between
+ * `<!-- angular-lynx:image-picker-camera -->` markers, is only in an app
+ * with `permissions.camera`.
+ */
+const FILE_PROVIDER_PATHS = 'app/src/main/res/xml/share_paths.xml';
 
 /**
  * The module behind `LynxTracking`, which only an app with

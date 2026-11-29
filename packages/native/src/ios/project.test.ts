@@ -33,6 +33,7 @@ import {
   IOS_SHARE_TARGET_SOURCE,
   IOS_TRACKING_SOURCE,
   IOS_NFC_SOURCE,
+  IOS_IMAGE_PICKER_SOURCE,
   IOS_WIFI_SOURCE,
   IOS_WEBGL_SOURCES,
   iosGenerator,
@@ -739,6 +740,30 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxNfcModule")');
+  });
+
+  it("keeps LynxImagePicker's camera only in an app with permissions.camera", () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      return readFileSync(path.join(dir, IOS_IMAGE_PICKER_SOURCE), 'utf8');
+    };
+
+    const withCamera = generate({ permissions: { camera: 'Takes a photo' } });
+    expect(withCamera).toContain('methods["takePhoto"]');
+    expect(withCamera).toContain('import AVFoundation');
+    expect(withCamera).toContain('sourceType = .camera');
+
+    const without = generate({});
+    // No camera code at all, for App Store Connect's ITMS-90683 check.
+    expect(without).not.toMatch(
+      /func takePhoto|"takePhoto"|import AVFoundation|AVCaptureDevice|UIImagePickerController|\/\/ angular-lynx:image-picker-camera/,
+    );
+    expect(without).toContain('PHPickerViewController');
+    expect(without).toContain('"pick": NSStringFromSelector');
   });
 
   it('keeps the Wi-Fi module only in an app with wifi, with only the parts it turns on', () => {

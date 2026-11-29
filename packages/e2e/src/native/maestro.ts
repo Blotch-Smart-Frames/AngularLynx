@@ -675,6 +675,16 @@ export const FLOWS: readonly Flow[] = [
     deviceFault: stalledMetalCompiler,
   },
   {
+    file: 'camera.yaml',
+    description:
+      "opens LynxImagePicker's camera, which the Simulator's shell says it has no camera for",
+    // Only the app's own iOS build: Lynx Explorer has no picker module, and
+    // Android's camera is the emulator's camera app, behind a permission
+    // prompt (see camera.yaml).
+    only: { platform: 'ios', host: 'shell' },
+    deviceFault: stalledMetalCompiler,
+  },
+  {
     file: 'calendar.yaml',
     description: "opens LynxCalendar's event editor and cancels it",
     // Only the app's own iOS build: Lynx Explorer has no calendar module,

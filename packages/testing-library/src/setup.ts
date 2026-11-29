@@ -26,6 +26,7 @@ import { LynxTestingEnv } from '@lynx-js/testing-environment';
 import { installShellModule } from './back-button.js';
 import { installBiometricsModule } from './biometrics.js';
 import { installFilePickerModule } from './file-picker.js';
+import { installImagePickerModule } from './image-picker.js';
 import { installBarcodeScannerModule } from './barcode-scanner.js';
 import { installBluetoothModule } from './bluetooth.js';
 import { installCalendarModule } from './calendar.js';
@@ -176,6 +177,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxFilePicker's picks and saves, which setPickedFiles(),
   // setFilePickerCanceled() and savedFiles() steer (see file-picker.ts).
   installFilePickerModule(threadGlobals);
+  // LynxImagePicker's library and camera, which setPickedImage(),
+  // setTakenPhoto() and failImagePicker() steer (see image-picker.ts).
+  installImagePickerModule(threadGlobals);
 };
 
 // ─── Install LynxTestingEnv ──────────────────────────────────────────────────

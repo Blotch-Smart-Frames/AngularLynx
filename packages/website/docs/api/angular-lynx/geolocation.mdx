@@ -124,6 +124,8 @@ Finds where the phone is now, asking first if the person hasn't been asked. Reje
 
 An app the person allowed only `approximate` gets an approximate position either way.
 
+**In the iOS Simulator or an Android emulator, pass a `maximumAge`.** A location you set there is one fix, stamped when you set it, and it isn't renewed while it stays put. With the default of 0, `getCurrentPosition()` waits for a newer fix that never comes, and rejects with `timeout`. A phone keeps finding itself, so it doesn't need one.
+
 ### `watchPosition(options, onPosition, config?)`
 
 Calls `onPosition` with where the phone is, and again each time it moves. Resolves with a `GeolocationWatch` once the watch has started, after asking for permission if the person hasn't been asked, and rejects as `getCurrentPosition()` does. Several watches can run at once. Called in an injection context, such as a constructor, the watch stops when the component or service is destroyed; pass an `injector` to tie it to another one.

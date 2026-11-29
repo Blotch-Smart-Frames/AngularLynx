@@ -171,6 +171,9 @@ export type GeolocationOptions = {
   /**
    * How old a position the phone already has may be, in milliseconds, for
    * it to answer at once. 0 (the default) always finds the phone afresh.
+   * In the iOS Simulator or an Android emulator, a location set there is
+   * one fix that isn't renewed while it stays put, so give one: with 0 the
+   * call waits for a newer fix and rejects with `timeout`.
    */
   readonly maximumAge?: number;
 };

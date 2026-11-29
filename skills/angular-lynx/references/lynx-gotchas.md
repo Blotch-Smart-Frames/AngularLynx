@@ -288,6 +288,7 @@ constructor() {
 
 - **`state()` never prompts**: `unknown`, `denied`, `approximate`, `precise`, `off` (Location off for the whole phone) or `unsupported`. `getCurrentPosition()` and `watchPosition()` ask themselves; call `requestPermission()` to ask after a screen of your own.
 - **`approximate` is an answer, not a refusal.** iOS's Precise Location switch and Android 12's "Approximate" choice give positions kilometers off (`accuracy` says how far).
+- **In a simulator or emulator, pass `maximumAge`** (such as `60_000`): a location set there is one fix stamped when it was set, never renewed while it stays put, so the default of 0 times out.
 - **Positions are flat**, not `coords`: `{ latitude, longitude, accuracy, altitude, altitudeAccuracy, heading, speed, timestamp }`, with `null` for what the platform doesn't know.
 - **While the app is in use only.** iOS stops a watch in the background and Android slows it to a few an hour: stop it when `LynxAppState`'s `active()` turns `false`. No background location, nor alerts as the phone enters or leaves an area.
 - **Specs** put the phone somewhere with `setLocation()` and set the permission with `setLocationPermission()` (see [build-configuration.md](build-configuration.md)).

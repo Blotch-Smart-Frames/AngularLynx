@@ -4105,7 +4105,7 @@ export class LynxElement implements BaseLynxElement {
   /**
    * Inserts `newChild` the way an `@for` puts each row of a screen it builds
    * in, and returns whether it did: a new element with nothing in it yet (a
-   * row's view or image) going before the anchor of a tail this element has
+   * row's view, image or text) going before the anchor of a tail this element has
    * out of place natively (see #appendsBeforeTail), so it's appended. It's
    * what #flowInsert and #attach do for it, with the checks they make read
    * here as fields: each of the dozen calls they make for it does nothing
@@ -4135,14 +4135,18 @@ export class LynxElement implements BaseLynxElement {
     ) {
       return false;
     }
-    // Neither text nor an inline tag, which flow and are normalized (see
-    // #flowInsert and #needsNormalizingIn), nor an anchor, nor an element
-    // that passes or reads what's around it.
+    // Neither loose text nor an inline or HTML text tag, which flow and are
+    // normalized (see #flowInsert and #needsNormalizingIn), nor an anchor,
+    // nor an element that passes or reads what's around it. A Lynx <text>
+    // with nothing in it, as `<text>{{ i }}</text>`'s is (its text is its
+    // own, see #loneText, and set after it goes in), takes this path: it
+    // doesn't flow (see #flows), and the normalization #attach queues for
+    // it finds no raw-text in it to trim (see #normalizeTextRoot). Whatever
+    // goes in it later queues its own.
     const tag = newChild.tagName;
     if (
       tag === 'comment' ||
       tag === 'raw-text' ||
-      tag === 'text' ||
       tag === 'list' ||
       newChild === this ||
       newChild.#folded ||

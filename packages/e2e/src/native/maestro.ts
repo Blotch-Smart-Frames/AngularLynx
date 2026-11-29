@@ -48,6 +48,15 @@ export type Flow = {
     readonly host?: NativeHost['kind'];
   };
   /**
+   * How long the flow takes in CI's iOS job, in seconds: the median of its
+   * passed runs there, without a restart after a device fault. CI splits the
+   * flows between machines by these times ({@link splitIntoShards}), so a
+   * shard holding the slow flows doesn't finish minutes after the other.
+   * Every flow CI shards needs one (maestro.test.ts checks); a flow without
+   * one counts as {@link DEFAULT_FLOW_SECONDS} until it has a time of its own.
+   */
+  readonly seconds?: number;
+  /**
    * For a flow the device itself can hold up: reads the app's log after the
    * flow failed, and says what in it shows the device was at fault, or
    * returns undefined. The flow then runs once more in a new session (see
@@ -496,30 +505,40 @@ const anyDeviceFault =
 // Router skipped every navigation without a `URL` global (now polyfilled by
 // the runtime).
 export const FLOWS: readonly Flow[] = [
-  { file: 'app.yaml', description: 'renders and handles taps' },
+  {
+    file: 'app.yaml',
+    description: 'renders and handles taps',
+    seconds: 16,
+  },
   {
     file: 'lazy-route.yaml',
+    seconds: 19,
     description: 'loads a lazy route from a routerLink',
   },
   {
     file: 'xelement.yaml',
+    seconds: 23,
     description: "renders XElement's input, svg and overlay",
   },
   {
     file: 'main-thread.yaml',
+    seconds: 16,
     description:
       'runs a main-thread handler beside a template one, and removes it set to null',
   },
   {
     file: 'background.yaml',
+    seconds: 21,
     description: 'runs Angular once and reaches the background thread',
   },
   {
     file: 'gestures.yaml',
+    seconds: 18,
     description: 'measures a pan from the touch and ends a fling',
   },
   {
     file: 'http.yaml',
+    seconds: 10,
     description: 'loads JSON with HttpClient and httpResource',
   },
   {
@@ -532,10 +551,12 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'array-slots.yaml',
+    seconds: 15,
     description: 'collects what pop() and splice() took out of an array',
   },
   {
     file: 'storage.yaml',
+    seconds: 23,
     description: 'keeps local and secure storage after a restart',
     // Only the app's own builds have the storage modules. Lynx Explorer keeps
     // the values in memory, which a restart empties.
@@ -543,6 +564,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'clipboard.yaml',
+    seconds: 14,
     description: 'copies text to the clipboard and reads it back',
     // Only the app's own builds have the clipboard module. Lynx Explorer
     // rejects the copy.
@@ -550,6 +572,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'file-picker.yaml',
+    seconds: 29,
     description: "opens the platform's document picker and closes it",
     // Only the app's own builds have the file picker module, and only with
     // angular.json's filePicker, which the harness sets. In Lynx Explorer,
@@ -559,6 +582,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'store-review.yaml',
+    seconds: 29,
     description: "asks for the store's rating prompt, which iOS shows",
     // Only the app's own builds have the store review module, and only
     // with angular.json's storeReview, which the harness sets. Lynx
@@ -568,6 +592,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'apple-sign-in.yaml',
+    seconds: 22,
     description:
       "opens Sign in with Apple's sheet, which iOS answers with its Apple Account alert",
     // Only the app's own iOS build has the module, and only with
@@ -577,6 +602,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'tracking.yaml',
+    seconds: 27,
     description:
       "asks whether the app may track, through iOS's App Tracking Transparency prompt",
     // Only the app's own builds have the tracking module, and only with
@@ -590,6 +616,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'wifi.yaml',
+    seconds: 27,
     description:
       "reads the phone's Wi-Fi network, after asking for the person's location",
     // Only the app's own builds have the Wi-Fi module, and only with
@@ -601,6 +628,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'geolocation.yaml',
+    seconds: 23,
     description:
       'finds the phone where the simulator is, after the location prompt',
     // Only the app's own builds have the geolocation module, and only with
@@ -615,6 +643,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'motion.yaml',
+    seconds: 18,
     description: 'reads the motion sensors, which only the emulator has',
     // Only the app's own builds have the motion module, and only with
     // angular.json's motion, which the harness sets. Lynx Explorer has none,
@@ -626,6 +655,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'linking.yaml',
+    seconds: 17,
     description:
       'says which apps it can open, and on Android opens a link in a browser tab',
     // Only the app's own builds have the linking module. In Lynx Explorer,
@@ -637,6 +667,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'app-state.yaml',
+    seconds: 22,
     description: 'hears the app come back to the front',
     // Only the app's own builds send the app's state. Lynx Explorer sends
     // none, so the app stays active there.
@@ -646,6 +677,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'canvas.yaml',
+    seconds: 17,
     description:
       'draws a texture with WebGL2, a 2D canvas on another, as a texture and through filters, and a video on both, and reads them back',
     // Only the app's own builds have <canvas> and its WebGL module. Lynx
@@ -655,6 +687,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'video-toggle.yaml',
+    seconds: 21,
     description:
       'reads a video as it goes from shown to display: none and back, twice',
     // Only the app's own builds have <video> drawn on a canvas, and the
@@ -664,6 +697,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'webview.yaml',
+    seconds: 25,
     description: "loads and draws a page in XElement's web view",
     // Only the app's own builds, where a web view that isn't linked or
     // registered would go unnoticed (issue #34). In Lynx Explorer, whose
@@ -674,6 +708,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'overlays.yaml',
+    seconds: 29,
     description:
       'replaces rows holding overlays, the rows dropping theirs first',
     // Only the app's own builds, where the page linking to it is reached
@@ -683,6 +718,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'portal.yaml',
+    seconds: 33,
     description:
       'opens a LynxPortal and takes it off the screen with destroy()',
     // On the overlays page, so only the app's own builds (see overlays.yaml).
@@ -691,6 +727,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'photo.yaml',
+    seconds: 54,
     description: 'picks a photo and uploads it as a Blob',
     // Only the app's own builds have the picker module. Lynx Explorer
     // rejects with unavailable.
@@ -699,6 +736,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'scanner.yaml',
+    seconds: 17,
     description:
       "opens LynxBarcodeScanner, which the Simulator's shell says it has no camera for",
     // Only the app's own iOS build: Lynx Explorer has no scanner module, and
@@ -709,6 +747,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'camera.yaml',
+    seconds: 14,
     description:
       "opens LynxImagePicker's camera, which the Simulator's shell says it has no camera for",
     // Only the app's own iOS build: Lynx Explorer has no picker module, and
@@ -719,6 +758,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'calendar.yaml',
+    seconds: 35,
     description: "opens LynxCalendar's event editor and cancels it",
     // Only the app's own iOS build: Lynx Explorer has no calendar module,
     // and CI's Android emulator has no calendar app with an account to
@@ -728,6 +768,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'record-audio.yaml',
+    seconds: 24,
     description:
       'records from the microphone with LynxAudioRecorder, after asking for it',
     // Only the app's own builds have the audio recorder module, and only
@@ -739,6 +780,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'save-photo.yaml',
+    seconds: 34,
     description: 'saves a photo to the library with LynxPhotoLibrary',
     // Only the app's own builds have the photo library module. Lynx Explorer
     // rejects with unavailable.
@@ -826,23 +868,85 @@ export const parseShard = (value: string): Shard | undefined => {
 };
 
 /**
- * The flows to run on a platform's host, or on its `shard`. A shard takes
- * every `count`th flow rather than a run of them, so a new flow, added at the
- * end, goes to whichever shard is next, and the slow flows (the canvas
- * page's and the system sheets') spread across the shards.
+ * What a flow with no {@link Flow.seconds} of its own counts as when the
+ * flows are split between shards: a little over the flows' median (about
+ * 22s), since a new flow usually opens a system sheet, and those are the
+ * slower ones.
+ */
+export const DEFAULT_FLOW_SECONDS = 30;
+
+/**
+ * The time iOS shard 1 spends on its own after the flows: e2e.yml's "the iOS
+ * shell with code left out" step, which builds two more shells (a median of
+ * 80s on the PR runs of 2026-11-29). The split counts it as shard 1's head
+ * start, so that shard takes fewer flows.
+ */
+export const IOS_FIRST_SHARD_SECONDS = 80;
+
+/**
+ * Splits `flows` between `count` shards so they take about as long: each
+ * flow, the longest first, goes to the shard with the least time so far,
+ * which starts at `headStart` for shard 1 (see {@link IOS_FIRST_SHARD_SECONDS}).
+ *
+ * Every other flow, as the shards took before, left the slow flows wherever
+ * their position put them: one shard's flows took minutes longer than the
+ * other's on most runs. It's deterministic, so a flow stays on its shard from
+ * run to run until a time or the list changes, and a tie goes to the flow
+ * earlier in the list and the lower shard. Each shard runs its flows in the
+ * list's order, as a run without shards does, so a flow finds the device as
+ * the comments in the list describe (geolocation.yaml, for one, finds the
+ * location prompt already answered when wifi.yaml ran before it).
+ */
+export const splitIntoShards = (
+  flows: readonly Flow[],
+  count: number,
+  headStart = 0,
+): Flow[][] => {
+  const loads = Array.from({ length: count }, (_, index) =>
+    index === 0 ? headStart : 0,
+  );
+  const shardOf = new Map<Flow, number>();
+  const longestFirst = flows
+    .map((flow, position) => ({
+      flow,
+      position,
+      seconds: flow.seconds ?? DEFAULT_FLOW_SECONDS,
+    }))
+    .sort((a, b) => b.seconds - a.seconds || a.position - b.position);
+  for (const { flow, seconds } of longestFirst) {
+    const lightest = loads.indexOf(Math.min(...loads));
+    loads[lightest] += seconds;
+    shardOf.set(flow, lightest);
+  }
+  return loads.map((_, index) =>
+    flows.filter((flow) => shardOf.get(flow) === index),
+  );
+};
+
+/**
+ * The flows to run on a platform's host, or on its `shard`, split by their
+ * times ({@link splitIntoShards}). The iOS shell's shard 1 starts with
+ * {@link IOS_FIRST_SHARD_SECONDS}: that's the job that builds the shells with
+ * code left out. Explorer's flows run in the same jobs, only on nightly
+ * runs, so they're split without it.
  */
 export const flowsFor = (
   platform: Platform,
   host: Pick<NativeHost, 'kind'>,
   shard?: Shard,
-): Flow[] =>
-  FLOWS.filter(
+): Flow[] => {
+  const flows = FLOWS.filter(
     ({ only }) =>
       (only?.platform === undefined || only.platform === platform) &&
       (only?.host === undefined || only.host === host.kind),
-  ).filter(
-    (_, position) => !shard || position % shard.count === shard.index - 1,
   );
+  if (!shard) {
+    return flows;
+  }
+  const headStart =
+    platform === 'ios' && host.kind === 'shell' ? IOS_FIRST_SHARD_SECONDS : 0;
+  return splitIntoShards(flows, shard.count, headStart)[shard.index - 1]!;
+};
 
 /**
  * What became of one flow in a Maestro run. A flow is `not-run` when Maestro

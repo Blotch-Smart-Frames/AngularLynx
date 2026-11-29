@@ -1,6 +1,6 @@
 # Embed in an existing native app
 
-Already have an iOS or Android app? Show your Angular app as one or more screens inside it, instead of shipping the app that `ng build --platform` generates.
+Already have an iOS or Android app? Show your Angular app as one or more screens inside it. You don't have to ship the app that `ng build --platform` generates.
 
 :::info This page needs native code
 Embedding means changing your iOS or Android project, in Swift, Objective-C, Kotlin or Java. It's the one place in these docs where you need native knowledge. Work through it with whoever maintains your native app.
@@ -8,7 +8,7 @@ Embedding means changing your iOS or Android project, in Swift, Objective-C, Kot
 
 ## How it fits together
 
-Your native app adds the Lynx engine, and shows your bundle in a [**LynxView**](/guide/glossary#lynxview): a native view that runs a Lynx bundle, like an `<iframe>` for Lynx content. You place a LynxView in your own screens, as you would any other native view.
+Your native app adds the Lynx engine. It shows your bundle in a [**LynxView**](/guide/glossary#lynxview): a native view that runs a Lynx bundle, like an `<iframe>` for Lynx content. You place a LynxView in your own screens, as you would any other native view.
 
 ```mermaid
 flowchart LR
@@ -18,7 +18,7 @@ flowchart LR
     D --> E["Your Angular app on screen"]
 ```
 
-Your native app becomes the [host app](/guide/glossary#host-app): the app that loads your bundle and shows it. Build the bundle with plain `ng build`, as in [Build your app](/guide/building-for-production).
+Your native app becomes the [**host app**](/guide/glossary#host-app): the app that loads your bundle and shows it. Build the bundle with plain `ng build`, as in [Build your app](/guide/building-for-production).
 
 ## Add Lynx to your app
 
@@ -31,18 +31,27 @@ The apps `ng build --platform` generates use Lynx 4.1.0, the version AngularLynx
 
 ## What your app must do
 
-Beyond Lynx's own setup, your app has three jobs.
+Beyond Lynx's own setup, your app has three jobs:
+
+1. [Load the bundle](#load-the-bundle)
+2. [Serve `static/`](#serve-static)
+3. [Link XElement](#link-xelement)
 
 ### Load the bundle
 
-The Lynx engine doesn't fetch bundles itself. Your app gives it a **loader** that reads them from the app or from the network: a `LynxTemplateProvider` on iOS, or an `AbsTemplateProvider` on Android. Lynx's integration guide shows one for each platform.
+The Lynx engine doesn't fetch bundles itself. Your app gives it a **loader** that reads them, from the app or from the network:
+
+- **iOS:** a `LynxTemplateProvider`
+- **Android:** an `AbsTemplateProvider`
+
+Lynx's integration guide shows one for each platform.
 
 ### Serve `static/`
 
-Images and fonts your code imports load from `/static/...` paths. Either:
+Images and fonts your code imports load from `/static/...` paths. Pick one:
 
-- **ship `static/` inside your app,** and resolve `/static/...` paths against where you keep it, as the generated apps do; or
-- **host it on a server,** and set RSpeedy's `output.assetPrefix` to its URL:
+- **Ship `static/` inside your app,** and resolve `/static/...` paths against where you keep it. The generated apps do this.
+- **Host it on a server,** and set RSpeedy's `output.assetPrefix` to its URL:
 
 ```typescript title="lynx.config.ts"
 import { defineConfig } from '@blotch/angular-lynx-build';
@@ -55,19 +64,15 @@ export default defineConfig({
 ### Link XElement
 
 :::warning Link XElement, or some elements render nothing
-`<input>`, `<textarea>`, `<overlay>`, `<svg>`, `<blur-view>`, `<viewpager>`, `<refresh>`, the `<scroll-coordinator>` family, `<webview>` and `<video>` aren't part of Lynx's core. They come from Lynx's [**XElement**](/guide/glossary#xelement) library.
+Some elements aren't part of Lynx's core. They come from Lynx's [**XElement**](/guide/glossary#xelement) library: `<input>`, `<textarea>`, `<overlay>`, `<svg>`, `<blur-view>`, `<viewpager>`, `<refresh>`, the `<scroll-coordinator>` family, `<webview>` and `<video>`.
 
 An app that doesn't link XElement and register its elements renders nothing for these tags. On Android, the elements after them can disappear too. Nothing on screen says why.
+:::
 
 - **Android:** add `org.lynxsdk.lynx:xelement`, and call `addBehaviors(XElementBehaviors().create())` on the `LynxViewBuilder`.
 - **iOS:** add the `XElement` pod.
 
 Lynx's [integration guide](https://lynxjs.org/guide/start/integrate-with-existing-apps) has the details. The apps `ng build --platform` generates already do this, and so does Lynx Explorer.
-:::
-
-Before iOS 26, the [glass components](/dolan/glass#materials-before-ios-26) draw UIKit's blur materials, which XElement's `<blur-view>` doesn't have, and from iOS 26 their glass [materializes, dissolves and morphs](/dolan/glass#morphing), which XElement's sets at once. The iOS app `ng build --platform ios` generates adds both with a `<blur-view>` of its own, [`BlurView.swift`](https://github.com/Blotch-Smart-Frames/AngularLynx/blob/master/packages/native/templates/ios/App/BlurView.swift), and the [`GlassTransitions.swift`](https://github.com/Blotch-Smart-Frames/AngularLynx/blob/master/packages/native/templates/ios/App/GlassTransitions.swift) it uses. To get them in your app, copy both files and register `BlurView` for `blur-view` in place of XElement's `LynxUIBlurView`. Without them, the components draw Lynx's older blur instead, and their glass comes and goes at once.
-
-On iOS, XElement's `<webview>` keeps its web view after the element goes, and with it the WebContent process WebKit started for it: every `<webview>` your app shows stays for as long as the app runs. Its loader and its web view keep each other. The iOS app `ng build --platform ios` generates wraps XElement's loader so the web view goes with the element, in [`WebViewLoader.swift`](https://github.com/Blotch-Smart-Frames/AngularLynx/blob/master/packages/native/templates/ios/App/WebViewLoader.swift). To get it in your app, copy the file and call `ShellWebViewLoaderProvider.register()` before your first `LynxView`, where you register XElement's elements.
 
 ## Bundled or downloaded
 
@@ -88,232 +93,47 @@ flowchart LR
 | **Bundled:** ship it inside the app     | Loads instantly, works offline                | Changing the app needs a store update       |
 | **Downloaded:** host it on a server/CDN | Update without a store release, run A/B tests | Needs the network, at least on first launch |
 
-You can combine both: ship a bundle with the app for an instant first launch, then check for a newer one in the background.
+You can combine both. Ship a bundle with the app for an instant first launch, then check for a newer one in the background.
 
 Before you serve updates this way:
 
-- **Match the Lynx version.** A bundle only runs on a Lynx engine at least as new as its `targetSdkVersion`, an AngularLynx plugin option that defaults to `3.2`. Every installed version of your app must be able to run what you serve. So raise `targetSdkVersion` only when every installed version's engine is that new.
+- **Match the Lynx version.** A bundle only runs on a Lynx engine at least as new as its `targetSdkVersion`. That's an AngularLynx plugin option, which defaults to `3.2`. Every installed version of your app must be able to run what you serve. So raise `targetSdkVersion` only when every installed version's engine is that new.
 - **Check the store rules.** Both stores have rules about code an app downloads after review. Read Apple's [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) and Google Play's [Developer Program Policies](https://play.google.com/about/developer-content-policy/) before you rely on it.
 
-## Connect the Android back button
+## Copy the iOS extras
 
-In the Android app `ng build --platform android` generates, the back button goes back a screen through Angular's Router, and leaves the app from the first screen. Your own Android app can do the same in four steps:
+The iOS app `ng build --platform ios` generates adds two things XElement lacks. Copy them to get the same in your app.
 
-1. **Register a native module named `AngularLynxShell`**, with a `setBackHandlerEnabled(enabled: Boolean)` method. The runtime calls it with `true` while the router has a screen to go back to or something open on top takes back (see [`LynxBackButton`](/api/angular-lynx/back-button)), and with `false` otherwise.
-2. **Handle back while it's enabled**, with an `OnBackPressedCallback` that starts disabled. Android decides whether your app handles back as soon as the gesture starts, too early to ask JavaScript, so the runtime tells your app ahead of time.
-3. **Send the `angularLynxBack` global event** to the LynxView when the callback runs. The runtime closes what's open on top, or calls `Location.back()`.
-4. **Send each step of Android's predictive back gesture** as the `angularLynxBackGesture` global event, so a `<lynx-stack-outlet>` moves its top page with the finger, as the generated app does, and brings it back if the gesture is canceled.
+### Glass that blurs and morphs
 
-```kotlin
-class MainActivity : ComponentActivity() {
-    private val lynxView by lazy {
-        LynxViewBuilder().apply {
-            // Your loaders, as in Lynx's integration guide.
-            registerModule("AngularLynxShell", AngularLynxShell::class.java, this@MainActivity)
-        }.build(this)
-    }
+XElement's `<blur-view>` falls short of the [glass components](/dolan/glass):
 
-    // Disabled until the router has history, so back leaves the screen.
-    val backHandler = object : OnBackPressedCallback(false) {
-        // The predictive back gesture, as the finger moves. Android calls
-        // these only for the gesture, not for a button or key press.
-        override fun handleOnBackStarted(backEvent: BackEventCompat) {
-            sendBackGesture("started", backEvent)
-        }
+- **Before iOS 26,** they draw UIKit's [blur materials](/dolan/glass#materials-before-ios-26), which XElement's `<blur-view>` doesn't have.
+- **From iOS 26,** their glass [materializes, dissolves and morphs](/dolan/glass#morphing). XElement's sets at once.
 
-        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-            sendBackGesture("progressed", backEvent)
-        }
+The generated app adds both with a `<blur-view>` of its own, [`BlurView.swift`](https://github.com/Blotch-Smart-Frames/AngularLynx/blob/master/packages/native/templates/ios/App/BlurView.swift), and the [`GlassTransitions.swift`](https://github.com/Blotch-Smart-Frames/AngularLynx/blob/master/packages/native/templates/ios/App/GlassTransitions.swift) it uses. To get them:
 
-        override fun handleOnBackCancelled() {
-            sendBackGesture("canceled", null)
-        }
+1. Copy both files into your app.
+2. Register `BlurView` for `blur-view`, in place of XElement's `LynxUIBlurView`.
 
-        // A finished gesture, or a press of back.
-        override fun handleOnBackPressed() {
-            lynxView.sendGlobalEvent("angularLynxBack", JavaOnlyArray())
-        }
-    }
+Without them, the components draw Lynx's older blur instead, and their glass comes and goes at once.
 
-    // { phase, progress, edge }, or { phase: "canceled" } alone, which has
-    // no BackEventCompat.
-    private fun sendBackGesture(phase: String, backEvent: BackEventCompat?) {
-        val event = JavaOnlyMap()
-        event.putString("phase", phase)
-        if (backEvent != null) {
-            event.putDouble("progress", backEvent.progress.toDouble())
-            event.putString(
-                "edge",
-                if (backEvent.swipeEdge == BackEventCompat.EDGE_RIGHT) "right" else "left",
-            )
-        }
-        lynxView.sendGlobalEvent("angularLynxBackGesture", JavaOnlyArray().apply { pushMap(event) })
-    }
+### Web views that go away
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        onBackPressedDispatcher.addCallback(this, backHandler)
-        // Show lynxView and load your bundle, as before.
-    }
-}
+On iOS, XElement's `<webview>` keeps its web view after the element goes. The WebContent process WebKit started for it stays too. So every `<webview>` your app shows stays for as long as the app runs, because its loader and its web view keep each other.
 
-class AngularLynxShell(context: Context, param: Any?) : LynxModule(context, param) {
-    private val activity = param as MainActivity
+The generated app wraps XElement's loader so the web view goes with the element, in [`WebViewLoader.swift`](https://github.com/Blotch-Smart-Frames/AngularLynx/blob/master/packages/native/templates/ios/App/WebViewLoader.swift). To get it:
 
-    // Lynx calls native modules off the main thread.
-    @LynxMethod
-    fun setBackHandlerEnabled(enabled: Boolean) {
-        activity.runOnUiThread { activity.backHandler.isEnabled = enabled }
-    }
-}
-```
+1. Copy the file into your app.
+2. Call `ShellWebViewLoaderProvider.register()` before your first `LynxView`, where you register XElement's elements.
 
-The runtime reads `angularLynxBackGesture`'s map as `{ phase: "started" | "progressed", progress, edge }`, with `BackEventCompat.progress` (0 to 1) and its `swipeEdge` as `"left"` or `"right"`. A canceled gesture sends `{ phase: "canceled" }` alone.
+## Connect more native features
 
-Your app gets the gesture's steps when:
+Some AngularLynx services call native code in the host app. The generated apps have all of it. In your own app, add what you use:
 
-- **It uses AndroidX Activity 1.8 or later**, which adds `BackEventCompat` and the `handleOnBack*` steps.
-- **It runs on Android 14 or later.**
-- **It opts in**, unless it runs on Android 16 and targets API 36. Set `android:enableOnBackInvokedCallback="true"` on the manifest's `<application>`, as the generated app does:
-
-```xml
-<application
-    android:enableOnBackInvokedCallback="true"
-    ...>
-```
-
-Without the opt-in, back still works, through `handleOnBackPressed()` alone: the page leaves once the gesture is done, rather than following the finger.
-
-Without the module, the back button does whatever your app already does. iOS has no back button, so there's nothing to connect there.
-
-## Free the memory screens leave behind
-
-PrimJS, the engine that runs your Angular code, collects garbage as the app runs, but those collections leave behind much of what a screen leaves when it goes, so the app's memory grows with every screen it shows. A full collection frees it. Lynx runs one, on every LynxView, when your app reports memory pressure with `LynxEnv.trimMemory`, and leaves it to your app to report it. The apps `ng build --platform` generates do two things, which your app can copy:
-
-1. **Report the system's memory warnings**, and leaving the screen, where a collection's pause can't show.
-2. **Register a native module named `AngularLynxShell`** with a `collectGarbage()` method that reports moderate pressure. The runtime calls it once the app has released about a screen's worth of elements and gone a second without releasing more, at most every 10 seconds. On Android, it's the same module as the back button's.
-
-```swift
-// iOS: in your app delegate and scene delegate.
-func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
-  LynxEnv.sharedInstance().trimMemory(.critical)
-}
-
-func sceneDidEnterBackground(_ scene: UIScene) {
-  LynxEnv.sharedInstance().trimMemory(.moderate)
-}
-
-// Registered with config.register(AngularLynxShell.self).
-final class AngularLynxShell: NSObject, LynxModule {
-  static var name: String { "AngularLynxShell" }
-  static var methodLookup: [String: String] {
-    ["collectGarbage": NSStringFromSelector(#selector(collectGarbage))]
-  }
-
-  override init() { super.init() }
-  init(param: Any) { super.init() }
-
-  // Lynx calls native modules off the main thread.
-  @objc func collectGarbage() {
-    DispatchQueue.main.async { LynxEnv.sharedInstance().trimMemory(.moderate) }
-  }
-}
-```
-
-```kotlin
-// Android: in your Application. Lynx's MemoryPressureLevel is 1 for moderate
-// and 2 for critical.
-override fun onTrimMemory(level: Int) {
-    super.onTrimMemory(level)
-    val critical = level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
-    LynxEnv.inst().trimMemory(if (critical) 2 else 1)
-}
-
-// In the AngularLynxShell module.
-@LynxMethod
-fun collectGarbage() {
-    Handler(Looper.getMainLooper()).post { LynxEnv.inst().trimMemory(1) }
-}
-```
-
-Without the module, the runtime asks once, and never again.
-
-## Sign in with a web page
-
-[`LynxWebAuthSession`](/guide/web-sign-in) calls a native module named `AngularLynxWebAuth`. To use it in your own app, register one with a `start(request, callback)` method:
-
-- **`request`** holds `url`, `callbackScheme` and `ephemeral`.
-- **`callback`** takes one map: `{ url }`, the whole URL the page redirected to on `callbackScheme`, or `{ error, message }`, where `error` is `canceled` or `failed`. Call it once per `start()`.
-
-The apps `ng build --platform` makes have one you can copy: `WebAuthModule.swift`, which uses `ASWebAuthenticationSession`, and `WebAuthModule.kt`, which opens a Custom Tab and has the activity catch the redirect as a deep link. Both are in AngularLynx's `packages/native/templates`. Without the module, `start()` rejects with `unavailable`.
-
-## Keep data after the app closes
-
-[`LynxLocalStorage` and `LynxSecureStorage`](/guide/persistent-storage) call native modules named `AngularLynxLocalStorage` and `AngularLynxSecureStorage`. To use them in your own app, register each with these methods. Keys and values are strings: the runtime stores values as JSON.
-
-- **`getItem(key, callback)`** calls back with `{ value }`, or `{}` if there's nothing stored under `key`.
-- **`setItem(key, value, callback)`**, **`removeItem(key, callback)`** and **`clear(callback)`** call back with `{}` once they're done.
-- **On failure,** any of them calls back with `{ error }`, a message, which the runtime rejects with. Call the callback once per call.
-
-The apps `ng build --platform` makes have them to copy, in AngularLynx's `packages/native/templates`: `LocalStorageModule.swift` and `LocalStorageModule.kt` use `UserDefaults` and `SharedPreferences`, `SecureStorageModule.swift` uses the Keychain, and `SecureStorageModule.kt` encrypts each value with a key the Android Keystore holds. Without the modules, both services keep values in memory, which lasts until the app closes.
-
-## Open links outside the app
-
-[`LynxLinking`](/guide/open-links) calls a native module named `AngularLynxLinking`. To use it in your own app, register one with these methods:
-
-- **`openURL(url, callback)`** opens `url` where the system opens it, and calls back with `{}` once it's handed over.
-- **`openInApp(url, options, callback)`** shows an `http` or `https` `url` in a browser sheet over the app, and calls back with `{}` once the person is back. `options` may hold `toolbarColor` and `controlsColor`, each a `#` and eight hex digits: red, green, blue and alpha.
-- **`canOpenURL(url, callback)`** calls back with `{ value }`, `true` when something on the device opens `url`.
-- **On failure,** any of them calls back with `{ error: 'failed', message }`. Call the callback once per call.
-
-The apps `ng build --platform` makes have one you can copy: `LinkingModule.swift`, which uses `UIApplication.open` and `SFSafariViewController`, and `LinkingModule.kt`, which sends an `ACTION_VIEW` intent and opens a Custom Tab, given the activity as its param. Both are in AngularLynx's `packages/native/templates`. List the schemes `canOpenURL` asks about in your Info.plist's `LSApplicationQueriesSchemes` and your manifest's `<queries>`. Without the module, `openURL()` and `openInApp()` reject with `unavailable`, and `canOpenURL()` resolves `false`.
-
-## Hand over the links that open the app
-
-`LynxLinking.getInitialURL()`, `onURL()` and the router's [deep links](/guide/deep-links) need the links your app is opened with:
-
-- **The link that started the app** goes in the `initialURL` global prop, the whole URL as a string, sent before the bundle loads and in every global props update after. The router starts at its route.
-- **A link while the app is open:** keep it until the page takes it, and send the global event `angularLynxURL` to the LynxView, with no parameters. The page answers by calling **`takeURLs(callback)`** on the `AngularLynxLinking` module, which calls back with `{ urls }`, the links kept since the last call, oldest first, and forgets them. The page also calls it once as it starts listening, so a link that came while it was loading isn't lost.
-
-The apps `ng build --platform` make do it in `AppDelegate.swift` (the scene's `connectionOptions.urlContexts` and `scene(_:openURLContexts:)`) with `LinkingModule.swift`'s `LinkCenter`, and in `MainActivity.kt` (the intent in `onCreate` and `onNewIntent`) with `LinkingModule.kt`. Without them, `getInitialURL()` is `null` and no link reaches the page.
-
-## Hear the app's shortcuts
-
-[`LynxShortcuts`](/guide/shortcuts) calls a native module named `AngularLynxShortcuts`, and listens for a global event. To tell an AngularLynx page that the person ran one of your app's shortcuts, such as an App Intent, a Home Screen quick action or an Android app shortcut:
-
-- **Keep each shortcut that ran** until the page takes it, as `{ id }` or `{ id, route }`. One may run before the page has loaded, such as the shortcut that started the app.
-- **`take(callback)`** calls back with `{ shortcuts }`, the ones kept since the last call, oldest first, and forgets them.
-- **Send the global event `angularLynxShortcut`** to the LynxView, with no parameters, each time one is kept while the view exists. The page answers by calling `take`, which it also calls once as it starts.
-
-The apps `ng build --platform` makes have one you can copy: `ShortcutsModule.swift`, whose `ShortcutCenter` the generated App Intents hand their shortcut to, and `ShortcutsModule.kt`, which `MainActivity` hands a shortcut's intent to. Both are in AngularLynx's `packages/native/templates`. Without the module, no shortcut ever reaches the page.
-
-## Know when the first screen is drawn
-
-[`LynxSplashScreen`](/api/angular-lynx/splash-screen) calls `hideSplashScreen()` on a native module named `AngularLynxShell`, with no arguments, once the page's first screen is drawn: at the first frame Angular commits, or when the page's [`provideSplashScreen()`](/api/angular-lynx/splash-screen#providesplashscreen) says. It's called at most once per load. To keep your own loading view over the LynxView until then, register the module with that method and take the view down when it's called, with a timeout of your own in case it never is.
-
-The apps `ng build --platform` makes have one you can copy: `ShellModule.swift`, with `SplashScreen.swift`, which keeps a copy of the launch screen over the LynxView, and `ShellModule.kt`, whose `MainActivity` keeps AndroidX's splash screen up. Both are in AngularLynx's `packages/native/templates`. Without the module, nothing is called.
-
-## Let someone pick a photo
-
-[`LynxImagePicker`](/guide/image-picker) calls a native module named `AngularLynxImagePicker`. To use it in your own app, register one with a `pick(options, callback)` method:
-
-- **`options`** holds `maxDimension` and `quality` when the app passes them. With either, re-encode the photo as a JPEG, upright and scaled down to `maxDimension`.
-- **`callback`** takes one map: `{ base64, name, type }`, the photo's bytes as base64 with a file name and a MIME type, `{ canceled: true }` when the person closed the picker, or `{ error: "failed", message }`. Call it once per `pick()`.
-
-The apps `ng build --platform` makes have one you can copy: `ImagePickerModule.swift`, which uses `PHPickerViewController` and ImageIO, and `ImagePickerModule.kt`, which has the activity open the Photo Picker. Both are in AngularLynx's `packages/native/templates`. Without the module, `pick()` rejects with `unavailable`.
-
-## Open the share sheet
-
-[`LynxShare`](/guide/share) calls a native module named `AngularLynxShare`. To use it in your own app, register one with a `share(request, callback)` method:
-
-- **`request`** holds `files`, a list of `{ base64, name, type }` (each file's bytes as base64, its name and its MIME type, which may be empty), and `title`, `text` and `url` when the app passes them.
-- **`callback`** takes one map: `{ shared: true }` once the person has shared, `{ shared: false }` when they closed the sheet, or `{ error: "failed", message }`. Call it once per `share()`.
-
-The apps `ng build --platform` makes have one you can copy: `ShareModule.swift`, which writes the files to temporary files and opens `UIActivityViewController`, and `ShareModule.kt`, which shares them through a `FileProvider` (declared in the template's `AndroidManifest.xml`, with `res/xml/share_paths.xml`), given the activity as its param. Both are in AngularLynx's `packages/native/templates`. For "Save Image" on iOS, your Info.plist needs `NSPhotoLibraryAddUsageDescription`; without it, the iOS module leaves the action out. Without the module, `share()` rejects with `unavailable`.
-
-## Pass data from your app
-
-Your native app can send values into Angular, such as a signed-in user's ID or the app's theme. See [Pass data from your native app](/guide/embedding/host-data).
+- [**Back button, memory and splash screen**](/guide/embedding/shell-module): the Android back button, freeing the memory closed screens hold, and hiding your loading view once Angular draws.
+- [**Native features**](/guide/embedding/app-features): web sign-in, storage, links, shortcuts, the photo picker and the share sheet.
+- [**Pass data from your native app**](/guide/embedding/host-data): send values into Angular, such as a signed-in user's ID or the app's theme.
 
 ## Related
 

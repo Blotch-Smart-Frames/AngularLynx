@@ -1,6 +1,8 @@
 # Renderer internals
 
-This page explains how AngularLynx turns Angular's rendering calls into native Lynx elements. It's for contributors and the curious: you don't need it to build an app. The source is in `packages/runtime/src/lib`, mainly `renderer/`, `lynx-document/`, `lynx-element/`, `router/` and `runtime.ts`.
+This page explains how AngularLynx turns Angular's rendering calls into native Lynx elements. It's for contributors and the curious: you don't need it to build an app.
+
+The source is in `packages/runtime/src/lib`, mainly `renderer/`, `lynx-document/`, `lynx-element/`, `router/` and `runtime.ts`.
 
 ## Two bundles from one source
 
@@ -11,7 +13,12 @@ Apps install `@blotch/angular-lynx-build`. Its builders add the internal build p
 | `main__main-thread` | Main       | Your `main.ts`                                   | `main-thread.js`       | `true`            |
 | `main`              | Background | A generated entry with your background functions | `background-thread.js` | `false`           |
 
-Both are packed into one [bundle](/guide/glossary#bundle), `main.lynx.bundle`. The plugin replaces `__MAIN_THREAD__` with each half's value as it compiles, so shared code can check which thread it runs on, and the other thread's branch is left out. Your stylesheets are taken from the main-thread half, which imports them all.
+Both are packed into one [bundle](/guide/glossary#bundle), `main.lynx.bundle`.
+
+- **`__MAIN_THREAD__`** is replaced with each half's value as the plugin compiles. So shared code can check which thread it runs on, and the other thread's branch is left out.
+- **Your stylesheets** are taken from the main-thread half, which imports them all.
+
+Each half runs on its own JavaScript engine:
 
 - **The [main thread](/guide/glossary#main-thread)** runs PrimJS, a QuickJS-based engine, and its code ships as bytecode. Older Lynx code calls this runtime **Lepus**.
 - **The [background thread](/guide/glossary#background-thread)** runs PrimJS on Android and JavaScriptCore on iOS.
@@ -35,8 +42,10 @@ sequenceDiagram
 ```
 
 - **The main thread** waits for the engine to call the global `renderPage()`, then bootstraps with a `LynxDocument`.
-- **The background thread** doesn't load the app. Its half of the bundle starts from an entry the build plugin generates, which loads the runtime, whose bridges start listening, and each file that calls `backgroundFn()`, `createMainThreadRef()` or `new MainThreadRef()` at module level, so each function registers. Angular and your components aren't in it.
-- **Before a module runs**, on both threads, the build has it import the built-in methods it calls that the engine lacks, up to ES2026, such as `.at()` and `toSorted()` ([JavaScript language level](/guide/concepts/javascript-environment#javascript-language-level)).
+- **The background thread** doesn't load the app. Angular and your components aren't in its half of the bundle. That half starts from an entry the build plugin generates, which loads:
+  - the runtime, whose bridges start listening
+  - each file that calls `backgroundFn()`, `createMainThreadRef()` or `new MainThreadRef()` at module level, so each function registers
+- **Before a module runs**, on both threads, the build has it import the built-in methods it calls that the engine lacks. That covers up to ES2026, such as `.at()` and `toSorted()` ([JavaScript language level](/guide/concepts/javascript-environment#javascript-language-level)).
 - **Before either**, the runtime installs its globals: `onerror` handlers that forward to `_ReportError`, polyfills (timers from `lynx.setTimeout`, `URL`, `queueMicrotask`), and the registry for [main-thread scripts](/guide/glossary#main-thread-script).
 
 **`LynxDocument`** creates real native elements through Lynx's element functions (`__CreateView`, `__SetAttribute`, …).
@@ -54,7 +63,9 @@ The background thread has APIs the main thread lacks, such as `fetch`, `NativeMo
 
 The background thread finds a function by ID, so both threads must give it the same one. The build plugin gives each module-level `backgroundFn()` and `MainThreadRef` an ID from its file and position (`cross-thread-transform.ts`).
 
-The plugin finds those files in Angular's compiled output, and in installed packages that depend on `@blotch/angular-lynx`, and writes the background entry to import them (`background-entry.ts`). A file the main thread loads lazily, such as a lazy route's, loads at startup on the background thread, so its functions are registered before the route opens.
+The plugin finds those files and writes the background entry to import them (`background-entry.ts`). It looks in Angular's compiled output, and in installed packages that depend on `@blotch/angular-lynx`.
+
+A file the main thread loads lazily, such as a lazy route's, loads at startup on the background thread. So its functions are registered before the route opens.
 
 ## How Renderer2 maps onto Lynx
 
@@ -79,11 +90,17 @@ The plugin finds those files in Angular's compiled output, and in installed pack
 A few choices behind the table:
 
 - **Comment anchors are hidden views.** Angular inserts `@if`, `@for` and `createComponent()` content next to comment nodes. Lynx's non-element node crashes the tree functions Angular calls on anchors, so a `display: none` view stands in.
-- **Unknown tags become views.** Component host elements such as `<app-card>` go through `createElement()`, and they need to be real layout boxes. A component that called `registerHostElement()` gets the element it registered instead, such as a `<text>`: `createElement()` only sees the tag, so the registration is keyed by the component's selector.
+- **Unknown tags become views.** Component host elements such as `<app-card>` go through `createElement()`, and they need to be real layout boxes.
+  - A component that called `registerHostElement()` gets the element it registered instead, such as a `<text>`.
+  - `createElement()` only sees the tag, so the registration is keyed by the component's selector.
 - **`<list>` is special.** It returns a `LynxListElement`, whose children the engine requests through a `componentAtIndex` callback instead of `__AppendElement`.
 - **Native references can't be hashed.** Using one as a `Map`, `Set` or `WeakSet` key crashes the main-thread engine. Wrappers are keyed by `__GetElementUniqueID()` instead.
 - **`listen()` adds no-op `stopPropagation()` and `preventDefault()`** to event objects that lack them, so Angular's own listener wrapper doesn't throw.
-- **Class changes wait for the end of the cycle on iOS and Android.** Angular applies a `[class]` binding one class at a time, and the engine resolves styles only when the tree is flushed, so `end()` writes each changed element's class string in one call. A selector query, an attribute read or an element animation in the meantime writes them first. An element whose native class list the runtime can't know exactly, such as one from a server render's snapshot, or one given a class it has already, gets a call for each change, as before. So does every change outside change detection, and on Lynx for Web, whose layout and style reads come from the DOM at once.
+- **Class changes wait for the end of the cycle on iOS and Android.** Angular applies a `[class]` binding one class at a time. The engine resolves styles only when the tree is flushed. So `end()` writes each changed element's class string in one call.
+  - A selector query, an attribute read or an element animation in the meantime writes them first.
+  - Some elements get a call for each change, as before: one whose native class list the runtime can't know exactly. Examples are one from a server render's snapshot, or one given a class it has already.
+  - So does every change outside change detection.
+  - So does Lynx for Web, whose layout and style reads come from the DOM at once.
 
 ## Emulated and None renderers
 
@@ -93,26 +110,43 @@ A few choices behind the table:
 - **`ViewEncapsulation.Emulated`**, the default: one `EmulatedLynxRenderer` per component, keyed by its `ɵcmp.id`. It adds a `_ngcontent-<id>` class to every element it creates, and a `_nghost-<id>` class to each host element of the component.
 - **`ViewEncapsulation.ShadowDom`**: logs a warning and falls back to `LynxRenderer`.
 
-The browser's emulated renderer adds `_ngcontent-*` and `_nghost-*` attributes, and Angular's compiler scopes the component's selectors with them. Lynx's CSS engine can't match attribute selectors, so the build plugin turns them into class selectors and sets each component's `ɵcmp.id` to the scope ID the CSS was compiled with, made from its class name and file path. Elements keep their scope classes when Angular replaces their whole class list. Every renderer also gives an element whose tag isn't a Lynx element (a component's host, or a web tag such as `div`) a `_ngtag-<tag>` class, and the build plugin rewrites type selectors naming such tags to it, so `app-card { … }` matches the `<view>` the host renders as.
+The browser's emulated renderer adds `_ngcontent-*` and `_nghost-*` attributes. Angular's compiler scopes the component's selectors with them. Lynx's CSS engine can't match attribute selectors, so the build plugin:
+
+- turns them into class selectors
+- sets each component's `ɵcmp.id` to the scope ID the CSS was compiled with, made from its class name and file path
+
+Elements keep their scope classes when Angular replaces their whole class list.
+
+**Type selectors get a class too.** Every renderer gives a `_ngtag-<tag>` class to an element whose tag isn't a Lynx element: a component's host, or a web tag such as `div`. The build plugin rewrites type selectors naming such tags to it. So `app-card { … }` matches the `<view>` the host renders as.
 
 ## The flush cycle
 
-Element functions change the engine's element tree right away, but nothing is laid out or drawn until **`__FlushElementTree()`** runs. Angular calls `begin()` and `end()` on the renderer factory around every change-detection cycle. `end()` runs, in this order:
+Element functions change the engine's element tree right away. But nothing is laid out or drawn until **`__FlushElementTree()`** runs.
+
+Angular calls `begin()` and `end()` on the renderer factory around every change-detection cycle. `end()` runs, in this order:
 
 1. **`processPendingClasses()`** writes the classes the cycle changed, with one `__SetClasses` per element.
 2. **`processPendingRemovals()`** commits queued removals with `__RemoveElement`.
 3. **`processPendingTextNormalization()`** trims edge spaces from text runs that changed. A run that's all its `<text>` holds was sent trimmed when it was set, so it skips this.
 4. **`processPendingListUpdates()`** tells each `<list>` that gained, lost or moved items which ones, with its `update-list-info`.
-5. **`__FlushElementTree()`** commits everything to the screen, the lists' updates included, in one flush however many lists changed. The engine asks each list for its items while it lays them out, and each item is flushed on its own as it's added. React Lynx sends the lists of a commit before its one flush the same way.
+5. **`__FlushElementTree()`** commits everything to the screen, the lists' updates included. It's one flush, however many lists changed. The engine asks each list for its items while it lays them out, and each item is flushed on its own as it's added.
 
-A flush must never run while a list is building one of its items, inside the engine's layout: it would re-enter it and crash. A `*lynxListFor` item's change detection runs there, so its `end()` updates the lists in the item and leaves the flush to the item.
+:::warning Never flush while a list builds an item
 
-**The first render isn't flushed by `end()`.** Bootstrap's change detection still runs inside the engine's `renderPage()` call. A promise continuation doesn't escape it, because the engine drains microtasks before the call returns. So until `markFirstRenderComplete()`, `end()` makes no flush, and the engine flushes once `renderPage()` returns. Work that must not run inside that call waits for a `setTimeout`: `end()` parks the changed lists instead of sending their updates, and they're sent then, with one flush. `@lynx-js/web-core` has no flush after `renderPage()`, so on the web the runtime schedules one.
+A list builds its items inside the engine's layout. A flush there would re-enter the layout and crash. A `*lynxListFor` item's change detection runs there, so its `end()` updates the lists in the item and leaves the flush to the item.
+
+:::
+
+**The first render isn't flushed by `end()`.** Bootstrap's change detection still runs inside the engine's `renderPage()` call. A promise continuation doesn't escape it, because the engine drains microtasks before the call returns.
+
+- **Until `markFirstRenderComplete()`, `end()` makes no flush.** The engine flushes once `renderPage()` returns.
+- **Work that must not run inside that call waits for a `setTimeout`.** `end()` parks the changed lists instead of sending their updates. They're sent then, with one flush.
+- **On the web, the runtime schedules a flush.** `@lynx-js/web-core` has no flush after `renderPage()`.
 
 **Changes outside a cycle get a settle flush.** `scheduleSettleFlush()` queues one microtask that commits removals, text, any lists that changed, and a flush. It runs when:
 
 - an element is created outside a cycle, such as a lazy route's component that `RouterOutlet` builds during navigation
-- an event handler returns, if something has been written since the last flush: an element changed directly without changing a signal, or a change made from a timer or a promise. An event with nothing waiting doesn't flush, so a scroll or a drag doesn't flush on every frame
+- an event handler returns, if something has been written since the last flush. That's an element changed directly without changing a signal, or a change made from a timer or a promise. An event with nothing waiting doesn't flush, so a scroll or a drag doesn't flush on every frame
 - a removed element is rebuilt
 
 It's skipped inside a cycle, because `end()` will flush, and during the first render. Main-thread scripts batch their own changes into one flush on a microtask.
@@ -133,21 +167,47 @@ Changing the tree in step 2 is safe, though the engine is still delivering the e
 
 Angular moves a view by removing it and inserting it again in the same tick. `remove()` only queues the element, so an insert in the same tick cancels the removal. The engine sees a move, and the native element keeps its subtree.
 
-A removal that isn't undone before the flush destroys the element's native view, and Lynx can't bring it back. So every `LynxElement` caches what was set on it: attributes, id, dataset, classes, styles, listeners, text and children. Inserting a destroyed element rebuilds it, and its subtree, from that cache. This is how content shown again by an `@if`, or a route you return to, still renders.
+A removal that isn't undone before the flush destroys the element's native view, and Lynx can't bring it back.
+
+So every `LynxElement` caches what was set on it: attributes, id, dataset, classes, styles, listeners, text and children. Inserting a destroyed element rebuilds it, and its subtree, from that cache. This is how content shown again by an `@if`, or a route you return to, still renders.
 
 ## Text inheritance
 
-Lynx doesn't pass text styles down, so HTML text tags and loose text get them through CSS variables, which it does pass down. The build copies each inheritable declaration in your CSS to a variable of its own: `color: red` also sets `--angular-lynx-color: red`. The copies are in rules narrowed to the class `_nginherit`, which the runtime gives each element with such text inside, and its ancestors. The copies of a rule naming `text`, such as the theme's `view > text`, are narrowed to `_nginherit-text` instead, which only a Lynx `<text>` gets, so they skip an HTML text tag: on the web, no `text` rule matches a `<p>`. An element that sets custom properties costs Lynx a copy of the whole set, so the others don't get them. The build sees only stylesheets, so the runtime copies an inline `style` or `[style.x]` text style to the same variable itself, in the element's inline style, ahead of the app's own declarations.
+Lynx doesn't pass text styles down, so HTML text tags and loose text get them through CSS variables, which it does pass down. It works in three steps.
 
-Each HTML text tag then reads `var(--angular-lynx-<property>)` in its inline style for each property its own rules don't set. The build plugin gives the runtime an index of the app's rules, with what each selector requires of the element and its ancestors, and the runtime matches it against the element tree. It works the answer out again when an ancestor's classes change, if a rule needs one of the changed classes.
+### 1. The build copies text styles to variables
 
-Loose text and the inline tags beside it are drawn in an anonymous `<text>` (class `_ngtext`), which is the tags' parent on Lynx. So the build gives a child combinator in front of what may be an inline tag a second selector through it: `.row > b` also matches as `.row > ._ngtext > b`. The runtime's matching walks up through the anonymous `<text>` too, so it agrees with Lynx's on which rules apply.
+The build copies each inheritable declaration in your CSS to a variable of its own. `color: red` also sets `--angular-lynx-color: red`.
+
+- **The copies are narrowed to the class `_nginherit`.** The runtime gives that class to each element with such text inside, and to its ancestors.
+- **Only those elements get it.** An element that sets custom properties costs Lynx a copy of the whole set, so the others don't get the class.
+- **The copies of a rule naming `text` are narrowed to `_nginherit-text` instead**, such as the theme's `view > text`. Only a Lynx `<text>` gets that class, so the copies skip an HTML text tag. On the web, no `text` rule matches a `<p>`.
+- **Inline styles are copied by the runtime.** The build sees only stylesheets. So the runtime copies an inline `style` or `[style.x]` text style to the same variable itself. It goes in the element's inline style, ahead of the app's own declarations.
+
+### 2. The runtime reads them where no rule applies
+
+Each HTML text tag then reads `var(--angular-lynx-<property>)` in its inline style for each property its own rules don't set.
+
+- The build plugin gives the runtime an index of the app's rules. For each selector, it records what the selector requires of the element and its ancestors.
+- The runtime matches that index against the element tree.
+- It works the answer out again when an ancestor's classes change, if a rule needs one of the changed classes.
+
+### 3. Selectors reach through anonymous text
+
+Loose text and the inline tags beside it are drawn in an anonymous `<text>` (class `_ngtext`). On Lynx, that `<text>` is the tags' parent.
+
+- **The build adds a second selector through it** for a child combinator in front of what may be an inline tag. `.row > b` also matches as `.row > ._ngtext > b`.
+- **The runtime's matching walks up through the anonymous `<text>` too.** So it agrees with Lynx's on which rules apply.
 
 ## Route views
 
 `provideRouter()` keeps Angular's own route reuse strategy, so leaving a route destroys its components, as on the web.
 
-It used to install `LynxRouteReuseStrategy`, which keeps every route's view alive. An early crash investigation had blamed a native element pool of about 256 slots that removing an element never freed. Measured on Lynx 4.1 in the iOS Simulator and an Android emulator, there's no such limit: 400 navigations between two pages of 300 elements created over 121,000 native elements, with no crash. The strategy saved none of them, because a reattached route rebuilds its elements from cache (see above). It's still exported, for apps that want route state to survive navigation.
+It used to install `LynxRouteReuseStrategy`, which keeps every route's view alive. An early crash investigation had blamed a native element pool of about 256 slots that removing an element never freed.
+
+**There's no such limit.** Measured on Lynx 4.1 in the iOS Simulator and an Android emulator, 400 navigations between two pages of 300 elements created over 121,000 native elements. Nothing crashed.
+
+The strategy saved none of them, because a reattached route rebuilds its elements from cache (see above). It's still exported, for apps that want route state to survive navigation.
 
 ## Routing without a browser
 
@@ -156,14 +216,14 @@ It used to install `LynxRouteReuseStrategy`, which keeps every route's view aliv
 - **`LynxPlatformLocation`** replaces `BrowserPlatformLocation`, which reads `window.location` and crashes on Lynx. It keeps location state in memory, parses URL strings by hand, and reports `href` as `lynx://app/…`. It needs its own `@Injectable()`: without one, Angular inherits `PlatformLocation`'s factory and builds the browser class.
 - **`LynxLocationStrategy`** replaces `PathLocationStrategy`. It keeps a history stack and an index in memory. `back()` and `forward()` move the index and notify `popstate` listeners.
 
-It also sets `resolveNavigationPromiseOnError: true`, so a failed navigation resolves to `false` instead of rejecting. Unhandled rejections there used to leave a blank screen. Listen for `NavigationError` to see failures.
+**Failed navigations resolve.** It sets `resolveNavigationPromiseOnError: true`, so a failed navigation resolves to `false` instead of rejecting. Unhandled rejections there used to leave a blank screen. Listen for `NavigationError` to see failures.
 
-The main thread has no `URL` class, and since Angular 22.2 the router's URL serializer calls `new URL()`. Without it, every URL serialized to `/` and no navigation happened. The runtime installs a `URL` and `URLSearchParams` polyfill that follows the web's URL Standard.
+**`URL` is polyfilled.** The main thread has no `URL` class, and since Angular 22.2 the router's URL serializer calls `new URL()`. Without it, every URL serialized to `/` and no navigation happened. The runtime installs a `URL` and `URLSearchParams` polyfill that follows the web's URL Standard.
 
 ## Related
 
 - [Threads: where your code runs](/guide/concepts/threads)
 - [Signals and change detection](/guide/concepts/signals)
-- [Routing and navigation](/guide/routing)
+- [Routing and navigation](/guide/routing/)
 - [Main-thread scripts](/guide/main-thread/)
 - [`@blotch/angular-lynx-build` reference](/api/build/)

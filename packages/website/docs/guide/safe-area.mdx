@@ -2,7 +2,12 @@
 
 Keep content clear of the notch, the status bar and the home indicator. Lynx reads the same `env(safe-area-inset-*)` values that iOS Safari does.
 
-The **safe area** is the part of the screen that hardware and system bars don't cover. On a recent iPhone, the notch or Dynamic Island covers the top edge, and the home indicator (the bar you swipe up) covers the bottom. On the web, a page with `viewport-fit=cover` pads itself with `env(safe-area-inset-top)` and its siblings. Lynx supports the same four values.
+The **safe area** is the part of the screen that hardware and system bars don't cover. On a recent iPhone:
+
+- The notch or Dynamic Island covers the top edge.
+- The **home indicator** (the bar you swipe up) covers the bottom.
+
+On the web, a page with `viewport-fit=cover` pads itself with `env(safe-area-inset-top)` and its siblings. Lynx supports the same four values.
 
 ## Pad with `env()`
 
@@ -35,7 +40,13 @@ The **safe area** is the part of the screen that hardware and system bars don't 
 
 ### The apps `ng build --platform` makes
 
-They draw the page over the whole screen, under the status bar and the home indicator, as Safari does for a page with `viewport-fit=cover`. A scroll view's content scrolls under the status bar, a header image or a map reaches the top edge, and a bar that floats at the bottom, such as the [dock](/dolan/dock), floats over a page that runs to the bottom of the screen. Pad the content, not the screen:
+They draw the page **edge to edge**: over the whole screen, under the status bar and the home indicator. Safari does the same for a page with `viewport-fit=cover`.
+
+- A scroll view's content scrolls under the status bar.
+- A header image or a map reaches the top edge.
+- A bar that floats at the bottom, such as the [dock](/dolan/dock), floats over a page that runs to the bottom of the screen.
+
+Pad the content, not the screen:
 
 ```angular-html
 <scroll-view scroll-orientation="vertical" class="flex-1">
@@ -45,11 +56,29 @@ They draw the page over the whole screen, under the status bar and the home indi
 </scroll-view>
 ```
 
-An [`<overlay>`](/api/elements/overlay), and so a [bottom sheet](/dolan/bottom-sheet) or a dialog, covers the whole screen the same way, down to its bottom edge: pad its content too, as the bottom sheet does with `pb-safe`.
+- **Overlays cover the whole screen too.** An [`<overlay>`](/api/elements/overlay), and so a [bottom sheet](/dolan/bottom-sheet) or a dialog, reaches the bottom edge. Pad its content too, as the bottom sheet does with `pb-safe`.
+- **`env()` follows the insets when they change:** when the phone rotates, and on Android when the keyboard opens.
+- **The Android keyboard pushes the page up**, so the input you type into stays above it. The bottom inset is 0 while it's open, because the page then ends above the navigation bar.
 
-`env()` follows the insets when they change: when the phone rotates, and on Android when the keyboard opens. The keyboard pushes the page up so the input you type into stays above it, and the bottom inset is 0 while it's open, because the page then ends above the navigation bar.
+The apps send the insets as numbers too, with `isNotchScreen` and `edgeToEdge`: see [What the generated apps pass](/guide/embedding/host-data#what-the-generated-apps-pass).
 
-To keep the page inside the safe area instead, set `edgeToEdge` to `false` in the build target's options in `angular.json`. The page then starts below the status bar and ends above the home indicator, and `env()` is 0 on every side:
+:::warning Don't define a CSS variable with `env()`
+
+In a stylesheet, `--gap: calc(env(safe-area-inset-top) + 8px)` keeps Lynx's own `env()`, which is 0 in these apps. Write `env()` where the variable is read instead:
+
+```css
+padding-top: calc(env(safe-area-inset-top) + 8px);
+```
+
+:::
+
+Why: Lynx's own `env()` can't follow the window. On Android it's always 0, and on iOS each element reads it once.
+
+So the build points each `env(safe-area-inset-*)` in a stylesheet at a CSS variable the page sets from the app's insets. The runtime writes the insets into inline styles and style bindings itself. A CSS variable defined in a stylesheet is the one place neither reaches.
+
+#### Turn edge to edge off
+
+To keep the page inside the safe area instead, set `edgeToEdge` to `false` in the build target's options in `angular.json`:
 
 ```jsonc title="angular.json"
 "options": {
@@ -59,19 +88,30 @@ To keep the page inside the safe area instead, set `edgeToEdge` to `false` in th
 }
 ```
 
-The apps send the insets as numbers too, with `isNotchScreen` and `edgeToEdge`: see [What the generated apps pass](/guide/embedding/host-data#what-the-generated-apps-pass).
-
-Lynx's own `env()` can't follow the window there: on Android it's always 0, and on iOS each element reads it once. So the build points each `env(safe-area-inset-*)` in a stylesheet at a CSS variable the page sets from the app's insets, and the runtime writes the insets into inline styles and style bindings itself. One place it doesn't reach is a CSS variable defined in a stylesheet: in `--gap: calc(env(safe-area-inset-top) + 8px)`, `env()` stays Lynx's own, 0 in these apps. Write `env()` where the variable is read instead, as in `padding-top: calc(env(safe-area-inset-top) + 8px)`.
+The page then starts below the status bar and ends above the home indicator, and `env()` is 0 on every side.
 
 ### Your own app
 
-On iOS, Lynx reads the window's insets each time a LynxView is created, and never again: a LynxView created before its window is shown reads 0, and one on screen keeps the insets it read when the phone rotates.
+On iOS, Lynx reads the window's insets each time a [LynxView](/guide/glossary#lynxview) is created, and never again:
 
-To have `env()` follow the window as the generated apps do, send the same global props they send: `edgeToEdge: true` with `safeAreaTop`, `safeAreaRight`, `safeAreaBottom` and `safeAreaLeft`, the part of the LynxView the system bars cover, again whenever it changes. This works on Android too.
+- A LynxView created before its window is shown reads 0.
+- One on screen keeps the insets it read, even when the phone rotates.
+
+To have `env()` follow the window as the generated apps do, send the same global props they send. This works on Android too.
+
+- `edgeToEdge: true`
+- `safeAreaTop`, `safeAreaRight`, `safeAreaBottom` and `safeAreaLeft`: the part of the LynxView the system bars cover
+
+Send them again whenever they change.
 
 ## Tailwind utilities
 
-The [UI components](/dolan/)' theme adds padding utilities built on `env()`: its `tailwind.css` for Tailwind 4, or its Tailwind plugin, `blotchPlugin`, for Tailwind 3. `npx @blotch/dolan init` copies the one your app needs into your project.
+The [UI components](/dolan/)' theme adds padding utilities built on `env()`:
+
+- **Tailwind 4:** its `tailwind.css`.
+- **Tailwind 3:** its Tailwind plugin, `blotchPlugin`.
+
+`npx @blotch/dolan init` copies the one your app needs into your project.
 
 ```angular-html
 <!-- padding equal to the inset -->
@@ -132,4 +172,4 @@ export class Header {
 - [`LynxSafeArea` API](/api/angular-lynx/safe-area)
 - [Run on iOS and Android](/guide/native-apps)
 - [Theming the UI components](/dolan/theming)
-- [CSS on Lynx](/guide/styling)
+- [CSS on Lynx](/guide/styling/)

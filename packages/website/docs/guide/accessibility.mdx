@@ -33,7 +33,7 @@ Use `id` unless you have a reason not to.
 - **`accessibility-traits` says what kind of thing it is,** such as `button`, `image`, `link` or `header`. Note the plural: Lynx ignores `accessibility-trait`. iOS takes several, separated by commas with no spaces, such as `button,selected`; Android reads only one.
 - **A heading needs two attributes:** `accessibility-traits="header"` for iOS and `accessibility-heading` for Android, which reads only the `none`, `image` and `button` traits. Screen reader users skim a screen by jumping from heading to heading.
 - **`accessibility-status` is read before the label,** on iOS and Android: `accessibility-status="Unread"` on a row labeled `Inbox` reads "Unread, Inbox".
-- **An active `routerLinkActive` link is `selected` for you.** `LYNX_ELEMENTS` adds the trait while its route is active, after the element's own traits. See [Routing](/guide/routing#navigate-between-screens).
+- **An active `routerLinkActive` link is `selected` for you.** `LYNX_ELEMENTS` adds the trait while its route is active, after the element's own traits. See [Routing](/guide/routing/#navigate-between-screens).
 
 ## Mark what's selected
 

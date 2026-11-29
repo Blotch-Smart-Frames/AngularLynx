@@ -44,7 +44,7 @@ import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
 export class Heading {}
 ```
 
-- **Set `font-family` on the `<text>` itself.** Fonts don't inherit from a `<view>` on Lynx. A nested `<text>` does take its parent's family. See [Inheritance](/guide/styling#inheritance).
+- **Set `font-family` on the `<text>` itself.** Fonts don't inherit from a `<view>` on Lynx. A nested `<text>` does take its parent's family. See [Inheritance](/guide/styling/inheritance).
 - **With Tailwind**, use an arbitrary value: `class="font-[Roboto]"`.
 - **The build embeds the font in the bundle** as Base64. That's why it loads on any device and in the web preview, with no fetch. Each font adds about 1.3 times its file size to the bundle, so keep font files small.
 
@@ -121,6 +121,6 @@ export class Greeting {
 ## Related
 
 - [`LynxFont` API](/api/angular-lynx/fonts)
-- [CSS on Lynx](/guide/styling)
+- [CSS on Lynx](/guide/styling/)
 - [Custom fonts example](/examples/custom-fonts)
 - [`@font-face` on Lynx](https://lynxjs.org/api/css/at-rule/font-face.html)

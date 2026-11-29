@@ -1,23 +1,14 @@
 # `<canvas>`
 
-A drawing surface with a 2D or WebGL2 context: charts, signatures, image editing and anything else drawn with [`getContext('2d')`](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D), and 3D scenes with [three.js](https://threejs.org/), [angular-three](https://github.com/angular-threejs/angular-three) or plain [WebGL](https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API). Lynx has no canvas of its own: this one is AngularLynx's.
+A drawing surface with a 2D or WebGL2 context. Use it for charts, signatures, image editing, and 3D scenes with [three.js](https://threejs.org/) or [angular-three](https://github.com/angular-threejs/angular-three). Lynx has no canvas of its own: this one is AngularLynx's.
+
+To learn to draw with it, see [Draw on a canvas](/guide/canvas/), [Draw in 3D](/guide/canvas/3d) and [Images, videos and saving](/guide/canvas/media).
 
 <Go example="element-canvas" defaultFile="src/app/app.ts" />
 
-## Where it works
+## Usage
 
-| Where                                                                                   | `getContext('2d')`                                                    | `getContext('webgl2')`                                                                                                    |
-| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| iOS apps built with [`ng build --platform ios`](/guide/building-for-production)         | Draws with Core Graphics, as Safari's canvas long did                 | Draws with OpenGL ES 3.0 on Metal, through [ANGLE](https://chromium.googlesource.com/angle/angle), as Safari's WebGL does |
-| Android apps built with [`ng build --platform android`](/guide/building-for-production) | Draws with `android.graphics.Canvas`, which is Skia, as Chrome's does | Draws with the phone's OpenGL ES 3.0                                                                                      |
-| The web preview                                                                         | The browser's canvas: the element is an HTML `<canvas>`               | The browser's WebGL2                                                                                                      |
-| Lynx Explorer, and native apps that embed Lynx themselves                               | `null`: the canvas is an empty view                                   | `null`. Their apps don't have the canvas element                                                                          |
-
-## Drawing in 2D
-
-Give the canvas a size with CSS, size its drawing buffer to the screen's pixels once it's laid out, and draw:
-
-```typescript title="src/app/chart.ts"
+```typescript title="src/app/sketch.ts"
 import {
   afterNextRender,
   Component,
@@ -27,11 +18,16 @@ import {
 import { LYNX_ELEMENTS, type LynxCanvasElement } from '@blotch/angular-lynx';
 
 @Component({
-  selector: 'app-chart',
+  selector: 'app-sketch',
   imports: [LYNX_ELEMENTS],
-  template: `<canvas #canvas class="h-[200px] w-full"></canvas>`,
+  template: `<canvas
+    #canvas
+    width="300"
+    height="150"
+    class="h-[150px] w-[300px]"
+  ></canvas>`,
 })
-export class Chart {
+export class Sketch {
   readonly canvas = viewChild.required<ElementRef<LynxCanvasElement>>('canvas');
 
   constructor() {
@@ -39,246 +35,16 @@ export class Chart {
       const canvas = this.canvas()
         .nativeElement as unknown as HTMLCanvasElement;
       const context = canvas.getContext('2d')!;
-      new ResizeObserver(([entry]) => {
-        const { width, height } = entry.contentRect;
-        // Setting the size clears the canvas and resets its state.
-        canvas.width = width * devicePixelRatio;
-        canvas.height = height * devicePixelRatio;
-        context.scale(devicePixelRatio, devicePixelRatio);
-        const gradient = context.createLinearGradient(0, 0, 0, height);
-        gradient.addColorStop(0, '#818cf8');
-        gradient.addColorStop(1, '#4338ca');
-        context.fillStyle = gradient;
-        context.beginPath();
-        context.roundRect(20, 40, 60, height - 60, [8, 8, 0, 0]);
-        context.fill();
-        context.font = '14px sans-serif';
-        context.fillText('Sales', 20, 24);
-      }).observe(canvas);
+      context.fillStyle = '#4338ca';
+      context.fillRect(20, 20, 120, 80);
     });
   }
 }
 ```
 
-The whole [CanvasRenderingContext2D](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D) is there: paths, `Path2D` (with SVG path data), rectangles, arcs and rounded rectangles, transforms, clipping, line widths, joins and dashes, colors, linear, radial and conic gradients, patterns, shadows, `globalAlpha` and every `globalCompositeOperation`, text with `font`, `textAlign`, `textBaseline`, `direction`, `letterSpacing` and `measureText()`, `drawImage()` of images, `ImageBitmap`s and other canvases, and `getImageData()`, `putImageData()` and `isPointInPath()`.
+Import `LYNX_ELEMENTS` in your component (see [Elements](/api/angular-lynx/elements)). Draw once the canvas is laid out, as in `afterNextRender()`.
 
-Canvases the page doesn't show work too: `document.createElement('canvas')` and `new OffscreenCanvas(width, height)` have a 2D context, and can be drawn on another canvas, made a pattern, uploaded as a WebGL texture (three.js's `CanvasTexture`) or saved as an image. That's how three.js apps draw text labels, and how image libraries resize a photo.
-
-<Go example="element-canvas-2d" defaultFile="src/app/app.ts" />
-
-## Drawing in 3D
-
-Give the canvas a size with CSS, and draw once it's laid out:
-
-```typescript title="src/app/scene.ts"
-import {
-  afterNextRender,
-  Component,
-  type ElementRef,
-  viewChild,
-} from '@angular/core';
-import { LYNX_ELEMENTS, type LynxCanvasElement } from '@blotch/angular-lynx';
-import * as THREE from 'three';
-
-@Component({
-  selector: 'app-scene',
-  imports: [LYNX_ELEMENTS],
-  template: `<canvas #canvas class="h-[300px] w-full"></canvas>`,
-})
-export class Scene {
-  readonly canvas = viewChild.required<ElementRef<LynxCanvasElement>>('canvas');
-
-  constructor() {
-    afterNextRender(() => {
-      const canvas = this.canvas()
-        .nativeElement as unknown as HTMLCanvasElement;
-      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-      renderer.setPixelRatio(devicePixelRatio);
-      const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
-      camera.position.z = 3;
-      const cube = new THREE.Mesh(
-        new THREE.BoxGeometry(),
-        new THREE.MeshNormalMaterial(),
-      );
-      scene.add(cube);
-
-      // Fit the drawing buffer to the canvas's size.
-      new ResizeObserver(([entry]) => {
-        const { width, height } = entry.contentRect;
-        renderer.setSize(width, height, false);
-        camera.aspect = width / height;
-        camera.updateProjectionMatrix();
-      }).observe(canvas);
-
-      renderer.setAnimationLoop(() => {
-        cube.rotation.y += 0.01;
-        renderer.render(scene, camera);
-      });
-    });
-  }
-}
-```
-
-Like an HTML canvas:
-
-- `width` and `height` are the drawing buffer's size in pixels, 300 by 150 to start. The element's CSS size is how big it's shown.
-- `getContext('2d')` and `getContext('webgl2')` return the same context every time. A canvas has the kind of context it was first asked for: after `getContext('2d')`, `getContext('webgl2')` is `null`, and the other way round. `'webgl'` (WebGL 1) is `null`: three.js needs WebGL2 anyway.
-- The build includes the WebGL2 context only when a module of your app or its libraries names `'webgl2'`, as three.js and `getContext('webgl2')` do, so an app that never draws in 3D doesn't load its code (about 37 kB of the main-thread script). So on iOS and Android, a context name built at runtime gets `null` and a console warning, unless another module named `'webgl2'`: write the name out, or call `ɵenableWebGL2()` from `@blotch/angular-lynx` before `getContext()`. The web preview's canvas is the browser's, which has its own context.
-- So is the canvas itself: the build includes the `<canvas>` element's code, and the classes that make a canvas or an image (`OffscreenCanvas`, `ImageData`, `Image`, `HTMLImageElement`, `ImageBitmap`, `ImageBitmapRenderingContext`, `createImageBitmap()`, and `document.createElement('canvas')` and `('img')`), only when a module names `'canvas'` or `'bitmaprenderer'` in quotes, as a template's `<canvas>` and `document.createElement('canvas')` do, one of those classes, or passes `'img'` to `createElement()`. An app that never makes one doesn't load its code (about 21 kB of the main-thread script), and those classes aren't globals there. A `<canvas>` made from a tag built at runtime is a plain element, with a console warning, unless another module named `'canvas'`: write the tag out in a template, or call `ɵenableCanvas()` from `@blotch/angular-lynx` before making it.
-- The 2D context is the same: the build includes it only when a module names `'2d'` in quotes, as `getContext('2d')` and chart and image libraries do, or one of its classes (`Path2D`, `CanvasRenderingContext2D`, `CanvasGradient`, `CanvasPattern`, `TextMetrics`), which are globals only then. An app that never draws in 2D doesn't load its code (about 40 kB of the main-thread script). A context name built at runtime gets `null` and a console warning on iOS and Android, unless another module named `'2d'`: write the name out, or call `ɵenableCanvas2D()` from `@blotch/angular-lynx` before `getContext()`.
-- An app built with `ng build --platform ios|android` gets the native canvas code only if it can draw. See [The canvas in the native app](#the-canvas-in-the-native-app).
-- Pointer events (`pointerdown`, `pointermove`, `pointerup` and the rest) work, from the finger's touches. They work on every element, not only a canvas: see [Element events](/api/angular-lynx/element-events).
-- `clientWidth`, `clientHeight` and `getBoundingClientRect()` answer from the element's last layout, and `ResizeObserver` reports its size as it changes.
-
-## The canvas in the native app
-
-`ng build --platform ios|android` builds the native code behind `<canvas>` into the app only when a module of your app or its libraries can draw. A module can draw when it names one of these:
-
-- `'webgl2'`, or the 2D context, as above
-- `'canvas'` or `'bitmaprenderer'` in quotes, as a template's `<canvas>` and `document.createElement('canvas')` do, or `'img'` as `createElement()`'s tag
-- `OffscreenCanvas`, `HTMLCanvasElement`, `Image`, `HTMLImageElement`, `ImageBitmap`, `createImageBitmap` or `ImageBitmapRenderingContext`
-
-An app that never draws leaves out the canvas, its WebGL and 2D contexts, and `<video>`'s readable frames. That's about 176 kB of the iOS app. It also leaves out ANGLE, which iOS draws WebGL with: about 6 MB.
-
-An app that draws only in 2D, such as a chart or a signature pad, keeps the canvas and leaves out the WebGL context and ANGLE. The 2D context draws with Core Graphics on iOS and `android.graphics.Canvas` on Android, and needs neither. The WebGL context comes only when a module names `'webgl2'` (anywhere, even in a comment), `WebGL2RenderingContext` or `ɵenableWebGL2`.
-
-Without that code, a `<canvas>` shows nothing and `getContext()` returns `null`. If your app builds every canvas name at runtime, call `ɵenableCanvas()`, `ɵenableCanvas2D()` or `ɵenableWebGL2()` from `@blotch/angular-lynx`. Each one brings the native code too, and `ɵenableWebGL2()` brings the WebGL context and ANGLE as well.
-
-The development app from `ng serve --platform` always has the native code, since you can add a canvas while it runs.
-
-An ejected project (`ng generate @blotch/angular-lynx:eject`) keeps all of it too, since it's yours to change. So does an app built with Rsbuild's persistent cache (`performance.buildCache`), whose cached modules the build doesn't read again.
-
-## angular-three
-
-[angular-three](https://github.com/angular-threejs/angular-three) works with its own renderer, as on the web:
-
-```typescript title="src/app/app.config.ts"
-import { provideZonelessChangeDetection } from '@angular/core';
-import { provideRenderer } from '@blotch/angular-lynx';
-import { provideNgtRenderer } from 'angular-three/dom';
-
-export const appConfig = {
-  providers: [
-    provideZonelessChangeDetection(),
-    provideRenderer(),
-    provideNgtRenderer(),
-  ],
-};
-```
-
-`provideRenderer()` comes first: angular-three's renderer wraps Angular's, which on Lynx is AngularLynx's. `<ngt-canvas>` sizes itself, and its events (`(click)`, `(pointerover)` on a mesh) come from touches.
-
-:::warning
-angular-three 4.2 lists Angular 20 and 21, and three.js below 0.183, as its peer dependencies. On Angular 22, install it with `npm install angular-three --legacy-peer-deps`, or add an [`overrides`](https://docs.npmjs.com/cli/configuring-npm/package-json#overrides) entry. Pin `three` to `0.182.x`.
-:::
-
-## Images and models
-
-Textures and models load as on the web:
-
-- three.js's `TextureLoader` (an `Image`), `ImageBitmapLoader` (`createImageBitmap()`) and `GLTFLoader`, including `.glb` files with their textures inside.
-- From `https://` URLs, `data:` URLs, object URLs (`URL.createObjectURL()`), and files your app bundles, by their path in `dist/`: copy a model in with [`output.copy`](https://rsbuild.rs/config/output/copy) in `lynx.config.ts`, then load `'/assets/models/frame.glb'`. A build has no loader for `import model from './frame.glb'`.
-
-The phone decodes images, and the pixels go straight to the GPU. A canvas, drawn in 2D or with WebGL, uploads as a texture too (`CanvasTexture`, or `texImage2D()` with the canvas): the phone reads its pixels and hands them to the GPU. Loaders that need Web Workers or WebAssembly, such as `DRACOLoader` and `KTX2Loader`, don't work.
-
-`createImageBitmap()` takes the same sources as on the web, and makes a bitmap of a part of one with the crop arguments:
-
-```typescript
-// The second 32 by 32 sprite of a sprite sheet.
-const sprite = await createImageBitmap(sheet, 32, 0, 32, 32);
-```
-
-- **Any source can be cropped:** a `Blob`, a loaded `Image`, a canvas (a `<canvas>`, `document.createElement('canvas')` or an `OffscreenCanvas`), an `ImageBitmap` or an `ImageData`. The part of the rectangle outside the source is transparent.
-- **An `ImageBitmap` is copied** with the options you pass: flipped, premultiplied or resized.
-- **The phone copies the pixels.** A canvas, a bitmap or an `Image` is copied from the pixels the phone already has, so nothing crosses to JavaScript and no file is decoded again. An `ImageData`'s pixels go to the phone once.
-- **`OffscreenCanvas.transferToImageBitmap()`** hands over its image and clears the canvas, as on the web.
-- **An ejected app keeps its older shell**, which rejects an `ImageBitmap`, an `ImageData`, a loaded `Image` and a crop. To take them in without losing your own native changes, merge the new canvas files from `node_modules/@blotch/angular-lynx-native/templates` into your copy: `App/AngularLynxWebGL.h`, `App/AngularLynxWebGL.m` and `App/AngularLynxBitmapRendererContext.m` on iOS, or `WebGLModule.kt`, `Canvas2DContext.kt`, `BitmapRendererContext.kt` and `BitmapPresenter.kt` on Android. The module uses the bitmaprenderer context's classes, so copying it alone doesn't build.
-- **Make a WebGL canvas's bitmap in the function that draws**, as with `toBlob()` below. Once the frame is on screen, its drawing buffer is cleared, unless you asked for `preserveDrawingBuffer: true`.
-
-## Videos
-
-A [`<video>`](/api/elements/video) is an image too. Draw its frame for a thumbnail or a filter, or play it on a three.js mesh with **`VideoTexture`**:
-
-```typescript title="src/app/thumbnail.ts"
-import { Component, type ElementRef, viewChild } from '@angular/core';
-import { LYNX_ELEMENTS, type LynxCanvasElement } from '@blotch/angular-lynx';
-
-@Component({
-  selector: 'app-thumbnail',
-  imports: [LYNX_ELEMENTS],
-  template: `
-    <video
-      #video
-      src="https://example.com/clip.mp4"
-      class="h-[180px] w-full"
-      (bindfirstframe)="grab()"
-    ></video>
-    <canvas #thumb width="160" height="90" class="h-[90px] w-[160px]"></canvas>
-  `,
-})
-export class Thumbnail {
-  readonly video = viewChild.required<ElementRef<HTMLVideoElement>>('video');
-  readonly thumb = viewChild.required<ElementRef<LynxCanvasElement>>('thumb');
-
-  grab(tries = 10): void {
-    const video = this.video().nativeElement;
-    // Draw only once there's a frame: try again a little later until then.
-    if (video.readyState < video.HAVE_CURRENT_DATA) {
-      if (tries > 0) setTimeout(() => this.grab(tries - 1), 100);
-      return;
-    }
-    const canvas = this.thumb().nativeElement as unknown as HTMLCanvasElement;
-    canvas.getContext('2d')!.drawImage(video, 0, 0, 160, 90);
-  }
-}
-```
-
-For a mesh, pass the same element to three.js: `new THREE.VideoTexture(video)`. It waits for the frame by itself.
-
-- The phone reads the frame the video shows; the pixels never pass through JavaScript. `createImageBitmap(video)` keeps a copy of it, as on the web.
-- Before its first frame, `videoWidth` is 0, `readyState` is `HAVE_NOTHING`, and nothing is drawn, as in a browser.
-- Check `readyState` before you draw, and try again if there's no frame yet, as above. On the phone the frame is usually there when `bindfirstframe` arrives. iOS waits for it for half a second at most, and Android for 5 seconds, then sends the event anyway. The web preview never sends `bindfirstframe`: draw from a tap or a `bindtimeupdate` there.
-- A video whose file says to turn it (a phone recording in portrait) is drawn turned, as it plays, and `videoWidth` and `videoHeight` are its turned size, as in a browser.
-- The web preview takes a template's `<video>` and `<canvas>` too: the browser's `drawImage()`, `createPattern()`, `texImage2D()`, `texSubImage2D()` and `createImageBitmap()` read the element itself. There, as on the phone, the video is `instanceof HTMLVideoElement` (three.js sizes a `VideoTexture` by it), the canvas `instanceof HTMLCanvasElement`, its 2D context `instanceof CanvasRenderingContext2D`, and its WebGL2 context `instanceof WebGL2RenderingContext`, with the buffers, textures, programs, uniform locations and other objects it makes instances of `WebGLBuffer`, `WebGLTexture`, `WebGLProgram`, `WebGLUniformLocation` and the rest, as WebGL helper libraries such as twgl.js check.
-
-## Show an ImageBitmap
-
-`getContext('bitmaprenderer')` gives an `ImageBitmapRenderingContext`, as on the web. Its `transferFromImageBitmap()` shows an `ImageBitmap` in the canvas, which is how web code shows what an `OffscreenCanvas` drew:
-
-```typescript
-const offscreen = new OffscreenCanvas(width, height);
-const context = offscreen.getContext('2d')!;
-// ... draw the frame ...
-const visible = this.canvas().nativeElement.getContext(
-  'bitmaprenderer',
-) as ImageBitmapRenderingContext;
-visible.transferFromImageBitmap(offscreen.transferToImageBitmap());
-```
-
-The canvas shows the bitmap scaled to its CSS size, whatever its `width` and `height`, and draws, uploads and encodes as that bitmap. The bitmap is handed over, not copied: afterwards its `width` and `height` are 0, and it can't be drawn or shown again. `transferFromImageBitmap(null)` clears the canvas to transparent (black, for a context made with `{ alpha: false }`). An ejected app's older shell has no bitmaprenderer context, so `getContext('bitmaprenderer')` stays `null` there until you merge in the canvas files listed above.
-
-## Save it as an image
-
-`toBlob()` and `toDataURL()` work as on an HTML canvas: they encode what the canvas shows as a PNG, or a JPEG for `'image/jpeg'`, with a quality from 0 to 1 (0.92 when you don't give one). Any other type gives a PNG, as in browsers.
-
-```typescript
-canvas.toBlob(
-  (blob) => {
-    if (blob) this.photo.set(URL.createObjectURL(blob));
-  },
-  'image/jpeg',
-  0.9,
-);
-```
-
-The `Blob` is ready to show in an `<image>`, upload, or [share](/guide/share). The phone encodes the image, so it's quick: a 2048 by 1365 JPEG takes about 20 ms on the iOS Simulator and 35 ms on the Android emulator, plus 15 ms before the callback has the `Blob`. A PNG of that size is slower to encode, around 100 ms on the iOS Simulator and 300 ms on the Android emulator, and is several times larger.
-
-- **With WebGL, call it right after you draw.** A 2D canvas keeps what's drawn on it, but WebGL clears the drawing buffer once a frame is on screen, as in a browser. So call `toBlob()` in the same function that draws, such as right after three.js's `renderer.render()`, or make the context with `preserveDrawingBuffer: true` (three.js: `new WebGLRenderer({ preserveDrawingBuffer: true })`). Called later without it, you get a transparent image.
-- **The callback runs later,** as on the web: `toBlob()` reads the canvas when you call it, and the callback gets the `Blob` once it's ready. `toDataURL()` returns at once.
-- **A JPEG has no transparency:** transparent pixels come out black, as in browsers. A PNG keeps them.
-- **A canvas without a context encodes as a transparent image** of its size, as in browsers. **Nothing to encode gives `null`** (`toBlob()`) or `'data:,'` (`toDataURL()`): a canvas with no width or height, one whose context was lost, or Lynx Explorer, which has no canvas.
-- **Prefer `toBlob()`.** A `data:` URL holds the image as text a third larger than the file, and building it is all at once.
+The build includes the canvas, and each context, only when your code names it. See [What the build includes](/guide/canvas/#what-the-build-includes).
 
 ## Attributes
 
@@ -287,41 +53,95 @@ The `Blob` is ready to show in an `<image>`, upload, or [share](/guide/share). T
 | `width`   | `number` | `300`   | The drawing buffer's width, in pixels.  |
 | `height`  | `number` | `150`   | The drawing buffer's height, in pixels. |
 
-Plus the [common attributes](/api/elements/view#attributes), such as `id`, `class` and `style`.
+The element's CSS size is how big it's shown. Plus the [common attributes](/api/elements/view#attributes), such as `id`, `class` and `style`.
 
 ## Events
 
-| Event                       | Description                                                                                                 |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `webglcontextlost`          | The context was lost: `WEBGL_lose_context`'s `loseContext()` was called (three.js does when it's disposed). |
-| `webglcontextcreationerror` | `getContext('webgl2')` couldn't make a context.                                                             |
+| Event                       | `detail` | Description                                                                                                 |
+| --------------------------- | -------- | ----------------------------------------------------------------------------------------------------------- |
+| `webglcontextlost`          | —        | The context was lost: `WEBGL_lose_context`'s `loseContext()` was called (three.js does when it's disposed). |
+| `webglcontextcreationerror` | —        | `getContext('webgl2')` couldn't make a context.                                                             |
 
-Plus pointer events and the [common events](/api/elements/view#events), such as `bindtap`.
+Plus pointer events and the [common events](/api/elements/view#events), such as `bindtap`. Pointer events (`pointerdown`, `pointermove`, `pointerup` and the rest) come from the finger's touches: see [Element events](/api/angular-lynx/element-events).
+
+## Methods
+
+| Method                            | Returns                               | Description                                                                                               |
+| --------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `getContext('2d')`                | `CanvasRenderingContext2D \| null`    | The [2D context](/guide/canvas/#what-you-can-draw).                                                       |
+| `getContext('webgl2')`            | `WebGL2RenderingContext \| null`      | The WebGL2 context, for [3D](/guide/canvas/3d).                                                           |
+| `getContext('bitmaprenderer')`    | `ImageBitmapRenderingContext \| null` | Shows an `ImageBitmap`: see [Show an ImageBitmap](/guide/canvas/media#show-an-imagebitmap).               |
+| `toBlob(callback, type, quality)` | `void`                                | Encodes the canvas as a PNG or JPEG `Blob`: see [Save as an image](/guide/canvas/media#save-as-an-image). |
+| `toDataURL(type, quality)`        | `string`                              | The same image as a `data:` URL.                                                                          |
+
+`getContext()`, like an HTML canvas's:
+
+- **Returns the same context every time.**
+- **Keeps the kind first asked for.** After `getContext('2d')`, `getContext('webgl2')` is `null`, and the other way round.
+- **Returns `null` for `'webgl'`** (WebGL 1). three.js needs WebGL2 anyway.
+- **Returns `null` where there's no canvas**, such as Lynx Explorer, or when the build left the context out.
+
+`toBlob()` and `toDataURL()` take `'image/jpeg'` or a PNG type, and a quality from 0 to 1 (0.92 when you don't give one). Any other type gives a PNG, as in browsers.
+
+`clientWidth`, `clientHeight` and `getBoundingClientRect()` answer from the element's last layout. `ResizeObserver` reports its size as it changes.
+
+## Platform support
+
+| Where                                                                                      | `getContext('2d')`                                                    | `getContext('webgl2')`                                                                                                    |
+| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| iOS apps built with [`ng build --platform ios`](/guide/building-for-production)            | Draws with Core Graphics, as Safari's canvas long did                 | Draws with OpenGL ES 3.0 on Metal, through [ANGLE](https://chromium.googlesource.com/angle/angle), as Safari's WebGL does |
+| Android apps built with [`ng build --platform android`](/guide/building-for-production)    | Draws with `android.graphics.Canvas`, which is Skia, as Chrome's does | Draws with the phone's OpenGL ES 3.0                                                                                      |
+| The [web preview](/guide/glossary#web-preview)                                             | The browser's canvas: the element is an HTML `<canvas>`               | The browser's WebGL2                                                                                                      |
+| [Lynx Explorer](/guide/glossary#lynx-explorer), and native apps that embed Lynx themselves | `null`: the canvas is an empty view                                   | `null`. Their apps don't have the canvas element                                                                          |
+
+A native app includes the canvas's native code only if your app can draw. See [The canvas in the native app](/guide/canvas/#the-canvas-in-the-native-app).
 
 ## Performance
 
-Your scene's JavaScript runs on the thread Lynx lays the page out on, and each frame's WebGL calls go to the phone's GPU together, once a frame. A scene of a few meshes, lit and shadowed, draws at 60 frames a second in the iOS Simulator and on the Android emulator. Keep the drawing buffer to the screen's pixel ratio, at most 2, and stop the loop (`setAnimationLoop(null)`) when the scene is off screen. The first time an app runs after it's installed, each material's shaders compile when it's first drawn (up to 2 seconds for the first one in the iOS Simulator); later launches reuse them.
+- A scene of a few meshes, lit and shadowed, draws at 60 frames a second in the iOS Simulator and on the Android emulator.
+- Keep the drawing buffer to the screen's pixel ratio, at most 2. Stop the loop when the scene is off screen.
+- Each shape drawn with a 2D `filter` or shadow costs about as much as a canvas-sized image.
 
-:::tip
-The iOS Simulator and the Android emulator both draw on the Mac's GPU, so a scene that's smooth there is a fair guide, but check frame rates on a phone before you ship: a phone's GPU is slower than a Mac's.
-:::
+See [Keep it smooth](/guide/canvas/3d#keep-it-smooth) for 3D, and [Filters and shadows](#filters-and-shadows) below for 2D.
 
 ## What's different from the web
 
-- The 2D context's `filter` takes the CSS filter functions: `blur()`, `drop-shadow()`, `grayscale()` and the other color functions. A `url()` filter is kept but not applied, as Lynx has no SVG filters.
-- A filter works on the pixels of a layer the canvas's size, on the main thread. A shadow cast from far off the canvas adds a second layer.
-- A blur or shadow also goes through a smaller layer when it's at least 4 of that layer's pixels wide, at a scale set by the filter's reach. On its own, that's a deviation past about 85 px. That layer takes in the blur's whole reach, so a shape far off the canvas still blurs onto it, as on the web.
-- When a filter reaches past 256 px, each `drop-shadow()` moved by an offset casts from a layer of its own, the canvas moved back by its offset. A shape however far off the canvas casts its shadow onto it, as on the web, and the offset doesn't lower the smaller layer's scale. Each one doubles the work of the filter steps before it, so only a filter's last three do: an earlier one is cut off at 256 px, as before.
-- Each shape drawn with a filter costs about as much as a canvas-sized image. Draw what shares a filter into a canvas of its own, and filter that once with `drawImage()`, rather than filtering many small shapes. Make that canvas big enough to hold the shapes, including any drawn off the canvas for their blur to reach it.
-- On Android, a 2D shadow (`shadowColor` with an offset or `shadowBlur`) is cast from a layer the canvas's size, as on iOS, so it follows the shape's alpha and a `shadowBlur` of 0 is sharp. Each shadowed draw costs about as much as a filtered one: for many shadowed shapes, draw them into a canvas of their own and shadow one `drawImage()` of it.
-- `wordSpacing`, `fontKerning`, `fontStretch`, `fontVariantCaps` and `textRendering` are kept but don't change the text. Text drawn with a gradient, a pattern or `strokeText()` is drawn from the glyphs' outlines, so color emoji show only with a plain `fillStyle`.
-- A `<video>` draws its current frame, on a 2D canvas or as a texture, only once it has one (`readyState` at least `HAVE_CURRENT_DATA`), whether it's shown or hidden with `display: none`.
-- `toBlob()` and `toDataURL()` make the main thread wait while the phone reads and encodes the canvas (tens of milliseconds for a photo), where a browser's `toBlob()` encodes in the background.
+### Filters and shadows
+
+- **`filter` takes the CSS filter functions:** `blur()`, `drop-shadow()`, `grayscale()` and the other color functions. A `url()` filter is kept but not applied, as Lynx has no SVG filters.
+- **A filter works on a layer the canvas's size**, on the [main thread](/guide/glossary#main-thread). A shadow cast from far off the canvas adds a second layer.
+- **Each shape drawn with a filter costs about as much as a canvas-sized image.** Draw what shares a filter into a canvas of its own. Then filter that once with `drawImage()`, rather than filtering many small shapes.
+- **Make that canvas big enough** to hold the shapes, including any drawn off the canvas for their blur to reach it.
+- **On Android, a 2D shadow is cast from a layer the canvas's size**, as on iOS. That's `shadowColor` with an offset or `shadowBlur`. So it follows the shape's alpha, and a `shadowBlur` of 0 is sharp.
+- **Each shadowed draw costs about as much as a filtered one.** For many shadowed shapes, draw them into a canvas of their own, and shadow one `drawImage()` of it.
+
+:::details How wide blurs and offset shadows are drawn
+
+- A blur or shadow also goes through a smaller layer when it's at least 4 of that layer's pixels wide. The filter's reach sets that layer's scale.
+- On its own, that's a deviation past about 85 px.
+- The smaller layer takes in the blur's whole reach. So a shape far off the canvas still blurs onto it, as on the web.
+- When a filter reaches past 256 px, each `drop-shadow()` moved by an offset casts from a layer of its own: the canvas, moved back by its offset.
+- So a shape however far off the canvas casts its shadow onto it, as on the web. The offset doesn't lower the smaller layer's scale.
+- Each of those layers doubles the work of the filter steps before it. So only a filter's last three get one. An earlier one is cut off at 256 px, as before.
+  :::
+
+### Text
+
+- `wordSpacing`, `fontKerning`, `fontStretch`, `fontVariantCaps` and `textRendering` are kept but don't change the text.
+- Text drawn with a gradient, a pattern or `strokeText()` is drawn from the glyphs' outlines. So color emoji show only with a plain `fillStyle`.
+
+### Video, encoding and contexts
+
+- A `<video>` draws its current frame, on a 2D canvas or as a texture, only once it has one (`readyState` at least `HAVE_CURRENT_DATA`). That's whether it's shown or hidden with `display: none`.
+- `toBlob()` and `toDataURL()` make the main thread wait while the phone reads and encodes the canvas: tens of milliseconds for a photo. A browser's `toBlob()` encodes in the background.
 - A lost context isn't restored: make a new renderer.
 - `crypto.randomUUID()`, which AngularLynx adds for angular-three, isn't cryptographically secure: don't use it for secrets.
 
 ## Related
 
+- [Draw on a canvas](/guide/canvas/): where it works, 2D drawing, and what the build includes
+- [Draw in 3D](/guide/canvas/3d): three.js, angular-three, textures and models
+- [Images, videos and saving](/guide/canvas/media): bitmaps, video frames, `toBlob()` and `toDataURL()`
 - [`<svg>`](/api/elements/svg): vector drawings
 - [Share Files and Links](/guide/share): send a canvas's image to another app, or save it to Photos
 - [The JavaScript environment](/guide/concepts/javascript-environment): the browser APIs AngularLynx adds

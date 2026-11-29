@@ -26,7 +26,7 @@ This also adds [Glass](/dolan/glass), which draws the dock, [Icon](/dolan/icon),
 
 ## Usage
 
-Give each item a `route`, an `icon` and a `label`, and put the dock after a [`<lynx-tab-outlet>`](/guide/routing#keep-each-tab-alive-as-a-tab-bar-does), which keeps each tab as a native tab bar does:
+Give each item a `route`, an `icon` and a `label`, and put the dock after a [`<lynx-tab-outlet>`](/guide/routing/tabs), which keeps each tab as a native tab bar does:
 
 ```typescript title="src/app/app.ts"
 import { Component } from '@angular/core';
@@ -52,7 +52,7 @@ export class App {}
 ```
 
 - **The dock floats over your screens** at the bottom of its parent, and their content scrolls beneath it. It clears the iPhone's home indicator by the bottom [safe area](/guide/safe-area).
-- **A tap navigates** to the item's `route` with Angular's own [`RouterLink`](/guide/routing#navigate-between-screens). Set up the router with `provideRouter()` from `@blotch/angular-lynx`.
+- **A tap navigates** to the item's `route` with Angular's own [`RouterLink`](/guide/routing/#navigate-between-screens). Set up the router with `provideRouter()` from `@blotch/angular-lynx`.
 - **A capsule marks the selected item,** and slides to the next one you tap as you tap it, while the screen it shows is still being built. An item stays selected on the routes under it: Library at `/library/42` too. If the navigation ends somewhere else (a guard says no or redirects, or it fails), the item of the route the app is on is selected again.
 - **Going back to a tab finds it as you left it,** with `<lynx-tab-outlet>`: its scroll positions, the screens pushed in it, and its native views. A tap on the selected item pops its stack to its first screen. With `<router-outlet>`, each tab is built again every time.
 - **The action is a separate button,** for what people reach for from every screen, such as search or compose (below).
@@ -105,7 +105,7 @@ inject(UiDockState).minimized.set(false);
 
 ### Away on a pushed screen
 
-Give a tab a [`<lynx-stack-outlet>`](/guide/routing#the-tab-bar-or-dock-goes-away-on-a-pushed-screen), and a screen it pushes over the tab's first screen takes the dock away, as iOS and Material do with the screens they drill down to. The example's Library is one: open an album.
+Give a tab a [`<lynx-stack-outlet>`](/guide/routing/stack#the-tab-bar-or-dock-goes-away-on-a-pushed-screen), and a screen it pushes over the tab's first screen takes the dock away, as iOS and Material do with the screens they drill down to. The example's Library is one: open an album.
 
 - **Where screens move as iOS's do,** the screen underneath carries the dock: it moves a little left with that screen, and the pushed screen slides over it, rounded corner and shadow and all.
 - **Where they move as Android's do,** it slides down off the screen.
@@ -113,7 +113,7 @@ Give a tab a [`<lynx-stack-outlet>`](/guide/routing#the-tab-bar-or-dock-goes-awa
 - **`ui-dock-scroll` on a pushed screen leaves the dock alone,** so the screen under it gets the dock back as it left it.
 - **A screen that pads its end for the dock** can drop the padding while the dock is away: `inject(LynxStackPage, { optional: true })?.bottomBarHidden()`.
 
-A route keeps the dock with `data: { bottomBar: 'visible' }`. See [`LynxStackChrome`](/api/angular-lynx/routing#lynxstackchrome) for what the stack says, and [`LynxStackBottomBar`](/api/angular-lynx/routing#lynxstackbottombar) to have a screen carry a bar of your own.
+A route keeps the dock with `data: { bottomBar: 'visible' }`. See [`LynxStackChrome`](/api/angular-lynx/routing/stack-outlet#lynxstackchrome) for what the stack says, and [`LynxStackBottomBar`](/api/angular-lynx/routing/stack-outlet#lynxstackbottombar) to have a screen carry a bar of your own.
 
 ### The action
 
@@ -302,5 +302,5 @@ The icons draw with the light theme's colors until you say otherwise, and the gl
 - [Tab Bar](/dolan/tab-bar): the same navigation, as a plain bar along the bottom edge
 - [Search Field](/dolan/search-field): the field the dock searches with
 - [Glass](/dolan/glass): the glass the dock is drawn with
-- [Routing and navigation](/guide/routing): set up the router and its routes
+- [Routing and navigation](/guide/routing/): set up the router and its routes
 - [Safe area](/guide/safe-area): the inset the dock clears

@@ -558,6 +558,25 @@ describe('prepareProject', () => {
       ).toBe(true);
     });
 
+    it("tells a file's end from the next file's path", () => {
+      const ios = path.join(root, 'native/greeter/ios');
+      mkdirSync(ios, { recursive: true });
+      writeFileSync(
+        path.join(root, 'native/greeter/angular-lynx-plugin.json'),
+        '{}',
+      );
+      writeFileSync(
+        path.join(ios, 'A.swift'),
+        'hellonative/greeter/ios/B.swift',
+      );
+      prepare('ios', options);
+
+      // The same bytes in a row, as two files.
+      writeFileSync(path.join(ios, 'A.swift'), 'hello');
+      writeFileSync(path.join(ios, 'B.swift'), '');
+      expect(prepare('ios', options).pluginsUpdated).toBe(true);
+    });
+
     it("checks a plugin against the shell's sources an app keeps, fresh or not", () => {
       // Without storeReview, the shell's StoreReviewModule.swift is left out.
       writePlugin();

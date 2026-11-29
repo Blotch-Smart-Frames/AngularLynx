@@ -41,6 +41,14 @@ export type {
   BarcodeScanFailure,
   QueuedBarcodeScan,
 } from './barcode-scanner.js';
+export {
+  locationPrompts,
+  setLocation,
+  setLocationAnswer,
+  setLocationEnabled,
+  setLocationPermission,
+} from './geolocation.js';
+export type { FakeLocation, FakeLocationPermission } from './geolocation.js';
 export { addBluetoothDevice, setBluetoothState } from './bluetooth.js';
 export type {
   FakeBluetoothCharacteristic,

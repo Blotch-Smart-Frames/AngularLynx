@@ -491,6 +491,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             optionalModule(BLUETOOTH_MODULE_CLASS)?.let {
                 registerModule(BLUETOOTH_MODULE, it, permissionHost)
             }
+            // angular-lynx:geolocation
+            // Where the phone is, behind LynxGeolocation
+            // (GeolocationModule.kt), which asks for the location
+            // permissions through this activity. An app whose angular.json
+            // doesn't set permissions.location is built without the module
+            // and these lines.
+            registerModule(GeolocationModule.NAME, GeolocationModule::class.java, permissionHost)
+            // /angular-lynx:geolocation
             // <canvas>'s WebGL (WebGLModule.kt), which the runtime calls from
             // the main thread, where Angular runs: main-thread modules let
             // it get its answers synchronously, with lynx.module(name). Lynx

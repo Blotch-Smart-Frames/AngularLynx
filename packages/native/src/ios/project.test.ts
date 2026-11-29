@@ -35,6 +35,7 @@ import {
   IOS_NFC_SOURCE,
   IOS_IMAGE_PICKER_SOURCE,
   IOS_WIFI_SOURCE,
+  IOS_GEOLOCATION_SOURCE,
   IOS_WEBGL_SOURCES,
   iosGenerator,
   LOCAL_NETWORK_REASON,
@@ -810,6 +811,36 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxWifiModule")');
+  });
+
+  it('keeps the geolocation module only in an app with permissions.location, with its usage description', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      return {
+        module: existsSync(path.join(dir, IOS_GEOLOCATION_SOURCE)),
+        reason:
+          /<key>NSLocationWhenInUseUsageDescription<\/key>\s*<string>Shows shops near you<\/string>/.test(
+            readFileSync(path.join(dir, 'App/Info.plist'), 'utf8'),
+          ),
+      };
+    };
+    expect(
+      generate({ permissions: { location: 'Shows shops near you' } }),
+    ).toEqual({ module: true, reason: true });
+    expect(generate({})).toEqual({ module: false, reason: false });
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_GEOLOCATION_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxGeolocationModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxGeolocationModule")');
   });
 
   it('writes the entitlements beside the xcconfig, only with app link domains', () => {

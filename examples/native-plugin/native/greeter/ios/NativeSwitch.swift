@@ -1,7 +1,7 @@
 import Lynx
 import UIKit
 
-/// `<native-switch>`: UIKit's own UISwitch, which the plugin's manifest
+/// `<native-switch>`: UIKit's own UISwitch, which the app's angular.json
 /// registers under that tag. `checked` sets it, and a flip sends `change`
 /// with `{ checked }`. It's on in the plugin's own color, from its asset
 /// catalog (Greeter.xcassets), which is compiled with the app's.

@@ -149,8 +149,8 @@ export const prepareProject = ({
   }
 
   const dir = path.join(workDir, development ? `${platform}-dev` : platform);
-  // Before anything is generated, so a broken manifest leaves the last
-  // project as it was.
+  // Before anything is generated, so a broken nativePlugins entry leaves the
+  // last project as it was.
   readNativePlugins(app.nativePlugins, projectRoot);
   const projectHash = inputHash({
     platform,
@@ -266,8 +266,15 @@ const inputHash = ({
   readonly features: NativeFeatures;
 }): string => {
   const hash = createHash('sha256');
+  // The plugins by their folders alone: what each registers is in
+  // pluginsHash, so an edit to it updates only the plugins, as an edit to
+  // their sources does.
+  const options = {
+    ...app,
+    nativePlugins: app.nativePlugins.map((plugin) => plugin.path),
+  };
   hash.update(
-    `${packageVersion}\n${platform}\n${JSON.stringify(app)}\n${JSON.stringify(features)}\n`,
+    `${packageVersion}\n${platform}\n${JSON.stringify(options)}\n${JSON.stringify(features)}\n`,
   );
   for (const file of listFiles(path.join(TEMPLATES_DIR, platform))) {
     hash.update(file.relative);
@@ -294,9 +301,10 @@ const inputHash = ({
 };
 
 /**
- * A hash of the plugins' manifests, sources and folders, by path relative to
- * the project root and contents. Apart from inputHash, so an edit to a plugin
- * updates only the plugins in the project (`writePlugins`), and Xcode and
+ * A hash of the plugins' entries in angular.json, then their sources and
+ * folders, by path relative to the project root and contents. Apart from
+ * inputHash, so an edit to a plugin's entry or files updates only the
+ * plugins in the project (`writePlugins`), and Xcode and
  * Gradle keep the rest of their incremental state. Each path ends in a NUL,
  * which no path has, and each file's contents start with their length, so
  * the end of one file can't be read as the next one's path; a folder has
@@ -304,6 +312,9 @@ const inputHash = ({
  */
 const pluginsHash = (app: ResolvedApp, projectRoot: string): string => {
   const hash = createHash('sha256');
+  // JSON has no NUL outside a string's escapes, so it ends where the paths
+  // start.
+  hash.update(`${JSON.stringify(app.nativePlugins)}\0`);
   for (const { absolute, folder } of pluginInputFiles(
     app.nativePlugins,
     projectRoot,

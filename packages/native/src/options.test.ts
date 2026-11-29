@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { NativeConfigError, compact, resolveAppOptions } from './options.ts';
+import {
+  NativeConfigError,
+  type NativePluginOptions,
+  compact,
+  resolveAppOptions,
+} from './options.ts';
 import { PERMISSION_MAP } from './permissions.ts';
 
 const defaults = { projectName: 'my-app', packageVersion: '0.0.0' };
@@ -38,25 +43,36 @@ describe('resolveAppOptions', () => {
     });
   });
 
-  it('keeps the native plugins as listed, and rejects anything but folders', () => {
+  it('keeps the native plugins as listed, and rejects anything but entries with a path', () => {
+    const greeter = { path: 'native/greeter', ios: {} };
+    // As listed: compact() would drop ios: {}, which takes ios/ as the
+    // sources, where no ios adds nothing.
     expect(
-      resolveAppOptions({ nativePlugins: ['native/greeter'] }, defaults)
-        .nativePlugins,
-    ).toEqual(['native/greeter']);
-    expect(() =>
+      resolveAppOptions({ nativePlugins: [greeter] }, defaults).nativePlugins,
+    ).toEqual([greeter]);
+    const list = (nativePlugins: unknown) => () =>
       resolveAppOptions(
-        { nativePlugins: 'native/greeter' as unknown as string[] },
+        { nativePlugins: nativePlugins as NativePluginOptions[] },
         defaults,
+      );
+    expect(list('native/greeter')).toThrow(
+      new NativeConfigError(
+        'nativePlugins must list the app\'s plugins, e.g. [{ "path": "native/greeter", "ios": { "modules": { "Greeter": "GreeterModule" } } }].',
       ),
-    ).toThrow('nativePlugins must list folders relative to the project root');
-    expect(() => resolveAppOptions({ nativePlugins: [''] }, defaults)).toThrow(
-      NativeConfigError,
     );
     // Read as given: compact() drops an empty object, which would then pass
     // as no plugins rather than be rejected.
-    expect(() =>
-      resolveAppOptions({ nativePlugins: {} as unknown as string[] }, defaults),
-    ).toThrow('nativePlugins must list folders relative to the project root');
+    expect(list({})).toThrow("nativePlugins must list the app's plugins");
+    // The folder alone, as the list was while each plugin had a file
+    // describing it.
+    expect(list(['native/greeter'])).toThrow(
+      'nativePlugins entry "native/greeter" is a folder alone. Give each plugin as an object with its folder as path',
+    );
+    for (const entry of [null, [], {}, { path: '' }, { path: 1 }]) {
+      expect(list([entry])).toThrow(
+        'nativePlugins must give each plugin as an object with its folder, relative to the project root, as path',
+      );
+    }
   });
 
   it('uses package.json version unless it is the 0.0.0 from ng new', () => {

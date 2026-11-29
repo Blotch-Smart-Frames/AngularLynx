@@ -7,7 +7,7 @@ import com.lynx.jsbridge.LynxMethod
 import com.lynx.jsbridge.LynxModule
 
 /**
- * `NativeModules.Greeter`, which the plugin's manifest registers under that
+ * `NativeModules.Greeter`, which the app's angular.json registers under that
  * name. The shell passes its activity as the param: a module that starts a
  * screen of its own starts it from there. Lynx calls a module's methods on
  * its own thread, off the main one.

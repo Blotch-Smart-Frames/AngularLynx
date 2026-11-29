@@ -10,7 +10,7 @@ import com.lynx.tasm.event.LynxDetailEvent
 import dev.angularlynx.shell.R
 
 /**
- * `<native-switch>`: Android's own Switch, which the plugin's manifest
+ * `<native-switch>`: Android's own Switch, which the app's angular.json
  * registers under that tag. `checked` sets it, and a flip sends `change`
  * with `{ checked }`. It's on in the plugin's own color, from its
  * resources (res/color/), which are in the app's R.

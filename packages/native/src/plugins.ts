@@ -10,65 +10,16 @@ import {
 import path from 'node:path';
 
 import { type ListedFile, listFiles } from './files.ts';
-import { NativeConfigError } from './options.ts';
+import { NativeConfigError, type NativePluginOptions } from './options.ts';
 
 /**
- * The file that makes a folder a native plugin: the Swift and Kotlin it adds
- * to the generated projects, and the modules and elements to register from
- * them. An app lists its plugin folders in angular.json's `nativePlugins`.
- *
- * It has the shape of Lynx Autolink's `lynx.lib.json` (`platforms.ios.sourceDir`,
- * `platforms.android.packageName` and `sourceDir`), so the same keys mean
- * the same things, plus `modules` and `elements`, which name the classes to
- * register: Autolink finds them from markers in the sources (`@LynxNativeModule`,
- * `@LynxElement`), which Swift can't carry. It has a name of its own because
- * it isn't an Autolink library: its sources are compiled into the app, with no
- * `build.gradle` or podspec, which Lynx's Autolink tools require of a folder
- * with a `lynx.lib.json`.
+ * The file that described a native plugin, in its folder, before each
+ * plugin was described in angular.json's `nativePlugins` (issue #1051). A
+ * folder that still has one is refused, so what it says isn't left unread
+ * without a word: the build would leave out the modules and elements it
+ * names, which the app would find missing only when it runs.
  */
-export const PLUGIN_MANIFEST = 'angular-lynx-plugin.json';
-
-/** What `angular-lynx-plugin.json` holds. */
-export type NativePluginManifest = {
-  readonly platforms?: {
-    readonly ios?: NativePluginPlatform;
-    readonly android?: NativePluginPlatform & {
-      /**
-       * The Java package the plugin's classes are in, as Autolink's
-       * `packageName`. A class named without one is in this package.
-       */
-      readonly packageName?: string;
-      /**
-       * The plugin's Android resources (`values/`, `values-night/`,
-       * `drawable/`, `font/`, …), relative to the manifest, as a module's
-       * `src/main/res` is laid out. Defaults to `res` in the source folder
-       * when that folder is there. Autolink has no key for it: an Autolink
-       * library is a Gradle module with resources of its own.
-       */
-      readonly resDir?: string;
-    };
-  };
-};
-
-/** One platform's half of a plugin. */
-export type NativePluginPlatform = {
-  /**
-   * The folder of source files, relative to the manifest, copied into the
-   * generated project: Swift on iOS, Kotlin and Java on Android. Defaults to
-   * `ios` or `android`, as Autolink's does, when that folder is there.
-   */
-  readonly sourceDir?: string;
-  /**
-   * Each native module, as the name the app's code calls it by
-   * (`getNativeModule('<name>')`) to its class.
-   */
-  readonly modules?: Readonly<Record<string, string>>;
-  /**
-   * Each native element, as the tag templates use (with a hyphen, as a
-   * custom element's) to its `LynxUI` class.
-   */
-  readonly elements?: Readonly<Record<string, string>>;
-};
+export const LEGACY_PLUGIN_MANIFEST = 'angular-lynx-plugin.json';
 
 /** A plugin's platform, checked, with its sources as an absolute path. */
 export type ResolvedPluginPlatform = {
@@ -217,10 +168,10 @@ const SHELL_PACKAGE = 'dev.angularlynx.shell';
 
 /**
  * Reads and checks the plugins angular.json's `nativePlugins` lists, each a
- * folder relative to the project root that holds an
- * {@link PLUGIN_MANIFEST}. What's wrong is caught here, with the file's name
- * in the message: the Swift and Kotlin the generators write from a manifest
- * would otherwise fail in Xcode or Gradle, far from it.
+ * folder relative to the project root and what each platform registers from
+ * it. What's wrong is caught here, with the entry's folder in the message:
+ * the Swift and Kotlin the generators write from an entry would otherwise
+ * fail in Xcode or Gradle, far from it.
  *
  * @param entries - `nativePlugins` from the builder options.
  * @param projectRoot - The Angular project's root folder.
@@ -228,7 +179,7 @@ const SHELL_PACKAGE = 'dev.angularlynx.shell';
  *   that would replace one of Lynx's or the shell's.
  */
 export const readNativePlugins = (
-  entries: readonly string[],
+  entries: readonly NativePluginOptions[],
   projectRoot: string,
 ): readonly NativePlugin[] => {
   const plugins = entries.map((entry) => readPlugin(entry, projectRoot));
@@ -236,7 +187,7 @@ export const readNativePlugins = (
   // Case-insensitively: the folders on a Mac's disk are.
   const names = new Map<string, string>();
   for (const [index, plugin] of plugins.entries()) {
-    const entry = entries[index]!;
+    const entry = entries[index]!.path;
     const other = names.get(plugin.name.toLowerCase());
     if (other !== undefined) {
       throw new NativeConfigError(
@@ -250,7 +201,7 @@ export const readNativePlugins = (
     const modules = new Map<string, string>();
     const elements = new Map<string, string>();
     for (const [index, plugin] of plugins.entries()) {
-      const entry = entries[index]!;
+      const entry = entries[index]!.path;
       for (const { name } of plugin[platform].modules) {
         const other = modules.get(name);
         if (other !== undefined) {
@@ -274,67 +225,52 @@ export const readNativePlugins = (
   return plugins;
 };
 
-const readPlugin = (entry: string, projectRoot: string): NativePlugin => {
-  if (path.isAbsolute(entry)) {
+/** The keys a `nativePlugins` entry takes. */
+const ENTRY_KEYS: readonly string[] = ['path', 'ios', 'android'];
+
+const readPlugin = (
+  entry: NativePluginOptions,
+  projectRoot: string,
+): NativePlugin => {
+  const folder = entry.path;
+  // In messages, the entry as angular.json lists it, by its folder: an index
+  // would change as the list does.
+  const label = `nativePlugins entry "${folder}"`;
+  if (path.isAbsolute(folder)) {
     throw new NativeConfigError(
-      `nativePlugins entry "${entry}" is not a folder relative to the project root, e.g. "native/greeter".`,
+      `${label} is not a folder relative to the project root, e.g. "native/greeter".`,
     );
   }
-  const dir = path.resolve(projectRoot, entry);
+  const dir = path.resolve(projectRoot, folder);
   // The generated projects are in Angular's cache, under the project folder:
   // a plugin around it would hash and copy them, and node_modules.
   if (!path.relative(dir, projectRoot).startsWith('..')) {
     throw new NativeConfigError(
-      `nativePlugins entry "${entry}" is the project's folder or one it is in. A native plugin is a folder of its own, e.g. "native/greeter": the project's holds its build output, which a plugin's files can't include.`,
+      `${label} is the project's folder or one it is in. A native plugin is a folder of its own, e.g. "native/greeter": the project's holds its build output, which a plugin's files can't include.`,
     );
   }
-  const manifestFile = path.join(dir, PLUGIN_MANIFEST);
-  // In messages, the manifest as the app lists it.
-  const label = path.posix.join(
-    entry.split(path.sep).join('/'),
-    PLUGIN_MANIFEST,
-  );
-  if (!existsSync(manifestFile)) {
+  if (!isFolder(dir)) {
     throw new NativeConfigError(
-      `nativePlugins entry "${entry}" has no ${PLUGIN_MANIFEST}. A native plugin is a folder with one, which says what the plugin adds to the iOS and Android projects.`,
+      `${label} is not a folder. path is the plugin's folder, relative to the project root, e.g. "native/greeter".`,
     );
   }
-  let manifest: unknown;
-  try {
-    manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
-  } catch (error) {
+  if (existsSync(path.join(dir, LEGACY_PLUGIN_MANIFEST))) {
     throw new NativeConfigError(
-      `${label} is not valid JSON: ${(error as Error).message}`,
+      `${label} has an ${LEGACY_PLUGIN_MANIFEST}, which is no longer read: a plugin is described in angular.json. Move the "ios" and "android" its "platforms" holds into this entry, beside "path", and delete the file.`,
     );
   }
-  if (!isObject(manifest)) {
-    throw new NativeConfigError(`${label} must hold a JSON object.`);
-  }
-  for (const key of Object.keys(manifest)) {
-    if (key !== 'platforms') {
+  for (const key of Object.keys(entry)) {
+    if (!ENTRY_KEYS.includes(key)) {
       throw new NativeConfigError(
-        `${label} has "${key}". A plugin has "platforms", with "ios" and "android" in it, as Lynx's lynx.lib.json does.`,
-      );
-    }
-  }
-  // Only a manifest without the key has no platforms: `null` is a mistake.
-  const platforms =
-    manifest['platforms'] === undefined ? {} : manifest['platforms'];
-  if (!isObject(platforms)) {
-    throw new NativeConfigError(`${label}: platforms must be an object.`);
-  }
-  for (const key of Object.keys(platforms)) {
-    if (key !== 'ios' && key !== 'android') {
-      throw new NativeConfigError(
-        `${label}: platforms has "${key}". Native plugins add to "ios" and "android".`,
+        `${label} has "${key}". An entry takes ${ENTRY_KEYS.map((name) => `"${name}"`).join(', ')}.`,
       );
     }
   }
   return {
     name: path.basename(dir),
     dir,
-    ios: readPlatform('ios', platforms['ios'], dir, label),
-    android: readPlatform('android', platforms['android'], dir, label),
+    ios: readPlatform('ios', entry.ios, dir, label),
+    android: readPlatform('android', entry.android, dir, label),
   };
 };
 
@@ -345,7 +281,7 @@ const readPlatform = (
   label: string,
 ): ResolvedAndroidPlatform => {
   if (value === undefined) return { modules: [], elements: [] };
-  const field = `platforms.${platform}`;
+  const field: string = platform;
   if (!isObject(value)) {
     throw new NativeConfigError(`${label}: ${field} must be an object.`);
   }
@@ -462,7 +398,7 @@ const readSourceDir = (
     const fallback = path.join(dir, platform);
     return isFolder(fallback) ? fallback : undefined;
   }
-  return readFolder(sourceDir, `platforms.${platform}.sourceDir`, dir, label);
+  return readFolder(sourceDir, `${platform}.sourceDir`, dir, label);
 };
 
 /**
@@ -480,11 +416,11 @@ const readResDir = (
     const fallback = sourceDir && path.join(sourceDir, 'res');
     return fallback && isFolder(fallback) ? fallback : undefined;
   }
-  return readFolder(resDir, 'platforms.android.resDir', dir, label);
+  return readFolder(resDir, 'android.resDir', dir, label);
 };
 
 /**
- * A folder a manifest names, which must be inside the plugin.
+ * A folder an entry names, which must be inside the plugin.
  */
 const readFolder = (
   value: unknown,
@@ -540,20 +476,21 @@ const isShellPackage = (name: string): boolean =>
   name === SHELL_PACKAGE || name.startsWith(`${SHELL_PACKAGE}.`);
 
 /**
- * Every file and folder the plugins' generated code comes from, sorted: each
- * manifest and everything under its folder. The folders too, empty ones
+ * Every file and folder the plugins' generated code comes from, sorted:
+ * everything under each plugin's folder. The folders too, empty ones
  * included, as the resource checks refuse a folder Android reads nothing
- * from. Call it once readNativePlugins has found each folder's manifest.
+ * from. Call it once readNativePlugins has found each folder. What each entry
+ * registers is in angular.json, which the caller hashes with these.
  *
  * @param entries - `nativePlugins` from the builder options.
  * @param projectRoot - The Angular project's root folder.
  */
 export const pluginInputFiles = (
-  entries: readonly string[],
+  entries: readonly NativePluginOptions[],
   projectRoot: string,
 ): readonly ListedFile[] =>
   entries.flatMap((entry) =>
-    listFiles(path.resolve(projectRoot, entry), { folders: true }),
+    listFiles(path.resolve(projectRoot, entry.path), { folders: true }),
   );
 
 /**

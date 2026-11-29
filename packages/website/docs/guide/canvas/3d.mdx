@@ -12,7 +12,9 @@ Give the canvas a size with CSS, and draw once it's laid out:
 import {
   afterNextRender,
   Component,
+  DestroyRef,
   type ElementRef,
+  inject,
   viewChild,
 } from '@angular/core';
 import { LYNX_ELEMENTS, type LynxCanvasElement } from '@blotch/angular-lynx';
@@ -27,6 +29,8 @@ export class Scene {
   readonly canvas = viewChild.required<ElementRef<LynxCanvasElement>>('canvas');
 
   constructor() {
+    const destroyRef = inject(DestroyRef);
+
     afterNextRender(() => {
       const canvas = this.canvas()
         .nativeElement as unknown as HTMLCanvasElement;
@@ -42,22 +46,34 @@ export class Scene {
       scene.add(cube);
 
       // Fit the drawing buffer to the canvas's size.
-      new ResizeObserver(([entry]) => {
+      const resize = new ResizeObserver(([entry]) => {
         const { width, height } = entry.contentRect;
         renderer.setSize(width, height, false);
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
-      }).observe(canvas);
+      });
+      resize.observe(canvas);
 
       renderer.setAnimationLoop(() => {
         cube.rotation.y += 0.01;
         renderer.render(scene, camera);
+      });
+
+      // Stop drawing when the screen goes away. Otherwise the loop keeps
+      // running, and each visit adds another.
+      destroyRef.onDestroy(() => {
+        renderer.setAnimationLoop(null);
+        resize.disconnect();
+        cube.geometry.dispose();
+        cube.material.dispose();
+        renderer.dispose();
       });
     });
   }
 }
 ```
 
+- **Stop the loop in `onDestroy`.** `setAnimationLoop()` runs until you pass it `null`, even after the component is gone.
 - **WebGL2 only.** `getContext('webgl')` (WebGL 1) returns `null`. three.js needs WebGL2 anyway.
 - **One kind of context per canvas.** After `getContext('2d')`, `getContext('webgl2')` is `null`, and the other way round.
 - **The build includes WebGL2 only if a module names `'webgl2'`.** three.js does. See [What the build includes](/guide/canvas/#what-the-build-includes).

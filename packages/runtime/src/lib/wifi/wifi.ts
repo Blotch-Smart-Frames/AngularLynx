@@ -43,10 +43,11 @@ export type WifiJoinOptions = {
 
 /**
  * Why {@link LynxWifi} couldn't read or join a network:
- * - `denied`: the app may not read the network's name. iOS needs the
- *   person's precise location permission, which `currentNetwork()` asks for
- *   the first time, and Android needs `ACCESS_FINE_LOCATION`, already
- *   granted, with Location turned on. The Android app doesn't ask for it yet.
+ * - `denied`: the app may not read the network's name. Both platforms need
+ *   the person's precise location, which `currentNetwork()` asks for the
+ *   first time, and Android needs Location turned on too. Once the person has
+ *   refused, iOS doesn't ask again, and Android stops asking after the
+ *   second refusal: only Settings can grant it then.
  * - `notFound`: the phone couldn't join the network: it isn't in range, or,
  *   on Android, the person closed the system's dialog without picking it.
  * - `canceled`: the person refused to join it, in iOS's prompt.
@@ -195,10 +196,9 @@ const call = async (method: string, args: unknown[]): Promise<Answer> => {
  *   person has given the app their precise location: `currentNetwork()`
  *   asks the first time. `NEHotspotConfigurationManager` joins one, after
  *   iOS asks the person.
- * - **Android:** `WifiManager` reads the network when the app already has
- *   `ACCESS_FINE_LOCATION` and Location is on; the app doesn't ask for the
- *   permission itself yet, so `currentNetwork()` rejects with `denied`
- *   otherwise. `join()` with `joinOnce` connects through
+ * - **Android:** `WifiManager` reads the network once the app has
+ *   `ACCESS_FINE_LOCATION` and Location is on: `currentNetwork()` asks the
+ *   person for their precise location when the app hasn't it. `join()` with `joinOnce` connects through
  *   `WifiNetworkSpecifier`, after the person picks the network in the
  *   system's dialog, and keeps the app's traffic on it, since such a network
  *   has no internet. Without `joinOnce` it hands the network to the system
@@ -240,8 +240,8 @@ const call = async (method: string, args: unknown[]): Promise<Answer> => {
 @Injectable({ providedIn: 'root' })
 export class LynxWifi {
   /**
-   * The Wi-Fi network the phone is on, or null when it isn't on one. On iOS
-   * the first call asks for the person's location. Rejects with a
+   * The Wi-Fi network the phone is on, or null when it isn't on one. The
+   * first call asks for the person's location. Rejects with a
    * {@link WifiError}: `denied` when the app may not read the network's
    * name, `unavailable` without `"readCurrentNetwork": true`.
    */

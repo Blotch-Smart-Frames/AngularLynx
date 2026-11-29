@@ -572,7 +572,7 @@ export const FLOWS: readonly Flow[] = [
   {
     file: 'wifi.yaml',
     description:
-      "reads the phone's Wi-Fi network, after iOS asks for the person's location",
+      "reads the phone's Wi-Fi network, after asking for the person's location",
     // Only the app's own builds have the Wi-Fi module, and only with
     // angular.json's wifi, which the harness sets. Lynx Explorer has none,
     // and answers unavailable.

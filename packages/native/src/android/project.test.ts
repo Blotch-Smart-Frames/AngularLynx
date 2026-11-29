@@ -685,7 +685,11 @@ describe('androidGenerator', () => {
     });
     expect(read(ANDROID_WIFI_SOURCE)).toContain('fun currentNetwork(');
     expect(read(ANDROID_WIFI_SOURCE)).toContain('fun join(');
-    expect(read(activity)).toContain('registerModule(WifiModule.NAME');
+    // With the activity's permission prompt, which a read asks for the
+    // location through (issue #990).
+    expect(read(activity)).toContain(
+      'registerModule(WifiModule.NAME, WifiModule::class.java, permissionHost)',
+    );
     for (const permission of [
       'ACCESS_WIFI_STATE',
       'CHANGE_WIFI_STATE',
@@ -706,8 +710,10 @@ describe('androidGenerator', () => {
     const joinOnly = read(ANDROID_WIFI_SOURCE);
     expect(joinOnly).toContain('fun join(');
     expect(joinOnly).not.toMatch(
-      /fun currentNetwork|LocationManager\b|Manifest\.permission|^\s*\/\/ angular-lynx:wifi-read/m,
+      /fun currentNetwork|LocationManager\b|Manifest\.permission|as\? PermissionHost|^\s*\/\/ angular-lynx:wifi-read/m,
     );
+    // It still gives up the networks it joined when Lynx lets it go.
+    expect(joinOnly).toMatch(/override fun destroy\(\)[\s\S]*request\.release/);
     expect(read(manifest)).toContain('CHANGE_WIFI_STATE');
     expect(read(manifest)).not.toContain('LOCATION');
 
@@ -716,8 +722,9 @@ describe('androidGenerator', () => {
     const readOnly = read(ANDROID_WIFI_SOURCE);
     expect(readOnly).toContain('fun currentNetwork(');
     expect(readOnly).not.toMatch(
-      /fun join|fun leave|WifiNetworkSpecifier\.Builder|^\s*\/\/ angular-lynx:wifi-join/m,
+      /fun join|fun leave|WifiNetworkSpecifier\.Builder|requests\.clear|^\s*\/\/ angular-lynx:wifi-join/m,
     );
+    expect(readOnly).toContain('requestPermissions(LOCATION_PERMISSIONS)');
     expect(read(manifest)).toContain('ACCESS_WIFI_STATE');
     expect(read(manifest)).not.toMatch(
       /CHANGE_WIFI_STATE|CHANGE_NETWORK_STATE/,

@@ -2,15 +2,16 @@ name: Script sizes
 
 # Builds the benchmark app (benchmarks/apps/angular-lynx) and hello-world for
 # Lynx twice, side by side: once with the PR's changes, and once as master is
-# without them. Then it compares their main-thread script, background script
-# and main.lynx.bundle, posts the comparison on the PR, and fails when the PR
-# grows a script past its budget (.github/scripts/script-sizes.mts says how
-# much). Nothing checked these sizes before #835: the canvas 2D context grew
-# every app's bundle by 166 KB and nobody noticed for about ten PRs.
+# without them. It fails when the PR's main-thread script, background script
+# or main.lynx.bundle is over its limit in .github/script-sizes.json, and
+# posts the sizes on the PR with what the PR changed. Nothing checked these
+# sizes before #835: the canvas 2D context grew every app's bundle by 166 KB
+# and nobody noticed for about ten PRs.
 #
-# Master is built here rather than read from a file of sizes checked in to
-# the repository, because that file went stale: master grew past it, and
-# every PR after showed that growth as its own.
+# Master is built only for the change column, which the limits don't need.
+# It used to come from a file of sizes checked in to the repository, which
+# went stale: master grew past it, and every PR after showed that growth as
+# its own.
 #
 # A workflow of its own, not a job in ci.yml: commenting needs
 # pull-requests: write, and angular-release-builds.yml calls ci.yml with
@@ -95,9 +96,8 @@ jobs:
           # The scripts are in dist/.lynx/, which counts as hidden.
           include-hidden-files: true
           if-no-files-found: error
-          # Long enough to add the grows-scripts label and re-run the
-          # compare job alone, which downloads these again.
-          retention-days: 7
+          # Long enough to re-run a failed compare job.
+          retention-days: 1
 
   compare:
     name: Compare
@@ -106,8 +106,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      # To read the PR's labels and post the comparison, and edit it on the
-      # next push.
+      # To post the comparison on the PR, and edit it on the next push.
       pull-requests: write
     steps:
       - uses: actions/checkout@v7
@@ -123,26 +122,13 @@ jobs:
         with:
           pattern: lynx-scripts-*
           path: ${{ runner.temp }}
-      - name: Compare with master
-        id: compare
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
+      # The limits are the PR's, as this checkout is the PR's merge commit.
+      - name: Check the limits and compare with master
         run: |
-          # Read through the API, not the event, so adding the label and
-          # re-running this job sees it: a re-run gets the event as it was.
-          # Into a variable first: piped, grep -q can stop reading before gh
-          # has written everything, and Actions' shell fails the whole pipe.
-          labels=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.labels[].name')
-          allow=()
-          if grep -qx grows-scripts <<< "$labels"; then
-            allow=(--allow-growth)
-          fi
           node .github/scripts/script-sizes.mts \
             --base "$RUNNER_TEMP/lynx-scripts-master" \
             --head "$RUNNER_TEMP/lynx-scripts-pr" \
             --base-name master \
-            "${allow[@]}" \
             --report "$RUNNER_TEMP/script-sizes.md"
       - name: Say which commits were compared
         if: ${{ !cancelled() }}

@@ -1,17 +1,17 @@
-// Compares two builds of each app's Lynx scripts, and fails when the second
-// has grown one past its budget (see script-sizes.yml, which builds master
-// and the PR side by side and passes both here).
+// Checks each app's Lynx scripts against the limits in
+// .github/script-sizes.json, and fails when one is over its error limit.
+// Given a second build to compare with, it also shows what changed (see
+// script-sizes.yml, which builds master and the PR side by side).
 //
-// Usage: node .github/scripts/script-sizes.mts --base <dir> [--head <dir>]
-//          [--base-name <name>] [--allow-growth] [--report <file>]
+// Usage: node .github/scripts/script-sizes.mts [--base <dir>]
+//          [--base-name <name>] [--report <file>]
 //
-//   --base <dir>       the checkout the sizes are compared with, or a folder
+//   (no flag)          measure the apps in the current checkout and check them
+//   --base <dir>       also show the change from this checkout, or a folder
 //                      holding just each app's dist/ at the same paths
-//   --head <dir>       the one with the change (the current directory if left out)
+//   --head <dir>       measure this one instead of the current checkout
 //   --base-name <name> what the report calls the base (Base if left out)
-//   --allow-growth     report a script over budget, but don't fail: the PR
-//                      has the grows-scripts label
-//   --report <file>    also write the comparison as Markdown, for the PR comment
+//   --report <file>    also write the result as Markdown, for the PR comment
 //
 // Nothing checked how big an app's scripts were until the canvas 2D context
 // (#695) grew every app's main.lynx.bundle by 166 KB, apps that draw no canvas
@@ -23,36 +23,24 @@
 // lynx`: the scripts the bundle carries stay in dist/.lynx/main/ only when
 // DEBUG names rspeedy (LynxEncodePlugin deletes them otherwise).
 //
-// The base is master as it is when the PR runs, built by the same run, not a
-// file of sizes checked in to the repository. That file went stale: a PR
-// raised the baseline from its own branch, master moved on under it, and
-// every PR after showed master's growth as its own (a one-file skill change
-// "grew" the main-thread script by 1.3 KB). Measured against master, a row
-// changes only when the PR changes it.
+// The limits work as angular.json's budgets and Vitest's coverage thresholds
+// do: fixed numbers a PR raises when it means to grow a script, where review
+// sees it. Growth of a few KB per PR adds up until one PR crosses a limit,
+// which a check of each PR's own change never catches. Angular's budgets
+// can't do this job themselves: their types measure the files a build
+// ships, and the main-thread script ships inside the bundle.
+//
+// This replaced a file of measured sizes that each PR was compared with.
+// That file went stale: a PR measured the sizes on its own branch, master
+// moved on under it, and every PR after showed master's growth as its own.
+// A limit isn't a measurement, so it can't drift that way, and the change
+// column comes from master built by the same run.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 
-/**
- * How far a PR may grow a script before the check fails, raw: whichever of
- * the two is larger. The bytes keep a small script, such as a 50 KB
- * background script, from failing on a few hundred bytes; the percent scales
- * with the main-thread script.
- */
-const BUDGET = { bytes: 10_000, percent: 2 };
-
-/** The label a PR that means to grow a script past its budget carries. */
-const GROWTH_LABEL = 'grows-scripts';
-
-/**
- * The apps measured, by the name the report gives them, and the directory
- * each builds in. script-sizes.yml builds every one.
- */
-const APPS = {
-  'benchmark app': 'benchmarks/apps/angular-lynx',
-  'hello-world': 'examples/hello-world',
-};
+const CONFIG_PATH = '.github/script-sizes.json';
 
 /** The files measured, by the name the report gives them, under dist/. */
 const SCRIPTS = {
@@ -61,6 +49,29 @@ const SCRIPTS = {
   bundle: 'main.lynx.bundle',
 } as const;
 type Script = keyof typeof SCRIPTS;
+
+/** As in angular.json's budgets: a size such as `630kB`. */
+type Limits = { maximumWarning: string; maximumError: string };
+
+type Config = {
+  /** By the name the report gives each app. script-sizes.yml builds every one. */
+  apps: Record<string, { dir: string; limits: Record<Script, Limits> }>;
+};
+
+/**
+ * The room a limit leaves above the size it's set for, whichever of the two
+ * is larger. The bytes keep a small script, such as a 50 KB background
+ * script, from passing its limit on a few hundred bytes; the percent scales
+ * with the main-thread script. The report suggests limits by this, both when
+ * a script needs more room and when one has shrunk enough for its limits to
+ * come down.
+ */
+const HEADROOM = {
+  maximumWarning: { bytes: 5_000, percent: 1.5 },
+  maximumError: { bytes: 10_000, percent: 3 },
+};
+/** Suggested limits are rounded up to this, so they read as round numbers. */
+const LIMIT_STEP = 5_000;
 
 type Size = {
   raw: number;
@@ -72,15 +83,36 @@ const { values } = parseArgs({
     base: { type: 'string' },
     head: { type: 'string', default: '.' },
     'base-name': { type: 'string', default: 'Base' },
-    'allow-growth': { type: 'boolean', default: false },
     report: { type: 'string' },
   },
 });
-if (!values.base) {
-  throw new Error('--base needs the build to compare with');
-}
 const { base, head, 'base-name': baseName, report: reportPath } = values;
-const allowGrowth = values['allow-growth'];
+
+const config = JSON.parse(readFileSync(CONFIG_PATH, 'utf8')) as Config;
+
+/** Angular's units: decimal, so 1 kB is 1000 bytes. */
+const UNITS: Record<string, number> = { b: 1, kb: 1e3, mb: 1e6 };
+
+const parseSize = (size: string): number => {
+  const match = size.trim().match(/^(\d+(?:\.\d+)?)\s*(b|kb|mb)$/i);
+  if (!match) {
+    // A typo shouldn't quietly turn a limit off, as an unparsable budget
+    // does in Angular.
+    throw new Error(
+      `${CONFIG_PATH} has a limit of "${size}". Write it as angular.json's budgets do, such as 630kB.`,
+    );
+  }
+  return Math.round(Number(match[1]) * UNITS[match[2]!.toLowerCase()]!);
+};
+
+const suggestLimits = (size: number): Limits => {
+  const limit = ({ bytes, percent }: { bytes: number; percent: number }) =>
+    `${Math.ceil((size + Math.max(bytes, (size * percent) / 100)) / LIMIT_STEP) * (LIMIT_STEP / 1000)}kB`;
+  return {
+    maximumWarning: limit(HEADROOM.maximumWarning),
+    maximumError: limit(HEADROOM.maximumError),
+  };
+};
 
 const measure = (file: string): Size => {
   if (!existsSync(file)) {
@@ -101,39 +133,73 @@ const sizesIn = (root: string, dir: string) =>
     ]),
   ) as Record<Script, Size>;
 
-const allowance = (before: number) =>
-  Math.max(BUDGET.bytes, Math.round((before * BUDGET.percent) / 100));
-
 const kb = (bytes: number) => `${(bytes / 1000).toFixed(1)} KB`;
 const signedKb = (bytes: number) =>
   bytes === 0 ? '0' : `${bytes > 0 ? '+' : '−'}${kb(Math.abs(bytes))}`;
 const percent = (change: number, before: number) =>
   `${change > 0 ? '+' : change < 0 ? '−' : ''}${((Math.abs(change) / before) * 100).toFixed(1)}%`;
+const limitsText = ({ maximumWarning, maximumError }: Limits) =>
+  `\`${maximumWarning}\` / \`${maximumError}\``;
 
 const over: string[] = [];
+const warned: string[] = [];
+const lower: string[] = [];
 const rows: string[] = [];
-for (const [app, dir] of Object.entries(APPS)) {
-  const before = sizesIn(base, dir);
+for (const [app, { dir, limits }] of Object.entries(config.apps)) {
+  const before = base === undefined ? undefined : sizesIn(base, dir);
   const now = sizesIn(head, dir);
   for (const script of Object.keys(SCRIPTS) as Script[]) {
-    const change = now[script].raw - before[script].raw;
-    const limit = allowance(before[script].raw);
+    const size = now[script];
+    const warning = parseSize(limits[script].maximumWarning);
+    const error = parseSize(limits[script].maximumError);
+    const suggested = suggestLimits(size.raw);
     let status = '';
-    if (change > limit) {
-      status = `${allowGrowth ? '⚠️' : '❌'} over by ${kb(change - limit)}`;
+    if (size.raw > error) {
+      status = `❌ ${kb(size.raw - error)} over; raise to ${limitsText(suggested)}`;
       over.push(`${app} ${script}`);
+    } else if (size.raw > warning) {
+      status = `⚠️ ${kb(size.raw - warning)} past the warning`;
+      warned.push(`${app} ${script}`);
+    } else if (parseSize(suggested.maximumError) < error) {
+      // Not a failure, but worth doing: until the limits come down, a later
+      // PR can take back what this one saved without failing.
+      status = `⬇️ lower to ${limitsText(suggested)}`;
+      lower.push(`${app} ${script}`);
     }
+    const was = before?.[script];
+    const sizeColumns =
+      was === undefined
+        ? [kb(size.raw), kb(size.gzip)]
+        : [
+            kb(was.raw),
+            kb(size.raw),
+            `${signedKb(size.raw - was.raw)} (${percent(size.raw - was.raw, was.raw)})`,
+            `${kb(was.gzip)} → ${kb(size.gzip)}`,
+          ];
     rows.push(
-      `| ${app} | ${script} | ${kb(before[script].raw)} | ${kb(now[script].raw)} | ${signedKb(change)} (${percent(change, before[script].raw)}) | ${kb(before[script].gzip)} → ${kb(now[script].gzip)} | ${status} |`,
+      `| ${[app, script, ...sizeColumns, `${kb(warning)} / ${kb(error)}`, status].join(' | ')} |`,
     );
   }
 }
 
-let verdict = '✅ Every script is within its budget.';
+const verdicts: string[] = [];
 if (over.length > 0) {
-  verdict = allowGrowth
-    ? `⚠️ **Over budget, allowed by the \`${GROWTH_LABEL}\` label:** ${over.join(', ')}.`
-    : `❌ **Over budget:** ${over.join(', ')}. If the growth is meant, add the \`${GROWTH_LABEL}\` label to this PR and re-run this check's failed job, which reads the labels again without building again.`;
+  verdicts.push(
+    `❌ **Over the limit:** ${over.join(', ')}. If the growth is meant, raise the limits in \`${CONFIG_PATH}\` with this PR, to the values in the last column.`,
+  );
+}
+if (warned.length > 0) {
+  verdicts.push(
+    `⚠️ **Past the warning limit:** ${warned.join(', ')}. This passes, but leaves little room before the error limit.`,
+  );
+}
+if (over.length === 0 && warned.length === 0) {
+  verdicts.push('✅ Every script is under its limits.');
+}
+if (lower.length > 0) {
+  verdicts.push(
+    `⬇️ **Smaller than its limits need:** ${lower.join(', ')}. Lower them in \`${CONFIG_PATH}\` to the values in the last column, so a later PR can't grow them back unnoticed.`,
+  );
 }
 
 const report = [
@@ -141,16 +207,20 @@ const report = [
   '<!-- script-sizes -->',
   '## Lynx script sizes',
   '',
-  verdict,
+  verdicts.join('\n\n'),
   '',
-  `| App | Script | ${baseName} | This PR | Change | Gzip | |`,
-  '| --- | --- | ---: | ---: | ---: | ---: | --- |',
+  base === undefined
+    ? '| App | Script | Size | Gzip | Warning / error at | |'
+    : `| App | Script | ${baseName} | This PR | Change | Gzip | Warning / error at | |`,
+  base === undefined
+    ? '| --- | --- | ---: | ---: | ---: | --- |'
+    : '| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |',
   ...rows,
   '',
-  `A script fails once this PR grows it more than ${kb(BUDGET.bytes)} or ${BUDGET.percent}% (whichever is larger). Gzip is shown, not checked.`,
+  `A script fails once it's over its error limit in \`${CONFIG_PATH}\`, and is flagged past its warning limit, as angular.json's budgets work. A suggested limit leaves ${kb(HEADROOM.maximumWarning.bytes)} or ${HEADROOM.maximumWarning.percent}% (warning) and ${kb(HEADROOM.maximumError.bytes)} or ${HEADROOM.maximumError.percent}% (error) above the size, whichever is larger. Gzip is shown, not checked.`,
   '',
 ].join('\n');
 
 console.log(report);
 if (reportPath) writeFileSync(reportPath, report);
-if (over.length > 0 && !allowGrowth) process.exit(1);
+if (over.length > 0) process.exit(1);

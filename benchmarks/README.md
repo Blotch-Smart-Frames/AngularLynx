@@ -357,12 +357,14 @@ is still recorded with every run.
 starts the app, waits for its list, and records SurfaceFlinger's frame
 timeline with Perfetto while `input swipe` flings the list up eleven times,
 four seconds apart; the first swipe is a warm-up. For each of the app's
-frames it reads when it was expected on screen and when it got there, and
-splits them into swipes where nothing is drawn for 250 ms. Each swipe's row
+frames it reads when it was expected on screen and when the app had it
+ready for SurfaceFlinger (the app's side of the frame timeline, not when the
+screen showed it; a frame SurfaceFlinger dropped isn't counted), and splits
+them into swipes where nothing is drawn for 250 ms. Each swipe's row
 has its duration (`scroll_ms`), frames per second over it (`fps`), frames
 per second over its first 400 ms (`fast_fps`, while the list moves fast,
 before a variable refresh rate slows the display as the fling decelerates),
-and the frames that reached the screen late and by how much (`hitches`,
+and the frames the app had ready late and by how much (`hitches`,
 `hitch_ms`, `hitch_ratio`). The PSS after the last swipe is on the last
 row. It reads the trace with Perfetto's `trace_processor_shell`
 (`--trace-processor`, the PATH, or the copy Perfetto's Python package

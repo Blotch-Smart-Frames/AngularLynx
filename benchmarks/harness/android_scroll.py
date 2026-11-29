@@ -31,19 +31,21 @@ presented for over 250 ms; a motion under 150 ms or 15 frames is dropped
 so far stops there, so its row is short: it's kept, as the same swipe is in
 every app. For each swipe's motion:
 
-- scroll_ms: from its first frame's present to its last's, the drag and
-  the fling until the list stops drawing.
-- fps: its frames per second over scroll_ms, as XCTest's scroll metric
-  counts the whole drag and deceleration.
+- scroll_ms: from when the app had its first frame ready to its last, the
+  drag and the fling until the list stops drawing.
+- fps: the app's frames per second over scroll_ms, as XCTest's scroll
+  metric counts the whole drag and deceleration.
 - fast_fps: its frames per second over the first 400 ms from the drag's
   start, the part of a swipe where the list moves fast. A display with a
   variable rate lowers it as the fling slows, so fps measures the
   deceleration's curve as much as the app; fast_fps doesn't.
-- median_instant_fps: the median of 1 / the interval between presents over
-  the same 400 ms, which one long frame doesn't move.
-- hitches: how many frames reached the screen after their expected present
+- median_instant_fps: the median of 1 / the interval between the app's
+  frames over the same 400 ms, which one long frame doesn't move.
+- hitches: how many frames the app had ready after their expected present
   time; hitch_ms their total lateness, and hitch_ratio that per second of
-  scroll_ms, Apple's measure (under 5 ms/s is good, over 10 is bad).
+  scroll_ms, after Apple's measure (under 5 ms/s is good, over 10 is bad).
+  A miss on SurfaceFlinger's side, after the app's frame was ready, isn't
+  in them.
 
 memory_mb is `dumpsys meminfo`'s total PSS after the last swipe. There's no
 cpu_ms or instructions_m column: simpleperf isn't read yet (issue #842).

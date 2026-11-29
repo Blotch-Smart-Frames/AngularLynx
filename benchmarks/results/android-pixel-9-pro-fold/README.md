@@ -127,12 +127,13 @@ such frames or the app's own timing:
 
 What they show:
 
-- **Both lists hold 120 Hz through the whole fling.** Unlike the iPhone,
-  where every app averages about 85 over a swipe because ProMotion lowers
-  the rate as the fling decelerates (#996), the phone draws at its full
-  rate until the list stops: the whole-swipe rate and the first 400 ms's are
-  the same. The instantaneous rate reads a little over 120 because the
-  display's frames are a little under 8.33 ms apart.
+- **Both apps make frames at about 118 to 120 a second through the whole
+  fling.** Unlike the iPhone, where every app averages about 85 over a swipe
+  because ProMotion lowers the rate as the fling decelerates (#996), the
+  apps keep their rate until the list stops: the whole-swipe rate and the
+  first 400 ms's are the same. These are the apps' frames, not the
+  screen's: the instantaneous rate reads a little over 120 because the
+  apps' frames are a little under 8.33 ms apart.
 - **Neither app hitches to speak of.** Of AngularLynx's 100 swipes, one had
   three late frames (44.3 ms, 30.7 ms/s for that swipe) and one had one
   (1.5 ms); ReactLynx had two late frames in 99 swipes, 0.6 ms between them.

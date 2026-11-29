@@ -589,6 +589,18 @@ describe('checkAndroidResources', () => {
       'The native plugin file b/android/res/drawable-night/wave.xml defines the drawable wave, which the plugin file a/android/res/drawable/wave.xml defines too',
     );
   });
+
+  it('reads no resValue from an app without a build.gradle.kts', () => {
+    plugin('native/named', only('android', {}), {
+      'android/res/values/strings.xml':
+        '<resources><string name="app_name">Hi</string></resources>',
+    });
+    const dir = path.join(root, 'bare');
+    mkdirSync(path.join(dir, 'src/main/res'), { recursive: true });
+    expect(() =>
+      checkAndroidResources(read('native/named'), dir),
+    ).not.toThrow();
+  });
 });
 
 describe('copyPluginResources', () => {
@@ -671,6 +683,8 @@ describe('checkIosResources', () => {
       'ios/Colors.xcassets/Icons/Contents.json':
         '{"properties":{"provides-namespace":true}}',
       'ios/Colors.xcassets/Icons/Wave.imageset/Contents.json': '{}',
+      // A folder without a Contents.json is a group without a namespace.
+      'ios/Colors.xcassets/Plain/Leaf.colorset/Contents.json': '{}',
       'ios/Fonts/Source.ttf': '',
       'ios/en.lproj/Localizable.strings': '',
       // Copied as one folder.

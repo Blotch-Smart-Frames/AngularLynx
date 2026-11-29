@@ -42,6 +42,8 @@ export { emitMotion, setHeading, shakeDevice } from './motion.js';
 export type { EmittedHeading, EmittedMotion, MotionVector } from './motion.js';
 export type { OpenedURL } from './linking.js';
 export { runShortcut } from './shortcuts.js';
+export { receiveShare } from './share-target.js';
+export type { FakeShare } from './share-target.js';
 export { reviewRequests } from './store-review.js';
 export {
   setTrackingAnswer,

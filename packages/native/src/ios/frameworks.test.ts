@@ -206,6 +206,26 @@ describe('resolveLynxFrameworks', () => {
     );
   });
 
+  it("downloads a cache again when SDWebImage's signature is gone", async () => {
+    const cached = cachedFolder();
+    const folder = fakeFrameworks(path.join(cached, 'LynxFrameworks'));
+    writeFileSync(path.join(cached, '.complete'), 'sha');
+    rmSync(path.join(folder, 'SDWebImage.xcframework/_CodeSignature'), {
+      recursive: true,
+    });
+    (LYNX_IOS as { sha256?: string }).sha256 = 'expected';
+    const fetchMock = vi.fn(async () => new Response('', { status: 404 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const messages: string[] = [];
+    await expect(
+      resolveLynxFrameworks(log, (message) => messages.push(message)),
+    ).rejects.toThrow(/failed with HTTP 404/);
+    expect(fetchMock).toHaveBeenCalledWith(LYNX_IOS.url);
+    expect(messages[0]).toMatch(
+      /missing SDWebImage\.xcframework\/_CodeSignature; downloading them again$/,
+    );
+  });
+
   it.runIf(process.platform === 'darwin')(
     'replaces a damaged cache with the download',
     async () => {

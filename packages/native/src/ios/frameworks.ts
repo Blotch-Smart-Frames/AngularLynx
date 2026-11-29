@@ -110,7 +110,12 @@ export const resolveLynxFrameworks = async (
     // whole: before issue #1000, a build script deleted every file in it
     // through a symlink and left the marker, and every iOS build then failed
     // on a missing Info.plist. A damaged cache is downloaded again.
-    const missing = missingFiles(frameworks);
+    // SDWebImage's signature and manifest too: without them the app still
+    // builds, and only App Store Connect notices.
+    const missing = [
+      ...missingFiles(frameworks),
+      ...missingSdWebImageFiles(frameworks),
+    ];
     if (missing.length === 0) {
       return frameworks;
     }
@@ -164,20 +169,7 @@ const assertComplete = (dir: string, source: string) => {
   if (missing.length > 0) {
     throw new Error(`${source} is missing ${missing.join(', ')}.`);
   }
-  // A folder from before build 4 has the SDWebImage compiled from its pod,
-  // unsigned and without a privacy manifest. The app builds and runs with
-  // it, and App Store Connect then rejects it (ITMS-91061, ITMS-91065), so
-  // stop here instead.
-  const sdWebImage = path.join(dir, 'SDWebImage.xcframework');
-  if (
-    !existsSync(path.join(sdWebImage, '_CodeSignature')) ||
-    !existsSync(
-      path.join(
-        sdWebImage,
-        'ios-arm64/SDWebImage.framework/PrivacyInfo.xcprivacy',
-      ),
-    )
-  ) {
+  if (missingSdWebImageFiles(dir).length > 0) {
     throw new Error(
       `${source} has an SDWebImage.xcframework without its publisher's signature and privacy manifest, which App Store Connect rejects (ITMS-91061, ITMS-91065). Rebuild it with packages/native/scripts/build-lynx-ios-frameworks.sh, which ships SDWebImage's signed release.`,
     );
@@ -197,6 +189,18 @@ const missingFiles = (dir: string): string[] => [
     ? []
     : [ANGLE_IOS_HEADERS]),
 ];
+
+/**
+ * What a frameworks folder lacks of SDWebImage's signature and privacy
+ * manifest. A folder from before build 4 has the SDWebImage compiled from its
+ * pod, without either. The app builds and runs with it, and App Store Connect
+ * then rejects it (ITMS-91061, ITMS-91065), so nothing should link it.
+ */
+const missingSdWebImageFiles = (dir: string): string[] =>
+  [
+    'SDWebImage.xcframework/_CodeSignature',
+    'SDWebImage.xcframework/ios-arm64/SDWebImage.framework/PrivacyInfo.xcprivacy',
+  ].filter((file) => !existsSync(path.join(dir, file)));
 
 /** The Lynx version a frameworks folder was built from, if it says. */
 export const readFrameworksVersion = (dir: string): string | undefined => {

@@ -1044,8 +1044,9 @@ const bundledName = (parts: readonly string[]): string | undefined => {
 /**
  * The assets an asset catalog holds, by the name an app loads them with
  * (`UIColor(named:)`, `UIImage(named:)`): each folder with an asset type's
- * extension (`.colorset`, `.imageset`, `.dataset`, …), after the names of
- * the folders above it that provide a namespace.
+ * extension (`.colorset`, `.imageset`, `.dataset`, …), and a sprite atlas's
+ * image sets, after the names of the folders above it that provide a
+ * namespace.
  */
 const catalogAssets = (
   dir: string,
@@ -1057,6 +1058,19 @@ const catalogAssets = (
     if (!isFolder(folder)) return [];
     const file = path.posix.join(label, entry);
     const extension = path.extname(entry);
+    if (extension === '.spriteatlas') {
+      // An atlas is an asset of its own, and holds image sets an app loads
+      // by name, after the atlas's if it provides a namespace.
+      const name = entry.slice(0, -extension.length);
+      return [
+        { name: namespace + name, file },
+        ...catalogAssets(
+          folder,
+          file,
+          providesNamespace(folder) ? `${namespace}${name}/` : namespace,
+        ),
+      ];
+    }
     if (extension !== '') {
       return [{ name: namespace + entry.slice(0, -extension.length), file }];
     }

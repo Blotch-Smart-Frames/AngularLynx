@@ -629,6 +629,37 @@ describe('checkIosResources', () => {
     );
   });
 
+  it("refuses an image in a sprite atlas of the same name as another plugin's", () => {
+    plugin('native/a', only('ios', {}), {
+      'ios/A.xcassets/Contents.json': '{}',
+      'ios/A.xcassets/Sprites.spriteatlas/Contents.json':
+        '{"properties":{"provides-namespace":true}}',
+      'ios/A.xcassets/Sprites.spriteatlas/Wave.imageset/Contents.json': '{}',
+      'ios/A.xcassets/Plain.spriteatlas/Contents.json': '{}',
+      'ios/A.xcassets/Plain.spriteatlas/Tide.imageset/Contents.json': '{}',
+    });
+    plugin('native/b', only('ios', {}), {
+      'ios/B.xcassets/Contents.json': '{}',
+      'ios/B.xcassets/Sprites/Contents.json':
+        '{"properties":{"provides-namespace":true}}',
+      'ios/B.xcassets/Sprites/Wave.imageset/Contents.json': '{}',
+    });
+    plugin('native/c', only('ios', {}), {
+      'ios/C.xcassets/Contents.json': '{}',
+      'ios/C.xcassets/Tide.imageset/Contents.json': '{}',
+    });
+    expect(() =>
+      checkIosResources(read('native/a', 'native/b'), appDir()),
+    ).toThrow(
+      'The native plugin file b/ios/B.xcassets/Sprites/Wave.imageset names the asset Sprites/Wave, which the plugin file a/ios/A.xcassets/Sprites.spriteatlas/Wave.imageset names too.',
+    );
+    expect(() =>
+      checkIosResources(read('native/a', 'native/c'), appDir()),
+    ).toThrow(
+      'The native plugin file c/ios/C.xcassets/Tide.imageset names the asset Tide, which the plugin file a/ios/A.xcassets/Plain.spriteatlas/Tide.imageset names too.',
+    );
+  });
+
   it('refuses two bundles of one name in one plugin, which Xcode copies to one place', () => {
     plugin('native/kit', only('ios', {}), {
       'ios/UI/Kit.bundle/a.png': '',

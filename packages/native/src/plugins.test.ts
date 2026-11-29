@@ -415,7 +415,13 @@ describe('RESERVED_TAGS', () => {
     const list = /LYNX_ELEMENT_TAGS[^=]*= new Set\(\[([^\]]*)\]/.exec(
       source,
     )![1]!;
-    for (const [, tag] of list.matchAll(/'([^']+)'/g)) {
+    // Read as text, as the build plugin's copy is checked: this package
+    // doesn't depend on the runtime. The tags it found are counted so a
+    // change of quote style there fails here, instead of checking none.
+    const tags = [...list.matchAll(/'([^']+)'/g)].map(([, tag]) => tag);
+    expect(tags.length).toBe(list.split(',').filter((t) => t.trim()).length);
+    expect(tags).toContain('view');
+    for (const tag of tags) {
       expect(RESERVED_TAGS).toContain(tag);
     }
   });

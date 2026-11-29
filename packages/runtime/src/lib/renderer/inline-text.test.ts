@@ -525,8 +525,9 @@ describe('inline text whitespace normalization', () => {
     it('gives back its trailing space when a run is put after it in the same cycle', () => {
       const { doc, textRoot, run } = build();
 
+      // Trimmed as its whole line, written at the end of the cycle (see
+      // LynxElement's #pendingFoldedText).
       run.setAttribute('text', ' a ');
-      expect(renderedText('solo')).toBe('a');
       textRoot.appendChild(doc.createText(' b'));
       processPendingTextNormalization();
 
@@ -552,12 +553,14 @@ describe('inline text whitespace normalization', () => {
       run.setAttribute('text', ' a ');
 
       run.removeAttribute('text');
-      processPendingTextNormalization();
+      // In end()'s order.
       processPendingAttributeRemovals();
+      processPendingTextNormalization();
 
       // Alone in its <text>, the run is the <text>'s `text` attribute (see
-      // LynxElement's #folded), which is taken off.
-      expect((textRoot.element as FakeEl).attrs.get('text')).toBeNull();
+      // LynxElement's #folded), which shows nothing, as a removed raw-text's
+      // text did.
+      expect((textRoot.element as FakeEl).attrs.get('text')).toBe('');
       expect(renderedText('solo')).toBe('');
     });
 
@@ -717,6 +720,36 @@ describe('inline text whitespace normalization', () => {
       expect(renderedText('solo')).toBe('hello world');
     });
 
+    it('gives its <text> no text in a flush where it unfolds', () => {
+      // Lynx keeps an element's attribute writes until the flush, a reset
+      // doesn't take a value out, and at the flush a <text> with children
+      // hands its `text` to its first raw-text: a value written while the
+      // run was folded would overwrite the run put before it (see
+      // LynxElement's #pendingFoldedText).
+      const writes: unknown[] = [];
+      const set = (globalThis as any).__SetAttribute;
+      vi.stubGlobal(
+        '__SetAttribute',
+        (n: FakeEl, name: string, value: unknown) => {
+          if (n.tag === 'text' && name === 'text') writes.push(value);
+          set(n, name, value);
+        },
+      );
+      const doc = new LynxDocument();
+      doc.createRootElement();
+      const textRoot = doc.createElement('text') as any;
+      textRoot.setAttribute('class', 'solo');
+      const run = doc.createText('hello') as any;
+      textRoot.appendChild(run);
+      run.setAttribute('text', 'hello');
+      doc.page.appendChild(textRoot);
+      textRoot.insertBefore(doc.createText('say '), run);
+      cycle();
+
+      expect(writes.filter((value) => value != null)).toEqual([]);
+      expect(renderedText('solo')).toBe('say hello');
+    });
+
     it('takes a native raw-text, after it, when a run is inserted before it', () => {
       const { doc, textRoot, run, native } = setup();
       textRoot.insertBefore(doc.createText('say '), run);
@@ -824,8 +857,9 @@ describe('inline text whitespace normalization', () => {
       doc.page.appendChild(textRoot);
       cycle();
       const native = textRoot.element as FakeEl;
-      // Its removal reached the <text> at the end of the cycle.
-      expect(native.attrs.get('text')).toBeNull();
+      // Its removal reached the <text> at the end of the cycle, and the
+      // normalization pass shows nothing for it.
+      expect(native.attrs.get('text')).toBe('');
       expect((run.element as FakeEl).text).toBe('');
     });
 

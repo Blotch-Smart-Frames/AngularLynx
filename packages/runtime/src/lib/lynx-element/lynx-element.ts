@@ -1438,6 +1438,23 @@ export class LynxElement implements BaseLynxElement {
    * the Lepus engine — see #pendingRemovals / #byNativeId).
    */
   static #pendingTextNormalization = new Set<LynxElement>();
+  /**
+   * Folded runs (see #folded) whose text their <text>'s `text` attribute
+   * hasn't been given yet. Written at the end of the cycle, by
+   * commitPendingTextNormalization, the last pass before every flush, once
+   * the cycle's inserts are in and nothing will unfold them before the
+   * flush.
+   *
+   * Written at once, a value could reach native for the wrong element: Lynx
+   * keeps the element's attribute writes until the flush (`updated_attr_map_`,
+   * `Element::SetAttribute`, Lynx 4.1), and a null queues a reset without
+   * taking the value out. At the flush it applies the value first, and a
+   * `<text>` that has children by then hands it to its first raw-text
+   * (`TextElement::ProcessAttributeForNormalLayoutMode`). A run that folded
+   * and then had a run put before it in one cycle would have shown the first
+   * run's text twice.
+   */
+  static #pendingFoldedText = new Set<LynxElement>();
 
   /**
    * Elements with attributes removed this cycle, which reach Lynx only when
@@ -1890,7 +1907,9 @@ export class LynxElement implements BaseLynxElement {
       // Taken off first: iOS and Android ignore it once the text has a
       // child, but Lynx's layout in the element (TextElement's content_)
       // keeps it. A null resets it, as a removed attribute is (see
-      // commitPendingAttributeRemovals).
+      // commitPendingAttributeRemovals). #setNativeRef dropped any text not
+      // written yet (see #pendingFoldedText), so a reset is all native gets
+      // in this flush.
       __SetAttribute(parent, 'text', null);
       __AppendElement(parent, ref);
       // Made outside change detection (a layout read), it reaches native
@@ -1953,8 +1972,9 @@ export class LynxElement implements BaseLynxElement {
     const shown = trimTextEdges(child.#rawText ?? '');
     child.#text = shown;
     // A <text> with no children has no `text` to clear: an unfold or a
-    // removal took it off (see #makeRawText and #doRemove).
-    if (shown !== '') __SetAttribute(this.element, 'text', shown);
+    // removal took it off (see #makeRawText and #doRemove). Written at the
+    // end of the cycle (see #pendingFoldedText).
+    if (shown !== '') LynxElement.#pendingFoldedText.add(child);
     this.#adoptChild(child);
   }
 
@@ -1969,7 +1989,9 @@ export class LynxElement implements BaseLynxElement {
     if (native !== undefined) {
       __SetAttribute(native, 'text', shown);
     } else if (this.#folded) {
-      __SetAttribute(this.#jsParent!.element, 'text', shown);
+      // At the end of the cycle (see #pendingFoldedText), from #text, which
+      // the callers set to `shown`.
+      LynxElement.#pendingFoldedText.add(this);
     }
   }
 
@@ -1980,8 +2002,10 @@ export class LynxElement implements BaseLynxElement {
    */
   #setNativeRef(ref: ElementRef): void {
     this.#nativeRef = ref;
-    // Its text is its own element's now (see #folded).
+    // Its text is its own element's now (see #folded), and its <text> isn't
+    // given it (see #pendingFoldedText).
     this.#folded = false;
+    LynxElement.#pendingFoldedText.delete(this);
     this.#uniqueId = __GetElementUniqueID(ref);
     this.#register();
   }
@@ -2394,7 +2418,8 @@ export class LynxElement implements BaseLynxElement {
     if (this.#folded && typeof value === 'string') {
       const shown = trimTextEdges(value);
       this.#removedAttributes?.delete('text');
-      __SetAttribute(this.#jsParent!.element, 'text', shown);
+      // At the end of the cycle (see #pendingFoldedText).
+      LynxElement.#pendingFoldedText.add(this);
       requestSettleFlush();
       this.#text = shown;
       this.#rawText = value;
@@ -5158,7 +5183,31 @@ export class LynxElement implements BaseLynxElement {
   }
 
   static commitPendingTextNormalization(): void {
-    if (LynxElement.#pendingTextNormalization.size === 0) return;
+    if (LynxElement.#pendingTextNormalization.size > 0) {
+      LynxElement.#normalizeDirtyTexts();
+    }
+    // Last, as the pass above may write a folded run's text.
+    if (LynxElement.#pendingFoldedText.size > 0) {
+      LynxElement.#commitFoldedText();
+    }
+  }
+
+  /**
+   * Gives each folded run's <text> its `text` attribute, now that the
+   * cycle's inserts are in (see #pendingFoldedText). A run that unfolded or
+   * left meanwhile was taken out of the set.
+   */
+  static #commitFoldedText(): void {
+    const runs = [...LynxElement.#pendingFoldedText];
+    LynxElement.#pendingFoldedText.clear();
+    for (const run of runs) {
+      // What it shows: set by its fold, its value or the normalization pass
+      // (a removed value shows '').
+      __SetAttribute(run.#jsParent!.element, 'text', run.#text);
+    }
+  }
+
+  static #normalizeDirtyTexts(): void {
     const dirty = [...LynxElement.#pendingTextNormalization];
     LynxElement.#pendingTextNormalization.clear();
     const roots = new Set<LynxElement>();
@@ -5508,6 +5557,7 @@ export class LynxElement implements BaseLynxElement {
       // with it. It's rebuilt with a native element of its own if it comes
       // back, as any removed element is (see #recreateSubtree).
       this.#folded = false;
+      LynxElement.#pendingFoldedText.delete(this);
       __SetAttribute(parent, 'text', null);
     } else {
       __RemoveElement(parent, this.element);

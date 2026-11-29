@@ -74,8 +74,8 @@ A module's methods take and return what JSON can hold, and functions for callbac
 
 On iOS, a module is a Swift class that adopts `LynxModule`:
 
-- `methodLookup` maps each method's JavaScript name to its selector.
-- The shell creates it with an `AngularLynxPluginHost` as its param. Its `viewController` is the view controller showing the app, for a module that presents a screen of its own.
+- `methodLookup` maps each method's JavaScript name to its [selector](/guide/glossary#selector).
+- The shell creates it with an `AngularLynxPluginHost` as its param. Its `viewController` is the [view controller](/guide/glossary#view-controller) showing the app, for a module that presents a screen of its own.
 - The host holds the controller weakly: Lynx keeps a module's param as long as the view, which the controller keeps.
 
 ```swift title="native/greeter/ios/GreeterModule.swift"

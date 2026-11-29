@@ -412,7 +412,7 @@ function denyWifiNetworkRead(
 ): void;
 ```
 
-Makes `currentNetwork()` reject with a `WifiError` of `code` from then on: `denied` by default, with the message an Android app without the location permission gets. `allowWifiNetworkRead()` lets it read the network again.
+Makes `currentNetwork()` reject with a `WifiError` of `code` from then on: `denied` by default, with the message an Android app gets when the person refuses the location prompt. `allowWifiNetworkRead()` lets it read the network again.
 
 ### `queueWifiJoinResult()`
 

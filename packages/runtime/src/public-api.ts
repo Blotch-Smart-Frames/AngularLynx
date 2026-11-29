@@ -284,6 +284,12 @@ export { LynxSessionStorage } from './lib/session-storage';
 export type { SessionStorageSubscription } from './lib/session-storage';
 export { LynxShare, ShareError } from './lib/share';
 export type { ShareData, ShareErrorCode, ShareFile } from './lib/share';
+export { LynxShareTarget } from './lib/share-target';
+export type {
+  ReceivedShare,
+  ReceivedShareFile,
+  ShareTargetHandler,
+} from './lib/share-target';
 export { LynxStoreReview } from './lib/store-review';
 export { LynxTracking } from './lib/tracking';
 export type { TrackingStatus } from './lib/tracking';

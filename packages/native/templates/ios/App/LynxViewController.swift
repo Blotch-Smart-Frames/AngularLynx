@@ -118,6 +118,13 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let appleSignIn = NSClassFromString("AngularLynxAppleSignInModule") as? LynxModule.Type {
       config.register(appleSignIn)
     }
+    // What other apps share to this one, behind LynxShareTarget
+    // (ShareTargetModule), by name too: the generator leaves its source, and
+    // the Share Extension that leaves the shares, out of an app whose
+    // angular.json has no shareTarget.
+    if let shareTarget = NSClassFromString("AngularLynxShareTargetModule") as? LynxModule.Type {
+      config.register(shareTarget)
+    }
     // App Tracking Transparency's prompt behind LynxTracking (TrackingModule),
     // by name too: the generator leaves its source out of an app whose
     // angular.json doesn't set permissions.tracking, since iOS ends an app

@@ -433,10 +433,12 @@ jobs:
     name: ios (${{ matrix.shard }}/2)
     # Within it, the harness stops a Maestro session that hangs
     # (src/native/maestro.ts), and the Layer 6 step has a limit of its own.
-    # It covers that step's 40 minutes after the 6 to 8 the job spends before
-    # it (mostly waiting for build-app's app, which may take up to 25), and the
-    # features build on shard 1 after it.
-    timeout-minutes: 70
+    # It covers that step's 40 minutes after the slowest wait for build-app's
+    # app its step allows (25) and the job's other steps before it (about 7,
+    # most of the time much less), and the features build on shard 1 after
+    # it (1 to 2 minutes). Being only a backstop for a hang in a step without
+    # a limit of its own, it costs nothing to leave room.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

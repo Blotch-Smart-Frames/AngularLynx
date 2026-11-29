@@ -1,12 +1,17 @@
-// Compares an app's Lynx scripts with the sizes checked in to
-// .github/script-sizes.json, and fails when one has grown past its budget
-// (see script-sizes.yml, which builds the apps first).
+// Compares two builds of each app's Lynx scripts, and fails when the second
+// has grown one past its budget (see script-sizes.yml, which builds master
+// and the PR side by side and passes both here).
 //
-// Usage: node .github/scripts/script-sizes.mts [--update] [--report <file>]
+// Usage: node .github/scripts/script-sizes.mts --base <dir> [--head <dir>]
+//          [--base-name <name>] [--allow-growth] [--report <file>]
 //
-//   (no flag)        measure, compare, and exit 1 if a script is over budget
-//   --update         write the measured sizes into the baseline instead
-//   --report <file>  also write the comparison as Markdown, for the PR comment
+//   --base <dir>       the checkout the sizes are compared with, or a folder
+//                      holding just each app's dist/ at the same paths
+//   --head <dir>       the one with the change (the current directory if left out)
+//   --base-name <name> what the report calls the base (Base if left out)
+//   --allow-growth     report a script over budget, but don't fail: the PR
+//                      has the grows-scripts label
+//   --report <file>    also write the comparison as Markdown, for the PR comment
 //
 // Nothing checked how big an app's scripts were until the canvas 2D context
 // (#695) grew every app's main.lynx.bundle by 166 KB, apps that draw no canvas
@@ -18,16 +23,36 @@
 // lynx`: the scripts the bundle carries stay in dist/.lynx/main/ only when
 // DEBUG names rspeedy (LynxEncodePlugin deletes them otherwise).
 //
-// The baseline is the PR's own copy of the file, so a PR that means to grow a
-// script raises the baseline in the same change (`--update`), where review
-// sees it. The budget is against that fixed baseline, not the last PR, so
-// small growth adds up until it fails rather than slipping through a few KB
-// at a time.
+// The base is master as it is when the PR runs, built by the same run, not a
+// file of sizes checked in to the repository. That file went stale: a PR
+// raised the baseline from its own branch, master moved on under it, and
+// every PR after showed master's growth as its own (a one-file skill change
+// "grew" the main-thread script by 1.3 KB). Measured against master, a row
+// changes only when the PR changes it.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 
-const BASELINE_PATH = '.github/script-sizes.json';
+/**
+ * How far a PR may grow a script before the check fails, raw: whichever of
+ * the two is larger. The bytes keep a small script, such as a 50 KB
+ * background script, from failing on a few hundred bytes; the percent scales
+ * with the main-thread script.
+ */
+const BUDGET = { bytes: 10_000, percent: 2 };
+
+/** The label a PR that means to grow a script past its budget carries. */
+const GROWTH_LABEL = 'grows-scripts';
+
+/**
+ * The apps measured, by the name the report gives them, and the directory
+ * each builds in. script-sizes.yml builds every one.
+ */
+const APPS = {
+  'benchmark app': 'benchmarks/apps/angular-lynx',
+  'hello-world': 'examples/hello-world',
+};
 
 /** The files measured, by the name the report gives them, under dist/. */
 const SCRIPTS = {
@@ -42,26 +67,20 @@ type Size = {
   gzip: number;
 };
 
-type Baseline = {
-  /**
-   * How far a script may grow past its baseline before the check fails, raw:
-   * whichever of the two is larger. The bytes keep a small script, such as a
-   * 50 KB background script, from failing on a few hundred bytes; the percent
-   * scales with the main-thread script.
-   */
-  budget: { bytes: number; percent: number };
-  apps: Record<string, { dir: string; sizes: Record<Script, Size> }>;
-};
-
-const args = process.argv.slice(2);
-const update = args.includes('--update');
-const reportIndex = args.indexOf('--report');
-const reportPath = reportIndex < 0 ? undefined : args[reportIndex + 1];
-if (reportIndex >= 0 && !reportPath) {
-  throw new Error('--report needs a file to write the report to');
+const { values } = parseArgs({
+  options: {
+    base: { type: 'string' },
+    head: { type: 'string', default: '.' },
+    'base-name': { type: 'string', default: 'Base' },
+    'allow-growth': { type: 'boolean', default: false },
+    report: { type: 'string' },
+  },
+});
+if (!values.base) {
+  throw new Error('--base needs the build to compare with');
 }
-
-const baseline = JSON.parse(readFileSync(BASELINE_PATH, 'utf8')) as Baseline;
+const { base, head, 'base-name': baseName, report: reportPath } = values;
+const allowGrowth = values['allow-growth'];
 
 const measure = (file: string): Size => {
   if (!existsSync(file)) {
@@ -74,32 +93,16 @@ const measure = (file: string): Size => {
   return { raw: bytes.length, gzip: gzipSync(bytes, { level: 9 }).length };
 };
 
-const measured = Object.fromEntries(
-  Object.entries(baseline.apps).map(([app, { dir }]) => [
-    app,
-    Object.fromEntries(
-      Object.entries(SCRIPTS).map(([script, file]) => [
-        script,
-        measure(join(dir, 'dist', file)),
-      ]),
-    ) as Record<Script, Size>,
-  ]),
-);
-
-if (update) {
-  for (const [app, sizes] of Object.entries(measured)) {
-    baseline.apps[app]!.sizes = sizes;
-  }
-  writeFileSync(BASELINE_PATH, `${JSON.stringify(baseline, null, 2)}\n`);
-  console.log(`Wrote the measured sizes to ${BASELINE_PATH}.`);
-  process.exit(0);
-}
+const sizesIn = (root: string, dir: string) =>
+  Object.fromEntries(
+    Object.entries(SCRIPTS).map(([script, file]) => [
+      script,
+      measure(join(root, dir, 'dist', file)),
+    ]),
+  ) as Record<Script, Size>;
 
 const allowance = (before: number) =>
-  Math.max(
-    baseline.budget.bytes,
-    Math.round((before * baseline.budget.percent) / 100),
-  );
+  Math.max(BUDGET.bytes, Math.round((before * BUDGET.percent) / 100));
 
 const kb = (bytes: number) => `${(bytes / 1000).toFixed(1)} KB`;
 const signedKb = (bytes: number) =>
@@ -108,64 +111,46 @@ const percent = (change: number, before: number) =>
   `${change > 0 ? '+' : change < 0 ? '−' : ''}${((Math.abs(change) / before) * 100).toFixed(1)}%`;
 
 const over: string[] = [];
-const under: string[] = [];
 const rows: string[] = [];
-for (const [app, sizes] of Object.entries(measured)) {
+for (const [app, dir] of Object.entries(APPS)) {
+  const before = sizesIn(base, dir);
+  const now = sizesIn(head, dir);
   for (const script of Object.keys(SCRIPTS) as Script[]) {
-    const before = baseline.apps[app]!.sizes[script];
-    const now = sizes[script];
-    const change = now.raw - before.raw;
-    const limit = allowance(before.raw);
+    const change = now[script].raw - before[script].raw;
+    const limit = allowance(before[script].raw);
     let status = '';
     if (change > limit) {
-      status = `❌ over by ${kb(change - limit)}`;
+      status = `${allowGrowth ? '⚠️' : '❌'} over by ${kb(change - limit)}`;
       over.push(`${app} ${script}`);
-    } else if (-change > limit) {
-      // Not a failure, but worth keeping: until the baseline comes down, the
-      // next PR can grow the script back by as much without failing.
-      status = '⬇️ update the baseline';
-      under.push(`${app} ${script}`);
     }
     rows.push(
-      `| ${app} | ${script} | ${kb(before.raw)} | ${kb(now.raw)} | ${signedKb(change)} (${percent(change, before.raw)}) | ${kb(before.gzip)} → ${kb(now.gzip)} | ${status} |`,
+      `| ${app} | ${script} | ${kb(before[script].raw)} | ${kb(now[script].raw)} | ${signedKb(change)} (${percent(change, before[script].raw)}) | ${kb(before[script].gzip)} → ${kb(now[script].gzip)} | ${status} |`,
     );
   }
 }
 
-const { bytes, percent: budgetPercent } = baseline.budget;
+let verdict = '✅ Every script is within its budget.';
+if (over.length > 0) {
+  verdict = allowGrowth
+    ? `⚠️ **Over budget, allowed by the \`${GROWTH_LABEL}\` label:** ${over.join(', ')}.`
+    : `❌ **Over budget:** ${over.join(', ')}. If the growth is meant, add the \`${GROWTH_LABEL}\` label to this PR and re-run this check's failed job, which reads the labels again without building again.`;
+}
+
 const report = [
   // script-sizes.yml finds its own comment by this line, to edit it.
   '<!-- script-sizes -->',
   '## Lynx script sizes',
   '',
-  over.length > 0
-    ? `❌ **Over budget:** ${over.join(', ')}. If the growth is meant, run the update below and commit \`${BASELINE_PATH}\` with this PR.`
-    : '✅ Every script is within its budget.',
+  verdict,
   '',
-  '| App | Script | Baseline | This PR | Change | Gzip | |',
+  `| App | Script | ${baseName} | This PR | Change | Gzip | |`,
   '| --- | --- | ---: | ---: | ---: | ---: | --- |',
   ...rows,
   '',
-  `A script fails once it's more than ${kb(bytes)} or ${budgetPercent}% (whichever is larger) over \`${BASELINE_PATH}\`. Gzip is shown, not checked.`,
-  ...(under.length > 0
-    ? [
-        '',
-        `⬇️ **Smaller than the baseline:** ${under.join(', ')}. Run the update below so the next PR can't grow them back unnoticed.`,
-      ]
-    : []),
-  '',
-  'To update the baseline, build the packages (`npm run build`), then:',
-  '',
-  '```sh',
-  ...Object.values(baseline.apps).map(
-    ({ dir }) =>
-      `(cd ${dir} && DEBUG=rspeedy npx ng build --environment lynx)${dir.startsWith('benchmarks/') ? '  # after node scripts/use-local-packages.mjs' : ''}`,
-  ),
-  'node .github/scripts/script-sizes.mts --update',
-  '```',
+  `A script fails once this PR grows it more than ${kb(BUDGET.bytes)} or ${BUDGET.percent}% (whichever is larger). Gzip is shown, not checked.`,
   '',
 ].join('\n');
 
 console.log(report);
 if (reportPath) writeFileSync(reportPath, report);
-if (over.length > 0) process.exit(1);
+if (over.length > 0 && !allowGrowth) process.exit(1);

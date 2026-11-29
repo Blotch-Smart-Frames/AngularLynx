@@ -99,13 +99,16 @@ node scripts/use-local-packages.mjs
 
 ## Script size check
 
-CI builds this app for Lynx on every PR (`.github/workflows/script-sizes.yml`)
-and fails when its main-thread script, background script or
-`main.lynx.bundle` grows more than 10 KB or 2% (whichever is larger) past
-`.github/script-sizes.json`. A PR that means to grow them updates that file:
-copy the `script-sizes.json` the run uploads, or run
-`node .github/scripts/script-sizes.mts --update` after building this app and
-`examples/hello-world` with `DEBUG=rspeedy npx ng build --environment lynx`.
+CI builds this app for Lynx on every PR (`.github/workflows/script-sizes.yml`),
+twice in parallel: once with the PR's changes and once as master is without
+them. It fails when the PR grows the main-thread script, background script or
+`main.lynx.bundle` more than 10 KB or 2% (whichever is larger). A PR that
+means to grow them gets the `grows-scripts` label, and a re-run of the check's
+failed job then passes. To compare two checkouts yourself, build this app and
+`examples/hello-world` in each with
+`DEBUG=rspeedy npx ng build --environment lynx`, then run
+`node .github/scripts/script-sizes.mts --base <other checkout>` from the one
+with the change.
 
 ## Commands
 

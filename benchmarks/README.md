@@ -115,6 +115,17 @@ and register ten App IDs a week, so the runs keep AngularLynx installed as
 team on the phone, `ios_scroll.py` swaps the two benchmark apps, and the
 test allows the local network prompt each new install brings.
 
+Keep at least one of the team's apps on the phone, such as that runner. When
+the last one is uninstalled, iOS forgets that the phone trusts the team's
+developer, and every install after it fails ("invalid code signature") until
+someone trusts it again in Settings > General > VPN & Device Management.
+
+If an Expo app's `pod install` fails on `hermesvm.xcframework/Info.plist`,
+CocoaPods' cache holds a broken Hermes download. Download the release tarball
+from Maven (Hermes V1's is
+`com/facebook/hermes/hermes-ios/<version>/hermes-ios-<version>-hermes-ios-release.tar.gz`)
+and set `HERMES_ENGINE_TARBALL_PATH` to it for `expo prebuild`.
+
 `ios_scroll.py` builds the runner with `xcodebuild`, from the project
 committed in `harness/ios-scroll`. After changing `project.yml`, run
 `xcodegen` there (`brew install xcodegen`) to make the project again.

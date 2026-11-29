@@ -311,6 +311,8 @@ export class LynxMotion {
   #subscription?: {
     readonly emitter: GlobalEventEmitter | undefined;
     readonly listener: (batch?: MotionBatch) => void;
+    /** Lets go of the service, which the listener reaches only through it. */
+    readonly detach: () => void;
   };
   /** The web preview's listeners, while they're added. */
   #web?: { remove(): void };
@@ -330,6 +332,7 @@ export class LynxMotion {
       this.#web?.remove();
       const subscription = this.#subscription;
       if (subscription) {
+        subscription.detach();
         // The same function as was added: the relay to the background thread
         // keeps one stand-in per function, so this reaches the one it added.
         Promise.resolve()
@@ -575,8 +578,19 @@ export class LynxMotion {
     this.#listening = true;
     const emitter =
       this.#modules.getJSModule<GlobalEventEmitter>('GlobalEventEmitter');
-    const listener = (batch?: MotionBatch) => this.#receive(batch);
-    this.#subscription = { emitter, listener };
+    // On the main thread the relay to the background thread keeps every
+    // function it sends for the page's lifetime (relayedFunctions in
+    // background-call.ts), removed or not. So the listener holds the service
+    // only until it's destroyed, and then holds nothing.
+    const held: { service?: LynxMotion } = { service: this };
+    const listener = (batch?: MotionBatch): void => {
+      if (held.service) held.service.#receive(batch);
+    };
+    this.#subscription = {
+      emitter,
+      listener,
+      detach: () => (held.service = undefined),
+    };
     Promise.resolve()
       .then(() => emitter?.addListener(MOTION_EVENT, listener))
       .catch(() => {

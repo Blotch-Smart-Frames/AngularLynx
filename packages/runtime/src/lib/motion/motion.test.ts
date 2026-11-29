@@ -281,6 +281,28 @@ describe('LynxMotion', () => {
     expect(shell.listeners).toHaveLength(0);
   });
 
+  // The main thread's relay keeps a function it sent for good, so the
+  // listener must not keep the destroyed service reachable, or reach it.
+  it('lets go of the service once destroyed, even through a listener kept elsewhere', async () => {
+    const shell = stubShell();
+    const handleError = vi.fn();
+    const { motion, injector } = createMotion({ handleError } as ErrorHandler);
+    const shaken = vi.fn();
+    motion.onShake(shaken);
+    await settle();
+    const [kept] = shell.listeners;
+    (injector as unknown as { destroy(): void }).destroy();
+    await settle();
+    // A handler registered on the destroyed service: the kept listener would
+    // reach it if it still held the service.
+    const late = vi.fn();
+    motion.onShake(late);
+    kept!({ shake: [1], acceleration: [1, 0, 0, 9.8] });
+    expect(shaken).not.toHaveBeenCalled();
+    expect(late).not.toHaveBeenCalled();
+    expect(handleError).not.toHaveBeenCalled();
+  });
+
   it('removes nothing when the app never listened', async () => {
     const shell = stubShell();
     const { injector } = createMotion();

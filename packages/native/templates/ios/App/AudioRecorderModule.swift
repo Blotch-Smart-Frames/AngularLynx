@@ -83,13 +83,14 @@ final class AudioRecorderModule: NSObject, LynxContextModule, AVAudioRecorderDel
     let maxDuration: TimeInterval?
     /// How long it recorded before its latest start or resume.
     var recorded: TimeInterval = 0
-    /// When it last started or resumed, or nil while it's paused.
-    var since: Date? = Date()
+    /// When it last started or resumed, by the system's uptime (which the
+    /// clock being set can't move), or nil while it's paused.
+    var since: TimeInterval? = ProcessInfo.processInfo.systemUptime
     /// What the audio session was before this recording, which it puts back.
     let previous: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)
 
     var elapsed: TimeInterval {
-      recorded + (since.map { Date().timeIntervalSince($0) } ?? 0)
+      recorded + (since.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0)
     }
   }
 
@@ -121,7 +122,13 @@ final class AudioRecorderModule: NSObject, LynxContextModule, AVAudioRecorderDel
   deinit {
     for observer in observers { NotificationCenter.default.removeObserver(observer) }
     timer?.cancel()
-    recording?.recorder.stop()
+    // The page closed mid-recording: nobody can have the clip, and the next
+    // page shouldn't inherit the recording's session.
+    if let current = recording {
+      current.recorder.stop()
+      current.recorder.deleteRecording()
+      restore(current.previous)
+    }
   }
 
   // MARK: - Permission
@@ -244,7 +251,7 @@ final class AudioRecorderModule: NSObject, LynxContextModule, AVAudioRecorderDel
             "busy", "The microphone is in use: another app may be recording, or a call is on."))
         return
       }
-      current.since = Date()
+      current.since = ProcessInfo.processInfo.systemUptime
       self.recording = current
       callback([:])
     }
@@ -266,9 +273,10 @@ final class AudioRecorderModule: NSObject, LynxContextModule, AVAudioRecorderDel
     queue.async {
       if let current = self.recording {
         self.recording = nil
-        self.release(current)
+        // Stopped before the session is let go, which would stop it anyway.
         current.recorder.stop()
         current.recorder.deleteRecording()
+        self.release(current)
       }
       self.ended = nil
       callback([:])
@@ -331,7 +339,10 @@ final class AudioRecorderModule: NSObject, LynxContextModule, AVAudioRecorderDel
   }
 
   /// Puts the audio session back as the recording found it, and lets the
-  /// app that was playing (music, a podcast) carry on.
+  /// app that was playing (music, a podcast) carry on. Called once the
+  /// recorder has stopped. Deactivating also stops what this app plays
+  /// through the session, but the shell plays nothing through it itself, and
+  /// another app's music resuming after a voice note matters more.
   private func restore(
     _ previous: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)
   ) {
@@ -395,6 +406,9 @@ final class AudioRecorderModule: NSObject, LynxContextModule, AVAudioRecorderDel
     queue.async {
       guard let current = self.recording, current.recorder === recorder else { return }
       self.recording = nil
+      // Nobody can have a clip of it, so its file goes too.
+      current.recorder.stop()
+      current.recorder.deleteRecording()
       self.release(current)
       self.send(
         [

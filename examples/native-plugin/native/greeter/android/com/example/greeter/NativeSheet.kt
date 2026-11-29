@@ -40,6 +40,20 @@ class NativeSheet(context: LynxContext) : HostElementUI(context) {
         }
     }
 
+    /**
+     * The element is gone, but the Activity may not be: the sheet goes too, without a `close`, as
+     * the app removed it, and without coming back.
+     */
+    override fun destroy() {
+        open = false
+        val sheet = dialog
+        if (sheet != null && !closing) {
+            closing = true
+            sheet.dismiss()
+        }
+        super.destroy()
+    }
+
     private fun show() {
         val sheet =
             BottomSheetDialog(

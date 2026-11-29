@@ -29,6 +29,20 @@ final class NativeSheet: HostElementUI, UISheetPresentationControllerDelegate {
     }
   }
 
+  /// The app removed the element: the sheet goes too, without a `close`, as
+  /// the app removed it, and without coming back. On Lynx's removal of the
+  /// element from its parent, not on its view leaving the page's, which
+  /// `showChildren(in:)` itself does.
+  override func willMove(toSuperComponent newSuperUI: LynxUI<UIView>?) {
+    super.willMove(toSuperComponent: newSuperUI)
+    guard newSuperUI == nil else { return }
+    open = false
+    if let sheet, !dismissing {
+      dismissing = true
+      sheet.dismiss(animated: true) { [weak self] in self?.closed() }
+    }
+  }
+
   private func present() {
     guard var top = view().window?.rootViewController else { return }
     while let presented = top.presentedViewController { top = presented }

@@ -8,16 +8,16 @@
       "dir": "benchmarks/apps/angular-lynx",
       "sizes": {
         "main-thread": {
-          "raw": 601115,
-          "gzip": 184607
+          "raw": 610080,
+          "gzip": 187292
         },
         "background": {
           "raw": 47695,
-          "gzip": 16421
+          "gzip": 16423
         },
         "bundle": {
-          "raw": 775038,
-          "gzip": 345731
+          "raw": 790715,
+          "gzip": 350266
         }
       }
     },

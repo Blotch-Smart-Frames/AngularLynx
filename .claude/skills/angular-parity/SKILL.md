@@ -63,15 +63,18 @@ schematic option.
 
 ## 2. Find the Angular counterpart
 
-Pin the Angular version first. The docs and the source must be the version the repo uses:
+Pin the Angular version first. The docs and the source must be the version the audited checkout
+uses, which a branch may have changed. Read it from that checkout's lockfile, which works without
+`node_modules`. Never read it from the main checkout's installation, which may be another branch's:
 
 ```bash
-node -p "require('<src>/node_modules/@angular/core/package.json').version"
+node -p "require('<src>/package-lock.json').packages['node_modules/@angular/core'].version"
 ```
 
-(The detached worktree has no `node_modules`; read the version from the main checkout's, or from
-`package.json`'s range.) Then, for each item, find the closest thing Angular has. Look in this
-order, and stop at the first that settles it:
+Then, for each item, find the closest thing Angular has. The first two sources are for finding
+it: they search by major or show the latest release, so they can describe a later minor than the
+pinned one. Before a finding depends on what Angular has (that an API exists, its signature, its
+options, its defaults), confirm it in source 3 or 4, at the pinned version.
 
 1. **The Angular CLI MCP server's `search_documentation`**, with `version` set to the major. It
    searches angular.dev's index for that version and gives URLs to cite. Load it with
@@ -81,8 +84,8 @@ order, and stop at the first that settles it:
    guides (`https://angular.dev/guide/...`) and the style guide
    (`https://angular.dev/style-guide`). Read pages with the `web-fetch` agent (or WebFetch).
    angular.dev documents the latest release; for an older major, use `https://v<major>.angular.dev`.
-3. **The docs' source at the release's tag**, when a page isn't enough or the version matters.
-   Angular tags releases `v<version>` (`v22.3.1`; tags before 22 have no `v`), and each minor has
+3. **The docs' source at the release's tag**, to confirm what the first two found, at the pinned
+   version. Angular tags releases `v<version>` (`v22.3.1`; tags before 22 have no `v`), and each minor has
    a `<major>.<minor>.x` branch:
 
    ```bash
@@ -94,8 +97,10 @@ order, and stop at the first that settles it:
    `animations`, `i18n`, `zoneless.md`, ...), the style guide and error-handling advice under
    `best-practices/`, error codes under `reference/errors/`.
 4. **The installed type declarations**, for exact signatures, overloads and option names:
-   `node_modules/@angular/<package>/types/*.d.ts` (or `index.d.ts`). They're the version the repo
-   builds against, so they settle what a doc page leaves vague.
+   `node_modules/@angular/<package>/types/*.d.ts` (or `index.d.ts`) in the audited checkout. They
+   settle what a doc page leaves vague. A detached worktree has no `node_modules`: use the main
+   checkout's only when its `@angular/core/package.json` has the pinned version, and otherwise
+   read the package's source at the tag (`packages/<package>/src` in `angular/angular`).
 
 Where Angular has nothing for the concept, look at the packages the Angular team ships for the
 same job before deciding there's no counterpart:

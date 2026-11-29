@@ -13,7 +13,12 @@ import { CheckError, check, run, step } from '../process.ts';
 import { HTTP_DATA, serveStatic } from '../static-server.ts';
 import { runOnAndroidEmulator } from './android.ts';
 import { prepareIos, runOnIosSimulator } from './ios.ts';
-import { type NativeHost, parseShard, type Shard } from './maestro.ts';
+import {
+  flowsFor,
+  type NativeHost,
+  parseShard,
+  type Shard,
+} from './maestro.ts';
 import {
   buildFromBundle,
   loadNativePackage,
@@ -271,11 +276,27 @@ export const runNative = async ({
   // The shell first: it's what users ship, and its build is the step most
   // likely to break. A failure in one host still lets the other run, so one
   // CI run reports both.
-  const hosts = [
+  let hosts: ('shell' | 'explorer')[] = [
     ...(appDir ? (['shell'] as const) : []),
     ...(explorer ? (['explorer'] as const) : []),
   ];
   check(hosts.length > 0, 'Nothing to test: pass --app, --dist or both.');
+  // A shard can hold none of a host's flows when there are more shards than
+  // flows (Explorer has 8). Running that host would open nothing, and
+  // Explorer's bundle check would then report a deep link that never opened.
+  const empty = hosts.filter(
+    (kind) => flowsFor(platform, { kind }, shard).length === 0,
+  );
+  for (const kind of empty) {
+    console.log(
+      `Shard ${shard!.index} of ${shard!.count} holds none of ${HOST_NAMES[kind]}'s flows; skipping it.`,
+    );
+  }
+  hosts = hosts.filter((kind) => !empty.includes(kind));
+  check(
+    hosts.length > 0,
+    `Shard ${shard?.index} of ${shard?.count} holds no flows: use fewer shards.`,
+  );
   const requestLog = path.join(artifactsDir, `${platform}-requests.log`);
   const stopServers = await startServers(
     explorer ? bundleDir : undefined,

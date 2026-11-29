@@ -730,7 +730,7 @@ export const parseShard = (value: string): Shard | undefined => {
  */
 export const flowsFor = (
   platform: Platform,
-  host: NativeHost,
+  host: Pick<NativeHost, 'kind'>,
   shard?: Shard,
 ): Flow[] =>
   FLOWS.filter(

@@ -426,8 +426,8 @@ const valuesOf = (
 
 /**
  * A tap benchmark as a table: each row one session, AngularLynx and the other
- * app side by side, as median / p90 of every tap the app answered, with the
- * taps it missed. The update screen has a row per button.
+ * app side by side, as median / p90 of every tap the app answered, with how
+ * many it answered and missed. The update screen has a row per button.
  */
 export const TapTable = ({
   bench,
@@ -460,8 +460,9 @@ export const TapTable = ({
           const keep = (tap: Tap) =>
             button === undefined || tap.button === button;
           /**
-           * Of the taps the app answered, and how many it never did, so a
-           * tap with no change on screen doesn't just drop out.
+           * Of the taps the app answered, how many those were and how many
+           * it never answered, so the sample size shows and a tap with no
+           * change on screen doesn't just drop out.
            */
           const frame = (app: string) => {
             const answered = valuesOf(
@@ -473,7 +474,11 @@ export const TapTable = ({
             const missed =
               session.taps.filter((tap) => tap.app === app && keep(tap))
                 .length - answered.length;
-            return `${medianAndP90(answered)}${missed > 0 ? ` (${missed} missed)` : ''}`;
+            const counts =
+              missed > 0
+                ? `${answered.length} answered, ${missed} missed`
+                : `${answered.length} taps`;
+            return `${medianAndP90(answered)} (${counts})`;
           };
           const stalled = (app: string) =>
             medianAndP90(
@@ -557,8 +562,8 @@ export const TapCaption = () => {
     <p className={styles['caption']}>
       {devices.join(', ')}, iOS {builds.join(', ')},{' '}
       {dateRange(taps.map((tap) => tap.timestamp))}. Median / p90 of every tap
-      the app answered, in milliseconds unless it says frames; a tap that never
-      changed the screen is counted as missed. Each row is one session, the two
+      the app answered, in milliseconds unless it says frames, with how many taps
+      that was; a tap that never changed the screen is counted as missed. Each row is one session, the two
       apps launched in turn. Release builds.{' '}
       <a href="/guide/benchmarks#responding-to-a-tap">How we measured</a>
     </p>

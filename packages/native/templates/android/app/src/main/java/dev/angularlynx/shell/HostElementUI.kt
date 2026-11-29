@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import com.lynx.tasm.behavior.LynxContext
 import com.lynx.tasm.behavior.TouchEventDispatcher
+import com.lynx.tasm.behavior.ui.LynxBaseUI
 import com.lynx.tasm.behavior.ui.LynxUI
 import com.lynx.tasm.behavior.ui.UIGroup
 import com.lynx.tasm.behavior.ui.UIShadowProxy
@@ -56,12 +57,17 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
         frame = null
         hosted.removeView(mView)
         (hosted.parent as? ViewGroup)?.removeView(hosted)
-        when (val parent = parent) {
+        val parent = parent as? LynxBaseUI
+        // A flattened parent (a plain <view> Lynx draws without a view of its own) has no view
+        // to hold the element's: Lynx put it in the draw parent's, its nearest ancestor with a
+        // view (LynxUIOwner.insertIntoDrawList), so it goes back there.
+        val drawParent = if (parent?.isFlatten == true) parent.drawParent else parent
+        when (drawParent) {
             // With a box-shadow, Lynx wraps the element in a proxy that draws the shadow and holds
             // the element's view alone, and whose insertView() hands the view to the element.
-            is UIShadowProxy -> parent.view.addView(mView, 0)
+            is UIShadowProxy -> drawParent.view.addView(mView, 0)
             // Not the parent's insertView(), which counts the siblings shown elsewhere too.
-            is UIGroup<*> -> parent.view.addView(mView, indexAmongAttached(parent.view))
+            is UIGroup<*> -> drawParent.view.addView(mView, indexAmongAttached(drawParent.view))
         }
         requestLayout()
     }

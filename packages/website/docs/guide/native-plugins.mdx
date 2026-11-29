@@ -91,22 +91,37 @@ Put them in `android/res`, laid out as a module's `src/main/res`: `values/colors
 - So they're in the app's `R`, whose package is the shell's.
 - `resDir` names another folder, if yours isn't `android/res`.
 
+A color state list in `res/color/`, using a color from `res/values/colors.xml`:
+
+```xml title="native/greeter/android/res/color/greeter_switch_thumb.xml"
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/greeter_accent" android:state_checked="true" />
+    <item android:color="#FFECECEC" />
+</selector>
+```
+
+The element's code reads it through the shell's `R`:
+
 ```kotlin title="native/greeter/android/com/example/greeter/NativeSwitch.kt"
 import androidx.core.content.ContextCompat
 import dev.angularlynx.shell.R
 
-// In createView():
-thumbTintList = ContextCompat.getColorStateList(context, R.color.greeter_switch_thumb)
+override fun createView(context: Context): Switch =
+    Switch(context).apply {
+        thumbTintList = ContextCompat.getColorStateList(context, R.color.greeter_switch_thumb)
+    }
 ```
 
 ### Name the resources after the plugin
+
+{/* cspell:ignore xcstrings stringsdict */}
 
 An app has one asset catalog, one top folder and one `R`. A color set, a file or a resource of the same name as one of the shell's (`LaunchBackground`, `Info.plist`, `Assets.car`, `window_background`, `app_name`, …) or another plugin's would replace it or fail the build.
 
 - The build stops before then, and names the file and the name.
 - Give them a prefix of your own, such as `GreeterAccent` and `greeter_accent`.
 - A plugin can define its own resource again under other qualifiers, which is how it has a night color.
-- On iOS, names differing only in capitals clash too, as a Mac's disk doesn't tell them apart. On Android, a resource file is named in lowercase, digits and `_`, as `R` names it: `greeter_badge.xml`, not `GreeterBadge.xml`.
+- On iOS, names differing only in capitals clash too, as a Mac's disk doesn't tell them apart. A string catalog (`Greeter.xcstrings`) can't share its table's name with a `.strings` or `.stringsdict` file either. On Android, a resource file is named in lowercase, digits and `_`, as `R` names it: `greeter_badge.xml`, not `GreeterBadge.xml`.
 
 ## Write a module
 

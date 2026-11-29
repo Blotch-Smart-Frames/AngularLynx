@@ -572,10 +572,24 @@ export const FLOWS: readonly Flow[] = [
   {
     file: 'wifi.yaml',
     description:
-      "reads the phone's Wi-Fi network, after iOS asks for the person's location",
+      "reads the phone's Wi-Fi network, after asking for the person's location",
     // Only the app's own builds have the Wi-Fi module, and only with
     // angular.json's wifi, which the harness sets. Lynx Explorer has none,
     // and answers unavailable.
+    only: { host: 'shell' },
+    // Through the canvas page, as linking.yaml.
+    deviceFault: stalledMetalCompiler,
+  },
+  {
+    file: 'geolocation.yaml',
+    description:
+      'finds the phone where the simulator is, after the location prompt',
+    // Only the app's own builds have the geolocation module, and only with
+    // permissions.location, which the harness asks for. Lynx Explorer has
+    // none, and rejects with unavailable. It shares the location prompt
+    // with wifi.yaml: it sees the coordinates at once when wifi.yaml's read
+    // answered it earlier in the session, and answers it itself otherwise,
+    // as on a shard of its own.
     only: { host: 'shell' },
     // Through the canvas page, as linking.yaml.
     deviceFault: stalledMetalCompiler,
@@ -675,6 +689,16 @@ export const FLOWS: readonly Flow[] = [
     deviceFault: stalledMetalCompiler,
   },
   {
+    file: 'camera.yaml',
+    description:
+      "opens LynxImagePicker's camera, which the Simulator's shell says it has no camera for",
+    // Only the app's own iOS build: Lynx Explorer has no picker module, and
+    // Android's camera is the emulator's camera app, behind a permission
+    // prompt (see camera.yaml).
+    only: { platform: 'ios', host: 'shell' },
+    deviceFault: stalledMetalCompiler,
+  },
+  {
     file: 'calendar.yaml',
     description: "opens LynxCalendar's event editor and cancels it",
     // Only the app's own iOS build: Lynx Explorer has no calendar module,
@@ -682,6 +706,17 @@ export const FLOWS: readonly Flow[] = [
     // open the editor in.
     only: { platform: 'ios', host: 'shell' },
     deviceFault: slowEventEditorLaunch,
+  },
+  {
+    file: 'record-audio.yaml',
+    description:
+      'records from the microphone with LynxAudioRecorder, after asking for it',
+    // Only the app's own builds have the audio recorder module, and only
+    // with angular.json's permissions.microphone, which the harness sets.
+    // Lynx Explorer answers unavailable.
+    only: { host: 'shell' },
+    // Through the canvas page, as motion.yaml.
+    deviceFault: stalledMetalCompiler,
   },
   {
     file: 'save-photo.yaml',
@@ -704,12 +739,41 @@ export const LIBRARY_PHOTO = path.join(
   'packages/e2e/native/photo.jpg',
 );
 
-/** The flows to run on a platform's host. */
-export const flowsFor = (platform: Platform, host: NativeHost): Flow[] =>
+/**
+ * One of `count` parts of a host's flows, numbered from 1, for CI to run on
+ * that many machines at once (`run-native.ts --shard 1/2`). Every opt-in
+ * feature adds flows, and on one simulator the iOS job's flows ran into its
+ * limit (#1028).
+ */
+export type Shard = { readonly index: number; readonly count: number };
+
+/** Reads `--shard`'s `<index>/<count>`, such as `1/2`. */
+export const parseShard = (value: string): Shard | undefined => {
+  const match = /^(\d+)\/(\d+)$/.exec(value);
+  if (!match) {
+    return undefined;
+  }
+  const [index, count] = [Number(match[1]), Number(match[2])];
+  return index >= 1 && index <= count ? { index, count } : undefined;
+};
+
+/**
+ * The flows to run on a platform's host, or on its `shard`. A shard takes
+ * every `count`th flow rather than a run of them, so a new flow, added at the
+ * end, goes to whichever shard is next, and the slow flows (the canvas
+ * page's and the system sheets') spread across the shards.
+ */
+export const flowsFor = (
+  platform: Platform,
+  host: Pick<NativeHost, 'kind'>,
+  shard?: Shard,
+): Flow[] =>
   FLOWS.filter(
     ({ only }) =>
       (only?.platform === undefined || only.platform === platform) &&
       (only?.host === undefined || only.host === host.kind),
+  ).filter(
+    (_, position) => !shard || position % shard.count === shard.index - 1,
   );
 
 /**

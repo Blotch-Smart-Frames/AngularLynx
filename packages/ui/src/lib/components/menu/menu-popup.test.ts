@@ -587,12 +587,15 @@ describe('UiMenuPopup', () => {
   });
 
   describe('when it closes before it has opened', () => {
-    it('stops before the anchor is measured', async () => {
+    it('stops before the anchor is measured, and hides its rows', async () => {
       const rendered = await renderPopup();
+      const rows = new MenuRows();
+      rendered.host.rows.set(rows);
       rendered.held.anchor = true;
 
       rendered.host.open.set(true);
       await waitForUpdate();
+      expect(rows.shown()).toBe(true);
       rendered.host.open.set(false);
       await waitForUpdate();
       rendered.release();
@@ -601,6 +604,8 @@ describe('UiMenuPopup', () => {
 
       expect(rendered.overlay().getAttribute('visible')).toBe('false');
       expect(rendered.host.closed).not.toHaveBeenCalled();
+      // A submenu reads this to tell whether the menu it's in is open.
+      expect(rows.shown()).toBe(false);
     });
 
     it('stops while the overlay lays out, and reports it closed', async () => {
@@ -750,8 +755,8 @@ describe('UiMenuPopup', () => {
       await after(SUBMENU_REST_DELAY);
       expect(row.choose).not.toHaveBeenCalled();
 
-      // Nor once a row is added before it, which moves it from under the
-      // finger.
+      // Nor once the app adds a row meanwhile: the rows may have moved, and
+      // the menu can't tell which until it measures them again.
       menuRows.add(row);
       rendered.host.popup().dragTo(ON_ITEM);
       await settle();

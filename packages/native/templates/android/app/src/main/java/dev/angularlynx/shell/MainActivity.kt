@@ -176,13 +176,41 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         imagePicked = null
         done(uri)
     }
+    // angular-lynx:image-picker-camera
+    // The camera app behind LynxImagePicker's source: 'camera', registered as
+    // the Photo Picker is. Only an app with permissions.camera keeps these
+    // lines (@blotch/angular-lynx-native's android/project.ts).
+    private var photoTaken: ((Boolean) -> Unit)? = null
+    private val camera = registerForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val done = photoTaken ?: return@registerForActivityResult
+        photoTaken = null
+        done(taken)
+    }
+    // /angular-lynx:image-picker-camera
     private val imagePickerHost = object : ImagePickerModule.Host {
         override fun pickImage(done: (Uri?) -> Unit): Boolean {
             if (imagePicked != null) return false
+            // angular-lynx:image-picker-camera
+            // One of the two at a time, as takePicture checks the other way.
+            if (photoTaken != null) return false
+            // /angular-lynx:image-picker-camera
             imagePicked = done
             imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             return true
         }
+
+        // angular-lynx:image-picker-camera
+        override fun takePicture(output: Uri, done: (Boolean) -> Unit): Boolean {
+            if (photoTaken != null || imagePicked != null) return false
+            // Throws ActivityNotFoundException before anything is kept, so a
+            // phone without a camera app can try again.
+            camera.launch(output)
+            photoTaken = done
+            return true
+        }
+
+        override val permissions: PermissionHost get() = permissionHost
+        // /angular-lynx:image-picker-camera
     }
 
     // Android's permission prompt, which the modules that need a runtime
@@ -203,6 +231,8 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             permissionPrompt.launch(names)
             return true
         }
+
+        override fun canAskAgain(name: String): Boolean = shouldShowRequestPermissionRationale(name)
     }
 
     // The document picker and save screen behind LynxFilePicker (see
@@ -379,11 +409,12 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             registerModule(BiometricsModule.NAME, BiometricsModule::class.java, this@MainActivity)
             // /angular-lynx:biometrics
             // Saving to the photo library behind LynxPhotoLibrary
-            // (PhotoLibraryModule.kt). Only an app with permissions.savePhotos
-            // keeps these lines and the module (@blotch/angular-lynx-native's
-            // android/project.ts).
+            // (PhotoLibraryModule.kt), which asks for the storage permission
+            // through this activity on Android 7 to 9. Only an app with
+            // permissions.savePhotos keeps these lines and the module
+            // (@blotch/angular-lynx-native's android/project.ts).
             // angular-lynx:photo-library
-            registerModule(PhotoLibraryModule.NAME, PhotoLibraryModule::class.java, null)
+            registerModule(PhotoLibraryModule.NAME, PhotoLibraryModule::class.java, permissionHost)
             // /angular-lynx:photo-library
             // The code scanner behind LynxBarcodeScanner
             // (BarcodeScannerModule.kt), which opens over this activity. Only
@@ -419,6 +450,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // and Play's advertising ID library.
             registerModule(TrackingModule.NAME, TrackingModule::class.java, null)
             // /angular-lynx:tracking
+            // angular-lynx:audio-recorder
+            // The microphone's recorder behind LynxAudioRecorder
+            // (AudioRecorderModule.kt), which asks for RECORD_AUDIO through
+            // this activity's prompt. An app whose angular.json doesn't set
+            // permissions.microphone is built without the module and these
+            // lines.
+            registerModule(AudioRecorderModule.NAME, AudioRecorderModule::class.java, permissionHost)
+            // /angular-lynx:audio-recorder
             // angular-lynx:nfc
             // NFC reader mode behind LynxNfc (NfcModule.kt), in this activity.
             // An app whose angular.json doesn't set permissions.nfc is built
@@ -427,9 +466,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // /angular-lynx:nfc
             // angular-lynx:wifi
             // The Wi-Fi network reads and joins behind LynxWifi
-            // (WifiModule.kt). An app whose angular.json doesn't set wifi is
-            // built without the module and these lines.
-            registerModule(WifiModule.NAME, WifiModule::class.java, null)
+            // (WifiModule.kt), which asks for the location a read needs
+            // through this activity's prompt. An app whose angular.json
+            // doesn't set wifi is built without the module and these lines.
+            registerModule(WifiModule.NAME, WifiModule::class.java, permissionHost)
             // /angular-lynx:wifi
             // The motion sensors, the compass and shakes behind LynxMotion
             // (MotionModule.kt), which stop while this activity is paused. An
@@ -462,6 +502,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             optionalModule(BLUETOOTH_MODULE_CLASS)?.let {
                 registerModule(BLUETOOTH_MODULE, it, permissionHost)
             }
+            // angular-lynx:geolocation
+            // Where the phone is, behind LynxGeolocation
+            // (GeolocationModule.kt), which asks for the location
+            // permissions through this activity. An app whose angular.json
+            // doesn't set permissions.location is built without the module
+            // and these lines.
+            registerModule(GeolocationModule.NAME, GeolocationModule::class.java, permissionHost)
+            // /angular-lynx:geolocation
             // <canvas>'s WebGL (WebGLModule.kt), which the runtime calls from
             // the main thread, where Angular runs: main-thread modules let
             // it get its answers synchronously, with lynx.module(name). Lynx

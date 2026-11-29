@@ -253,13 +253,15 @@
       "properties": {
         "camera": {
           "type": "string",
-          "description": "Why the app uses the camera: iOS shows it the first time the app opens the camera. It also turns on LynxBarcodeScanner: without it, the app has no scanner code at all. Android's scanner runs in Google Play services and needs no permission, but Android still declares the camera."
+          "description": "Why the app uses the camera: iOS shows it the first time the app opens the camera. It also turns on LynxBarcodeScanner and LynxImagePicker's camera (pick({ source: 'camera' })): without it, the app has no scanner or camera code at all. Android's scanner runs in Google Play services and needs no permission, but Android still declares the camera, which it asks for before LynxImagePicker opens the camera app."
         },
         "microphone": {
-          "type": "string"
+          "type": "string",
+          "description": "Why the app records from the microphone with LynxAudioRecorder: iOS shows it the first time the app records (NSMicrophoneUsageDescription), and Android declares RECORD_AUDIO, which it asks for with its own message. Without it, the app has no audio recorder module."
         },
         "location": {
-          "type": "string"
+          "type": "string",
+          "description": "Why the app finds where the phone is while it's in use (LynxGeolocation): iOS shows it in the location prompt (NSLocationWhenInUseUsageDescription), and Android declares the coarse and fine location permissions, which it asks for at runtime. Without it, the app has no geolocation module."
         },
         "photos": {
           "type": "string",
@@ -267,7 +269,7 @@
         },
         "savePhotos": {
           "type": "string",
-          "description": "Why the app adds images and videos to the photo library: iOS shows it the first time LynxPhotoLibrary saves, or someone taps Save Image in LynxShare's share sheet. Without it, the app has no photo library module, and Save Image's reason is \"Saves the images you choose to your photo library.\" Android needs no permission (LynxPhotoLibrary saves from Android 10)."
+          "description": "Why the app adds images and videos to the photo library: iOS shows it the first time LynxPhotoLibrary saves, or someone taps Save Image in LynxShare's share sheet. Without it, the app has no photo library module, and Save Image's reason is \"Saves the images you choose to your photo library.\" Android 10 and later need no permission; Android 7 to 9 get the storage permissions, which LynxPhotoLibrary asks for on its first save."
         },
         "contacts": {
           "type": "string"

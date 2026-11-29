@@ -463,6 +463,22 @@ describe('the icon set', () => {
     for (const [, icon] of icons) expect(icon.body).not.toContain('<line');
   });
 
+  // Nor does it paint a round cap on a path too short to see, which is how
+  // a dot is often drawn (see icon-set.ts): a dot is a filled <circle>.
+  it('draws no dot as a path too short to see', () => {
+    const segment =
+      /<path d="M\s*([\d.]+)[ ,]([\d.]+)\s*(?:L\s*([\d.]+)[ ,]([\d.]+)|([hv])\s*(-?[\d.]+))\s*"/g;
+    for (const [, icon] of icons) {
+      for (const [, x1, y1, x2, y2, , delta] of icon.body.matchAll(segment)) {
+        const length =
+          delta === undefined
+            ? Math.hypot(Number(x2) - Number(x1), Number(y2) - Number(y1))
+            : Math.abs(Number(delta));
+        expect(length, icon.name).toBeGreaterThanOrEqual(1);
+      }
+    }
+  });
+
   it("puts an icon's body in the set's root <svg>", () => {
     expect(iconSvg(checkIcon)).toBe(
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',

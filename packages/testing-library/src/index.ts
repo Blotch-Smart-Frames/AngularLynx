@@ -21,6 +21,18 @@ export {
 } from './file-picker.js';
 export type { FakePickedFile, SavedFile } from './file-picker.js';
 export {
+  failImagePicker,
+  imagePickerRequests,
+  setPickedImage,
+  setTakenPhoto,
+} from './image-picker.js';
+export type {
+  FakeImage,
+  FakeImageSource,
+  ImagePickerRequest,
+  ImagePickFailure,
+} from './image-picker.js';
+export {
   cancelBarcodeScan,
   failBarcodeScan,
   queueBarcodeScan,
@@ -29,6 +41,14 @@ export type {
   BarcodeScanFailure,
   QueuedBarcodeScan,
 } from './barcode-scanner.js';
+export {
+  locationPrompts,
+  setLocation,
+  setLocationAnswer,
+  setLocationEnabled,
+  setLocationPermission,
+} from './geolocation.js';
+export type { FakeLocation, FakeLocationPermission } from './geolocation.js';
 export { addBluetoothDevice, setBluetoothState } from './bluetooth.js';
 export type {
   FakeBluetoothCharacteristic,
@@ -66,6 +86,19 @@ export type {
   CalendarSheetEvent,
   CalendarSheetFailure,
 } from './calendar.js';
+export {
+  audioRecording,
+  emitAudioLevel,
+  failAudioRecording,
+  interruptAudioRecording,
+  setMicrophonePermission,
+  setRecordedAudio,
+} from './audio-recorder.js';
+export type {
+  FakeAudioRecordingInfo,
+  FakeMicrophonePermission,
+  FakeRecordedAudio,
+} from './audio-recorder.js';
 export {
   failNfcSession,
   nfcSession,

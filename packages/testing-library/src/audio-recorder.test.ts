@@ -9,6 +9,7 @@
 
 import { Component, inject, signal } from '@angular/core';
 import {
+  type AudioClip,
   AudioRecorderError,
   type AudioRecording,
   LYNX_ELEMENTS,
@@ -86,6 +87,35 @@ class VoiceNote {
       );
     }
   }
+}
+
+/** Stops a note without reading it, so a spec can read it later. */
+@Component({
+  selector: 'kept-note',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <view (bindtap)="record()"><text>Record</text></view>
+    <view (bindtap)="keep()"><text>Keep</text></view>
+    <view (bindtap)="read()"><text>Read</text></view>
+    <text>Kept: {{ bytes() }}</text>
+  `,
+})
+class KeptNote {
+  readonly #recorder = inject(LynxAudioRecorder);
+  #recording?: AudioRecording;
+  #clip?: AudioClip;
+  readonly bytes = signal('');
+
+  record = async () => {
+    this.#recording = await this.#recorder.start();
+  };
+  keep = async () => {
+    this.#clip = await this.#recording!.stop();
+  };
+  read = async () => {
+    const blob = await this.#clip!.blob();
+    this.bytes.set(new Uint8Array(await blob.arrayBuffer()).join(','));
+  };
 }
 
 const tap = async (text: string) => {
@@ -252,29 +282,16 @@ describe('LynxAudioRecorder under the testing library', () => {
     ]);
   });
 
-  it('keeps the bytes a clip was recorded with', () => {
-    const threadGlobals: { NativeModules?: Record<string, unknown> } = {};
-    installAudioRecorderModule(threadGlobals);
-    type Done = (answer: Record<string, unknown>) => void;
-    const module = threadGlobals.NativeModules!['AngularLynxAudioRecorder'] as {
-      audio: { bytes?: Uint8Array };
-      start(options: object, done: Done): void;
-      stop(done: Done): void;
-      read(options: object, done: Done): void;
-    };
-    const bytes = new Uint8Array([7, 8, 9]);
-    module.audio = { bytes };
-    let clip: { uri: string } | undefined;
-    module.start({ recording: 1 }, () => {});
-    module.stop((answer) => {
-      clip = answer['clip'] as { uri: string };
-    });
+  it('keeps the bytes a clip was recorded with', async () => {
+    // A Buffer's slice() shares its memory, so it's the harder case.
+    const bytes = Buffer.from([7, 8, 9]);
+    setRecordedAudio({ bytes });
+    await render(KeptNote);
+    await tap('Record');
+    await tap('Keep');
     bytes[0] = 1;
-    let base64: unknown;
-    module.read({ uri: clip!.uri }, (answer) => {
-      base64 = answer['base64'];
-    });
-    expect(base64).toBe(btoa('\x07\x08\x09'));
+    await tap('Read');
+    expect(screen.getByText('Kept: 7,8,9')).toBeInTheDocument();
   });
 
   it('says what it needs outside the environment', () => {

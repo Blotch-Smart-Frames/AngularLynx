@@ -136,7 +136,8 @@ export const installAudioRecorderModule = (threadGlobals: {
     const name = `recording-${++module.clips}.${mimeType === 'audio/mp4' ? 'm4a' : 'audio'}`;
     const uri = `file:///fake/recordings/${name}`;
     // A copy, so a spec changing its array afterwards can't change this clip.
-    module.files.set(uri, bytes.slice());
+    // Not slice(): a Buffer's slice() shares its memory.
+    module.files.set(uri, new Uint8Array(bytes));
     return {
       uri,
       name,

@@ -1234,15 +1234,18 @@ export const checkIosResources = (
     const catalogs = new Set<string>();
     for (const { relative } of listFiles(sourceDir)) {
       const parts = relative.split('/');
+      const bundle = parts.findIndex((part) => part.endsWith('.bundle'));
       const catalog = parts.findIndex((part) => part.endsWith('.xcassets'));
-      if (catalog !== -1) {
+      // A catalog inside a `.bundle` is part of the bundle, which Xcode
+      // copies whole without compiling it, so its assets aren't the app's:
+      // it counts only as the bundle's name at the top of the app.
+      if (catalog !== -1 && (bundle === -1 || catalog < bundle)) {
         catalogs.add(parts.slice(0, catalog + 1).join('/'));
         continue;
       }
       const name = bundledName(parts);
       if (name === undefined) continue;
       const file = path.posix.join(label, relative);
-      const bundle = parts.findIndex((part) => part.endsWith('.bundle'));
       const root =
         bundle === -1
           ? undefined

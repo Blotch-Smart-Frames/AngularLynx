@@ -697,6 +697,23 @@ describe('checkIosResources', () => {
     );
   });
 
+  it("counts a catalog inside a .bundle as the bundle's, not the app's assets", () => {
+    plugin('native/kit', only('ios', {}), {
+      'ios/Kit.bundle/Brand.xcassets/Contents.json': '{}',
+      'ios/Kit.bundle/Brand.xcassets/LaunchBackground.colorset/Contents.json':
+        '{}',
+    });
+    expect(() => checkIosResources(read('native/kit'), appDir())).not.toThrow();
+    plugin('native/other', only('ios', {}), {
+      'ios/Kit.bundle/a.png': '',
+    });
+    expect(() =>
+      checkIosResources(read('native/kit', 'native/other'), appDir()),
+    ).toThrow(
+      'The native plugin file other/ios/Kit.bundle/a.png is copied into the app as Kit.bundle, as the plugin file kit/ios/Kit.bundle/Brand.xcassets/Contents.json is.',
+    );
+  });
+
   it("refuses two plugins' assets or files of the same name, and passes the rest", () => {
     plugin('native/a', only('ios', {}), {
       'ios/A.swift': '',

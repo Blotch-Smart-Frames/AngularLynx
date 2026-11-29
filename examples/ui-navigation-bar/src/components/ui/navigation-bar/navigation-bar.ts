@@ -211,7 +211,9 @@ const historyOf = (injector: Injector): LynxLocationStrategy | null => {
                button named by the title: a <view> isn't one by default, so
                screen readers would read only the text, with nothing to say
                it opens anything. It stays the screen's heading where the
-               platform reads more than one trait.
+               platform reads more than one trait, and Android's through
+               accessibility-heading, which TalkBack's headings navigation
+               reads (Android takes one trait, so the header trait is iOS's).
 
                The title shortens and the chevron keeps its width, so a
                long title ends with "…" and the chevron still shows.
@@ -227,6 +229,7 @@ const historyOf = (injector: Injector): LynxLocationStrategy | null => {
             accessibility-traits="button"
             [accessibility-label]="title()"
             [lynxAccessibilityTraits]="{ header: true }"
+            accessibility-heading="true"
             (bindtouchstart)="pressTitle(true)"
             (bindtouchend)="pressTitle(false)"
             (bindtouchcancel)="pressTitle(false)"
@@ -246,6 +249,7 @@ const historyOf = (injector: Injector): LynxLocationStrategy | null => {
           <text
             [text-maxline]="1"
             accessibility-traits="header"
+            accessibility-heading="true"
             [class]="titleClass()"
             >{{ title() }}</text
           >

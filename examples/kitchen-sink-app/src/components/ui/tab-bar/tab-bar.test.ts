@@ -255,7 +255,13 @@ describe('UiTabBar', () => {
     const { container, componentRef } = await render(UiTabBar);
     // Rendered on its own, the bar's host is the root the test renders into.
     const bar = container;
-    expect(bar.getAttribute('accessibility-traits')).toBe('tabbar');
+    // UIKit's tab bar trait is on the row of tabs, not on the bar around it:
+    // VoiceOver takes each view directly in a tab bar for a tab, and read
+    // the row as an unlabeled button over the whole bar.
+    expect(bar.getAttribute('accessibility-traits')).toBeNull();
+    expect(bar.firstElementChild?.getAttribute('accessibility-traits')).toBe(
+      'tabbar',
+    );
     expect(bar.classList).toContain('flex-row');
     expect(bar.classList).toContain('pb-safe');
     expect(bar.classList).toContain('border-t');
@@ -275,6 +281,11 @@ describe('UiTabBar', () => {
       // of the row.
       expect(tab(label).getAttribute('accessibility-element')).toBe('true');
       expect(tab(label).classList).toContain('flex-1');
+      // The label is in the tab's own, so it isn't read again after it
+      // (Android doesn't take an element's children as part of it).
+      expect(labelOf(label).getAttribute('accessibility-element')).toBe(
+        'false',
+      );
     }
   });
 
@@ -351,6 +362,7 @@ describe('UiTabBar', () => {
     expect(badge()?.textContent).toBe('3');
     expect(badge()?.parentElement?.classList).toContain('bg-destructive');
     expect(tab('Inbox').getAttribute('accessibility-label')).toBe('Inbox, 3');
+    expect(badge()?.getAttribute('accessibility-element')).toBe('false');
 
     host.inboxBadge.set('New');
     await waitForUpdate();
@@ -408,7 +420,7 @@ describe('UiTabBar', () => {
       providers: [provideRouter(routes)],
     });
     expect([...container.querySelectorAll('.mt-1')]).toEqual([
-      container.querySelector('[accessibility-traits="tabbar"]'),
+      container.querySelector('[accessibility-traits="tabbar"]')!.parentElement,
     ]);
     expect([...container.querySelectorAll('.pt-4')]).toEqual([
       container.querySelector('[accessibility-label="Home"]'),

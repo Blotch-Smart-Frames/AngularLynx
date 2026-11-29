@@ -178,51 +178,6 @@ const JS_ERROR_PATTERN =
   /\[lynx\].*\b(Uncaught|TypeError|ReferenceError|SyntaxError|RangeError|lynx_console.*error|js error)/i;
 
 /**
- * Restarts the simulator's Photos daemon (assetsd), which launchd starts
- * again at once, so it begins with the library photo added and the app's
- * add-only access granted, as it would on a later boot.
- *
- * On GitHub's iOS 27.2 Simulator, the daemon that ran through the boot, the
- * library photo's import and the grant took save-photo.yaml's add and never
- * answered it in 21 of the 33 iOS jobs from 2026-11-27 to 2026-11-29 (#1041),
- * where a restarted simulator's daemon answered 18 times out of 21. The add
- * is the first the app sends, at the end of the session, so nothing in the
- * flows tells it apart from a daemon that's merely slow. If launchctl fails,
- * the flows run anyway, and unansweredPhotoSave (maestro.ts) still restarts
- * the simulator when the save goes unanswered.
- */
-const restartPhotosDaemon = async (udid: string, logFile: string) => {
-  const launchctl = (args: string[]) =>
-    runAllowFailure('xcrun', ['simctl', 'spawn', udid, 'launchctl', ...args], {
-      cwd: process.cwd(),
-      logFile,
-      echo: false,
-      timeout: { ms: 60_000 },
-    });
-  const pid = async () =>
-    /^(\d+)\s+\S+\s+com\.apple\.assetsd$/m.exec(
-      (await launchctl(['list'])).output,
-    )?.[1];
-  const before = await pid();
-  const stopped = await launchctl(['stop', 'com.apple.assetsd']);
-  try {
-    await waitFor(
-      'the Photos daemon to start again',
-      async () => {
-        const now = await pid();
-        return now !== undefined && now !== before;
-      },
-      { timeoutMs: 30_000, intervalMs: 1_000 },
-    );
-    console.log(`Restarted the Photos daemon (was ${before}).`);
-  } catch {
-    console.warn(
-      `The Photos daemon didn't restart (launchctl exited with code ${stopped.code}); running the flows anyway.`,
-    );
-  }
-};
-
-/**
  * How long the warm-up launch waits for the app's process to log its first
  * line. The slowest first launch seen took 25s before it did (see
  * {@link warmUpLaunch}); the limit leaves room for a slower one, and a
@@ -335,7 +290,6 @@ export const runOnIosSimulator = async ({
     // it in the prompt has reached the Photos daemon, right after it dropped
     // its cached authorizations for the new answer, and never been answered.
     await simctl(['privacy', udid, 'grant', 'photos-add', appId], logFile);
-    await restartPhotosDaemon(udid, logFile);
   }
 
   // The app's own log, for JavaScript errors and for debugging failures,

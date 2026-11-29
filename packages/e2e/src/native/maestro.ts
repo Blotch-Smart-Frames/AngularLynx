@@ -51,11 +51,17 @@ export type Flow = {
    * For a flow the device itself can hold up: reads the app's log after the
    * flow failed, and says what in it shows the device was at fault, or
    * returns undefined. The flow then runs once more in a new session (see
-   * {@link runFlows}), and fails the run only if it fails again. The log is
+   * {@link runFlows}), or as many times as {@link deviceFaultRetries} says,
+   * and fails the run only if it fails every time. The log is
    * the session's, so it can hold other flows' lines; `ran` is when this
    * flow ran, for a check that has to tell them apart.
    */
   readonly deviceFault?: DeviceFaultCheck;
+  /**
+   * How many times the flow runs again for a {@link deviceFault}, for a fault
+   * one more run may not clear. {@link DEVICE_FAULT_RETRIES} by default.
+   */
+  readonly deviceFaultRetries?: number;
 };
 
 /** When a flow ran, in milliseconds since the epoch. */
@@ -414,6 +420,15 @@ const PHOTO_CHANGE_REPLIED =
  * of the boot: the run that saved three times sent two more adds, and the daemon
  * never logged receiving them. So this asks for a restart, and the flow runs
  * again on a simulator booted afresh.
+ *
+ * What holds it up is the daemon rebuilding the library's thumbnails (the
+ * simulator's sample photos and the harness's): each stuck add came while it
+ * had started "Rebuilding thumbs for batch of 6 assets" and opened a
+ * VideoToolbox tile decompression session, which never finished, and each
+ * answered add came without one (#1041). That happened on the first boot in
+ * 21 of 33 iOS jobs from 2026-11-27 to 2026-11-29, and on the restarted one in
+ * 3 of 21, so save-photo.yaml runs again up to twice. Restarting only the daemon
+ * didn't help: it began the same rebuild.
  */
 export const unansweredPhotoSave: DeviceFaultCheck = (appLog, ran) => {
   const sent = new Map<string, { time: number; process: string }>();
@@ -708,6 +723,9 @@ export const FLOWS: readonly Flow[] = [
     // rejects with unavailable.
     only: { host: 'shell' },
     deviceFault: anyDeviceFault(unansweredPhotoSave, stalledMetalCompiler),
+    // Twice: a restarted simulator's Photos daemon still left the add
+    // unanswered 3 times in 21 (see unansweredPhotoSave).
+    deviceFaultRetries: 2,
   },
 ];
 
@@ -966,7 +984,8 @@ const DEVICE_LOST = /DeviceUnreachableException|Device became unreachable/;
  * failed. The same commit passed on a re-run. That counts every failure of
  * the session, not just the ones Maestro blamed on the device: the flows
  * before it can have failed on the same stall, as app.yaml did. A flow still
- * runs again at most {@link DEVICE_FAULT_RETRIES} times for either kind of
+ * runs again at most {@link DEVICE_FAULT_RETRIES} times (or its own
+ * {@link Flow.deviceFaultRetries}) for either kind of
  * device fault.
  */
 const DEVICE_LOST_RETRIES = 1;
@@ -1298,7 +1317,8 @@ export const runFlows = async (
       ) {
         continue;
       }
-      // One allowance per flow for both kinds of device fault, so a flow
+      // One allowance per flow (DEVICE_FAULT_RETRIES, or the flow's own
+      // deviceFaultRetries) for both kinds of device fault, so a flow
       // run again because Maestro lost the device doesn't get another run
       // when its log then shows a slow launch: a flow that fails twice
       // fails the run. The second failure is the one reported, as for any
@@ -1306,7 +1326,8 @@ export const runFlows = async (
       // first can be only Maestro's DeviceUnreachableException. (The first
       // stands only when the session ends before the flow runs again.)
       const retries = deviceFaultRetries.get(flow) ?? 0;
-      if (outcome.status === 'failed' && retries < DEVICE_FAULT_RETRIES) {
+      const allowed = flow.deviceFaultRetries ?? DEVICE_FAULT_RETRIES;
+      if (outcome.status === 'failed' && retries < allowed) {
         const fault = deviceLost
           ? 'Maestro lost the device in that session'
           : (simulatorLaunchFault(options.outputDir, flow) ??
@@ -1320,7 +1341,7 @@ export const runFlows = async (
           deviceFaultRetries.set(flow, retries + 1);
           deviceFaultFailures.set(flow, outcome);
           console.warn(
-            `! native/${flow.file} failed (${outcome.reason}), and ${reason}; running it again (${retries + 1} of ${DEVICE_FAULT_RETRIES}).`,
+            `! native/${flow.file} failed (${outcome.reason}), and ${reason}; running it again (${retries + 1} of ${allowed}).`,
           );
           deviceFaulted.push(flow);
           continue;

@@ -702,7 +702,7 @@ export const androidPluginsKotlin = (
   const modules = plugins.flatMap(({ android }) =>
     android.modules.map(
       ({ name, className }) =>
-        `        builder.registerModule(${kotlinString(name)}, ${className}::class.java, activity)`,
+        `        builder.registerModule(${kotlinString(name)}, ${kotlinName(className)}::class.java, activity)`,
     ),
   );
   const elements = plugins.flatMap(({ android }) =>
@@ -710,7 +710,7 @@ export const androidPluginsKotlin = (
       [
         `        builder.addBehavior(object : Behavior(${kotlinString(tag)}) {`,
         '            override fun createUI(context: LynxContext): LynxUI<*> =',
-        `                ${className}(context)`,
+        `                ${kotlinName(className)}(context)`,
         '        })',
       ].join('\n'),
     ),
@@ -742,6 +742,55 @@ export const androidPluginsKotlin = (
     '',
   ].join('\n');
 };
+
+/**
+ * Kotlin's hard keywords, which can't be an identifier, even a part of a
+ * qualified name, unless it's in backticks
+ * (https://kotlinlang.org/docs/keyword-reference.html). A Java package can
+ * have the ones Java doesn't reserve, such as `in`, `is`, `fun`, `object` and
+ * `when`.
+ */
+const KOTLIN_HARD_KEYWORDS: ReadonlySet<string> = new Set([
+  'as',
+  'break',
+  'class',
+  'continue',
+  'do',
+  'else',
+  'false',
+  'for',
+  'fun',
+  'if',
+  'in',
+  'interface',
+  'is',
+  'null',
+  'object',
+  'package',
+  'return',
+  'super',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'typealias',
+  'typeof',
+  'val',
+  'var',
+  'when',
+  'while',
+]);
+
+/**
+ * A qualified JVM class name as Kotlin source spells it, with the parts that
+ * are hard keywords in backticks: `com.example.in.Greeter` →
+ * ``com.example.`in`.Greeter``.
+ */
+const kotlinName = (qualified: string): string =>
+  qualified
+    .split('.')
+    .map((part) => (KOTLIN_HARD_KEYWORDS.has(part) ? `\`${part}\`` : part))
+    .join('.');
 
 /**
  * A Kotlin string literal, without templates.

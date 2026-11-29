@@ -591,6 +591,24 @@ describe('androidPluginsKotlin', () => {
     );
   });
 
+  it('escapes the parts of a class name that are Kotlin keywords', () => {
+    plugin(
+      'native/keywords',
+      only('android', {
+        packageName: 'com.example.in',
+        modules: { Greeter: 'GreeterModule' },
+        elements: { 'native-switch': 'com.example.object.when.NativeSwitch' },
+      }),
+    );
+    const kotlin = androidPluginsKotlin(read('native/keywords'));
+    expect(kotlin).toContain(
+      'builder.registerModule("Greeter", com.example.`in`.GreeterModule::class.java, activity)',
+    );
+    expect(kotlin).toContain(
+      '                com.example.`object`.`when`.NativeSwitch(context)',
+    );
+  });
+
   it('registers nothing without plugins, and still compiles', () => {
     expect(androidPluginsKotlin([])).toContain(
       'fun register(builder: LynxViewBuilder, activity: ComponentActivity) {}',

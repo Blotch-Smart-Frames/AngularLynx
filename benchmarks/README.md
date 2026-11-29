@@ -113,11 +113,15 @@ python3 harness/ios_tap_session.py --device <UDID> --rival react-lynx --handler 
 python3 harness/summarize_taps.py results/ios/tap-*.csv results/ios/update-*.csv results/ios/busy-*.csv results/ios/first-tap-*.csv
 
 # 8. The probe's frames against the frames iOS showed (SPEC.md, "Probe"): one
-#    run with Instruments' Display and Hitches instruments too, its traces kept
+#    run of the tap screen with Instruments' Display and Hitches instruments
+#    too, its traces kept. Both apps are built for the tap screen first: step
+#    7 left them on its last benchmark's
+ours=$(sh harness/build_ios_app.sh angular-lynx com.angularlynx.bench.angularlynx tap)
+rival=$(sh harness/build_ios_app.sh react-lynx com.angularlynx.bench.rival tap)
 python3 harness/ios_tap.py --device <UDID> --bench tap --runs 1 \
   --instrument Display --instrument Hitches --keep-traces <folder> \
-  --app angular-lynx=com.angularlynx.bench.angularlynx=<AngularLynx .app> \
-  --app react-lynx=com.angularlynx.bench.rival=<ReactLynx .app> \
+  --app angular-lynx=com.angularlynx.bench.angularlynx="$ours" \
+  --app react-lynx=com.angularlynx.bench.rival="$rival" \
   --out results/ios/probe-check/tap-<date>-react-lynx.csv
 python3 harness/ios_probe_check.py <folder>/*.trace
 ```

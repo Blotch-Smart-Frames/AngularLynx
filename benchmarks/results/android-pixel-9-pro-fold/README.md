@@ -110,7 +110,11 @@ What they show:
 (`scroll-2026-11-28-react-lynx.csv`, a row per swipe; one ReactLynx run
 found 9). Each swipe moves the finger up half the screen in 150 ms, four
 seconds apart. Medians over the runs, from `summarize.py` (each run's swipes
-added up first), and over every swipe for the 400 ms columns:
+added up first), and over every swipe for the 400 ms columns. The times are
+the app's (when it had each frame ready), not the screen's, and these runs
+were measured before `android_scroll.py` left out the frames SurfaceFlinger
+dropped for a newer one, so a rate a little over the display's 120 Hz is
+such frames or the app's own timing:
 
 |                                               | AngularLynx | ReactLynx  |
 | --------------------------------------------- | ----------- | ---------- |

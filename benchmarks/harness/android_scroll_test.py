@@ -86,9 +86,9 @@ class MotionsTest(unittest.TestCase):
 class QueryTest(unittest.TestCase):
     def test_trace_processors_csv(self):
         text = (
-            '"layer","expected","actual"\n'
-            '"TX - VRI-com.example/dev.angularlynx.shell.MainActivity#226",2147083906672,2147074561756\n'
-            '"TX - Splash",10,12\n'
+            '"layer","expected","actual","present"\n'
+            '"TX - VRI-com.example/dev.angularlynx.shell.MainActivity#226",2147083906672,2147074561756,"On-time Present"\n'
+            '"TX - Splash",10,12,"Late Present"\n'
         )
         self.assertEqual(
             android_scroll.parse_query_output(text),
@@ -97,6 +97,15 @@ class QueryTest(unittest.TestCase):
                 ("TX - Splash", 10, 12),
             ],
         )
+
+    def test_a_dropped_frame_is_not_counted(self):
+        text = '"layer","expected","actual","present"\n"TX - App",10,12,"Dropped Frame"\n"TX - App",20,21,"On-time Present"\n'
+        self.assertEqual(android_scroll.parse_query_output(text), [("TX - App", 20, 21)])
+
+    def test_the_trace_lasts_through_every_swipe(self):
+        # Eleven swipes of a second each, 4 s apart: 1.5 s to start, 55 s of
+        # swipes and gaps, and 4 s for the last fling.
+        self.assertEqual(android_scroll.trace_duration_ms(11, 4, 1000), 60_500)
 
     def test_the_layer_with_the_most_frames(self):
         rows = [("window", 1, 1), ("window", 2, 2), ("splash", 3, 3)]

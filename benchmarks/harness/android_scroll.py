@@ -19,9 +19,13 @@ as XCTest's first measure pass is in ios_scroll.py, and the next ten are
 measured.
 
 From the trace, each of the app's frames on its window's layer (the layer
-with the most frames) is its expected present time and its actual one
-(`expected_frame_timeline_slice` and `actual_frame_timeline_slice`, joined
-by their token). The frames are split into motions where nothing is
+with the most frames) is its expected present time and when the app had it
+ready for SurfaceFlinger, the end of its slice on the app's side of the
+frame timeline (`expected_frame_timeline_slice` and
+`actual_frame_timeline_slice`, joined by their token), not when the screen
+showed it: it measures the app's frames against their deadlines, which is
+where the apps differ, as both share the phone's SurfaceFlinger. A frame
+SurfaceFlinger dropped for a newer one was never shown, and isn't counted. The frames are split into motions where nothing is
 presented for over 250 ms; a motion under 150 ms or 15 frames is dropped
 (a caret, the status bar). A swipe that reaches the end of the rows loaded
 so far stops there, so its row is short: it's kept, as the same swipe is in
@@ -118,7 +122,7 @@ duration_ms: {duration}
 """
 DEVICE_TRACE = "/data/misc/perfetto-traces/android-scroll.pftrace"
 FRAMES_QUERY = """
-select a.layer_name as layer, e.ts + e.dur as expected, a.ts + a.dur as actual
+select a.layer_name as layer, e.ts + e.dur as expected, a.ts + a.dur as actual, a.present_type as present
 from actual_frame_timeline_slice a
 join expected_frame_timeline_slice e on a.surface_frame_token = e.surface_frame_token and a.upid = e.upid
 join process p on a.upid = p.upid
@@ -189,13 +193,21 @@ def app_frames(rows):
 
 def parse_query_output(text):
     """trace_processor_shell's CSV output (a header, then a row per frame)
-    as (layer, expected_ns, actual_ns) rows."""
+    as (layer, expected_ns, actual_ns) rows, without the frames
+    SurfaceFlinger dropped for a newer one, which never reached the screen."""
     reader = csv.DictReader(io.StringIO(text))
     return [
         (row["layer"], int(row["expected"]), int(row["actual"]))
         for row in reader
-        if row.get("expected") and row.get("actual")
+        if row.get("expected") and row.get("actual") and row.get("present") != "Dropped Frame"
     ]
+
+
+def trace_duration_ms(swipes, gap, swipe_ms):
+    """How long to record for: Perfetto's start, each swipe's own time (input
+    swipe returns once the finger has moved) and the gap after it, and a
+    margin for the last fling to finish."""
+    return int((1.5 + swipes * (gap + swipe_ms / 1000) + 4) * 1000)
 
 
 def find_trace_processor(given):
@@ -238,7 +250,7 @@ def run_once(device, trace_processor, package, activity, args, keep):
     width, height = screen_size(device)
     x = str(width // 2)
     swipes = args.swipes + 1
-    duration = int((swipes * args.gap + 4) * 1000)
+    duration = trace_duration_ms(swipes, args.gap, args.swipe_ms)
     device.shell("rm", "-f", DEVICE_TRACE, check=False)
     subprocess.run(
         [device.adb, "-s", device.serial, "shell", "perfetto", "--background", "--txt", "-c", "-", "-o", DEVICE_TRACE],

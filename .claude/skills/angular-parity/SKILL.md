@@ -236,15 +236,22 @@ say, quoted or linked, not a habit.
 
 **Configuration: angular.json, and no extra config files**
 
-An Angular project is configured in `angular.json`, through its builders' options. Angular has no
-per-feature config files beside the source, so an AngularLynx app shouldn't need one either
-(#1051, which moved native plugins out of `angular-lynx-plugin.json`). For each thing an app
-configures, check:
+An Angular project is configured in `angular.json`. The other files Angular uses are either a
+standard tool's own (`tsconfig.json`, `.postcssrc.json`) or named by an `angular.json` option,
+as `proxyConfig` names `proxy.conf.json`. Angular never finds a file of its own format by looking
+in a folder. That's the convention to follow, and the project has decided to hold AngularLynx to
+it: #1051 moved native plugins out of an `angular-lynx-plugin.json` in each plugin's folder, and
+gives the reasons. For each thing an app configures, check:
 
-- **It's a builder option**, declared in `packages/build/builders/*/schema.json`. Then the CLI
-  validates it before the build, editors complete it, and `configurations` and
-  `ng build --configuration` override it, as for any Angular option. A separate file gets none of
-  that, and is one more format to document and keep in step forever.
+- **It's in `angular.json`**: a builder option declared in `packages/build/builders/*/schema.json`,
+  or a workspace or project field Angular itself defines, such as the project's `i18n` block
+  (`sourceLocale`, `locales`), which `add-i18n` writes. Then the CLI validates it before the
+  build, editors complete it, and a builder option can be overridden in `configurations` and with
+  `ng build --configuration`. A separate file gets none of that, and is one more format to
+  document and keep in step forever.
+- **A file of Angular's or a standard tool's is fine**: one Angular's own docs tell you to create
+  (`proxy.conf.json`, referenced by `proxyConfig`), or one the tool reads itself
+  (`.postcssrc.json`, which `add-tailwind` writes as Angular CLI does).
 - **A list of things is an array of objects**, as Angular's own `assets` (`{ glob, input,
   output }`), `fileReplacements` (`{ replace, with }`) and `budgets` are, not a list of paths to
   files that each describe one.

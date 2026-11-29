@@ -767,11 +767,12 @@ const visibleEntries = (dir: string): readonly string[] =>
 
 /**
  * The resources a values file defines: each element of `<resources>`, and
- * each attribute a `<declare-styleable>` declares with its format or values
- * (one without is a use of an attribute defined elsewhere). A style's items,
- * an array's and a plural's are not resources, so only those two depths
- * count. Comments, CDATA and the XML declaration are taken out first, as
- * they may hold anything.
+ * each attribute a `<declare-styleable>` declares with its format or its
+ * `<enum>` or `<flag>` values. One with neither, `<attr name="tone"/>` or
+ * `<attr name="tone"></attr>`, is a use of an attribute defined elsewhere,
+ * as Android's resource compiler reads it. A style's items, an array's and
+ * a plural's are not resources, so only those depths count. Comments, CDATA
+ * and the XML declaration are taken out first, as they may hold anything.
  */
 const valueResources = (
   xml: string,
@@ -783,11 +784,22 @@ const valueResources = (
   );
   const found: AndroidResource[] = [];
   const open: string[] = [];
+  // The open styleable attribute with no format, until a value of its own
+  // shows that it declares the attribute; its closing tag ends it.
+  let undeclared: AndroidResource | undefined;
   for (const [, closing, tag, attributes, selfClosing] of text.matchAll(
     /<(\/?)([A-Za-z][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g,
   )) {
     if (closing) {
       open.pop();
+      undeclared = undefined;
+      continue;
+    }
+    const depth = open.length;
+    if (!selfClosing) open.push(tag!);
+    if (undeclared !== undefined && (tag === 'enum' || tag === 'flag')) {
+      found.push(undeclared);
+      undeclared = undefined;
       continue;
     }
     const attribute = (name: string): string | undefined =>
@@ -795,28 +807,32 @@ const valueResources = (
         .exec(attributes!)
         ?.slice(1)
         .find((value) => value !== undefined);
+    const styleableAttr =
+      depth === 2 && open[1] === 'declare-styleable' && tag === 'attr';
     const type =
-      open.length === 1
+      depth === 1
         ? tag === 'item'
           ? attribute('type')
           : (VALUE_TYPES[tag!] ?? tag)
-        : open.length === 2 &&
-            open[1] === 'declare-styleable' &&
-            tag === 'attr' &&
-            (attribute('format') !== undefined || !selfClosing)
+        : styleableAttr
           ? 'attr'
           : undefined;
     const name = attribute('name');
     // A name with a package (`android:text`) is that package's resource.
     if (
-      type !== undefined &&
-      !NOT_DEFINED.has(type) &&
-      name !== undefined &&
-      !name.includes(':')
+      type === undefined ||
+      NOT_DEFINED.has(type) ||
+      name === undefined ||
+      name.includes(':')
     ) {
-      found.push({ type, name: name.replace(/[.-]/g, '_'), file });
+      continue;
     }
-    if (!selfClosing) open.push(tag!);
+    const resource = { type, name: name.replace(/[.-]/g, '_'), file };
+    if (!styleableAttr || attribute('format') !== undefined) {
+      found.push(resource);
+    } else if (!selfClosing) {
+      undeclared = resource;
+    }
   }
   return found;
 };

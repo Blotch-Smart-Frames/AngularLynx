@@ -438,6 +438,25 @@ describe('androidResources', () => {
     ]);
   });
 
+  it("declares a styleable's attribute by its format or its values, not by how its tag closes", () => {
+    expect(
+      resources({
+        'res/values/attrs.xml': `<resources>
+            <declare-styleable name="Wave">
+              <attr name="tone"></attr>
+              <attr name="shade" />
+              <attr name="size" format="dimension"></attr>
+              <attr name="mode">
+                <enum name="calm" value="0" />
+                <enum name="rough" value="1" />
+              </attr>
+              <attr name="edges"><flag name="top" value="1" /></attr>
+            </declare-styleable>
+          </resources>`,
+      }).map(({ type, name }) => `${type}/${name}`),
+    ).toEqual(['styleable/Wave', 'attr/size', 'attr/mode', 'attr/edges']);
+  });
+
   it('rejects a file or folder Android reads no resources from', () => {
     expect(() => resources({ 'res/colors.xml': '' })).toThrow(
       'res/res/colors.xml is not in a resource folder, such as values/ or drawable/.',

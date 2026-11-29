@@ -1,4 +1,6 @@
 import {
+  existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -387,15 +389,20 @@ describe('RESERVED_TAGS', () => {
   });
 });
 
+/**
+ * A file's path from the project root, with `/` between the parts on every
+ * system, as the expectations spell them.
+ */
+const fromRoot = (file: string) =>
+  path.relative(root, file).split(path.sep).join('/');
+
 describe('pluginInputFiles', () => {
   it('lists every manifest and source file, sorted, for the input hash', () => {
     plugin('native/greeter', GREETER, {
       ...greeterFiles,
       'ios/Sub/NativeSwitch.swift': 'final class NativeSwitch {}',
     });
-    const files = pluginInputFiles(['native/greeter'], root).map((file) =>
-      path.relative(root, file),
-    );
+    const files = pluginInputFiles(['native/greeter'], root).map(fromRoot);
     expect(files).toEqual([
       'native/greeter/android/GreeterModule.kt',
       `native/greeter/${PLUGIN_MANIFEST}`,
@@ -412,11 +419,7 @@ describe('pluginInputFiles', () => {
       path.join(root, 'shared'),
       path.join(root, 'native/linked/ios'),
     );
-    expect(
-      pluginInputFiles(['native/linked'], root).map((file) =>
-        path.relative(root, file),
-      ),
-    ).toEqual([
+    expect(pluginInputFiles(['native/linked'], root).map(fromRoot)).toEqual([
       `native/linked/${PLUGIN_MANIFEST}`,
       'native/linked/ios/Shared.swift',
     ]);
@@ -434,10 +437,28 @@ describe('copyPluginSources', () => {
     const into = path.join(root, 'out/Plugins');
     mkdirSync(path.join(into, 'stale'), { recursive: true });
     copyPluginSources(read('native/greeter', 'native/no-ios'), 'ios', into);
-    expect(readFileSync(path.join(into, 'greeter/Linked.swift'), 'utf8')).toBe(
-      'final class GreeterModule {}',
+    const linked = path.join(into, 'greeter/Linked.swift');
+    expect(lstatSync(linked).isFile()).toBe(true);
+    expect(readFileSync(linked, 'utf8')).toBe('final class GreeterModule {}');
+    expect(existsSync(path.join(into, 'stale'))).toBe(false);
+  });
+
+  it('copies a linked folder as a folder of files', () => {
+    plugin('native/linked', only('ios', {}), { 'ios/Own.swift': '' });
+    mkdirSync(path.join(root, 'shared'));
+    writeFileSync(path.join(root, 'shared/Shared.swift'), 'struct Shared {}');
+    symlinkSync(
+      path.join(root, 'shared'),
+      path.join(root, 'native/linked/ios/Shared'),
     );
-    expect(() => readFileSync(path.join(into, 'stale'))).toThrow();
+    const into = path.join(root, 'out/Plugins');
+    copyPluginSources(read('native/linked'), 'ios', into);
+    expect(lstatSync(path.join(into, 'linked/Shared')).isDirectory()).toBe(
+      true,
+    );
+    expect(
+      readFileSync(path.join(into, 'linked/Shared/Shared.swift'), 'utf8'),
+    ).toBe('struct Shared {}');
   });
 });
 

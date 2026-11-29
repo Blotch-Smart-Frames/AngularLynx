@@ -1,6 +1,7 @@
 import {
-  cpSync,
+  copyFileSync,
   existsSync,
+  mkdirSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -497,7 +498,9 @@ export const pluginInputFiles = (
 /**
  * Copies each plugin's sources for `platform` into `<into>/<name>`, after
  * deleting what an earlier copy left there. Links are copied as the files
- * they point at, so the generated project holds no link into the app.
+ * they point at, so the generated project holds no link into the app: file
+ * by file, from listFiles, as cpSync's `dereference` follows a link only at
+ * the top of the copy and copies one below it as a link.
  *
  * @param plugins - From readNativePlugins.
  * @param platform - Which half of each plugin to copy.
@@ -512,11 +515,11 @@ export const copyPluginSources = (
   rmSync(into, { recursive: true, force: true });
   for (const plugin of plugins) {
     const { sourceDir } = plugin[platform];
-    if (sourceDir) {
-      cpSync(sourceDir, path.join(into, plugin.name), {
-        recursive: true,
-        dereference: true,
-      });
+    if (!sourceDir) continue;
+    for (const { relative, absolute } of listFiles(sourceDir)) {
+      const copy = path.join(into, plugin.name, relative);
+      mkdirSync(path.dirname(copy), { recursive: true });
+      copyFileSync(absolute, copy);
     }
   }
 };

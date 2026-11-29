@@ -147,8 +147,6 @@ export const iosGenerator: PlatformGenerator = {
     }
 
     writeIosSplash(dir, app, projectRoot);
-
-    iosGenerator.writePlugins(dir, app, projectRoot);
   },
   // The plugins' Swift, under App/ like the shell's own: App/ is a
   // synchronized folder, which compiles every source file in it, so the

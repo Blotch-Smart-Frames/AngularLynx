@@ -129,8 +129,6 @@ export const androidGenerator: PlatformGenerator = {
         biometricsStringsXml(reason),
       );
     }
-
-    androidGenerator.writePlugins(dir, app, projectRoot);
   },
   // The plugins' Kotlin and Java: Gradle compiles everything under
   // src/main/java, whatever its package. The registration replaces the

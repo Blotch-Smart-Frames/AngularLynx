@@ -519,6 +519,26 @@ describe('prepareProject', () => {
       ).toBe(false);
     });
 
+    it("checks a plugin against the shell's sources an app keeps, fresh or not", () => {
+      // Without storeReview, the shell's StoreReviewModule.swift is left out.
+      writePlugin();
+      writeFileSync(
+        path.join(root, 'native/greeter/ios/Views/Review.swift'),
+        'final class StoreReviewModule {}',
+      );
+      const fresh = prepare('ios', options);
+      expect(fresh.regenerated).toBe(true);
+      expect(
+        existsSync(path.join(fresh.dir, 'App/StoreReviewModule.swift')),
+      ).toBe(false);
+      writePlugin('final class GreeterModule { let edited = true }');
+      expect(prepare('ios', options).pluginsUpdated).toBe(true);
+
+      expect(() => prepare('ios', { ...options, storeReview: true })).toThrow(
+        'The native plugin file greeter/Views/Review.swift declares StoreReviewModule, which the shell declares too',
+      );
+    });
+
     it("refuses a plugin's Swift file of the same name as one of the shell's", () => {
       writePlugin();
       writeFileSync(

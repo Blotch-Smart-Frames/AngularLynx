@@ -60,9 +60,10 @@ export type PlatformGenerator = {
   ) => void;
   /**
    * Copies the app's native plugins (`nativePlugins`) into the project and
-   * writes their registration, replacing what an earlier call wrote.
-   * `configure` calls it; prepareProject calls it alone when only a plugin's
-   * files changed.
+   * writes their registration, replacing what an earlier call wrote. It
+   * comes after `leaveOut`, so a plugin is checked against the shell's
+   * sources the app keeps, and prepareProject calls it alone when only a
+   * plugin's files changed.
    */
   readonly writePlugins: (
     dir: string,
@@ -175,10 +176,11 @@ export const prepareProject = ({
     generator.configure(dir, app, projectRoot, development);
     generator.leaveOut(dir, features, app);
     writeFileSync(hashFile, projectHash);
-  } else if (!pluginsUpToDate) {
-    generator.writePlugins(dir, app, projectRoot);
   }
-  writeFileSync(pluginsHashFile, plugins);
+  if (!pluginsUpToDate) {
+    generator.writePlugins(dir, app, projectRoot);
+    writeFileSync(pluginsHashFile, plugins);
+  }
   const hash = createHash('sha256')
     .update(`${projectHash}\n${plugins}`)
     .digest('hex');

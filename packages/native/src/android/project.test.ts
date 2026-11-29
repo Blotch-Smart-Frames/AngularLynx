@@ -761,6 +761,13 @@ describe('androidGenerator', () => {
     expect(kotlin).toContain('dispatcher.onTouchEvent(ev, host)');
     expect(kotlin).toContain('host.layoutChildren()');
     expect(kotlin).toContain('override fun handleLayout()');
+    // With a box-shadow, the element's parent is Lynx's UIShadowProxy, whose
+    // insertView() hands the view to the element itself: the element's view
+    // goes back into the proxy's own.
+    const back = kotlin.slice(kotlin.indexOf('fun returnChildren()'));
+    expect(back.slice(0, back.indexOf('\n    }'))).toContain(
+      'is UIShadowProxy -> parent.view.addView(mView, 0)',
+    );
   });
 
   it("leaves Lynx's INFO lines out of a release build's Android log", () => {

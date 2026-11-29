@@ -8,6 +8,7 @@ import android.widget.FrameLayout
 import com.lynx.tasm.behavior.LynxContext
 import com.lynx.tasm.behavior.TouchEventDispatcher
 import com.lynx.tasm.behavior.ui.UIGroup
+import com.lynx.tasm.behavior.ui.UIShadowProxy
 import com.lynx.tasm.behavior.ui.view.UIView
 
 /**
@@ -54,8 +55,13 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
         frame = null
         hosted.removeView(mView)
         (hosted.parent as? ViewGroup)?.removeView(hosted)
-        // The parent works out where among its children's views the element's goes.
-        (parent as? UIGroup<*>)?.insertView(this)
+        when (val parent = parent) {
+            // With a box-shadow, Lynx wraps the element in a proxy that draws the shadow and holds
+            // the element's view alone, and whose insertView() hands the view to the element.
+            is UIShadowProxy -> parent.view.addView(mView, 0)
+            // The parent works out where among its children's views the element's goes.
+            is UIGroup<*> -> parent.insertView(this)
+        }
         requestLayout()
     }
 

@@ -52,7 +52,7 @@ The manifest says, for each platform, where its sources are and what to register
 Some names are taken:
 
 - **A module's name** can't start with `AngularLynx` or `Lynx`, the shell's and Lynx's own modules' prefixes.
-- **An element's tag** needs a hyphen, as a custom element's does. It can't be one Lynx, XElement or the shell already draws (`scroll-view`, `list-item`, `blur-view`, …), or start with `x-` or `lynx-`, which Lynx's own elements use.
+- **An element's tag** needs a hyphen, as a custom element's does, and lowercase letters, digits and hyphens only, starting with a letter. It can't be one Lynx, XElement or the shell already draws (`scroll-view`, `list-item`, `blur-view`, …), or start with `x-` or `lynx-`, which Lynx's own elements use.
 
 Autolink finds a library's modules and elements from markers in its sources (`@LynxNativeModule`, `@LynxElement`). Swift can't carry them, so a plugin names its classes in `modules` and `elements` instead. The file has a name of its own because a plugin isn't an Autolink library: its sources are compiled into your app, with no `build.gradle` or podspec of their own.
 

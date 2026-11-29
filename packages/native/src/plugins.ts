@@ -101,11 +101,12 @@ const PLATFORM_KEYS: Record<PlatformName, readonly string[]> = {
 
 /**
  * A custom element's name, as HTML has them: lowercase, starting with a
- * letter, with a hyphen, which keeps a plugin's tags apart from Lynx's
- * elements without one (`view`, `image`), and is the rule the runtime's
- * `registerNativeElement()` has.
+ * letter, with a hyphen anywhere after it (`native--switch`, `native-`),
+ * which keeps a plugin's tags apart from Lynx's elements without one
+ * (`view`, `image`). Letters, digits and hyphens only, as the runtime's
+ * `registerNativeElement()` takes.
  */
-const TAG = /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/;
+const TAG = /^[a-z][a-z0-9-]*-[a-z0-9-]*$/;
 
 /**
  * The tags something else already draws, which a plugin's element would

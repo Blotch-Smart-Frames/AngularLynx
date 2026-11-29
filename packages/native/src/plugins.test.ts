@@ -233,6 +233,32 @@ describe('readNativePlugins', () => {
     );
   });
 
+  it('takes any hyphen a custom element name may have, as registerNativeElement() does', () => {
+    plugin(
+      'native/hyphens',
+      only('ios', {
+        elements: {
+          'native--switch': 'DoubleSwitch',
+          'native-': 'TrailingSwitch',
+          'native-2d': 'FlatSwitch',
+        },
+      }),
+    );
+    expect(
+      read('native/hyphens')[0]!.ios.elements.map(({ tag }) => tag),
+    ).toEqual(['native--switch', 'native-', 'native-2d']);
+  });
+
+  it.each(['-switch', '2d-switch', 'native_switch-x', 'Native-Switch'])(
+    'rejects <%s>, which is not lowercase letters, digits and hyphens from a letter',
+    (tag) => {
+      plugin('native/odd', only('ios', { elements: { [tag]: 'Switch' } }));
+      expect(() => read('native/odd')).toThrow(
+        `platforms.ios.elements "${tag}" is not a custom element's name`,
+      );
+    },
+  );
+
   it.each([
     'blur-view',
     'scroll-view',

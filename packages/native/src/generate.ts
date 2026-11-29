@@ -178,6 +178,9 @@ export const prepareProject = ({
     writeFileSync(hashFile, projectHash);
   }
   if (!pluginsUpToDate) {
+    // First, so a write that fails partway, after deleting the last copy,
+    // leaves no hash that inputs restored to the last copy's would match.
+    rmSync(pluginsHashFile, { force: true });
     generator.writePlugins(dir, app, projectRoot);
     writeFileSync(pluginsHashFile, plugins);
   }

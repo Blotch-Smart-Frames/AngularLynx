@@ -519,6 +519,45 @@ describe('prepareProject', () => {
       ).toBe(false);
     });
 
+    it("writes the plugins again after a write that failed, whatever the plugins' files are then", () => {
+      writePlugin();
+      const first = prepare('ios', options);
+
+      // A write that fails once it has deleted the last copy, as a copy that
+      // can't read a file would.
+      writePlugin('final class GreeterModule { let edited = true }');
+      const failing = {
+        ...iosGenerator,
+        writePlugins: (dir: string) => {
+          rmSync(path.join(dir, 'App/Plugins'), { recursive: true });
+          throw new Error('copy failed');
+        },
+      };
+      expect(() =>
+        prepareProject({
+          platform: 'ios',
+          generator: failing,
+          projectRoot: root,
+          workDir,
+          app: app(options),
+          bundleDir: dist,
+          packageVersion: '1.0.0',
+        }),
+      ).toThrow('copy failed');
+
+      // Back to the files the project last had its plugins from.
+      writePlugin();
+      expect(prepare('ios', options)).toMatchObject({
+        pluginsUpdated: true,
+        hash: first.hash,
+      });
+      expect(
+        existsSync(
+          path.join(first.dir, 'App/Plugins/greeter/GreeterModule.swift'),
+        ),
+      ).toBe(true);
+    });
+
     it("checks a plugin against the shell's sources an app keeps, fresh or not", () => {
       // Without storeReview, the shell's StoreReviewModule.swift is left out.
       writePlugin();

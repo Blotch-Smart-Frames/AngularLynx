@@ -72,9 +72,9 @@
  * one (`dark:border`, which keeps its prefix in the element's classes), or
  * `divide-y` (`divide-border`).
  *
- * Tailwind 3's plugin (tailwind-plugin.ts) still uses `*`: an `addBase`
- * rule for these classes would have its class sorter put `border` before
- * every other class.
+ * Tailwind 3's plugin (tailwind-plugin.ts) gets the same result another
+ * way, from Tailwind 3's `@defaults border-width`, and covers every width
+ * class there, prefixed and arbitrary ones too.
  */
 @layer base {
   .border,

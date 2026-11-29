@@ -394,6 +394,10 @@ describe('LynxURL setters match the WHATWG URL Standard', () => {
 });
 
 describe('LynxURL.searchParams', () => {
+  it('is empty for a URL without a query', () => {
+    expect(new LynxURL('http://a/b#f').searchParams.size).toBe(0);
+  });
+
   it('reads the query', () => {
     const url = new LynxURL('http://a/?x=1&y=a+b&x=2');
     expect(url.searchParams.getAll('x')).toEqual(['1', '2']);
@@ -418,6 +422,50 @@ describe('LynxURL.searchParams', () => {
     url.searchParams.delete('x');
     url.searchParams.delete('y');
     expect(url.href).toBe('http://a/#f');
+  });
+
+  // It's made the first time it's read, so it has to start from the query
+  // as it is then, not as it was when the URL was made.
+  it('reads a query changed before it was first read', () => {
+    const url = new LynxURL('http://a/?x=1');
+    url.search = '?y=2';
+    expect(url.searchParams.get('y')).toBe('2');
+    url.href = 'http://b/?z=3';
+    expect(url.searchParams.get('z')).toBe('3');
+    expect(url.searchParams.has('y')).toBe(false);
+  });
+});
+
+describe('LynxURL bases', () => {
+  // One parsed record serves every URL made against the same base text, so
+  // nothing done to one URL may reach the next one's base.
+  it('keeps a base unchanged by the URLs made against it', () => {
+    const base = 'http://a:8080/b/c?q#f';
+    const first = new LynxURL('d', base);
+    first.pathname = '/x/y';
+    first.host = 'z';
+    first.search = '?s';
+    first.searchParams.append('t', '1');
+    first.hash = 'h';
+    for (const input of ['d', '', '?r', '#g', '/e', '../e']) {
+      expect(describeUrl(() => new LynxURL(input, base))).toEqual(
+        describeUrl(() => new NativeURL(input, base)),
+      );
+    }
+  });
+
+  it('throws for an invalid base each time', () => {
+    expect(() => new LynxURL('/a', 'not a url')).toThrow(TypeError);
+    expect(() => new LynxURL('/a', 'not a url')).toThrow(TypeError);
+  });
+
+  it('parses a base again once it has kept many others', () => {
+    for (let index = 0; index < 40; index++) {
+      expect(new LynxURL('p', `http://h${index}/b/`).href).toBe(
+        `http://h${index}/b/p`,
+      );
+    }
+    expect(new LynxURL('p', 'http://h0/b/').href).toBe('http://h0/b/p');
   });
 });
 

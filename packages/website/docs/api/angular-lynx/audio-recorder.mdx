@@ -36,9 +36,13 @@ import {
   selector: 'app-voice-note',
   imports: [LYNX_ELEMENTS],
   template: `
-    @if (recording()?.state() === 'recording') {
-      <view class="meter" [style.width.%]="recording()!.level() * 100"></view>
+    @if (recording(); as note) {
+      <view class="meter" [style.width.%]="note.level() * 100"></view>
+      @if (note.state() === 'paused') {
+        <view (bindtap)="note.resume()"><text>Resume</text></view>
+      }
       <view (bindtap)="send()"><text>Send</text></view>
+      <view (bindtap)="discard()"><text>Discard</text></view>
     } @else {
       <view (bindtap)="record()"><text>Record</text></view>
     }
@@ -62,21 +66,29 @@ export class VoiceNote {
     }
   }
 
+  // Also after maxDuration stopped it: stop() resolves with that clip.
   async send() {
     const clip = await this.recording()!.stop();
+    this.recording.set(undefined);
+    this.status.set(`Sending ${Math.round(clip.durationMs / 1000)} s`);
     // A Blob body is sent with its type, audio/mp4. Lynx has no FormData.
     await fetch(`https://example.com/notes/${clip.name}`, {
       method: 'PUT',
       body: await clip.blob(),
     });
-    this.status.set(`Sent ${Math.round(clip.durationMs / 1000)} s`);
+    this.status.set('Sent');
+  }
+
+  async discard() {
+    await this.recording()!.cancel();
+    this.recording.set(undefined);
   }
 }
 ```
 
 The first `start()` asks the person for the microphone. Call `requestPermission()` first to ask at a moment of your choosing, such as after a screen that says what the microphone is for.
 
-One recording is open at a time: a second `start()` rejects with `busy` until the first is stopped or canceled.
+The note keeps its Send button once `maxDuration` stops it, and once the system pauses it. One recording is open at a time: a second `start()` rejects with `busy` until the first is stopped or canceled.
 
 ## Pause, resume and the background
 
@@ -90,10 +102,15 @@ A recording runs only while the app is in the foreground: Android gives an app i
 ## Share or upload a clip
 
 ```typescript
-const clip = await recording.stop();
-await inject(LynxShare).share({
-  files: [{ blob: await clip.blob(), name: clip.name }],
-});
+// Injected in a field: a method has no injection context after an await.
+readonly #share = inject(LynxShare);
+
+async shareNote(recording: AudioRecording) {
+  const clip = await recording.stop();
+  await this.#share.share({
+    files: [{ blob: await clip.blob(), name: clip.name }],
+  });
+}
 ```
 
 `clip.uri` is a `file://` URL in the app's temporary folder, which the system may clear once the app isn't running. Save `await clip.blob()` with [`LynxFilePicker`](/api/angular-lynx/file-picker) or upload it to keep it.
@@ -110,9 +127,9 @@ await inject(LynxShare).share({
 
 ### `AudioRecordingOptions`
 
-| Option        | Type     | Description                                                                                        |
-| ------------- | -------- | -------------------------------------------------------------------------------------------------- |
-| `maxDuration` | `number` | The longest the recording may be, in milliseconds, not counting pauses. It stops by itself at this |
+| Option        | Type     | Description                                                                                                                    |
+| ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `maxDuration` | `number` | The longest the recording may be, in milliseconds, not counting pauses. It stops by itself at this, within a tenth of a second |
 
 ### `AudioRecording`
 
@@ -174,7 +191,7 @@ await waitForUpdate();
 emitAudioLevel(0.5);
 fireEvent.tap(screen.getByText('Send'));
 await waitForUpdate();
-expect(screen.getByText('Sent 4 s')).toBeInTheDocument();
+expect(screen.getByText('Sending 4 s')).toBeInTheDocument();
 ```
 
 ## Related

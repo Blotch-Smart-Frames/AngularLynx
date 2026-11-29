@@ -46,10 +46,10 @@ export const runOnAndroidEmulator = async ({
   await adb(['wait-for-device']);
   await adb(['install', '-r', apk]);
   // An install over an earlier run's app keeps the runtime permissions it
-  // was granted, on an emulator a local run reuses. geolocation.yaml grants
-  // the location, and wifi.yaml, which runs before it, expects an app that
-  // hasn't got it, so each run starts without it, as CI's fresh emulator
-  // does. The app's own build declares both (the harness asks for
+  // was granted, on an emulator a local run reuses. The location is revoked,
+  // so each run starts unasked, as CI's fresh emulator does, and wifi.yaml
+  // shows the location prompt the Wi-Fi and geolocation modules share. The
+  // app's own build declares both (the harness asks for
   // permissions.location); revoking one that isn't granted does nothing.
   if (host.kind === 'shell') {
     for (const permission of [

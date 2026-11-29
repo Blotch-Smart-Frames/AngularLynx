@@ -572,7 +572,7 @@ export const FLOWS: readonly Flow[] = [
   {
     file: 'wifi.yaml',
     description:
-      "reads the phone's Wi-Fi network, after iOS asks for the person's location",
+      "reads the phone's Wi-Fi network, after asking for the person's location",
     // Only the app's own builds have the Wi-Fi module, and only with
     // angular.json's wifi, which the harness sets. Lynx Explorer has none,
     // and answers unavailable.
@@ -586,9 +586,10 @@ export const FLOWS: readonly Flow[] = [
       'finds the phone where the simulator is, after the location prompt',
     // Only the app's own builds have the geolocation module, and only with
     // permissions.location, which the harness asks for. Lynx Explorer has
-    // none, and rejects with unavailable. After wifi.yaml: the session
-    // keeps the location this grants, and wifi.yaml's Android read expects
-    // an app that hasn't been granted it.
+    // none, and rejects with unavailable. After wifi.yaml, whose read shows
+    // the location prompt first on both platforms: the session keeps the
+    // answer, so this flow sees the coordinates at once, or answers the
+    // prompt itself when it runs on its own.
     only: { host: 'shell' },
     // Through the canvas page, as linking.yaml.
     deviceFault: stalledMetalCompiler,

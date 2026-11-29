@@ -59,11 +59,11 @@ type TestingEnvironment = {
 };
 
 /**
- * What Android answers without the location permission, which the shell
- * doesn't ask for yet: the message an app on a phone shows.
+ * What Android answers once the person refuses the location prompt: the
+ * message an app on a phone shows.
  */
 const DENIED_MESSAGE =
-  "ACCESS_FINE_LOCATION is not granted. Android gives the Wi-Fi network's name only to an app with the person's precise location, and this app doesn't ask for it yet: the person can grant it in Settings.";
+  "The person didn't give the app their precise location, which Android needs to give the Wi-Fi network's name. Once they've refused it twice, Android stops asking, and only Settings can grant it.";
 
 /**
  * Gives the environment's background thread an `AngularLynxWifi` module, as
@@ -171,9 +171,8 @@ export const setWifiNetwork = (network: FakeWifiNetwork | null): void => {
 
 /**
  * Makes `LynxWifi.currentNetwork()` reject with a `WifiError` of `code`
- * from then on, `denied` by default, as on an Android phone where the app
- * hasn't the location permission (which the shell doesn't ask for yet) or
- * an iPhone whose owner said no. `allowWifiNetworkRead()` undoes it.
+ * from then on, `denied` by default, as on a phone whose owner refused the
+ * app their location, which both platforms ask for on the first read. `allowWifiNetworkRead()` undoes it.
  */
 export const denyWifiNetworkRead = (
   code: FakeWifiFailure = 'denied',

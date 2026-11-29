@@ -100,7 +100,9 @@ describe('LynxWifi under the testing library', () => {
     fireEvent.tap(screen.getByText('Read network'));
     await settle();
     expect(
-      screen.getByText(/^Error: denied, ACCESS_FINE_LOCATION is not granted/),
+      screen.getByText(
+        /^Error: denied, The person didn't give the app their precise location/,
+      ),
     ).toBeInTheDocument();
 
     denyWifiNetworkRead('unavailable');

@@ -10,10 +10,10 @@
 # Core Location or LocationManager. A host without the module shows
 # "unavailable", which the flow doesn't accept.
 #
-# It runs after wifi.yaml (FLOWS in src/native/maestro.ts): the location it
-# grants stays for the rest of the session, and wifi.yaml's Android read
-# expects an app that hasn't been granted it. On iOS, wifi.yaml's read has
-# then answered the prompt already, so this flow sees the coordinates at once.
+# It runs after wifi.yaml (FLOWS in src/native/maestro.ts), whose read
+# shows the same location prompt on both platforms (the Wi-Fi and
+# geolocation modules share the location permission), so in a full run this
+# flow sees the coordinates at once. Run on its own, it answers the prompt.
 appId: ${APP_ID}
 ---
 - setLocation:
@@ -27,14 +27,14 @@ appId: ${APP_ID}
 # The prompt, or nothing on a simulator where an earlier run already
 # answered it: each platform asks once per install.
 - extendedWaitUntil:
-    visible: 'Allow While Using App|While using the app|Location: 51\.50, -0\.12'
+    visible: 'Allow While Using App|(Allow only while|While) using the app|Location: 51\.50, -0\.12'
     timeout: 15000
 - runFlow:
     when:
-      visible: 'Allow While Using App|While using the app'
+      visible: 'Allow While Using App|(Allow only while|While) using the app'
     commands:
       - takeScreenshot: geolocation-prompt
-      - tapOn: 'Allow While Using App|While using the app'
+      - tapOn: 'Allow While Using App|(Allow only while|While) using the app'
 - extendedWaitUntil:
     visible: 'Location: 51\.50, -0\.12'
     timeout: 30000

@@ -30,7 +30,10 @@ val hasReleaseSigning = releaseSigning.values.all { !it.isNullOrEmpty() }
 val lynxVersion = "4.1.0"
 val primjsVersion = "4.2.1"
 // Lynx's image service is written against Fresco 2.3, and Lynx Explorer ships
-// the same version, so stay on it until Lynx moves.
+// the same version, so stay on it until Lynx moves. Fresco 3 isn't binary
+// compatible with the service (CloseableImage and CloseableBitmap became
+// interfaces), and Fresco's native libraries before 3.4 don't load with 16 KB
+// memory pages: ImagePipeline.kt says what the shell does about that.
 val frescoVersion = "2.3.0"
 
 android {
@@ -101,14 +104,16 @@ android {
                 signingConfigs.getByName("debug")
             }
             // A build signed with the upload key is for Google Play, which
-            // rejects an app whose 64-bit native libraries can't load on a
-            // device with 16 KB memory pages. Fresco's x86_64 libraries, at
-            // the version Lynx's image service is written against, are
-            // aligned for 4 KB pages only (its arm64 ones are fine), so the
-            // Play build ships the ARM ABIs alone. That leaves out only x86
-            // devices (emulators and a few Chromebooks); 32-bit x86 goes
-            // too, as no phone needs it. Builds signed with the debug key
-            // keep every ABI, so their APK still runs on an x86_64 emulator.
+            // rejects an app whose 64-bit native libraries' LOAD segments
+            // aren't aligned for 16 KB memory pages. Fresco's x86_64
+            // libraries, at the version Lynx's image service is written
+            // against, are aligned for 4 KB pages, so the Play build ships
+            // the ARM ABIs alone. Fresco's arm64 libraries pass Play's check
+            // but still don't load on a phone with 16 KB pages (see
+            // ImagePipeline.kt). The filter leaves out only x86 devices
+            // (emulators and a few Chromebooks); 32-bit x86 goes too, as no
+            // phone needs it. Builds signed with the debug key keep every
+            // ABI, so their APK still runs on an x86_64 emulator.
             if (hasReleaseSigning) {
                 ndk {
                     abiFilters += listOf("arm64-v8a", "armeabi-v7a")

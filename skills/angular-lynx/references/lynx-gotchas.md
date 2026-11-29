@@ -149,7 +149,7 @@ iOS keeps the system's pale gray: its setter takes a color a string attribute ne
 
 ### No `@media` queries
 
-Use runtime logic with conditional classes. `prefers-color-scheme` on its own works: the build turns it into rules under `page.dark` (see "Dark Mode" in [styling-and-css.md](styling-and-css.md)). For `prefers-reduced-motion`, `prefers-reduced-transparency` and `prefers-contrast`, inject `LynxAccessibilitySettings`: its `reduceMotion()`, `reduceTransparency()` and `increaseContrast()` signals come from the host app's global props (the `ng build --platform` apps send them) and, in the web preview, from the browser's media queries. Its `textScale()`, the phone's text size, comes from the global props only, and is 1 in the web preview.
+Use runtime logic with conditional classes. For a width breakpoint (`md:`, `@media (min-width: 600px)`), read `LynxViewport` (see "Adapting to the window's size" in [styling-and-css.md](styling-and-css.md)): `[class.flex-row]="viewport.width() >= 600"`. `prefers-color-scheme` on its own works: the build turns it into rules under `page.dark` (see "Dark Mode" in [styling-and-css.md](styling-and-css.md)). For `prefers-reduced-motion`, `prefers-reduced-transparency` and `prefers-contrast`, inject `LynxAccessibilitySettings`: its `reduceMotion()`, `reduceTransparency()` and `increaseContrast()` signals come from the host app's global props (the `ng build --platform` apps send them) and, in the web preview, from the browser's media queries. Its `textScale()`, the phone's text size, comes from the global props only, and is 1 in the web preview.
 
 ### No visibility event when the app leaves the screen or comes back
 
@@ -167,6 +167,10 @@ In a spec, `setAppState('background')` and `setAppState('active')` from the test
 ### `SystemInfo.osVersion` is missing where Angular runs
 
 Lynx builds the native main thread's `SystemInfo` without the OS version. `LynxSystemInfo.osVersion` fills it in from the host's `osVersion` global prop (the generated apps send it), or else from the background thread shortly after the first frame; read it in a `computed()`.
+
+### `SystemInfo`'s screen size doesn't follow a fold
+
+Lynx sets `SystemInfo` once, when the page starts, so `LynxSystemInfo.screenWidth` and `screenHeight` keep the size the app started at through a phone folding or unfolding, a rotation or split screen. Read `LynxViewport` instead.
 
 ### `LynxSystemInfo.platform` is spelled as Lynx reports it
 

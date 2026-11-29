@@ -1,0 +1,94 @@
+# Adaptive layouts
+
+Lay a screen out for whatever size the app has: a phone folded or unfolded, turned on its side, or sharing the screen with another app.
+
+Lynx 4 lays the page out again whenever the app's size changes, as long as the [host app](/guide/glossary#host-app) tells it the new size. The apps `ng build --platform` makes do, on iOS and Android, and send the size to your code too. So most of a screen adapts by itself, and the rest takes a signal.
+
+## Lengths that follow the size
+
+| Unit        | Measures against                                     | Follows a new size |
+| ----------- | ---------------------------------------------------- | ------------------ |
+| `%`         | The parent element                                   | Yes                |
+| `vw`, `vh`  | The page: `100vw` is its width                       | Yes                |
+| `rpx`       | The app window: `750rpx` is its width                | Yes                |
+| `px`        | Nothing: CSS pixels, points on iOS and dp on Android | No                 |
+| `rem`, `em` | The font size, which follows the text size instead   | No                 |
+
+```css
+.card {
+  width: 100%; /* the parent's width, folded or not */
+  max-width: 600px; /* but no wider than a phone column */
+}
+```
+
+- **Prefer `%` and flex layout** for a screen's columns: they follow the parent, so a component works the same in a sheet or a split view.
+- **`rpx` scales with the window**, so a `750rpx` box is as wide as the window on a phone's outer screen and on its inner one. A 16px margin written as `32rpx` doubles when the phone unfolds. Keep `rpx` for things meant to be a share of the window.
+
+## Change the screen with `LynxViewport`
+
+When the layout itself should change, such as showing a list and its details side by side once there's room, read [`LynxViewport`](/api/angular-lynx/viewport):
+
+```typescript title="src/app/inbox.ts"
+import { Component, computed, inject } from '@angular/core';
+import { LYNX_ELEMENTS, LynxViewport } from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-inbox',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <view class="flex flex-row h-full">
+      <view class="flex-1"><text>Messages</text></view>
+      @if (twoPane()) {
+        <view class="flex-1"><text>The open message</text></view>
+      }
+    </view>
+  `,
+})
+export class Inbox {
+  readonly #viewport = inject(LynxViewport);
+  readonly twoPane = computed(() => this.#viewport.width() >= 600);
+}
+```
+
+- **`width()` and `height()` are the page's size**, which `vw`, `vh` and a page-wide `%` measure against. **`screenWidth()` and `screenHeight()` are the window's**, which `rpx` measures against. In an app from `ng build --platform` the two are the same, except with `"edgeToEdge": false` and, on Android, while the keyboard is open.
+- **`orientation()`** is `'portrait'` or `'landscape'`: the page's shape, not the way the phone is held. An unfolded phone held upright can be either.
+- **The values arrive before Lynx lays the page out at the new size**, so the screen changes in one step.
+
+[`LynxSystemInfo`](/api/angular-lynx/system-info)'s `screenWidth` and `screenHeight` are the screen's size when the page started, and don't follow a fold. Use `LynxViewport` instead.
+
+## `@media` rules
+
+Lynx 4 supports CSS media queries, but only when a build turns them on, which AngularLynx's doesn't yet: on iOS and Android, a `@media (min-width: …)` rule, or Tailwind's `md:` and the other breakpoints, never applies. Use `LynxViewport` and a class binding instead:
+
+```angular-html
+<view class="flex flex-col" [class.flex-row]="viewport.width() >= 600"></view>
+```
+
+`@media (prefers-color-scheme: dark)` and Tailwind's `dark:` are the exception: the build turns them into rules the page's appearance switches. See [Dark mode](/guide/dark-mode).
+
+## What changes the size
+
+| Change                                | iOS                                           | Android                                       |
+| ------------------------------------- | --------------------------------------------- | --------------------------------------------- |
+| Folding or unfolding a foldable phone | No foldable iPhones                           | Yes                                           |
+| Rotating the phone                    | With `"orientation": "all"` in `angular.json` | With `"orientation": "all"` in `angular.json` |
+| Split screen, a resized window        | iPad only, and the apps are iPhone-only today | Yes                                           |
+| The keyboard opening                  | No: the keyboard covers the page              | Yes: the page gets shorter                    |
+
+Through all of these the app keeps running: the screen isn't rebuilt, and its state stays.
+
+## In your own native app
+
+A native app that [embeds the app](/guide/embedding/) does what Lynx's [foldable guide](https://lynxjs.org/next/guide/inclusion/foldable-devices) describes whenever its window or LynxView changes size, in this order:
+
+1. **The window's size**, which `rpx` follows: `updateScreenMetricsWithWidth:height:` on iOS, in points, or `updateScreenMetrics(width, height)` on Android, in pixels. On its own it lays nothing out.
+2. **The LynxView's size:** `updateViewportWithPreferredLayoutWidth:preferredLayoutHeight:` on iOS, or `updateViewport(widthMeasureSpec, heightMeasureSpec)` on Android, which a LynxView also calls itself when it's measured.
+3. **The global props** `screenWidth`, `screenHeight`, `viewportWidth` and `viewportHeight`, in CSS pixels, which `LynxViewport` reads.
+
+Without the global props, `LynxViewport` still follows the page's size, a moment later: from the window's `resize` event, once Lynx has laid the page out.
+
+## Related
+
+- [`LynxViewport`](/api/angular-lynx/viewport)
+- [Safe area](/guide/safe-area)
+- [What the generated apps pass](/guide/embedding/host-data#what-the-generated-apps-pass)

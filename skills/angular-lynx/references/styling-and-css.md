@@ -66,9 +66,22 @@ Components from prebuilt libraries (a package from npm, or a workspace library c
 
 ## Responsive Units
 
-- `rpx` — responsive pixels. `750rpx` = full screen width regardless of device
+- `rpx` — responsive pixels. `750rpx` = the app window's width, whatever the device
 - `px`, `%`, `vw`, `vh` all work as expected
 - No `em`, `rem` support on non-text elements
+
+## Adapting to the window's size
+
+The apps `ng build --platform` makes tell Lynx when the window changes size (a foldable phone folding or unfolding, a rotation with `"orientation": "all"`, Android's split screen, and on Android the keyboard, which shortens the page), and Lynx lays the page out again: `%`, `vw`, `vh` and `rpx` follow, `px` and `rem` don't. `rpx` measures the window, so `32rpx` of padding doubles when a phone unfolds; keep it for shares of the window. The app keeps running through all of these.
+
+To change the layout itself, inject `LynxViewport`: `width()` and `height()` are the page's size and `screenWidth()` and `screenHeight()` the window's, as signals in CSS pixels, and `orientation()` is `'portrait'` or `'landscape'` by the page's shape (an unfolded phone held upright can be landscape). They come from the host's `viewportWidth`, `viewportHeight`, `screenWidth` and `screenHeight` global props, which the generated apps send before Lynx lays the page out; elsewhere (Lynx Explorer, the web preview) `width()` and `height()` follow the window's `resize` event.
+
+```typescript
+readonly #viewport = inject(LynxViewport);
+readonly twoPane = computed(() => this.#viewport.width() >= 600);
+```
+
+`@media` width rules and Tailwind's `md:` don't apply on iOS and Android (see Not Supported below).
 
 ## Safe Area
 
@@ -96,7 +109,7 @@ Pad for the notch, the status bar and the home indicator with `env(safe-area-ins
 
 | Feature                | Alternative                            |
 | ---------------------- | -------------------------------------- |
-| `@media` queries       | Runtime logic with conditional classes |
+| `@media` queries       | `LynxViewport` and conditional classes |
 | `::before` / `::after` | Explicit `<view>` elements             |
 | `:hover` / `:focus`    | Signal-driven class toggling           |
 | `:active`              | Touch events and a signal (see below)  |

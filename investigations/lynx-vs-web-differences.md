@@ -8043,3 +8043,25 @@ On iOS, an element with a border color keeps it per side whatever the border's w
 ### The fix
 
 `@blotch/ui`'s Tailwind 4 theme (`packages/ui/src/lib/theme/tailwind.css`) gives the color to Tailwind's border-width classes only (`border`, `border-t`, `border-x-2`, … up to `-8`), in the base layer, which the build puts before the utilities, so `border-primary` still wins. A class not on the list needs a color class of its own: another width (`border-3`, `border-[1.5px]`), a prefixed one (`dark:border`, which keeps its prefix in the element's classes, so `.border` doesn't match it), or `divide-y` (`divide-border`) (issue #949). The Tailwind 3 plugin still uses `*`: the same rule in its `addBase` makes Tailwind 3's class sorter put `border` before every other class (issue #957).
+
+---
+
+## The page follows a new window size only when the host tells Lynx, and `SystemInfo` never does
+
+### What you'd expect (web)
+
+A browser lays the page out again whenever its window changes size: `vw`, `%` and `@media` follow, `innerWidth` changes and `resize` fires. Nothing has to tell it.
+
+### What Lynx does
+
+Lynx 4 lays a page out again at a new size, but only once the host tells it (its [foldable guide](https://lynxjs.org/next/guide/inclusion/foldable-devices)): the window's size (`updateScreenMetrics`), which `rpx` is a 750th of, then the LynxView's (`updateViewport`), which `%`, `vw`, `vh` and `@media` measure against, then the `screenWidth`, `screenHeight`, `viewportWidth` and `viewportHeight` global props for the page's code.
+
+- **A new window size lays nothing out by itself** (`LynxView.h`, `LynxView.java`): only the next viewport update applies the new `rpx`. On Android, `LynxTemplateRender.updateScreenMetrics` marks the viewport for an update even at the same size (`mShouldUpdateViewport`), and the LynxView updates its viewport itself in `onMeasure`. iOS doesn't dedupe the screen metrics, Android does.
+- **The units differ:** Android's `updateScreenMetrics(int, int)` takes pixels and divides by the density itself (`lynx_template_render_android.cc`); iOS's takes points.
+- **`SystemInfo` is built once when the page loads** (`GenerateSystemInfo` in `core/renderer/utils/base/tasm_utils.cc`), so its `pixelWidth` and `pixelHeight` keep the starting size.
+
+Measured on a Pixel 9 Pro Fold emulator (Android 17, Lynx 4.1.0, 2026-11-29) with master's shell, which sent neither: unfolded at 851.7 × 882.9 dp and then folded to the outer screen (443.1 × 994.5 dp), a `375rpx` box stayed 1,038 px wide on a 1,080 px screen (half the inner screen's width, not the outer's), while `50%` and `50vw` boxes followed, to 540 px. `SystemInfo`'s screen stayed 851.7 × 882.9.
+
+### The fix
+
+The shells send all three in that order whenever the window changes size: Android from the container's `onMeasure` (`MainActivity.updateSizes`), which comes before the LynxView's own and follows split screen too, iOS from `layoutLynxView()`. The runtime's `LynxViewport` reads the global props as signals, and falls back to the window's `resize` event, which the runtime fires from Lynx's page `resize` event, for a host that doesn't send them. With the shells' change, the same `375rpx` box went to 540 px folded and back to 1,038 px unfolded.

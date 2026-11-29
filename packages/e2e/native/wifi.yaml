@@ -10,10 +10,21 @@
 # On iOS the first read asks for the person's location, which iOS needs to
 # give the network's name: the prompt is what proves the module's location
 # code ran. The Simulator has no Wi-Fi, so once allowed it reads `none`.
-# The Android shell doesn't ask for the location permission yet, and Maestro
-# grants only the camera (open-app.yaml), so the module answers `denied`.
+# The Android shell doesn't ask for the location permission yet, and the flow
+# denies it first, so the module answers `denied`.
 appId: ${APP_ID}
 ---
+# Android without the location, which the read below expects:
+# geolocation.yaml, which runs after this flow, grants it, and a retry of
+# this flow in the same run (a lost device) would otherwise read a network.
+# open-app.yaml then starts the app afresh.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          permissions:
+            location: deny
 - runFlow: open-app.yaml
 - tapOn: Open storage
 - tapOn: Open canvas

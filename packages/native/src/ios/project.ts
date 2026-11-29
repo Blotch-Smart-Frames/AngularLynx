@@ -44,7 +44,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `storeReview`, the calendar module only in one with `calendar`, the
  * Sign in with Apple module only in one with `signInWithApple`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
- * only in one with `permissions.nfc`, the Share Extension, its target and
+ * only in one with `permissions.nfc`, the motion module only in one with
+ * `motion`, the Share Extension, its target and
  * its module only in one with `shareTarget`, and the Wi-Fi module only in
  * one with `wifi`, with only the parts it turns on.
  */
@@ -210,6 +211,12 @@ export const iosGenerator: PlatformGenerator = {
     // The location code especially, which App Store Connect flags in an app
     // without a location usage description.
     leaveOutWifi(dir, app.wifi, IOS_WIFI_SOURCE);
+    // An app that doesn't read the motion sensors (angular.json's `motion`)
+    // ships no Core Motion or compass code it never calls. LynxViewController
+    // registers the module by name, so the shell builds without it.
+    if (!app.motion) {
+      removeTemplateFiles(dir, [IOS_MOTION_SOURCE]);
+    }
     if (features.webgl) return;
     if (features.canvas) {
       // A 2D canvas keeps the module and the canvas's view, without the
@@ -256,6 +263,9 @@ export const IOS_NFC_SOURCE = 'App/NfcModule.swift';
 
 /** The module behind `LynxWifi`, which only `wifi` keeps. */
 export const IOS_WIFI_SOURCE = 'App/WifiModule.swift';
+
+/** The module behind `LynxMotion`, which only `motion` keeps. */
+export const IOS_MOTION_SOURCE = 'App/MotionModule.swift';
 
 /**
  * The module behind `LynxTracking`, which only an app with

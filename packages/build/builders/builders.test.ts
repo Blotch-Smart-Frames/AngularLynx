@@ -1363,6 +1363,7 @@ describe('unit-test builder', () => {
       'signInWithApple',
       'shareTarget',
       'wifi',
+      'motion',
       'deepLinkSchemes',
       'appLinkDomains',
       'canOpenURLSchemes',

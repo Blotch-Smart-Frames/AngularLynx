@@ -33,9 +33,9 @@ import {
  * leaves the biometrics module (#918), the barcode scanner's (#917) and the
  * photo library's (#927) out. The E2E app asks for all three, so its own
  * build has the modules. Both are built
- * without `storeReview`, `calendar`, `permissions.tracking` and
+ * without `storeReview`, `calendar`, `motion`, `permissions.tracking` and
  * `permissions.nfc`, which the E2E app sets and most apps don't (#931, #926,
- * #935, #921), and without `signInWithApple`, which leaves the iOS shell's
+ * #920, #935, #921), and without `signInWithApple`, which leaves the iOS shell's
  * Sign in with Apple module and its entitlement out (#932), and without
  * `shareTarget`, which leaves the share target module out of both shells,
  * with the iOS Share Extension and its App Group (#936). `no-canvas` is
@@ -178,6 +178,15 @@ const WIFI_PROBES: Record<Platform, string> = {
 };
 
 /**
+ * The motion module, which the variants build without, as for
+ * STORE_REVIEW_PROBES (issue #920).
+ */
+const MOTION_PROBES: Record<Platform, string> = {
+  ios: 'App/MotionModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/MotionModule.kt',
+};
+
+/**
  * Compiles the app's native project once per VARIANTS entry, without
  * running it, with the native builder in `nativeDir`.
  *
@@ -262,8 +271,8 @@ export const compileFeatureVariants = async ({
           workDir: path.join(variantDir, 'work'),
           outputDir: path.join(variantDir, 'out'),
           log,
-          // Without storeReview, calendar, signInWithApple, tracking and nfc,
-          // which the E2E app sets and most apps don't, and the app's
+          // Without storeReview, calendar, signInWithApple, tracking, nfc and
+          // motion, which the E2E app sets and most apps don't, and the app's
           // permissions without the ones the variant leaves out.
           overrides: {
             storeReview: false,
@@ -271,6 +280,7 @@ export const compileFeatureVariants = async ({
             signInWithApple: false,
             shareTarget: false,
             wifi: wifiJoin ? { join: true } : {},
+            motion: false,
             permissions: Object.fromEntries(
               Object.entries(appPermissions).filter(
                 ([permission]) =>
@@ -358,6 +368,11 @@ export const compileFeatureVariants = async ({
         if (existsSync(path.join(projectDir, CALENDAR_PROBES[platform]))) {
           failures.push(
             `${name}: the generated project still has ${CALENDAR_PROBES[platform]}, though the variant builds without calendar.`,
+          );
+        }
+        if (existsSync(path.join(projectDir, MOTION_PROBES[platform]))) {
+          failures.push(
+            `${name}: the generated project still has ${MOTION_PROBES[platform]}, though the variant builds without motion.`,
           );
         }
         check(

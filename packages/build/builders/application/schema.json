@@ -358,6 +358,11 @@
         }
       }
     },
+    "motion": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the app reads the phone's motion sensors and compass, and hears it shaken, with LynxMotion: Core Motion and the compass heading on iOS, SensorManager on Android. Neither asks for a permission. false leaves the native module out of both apps."
+    },
     "deepLinkSchemes": {
       "type": "array",
       "items": {

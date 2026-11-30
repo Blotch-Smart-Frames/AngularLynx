@@ -590,6 +590,44 @@ class DetentHost {
   readonly closed = vi.fn();
 }
 
+/**
+ * Two sheets on one screen, for what happens once in an app.
+ */
+@Component({
+  imports: [UiBottomSheet, LYNX_ELEMENTS],
+  template: `
+    <ui-bottom-sheet><text>First</text></ui-bottom-sheet>
+    <ui-bottom-sheet><text>Second</text></ui-bottom-sheet>
+  `,
+})
+class TwoSheets {}
+
+/**
+ * Two sheets an app shows one after the other, for a warm-up its first
+ * sheet didn't live to do.
+ */
+@Component({
+  imports: [UiBottomSheet, LYNX_ELEMENTS],
+  template: `
+    @if (first()) {
+      <ui-bottom-sheet><text>First</text></ui-bottom-sheet>
+    }
+    @if (second()) {
+      <ui-bottom-sheet><text>Second</text></ui-bottom-sheet>
+    }
+  `,
+})
+class SheetsInTurn {
+  readonly first = signal(true);
+  readonly second = signal(false);
+}
+
+/**
+ * How long after it's first drawn a sheet on Android draws itself unseen
+ * (see #warmUp).
+ */
+const WARM_UP = 1000;
+
 /** Accessibility settings a test can change, as the host app would. */
 const settings = {
   reduceMotion: signal(false),
@@ -1243,6 +1281,337 @@ describe('UiBottomSheet detents and glass variant', () => {
       expect(style(sheet.panel, 'transform')).toBe(`translateY(${SCREEN}px)`);
       expect(style(sheet.panel, 'opacity')).toBe('0.8');
       await waitForClose(sheet.host);
+    });
+
+    describe('drawn once, unseen, ahead of its first opening', () => {
+      /**
+       * Waits for the warm-up to begin: a second after the first render.
+       */
+      const untilWarm = () => after(WARM_UP + STEPS);
+
+      /**
+       * What shows the overlay unseen, or what's left of it once it's hidden.
+       */
+      const warmState = (sheet: Rendered) => ({
+        visible: sheet.overlay.getAttribute('visible'),
+        passThrough: sheet.overlay.getAttribute('events-pass-through'),
+        ignoreFocus: sheet.overlay.getAttribute('ignore-focus'),
+        transform: style(sheet.panel, 'transform'),
+        opacity: style(sheet.panel, 'opacity'),
+        height: style(sheet.panel, 'height'),
+        // The backdrop's fade and dim, and whether a screen reader is held
+        // in the panel.
+        backdrop: style(sheet.backdrop, 'opacity'),
+        dim: style(sheet.backdrop, 'background-color'),
+        exclusive: sheet.panel.getAttribute('accessibility-exclusive-focus'),
+      });
+
+      it('draws itself where it opens, in a backdrop faded nearly out, taking no touches, then hides', async () => {
+        const sheet = await renderDetents(ANDROID);
+        await layOut(sheet);
+        await after(WARM_UP - 100);
+        expect(sheet.overlay.getAttribute('visible')).toBe('false');
+
+        // It shows and hides between two of the test's updates, so each
+        // state it draws is taken as it's drawn.
+        const drawn: ReturnType<typeof warmState>[] = [];
+        const observer = new MutationObserver(() =>
+          drawn.push(warmState(sheet)),
+        );
+        observer.observe(sheet.overlay, { attributes: true, subtree: true });
+        await after(100 + 4 * FRAME);
+        observer.disconnect();
+
+        expect(drawn).toContainEqual({
+          visible: 'true',
+          passThrough: 'true',
+          ignoreFocus: 'true',
+          transform: 'translateY(0px)',
+          opacity: '0.8',
+          height: `${MEDIUM}px`,
+          backdrop: '0.01',
+          dim: 'rgba(0, 0, 0, 0.32)',
+          exclusive: 'false',
+        });
+        expect(warmState(sheet)).toEqual({
+          visible: 'false',
+          passThrough: null,
+          ignoreFocus: null,
+          transform: 'translateY(110%)',
+          opacity: '0.8',
+          height: '',
+          backdrop: '0',
+          dim: 'rgba(0, 0, 0, 0)',
+          exclusive: 'false',
+        });
+        expect(sheet.host.closed).not.toHaveBeenCalled();
+        expect(sheet.host.open()).toBe(false);
+      });
+
+      it('then opens as it would have', async () => {
+        const sheet = await renderDetents(ANDROID);
+        await layOut(sheet);
+        await untilWarm();
+        await after(3 * FRAME);
+
+        await openSheet(sheet.host);
+        expect(style(sheet.panel, 'transition')).toBe(slideIn());
+        expect(style(sheet.panel, 'transform')).toBe('translateY(0px)');
+        expect(style(sheet.panel, 'opacity')).toBe('1');
+        expect(style(sheet.panel, 'height')).toBe(`${MEDIUM}px`);
+        expect(sheet.panel.getAttribute('accessibility-exclusive-focus')).toBe(
+          'true',
+        );
+      });
+
+      it('gives way to an opening that comes meanwhile, which slides up from below', async () => {
+        const sheet = await renderDetents(ANDROID);
+        await layOut(sheet);
+        // Opened as the warm-up shows the overlay, with the panel's
+        // transforms taken as they're drawn.
+        const transforms: string[] = [];
+        const observer = new MutationObserver(() => {
+          transforms.push(style(sheet.panel, 'transform'));
+          if (sheet.overlay.getAttribute('ignore-focus') === 'true') {
+            sheet.host.open.set(true);
+          }
+        });
+        observer.observe(sheet.overlay, { attributes: true, subtree: true });
+        await untilWarm();
+        await nextFrame();
+        observer.disconnect();
+
+        expect(sheet.host.open()).toBe(true);
+        // From where the warm-up drew it, below the screen, then up.
+        const shown = transforms.indexOf('translateY(0px)');
+        const below = transforms.indexOf('translateY(110%)', shown);
+        expect(shown).toBeGreaterThan(-1);
+        expect(below).toBeGreaterThan(shown);
+        expect(transforms.at(-1)).toBe('translateY(0px)');
+        expect(style(sheet.panel, 'transition')).toBe(slideIn());
+        expect(style(sheet.panel, 'opacity')).toBe('1');
+        expect(sheet.overlay.getAttribute('ignore-focus')).toBeNull();
+        expect(sheet.overlay.getAttribute('events-pass-through')).toBeNull();
+
+        // The warm-up's own end doesn't hide it.
+        await after(3 * FRAME);
+        expect(sheet.overlay.getAttribute('visible')).toBe('true');
+      });
+
+      it('opens only once when the opening ends the warm-up', async () => {
+        const invoke = vi.spyOn(
+          globalThis as unknown as InvokeUIMethod,
+          '__InvokeUIMethod',
+        );
+        const sheet = await renderDetents(ANDROID);
+        await layOut(sheet);
+        const observer = new MutationObserver(() => {
+          if (sheet.overlay.getAttribute('ignore-focus') === 'true') {
+            sheet.host.open.set(true);
+          }
+        });
+        observer.observe(sheet.overlay, { attributes: true, subtree: true });
+        await untilWarm();
+        await nextFrame();
+        observer.disconnect();
+        await after(10 * FRAME);
+
+        // Ending the warm-up mustn't start a second opening: one screen
+        // reader focus request, as for any opening.
+        const focusRequests = invoke.mock.calls.filter(
+          ([, method]) => method === 'requestAccessibilityFocus',
+        );
+        expect(focusRequests).toHaveLength(1);
+        invoke.mockRestore();
+      });
+
+      it('gives way to an opening while it waits for the screen to be laid out', async () => {
+        const sheet = await renderDetents(ANDROID);
+        await untilWarm();
+        await openSheet(sheet.host);
+        await layOut(sheet);
+        await after(12 * FRAME);
+        expect(sheet.overlay.getAttribute('visible')).toBe('true');
+        expect(sheet.overlay.getAttribute('ignore-focus')).toBeNull();
+      });
+
+      it('draws at its content height if the screen is never laid out', async () => {
+        const sheet = await renderDetents(ANDROID);
+        await untilWarm();
+        await after(8 * FRAME);
+        expect(sheet.overlay.getAttribute('visible')).toBe('true');
+        await after(4 * FRAME);
+        expect(style(sheet.panel, 'height')).toBe('');
+
+        await after(3 * FRAME);
+        expect(sheet.overlay.getAttribute('visible')).toBe('false');
+      });
+
+      it("doesn't when it's open by then", async () => {
+        const sheet = await renderDetents(ANDROID);
+        await layOut(sheet);
+        await openSheet(sheet.host);
+        await untilWarm();
+        expect(sheet.overlay.getAttribute('ignore-focus')).toBeNull();
+        expect(style(sheet.panel, 'opacity')).toBe('1');
+      });
+
+      it("doesn't elsewhere, or without SystemInfo to say where it is", async () => {
+        for (const platform of [IOS_26, undefined]) {
+          vi.stubGlobal('SystemInfo', platform);
+          const { container, componentRef } = await render(DetentHost, {
+            providers: [
+              { provide: LynxAccessibilitySettings, useValue: settings },
+            ],
+          });
+          await waitForUpdate();
+          const overlay = container.querySelector('overlay')!;
+          const shown: (string | null)[] = [];
+          const observer = new MutationObserver(() =>
+            shown.push(overlay.getAttribute('visible')),
+          );
+          observer.observe(overlay, { attributes: true });
+          await untilWarm();
+          await after(4 * FRAME);
+          observer.disconnect();
+          expect(shown).not.toContain('true');
+          componentRef.destroy();
+        }
+      });
+
+      it('is left to the next sheet when the first is gone before its time, and not done again', async () => {
+        vi.stubGlobal('SystemInfo', ANDROID);
+        const { container, componentRef } = await render(SheetsInTurn, {
+          providers: [
+            { provide: LynxAccessibilitySettings, useValue: settings },
+          ],
+        });
+        await waitForUpdate();
+        await after(WARM_UP - 500);
+        // The first sheet is destroyed before its warm-up, and a second one
+        // drawn: the second one warms up a second after it was drawn.
+        componentRef.instance.first.set(false);
+        componentRef.instance.second.set(true);
+        await waitForUpdate();
+        await untilWarm();
+        const second = container.querySelector('overlay')!;
+        expect(second.getAttribute('visible')).toBe('true');
+        // Not laid out: it waits for the screen as long as it does, then
+        // hides (see 'draws at its content height…').
+        await after(16 * FRAME);
+        expect(second.getAttribute('visible')).toBe('false');
+
+        // Done once: a sheet drawn after it doesn't again.
+        componentRef.instance.first.set(true);
+        await waitForUpdate();
+        const shown: (string | null)[] = [];
+        const first = [...container.querySelectorAll('overlay')].find(
+          (overlay) => overlay !== second,
+        )!;
+        const observer = new MutationObserver(() =>
+          shown.push(first.getAttribute('visible')),
+        );
+        observer.observe(first, { attributes: true });
+        await untilWarm();
+        await after(4 * FRAME);
+        observer.disconnect();
+        expect(shown).not.toContain('true');
+      });
+
+      it('is handed to a sheet already drawn when the first is gone before its time, and done once', async () => {
+        vi.stubGlobal('SystemInfo', ANDROID);
+        const { container, componentRef } = await render(SheetsInTurn, {
+          providers: [
+            { provide: LynxAccessibilitySettings, useValue: settings },
+          ],
+        });
+        componentRef.instance.second.set(true);
+        await waitForUpdate();
+        const [, second] = container.querySelectorAll('overlay');
+        // Each time the second sheet's overlay shows or hides.
+        const shown: (string | null)[] = [];
+        const observer = new MutationObserver(() =>
+          shown.push(second!.getAttribute('visible')),
+        );
+        observer.observe(second!, { attributes: true });
+        await after(WARM_UP - 500);
+        // The first sheet, which holds the claim, is destroyed before its
+        // warm-up: the second, drawn already, warms up a second later.
+        componentRef.instance.first.set(false);
+        await waitForUpdate();
+        // Past when the first would have: nothing yet.
+        await after(600);
+        expect(second!.getAttribute('visible')).toBe('false');
+        await after(WARM_UP - 600 + STEPS);
+        expect(second!.getAttribute('visible')).toBe('true');
+
+        // Not laid out: it waits for the screen as long as it does, hides,
+        // and doesn't show again.
+        await after(16 * FRAME + WARM_UP);
+        observer.disconnect();
+        expect(second!.getAttribute('visible')).toBe('false');
+        expect(
+          shown.filter(
+            (visible, i) => visible === 'true' && shown[i - 1] !== 'true',
+          ),
+        ).toHaveLength(1);
+      });
+
+      it('is handed to a sheet already drawn when the first is gone during its draw, and done once', async () => {
+        vi.stubGlobal('SystemInfo', ANDROID);
+        const { container, componentRef } = await render(SheetsInTurn, {
+          providers: [
+            { provide: LynxAccessibilitySettings, useValue: settings },
+          ],
+        });
+        componentRef.instance.second.set(true);
+        await waitForUpdate();
+        const [first, second] = container.querySelectorAll('overlay');
+        // Each time the second sheet's overlay shows or hides.
+        const shown: (string | null)[] = [];
+        const observer = new MutationObserver(() =>
+          shown.push(second!.getAttribute('visible')),
+        );
+        observer.observe(second!, { attributes: true });
+        await untilWarm();
+        // The first sheet, which holds the claim, is destroyed while it
+        // draws itself: the second, drawn already, warms up a second later.
+        expect(first!.getAttribute('visible')).toBe('true');
+        componentRef.instance.first.set(false);
+        await waitForUpdate();
+        expect(second!.getAttribute('visible')).toBe('false');
+        await untilWarm();
+        expect(second!.getAttribute('visible')).toBe('true');
+
+        // Not laid out: it waits for the screen as long as it does, hides,
+        // and doesn't show again.
+        await after(16 * FRAME + WARM_UP);
+        observer.disconnect();
+        expect(second!.getAttribute('visible')).toBe('false');
+        expect(
+          shown.filter(
+            (visible, i) => visible === 'true' && shown[i - 1] !== 'true',
+          ),
+        ).toHaveLength(1);
+      });
+
+      it('happens once in an app, for the first of its sheets', async () => {
+        vi.stubGlobal('SystemInfo', ANDROID);
+        const { container } = await render(TwoSheets, {
+          providers: [
+            { provide: LynxAccessibilitySettings, useValue: settings },
+          ],
+        });
+        await waitForUpdate();
+        const [first, second] = container.querySelectorAll('overlay');
+        await untilWarm();
+        expect(first!.getAttribute('visible')).toBe('true');
+        expect(second!.getAttribute('visible')).toBe('false');
+
+        await after(3 * FRAME + WARM_UP);
+        expect(first!.getAttribute('visible')).toBe('false');
+        expect(second!.getAttribute('visible')).toBe('false');
+      });
     });
   });
 

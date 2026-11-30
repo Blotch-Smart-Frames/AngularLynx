@@ -1138,7 +1138,7 @@ describe('androidGenerator', () => {
     // thread. Only a build that isn't debuggable leaves them out: the debug
     // build `ng serve --platform android` installs keeps them.
     expect(application).toMatch(
-      /val release = \(applicationInfo\.flags and ApplicationInfo\.FLAG_DEBUGGABLE\) == 0\s+if \(release\) \{\s+LLog\.setMinimumLoggingLevel\(LLog\.WARN\)\s+\}/,
+      /if \(\(applicationInfo\.flags and ApplicationInfo\.FLAG_DEBUGGABLE\) == 0\) \{\s+LLog\.setMinimumLoggingLevel\(LLog\.WARN\)\s+\}/,
     );
     // After init, which loads Lynx's native library: before it, the call
     // does nothing.
@@ -1146,49 +1146,6 @@ describe('androidGenerator', () => {
     expect(
       application.indexOf('LLog.setMinimumLoggingLevel(LLog.WARN)'),
     ).toBeGreaterThan(application.indexOf('LynxEnv.inst().init('));
-  });
-
-  it('decodes the bundle while Android starts the activity, in a release build', () => {
-    androidGenerator.configure(dir, app(), dir);
-    const shell = (file: string) =>
-      readFileSync(
-        path.join(dir, 'app/src/main/java/dev/angularlynx/shell', file),
-        'utf8',
-      );
-    const application = shell('ShellApplication.kt');
-    // From the process's start, once LynxEnv has loaded Lynx's native
-    // library, which TemplateBundle needs. The debuggable build loads the
-    // dev server's bundle.
-    expect(application).toContain('if (release) MainBundle.preload(this)');
-    expect(application.indexOf('MainBundle.preload(this)')).toBeGreaterThan(
-      application.indexOf('LynxEnv.inst().init('),
-    );
-    // Without a context pool, whose context cost 3 MB more native heap, and
-    // handed out once.
-    const bundle = shell('MainBundle.kt');
-    expect(bundle).toContain('TemplateBundle.fromTemplate(bytes, option)');
-    expect(bundle).not.toContain('.setContextPoolSize(');
-    expect(bundle).toContain('decoding = null');
-    // A decode still running waits a while, as it has at most its whole time
-    // left and the URL decodes it again from the start, but not without end:
-    // a stuck decode would hold the UI thread until Android called it not
-    // responding.
-    expect(bundle).toContain(
-      'task.get(WAIT_MS, TimeUnit.MILLISECONDS)?.takeIf { it.isValid }',
-    );
-    expect(bundle).toContain('private const val WAIT_MS = 250L');
-    expect(bundle).toContain('catch (_: TimeoutException)');
-    expect(bundle).not.toContain('task.get()');
-    // The bundle in the APK renders from it; the dev server's, or one that
-    // didn't decode, loads from its URL as before.
-    const activity = shell('MainActivity.kt');
-    expect(activity).toContain(
-      'val decoded = if (bundleUrl == BundleAssets.MAIN_BUNDLE) MainBundle.take() else null',
-    );
-    expect(activity).toContain(
-      'lynxView.renderTemplateBundle(decoded, TemplateData.empty(), bundleUrl)',
-    );
-    expect(activity).toContain('lynxView.renderTemplateUrl(bundleUrl, "")');
   });
 
   it('hides the splash screen ahead of the frames its check cancels', () => {

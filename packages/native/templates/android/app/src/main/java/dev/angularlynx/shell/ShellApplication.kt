@@ -54,14 +54,9 @@ class ShellApplication : Application() {
         // build `ng serve --platform android` installs keeps every line for
         // debugging. After init, which loads Lynx's native library: before
         // it, the call does nothing.
-        val release = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0
-        if (release) {
+        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
             LLog.setMinimumLoggingLevel(LLog.WARN)
         }
-
-        // Decode the bundle while Android creates the activity (MainBundle.kt).
-        // The debuggable build loads the dev server's bundle instead.
-        if (release) MainBundle.preload(this)
     }
 
     // Lynx leaves it to the host app to report memory pressure. Either level

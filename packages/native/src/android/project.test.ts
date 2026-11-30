@@ -1516,3 +1516,51 @@ describe('EdgeToEdgeOverlay', () => {
     expect(source).toContain('Build.VERSION_CODES.TIRAMISU');
   });
 });
+
+describe('EngineThreadHint', () => {
+  const shell = (file: string) =>
+    readFileSync(
+      path.join(
+        TEMPLATES_DIR,
+        'android/app/src/main/java/dev/angularlynx/shell',
+        file,
+      ),
+      'utf8',
+    );
+
+  // Lynx's engine thread works in bursts, which Android's scheduler starts
+  // on a slow core: on a Pixel 9 Pro Fold a push took 45 ms from the tap's
+  // handler to the page's first render without the session and 23 ms with it.
+  it("keeps a performance hint session for Lynx's engine thread, reported over its target", () => {
+    const source = shell('EngineThreadHint.kt');
+    // Lynx's own name for the thread, which the session's ids are found by.
+    expect(source).toContain('const val ENGINE_THREAD_NAME = "Lynx_TASM"');
+    expect(source).toContain('File("/proc/self/task")');
+    expect(source).toContain(
+      'manager.createHintSession(threads, TARGET_NANOS)',
+    );
+    expect(source).toContain(
+      'session.reportActualWorkDuration(REPORTED_NANOS)',
+    );
+    expect(source).toContain('const val REPORTED_NANOS = 2 * TARGET_NANOS');
+    // A move reports no more often than the system reads reports.
+    expect(source).toContain(
+      'MotionEvent.ACTION_MOVE -> if (now - reportedAt < moveInterval) return',
+    );
+  });
+
+  it('reports each touch before Lynx gets it, on Android 12 and later, and ends with the activity', () => {
+    const activity = shell('MainActivity.kt');
+    expect(activity).toMatch(
+      /override fun dispatchTouchEvent\(event: MotionEvent\): Boolean \{[^}]*engineThreadHint\?\.touched\(event\)\s+return super\.dispatchTouchEvent\(event\)/,
+    );
+    // PerformanceHintManager is API 31.
+    expect(activity).toMatch(
+      /if \(Build\.VERSION\.SDK_INT >= Build\.VERSION_CODES\.S\) \{\s+engineThreadHint = EngineThreadHint\(this\)/,
+    );
+    expect(shell('EngineThreadHint.kt')).toContain(
+      '@RequiresApi(Build.VERSION_CODES.S)',
+    );
+    expect(activity).toContain('engineThreadHint?.close()');
+  });
+});

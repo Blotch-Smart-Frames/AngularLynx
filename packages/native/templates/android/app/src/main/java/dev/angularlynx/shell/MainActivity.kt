@@ -14,6 +14,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.util.Size
+import android.view.MotionEvent
 import android.view.View.MeasureSpec
 import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
@@ -50,6 +51,10 @@ import com.lynx.xelement.XElementBehaviors
  */
 class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     private lateinit var lynxView: LynxView
+
+    // Android's hint that Lynx's engine thread has work coming, given at
+    // every touch (EngineThreadHint.kt). Android 12 and later.
+    private var engineThreadHint: EngineThreadHint? = null
 
     // Whether the page draws under the system bars and the cutout:
     // angular.json's edgeToEdge, which app/build.gradle.kts writes as a
@@ -299,6 +304,13 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     }
     // /angular-lynx:share-target
 
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // Before the touch reaches Lynx, so the engine thread is on its way
+        // to a faster core by the time the page's handler runs.
+        engineThreadHint?.touched(event)
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // The splash screen (themes.xml's Theme.AngularLynxShell.Starting),
         // before anything else: it switches the activity to the app's own
@@ -361,6 +373,9 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         // --platform android` runs, the dev server's (DevServer.kt).
         val bundleUrl = DevServer.bundleUrl(this) ?: BundleAssets.MAIN_BUNDLE
         builtFontScale = textScale(resources.configuration)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            engineThreadHint = EngineThreadHint(this)
+        }
         lynxView = LynxViewBuilder().apply {
             // Lynx's engine thread, which runs the main thread's JavaScript
             // (the whole Angular app), layout and Lynx's animator, gets a
@@ -931,6 +946,7 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         // Only this activity's own: a recreated one has set its own already.
         if (ShareTargetModule.arrived === shareArrived) ShareTargetModule.arrived = null
         // /angular-lynx:share-target
+        engineThreadHint?.close()
         contentResolver.unregisterContentObserver(animationScaleObserver)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             (contrastListener as UiModeManager.ContrastChangeListener?)?.let {

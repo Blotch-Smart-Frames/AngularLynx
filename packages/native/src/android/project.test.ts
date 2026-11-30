@@ -1549,6 +1549,20 @@ describe('EngineThreadHint', () => {
     );
   });
 
+  // Looking for the thread reads every thread's name in /proc on the UI
+  // thread: if Lynx ever names it differently, a touch mustn't pay for that
+  // each time.
+  it('looks for a missing engine thread again no more than once a second', () => {
+    const source = shell('EngineThreadHint.kt');
+    expect(source).toContain('const val SEARCH_INTERVAL_MILLIS = 1_000L');
+    expect(source).toContain(
+      'if (missedAt?.let { now - it < SEARCH_INTERVAL_MILLIS } == true) return null',
+    );
+    expect(source).toMatch(
+      /if \(threads\.isEmpty\(\)\) \{\s+missedAt = now\s+return null/,
+    );
+  });
+
   it('reports each touch before Lynx gets it, on Android 12 and later, and ends with the activity', () => {
     const activity = shell('MainActivity.kt');
     expect(activity).toMatch(

@@ -51,6 +51,15 @@ class EngineThreadHint(context: Context) {
     // When the last report was made, in SystemClock.uptimeMillis().
     private var reportedAt = 0L
 
+    // When the engine thread was last looked for and not found, in
+    // SystemClock.uptimeMillis(), or null when it hasn't been missed. Looking
+    // reads every thread's name in /proc on the UI thread, so a miss holds
+    // the next look off for SEARCH_INTERVAL_MILLIS: a thread that's late is
+    // still found, a second at most after it starts, and one that never
+    // comes (a Lynx that names it differently) costs a look a second, not
+    // one at every touch.
+    private var missedAt: Long? = null
+
     // The least time between two reports while a finger moves: the system
     // reads a session's reports no more often than this.
     private val moveInterval =
@@ -72,7 +81,7 @@ class EngineThreadHint(context: Context) {
             MotionEvent.ACTION_MOVE -> if (now - reportedAt < moveInterval) return
             else -> return
         }
-        val session = session ?: open() ?: return
+        val session = session ?: open(now) ?: return
         reportedAt = now
         try {
             session.reportActualWorkDuration(REPORTED_NANOS)
@@ -90,10 +99,14 @@ class EngineThreadHint(context: Context) {
         session = null
     }
 
-    private fun open(): PerformanceHintManager.Session? {
+    private fun open(now: Long): PerformanceHintManager.Session? {
         if (unsupported || manager == null) return null
+        if (missedAt?.let { now - it < SEARCH_INTERVAL_MILLIS } == true) return null
         val threads = engineThreads()
-        if (threads.isEmpty()) return null
+        if (threads.isEmpty()) {
+            missedAt = now
+            return null
+        }
         session = try {
             manager.createHintSession(threads, TARGET_NANOS)
         } catch (error: RuntimeException) {
@@ -129,6 +142,10 @@ class EngineThreadHint(context: Context) {
         // Lynx's name for the thread, in its task runners' StartTASMThread().
         const val ENGINE_THREAD_NAME = "Lynx_TASM"
         const val NANOS_PER_MILLISECOND = 1_000_000L
+
+        // The least time between two looks for an engine thread that wasn't
+        // there.
+        const val SEARCH_INTERVAL_MILLIS = 1_000L
 
         // A frame at 120 Hz, and two of them. What matters is that the
         // report is over the target: on the Pixel a report of twice the

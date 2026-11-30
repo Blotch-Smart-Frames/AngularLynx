@@ -1234,14 +1234,14 @@ describe('androidGenerator', () => {
     expect(viewport).toBeGreaterThan(metrics);
     expect(props).toBeGreaterThan(viewport);
     // LynxViewport reads them in dp.
-    for (const key of [
-      'screenWidth',
-      'screenHeight',
-      'viewportWidth',
-      'viewportHeight',
+    for (const [key, axis] of [
+      ['screenWidth', 'width'],
+      ['screenHeight', 'height'],
+      ['viewportWidth', 'width'],
+      ['viewportHeight', 'height'],
     ]) {
       expect(activity).toMatch(
-        new RegExp(`props\\["${key}"\\] = it\\.(width|height) / density`),
+        new RegExp(`props\\["${key}"\\] = it\\.${axis} / density`),
       );
     }
   });

@@ -1189,6 +1189,22 @@ describe('androidGenerator', () => {
     ).toBeGreaterThan(application.indexOf('LynxEnv.inst().init('));
   });
 
+  it('hides the splash screen ahead of the frames its check cancels', () => {
+    androidGenerator.configure(dir, app(), dir);
+    const module = readFileSync(
+      path.join(dir, 'app/src/main/java/dev/angularlynx/shell/ShellModule.kt'),
+      'utf8',
+    );
+    // An asynchronous message, which the sync barrier each canceled frame
+    // schedules doesn't hold back: an ordinary one waited a frame more.
+    expect(module).toContain(
+      'private val beforeNextFrame = HandlerCompat.createAsync(Looper.getMainLooper())',
+    );
+    expect(module).toContain(
+      'beforeNextFrame.post { host.hideSplashScreen() }',
+    );
+  });
+
   it("keeps Android's focus highlight off the page", () => {
     androidGenerator.configure(dir, app(), dir);
     const activity = readFileSync(

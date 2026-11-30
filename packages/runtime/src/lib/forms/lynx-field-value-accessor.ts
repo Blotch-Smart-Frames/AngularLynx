@@ -27,13 +27,23 @@ export type LynxFieldParseError = { readonly text: string };
 const NUMBER_TYPES: ReadonlySet<string> = new Set(['number', 'digit']);
 
 /**
- * The text as a number, or `undefined` when it isn't one. `Number()` rather
- * than `parseFloat()`, which reads `'12abc'` as 12: the field's text has to
- * be a number, as a web number field's has to be for its `valueAsNumber`.
+ * A decimal number as a web number field takes one: an optional minus, then
+ * digits with an optional decimal point, and an optional exponent. Browsers
+ * also take a point with no digits on one side (`'.5'`, `'1.'`), which a
+ * person typing passes through. No sign of `+`, hex (`'0x10'`), `'Infinity'`
+ * or digit separators, which `Number()` takes or reads otherwise.
+ */
+const DECIMAL = /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/;
+
+/**
+ * The text as a number, or `undefined` when it isn't one: decimal and
+ * finite, as a web number field's text has to be for its `valueAsNumber`.
+ * Not `parseFloat()`, which reads `'12abc'` as 12.
  */
 const parseNumber = (text: string): number | undefined => {
+  if (!DECIMAL.test(text)) return undefined;
   const parsed = Number(text);
-  return Number.isNaN(parsed) ? undefined : parsed;
+  return Number.isFinite(parsed) ? parsed : undefined;
 };
 
 /**
@@ -92,6 +102,9 @@ export class LynxFieldValueAccessor implements ControlValueAccessor, Validator {
    */
   set type(type: string | undefined) {
     this.#type = type;
+    // A field that no longer gives numbers takes any text: it has no parse
+    // error. Between number and digit, the error stays.
+    if (!this.#givesNumbers()) this.#setUnparsed(null);
   }
 
   /**

@@ -152,6 +152,60 @@ describe('LynxFieldValueAccessor', () => {
       expect(onValidatorChange).toHaveBeenCalledTimes(2);
     });
 
+    it.each([
+      '0x10',
+      'Infinity',
+      '-Infinity',
+      '1e999',
+      '+5',
+      '1_000',
+      '1e',
+      '.',
+    ])(
+      "takes %s for text that isn't a number, as a web number field does",
+      (text) => {
+        const { dir, onChange } = accessor('number');
+        dir.writeValue(1);
+
+        dir.onInput(inputEvent(text));
+
+        expect(onChange).not.toHaveBeenCalled();
+        expect(dir.validate()).toEqual({ parse: { text } });
+      },
+    );
+
+    it('takes decimals, exponents and a point on one side', () => {
+      const { dir, onChange } = accessor('number');
+
+      for (const text of ['0', '-0.25', '1e3', '2.5E-2', '.5', '1.']) {
+        dir.onInput(inputEvent(text));
+      }
+
+      expect(onChange.mock.calls).toEqual([
+        [0],
+        [-0.25],
+        [1000],
+        [0.025],
+        [0.5],
+        [1],
+      ]);
+      expect(dir.validate()).toBeNull();
+    });
+
+    it('drops the parse error when the field stops giving numbers, and keeps it between number and digit', () => {
+      const { dir, onValidatorChange } = accessor('number');
+      dir.onInput(inputEvent('-'));
+
+      dir.type = 'digit';
+      expect(dir.validate()).toEqual({ parse: { text: '-' } });
+
+      onValidatorChange.mockClear();
+      dir.type = 'text';
+
+      expect(dir.validate()).toBeNull();
+      expect(onValidatorChange).toHaveBeenCalledTimes(1);
+    });
+
     it("drops the parse error when the form sets the field's value", () => {
       const { dir, onValidatorChange } = accessor('number');
       dir.onInput(inputEvent('-'));

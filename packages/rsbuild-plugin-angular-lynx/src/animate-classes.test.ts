@@ -57,6 +57,27 @@ describe('unresolvedAnimateClassWarnings', () => {
     expect(warnings[0]).toContain('"fade-out"');
   });
 
+  // The runtime can't tell which stylesheet comes later in Lynx's, so it
+  // reads no timing where their winning rules disagree.
+  it('warns about a class whose stylesheets give it different timings', () => {
+    const index = styleIndexOf([
+      '.fade-in { animation: fade 300ms }',
+      '.fade-in { animation: fade 500ms } .fade-out { animation: out 1s }',
+      '.fade-out { animation: out 1s }',
+    ]);
+    const warnings = unresolvedAnimateClassWarnings(classes, index);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('"fade-in"');
+  });
+
+  it('takes the last rule in a stylesheet, as the runtime does', () => {
+    const index = styleIndexOf([
+      '.fade-in { animation-duration: 1s } .fade-in { animation-duration: 300ms }',
+      '.fade-in { animation-duration: 300ms }',
+    ]);
+    expect(unresolvedAnimateClassWarnings(classes, index)).toEqual([]);
+  });
+
   it('warns about nothing without animation rules', () => {
     expect(
       unresolvedAnimateClassWarnings(

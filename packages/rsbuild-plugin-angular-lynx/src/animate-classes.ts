@@ -51,19 +51,53 @@ export const scanCompiledOutputForAnimateClasses = (
 };
 
 /**
+ * The tokens of the rules whose timing the runtime can't tell: a rule whose
+ * value is unknown (see the top of this file), and rules that require the
+ * same of an element, at the same rank, whose stylesheets give a property
+ * different values. The runtime can't tell which stylesheet comes later in
+ * Lynx's, so it takes a value only where their winners agree (its
+ * matchedAnimationTimingFor), and the last rule in each stylesheet wins
+ * there.
+ */
+const unresolvedTokens = (index: StyleIndex): Set<string> => {
+  const unresolved = new Set<string>();
+  // Each stylesheet's last value, by what its rules require and the property.
+  const bySelector = new Map<
+    string,
+    { tokens: string[]; values: Map<number, string | null> }
+  >();
+  for (const [
+    tokens,
+    ancestors,
+    property,
+    value,
+    rank,
+    sheet,
+  ] of index.animations ?? []) {
+    if (value === null) for (const token of tokens) unresolved.add(token);
+    const key = JSON.stringify([tokens, ancestors, property, rank]);
+    let entry = bySelector.get(key);
+    if (!entry) bySelector.set(key, (entry = { tokens, values: new Map() }));
+    // The index lists the rules in order, so a later one replaces it.
+    entry.values.set(sheet, value);
+  }
+  for (const { tokens, values } of bySelector.values()) {
+    if (new Set(values.values()).size < 2) continue;
+    for (const token of tokens) unresolved.add(token);
+  }
+  return unresolved;
+};
+
+/**
  * A warning for each class an `animate.enter` or `animate.leave` names that
  * a rule sets an animation or transition timing for that the runtime can't
- * tell (see the top of this file), naming the file.
+ * tell (see unresolvedTokens), naming the file.
  */
 export const unresolvedAnimateClassWarnings = (
   classesByFile: ReadonlyMap<string, ReadonlySet<string>>,
   index: StyleIndex,
 ): string[] => {
-  const unresolved = new Set<string>();
-  for (const [tokens, , , value] of index.animations ?? []) {
-    if (value !== null) continue;
-    for (const token of tokens) unresolved.add(token);
-  }
+  const unresolved = unresolvedTokens(index);
   const warnings: string[] = [];
   for (const [file, classes] of classesByFile) {
     for (const name of classes) {
@@ -73,7 +107,8 @@ export const unresolvedAnimateClassWarnings = (
           `uses the class "${name}", whose animation or transition timing ` +
           "the build can't resolve to one value: a rule for it uses var(), " +
           'is inside @media or another at-rule, or has a selector the ' +
-          "runtime can't match. On iOS and Android its animation is then " +
+          "runtime can't match, or two stylesheets give it different " +
+          'values. On iOS and Android its animation is then ' +
           'cut short: set its animation or transition in a plain rule for ' +
           'the class, or use (animate.enter) / (animate.leave) with ' +
           'animationComplete().',

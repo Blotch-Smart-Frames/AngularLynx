@@ -33,6 +33,139 @@ The native flush of the item is most of componentAtIndex's cost either way; chec
 
 The example switches between the two and counts the rows built.
 
+## Where the engine thread's instructions go on a Pixel: a quarter to HttpClient, and what PrimJS charges for (2026-11-29, #856)
+
+A second look at the scroll gap on the Pixel, with builds of the benchmark Pokédex that each leave one thing out. Over a quarter of the engine thread's instructions per swipe were the rows' detail requests, which `HttpClient` makes on the engine thread and ReactLynx's `fetch` makes on its background thread. About a quarter of a request's cost was the relay's own, and went: the engine thread now retires 134M instructions per swipe against 148M (−9%), where ReactLynx's retires 76M. Its CPU time barely moves, and neither app draws a frame late.
+
+**The setup** is the section below's: the same phone, release APKs with `<profileable>`, a cold start, a warm-up swipe and 10 swipes, `simpleperf stat --per-thread -e instructions` and `/proc` schedstat, builds alternating. Master is `83735d0e`.
+
+**What each part of the scroll costs.** Each build is master's with one change to the app, 3 runs each beside master's (which took 244 to 248 ms of CPU time over the three sessions):
+
+| Build                                                                            | Engine thread instructions per swipe | Against master | Engine thread CPU time per swipe |
+| -------------------------------------------------------------------------------- | ------------------------------------ | -------------- | -------------------------------- |
+| Master                                                                           | 146.1M (145.1–148.4)                 |                | 244 ms                           |
+| No touch listeners on the row (no `pressing`)                                    | 139.1M (139.0–139.4)                 | −4.8%          | 233 ms                           |
+| No type dots (the row's `@if` never true)                                        | 120.9M (119.9–121.5)                 | −17%           | 220 ms                           |
+| The details without `retry()`                                                    | 145.1M (143.6–145.8)                 | −1.8%          | 243 ms                           |
+| Requests that don't hold the app unstable (`ɵREQUESTS_CONTRIBUTE_TO_STABILITY`)  | 145.1M (143.0–146.2)                 | −1.8%          | 240 ms                           |
+| The details through the main thread's `fetch()`, not `HttpClient`                | 122.7M (122.2–123.1)                 | −17%           | 239 ms                           |
+| The details fetched and parsed in a `backgroundFn()`, as ReactLynx's thread does | 108.3M (108.3–108.6)                 | −27%           | 235 ms                           |
+
+- **The detail requests are the largest single part.** The Pokédex asks for a page's 50 details as the page arrives, so that no row waits for its own. Fetched on the background thread they cost the engine thread 40M instructions per swipe less, which is 15 requests a swipe at about 2.6M each. A swipe that loads a page retires about 300M instructions against 110M for one that doesn't, 210–225M of them inside one quarter second.
+- **No response redraws a row.** A probe build counted 150 detail responses in 10 swipes, and none found a row bound to its Pokémon: the rows are bound after their details. So there's no tick with a flush to share between responses. Each response still ends a pending task, which schedules a tick that finds nothing dirty and returns, and that's the 1.8% above.
+- **The touch costs 4.8%.** `pressing` is the row's own signal, and setting it marks only the row. But the write comes from a template listener, and Angular's listener wrapper marks the row's view and every view above it dirty (`markViewDirty`), as it does on the web. The list's view is one of them, so the tick refreshes the embedded view of every row the list holds, on screen or in the pool, though not the rows' own templates: two ticks a swipe, of about 26 views each in the Node run below.
+- **The dots cost 17%:** an `@if` view and one or two `@for` views made and destroyed for each row, with their elements (#885).
+
+**What a request costs.** A screen that makes 300 requests for one Pokémon's detail (580 bytes of JSON), one after another, with the engine thread's instructions and CPU time counted over each kind:
+
+| Per request, engine thread                                     | Before        | After         |
+| -------------------------------------------------------------- | ------------- | ------------- |
+| `fetch()` in a `backgroundFn()`, its JSON sent back            | 0.33M         | 0.33M         |
+| The main thread's `fetch(url).then((r) => r.json())`           | 1.28M, 2.0 ms | 1.18M, 1.9 ms |
+| `await firstValueFrom(http.get(url))`                          | 2.88M, 4.8 ms | 2.10M, 3.8 ms |
+| `http.get(url).pipe(retry(…)).subscribe(…)`, as the app's rows | 3.32M, 5.2 ms | 2.42M, 4.3 ms |
+
+Two rounds of each agreed within 0.3%. The same screen ran the pieces alone, 300 times each: `new HttpRequest('GET', url)` 141k instructions, an RxJS chain like the one `HttpClient` builds around a request (`of`, `concatMap`, `finalize`, `filter`, `map`, `retry`) 1.03M, the relay's eight `replace()` calls 246k, its two `JSON.parse()` calls 123k, and three `inject()` calls in an injection context 181k. So most of a request is Angular's and RxJS's own code, which the relay can't shorten, and about a quarter was the relay's.
+
+**What PrimJS charges.** The main thread's engine has no JIT, and some ordinary JavaScript costs it far more than it looks. A screen that ran each of these in a loop for 150 ms, the engine thread's instructions divided by the iterations (a loop iteration alone is about 650):
+
+| One of                                                      | Instructions  |
+| ----------------------------------------------------------- | ------------- |
+| A call of a small arrow function                            | 1,500         |
+| An object literal of five properties                        | 670           |
+| An object spread, `{ a, b, c, d, ...one }`                  | 52,000        |
+| The same with nothing to spread, `...{}`                    | 45,000        |
+| `Object.assign()` of one property                           | 9,000         |
+| `new` of a class with six fields (SWC's `_define_property`) | 26,000        |
+| `[...set]` of an empty `Set`                                | 6,600         |
+| `const [a, b] = array`                                      | 6,300         |
+| `Object.entries()` of three properties                      | 17,000        |
+| `array.splice(1, 1)` (through `vacated-slots.js`'s wrapper) | 25,500        |
+| `string.replace(regexp, '')` that finds nothing             | 24,000–29,000 |
+| `regexp.test(string)` that finds nothing                    | 5,600         |
+| `string.trim()`                                             | 1,650         |
+| `injector.get(HttpBackend)`                                 | 29,000        |
+| `Promise.resolve(i).then(…)`                                | 44,000        |
+| A signal's `set()` and a `computed()` reading it            | 60,000        |
+| `of(i).pipe(map(…)).subscribe(…)`                           | 238,000       |
+| `of(i).pipe(concatMap(…), filter(…), map(…)).subscribe(…)`  | 715,000       |
+
+The numbers are this phone's and this Lynx's (4.1.0), and say what to keep out of code that runs for every row or request, not what anything costs elsewhere.
+
+**Where the calls are.** The app's built main-thread script, run in Node against fake element functions as `harness/node-mount.mjs` runs the mount screen, with a list that asks for rows as the phone's does (half of them after the bind-ahead timer found the pool empty), a touch every 16 rows and a page of details every 50. V8's precise coverage counted 1,810 function calls per row: 460 in `componentAtIndex`, 436 in the bind-ahead timer, 94 in the tick after a bind, 164 for the touch and its tick, 538 starting and answering the requests, and 108 in the ticks a page's arrival causes. 56% of them were in `@angular/core`, 17% in RxJS, 16% in the runtime, 7% in `@angular/common` and 3% in the app. PrimJS's 60% of the phone's 147M instructions a swipe is 16 rows of that, so a call there costs about 3,000 instructions with what it does.
+
+**What changed: the relay** (`http-relay.ts`, and `fetch.ts`'s options and `relay.ts`'s URL check, which the main thread's `fetch` shares). A header value is searched for whitespace, and a body for the script guard, only when its first or last character could be one. The headers go in one pass into the object `HttpHeaders` takes, with no `Map`, sorted only when they arrive out of order, and the content type is read from that object rather than from `HttpHeaders`, which builds its own map of every header the first time it's asked for one. Each injector is asked for its backend and response size limit once. The request's options are checked against a list of names made once, the URL check runs its dot-segment and IPv4 expressions only where a plain search says they could match, and the response's fields are written out rather than spread. That's the "After" column above: 0.9M instructions and 0.9 ms a request.
+
+**I also tried four on the way to a rebound row,** each small, and left them out of the change: `componentAtIndex` sets the reuse notification on its flush options rather than spreading it in, the cycle's end copies its sets of regrouped and inheriting elements only when they hold something, a text binding's value is tested for whitespace to collapse before it's replaced, and a list's insert actions take their layout attributes with `Object.assign()`. By the table above they should be worth about 2.5M instructions a swipe. They measured about 1M.
+
+| Per swipe, 5 runs each, alternating | Master               | The relay            | And the row's four   | ReactLynx         |
+| ----------------------------------- | -------------------- | -------------------- | -------------------- | ----------------- |
+| Engine thread instructions          | 147.6M (147.5–151.3) | 134.2M (132.0–135.5) | 134.2M (132.9–135.8) | 75.7M (69.2–77.3) |
+| Engine thread CPU time              | 246 ms (241–250)     | 244 ms (242–245)     | 242 ms (235–246)     | 212 ms (200–217)  |
+| Whole process instructions          | 523M                 | 511M                 | 512M                 | 830M              |
+
+- **The relay is worth 9.1%.** An earlier 5 runs of each gave the same: 147.9M (145.5–148.6) against 134.7M (133.9–135.3).
+- **The row's four are worth under 1%,** which 5 runs don't show. Another 8 runs of the last two builds gave 134.9M (133.2–135.5) against 133.4M (132.4–134.9), and over all 13 pairs the second was lower in 11 and level in one.
+- **The gap is still there.** AngularLynx's engine thread retires 1.77 times ReactLynx's instructions, where it retired 1.95 times.
+
+**The CPU time doesn't follow the instructions.** The engine thread retires 9% fewer instructions in about 1% less time, which is inside its spread. It runs slowly here, about 0.6 instructions a nanosecond over a swipe, in many short stretches as each row is asked for, while a page's requests come in a burst that the phone runs faster (over 210M instructions inside a quarter second). So the instructions the relay saves were the cheapest in time. One at a time, a request does take the engine thread 0.9 ms less (the table above).
+
+**The frames.** Three runs of each app under a Perfetto trace of SurfaceFlinger's frame timeline and the scheduler, 10 swipes each after a warm-up, the frames counted as `harness/android_scroll.py` counts them:
+
+| Over 3 runs of 10 swipes                              | Master     | Both changes      | ReactLynx         |
+| ----------------------------------------------------- | ---------- | ----------------- | ----------------- |
+| App frames, and late ones                             | 4,794, 0   | 4,796, 2 (9.1 ms) | 4,823, 1 (0.0 ms) |
+| Engine thread on a CPU, per run                       | 2,555 ms   | 2,558 ms          | 2,310 ms          |
+| Its stretches over 16.7 ms, per run                   | 45         | 41                | 5                 |
+| Its longest stretch, median of runs (and the longest) | 49 ms (57) | 44 ms (58)        | 26 ms (41)        |
+
+A stretch is the thread on a CPU with no pause over 1 ms. Both apps draw every frame on time: the list scrolls on the UI thread, and the engine thread is another (`MostOnTASM`). What differs is the engine thread, which in AngularLynx is busy for longer than a 60 Hz frame four or five times a swipe, where ReactLynx's is once in two swipes, and runs for 11% longer in all. Lynx's layout and its animations share that thread, and a row native asks for during a stretch waits for it. A run's three longest are 40 to 57 ms and it loads three pages, which is what a page's 50 requests starting in one task would be.
+
+**Not done, and why:**
+
+- **`HttpClient` itself.** A request is still 2.4M instructions, most of it `HttpClient`'s RxJS chain, its interceptors and the pending task. An app that makes many small requests where it scrolls can fetch in a `backgroundFn()` at 0.33M each. The benchmark's app keeps `HttpClient`, which is what an Angular app uses.
+- **The response's tick.** It's Angular's, for the pending task each request holds, and finds nothing to do. The token that turns it off is private, and stability is what a test's `whenStable()` and a server render wait on.
+- **The touch's ticks.** Angular marks a listener's view and its ancestors dirty whatever the handler does, on the web too.
+- **Class fields in Angular's packages.** SWC's ES2019 lowering defines each one through `_define_property`, 64 calls a row in the Node run, 58 of them in `@angular/common`'s HTTP classes: by the table above, up to 4M instructions a swipe, though the row's four came to under half of what the table said for them. The plugin already assigns them in AngularLynx's own packages (`layers.ts`). Doing the same for `@angular/*` is a build change of its own, to check against every example.
+- **`splice()`, `pop()` and `shift()`.** `vacated-slots.js` wraps them so PrimJS lets go of what an array gave up (lynx-family/primjs#484), and a wrapped `splice()` is 25,500 instructions, about 9,000 of them its `arguments` object. Angular and RxJS call them about 8 times a row. The wrapper goes when Lynx has PrimJS's fix.
+
+**Not checked:** iOS, the folded outer display, and Lynx for Web, where the relay is off and the browser's own `fetch` runs.
+
+## The scroll gap on a Pixel: Angular's JavaScript, and three changes that didn't shrink it (2026-11-29, #856)
+
+On a physical Android phone, AngularLynx's engine thread retires twice ReactLynx's instructions per swipe, and almost all of the difference is JavaScript. Three runtime changes aimed at the bind's flushes and ticks didn't cut it by more than 2.5%, so none went in.
+
+**The setup.** A Pixel 9 Pro Fold (Android 17, ZP11.260918.007), unfolded, on its inner display (2076×2152), awake, charging at 100%, with a thermal status of 0 for every run. The benchmark Pokédex's release APKs, built from master `83735d0e` with `benchmarks/harness/build_android_app.sh`, the fixture server on the Mac through `adb reverse`. For instruction counts, each APK was built with `<profileable android:shell="true" />` added to the shell's manifest (in the app's `node_modules` copy only). Each run started the app from a stopped process, waited 5 s, made one warm-up swipe, then 10 measured swipes (`input swipe` up half the screen in 150 ms, 2.5 s apart). It read every thread's CPU time from `/proc/<pid>/task/<tid>/schedstat` before and after, and counted user-space instructions per thread with `simpleperf stat --app <package> --per-thread -e instructions` over the same swipes. The apps alternated run by run. The engine thread is `Lynx_TASM1` (both shells use `MOST_ON_TASM`).
+
+| Per swipe, 4 runs each, alternating    | AngularLynx          | ReactLynx         |
+| -------------------------------------- | -------------------- | ----------------- |
+| Engine thread instructions             | 147.5M (146.5–147.6) | 75.8M (75.7–76.1) |
+| Engine thread CPU time                 | 246 ms (241–249)     | 214 ms (210–217)  |
+| Whole process instructions             | 520M (516–525)       | 830M (828–834)    |
+| Background thread (`Lynx_JS`) CPU time | 24–26 ms             | 73–78 ms          |
+
+- **The instruction count is the steady number.** Across the 18 runs of master's build in this section it stayed between 146.1M and 148.5M, while the engine thread's CPU time moved by ±4% between runs of one build, and by more between builds that ran the same instructions (below). The engine thread runs about twice ReactLynx's instructions in only 15% more CPU time, so its instructions run faster than ReactLynx's there.
+- **It's JavaScript.** A `simpleperf record` of the engine thread over 10 swipes put 60% of its instructions in PrimJS (`libquick.so`), 17% in libc, most of that the allocator (`scudo`, about 13%), and 16.5% in Lynx's own code (`liblynx.so`). The element calls themselves are cheap: a probe that timed every `__*` element function the runtime calls found about 50 ms of them in 10 swipes, against about 1 s of JavaScript in the binds and ticks.
+- **ReactLynx does more work in all, elsewhere.** Its process retires 60% more instructions than AngularLynx's, on its background thread and the UI side. The gap is where the work runs: AngularLynx checks each row on the engine thread, which also lays out and scrolls the list.
+
+**Where a bound row's time goes.** A probe build (the runtime's packed copy instrumented, the timings from `__date_clock()`, totals sent to logcat through `console.log`) counted one run of 10 swipes. Native asked for 160 rows, and binding ahead guessed every one of them right, but only 80 were checked ahead. For the other 80, the timer found no view in the pool: native hadn't let go of the row scrolled away yet. It had by the time it asked for the next row, so `componentAtIndex` took the view from the pool and checked it there. No view was built after the first screen. In wall time, a row checked in `componentAtIndex` took about 6.3 ms of JavaScript and a 4.3 ms item flush; a row checked ahead, 3.4 ms of JavaScript and a 2.7 ms flush of the whole tree, then 0.6 ms in `componentAtIndex`. The ticks took about 1 ms each on average, the two per swipe from the row's pressed state (which check every row on screen) more than the empty ones after a bind. These are wall times on a thread the scheduler moves between cores, and the changes below show they don't add up to CPU time or instructions.
+
+**What was tried**, each as a profileable build against master's, alternating:
+
+| Change                                                                                                                                               | Engine thread instructions per swipe | CPU time per swipe   |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | -------------------- |
+| Bind ahead again when native lets go of a view (`LynxListElement.enqueue` sets the timer too), so every row is checked ahead                         | 149.1M vs 147.4M (+1.2%), 4 runs     | 272 vs 242 ms (+12%) |
+| Check ahead inside the list item scope, leaving what it wrote for the item's flush in `componentAtIndex` rather than flushing the whole tree         | 147.8M vs 147.4M, 6 runs             | 258 vs 243 ms (+6%)  |
+| No tick after a bind: the scheduler's tick canceled after each check when nothing else was pending (not shippable: it would skip after-render hooks) | 142.9M vs 146.6M (−2.5%), 4 runs     | 242 vs 241 ms        |
+
+- **Checking every row ahead costs more.** The rows that missed moved out of `componentAtIndex`, which the list's layout waits for, but each took a whole-tree flush with it, and the engine thread spent 12% more CPU time. That's a latency trade, not less work, and the frames weren't measured.
+- **Which flush commits the row doesn't change the work.** The item's flush ran the same instructions as the whole tree's, in more CPU time.
+- **The tick after each bind is the runtime's largest share that could go,** and it's 2.5% of the engine thread's instructions at most. Canceling it safely would mean knowing that the check registered no after-render hook, which only Angular's private scheduler state tells.
+
+What's left of a bind is Angular checking the row on the engine thread: the row's refresh and its `@for` of dots (#885). Moving that off the engine thread, as ReactLynx's background thread does, would be a different architecture. The section above looked at the rest of the swipe, and found more in the rows' detail requests than in their binds.
+
+**Not checked:** the folded outer display, iOS, and ReactLynx's probe numbers (its bundle isn't instrumented). The frames are in the section above.
+
 ## Where the scroll gap stands, and anchors that take no space (2026-11-28, #856)
 
 After binding ahead (#888), #856's gap with ReactLynx on the engine thread splits into two parts. Neither has a runtime change that the Simulator can measure. The setup: the benchmark Pokédex's Release builds on the iOS Simulator (iPhone 18 Pro, iOS 27, master `718690d9`), and the scroll test's 5 swipes (a warm-up and 4 measured). Each run had a 30 s Time Profiler trace, 3 runs per app, alternating:

@@ -266,6 +266,57 @@ describe('HttpClient through the relay', () => {
     });
   });
 
+  it("reads headers that arrive in order, or are named as an object's own members are", async () => {
+    answer = response({
+      headers: [
+        ['__proto__', 'a'],
+        ['Constructor', ''],
+        ['content-type', 'application/json'],
+        ['toString', '\tc\r\n'],
+        ['x-padded', ' d'],
+      ],
+      body: { text: '{"a":1}' },
+    });
+    const outcome = await same((http) =>
+      http.get(`${API}/data`, { observe: 'events' }),
+    );
+    expect(outcome.events.at(-1)).toMatchObject({
+      body: { a: 1 },
+      headers: [
+        ['__proto__', ['a']],
+        ['constructor', ['']],
+        ['content-type', ['application/json']],
+        ['tostring', ['c']],
+        ['x-padded', ['d']],
+      ],
+    });
+  });
+
+  it('asks an injector for its backend once, and each injector for its own', async () => {
+    answer = response({ body: { text: '{"a":1}' } });
+    const fromRelayed = vi.spyOn(LynxResponse, 'fromRelayed');
+    const relaying = injector(true);
+    const get = vi.spyOn(relaying, 'get');
+    const backendAsked = () =>
+      get.mock.calls.filter(([token]) => token === HttpBackend).length;
+    const http = relaying.get(HttpClient);
+    const xhr = injector(true, [withXhr().ɵproviders]).get(HttpClient);
+
+    expect(await firstValueFrom(http.get(`${API}/data`))).toEqual({ a: 1 });
+    const asked = backendAsked();
+    expect(asked).toBeGreaterThan(0);
+    expect(fromRelayed).not.toHaveBeenCalled();
+    // Another injector's answer doesn't become this one's, nor this one's
+    // the other's.
+    expect(await firstValueFrom(xhr.get(`${API}/data`))).toEqual({ a: 1 });
+    expect(fromRelayed).toHaveBeenCalledTimes(1);
+    expect(await firstValueFrom(http.get(`${API}/data`))).toEqual({ a: 1 });
+    expect(await firstValueFrom(xhr.get(`${API}/data`))).toEqual({ a: 1 });
+    expect(fromRelayed).toHaveBeenCalledTimes(2);
+    expect(backendAsked()).toBe(asked);
+    expect(relayed).toHaveLength(4);
+  });
+
   it('posts JSON, text and form bodies through an interceptor', async () => {
     answer = response({
       status: 201,

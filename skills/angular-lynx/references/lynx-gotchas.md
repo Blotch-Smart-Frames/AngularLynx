@@ -160,6 +160,20 @@ effect(() => {
 
 In a spec, `setAppState('background')` and `setAppState('active')` from the testing library move it; `await waitForUpdate()` after each, or an `effect()` never sees the app leave.
 
+### No `navigator.onLine`, and no offline cache
+
+Lynx has no `navigator.onLine`, no `online`/`offline` events and no IndexedDB, so a library's own offline detection and offline cache (Firestore's) don't work: a request made offline just fails or waits. Inject `LynxNetwork`: `online()` is `true` while the phone has a connection to the internet. The `ng build --platform` apps send it in the `online` global prop (iOS: `NWPathMonitor`'s path is `satisfied`; Android: the default network has the internet capability and is validated, so a captive portal is offline; online until the first answer at launch), the web preview follows the page's `navigator.onLine`, and Lynx Explorer stays online. It means there's a route out, not that your server answers, so keep handling request errors.
+
+```typescript
+const network = inject(LynxNetwork);
+// @if (network.online()) { ... } @else { <text>An internet connection is required</text> }
+effect(() => {
+  if (network.online()) untracked(() => this.#reload());
+});
+```
+
+In a spec, `setOnline(false)` and `setOnline(true)` from the testing library move it (each test starts online); `await waitForUpdate()` after each.
+
 ### `SystemInfo.osVersion` is missing where Angular runs
 
 Lynx builds the native main thread's `SystemInfo` without the OS version. `LynxSystemInfo.osVersion` fills it in from the host's `osVersion` global prop (the generated apps send it), or else from the background thread shortly after the first frame; read it in a `computed()`.

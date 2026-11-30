@@ -4,6 +4,11 @@
 
     <!-- fetch() and XMLHttpRequest go through Lynx's HTTP service. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+      Whether the phone is online (LynxNetwork, NetworkStatus.kt). Granted at
+      install, without a prompt.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!--
       A fixed screenOrientation makes Android imply that the device needs a

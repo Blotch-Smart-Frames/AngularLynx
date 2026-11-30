@@ -25,6 +25,11 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
   /// build a new controller, so deinit removes them.
   private var appStateObservers: [NSObjectProtocol] = []
 
+  /// Whether the phone is online, for LynxNetwork: sent in the global props,
+  /// and again each time it changes. Released with the controller, which
+  /// stops its monitor.
+  private var networkStatus: NetworkStatus?
+
   deinit {
     for observer in appStateObservers {
       NotificationCenter.default.removeObserver(observer)
@@ -270,6 +275,12 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
 
     // Send the app's state again each time the scene's activation changes.
     observeAppState()
+
+    // Send whether the phone is online again each time it changes.
+    networkStatus = NetworkStatus { [weak self] _ in
+      guard let self else { return }
+      self.lynxView?.updateGlobalProps(with: self.globalProps())
+    }
   }
 
   @objc private func accessibilitySettingsDidChange() {
@@ -414,7 +425,7 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
   /// (LynxSafeArea), `appLocale` (LynxLocale), `appTimeZone` (the `intl`
   /// build option's Intl.DateTimeFormat), the accessibility settings
   /// and text scale (LynxAccessibilitySettings), `appState` (LynxAppState),
-  /// `osVersion` (LynxSystemInfo), `initialURL` (LynxLinking and the
+  /// `online` (LynxNetwork), `osVersion` (LynxSystemInfo), `initialURL` (LynxLinking and the
   /// router) and the window's and the LynxView's sizes (LynxViewport), plus
   /// the safe-area insets and `edgeToEdge`, which
   /// env(safe-area-inset-*) reads. The Android shell sends the same keys, and
@@ -446,6 +457,9 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
       "textScale": textScale(),
       // Whether the app is in the foreground, taking touches.
       "appState": appState,
+      // Whether the phone has a connection to the internet. Online until the
+      // monitor first answers, which comes after the first props go out.
+      "online": networkStatus?.online ?? true,
       // Lynx builds the main thread's SystemInfo, where Angular runs, without
       // the OS version, so LynxSystemInfo reads it from here. The glass
       // components need it: blur-view draws Liquid Glass only from iOS 26.

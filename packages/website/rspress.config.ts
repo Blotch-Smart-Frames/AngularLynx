@@ -383,6 +383,7 @@ export default defineConfig({
             { text: 'LynxLocale', link: '/api/angular-lynx/locale' },
             { text: 'LynxSystemInfo', link: '/api/angular-lynx/system-info' },
             { text: 'LynxAppState', link: '/api/angular-lynx/app-state' },
+            { text: 'LynxNetwork', link: '/api/angular-lynx/network' },
             { text: 'LynxBluetooth', link: '/api/angular-lynx/bluetooth' },
             {
               text: 'LynxGeolocation',

@@ -52,7 +52,7 @@ class LynxNetwork {
 
 - **`online()`:** `true` while the phone has a connection to the internet. An app that gets no answer from its [host app](/guide/glossary#host-app), as in Lynx Explorer, is online.
 
-Lynx tells the app's code nothing about the connection, so it comes from the host app, in the `online` [global prop](/guide/embedding/host-data#what-the-generated-apps-pass), as [`LynxAppState`](/api/angular-lynx/app-state)'s state does. Being a global prop rather than an event, it's right from the app's first line, and a change can't come before anything listens.
+Lynx tells the app's code nothing about the connection, so it comes from the host app, in the `online` [global prop](/guide/embedding/host-data#what-the-generated-apps-pass), as [`LynxAppState`](/api/angular-lynx/app-state)'s state does. Being a global prop rather than an event, the app reads the latest answer its host sent from its first line, and a change can't come before anything listens. Until the source first answers, the app counts as online: on iOS until the monitor's first path, just after launch, and in the web preview until the page exists, after the first render.
 
 | Where the app runs                             | Where it comes from                                                                                                                                                                             |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

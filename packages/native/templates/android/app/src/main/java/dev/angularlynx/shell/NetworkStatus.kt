@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 
@@ -36,15 +37,28 @@ class NetworkStatus(context: Context, private val onChange: (Boolean) -> Unit) :
     // available, which mustn't take the app offline.
     private var current: Network? = null
 
-    /**
-     * Whether the phone is online now. Read synchronously from the active
-     * network as this starts, so the first global props, which go out from
-     * onCreate before any callback, are already right.
-     */
-    var online: Boolean = isOnline(connectivity.getNetworkCapabilities(connectivity.activeNetwork))
-        private set
+    // Set by close(), on the main thread. A callback already running on the
+    // ConnectivityManager thread as the callback is unregistered can still
+    // post after close() cleared the queue, and its update mustn't reach a
+    // LynxView that has gone.
+    private var closed = false
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            // Android 8 and later always follow onAvailable with
+            // onCapabilitiesChanged, which answers for the network. Android 7
+            // may not, so a network that is already validated as it becomes
+            // the default would otherwise never take the app online. Its
+            // capabilities are read once the main thread runs the post, not in
+            // the callback, where a ConnectivityManager call can race the
+            // update it is reporting.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) return
+            main.post {
+                current = network
+                update(isOnline(connectivity.getNetworkCapabilities(network)))
+            }
+        }
+
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
             val online = isOnline(capabilities)
             main.post {
@@ -64,11 +78,25 @@ class NetworkStatus(context: Context, private val onChange: (Boolean) -> Unit) :
     }
 
     init {
+        // Registered before the first read, so no change can fall between the
+        // two: Android reports the default network to a new callback, but says
+        // nothing when there is none, so a network lost after the read and
+        // before the registration would leave the app online until the next
+        // change. A loss after the registration reaches the callback, whose
+        // posts run after this.
         connectivity.registerDefaultNetworkCallback(callback)
     }
 
+    /**
+     * Whether the phone is online now. Read synchronously from the active
+     * network as this starts, so the first global props, which go out from
+     * onCreate before any callback, are already right.
+     */
+    var online: Boolean = isOnline(connectivity.getNetworkCapabilities(connectivity.activeNetwork))
+        private set
+
     private fun update(online: Boolean) {
-        if (this.online == online) return
+        if (closed || this.online == online) return
         this.online = online
         onChange(online)
     }
@@ -79,6 +107,7 @@ class NetworkStatus(context: Context, private val onChange: (Boolean) -> Unit) :
      * unregistered.
      */
     override fun close() {
+        closed = true
         connectivity.unregisterNetworkCallback(callback)
         main.removeCallbacksAndMessages(null)
     }

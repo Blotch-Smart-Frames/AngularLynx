@@ -16,9 +16,11 @@ import { LynxGlobalData } from '../data-flow/global-data';
  * `packages/native/templates`, with their network monitors).
  *
  * A global prop rather than a global event, as `appState` is: the app reads
- * the right answer from its first line, and can't miss a change that came
- * before something listened. A global event reaches only the listeners
- * already there.
+ * the latest answer the host sent from its first line, and can't miss a
+ * change that came before something listened. A global event reaches only
+ * the listeners already there. Until a source first answers (the iOS shell's
+ * monitor, just after launch, or the web preview's page, after the first
+ * render), the app counts as online.
  */
 const ONLINE_PROP = 'online';
 

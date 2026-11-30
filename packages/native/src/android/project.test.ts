@@ -1035,13 +1035,7 @@ describe('androidGenerator', () => {
     expect(kotlin).toContain('dispatcher.onTouchEvent(ev, host)');
     expect(kotlin).toContain('host.layoutChildren()');
     expect(kotlin).toContain('override fun handleLayout()');
-    // With a box-shadow, the element's parent is Lynx's UIShadowProxy, whose
-    // insertView() hands the view to the element itself: the element's view
-    // goes back into the proxy's own.
     const back = kotlin.slice(kotlin.indexOf('fun returnChildren()'));
-    expect(back.slice(0, back.indexOf('\n    }'))).toContain(
-      'is UIShadowProxy -> drawParent.view.addView(mView, 0)',
-    );
     // Not Lynx's insertView(), which counts the siblings whose views are
     // shown elsewhere too, and throws once that's past the views the parent
     // holds: after the sibling before it whose view is there.
@@ -1049,20 +1043,67 @@ describe('androidGenerator', () => {
       'parent.insertView(this)',
     );
     expect(kotlin).toContain(
-      'is UIGroup<*> -> addAmongAttached(drawParent.view)',
+      'if (drawParent is UIGroup<*>) addAmongAttached(placed, outer, drawParent.view)',
     );
     // A <scroll-view>'s addView() puts its children in a layout of its own,
     // so the view goes in beside the sibling's, wherever that is inside the
     // parent's view.
     expect(kotlin).toContain('holder != null && holder.isIn(container)');
     expect(kotlin).toContain(
-      'holder.addView(mView, holder.indexOfChild(sibling) + 1)',
+      'holder.addView(view, holder.indexOfChild(sibling) + 1)',
     );
     // A flattened parent has no view: Lynx put the element's in the draw
     // parent's (LynxUIOwner.insertIntoDrawList), so it goes back there.
     expect(kotlin).toContain(
       'if (parent?.isFlatten == true) parent.drawParent else parent',
     );
+  });
+
+  it("takes a hosted element's box-shadow and outline along into its container", () => {
+    androidGenerator.configure(dir, app(), dir);
+    // Lynx draws an element's box-shadow and outline in the view of the
+    // UIShadowProxy it wraps the element in, which holds the element's view:
+    // moving only the element's view left them on the page. With a proxy, its
+    // view goes into the frame and back instead.
+    const kotlin = readFileSync(
+      path.join(
+        dir,
+        'app/src/main/java/dev/angularlynx/shell/HostElementUI.kt',
+      ),
+      'utf8',
+    );
+    expect(kotlin).toContain('get() = shadowProxy?.view ?: mView');
+    const show = kotlin.slice(kotlin.indexOf('fun showChildren('));
+    expect(show.slice(0, show.indexOf('\n    }'))).toContain(
+      'hosted.addView(outer, FrameLayout.LayoutParams(width, height))',
+    );
+    // On the way back the proxy goes in the element's place among the
+    // parent's children, and is laid out again to fill its parent's view.
+    const back = kotlin.slice(kotlin.indexOf('fun returnChildren()'));
+    const returned = back.slice(0, back.indexOf('\n    }'));
+    expect(returned).toContain('val placed: LynxBaseUI = proxy ?: this');
+    // A shadow given while it's in the frame wraps the element in a new proxy
+    // whose view Lynx puts on the page: adding it again there threw.
+    expect(returned).toContain(
+      '(outer.parent as? ViewGroup)?.removeView(outer)',
+    );
+    expect(returned).not.toContain('hosted.removeView(outer)');
+    expect(returned).toContain('proxy?.view?.scrollTo(0, 0)');
+    expect(returned).toContain('proxy?.layout()');
+    // The proxy draws the shadow around the element's place on the page, so
+    // in the frame its view covers the element's frame and is scrolled by
+    // that place, and the element's stays at that place inside it: at the
+    // frame's top left. Not moved up and left: with a negative place the
+    // proxy's view started inside the element, and a native control in that
+    // strip got no touches.
+    const layout = kotlin.slice(kotlin.indexOf('private fun layOutInFrame()'));
+    expect(layout).toContain('proxy.view.layout(0, 0, width, height)');
+    expect(layout).toContain('proxy.view.scrollTo(left, top)');
+    expect(layout).not.toContain('-left, -top');
+    expect(layout).toContain(
+      'mView.layout(left, top, left + width, top + height)',
+    );
+    expect(kotlin).toContain('host.outerView.layoutParams');
   });
 
   it("cancels a hosted child's tap when a scroll-view outside the LynxView starts scrolling", () => {

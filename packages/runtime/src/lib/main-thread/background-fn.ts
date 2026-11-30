@@ -1,3 +1,5 @@
+import { MAY_BE_TESTING, testingEnvironment } from '../testing-environment';
+
 /**
  * The main thread calls a background function by its `_wkltId`, and the
  * background thread finds the function it registered under the same ID. A
@@ -47,10 +49,7 @@ export const backgroundFn = <TArgs extends unknown[], TReturn>(
   // a spec's modules load once, on its main thread, so the function is
   // registered there too: the environment's background thread shares the
   // registry, and answers runOnBackground() from it (issue #467).
-  if (
-    !__MAIN_THREAD__ ||
-    (globalThis as { lynxTestingEnv?: unknown }).lynxTestingEnv
-  ) {
+  if (!__MAIN_THREAD__ || (MAY_BE_TESTING && testingEnvironment())) {
     globalThis.registerWorklet('background', workletId, fn);
   }
 

@@ -1,4 +1,5 @@
 import { Component, type Provider, signal, viewChild } from '@angular/core';
+import { FormField, form } from '@angular/forms/signals';
 import {
   fireEvent,
   render,
@@ -612,5 +613,37 @@ describe('UiSearchField in a bar that holds it', () => {
     await waitForUpdate();
     fireEvent.tap(getByRole('button', { name: 'Cancel' }));
     expect(container.searchCanceled).toHaveBeenCalledOnce();
+  });
+});
+
+describe('UiSearchField in a form', () => {
+  it('gives Signal Forms its text, and is touched when it loses focus', async () => {
+    @Component({
+      imports: [FormField, UiSearchField],
+      template: `<ui-search-field
+        placeholder="Songs"
+        [formField]="search.query"
+      />`,
+    })
+    class SignalHost {
+      readonly model = signal({ query: '' });
+      readonly search = form(this.model);
+    }
+    const { componentRef, getByRole } = await render(SignalHost);
+    const host = componentRef.instance as SignalHost;
+    const field = getByRole('searchbox', { name: 'Songs' });
+
+    fireEvent.focus(field);
+    fireEvent.input(field, { detail: { value: 'Abba' } });
+    await waitForUpdate();
+    expect(host.model().query).toBe('Abba');
+    expect(host.search.query().touched()).toBe(false);
+
+    fireEvent.blur(field);
+    await waitForUpdate();
+    expect(host.search.query().touched()).toBe(true);
+
+    host.search.query().focusBoundControl();
+    expect(document.activeElement).toBe(field);
   });
 });

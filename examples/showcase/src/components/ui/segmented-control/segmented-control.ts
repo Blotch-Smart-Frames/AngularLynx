@@ -43,6 +43,12 @@ export type SegmentedHost = {
   readonly disabled: Signal<boolean>;
   /** Selects a segment the user dragged the indicator to. */
   select(value: string): void;
+  /**
+   * The user dragged the indicator and let go on the segment already
+   * selected: a host that tells a form it was touched does so here, as
+   * select() does for a drag that moved the selection.
+   */
+  dragged?(): void;
 };
 
 export const UI_SEGMENTED_HOST = new InjectionToken<SegmentedHost>(
@@ -781,6 +787,7 @@ export class UiSegmentedControl {
       this.#dragChose = true;
       const value = this.#host().segmentValues()[dragged.under]!;
       if (value !== this.#selected()) this.#host().select(value);
+      else this.#host().dragged?.();
     }
     this.#settle(DURATION.normal);
   }

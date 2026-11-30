@@ -116,7 +116,7 @@ A long feed is a `<list>`, which takes it too. Everything in a list is a list it
 ```html
 <list ui-bar-scroll scroll-orientation="vertical" class="h-full w-full">
   @for (note of notes(); track note.id) {
-  <list-item [attr.item-key]="note.id">…</list-item>
+  <list-item [item-key]="note.id">…</list-item>
   }
 </list>
 ```

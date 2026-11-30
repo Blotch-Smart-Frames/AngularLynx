@@ -103,8 +103,18 @@ const URI_PREFIXES = [
   'urn:nfc:',
 ] as const;
 
-const encoder = new LynxTextEncoder();
-const decoder = new LynxTextDecoder();
+// Made on first use, not as the module loads: a module-level `new` is a side
+// effect the build can't drop, so it kept both classes (about 3 kB) in the
+// main-thread script of every app, which constructed them at launch, NFC or
+// not (issue #707).
+let encoder: LynxTextEncoder | undefined;
+let decoder: LynxTextDecoder | undefined;
+
+const encode = (text: string): Uint8Array =>
+  (encoder ??= new LynxTextEncoder()).encode(text);
+
+const decode = (bytes: Uint8Array): string =>
+  (decoder ??= new LynxTextDecoder()).decode(bytes);
 
 const ascii = (bytes: Uint8Array): string => String.fromCharCode(...bytes);
 
@@ -147,7 +157,7 @@ const parseText = (payload: Uint8Array): NfcRecord | undefined => {
   const text = payload.subarray(1 + langLength);
   return {
     type: 'text',
-    value: status & 0x80 ? decodeUtf16(text) : decoder.decode(text),
+    value: status & 0x80 ? decodeUtf16(text) : decode(text),
     lang,
   };
 };
@@ -159,7 +169,7 @@ const parseUri = (payload: Uint8Array): NfcRecord | undefined => {
   if (payload.length === 0) return undefined;
   // A code past the table is reserved: the URI is the rest as it is.
   const prefix = URI_PREFIXES[payload[0]!] ?? '';
-  return { type: 'url', value: prefix + decoder.decode(payload.subarray(1)) };
+  return { type: 'url', value: prefix + decode(payload.subarray(1)) };
 };
 
 /**
@@ -232,7 +242,7 @@ export const encodeRecord = (record: NfcRecordInit): RawNdefRecord => {
       if (typeof record.value !== 'string') {
         throw new TypeError("A text record's value must be a string.");
       }
-      const lang = encoder.encode(record.lang ?? 'en');
+      const lang = encode(record.lang ?? 'en');
       // The status byte holds the tag's length in 6 bits, and the tag is
       // ASCII (IANA language tags are).
       if (lang.length === 0 || lang.length > 0x3f) {
@@ -242,8 +252,8 @@ export const encodeRecord = (record: NfcRecordInit): RawNdefRecord => {
       }
       return raw(
         TNF_WELL_KNOWN,
-        encoder.encode('T'),
-        concat(Uint8Array.of(lang.length), lang, encoder.encode(record.value)),
+        encode('T'),
+        concat(Uint8Array.of(lang.length), lang, encode(record.value)),
       );
     }
     case 'url': {
@@ -253,10 +263,10 @@ export const encodeRecord = (record: NfcRecordInit): RawNdefRecord => {
       const code = uriPrefix(record.value);
       return raw(
         TNF_WELL_KNOWN,
-        encoder.encode('U'),
+        encode('U'),
         concat(
           Uint8Array.of(code),
-          encoder.encode(record.value.slice(URI_PREFIXES[code]!.length)),
+          encode(record.value.slice(URI_PREFIXES[code]!.length)),
         ),
       );
     }
@@ -267,7 +277,7 @@ export const encodeRecord = (record: NfcRecordInit): RawNdefRecord => {
       if (!(record.data instanceof Uint8Array)) {
         throw new TypeError("A mime record's data must be a Uint8Array.");
       }
-      return raw(TNF_MEDIA, encoder.encode(record.mediaType), record.data);
+      return raw(TNF_MEDIA, encode(record.mediaType), record.data);
     }
     case 'other': {
       // Unchanged (6) only continues a chunked record, which a message the

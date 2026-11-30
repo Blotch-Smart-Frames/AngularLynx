@@ -11,7 +11,9 @@ import {
   inject,
   input,
   model,
+  output,
 } from '@angular/core';
+import { type FormValueControl } from '@angular/forms/signals';
 import { type BaseLynxElement, LYNX_ELEMENTS } from '@blotch/angular-lynx';
 import { cva, type VariantProps } from 'class-variance-authority';
 
@@ -177,6 +179,12 @@ export class UiToggle {
  * segmented control's segment doesn't. In a multiple selection each pressed
  * item draws its own thumb, and nothing slides: one indicator can't mark
  * several items. `size` and the other variants don't apply to it.
+ *
+ * `value` is a `model()` holding the pressed items' values, so it works with
+ * `[(value)]`, with Signal Forms' `[formField]` (it implements
+ * FormValueControl), and with reactive forms' `[formControl]` and
+ * `formControlName` and `[(ngModel)]`. Pressing an item marks the field
+ * touched.
  */
 @Component({
   selector: 'ui-toggle-group',
@@ -199,7 +207,9 @@ export class UiToggle {
     <ng-content />
   `,
 })
-export class UiToggleGroup implements SegmentedHost {
+export class UiToggleGroup
+  implements SegmentedHost, FormValueControl<string[]>
+{
   readonly type = input<'single' | 'multiple'>('single');
   readonly value = model<string[]>([]);
   /**
@@ -210,6 +220,12 @@ export class UiToggleGroup implements SegmentedHost {
   readonly size = input<ToggleSize>('default');
   readonly disabled = input(false, { transform: booleanAttribute });
   readonly userClass = input<string>('', { alias: 'class' });
+  /**
+   * The user pressed an item, or dragged the segmented control's indicator
+   * onto one, for forms, which mark the field as touched (FormUiControl's
+   * `touch`): a phone's toggle takes no focus to lose.
+   */
+  readonly touch = output<void>();
 
   protected readonly segmentedControl = inject(UiSegmentedControl);
   /** The items in the group, in order. */
@@ -249,6 +265,7 @@ export class UiToggleGroup implements SegmentedHost {
         list.includes(val) ? list.filter((v) => v !== val) : [...list, val],
       );
     }
+    this.touch.emit();
   }
 
   /**
@@ -257,6 +274,15 @@ export class UiToggleGroup implements SegmentedHost {
    */
   select(val: string): void {
     this.value.set([val]);
+    this.touch.emit();
+  }
+
+  /**
+   * The indicator was dragged and let go on the selected item: the group
+   * was touched, though its value stays (SegmentedHost).
+   */
+  dragged(): void {
+    this.touch.emit();
   }
 
   isSelected(val: string): boolean {

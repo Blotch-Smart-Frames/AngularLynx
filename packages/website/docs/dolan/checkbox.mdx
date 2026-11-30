@@ -66,6 +66,18 @@ A disabled checkbox dims and ignores taps.
 
 `changed` emits the new state after each tap.
 
+### Forms
+
+`checked` is a `model()`, so it works with every Angular forms API:
+
+```angular-html
+<ui-checkbox [formField]="profile.field" />
+<ui-checkbox [formControl]="control" />
+<ui-checkbox [(ngModel)]="value" />
+```
+
+A tap marks the field touched, so its error can show. `UiCheckbox` implements Signal Forms' `FormCheckboxControl`. See [Forms](/guide/forms).
+
 ## API
 
 ### UiCheckbox
@@ -78,10 +90,11 @@ A disabled checkbox dims and ignores taps.
 | `disabled`            | `boolean` | `false` | Dims the checkbox and ignores taps.                                 |
 | `class`               | `string`  | `''`    | Extra Tailwind classes for the checkbox: the row, or the box alone. |
 
-| Output          | Type      | Description                             |
-| --------------- | --------- | --------------------------------------- |
-| `changed`       | `boolean` | Emits the new state after a tap.        |
-| `checkedChange` | `boolean` | Emits the new state, for `[(checked)]`. |
+| Output          | Type      | Description                                                |
+| --------------- | --------- | ---------------------------------------------------------- |
+| `changed`       | `boolean` | Emits the new state after a tap.                           |
+| `checkedChange` | `boolean` | Emits the new state, for `[(checked)]`.                    |
+| `touch`         | `void`    | Emits after a tap, for forms: the field counts as touched. |
 
 `UiCheckbox` also has a public `toggle()` method, which does nothing while disabled.
 

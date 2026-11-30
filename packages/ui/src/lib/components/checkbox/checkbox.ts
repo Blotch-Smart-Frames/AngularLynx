@@ -10,6 +10,7 @@ import {
   output,
   viewChild,
 } from '@angular/core';
+import { type FormCheckboxControl } from '@angular/forms/signals';
 import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
 
 import { type AnimationHandle, popIn, popOut } from '../../utils/animate';
@@ -46,6 +47,11 @@ const ROW_HIT_SLOP = '2px';
  * Without a label the host is only the box, and Lynx's hit-slop gives it a
  * full touch target without the room one takes: padding around the box set
  * it in from everything it should line up with.
+ *
+ * `checked` is a `model()`, so it works with `[(checked)]`, with Signal
+ * Forms' `[formField]` (it implements FormCheckboxControl), and with
+ * reactive forms' `[formControl]` and `formControlName` and `[(ngModel)]`.
+ * A tap marks the field touched.
  *
  * It's one accessibility element, a button whose value says whether it's
  * checked. The attributes are attribute bindings: a property binding on a
@@ -87,7 +93,7 @@ const ROW_HIT_SLOP = '2px';
     }
   `,
 })
-export class UiCheckbox {
+export class UiCheckbox implements FormCheckboxControl {
   readonly checked = model(false);
   /**
    * What the checkbox is for, shown beside the box. The whole row then
@@ -105,6 +111,12 @@ export class UiCheckbox {
   readonly userClass = input<string>('', { alias: 'class' });
 
   readonly changed = output<boolean>();
+  /**
+   * The user tapped the checkbox, for forms, which mark the field as
+   * touched (FormUiControl's `touch`), as a web checkbox is once it loses
+   * focus, which a checkbox on a phone never takes.
+   */
+  readonly touch = output<void>();
 
   readonly checkmarkRef = viewChild.required<ElementRef>('checkmark');
   readonly #resolveColor = injectIconColor();
@@ -186,5 +198,6 @@ export class UiCheckbox {
     const next = !this.checked();
     this.checked.set(next);
     this.changed.emit(next);
+    this.touch.emit();
   }
 }

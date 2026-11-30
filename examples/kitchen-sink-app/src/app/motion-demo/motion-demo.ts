@@ -388,9 +388,8 @@ export class MotionDemo {
   }
 
   /**
-   * No-op tap handler for the dialog panel. `catchtap` already stops the tap
-   * from bubbling to the backdrop (which would close the dialog) — Lynx controls
-   * propagation via the event prefix, not `event.stopPropagation()`.
+   * No-op tap handler for the dialog panel. Its `catchtap` stops the tap
+   * from bubbling to the backdrop (which would close the dialog).
    */
   onDialogTap(): void {}
 

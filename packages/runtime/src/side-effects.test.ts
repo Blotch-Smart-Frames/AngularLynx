@@ -141,6 +141,51 @@ describe('module side effects', () => {
     expect(found).toEqual([]);
   });
 
+  it("constructs none of the runtime's own classes at the top level", () => {
+    // `const encoder = new LynxTextEncoder()` is a variable to TypeScript, but
+    // to the bundler the `new` is a side effect: it can't tell that the
+    // constructor does nothing else, so it keeps the call, and the class,
+    // whether anything reads the variable or not. One such pair in the NFC
+    // records kept the text codec in every app's main-thread script, and
+    // constructed it at launch (issue #707). Make the value on first use.
+    const found: string[] = [];
+    for (const { name, file } of parsed) {
+      if (INSTALLERS.has(name)) continue;
+      const own = new Set<string>();
+      for (const statement of file.statements) {
+        if (ts.isClassDeclaration(statement) && statement.name) {
+          own.add(statement.name.text);
+        }
+        const bindings =
+          ts.isImportDeclaration(statement) &&
+          ts.isStringLiteral(statement.moduleSpecifier) &&
+          statement.moduleSpecifier.text.startsWith('.')
+            ? statement.importClause?.namedBindings
+            : undefined;
+        if (bindings && ts.isNamedImports(bindings)) {
+          for (const element of bindings.elements) own.add(element.name.text);
+        }
+      }
+      for (const statement of file.statements) {
+        if (!ts.isVariableStatement(statement)) continue;
+        for (const { initializer } of statement.declarationList.declarations) {
+          if (
+            initializer &&
+            ts.isNewExpression(initializer) &&
+            ts.isIdentifier(initializer.expression) &&
+            own.has(initializer.expression.text)
+          ) {
+            found.push(
+              `${at(name, file, initializer)} new ${initializer.expression.text}`,
+            );
+          }
+        }
+      }
+    }
+
+    expect(found).toEqual([]);
+  });
+
   it('has no class static blocks', () => {
     // A static block runs when its class is defined, so it makes the class
     // a side effect wherever it is. Neither Angular's build nor the build

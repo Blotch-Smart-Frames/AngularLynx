@@ -1,4 +1,6 @@
 import { Component, signal } from '@angular/core';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { FormField, form, required } from '@angular/forms/signals';
 import {
   fireEvent,
   render,
@@ -197,5 +199,55 @@ describe('UiRadioGroup', () => {
     group.select('b');
     expect(group.value()).toBe('');
     expect(changed).not.toHaveBeenCalled();
+  });
+});
+
+describe('UiRadioGroup in a form', () => {
+  it('gives Signal Forms the chosen value, and is touched once an item is chosen', async () => {
+    @Component({
+      imports: [FormField, UiRadioGroup, UiRadioGroupItem],
+      template: `
+        <ui-radio-group [formField]="order.size">
+          <ui-radio-group-item value="s">Small</ui-radio-group-item>
+          <ui-radio-group-item value="l">Large</ui-radio-group-item>
+        </ui-radio-group>
+      `,
+    })
+    class SignalHost {
+      readonly model = signal({ size: '' });
+      readonly order = form(this.model, (o) => required(o.size));
+    }
+    const { componentRef, getByText } = await render(SignalHost);
+    const host = componentRef.instance as SignalHost;
+    expect(host.order.size().touched()).toBe(false);
+
+    fireEvent.tap(getByText('Large').parentElement!);
+    await waitForUpdate();
+
+    expect(host.model().size).toBe('l');
+    expect(host.order.size().touched()).toBe(true);
+    expect(host.order.size().valid()).toBe(true);
+  });
+
+  it('marks a reactive form control touched once an item is chosen', async () => {
+    @Component({
+      imports: [ReactiveFormsModule, UiRadioGroup, UiRadioGroupItem],
+      template: `
+        <ui-radio-group [formControl]="size">
+          <ui-radio-group-item value="s">Small</ui-radio-group-item>
+        </ui-radio-group>
+      `,
+    })
+    class ReactiveHost {
+      readonly size = new FormControl('', { nonNullable: true });
+    }
+    const { componentRef, getByText } = await render(ReactiveHost);
+    const host = componentRef.instance as ReactiveHost;
+
+    fireEvent.tap(getByText('Small').parentElement!);
+    await waitForUpdate();
+
+    expect(host.size.value).toBe('s');
+    expect(host.size.touched).toBe(true);
   });
 });

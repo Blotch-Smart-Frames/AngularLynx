@@ -185,9 +185,8 @@ const replaceApp = (
 
     // LYNX_ELEMENTS is the directive bundle that registers <view>, <text>,
     // <scroll-view>, etc. as Angular elements. Without it, the template would
-    // fail compilation because those tags aren't known HTML elements and the
-    // user hasn't yet added CUSTOM_ELEMENTS_SCHEMA (the build plugin injects
-    // it automatically but the type-checker still surfaces template errors).
+    // fail compilation in the editor and in `ng test`, because those tags
+    // aren't known HTML elements (`ng build` leaves those errors out).
     //
     // The apps `ng build --platform` makes draw the page under the status bar
     // and the home indicator, so the content pads itself by the safe-area

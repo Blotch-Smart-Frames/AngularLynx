@@ -1,3 +1,8 @@
+export {
+  LynxFieldValueAccessor,
+  type LynxFieldParseError,
+  type LynxFieldValue,
+} from './lynx-field-value-accessor';
 export { LynxInputValueAccessor } from './lynx-input-value-accessor';
 export { LynxTextareaValueAccessor } from './lynx-textarea-value-accessor';
 

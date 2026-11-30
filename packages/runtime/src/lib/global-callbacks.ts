@@ -14,6 +14,7 @@ import {
   restoreRefs,
   transformParams,
 } from './worklet-bridge';
+import { MAY_BE_TESTING, testingEnvironment } from './testing-environment';
 
 /**
  * Calls the worklet registered as `id` on this thread. A missing one throws,
@@ -331,7 +332,8 @@ const listenForCalls = (context: ThreadContext): void => {
  * this runs before each call rather than once.
  */
 const listenInTestingEnvironment = (): void => {
-  const env = (globalThis as any).lynxTestingEnv;
+  if (!MAY_BE_TESTING) return;
+  const env = testingEnvironment();
   if (!env) return;
   listenForReturns((lynx as any).getJSContext());
   listenForCalls(env.backgroundThread.globalThis.lynx.getCoreContext());

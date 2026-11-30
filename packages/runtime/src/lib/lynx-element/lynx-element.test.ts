@@ -756,6 +756,21 @@ describe('LynxElement', () => {
       );
     });
 
+    it('is its accessibility-label on Lynx for Web too', () => {
+      vi.stubGlobal('__WEB__', true);
+      element = new LynxElement(fakeRef);
+      element.tagName = 'image';
+
+      element.setAttribute('alt', 'The team at the summit');
+      vi.unstubAllGlobals();
+
+      expect(globalThis.__SetAttribute).toHaveBeenCalledWith(
+        fakeRef,
+        'accessibility-label',
+        'The team at the summit',
+      );
+    });
+
     it('stays alt on another element, which has none', () => {
       element = new LynxElement(fakeRef);
       element.tagName = 'view';
@@ -767,6 +782,206 @@ describe('LynxElement', () => {
         'alt',
         'Ignored',
       );
+    });
+  });
+
+  describe('ARIA attributes', () => {
+    /**
+     * What the element has natively, by name, after every write.
+     */
+    const native = (): Record<string, unknown> => {
+      LynxElement.commitPendingAttributeRemovals();
+      const attributes: Record<string, unknown> = {};
+      for (const [, name, value] of (
+        globalThis.__SetAttribute as ReturnType<typeof vi.fn>
+      ).mock.calls) {
+        if (value == null) delete attributes[name];
+        else attributes[name] = value;
+      }
+      return attributes;
+    };
+
+    beforeEach(() => {
+      globalThis.__SetAttribute = vi.fn();
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("gives aria-label as Lynx's accessibility-label, and keeps it", () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('aria-label', 'Close');
+
+      expect(native()).toEqual({
+        'aria-label': 'Close',
+        'accessibility-label': 'Close',
+      });
+    });
+
+    it('makes a role="button" a button the screen reader stops at', () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('role', 'button');
+
+      expect(native()).toEqual({
+        role: 'button',
+        'accessibility-element': true,
+        'accessibility-traits': 'button',
+      });
+    });
+
+    it('adds aria-selected and aria-disabled to the traits, and takes them away', () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('role', 'tab button');
+      element.setAttribute('aria-selected', 'true');
+      element.setAttribute('aria-disabled', true);
+      expect(native()['accessibility-traits']).toBe('button,selected,disabled');
+
+      element.setAttribute('aria-selected', 'false');
+      element.removeAttribute('aria-disabled');
+      expect(native()['accessibility-traits']).toBe('button');
+    });
+
+    it("adds the ARIA states to the app's own traits, which replace the role's", () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('aria-selected', 'true');
+      expect(native()['accessibility-traits']).toBe('selected');
+
+      element.setAttribute('role', 'button');
+      element.setAttribute('accessibility-traits', 'link');
+      expect(native()['accessibility-traits']).toBe('link,selected');
+    });
+
+    it("leaves Android's one trait alone, as it reads no list", () => {
+      vi.stubGlobal('SystemInfo', { platform: 'Android' });
+      element = new LynxElement(fakeRef);
+      element.setAttribute('role', 'button');
+      element.setAttribute('aria-selected', 'true');
+
+      expect(native()['accessibility-traits']).toBe('button');
+    });
+
+    it('hides an aria-hidden element and its children, and shows it again', () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('aria-hidden', true);
+      expect(native()['accessibility-elements-hidden']).toBe(true);
+
+      element.setAttribute('aria-hidden', 'false');
+      expect(native()).not.toHaveProperty('accessibility-elements-hidden');
+    });
+
+    it('reads aria-valuetext as the value', () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('aria-valuetext', '3 of 5');
+
+      expect(native()['accessibility-value']).toBe('3 of 5');
+    });
+
+    it('makes a heading one for both screen readers', () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('role', 'heading');
+
+      expect(native()).toMatchObject({
+        'accessibility-traits': 'header',
+        'accessibility-heading': true,
+        'accessibility-element': true,
+      });
+    });
+
+    it("names a switch's kind for TalkBack", () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('role', 'switch');
+
+      expect(native()).toMatchObject({
+        'accessibility-traits': 'button',
+        'accessibility-role-description': 'switch',
+      });
+    });
+
+    it('takes a role="presentation" element out of the stops', () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('role', 'presentation');
+
+      expect(native()['accessibility-element']).toBe(false);
+    });
+
+    it('takes away what a role gave when it goes, and gives nothing for an unknown one', () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('role', 'button');
+      element.setAttribute('role', 'listbox');
+
+      expect(native()).toEqual({ role: 'listbox' });
+    });
+
+    it("keeps the app's own Lynx attribute, set before or after", () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('accessibility-label', 'Own');
+      element.setAttribute('aria-label', 'From ARIA');
+      expect(native()['accessibility-label']).toBe('Own');
+
+      const other = new LynxElement({} as ElementRef);
+      const before = (globalThis.__SetAttribute as ReturnType<typeof vi.fn>)
+        .mock.calls.length;
+      other.setAttribute('aria-label', 'From ARIA');
+      other.setAttribute('accessibility-label', 'Own');
+      other.setAttribute('aria-label', 'Changed');
+      const labels = (
+        globalThis.__SetAttribute as ReturnType<typeof vi.fn>
+      ).mock.calls
+        .slice(before)
+        .filter((call) => call[1] === 'accessibility-label')
+        .map((call) => call[2]);
+      expect(labels).toEqual(['From ARIA', 'Own']);
+    });
+
+    it("keeps the app's own Lynx attribute when ARIA once gave the same value", () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('accessibility-label', 'Fixed');
+      element.setAttribute('aria-label', 'Fixed');
+      element.setAttribute('aria-label', 'Changed');
+
+      expect(native()['accessibility-label']).toBe('Fixed');
+    });
+
+    it("gives ARIA's back when the app takes its own away", () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('aria-label', 'From ARIA');
+      element.setAttribute('accessibility-label', 'Own');
+      element.removeAttribute('accessibility-label');
+
+      expect(native()['accessibility-label']).toBe('From ARIA');
+    });
+
+    it("prefers an image's aria-label to its alt, as a browser does", () => {
+      element = new LynxElement(fakeRef);
+      element.tagName = 'image';
+      element.setAttribute('alt', 'Alt');
+      expect(native()['accessibility-label']).toBe('Alt');
+
+      element.setAttribute('aria-label', 'Label');
+      expect(native()['accessibility-label']).toBe('Label');
+
+      element.removeAttribute('aria-label');
+      element.removeAttribute('alt');
+      expect(native()).toEqual({});
+    });
+
+    it('changes nothing for an ARIA attribute taken away before any was set', () => {
+      element = new LynxElement(fakeRef);
+      element.tagName = 'image';
+      element.removeAttribute('aria-label');
+      element.removeAttribute('alt');
+
+      expect(native()).toEqual({});
+    });
+
+    it('leaves ARIA to the browser on Lynx for Web', () => {
+      vi.stubGlobal('__WEB__', true);
+      element = new LynxElement(fakeRef);
+      element.setAttribute('aria-label', 'Close');
+      element.setAttribute('role', 'button');
+
+      expect(native()).toEqual({ 'aria-label': 'Close', role: 'button' });
     });
   });
 
@@ -1650,15 +1865,14 @@ describe('LynxElement', () => {
       expect(typeof received.stopPropagation).toBe('function');
       expect(typeof received.preventDefault).toBe('function');
       expect(typeof received.stopImmediatePropagation).toBe('function');
-      // Shims are no-ops (Lynx controls propagation via the bind/catch prefix,
-      // not at runtime) — they must not throw.
+      // preventDefault() has nothing to prevent; none of them throws.
       expect(() => received.preventDefault()).not.toThrow();
       expect(() => received.stopImmediatePropagation()).not.toThrow();
     });
 
     it('does not clobber event methods that already exist', () => {
-      // In main-thread-script contexts Lynx provides a real stopPropagation —
-      // we must preserve it rather than replace it with a no-op.
+      // An event with a stopPropagation() of its own still has it called,
+      // beside the one that stops the event for the elements above.
       element = new LynxElement(fakeRef);
       const realStop = vi.fn();
       const cb = vi.fn((event: any) => event.stopPropagation());
@@ -1693,6 +1907,23 @@ describe('LynxElement', () => {
       expect(realStopImmediate).toHaveBeenCalledTimes(1);
     });
 
+    it('stops an event whose own stopPropagation() it kept', () => {
+      element = new LynxElement(fakeRef);
+      const realStop = vi.fn();
+      element.addEventListener('bindtap', (event: any) =>
+        event.stopPropagation(),
+      );
+      const event = { type: 'tap', stopPropagation: realStop };
+
+      expect(registeredListener()(event)).toEqual({ eventReturnResult: 1 });
+      expect(realStop).toHaveBeenCalledTimes(1);
+      // Heard again, as on Lynx for Web by the next element, it isn't
+      // wrapped twice.
+      const kept = event.stopPropagation;
+      registeredListener()(event);
+      expect(event.stopPropagation).toBe(kept);
+    });
+
     it('returns the handler return value (Angular return-false path)', () => {
       element = new LynxElement(fakeRef);
       const cb = vi.fn(() => false);
@@ -1710,6 +1941,225 @@ describe('LynxElement', () => {
 
       expect(() => registeredListener()(undefined)).not.toThrow();
       expect(cb).toHaveBeenCalledWith(undefined);
+    });
+  });
+  describe('stopPropagation()', () => {
+    const addEvent = () => globalThis.__AddEvent as ReturnType<typeof vi.fn>;
+    /**
+     * The handler registered natively for `target`'s event `name`, as Lynx
+     * would call it.
+     */
+    const handlerOf = (
+      target: ElementRef,
+      name = 'tap',
+    ): ((event: unknown) => unknown) =>
+      (
+        addEvent()
+          .mock.calls.filter((call) => call[0] === target && call[2] === name)
+          .at(-1)![3] as { value: (e: unknown) => unknown }
+      ).value;
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("asks native to stop the event, and still runs the element's other listeners", () => {
+      // Lynx skips every other element's handler when a worklet handler
+      // returns kStopPropagationBit (TouchEventHandler::HandleEventOperations).
+      element = new LynxElement(fakeRef);
+      const after = vi.fn();
+      element.addEventListener('click', (event: any) =>
+        event.stopPropagation(),
+      );
+      element.addEventListener('bindtap', after);
+
+      expect(handlerOf(fakeRef)({ type: 'tap' })).toEqual({
+        eventReturnResult: 1,
+      });
+      expect(after).toHaveBeenCalledTimes(1);
+    });
+
+    it("stopImmediatePropagation() skips the element's other listeners too", () => {
+      element = new LynxElement(fakeRef);
+      const after = vi.fn();
+      element.addEventListener('bindtap', (event: any) =>
+        event.stopImmediatePropagation(),
+      );
+      element.addEventListener('bindtap', after);
+
+      expect(handlerOf(fakeRef)({ type: 'tap' })).toEqual({
+        eventReturnResult: 3,
+      });
+      expect(after).not.toHaveBeenCalled();
+    });
+
+    it('stops nothing from a listener that returned false', () => {
+      // Angular's wrapper calls preventDefault() for it, which stops nothing.
+      element = new LynxElement(fakeRef);
+      element.addEventListener('bindtap', () => false);
+
+      expect(handlerOf(fakeRef)({ type: 'tap' })).toBe(false);
+    });
+
+    it('does nothing once the listeners have run', async () => {
+      // As a DOM event's, after its dispatch.
+      element = new LynxElement(fakeRef);
+      let later: Promise<void> = Promise.resolve();
+      element.addEventListener('bindtap', (event: any) => {
+        later = Promise.resolve().then(() => event.stopPropagation());
+      });
+      const event = { type: 'tap' };
+
+      expect(handlerOf(fakeRef)(event)).toBeUndefined();
+      await later;
+      expect(handlerOf(fakeRef)(event)).toBeUndefined();
+    });
+
+    it('stops the event at the element whose listener asked, inside another dispatch', () => {
+      // A listener that makes another element's listeners run, then stops
+      // its own event.
+      element = new LynxElement(fakeRef);
+      const innerRef = {} as ElementRef;
+      const inner = new LynxElement(innerRef);
+      inner.addEventListener('bindtap', () => undefined);
+      element.addEventListener('bindtap', (event: any) => {
+        handlerOf(innerRef)({ type: 'tap' });
+        event.stopPropagation();
+      });
+
+      expect(handlerOf(fakeRef)({ type: 'tap' })).toEqual({
+        eventReturnResult: 1,
+      });
+    });
+
+    it("keeps the document's bubbling listeners from hearing it", () => {
+      element = new LynxElement(fakeRef);
+      const stopBubbling = vi.spyOn(globalEvents(), 'stopBubbling');
+      element.addEventListener('click', (event: any) =>
+        event.stopPropagation(),
+      );
+      element.addEventListener('bindtouchstart', (event: any) =>
+        event.stopPropagation(),
+      );
+
+      handlerOf(fakeRef)({ type: 'tap' });
+      expect(stopBubbling).toHaveBeenLastCalledWith('click');
+      handlerOf(fakeRef, 'touchstart')({ type: 'touchstart' });
+      expect(stopBubbling).toHaveBeenLastCalledWith('touchstart');
+      stopBubbling.mockRestore();
+    });
+
+    it("stops the document's listeners before a later listener of the element runs, once", () => {
+      // The page's own last listener is the one that delivers the event to
+      // the document and the window (GlobalEvents.late): a page or `body:`
+      // listener before it that stops the event keeps them from hearing it.
+      element = new LynxElement(fakeRef);
+      const order: string[] = [];
+      const stopBubbling = vi
+        .spyOn(globalEvents(), 'stopBubbling')
+        .mockImplementation(() => order.push('stop'));
+      element.addEventListener('click', (event: any) => {
+        order.push('first');
+        event.stopPropagation();
+        event.stopPropagation();
+      });
+      element.addEventListener('bindtap', (event: any) => {
+        order.push('late');
+        event.stopPropagation();
+      });
+
+      handlerOf(fakeRef)({ type: 'tap' });
+
+      expect(order).toEqual(['first', 'stop', 'late']);
+      stopBubbling.mockRestore();
+    });
+
+    it("leaves the document hearing an event a global-bind listener's stop or a catch alone stopped", () => {
+      element = new LynxElement(fakeRef);
+      const stopBubbling = vi.spyOn(globalEvents(), 'stopBubbling');
+      element.addEventListener('global-bindtap', (event: any) =>
+        event.stopPropagation(),
+      );
+      handlerOf(fakeRef)({ type: 'tap' });
+
+      const otherRef = {} as ElementRef;
+      new LynxElement(otherRef).addEventListener('catchtap', () => undefined);
+      handlerOf(otherRef)({ type: 'tap' });
+
+      expect(stopBubbling).not.toHaveBeenCalled();
+      stopBubbling.mockRestore();
+    });
+
+    describe('on Lynx for Web', () => {
+      beforeEach(() => {
+        // web-core ignores what a handler returns, and hands each element on
+        // the path the same event object (dispatch_event_by_path).
+        vi.stubGlobal('__WEB__', true);
+        globalThis.__GetParent = vi.fn(() => null);
+      });
+
+      it('keeps the event from the elements after the one that stopped it, but not from a global-bind listener', () => {
+        const childRef = {} as ElementRef;
+        const parentRef = {} as ElementRef;
+        const pageRef = {} as ElementRef;
+        const log: string[] = [];
+        const child = new LynxElement(childRef);
+        const parent = new LynxElement(parentRef);
+        const page = new LynxElement(pageRef);
+        child.addEventListener('click', (event: any) => {
+          log.push('child');
+          event.stopPropagation();
+        });
+        child.addEventListener('bindtap', () => log.push('child again'));
+        parent.addEventListener('click', () => log.push('parent'));
+        page.addEventListener('global-bindtap', () => log.push('global'));
+        const event = { type: 'tap' };
+
+        handlerOf(childRef)(event);
+        expect(handlerOf(parentRef)(event)).toBeUndefined();
+        handlerOf(pageRef)(event);
+
+        expect(log).toEqual(['child', 'child again', 'global']);
+      });
+
+      it('lets the element that stopped an event hear it again', () => {
+        // Its capture and bubbling halves, were they registered apart.
+        const listener = vi.fn((event: any) => event.stopPropagation());
+        new LynxElement(fakeRef).addEventListener('click', listener);
+        const event = { type: 'tap' };
+
+        handlerOf(fakeRef)(event);
+        handlerOf(fakeRef)(event);
+
+        expect(listener).toHaveBeenCalledTimes(2);
+      });
+
+      it('runs the listeners for an event that came without an object', () => {
+        const listener = vi.fn();
+        new LynxElement(fakeRef).addEventListener('click', listener);
+
+        handlerOf(fakeRef)(undefined);
+
+        expect(listener).toHaveBeenCalledWith(undefined);
+      });
+
+      it('lets an event nothing stopped reach every element', () => {
+        const childRef = {} as ElementRef;
+        const parentRef = {} as ElementRef;
+        const log: string[] = [];
+        new LynxElement(childRef).addEventListener('click', () =>
+          log.push('child'),
+        );
+        new LynxElement(parentRef).addEventListener('click', () =>
+          log.push('parent'),
+        );
+        const event = { type: 'tap' };
+
+        handlerOf(childRef)(event);
+        handlerOf(parentRef)(event);
+
+        expect(log).toEqual(['child', 'parent']);
+      });
     });
   });
 });

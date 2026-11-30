@@ -289,6 +289,20 @@ export class InMemoryElement implements BaseLynxElement {
     this.invocations.push({ methodName, params });
   }
 
+  /**
+   * Records a `focus` UI method call, as LynxElement makes.
+   */
+  focus(_options?: FocusOptions): void {
+    this.invoke('focus');
+  }
+
+  /**
+   * Records a `blur` UI method call, as LynxElement makes.
+   */
+  blur(): void {
+    this.invoke('blur');
+  }
+
   readonly invocations: Array<{
     methodName: string;
     params?: Record<string, unknown>;

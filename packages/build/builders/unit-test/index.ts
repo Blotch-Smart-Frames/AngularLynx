@@ -104,8 +104,9 @@ const testTargetPolyfills = async (
  * Lynx renderer under the testing library's `render()`. Either way the test
  * compile checks templates strictly, as the Angular Language Service does:
  * a component that uses Lynx elements imports LYNX_ELEMENTS (as generated
- * ones do). The app build is laxer, because it adds CUSTOM_ELEMENTS_SCHEMA to
- * every component, which Angular's test build has no hook for.
+ * ones do). The app build is laxer, because it leaves out Angular's
+ * unknown-element and unknown-property errors, which Angular's test build has
+ * no hook for.
  */
 export const runUnitTest = async function* (
   options: UnitTestBuilderOptions,

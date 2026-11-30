@@ -112,7 +112,7 @@ A disabled switch dims and ignores taps and drags.
 <ui-switch [formField]="settings.wifi" />
 ```
 
-`UiSwitch` implements Signal Forms' `FormCheckboxControl`. Reactive and template-driven forms bind to its `checked` model directly, as Angular 22 does for any component with one. See [Forms](/guide/forms).
+`UiSwitch` implements Signal Forms' `FormCheckboxControl`. Each tap or drag marks the field touched, so its error can show. Reactive and template-driven forms bind to its `checked` model directly, as Angular 22 does for any component with one. See [Forms](/guide/forms).
 
 ## API
 
@@ -127,10 +127,11 @@ A disabled switch dims and ignores taps and drags.
 | `accessibility-label` | `string`               | —           | What a screen reader calls it, such as `'Wi-Fi'`.          |
 | `class`               | `string`               | `''`        | Extra Tailwind classes for the switch.                     |
 
-| Output          | Type      | Description                                         |
-| --------------- | --------- | --------------------------------------------------- |
-| `changed`       | `boolean` | Emits the new state after a tap or drag changes it. |
-| `checkedChange` | `boolean` | Emits the new state, for `[(checked)]`.             |
+| Output          | Type      | Description                                                           |
+| --------------- | --------- | --------------------------------------------------------------------- |
+| `changed`       | `boolean` | Emits the new state after a tap or drag changes it.                   |
+| `checkedChange` | `boolean` | Emits the new state, for `[(checked)]`.                               |
+| `touch`         | `void`    | Emits after each tap or drag, for forms: the field counts as touched. |
 
 `UiSwitch` also has a public `toggle()` method, which does nothing while disabled.
 

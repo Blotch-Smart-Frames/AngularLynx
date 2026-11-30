@@ -18,7 +18,7 @@ import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
   template: `
     <list list-type="single" style="height: 100vh;">
       @for (contact of contacts(); track contact.id) {
-        <list-item [attr.item-key]="contact.id">
+        <list-item [item-key]="contact.id">
           <text>{{ contact.name }}</text>
         </list-item>
       }
@@ -32,8 +32,8 @@ export class Contacts {
 
 Import `LYNX_ELEMENTS` in your component (see [Elements](/api/angular-lynx/elements)).
 
-:::danger
-Every `<list-item>` needs a unique `item-key`, or the app crashes. Use the same value as your `@for` `track` expression.
+:::warning
+Give every `<list-item>` a unique `item-key`, the same value as your `@for` `track` expression. A number is fine: it reaches Lynx as a string. Native keeps an item's cell by its key, so without one a list item is keyed by its element, and an item Angular makes again, for a new object with the same data, is a new item to the list. Two items with the same key confuse it.
 :::
 
 `@for` builds every item's view up front, and keeps them all: fine for a few dozen items. For hundreds or thousands, use `*lynxListFor`.
@@ -198,15 +198,15 @@ Every direct child must be a `<list-item>`. Don't set `z-index` on a `<list-item
 
 ### `<list-item>`
 
-| Attribute                     | Type      | Default | Description                                                                                                                |
-| ----------------------------- | --------- | ------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `item-key`                    | `string`  | —       | **Required.** A unique, stable key for the item.                                                                           |
-| `full-span`                   | `boolean` | `false` | Takes a whole row (or column) in a `flow` or `waterfall` list.                                                             |
-| `sticky-top`                  | `boolean` | `false` | Pins to the top while it scrolls. Needs `sticky` on the list.                                                              |
-| `sticky-bottom`               | `boolean` | `false` | Pins to the bottom. Needs `sticky` on the list.                                                                            |
-| `recyclable`                  | `boolean` | `true`  | `false` keeps the item alive off screen, so it isn't rendered again when it comes back.                                    |
-| `reuse-identifier`            | `string`  | —       | Only items with the same value share reused views. Give items with very different layouts different values.                |
-| `estimated-main-axis-size-px` | `number`  | `-1`    | Expected size in px along the scroll direction, used until the item renders. The closer it is, the less the list flickers. |
+| Attribute                     | Type               | Default | Description                                                                                                                |
+| ----------------------------- | ------------------ | ------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `item-key`                    | `string \| number` | —       | A unique, stable key for the item. Without one, the item is keyed by its element.                                          |
+| `full-span`                   | `boolean`          | `false` | Takes a whole row (or column) in a `flow` or `waterfall` list.                                                             |
+| `sticky-top`                  | `boolean`          | `false` | Pins to the top while it scrolls. Needs `sticky` on the list.                                                              |
+| `sticky-bottom`               | `boolean`          | `false` | Pins to the bottom. Needs `sticky` on the list.                                                                            |
+| `recyclable`                  | `boolean`          | `true`  | `false` keeps the item alive off screen, so it isn't rendered again when it comes back.                                    |
+| `reuse-identifier`            | `string`           | —       | Only items with the same value share reused views. Give items with very different layouts different values.                |
+| `estimated-main-axis-size-px` | `number`           | `-1`    | Expected size in px along the scroll direction, used until the item renders. The closer it is, the less the list flickers. |
 
 ## Related
 

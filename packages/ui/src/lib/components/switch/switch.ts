@@ -379,6 +379,13 @@ export class UiSwitch implements FormCheckboxControl {
 
   /** The new state, after each tap or drag that changes it. */
   readonly changed = output<boolean>();
+  /**
+   * The user finished with the switch: after each tap, and each drag
+   * however it lands. Forms mark the field as touched on it
+   * (FormUiControl's `touch`), as a web checkbox is once it loses focus,
+   * which a switch on a phone never takes.
+   */
+  readonly touch = output<void>();
 
   protected readonly sideways = SIDEWAYS;
 
@@ -726,11 +733,13 @@ export class UiSwitch implements FormCheckboxControl {
         { fill: 'none' },
       );
     }
-    if (next === this.checked()) return;
-    // A light tap as it flips, as UIKit's switch gives: the thumb landed
-    // on the other side.
-    this.#haptics.impact('light');
-    this.checked.set(next);
-    this.changed.emit(next);
+    if (next !== this.checked()) {
+      // A light tap as it flips, as UIKit's switch gives: the thumb landed
+      // on the other side.
+      this.#haptics.impact('light');
+      this.checked.set(next);
+      this.changed.emit(next);
+    }
+    this.touch.emit();
   }
 }

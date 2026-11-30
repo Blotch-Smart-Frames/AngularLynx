@@ -8,6 +8,37 @@ import type { BaseLynxElement } from '../lynx-element/types';
 import { LynxElementBase } from './base';
 
 /**
+ * The switches of a field that are on while the attribute is there: the web
+ * preview's `<x-input>` and `<x-textarea>` read `disabled="false"` as
+ * disabled, as the DOM does.
+ */
+const FIELD_SWITCHES = ['disabled', 'readonly'] as const;
+
+/**
+ * Applies the changes of a field's inputs that aren't plain attributes, and
+ * returns the rest for LynxElementBase to set. `value` is the field's text,
+ * set as a property. `disabled` or `readonly` turned off takes the attribute
+ * away rather than setting it to `false`: Signal Forms hands both to every
+ * bound field as it's created (its CVA path sets them on each directive input
+ * of that name), so a field that's neither would have been disabled and
+ * read-only in the web preview.
+ */
+const applyFieldChanges = (
+  field: BaseLynxElement,
+  changes: SimpleChanges,
+): SimpleChanges => {
+  const { value, ...rest } = changes;
+  if (value) field.setProperty('value', value.currentValue);
+  for (const name of FIELD_SWITCHES) {
+    if (rest[name]?.currentValue === false) {
+      field.removeAttribute(name);
+      delete rest[name];
+    }
+  }
+  return rest;
+};
+
+/**
  * Single-line text input field.
  */
 @Directive({
@@ -35,13 +66,12 @@ export class LynxInput extends LynxElementBase {
   readonly #el: BaseLynxElement = inject(ElementRef).nativeElement;
 
   override ngOnChanges(changes: SimpleChanges): void {
-    const { value, ...rest } = changes;
     // A field's text isn't an attribute in Lynx: XElement's LynxUIBaseInput
     // registers no prop for "value" on Android or iOS, so __SetAttribute
     // would do nothing. Set as the DOM property, it reaches the field
     // whether native has made its UI yet or not (see LynxElement's
     // setProperty).
-    if (value) this.#el.setProperty('value', value.currentValue);
+    const rest = applyFieldChanges(this.#el, changes);
     if (Object.keys(rest).length) super.ngOnChanges(rest);
   }
 
@@ -133,10 +163,9 @@ export class LynxTextarea extends LynxElementBase {
   readonly #el: BaseLynxElement = inject(ElementRef).nativeElement;
 
   override ngOnChanges(changes: SimpleChanges): void {
-    const { value, ...rest } = changes;
     // As LynxInput: LynxTextarea shares LynxUIBaseInput as its native base
     // class on both Android and iOS.
-    if (value) this.#el.setProperty('value', value.currentValue);
+    const rest = applyFieldChanges(this.#el, changes);
     if (Object.keys(rest).length) super.ngOnChanges(rest);
   }
 

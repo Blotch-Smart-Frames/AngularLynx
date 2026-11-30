@@ -1,18 +1,18 @@
 # Signal Forms
 
-A contact form built with Angular's signal forms, with required and email validation on the UI components' inputs. Look here to wire `@angular/forms/signals` into an AngularLynx app.
+A membership form built with Angular's Signal Forms, with a field of every kind: text, a number, a select, a date, a switch and a checkbox. Look here to wire `@angular/forms/signals` into an AngularLynx app.
 
 <Go example="forms" defaultFile="src/app/app.ts" />
 
 ## What it shows
 
-- **`form()`** — builds the form from a `signal` model, with `required()` and `email()` rules in its schema. See [Forms](/guide/forms).
-- **`[formField]`** — binds each [Input](/dolan/input) and [Textarea](/dolan/textarea) to its field, through the `FormField` directive.
-- **Field state** — `touched()` and `errors()` decide when each error message appears.
-- **`submit()`** — marks every field as touched, then runs the callback only if the form is valid.
-- **UI components** — the inputs and the [Button](/dolan/button) come from the [UI components](/dolan/).
+- **`form()`** — builds the form from a `signal` model, with `required()`, `maxLength()`, `min()`, `max()` and `minDate()` rules. See [Forms](/guide/forms).
+- **`[formField]`** — binds Lynx's `<input type="number">`, which gives the form a number, and the [Input](/dolan/input), [Select](/dolan/select), [Date Picker](/dolan/date-picker), [Switch](/dolan/switch) and [Checkbox](/dolan/checkbox) components.
+- **Touched** — each error shows once the person is done with its field: a text field when it loses focus, the checkbox when it's tapped, the select and the date when their sheet closes.
+- **Constraints** — the form's `maxLength()` reaches the name field, and its `minDate()` fades the past days in the date picker.
+- **`submit()`** — marks every field touched, runs the action only when the form is valid, and otherwise focuses the first field with an error with `focusBoundControl()`.
 
 ## Related
 
-- [Signal forms on angular.dev](https://angular.dev/guide/forms/signals/models)
+- [Signal Forms on angular.dev](https://angular.dev/guide/forms/signals/models)
 - [Form Input](/examples/form-input)

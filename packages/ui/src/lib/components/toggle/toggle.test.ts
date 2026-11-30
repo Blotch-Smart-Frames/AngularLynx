@@ -1,4 +1,5 @@
 import { Component, signal, viewChild } from '@angular/core';
+import { FormField, form, minLength } from '@angular/forms/signals';
 import {
   fireEvent,
   render,
@@ -352,6 +353,7 @@ describe('UiToggleGroup', () => {
       [type]="type()"
       [value]="range()"
       (valueChange)="range.set($event)"
+      (touch)="touches = touches + 1"
       [disabled]="disabled()"
     >
       @for (option of options(); track option) {
@@ -377,6 +379,7 @@ class SegmentedGroupHost {
   readonly options = signal(['Day', 'Week', 'Month']);
   readonly disabled = signal(false);
   checks = 0;
+  touches = 0;
 
   /**
    * Counts how often Angular checks the screen: the template calls it.
@@ -536,6 +539,28 @@ describe('UiToggleGroup, segmented', () => {
     expect(frame()!.style.width).toBe('160px');
   });
 
+  it('tells a form it was touched by a drag that ends on the selected item, once for one that moves it', async () => {
+    const { host, item, measure } = await renderSegmented();
+    await measure();
+
+    // Within Week (80px to 160px), past the slop that leaves it to the tap.
+    fireEvent.touchstart(item('Week'), { touches: [{ pageX: 100 }] });
+    fireEvent.touchmove(item('Week'), { touches: [{ pageX: 110 }] });
+    fireEvent.touchend(item('Week'));
+    fireEvent.tap(item('Week'));
+    await waitForUpdate();
+    expect(host.range()).toEqual(['Week']);
+    expect(host.touches).toBe(1);
+
+    fireEvent.touchstart(item('Week'), { touches: [{ pageX: 120 }] });
+    fireEvent.touchmove(item('Week'), { touches: [{ pageX: 220 }] });
+    fireEvent.touchend(item('Week'));
+    fireEvent.tap(item('Week'));
+    await waitForUpdate();
+    expect(host.range()).toEqual(['Month']);
+    expect(host.touches).toBe(2);
+  });
+
   it('lets go of a drag the touch is taken from, or the mouse leaves', async () => {
     const { host, item, track, frame, measure } = await renderSegmented();
     await measure();
@@ -692,5 +717,50 @@ describe('UiToggleGroup, segmented', () => {
     expect(frame()).toBeNull();
     expect(item('Week').classList).toContain('border-border');
     expect(item('Week').classList).toContain('bg-accent');
+  });
+});
+
+describe('UiToggleGroup in a form', () => {
+  @Component({
+    imports: [FormField, UiToggleGroup, UiToggleGroupItem, LYNX_ELEMENTS],
+    template: `
+      <ui-toggle-group type="multiple" [formField]="filters.days">
+        <ui-toggle-group-item value="sat"
+          ><text>Sat</text></ui-toggle-group-item
+        >
+        <ui-toggle-group-item value="sun"
+          ><text>Sun</text></ui-toggle-group-item
+        >
+      </ui-toggle-group>
+    `,
+  })
+  class SignalHost {
+    readonly model = signal({ days: [] as string[] });
+    readonly filters = form(this.model, (f) => minLength(f.days, 1));
+    readonly group = viewChild.required(UiToggleGroup);
+  }
+
+  it('gives Signal Forms the pressed values, and is touched by a press', async () => {
+    const { componentRef, getByText } = await render(SignalHost);
+    const host = componentRef.instance as SignalHost;
+    expect(host.filters.days().touched()).toBe(false);
+
+    fireEvent.tap(getByText('Sun').parentElement!);
+    await waitForUpdate();
+
+    expect(host.model().days).toEqual(['sun']);
+    expect(host.filters.days().touched()).toBe(true);
+    expect(host.filters.days().valid()).toBe(true);
+  });
+
+  it('is touched when the segmented indicator lands on an item', async () => {
+    const { componentRef } = await render(SignalHost);
+    const host = componentRef.instance as SignalHost;
+
+    host.group().select('sat');
+    await waitForUpdate();
+
+    expect(host.model().days).toEqual(['sat']);
+    expect(host.filters.days().touched()).toBe(true);
   });
 });

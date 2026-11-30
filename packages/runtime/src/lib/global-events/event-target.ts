@@ -327,6 +327,22 @@ export class PathDispatch {
     );
   }
 
+  /**
+   * The type of the listeners it runs.
+   */
+  get type(): string {
+    return this.#type;
+  }
+
+  /**
+   * Stops the event before its next listener, as a listener's
+   * `stopPropagation()` would: an element's listener stopped it on its way
+   * between the two halves (see GlobalEvents.stopBubbling).
+   */
+  stop(): void {
+    this.#state.stopped = true;
+  }
+
   #phaseOf(index: number, outerPhase: number): number {
     return this.#path[index].owner === this.#target ? AT_TARGET : outerPhase;
   }

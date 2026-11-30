@@ -14,7 +14,7 @@
   span-count="1"
 >
   @for (item of items(); track item.id) {
-  <list-item item-key="{{ item.id }}" class="item">
+  <list-item [item-key]="item.id" class="item">
     <text class="item-text">{{ item.name }}</text>
   </list-item>
   }
@@ -23,14 +23,14 @@
 
 ### Required Attributes
 
-- **`item-key`** on every `<list-item>` — a unique string identifier. **Missing `item-key` causes a native crash.** The native recycling engine uses this to track and reuse items.
+- **`item-key`** on every `<list-item>` — a unique, stable key, the `@for`'s `track` value: `[item-key]="item.id"` (a number reaches Lynx as a string). The native list keeps each cell by it. Without one the renderer keys the item by its element's unique id, so nothing crashes, but an item Angular makes again (a new object for the same data) is a new item to native: its cell is made again, not kept. Two items with the same key confuse the list
 - **`list-type`** — `"single"` for standard lists, `"flow"` for waterfall/masonry layouts
 - **`scroll-orientation`** — `"vertical"` or `"horizontal"`
 
 ### Optional Attributes
 
 - **`span-count`** — number of columns (for grid/flow layouts). Default is `1`.
-- **`upper-threshold-item-count`** / **`lower-threshold-item-count`** — `(bindscrolltoupper)` / `(bindscrolltolower)` fire when fewer than this many items remain above or below the screen (`upper-threshold` and `lower-threshold`, in px, are `<scroll-view>`'s). Written as a static attribute or `[attr.…]`, the renderer still hands them to Lynx as numbers: Android's list ignores a string there
+- **`upper-threshold-item-count`** / **`lower-threshold-item-count`** — `(bindscrolltoupper)` / `(bindscrolltolower)` fire when fewer than this many items remain above or below the screen (`upper-threshold` and `lower-threshold`, in px, are `<scroll-view>`'s). Bind them typed (`[lower-threshold-item-count]="5"`); written as a static attribute or `[attr.…]`, the renderer still hands them to Lynx as numbers: Android's list ignores a string there
 - **`initial-scroll-index`** — the item to start at
 - **`need-visible-item-info`** — adds `attachedCells` to the scroll events
 - **On a `<list-item>`:** `full-span` (a whole row of a `flow` list, such as a section header), `sticky-top`/`sticky-bottom` (with `sticky` on the list), `estimated-main-axis-size-px` and `recyclable`. Native reads them from `update-list-info`, which the renderer fills in from the `<list-item>`s an `@for` or the template writes (and updates when a binding changes them); `*lynxListFor` takes them from `itemAttributes`
@@ -110,7 +110,7 @@ export class Contacts {
   class="grid"
 >
   @for (item of items(); track item.id) {
-  <list-item item-key="{{ item.id }}" class="grid-item">
+  <list-item [item-key]="item.id" class="grid-item">
     <image [src]="item.imageUrl" mode="aspectFit" />
     <text>{{ item.title }}</text>
   </list-item>
@@ -148,7 +148,7 @@ A chat opens on its newest message and loads older ones as the person scrolls up
 ## Important Rules
 
 1. **Never use `<view>` for long lists** — it creates all elements upfront, exhausting the element pool. `@for` in a `<list>` does too, on the Angular side: use `*lynxListFor` for hundreds of items or more. Lynx places each element inserted before a sibling by walking the container's children, so 5,000 rows inserted that way take about 12.5 million steps. Angular puts every `@for` row before its anchor, but the runtime appends the rows when what follows the `@for` in its container is anchors and up to four elements, such as a footer, built in the same render. Under a footer already on the screen, it appends a cycle's rows past the first 32 when the footer holds only views, texts and images, and moves the footer back after them (a field or a native view in it would lose its focus or state as its view moved). Otherwise rows added later each cost more with each row already there: give a long `@for` that grows a container of its own
-2. **`item-key` is mandatory** — without it, the native engine crashes. `*lynxListFor` sets it from `trackBy`
+2. **Give every `item-key`** — without it the item is keyed by its element, and a re-created item loses its cell. `*lynxListFor` sets it from `trackBy`
 3. **`<list-item>` must be a direct child of `<list>`** — wrapping it in other elements breaks recycling
 4. **Don't set `z-index` on `<list-item>`** — it interferes with the recycling mechanism. Set z-index on content inside the list item instead
 5. **Explicit height required** — same as `<scroll-view>`, the list needs a bounded height to scroll

@@ -29,7 +29,7 @@ type Contact = { id: string; name: string };
   template: `
     <ui-list height="400px">
       @for (contact of contacts(); track contact.id) {
-        <list-item [attr.item-key]="contact.id">
+        <list-item [item-key]="contact.id">
           <view class="border-b border-border px-4 py-3">
             <text class="text-base text-foreground">{{ contact.name }}</text>
           </view>

@@ -1,5 +1,7 @@
 # Events & Interactions
 
+A tap is `(click)` (Lynx's `bindtap`, the same event), and it bubbles: `$event.stopPropagation()` in a handler stops it at that element, as on the web, and so does a `catch` prefix. Lead with `(click)` in new code; use Lynx's prefixed names for the events the DOM has no name for (`bindlongpress`, `bindscroll`, `bindlayoutchange`, …) and for `catch`/`capture-` behavior.
+
 ## Event Prefix System
 
 Lynx uses prefixes instead of `on*` attributes. Each prefix controls propagation behavior:

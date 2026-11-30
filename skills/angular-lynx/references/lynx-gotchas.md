@@ -4,10 +4,6 @@ Curated list of Lynx-vs-web differences that cause bugs. Organized by severity.
 
 ## Critical (Will Crash or Break Your App)
 
-### Missing `item-key` on `<list-item>`
-
-The native list engine requires a unique `item-key` attribute on every `<list-item>`. Without it, the engine crashes. **Fix:** Always set `item-key="{{ uniqueId }}"`. With `*lynxListFor`, `trackBy` gives it.
-
 ### Zone.js incompatibility
 
 Zone.js depends on browser globals that don't exist in Lynx. Using it crashes at bootstrap. **Fix:** Use `provideZonelessChangeDetection()` (mandatory).

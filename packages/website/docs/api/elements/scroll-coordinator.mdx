@@ -23,7 +23,7 @@ import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
       <scroll-coordinator-slot style="width: 100%; flex: 1;">
         <list style="height: 100%;">
           @for (post of posts(); track post.id) {
-            <list-item [attr.item-key]="post.id">
+            <list-item [item-key]="post.id">
               <text>{{ post.title }}</text>
             </list-item>
           }

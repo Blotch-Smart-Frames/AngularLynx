@@ -4,23 +4,24 @@ This page lists everything that changes when you move Angular code from the brow
 
 ## Cheat sheet
 
-| On the web                                              | On Lynx                                                                                 |
-| ------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `<div>`                                                 | `<view>`. A `<div>` renders as one                                                      |
-| `<span>`, `<p>`, `<h1>`                                 | `<text>`. They render as one, and inherit text styles                                   |
-| `<img src>`                                             | `<image src>`, which needs a width and height. An `<img>` renders as one, sized to fit  |
-| A scrolling `<div>`                                     | `<scroll-view>`, or `<list>` for long lists                                             |
-| `<button (click)>`                                      | `<view (bindtap)>` with a `<text>` inside. A `<button>` renders as a `<text>` that taps |
-| `<input (input)>`                                       | `<input (bindinput)>`, with the value in `$event.detail.value`. `(input)` works too     |
-| `(click)`                                               | `(bindtap)`, or `(catchtap)` to stop it bubbling. `(click)` works too                   |
-| `:root { --x: … }`                                      | `page { --x: … }`                                                                       |
-| `display: block`                                        | `display: linear`, the default. `display: block` becomes it                             |
-| `:hover`                                                | No equivalent. Use signals                                                              |
-| `bootstrapApplication` from `@angular/platform-browser` | `bootstrapApplication` from `@blotch/angular-lynx`                                      |
-| Zone.js or zoneless                                     | Zoneless only                                                                           |
-| `<a routerLink>`                                        | `routerLink` on any element, `<a>` included                                             |
-| `document`, `window`                                    | Not available                                                                           |
-| `aria-label`, `role="button"`                           | Read by VoiceOver and TalkBack. ARIA with no Lynx equivalent does nothing               |
+| On the web                                              | On Lynx                                                                                |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `<div>`                                                 | `<view>`. A `<div>` renders as one                                                     |
+| `<span>`, `<p>`, `<h1>`                                 | `<text>`. They render as one, and inherit text styles                                  |
+| `<img src>`                                             | `<image src>`, which needs a width and height. An `<img>` renders as one, sized to fit |
+| A scrolling `<div>`                                     | `<scroll-view>`, or `<list>` for long lists                                            |
+| `<button (click)>`                                      | `<view (click)>` with a `<text>` inside. A `<button>` renders as a `<text>` that taps  |
+| `<input (input)>`                                       | `<input (bindinput)>`, with the value in `$event.detail.value`. `(input)` works too    |
+| `(click)`                                               | `(click)`, which runs on a tap. Lynx's own name for it is `(bindtap)`                  |
+| `$event.stopPropagation()`                              | Works, as does Lynx's `(catchtap)`: the tap goes no further up                         |
+| `:root { --x: … }`                                      | `page { --x: … }`                                                                      |
+| `display: block`                                        | `display: linear`, the default. `display: block` becomes it                            |
+| `:hover`                                                | No equivalent. Use signals                                                             |
+| `bootstrapApplication` from `@angular/platform-browser` | `bootstrapApplication` from `@blotch/angular-lynx`                                     |
+| Zone.js or zoneless                                     | Zoneless only                                                                          |
+| `<a routerLink>`                                        | `routerLink` on any element, `<a>` included                                            |
+| `document`, `window`                                    | Not available                                                                          |
+| `aria-label`, `role="button"`                           | Read by VoiceOver and TalkBack. ARIA with no Lynx equivalent does nothing              |
 
 ## Your web templates render
 
@@ -46,7 +47,7 @@ Here's one component in each:
 </div>
 
 <!-- Lynx -->
-<view class="card" (bindtap)="select()">
+<view class="card" (click)="select()">
   <image [src]="avatar" class="w-10 h-10" />
   <text>{{ name() }}</text>
 </view>
@@ -74,14 +75,14 @@ export class Hello {}
 
 ## Events
 
-Lynx events start with `bind` or `catch`:
+DOM event names work where Lynx sends the same event. `(click)` runs on a tap and bubbles up to parent elements, as on the web, and `$event.stopPropagation()` stops it. `(input)` runs when the text changes, and `(keyup.enter)` when the keyboard's return key is pressed. A text field's value is in `$event.target.value`, as on the web. Pointer events, and the mouse events that say a pointer is over an element, such as `(mouseenter)`, come from touches. Names Lynx has no event for, such as `(keydown)`, never run.
 
-- `(bindtap)` handles a tap and lets it bubble up to parent elements.
-- `(catchtap)` handles a tap and stops it there.
+Lynx's own event names start with `bind` or `catch`, and cover the events the DOM has no name for, such as `(bindlongpress)` and `(bindscroll)`:
 
-Event data is in `$event.detail`. A text input's value, for example, is `$event.detail.value`.
+- `(bindtap)` handles a tap and lets it bubble up, as `(click)` does.
+- `(catchtap)` handles a tap and stops it there, with no code.
 
-DOM event names work where Lynx sends the same event. `(click)` runs on a tap, `(input)` when the text changes, and `(keyup.enter)` when the keyboard's return key is pressed. A text field's value is in `$event.target.value` too, as on the web. Pointer events, and the mouse events that say a pointer is over an element, such as `(mouseenter)`, come from touches. Names Lynx has no event for, such as `(keydown)`, never run.
+Lynx's own data is in `$event.detail`. A text input's value, for example, is `$event.detail.value`.
 
 A handler can do anything it would on the web, such as navigate or open an overlay.
 

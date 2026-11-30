@@ -1,5 +1,5 @@
 import { Directive } from '@angular/core';
-import { LynxElementBase, itemCountInput } from './base';
+import { LynxElementBase, itemCountInput, itemKeyInput } from './base';
 
 /**
  * High-performance virtualized list, equivalent to RecyclerView / UITableView.
@@ -128,7 +128,7 @@ export class LynxList extends LynxElementBase {
 @Directive({
   selector: 'list-item',
   inputs: [
-    'item-key',
+    { name: 'item-key', transform: itemKeyInput },
     'full-span',
     'sticky-top',
     'sticky-bottom',
@@ -140,9 +140,9 @@ export class LynxList extends LynxElementBase {
 export class LynxListItem extends LynxElementBase {
   /**
    * Stable unique key for this item — used for diffing and recycling.
-   * Must be unique within the list.
+   * Must be unique within the list. A number is handed to Lynx as a string.
    */
-  declare 'item-key'?: string;
+  declare 'item-key'?: string | number;
   /**
    * Whether this item spans all columns (full-width in flow/waterfall).
    */

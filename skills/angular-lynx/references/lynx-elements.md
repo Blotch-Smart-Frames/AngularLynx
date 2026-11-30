@@ -28,7 +28,7 @@ They also draw a `<text>` that holds only text with interpolations in it, `<text
 | `<image>`                | Image display                                | `src`, `mode` (`aspectFit`/`aspectFill`/`scaleToFill`/`center`)                                         |
 | `<scroll-view>`          | Scrollable container                         | `scroll-orientation` (`vertical`/`horizontal`)                                                          |
 | `<list>`                 | Virtualized list                             | `list-type` (`single`/`flow`), `span-count`, `scroll-orientation`                                       |
-| `<list-item>`            | List item (must be direct child of `<list>`) | `item-key` (required, unique)                                                                           |
+| `<list-item>`            | List item (must be direct child of `<list>`) | `item-key` (unique; a string or number)                                                                  |
 | `<input>`                | Text input field                             | `type` (`text`/`number`/`password`/`tel`/`email`/`digit`), `placeholder`, `confirm-type`                |
 | `<textarea>`             | Multi-line text input                        | `placeholder`                                                                                           |
 | `<overlay>`              | Modal overlay (outside document flow)        | `visible` (boolean attribute)                                                                           |
@@ -126,7 +126,7 @@ A template written for the browser renders: the runtime creates the Lynx element
   span-count="1"
 >
   @for (item of items(); track item.id) {
-  <list-item item-key="{{ item.id }}" class="item">
+  <list-item [item-key]="item.id" class="item">
     <text>{{ item.name }}</text>
   </list-item>
   }
@@ -139,7 +139,7 @@ For hundreds of items or more, put `*lynxListFor="let item of items(); trackBy: 
 
 ```html
 <overlay
-  [attr.visible]="showModal()"
+  [visible]="showModal()"
   style="position: fixed; overflow: visible;"
 >
   <view class="modal-backdrop" (bindtap)="closeModal()">

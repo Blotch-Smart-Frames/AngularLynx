@@ -131,7 +131,7 @@ import { LYNX_ELEMENTS, LynxGlobalExposure } from '@blotch/angular-lynx'; // [!c
       </view>
       @for (product of products; track product) {
         <view
-          [attr.exposure-id]="product"
+          [exposure-id]="product"
           exposure-scene="home"
           style="height: 120px"
         >
@@ -155,7 +155,7 @@ export class Home {
 }
 ```
 
-- **`exposure-id`** marks an element for tracking. Use `[attr.exposure-id]` to set it from data. **`exposure-scene`** is an optional label for grouping, such as the screen name.
+- **`exposure-id`** marks an element for tracking. Bind `[exposure-id]` to set it from data. **`exposure-scene`** is an optional label for grouping, such as the screen name.
 - **Lynx checks visibility about 20 times a second** and reports changes in batches.
 - **`exposures()`** holds the latest batch of elements that became visible. **`disexposures()`** holds the latest batch that left the screen.
 - **Each signal holds only the latest batch.** To count impressions, or to track everything that's on screen, add each batch to your own state in an `effect()`.

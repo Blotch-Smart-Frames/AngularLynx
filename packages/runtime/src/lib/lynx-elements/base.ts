@@ -73,6 +73,19 @@ export function itemCountInput(
 }
 
 /**
+ * Hands Lynx a `<list-item>`'s `item-key` as a string when a template binds
+ * a number, as `[item-key]="contact.id"` does. Native reads the key from the
+ * list's insert actions as a string (see LynxListElement's #insertAction),
+ * and an attribute binding (`[attr.item-key]`) stringified it already.
+ */
+// oxlint-disable-next-line func-style, @blotch/no-function-declaration -- Angular's compiler takes a named input transform only as a function declaration (NG1010)
+export function itemKeyInput(
+  value: number | string | undefined,
+): string | undefined {
+  return typeof value === 'number' ? String(value) : value;
+}
+
+/**
  * The inputs below that transform what a template gives them, by name, with
  * the transform each declares. A test checks it against the declarations.
  */
@@ -98,6 +111,7 @@ const INPUT_TRANSFORMS: ReadonlyMap<string, (value: never) => unknown> =
     ['enable-exposure-ui-margin', booleanInput],
     ['upper-threshold-item-count', itemCountInput],
     ['lower-threshold-item-count', itemCountInput],
+    ['item-key', itemKeyInput],
   ]);
 
 /**

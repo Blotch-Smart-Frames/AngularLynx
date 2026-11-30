@@ -11,7 +11,7 @@ import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
 })
 ```
 
-`LYNX_ELEMENTS` is an array of directives providing type-checking and IDE support for all Lynx elements. Without it, elements work but produce no type errors for invalid attributes.
+`LYNX_ELEMENTS` is an array of directives providing type-checking and IDE support for all Lynx elements. `ng test` and the editor need it. `ng build` and `ng serve` don't: in a component that doesn't import it, they accept Lynx's elements and the attributes its directives declare, but nothing typed (`[src]="42"` passes there). They report Angular's other unknown-element and unknown-property errors (NG8001, NG8002), such as a component left out of `imports`, a mistyped input or `<image [srcc]>`, as warnings with a code frame, and the build passes. The `elementChecks` build option makes them errors (`"error"`) or leaves them out (`"off"`); see [build-configuration.md](build-configuration.md). The attributes every element takes (`accessibility-label`, `flatten`, `consume-slide-event`, …) are accepted on a component's host and on `canvas` too. An attribute Lynx reads that the directives don't declare is bound with `[attr.name]`, and a native element of the app's own needs a directive of its own that selects its tag, or `CUSTOM_ELEMENTS_SCHEMA` on the components that use it.
 
 At runtime, Angular makes no directive for an element whose directive only declares its attributes (every element's but `<input>`'s and `<textarea>`'s): the renderer sets the attributes itself, so a screen of many elements builds faster. So `viewChild(LynxView)`, `inject(LynxText)` and a test's `By.directive(LynxImage)` find nothing. Reach an element through a template reference instead: `viewChild('card', { read: ElementRef })`. A directive of your own that declares one of the element's attributes as an input (`accessibility-label`) takes that binding, and the element doesn't get it, as with a directive's input on the web; bind `[attr.accessibility-label]` in the directive's `host` if the element needs it too.
 
@@ -28,7 +28,7 @@ They also draw a `<text>` that holds only text with interpolations in it, `<text
 | `<image>`                | Image display                                | `src`, `mode` (`aspectFit`/`aspectFill`/`scaleToFill`/`center`)                                         |
 | `<scroll-view>`          | Scrollable container                         | `scroll-orientation` (`vertical`/`horizontal`)                                                          |
 | `<list>`                 | Virtualized list                             | `list-type` (`single`/`flow`), `span-count`, `scroll-orientation`                                       |
-| `<list-item>`            | List item (must be direct child of `<list>`) | `item-key` (unique; a string or number)                                                                  |
+| `<list-item>`            | List item (must be direct child of `<list>`) | `item-key` (unique; a string or number)                                                                 |
 | `<input>`                | Text input field                             | `type` (`text`/`number`/`password`/`tel`/`email`/`digit`), `placeholder`, `confirm-type`                |
 | `<textarea>`             | Multi-line text input                        | `placeholder`                                                                                           |
 | `<overlay>`              | Modal overlay (outside document flow)        | `visible` (boolean attribute)                                                                           |
@@ -82,7 +82,7 @@ A template written for the browser renders: the runtime creates the Lynx element
   - **Limits:** text more than five `<small>`, `<sub>` or `<sup>` tags deep stays at the fifth's size. Android draws no dotted underline, and Lynx Explorer on Android has no monospace for `<code>` (the app's own build does).
 - **No other browser styles or behavior:** an `<h1>` is the size of any text, a `<button>` has no border, `<a href>` opens nothing (open links with `LynxLinking`, see [http-requests.md](http-requests.md)), a `<form>` doesn't submit, and `disabled` doesn't stop a `<button>`'s taps.
 - **Other HTML tags** (`table`, `tr`, `td`, `select`, `option`, `br`, `pre`, `details`, `iframe`, `audio`…) render as a plain `<view>`, and the build warns about each.
-- **Lynx elements are still the better choice** in new code: `LYNX_ELEMENTS` types their attributes (`<image mode>`) and their events' `$event`, while an HTML tag's `$event` is typed as the DOM's.
+- **Lynx elements are still the better choice** in new code: `LYNX_ELEMENTS` types their attributes (`<image mode>`) and their events' `$event`, while an HTML tag's `$event` is typed as the DOM's. A Lynx attribute on an HTML tag (`<div [accessibility-label]>`) builds without a warning, since `ng build` gives each tag its element's attributes, but `ng test` reports it as an unknown property (NG8002): bind it with `[attr.accessibility-label]` in tested code.
 
 ## Usage Examples
 
@@ -138,10 +138,7 @@ For hundreds of items or more, put `*lynxListFor="let item of items(); trackBy: 
 ### Overlay Modal
 
 ```html
-<overlay
-  [visible]="showModal()"
-  style="position: fixed; overflow: visible;"
->
+<overlay [visible]="showModal()" style="position: fixed; overflow: visible;">
   <view class="modal-backdrop" (bindtap)="closeModal()">
     <view class="modal-content" (catchtap)="$event">
       <text class="modal-title">Title</text>

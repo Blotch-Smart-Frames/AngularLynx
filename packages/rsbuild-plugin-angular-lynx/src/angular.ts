@@ -27,7 +27,6 @@ import {
 } from './component-styles.js';
 import {
   type AngularDiagnostics,
-  filterAngularDiagnostics,
   toAngularDiagnosticError,
 } from './angular-diagnostics.js';
 import {
@@ -43,6 +42,11 @@ import { importEagerly, resolveEagerImports } from './eager-imports.js';
 import { enableOnDemand, resolveRuntimeEntry } from './on-demand.js';
 import { markHostElementsPure } from './pure-host-elements.js';
 import { readProjectFileNames } from './project-file-names.js';
+import {
+  resolveElementChecks,
+  sortAngularDiagnostics,
+} from './element-checks.js';
+import { readLynxElementAttributes } from './lynx-element-attributes.js';
 import { addEntryHotAccept, hotUpdatesEnabled } from './hot-updates.js';
 import {
   buildTransformedCode,
@@ -102,9 +106,11 @@ const splitBackgroundPrivateChains = (code: string, file: string): string =>
  *   1. **Angular's compiler** (`@angular/build`) — runs `createAngularCompilation`
  *      to type-check templates, transform component metadata, and emit JS+CSS.
  *   2. **Lynx's native element model** — Angular's template type-checker has
- *      no knowledge of `<view>`, `<text>`, `<scroll-view>`, etc., so the
- *      unknown-element and unknown-property diagnostics it reports for them
- *      are dropped (see angular-diagnostics.ts).
+ *      no knowledge of `<view>`, `<text>`, `<scroll-view>`, etc. in a
+ *      component that doesn't import LYNX_ELEMENTS, so the unknown-element
+ *      and unknown-property diagnostics it would not report with the import
+ *      are left out, and the rest are reported at `elementChecks`' level
+ *      (see element-checks.ts).
  *   3. **rspack's loader pipeline** — Angular emits transformed output into a
  *      `typeScriptFileCache`; the `api.transform()` hook below intercepts every
  *      `.ts`/`.js` request and serves the precompiled content instead of
@@ -115,7 +121,7 @@ const splitBackgroundPrivateChains = (code: string, file: string): string =>
  *     → compilation.update (rebuilds only: invalidate the changed files)
  *     → compilation.initialize (Angular AOT walk + transformStylesheet callback)
  *     → emitAffectedFiles (refreshes typeScriptFileCache)
- *     → diagnoseFiles (filtered to suppress Lynx-element false positives, then
+ *     → diagnoseFiles (sorted by elementChecks, leaving out Lynx elements, then
  *       reported as rspack errors/warnings so type errors fail the build)
  *     → rspack rebuilds the changed files plus any whose compiled output changed
  *
@@ -170,6 +176,23 @@ export const applyAngularRules = async (
   const eagerImports =
     !pluginOptions.experimental_isLazyBundle &&
     resolveEagerImports(pluginOptions.eagerImports, cli?.buildOptions);
+  // How unknown elements and properties (NG8001, NG8002) are reported, and
+  // what a component may use without importing LYNX_ELEMENTS: the tags and
+  // attributes LYNX_ELEMENTS declares, read from the runtime the app builds
+  // with (see element-checks.ts).
+  const elementChecks = resolveElementChecks(
+    pluginOptions.elementChecks,
+    cli?.buildOptions,
+  );
+  const lynxElementAttributes =
+    elementChecks === 'off' ? undefined : readLynxElementAttributes(basePath);
+  if (elementChecks !== 'off' && !lynxElementAttributes) {
+    // Without them every Lynx element in a component that doesn't import
+    // LYNX_ELEMENTS would be reported, so none are (as with 'off').
+    api.logger.warn(
+      `pluginAngularLynx(): couldn't read LYNX_ELEMENTS from @blotch/angular-lynx's type declarations, so unknown elements and properties (NG8001, NG8002) aren't reported.`,
+    );
+  }
   // The plugin's own `intl` option wins: plain rspeedy apps whose angular.json
   // targets Angular's builder can't add the option there.
   applyIntl(api, {
@@ -465,14 +488,17 @@ export const applyAngularRules = async (
 
     // Kept rather than printed: the compiler hook below reports them through
     // rspack, so type and template errors fail the build like `ng build`.
-    // The "unknown element" and "unknown property" ones Lynx's native
-    // elements cause are left out (see is-lynx-unknown-element-message.ts).
-    angularDiagnostics = filterAngularDiagnostics(
+    // The "unknown element" and "unknown property" ones are sorted by
+    // `elementChecks`, leaving out those Lynx's native elements cause in a
+    // component that doesn't import LYNX_ELEMENTS (see element-checks.ts).
+    angularDiagnostics = sortAngularDiagnostics(
       await compilation.diagnoseFiles(
         useTypeChecking
           ? DiagnosticModes.All
           : DiagnosticModes.All & ~DiagnosticModes.Semantic,
       ),
+      elementChecks,
+      lynxElementAttributes,
     );
 
     const inputFiles = result.referencedFiles.map((file) =>

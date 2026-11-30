@@ -30,7 +30,7 @@ These prevent crashes and silent failures. Violating any will break your app on-
 
 4. **Use `provideZonelessChangeDetection()`.** Zone.js crashes in the Lynx runtime. Zoneless change detection is mandatory.
 
-5. **Import `LYNX_ELEMENTS` in components.** Without the element directives, Lynx elements silently fall through as unknown custom elements with no type-checking.
+5. **Import `LYNX_ELEMENTS` in components.** Without the element directives, `ng build` still accepts Lynx elements and their declared attributes, but types none of them, and `ng test` and the editor reject them. `ng build` warns about a component left out of `imports` or a mistyped input (NG8001, NG8002); the `elementChecks` build option makes those errors.
 
 ## Bootstrap & Project Setup
 

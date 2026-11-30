@@ -27,10 +27,13 @@ export type LynxFieldParseError = { readonly text: string };
 const NUMBER_TYPES: ReadonlySet<string> = new Set(['number', 'digit']);
 
 /**
- * A decimal number as a web number field takes one: an optional minus, then
- * digits with an optional decimal point, and an optional exponent. Browsers
- * also take a point with no digits on one side (`'.5'`, `'1.'`), which a
- * person typing passes through. No sign of `+`, hex (`'0x10'`), `'Infinity'`
+ * A decimal number as a web number field takes one typed: an optional minus,
+ * then digits with an optional decimal point, and an optional exponent. HTML's
+ * valid floating-point number wants a digit after a point, but Chromium's
+ * field takes typed `'1.'` as 1 and `'1.e2'` as 100, with no bad input, and
+ * `'.5'` as 0.5. Taking them matters more here: the accessor sees every
+ * keystroke, and a person typing `1.5` passes through `1.`, which would
+ * otherwise flash a parse error. No sign of `+`, hex (`'0x10'`), `'Infinity'`
  * or digit separators, which `Number()` takes or reads otherwise.
  */
 const DECIMAL = /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/;

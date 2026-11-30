@@ -102,7 +102,7 @@ A `type="number"` or `type="digit"` field gives its form a **number**, and `null
 <input type="number" placeholder="Age" [formField]="profile.age" />
 ```
 
-- **Text that isn't a number** (`1,5`, a lone `-`, `0x10` or `Infinity`: anything but a finite decimal, as a web number field takes) leaves the value as it was and puts a `parse` error on the field. It has no message: show one of your own for `error.kind === 'parse'`, as the example above does.
+- **Text that isn't a number** (`1,5`, a lone `-`, `0x10` or `Infinity`: anything but a finite decimal, as a web number field takes) leaves the value as it was and puts a `parse` error on the field. A point with nothing after it is taken, as a browser's number field takes it typed: `1.` is 1, on the way to `1.5`, so typing it shows no error. It has no message: show one of your own for `error.kind === 'parse'`, as the example above does.
 - **A field bound to a string keeps strings.** A `FormControl('')` or a `string` field on a `type="number"` field still gets `'42'`. Give it a `number | null` to get numbers.
 - **Reactive forms differ from the web here.** On the web, a reactive control on a number field gets numbers whatever it started as. Here, start it as a number or `null`: `new FormControl<number | null>(null)`.
 - The Input UI component holds a string. Use `<input type="number">` for a number field.

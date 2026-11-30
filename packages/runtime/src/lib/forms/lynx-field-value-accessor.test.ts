@@ -177,7 +177,9 @@ describe('LynxFieldValueAccessor', () => {
     it('takes decimals, exponents and a point on one side', () => {
       const { dir, onChange } = accessor('number');
 
-      for (const text of ['0', '-0.25', '1e3', '2.5E-2', '.5', '1.']) {
+      // A point with no digits on one side too, as Chromium's number field
+      // takes them typed: `1.` is on the way to `1.5`.
+      for (const text of ['0', '-0.25', '1e3', '2.5E-2', '.5', '1.', '1.e2']) {
         dir.onInput(inputEvent(text));
       }
 
@@ -188,6 +190,7 @@ describe('LynxFieldValueAccessor', () => {
         [0.025],
         [0.5],
         [1],
+        [100],
       ]);
       expect(dir.validate()).toBeNull();
     });

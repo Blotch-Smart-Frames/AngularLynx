@@ -277,6 +277,14 @@ export class UiToggleGroup
     this.touch.emit();
   }
 
+  /**
+   * The indicator was dragged and let go on the selected item: the group
+   * was touched, though its value stays (SegmentedHost).
+   */
+  dragged(): void {
+    this.touch.emit();
+  }
+
   isSelected(val: string): boolean {
     return this.value().includes(val);
   }

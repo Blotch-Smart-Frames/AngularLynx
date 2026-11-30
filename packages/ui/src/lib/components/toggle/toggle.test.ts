@@ -353,6 +353,7 @@ describe('UiToggleGroup', () => {
       [type]="type()"
       [value]="range()"
       (valueChange)="range.set($event)"
+      (touch)="touches = touches + 1"
       [disabled]="disabled()"
     >
       @for (option of options(); track option) {
@@ -378,6 +379,7 @@ class SegmentedGroupHost {
   readonly options = signal(['Day', 'Week', 'Month']);
   readonly disabled = signal(false);
   checks = 0;
+  touches = 0;
 
   /**
    * Counts how often Angular checks the screen: the template calls it.
@@ -535,6 +537,28 @@ describe('UiToggleGroup, segmented', () => {
     expect(host.range()).toEqual(['Month']);
     expect(frame()!.style.left).toBe('160px');
     expect(frame()!.style.width).toBe('160px');
+  });
+
+  it('tells a form it was touched by a drag that ends on the selected item, once for one that moves it', async () => {
+    const { host, item, measure } = await renderSegmented();
+    await measure();
+
+    // Within Week (80px to 160px), past the slop that leaves it to the tap.
+    fireEvent.touchstart(item('Week'), { touches: [{ pageX: 100 }] });
+    fireEvent.touchmove(item('Week'), { touches: [{ pageX: 110 }] });
+    fireEvent.touchend(item('Week'));
+    fireEvent.tap(item('Week'));
+    await waitForUpdate();
+    expect(host.range()).toEqual(['Week']);
+    expect(host.touches).toBe(1);
+
+    fireEvent.touchstart(item('Week'), { touches: [{ pageX: 120 }] });
+    fireEvent.touchmove(item('Week'), { touches: [{ pageX: 220 }] });
+    fireEvent.touchend(item('Week'));
+    fireEvent.tap(item('Week'));
+    await waitForUpdate();
+    expect(host.range()).toEqual(['Month']);
+    expect(host.touches).toBe(2);
   });
 
   it('lets go of a drag the touch is taken from, or the mouse leaves', async () => {

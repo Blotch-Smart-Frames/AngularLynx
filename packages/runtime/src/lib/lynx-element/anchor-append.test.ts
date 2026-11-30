@@ -808,6 +808,98 @@ describe("a new row's insert before the anchors (issue #1012)", () => {
     expect(native(row2)).toEqual(['cell']);
   });
 
+  describe('a <text> row', () => {
+    /**
+     * The `text` attribute each native element was last given.
+     */
+    let texts: Map<FakeEl, unknown>;
+
+    beforeEach(() => {
+      texts = new Map();
+      const g = globalThis as Record<string, unknown>;
+      g['__SetAttribute'] = (n: FakeEl, name: string, value: unknown) => {
+        if (name === 'text') texts.set(n, value);
+      };
+    });
+
+    /**
+     * The end of the cycle with the text passes, as end() runs them.
+     */
+    const endTextCycle = (): void => {
+      endCycle();
+      LynxElement.commitPendingTextNormalization();
+    };
+
+    const textRow = (name: string): LynxElement => {
+      const el = element('text', name);
+      parent.insertBefore(el, forAnchor);
+      return el;
+    };
+
+    it('is appended as a view is, and drawn with its own text (`<text>{{ i }}</text>`)', () => {
+      const rows = ['text1', 'text2', 'text3'].map(textRow);
+      // Its text is set after it's in (see renderer.setValue).
+      rows.forEach((el, i) => el.setLoneText(` #${i} `));
+
+      expect(calls).toEqual(['append text1', 'append text2', 'append text3']);
+      expect(rows.map((el) => el.nextSibling())).toEqual([
+        rows[1],
+        rows[2],
+        forAnchor,
+      ]);
+      endTextCycle();
+
+      expect(native(parent)).toEqual([
+        'text1',
+        'text2',
+        'text3',
+        'for-anchor',
+        'case-anchor',
+      ]);
+      expect(rows.map((el) => texts.get(fake(el)))).toEqual(['#0', '#1', '#2']);
+    });
+
+    it('trims the text put in it after it went in', () => {
+      textRow('text1');
+      const row = textRow('text2');
+      // Angular's text nodes, as `<text> {{ a }} {{ b }} </text>` makes.
+      const first = LynxElement.rawText(' a ');
+      const second = LynxElement.rawText(' b ');
+      row.appendChild(first);
+      row.appendChild(second);
+      endTextCycle();
+
+      expect(native(row)).toEqual(['raw-text', 'raw-text']);
+      expect([
+        texts.get(fake(first)) ?? fake(first),
+        texts.get(fake(second)) ?? fake(second),
+      ]).toEqual(['a ', 'b']);
+    });
+
+    it('puts in a <text> with text in it, an HTML text tag or an inline one as any insert does', () => {
+      textRow('text1');
+      const full = element('text', 'full');
+      full.appendChild(LynxElement.rawText(' x '));
+      const span = element('text', 'span');
+      span.markWebText(true);
+      const p = element('text', 'p');
+      p.markWebText(false);
+      calls = [];
+
+      for (const el of [full, span, p]) parent.insertBefore(el, forAnchor);
+      endTextCycle();
+      expect(native(parent)).toEqual([
+        'text1',
+        'full',
+        'span',
+        'p',
+        'for-anchor',
+        'case-anchor',
+      ]);
+      expect(texts.get(fake(full))).toBe('x');
+    });
+  });
+
   it('regroups the loose text beside the rows at the end of the cycle', () => {
     row('row1');
     parent.insertBefore(LynxElement.rawText('note'), forAnchor);

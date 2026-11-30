@@ -40,7 +40,12 @@ export class LynxURL {
   // One object for the URL's lifetime: `url.searchParams === url.searchParams`
   // in browsers, and code holding on to it must see later `search` changes.
   // `#linkSearchParams` refreshes its entries instead of replacing it.
-  readonly #searchParams = new LynxURLSearchParams();
+  //
+  // Made on first use: most URLs never have theirs read. Angular's Router
+  // makes one for every URL it serializes (17 a navigation), only to read
+  // `origin` and `pathname`, and parsing a query nothing reads cost each of
+  // them time on a phone's interpreter.
+  #searchParams: LynxURLSearchParams | undefined;
 
   constructor(
     url: string | { toString(): string },
@@ -48,9 +53,8 @@ export class LynxURL {
   ) {
     this.#url = parseUrl(
       String(url),
-      base === undefined ? undefined : parseUrl(String(base)),
+      base === undefined ? undefined : parseBase(String(base)),
     );
-    this.#linkSearchParams();
   }
 
   static canParse(url: string, base?: string): boolean {
@@ -218,6 +222,10 @@ export class LynxURL {
   }
 
   get searchParams(): LynxURLSearchParams {
+    if (!this.#searchParams) {
+      this.#searchParams = new LynxURLSearchParams();
+      this.#linkSearchParams();
+    }
     return this.#searchParams;
   }
 
@@ -317,13 +325,43 @@ export class LynxURL {
   /**
    * Points `searchParams` at the current query, and writes changes back.
    *
-   * Called whenever the query is replaced (construction, `href`, `search`).
-   * An empty serialization becomes no query at all, so removing the last
+   * Called when `searchParams` is first read, and whenever the query is
+   * replaced after (`href`, `search`): until it's read, there's nothing to
+   * point. An empty serialization becomes no query at all, so removing the last
    * param doesn't leave a dangling `?` in `href`.
    */
   #linkSearchParams(): void {
-    this.#searchParams[LINK_TO_URL](this.#url.query ?? '', (query) => {
+    this.#searchParams?.[LINK_TO_URL](this.#url.query ?? '', (query) => {
       this.#url.query = query === '' ? null : query;
     });
   }
 }
+
+/**
+ * The parsed bases, by their text. The parser only reads a base (each URL
+ * resolved against it gets its own record), so one record can serve every
+ * URL made against the same base. Code tends to use one or two, such as the
+ * `'http://fake'` Angular's Router resolves each URL it serializes against,
+ * which made parsing the base, host and all, about a third of each of
+ * those URLs.
+ */
+const bases = new Map<string, Readonly<UrlRecord>>();
+
+/** How many bases {@link bases} keeps before it starts again. */
+const MAX_BASES = 16;
+
+/**
+ * Parses `base`, or returns the record of the last time it was parsed.
+ * Throws as {@link parseUrl} does for an invalid base, which isn't kept.
+ */
+const parseBase = (base: string): Readonly<UrlRecord> => {
+  let record = bases.get(base);
+  if (!record) {
+    // Frozen, so that a change to a URL's record that reached its base by
+    // mistake would throw rather than change every later URL's base.
+    record = Object.freeze(parseUrl(base));
+    if (bases.size >= MAX_BASES) bases.clear();
+    bases.set(base, record);
+  }
+  return record;
+};

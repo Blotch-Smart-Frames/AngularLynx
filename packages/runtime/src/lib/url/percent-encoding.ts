@@ -135,6 +135,31 @@ export const USERINFO_SET = toCodes(' "#<>?^`{}/:;=@[\\]|');
 const percentEncodeByte = (byte: number): string =>
   (byte < 0x10 ? '%0' : '%') + byte.toString(16).toUpperCase();
 
+/** Each encode set's {@link needsEncodingIn} expression, made on first use. */
+const needsEncoding = new WeakMap<ReadonlySet<number>, RegExp>();
+
+/**
+ * A regular expression that matches any character `percentEncode` encodes
+ * with `encodeSet`: a C0 control, anything above U+007E, or one in the set.
+ */
+const needsEncodingIn = (encodeSet: ReadonlySet<number>): RegExp => {
+  let pattern = needsEncoding.get(encodeSet);
+  if (!pattern) {
+    const members = Array.from(
+      encodeSet,
+      (code) => `\\u${code.toString(16).padStart(4, '0')}`,
+    ).join('');
+    const outsidePrintableAscii = '[^\\u0020-\\u007e]';
+    pattern = new RegExp(
+      members === ''
+        ? outsidePrintableAscii
+        : `${outsidePrintableAscii}|[${members}]`,
+    );
+    needsEncoding.set(encodeSet, pattern);
+  }
+  return pattern;
+};
+
 /**
  * Percent-encodes the code points of `input` that are C0 controls, non-ASCII,
  * or in `encodeSet`. `%` itself is never encoded, so existing escapes survive.
@@ -143,6 +168,10 @@ export const percentEncode = (
   input: string,
   encodeSet: ReadonlySet<number>,
 ): string => {
+  // Most input needs nothing encoded (a path, a query), and one regular
+  // expression test finds that out far faster than the loop below on an
+  // interpreter like Lynx's PrimJS, which runs the expression natively.
+  if (!needsEncodingIn(encodeSet).test(input)) return input;
   let output = '';
   for (const char of input) {
     const codePoint = char.codePointAt(0) as number;

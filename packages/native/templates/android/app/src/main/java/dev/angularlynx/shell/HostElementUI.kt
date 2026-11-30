@@ -3,6 +3,7 @@ package dev.angularlynx.shell
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import com.lynx.tasm.behavior.LynxContext
@@ -26,6 +27,10 @@ import com.lynx.tasm.behavior.ui.view.UIView
  * `bindtouchmove` and the rest. The frame also lays the children out, which the LynxView's
  * layout pass no longer reaches.
  *
+ * The element's own background and border are drawn by its view, so they go along. A `box-shadow`
+ * or an `outline` is drawn by the view of the `UIShadowProxy` Lynx wraps the element in, around the
+ * element's view, so with one the proxy's view goes into the frame instead, holding the element's.
+ *
  * A plugin's element subclasses it rather than Lynx's `UIView`, lays itself out with CSS like any
  * element (the width and height it has there are the ones it keeps in the container), and calls
  * [showChildren] when its container appears and [returnChildren] once it has gone.
@@ -38,15 +43,27 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
         get() = frame != null
 
     /**
+     * The proxy Lynx wraps the element in when it has a `box-shadow` or an `outline`, which draws
+     * them in a view of its own that holds the element's.
+     */
+    private val shadowProxy: UIShadowProxy?
+        get() = parent as? UIShadowProxy
+
+    /** The view that holds the element's on the page: the shadow proxy's, or else its own. */
+    private val outerView: View
+        get() = shadowProxy?.view ?: mView
+
+    /**
      * Moves the element's view, with its children, to the top left of [container], and dispatches
      * their touches from there. Returns the frame it put in [container], for a container that
      * needs layout params of its own.
      */
     fun showChildren(container: ViewGroup): ViewGroup {
         val hosted = frame ?: HostedFrame(mView.context, this).also { frame = it }
-        (mView.parent as? ViewGroup)?.removeView(mView)
+        val outer = outerView
+        (outer.parent as? ViewGroup)?.removeView(outer)
         (hosted.parent as? ViewGroup)?.removeView(hosted)
-        hosted.addView(mView, FrameLayout.LayoutParams(width, height))
+        hosted.addView(outer, FrameLayout.LayoutParams(width, height))
         container.addView(hosted)
         return hosted
     }
@@ -55,46 +72,53 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
     fun returnChildren() {
         val hosted = frame ?: return
         frame = null
-        hosted.removeView(mView)
+        val outer = outerView
+        // From wherever it is: an element given its first box-shadow or outline while it's in the
+        // frame is wrapped then in a new proxy, whose view Lynx puts on the page with the
+        // element's inside it, and adding that view again would throw.
+        (outer.parent as? ViewGroup)?.removeView(outer)
         (hosted.parent as? ViewGroup)?.removeView(hosted)
-        val parent = parent as? LynxBaseUI
+        // With a shadow, the proxy is what Lynx put among the parent's children, in its place.
+        val proxy = shadowProxy
+        val placed: LynxBaseUI = proxy ?: this
+        val parent = placed.parent as? LynxBaseUI
         // A flattened parent (a plain <view> Lynx draws without a view of its own) has no view
         // to hold the element's: Lynx put it in the draw parent's, its nearest ancestor with a
         // view (LynxUIOwner.insertIntoDrawList), so it goes back there.
         val drawParent = if (parent?.isFlatten == true) parent.drawParent else parent
-        when (drawParent) {
-            // With a box-shadow, Lynx wraps the element in a proxy that draws the shadow and holds
-            // the element's view alone, and whose insertView() hands the view to the element.
-            is UIShadowProxy -> drawParent.view.addView(mView, 0)
-            // Not the parent's insertView(), which counts the siblings shown elsewhere too.
-            is UIGroup<*> -> addAmongAttached(drawParent.view)
-        }
+        // Not the parent's insertView(), which counts the siblings shown elsewhere too.
+        if (drawParent is UIGroup<*>) addAmongAttached(placed, outer, drawParent.view)
+        // The proxy's view fills its parent's, with the element's at its place on the page: laid
+        // out and scrolled as the frame left it, the shadow and the element would be off by that
+        // place.
+        proxy?.view?.scrollTo(0, 0)
+        proxy?.layout()
         requestLayout()
     }
 
     /**
-     * Puts the element's view among [container]'s: just after the nearest sibling before it in
-     * Lynx's drawing order whose view is there, or else first. Lynx's own `UIGroup.insertView()`
-     * counts every sibling before it that has a view, including one whose view is shown elsewhere,
-     * so with two siblings shown elsewhere the index it gives can be past the views [container]
-     * holds, which Android rejects.
+     * Puts [view], the view of [placed] (the element, or its shadow proxy), among [container]'s:
+     * just after the nearest sibling before it in Lynx's drawing order whose view is there, or
+     * else first. Lynx's own `UIGroup.insertView()` counts every sibling before it that has a
+     * view, including one whose view is shown elsewhere, so with two siblings shown elsewhere the
+     * index it gives can be past the views [container] holds, which Android rejects.
      *
      * The sibling's view can be in a view inside [container] rather than in it: a `<scroll-view>`'s
      * `addView()` hands its children to a layout of its own. The element's view then goes into that
      * same layout, beside the sibling's.
      */
-    private fun addAmongAttached(container: ViewGroup) {
-        var ui = previousDrawUI
+    private fun addAmongAttached(placed: LynxBaseUI, view: View, container: ViewGroup) {
+        var ui = placed.previousDrawUI
         while (ui != null) {
             val sibling = (ui as? LynxUI<*>)?.view
             val holder = sibling?.parent as? ViewGroup
             if (holder != null && holder.isIn(container)) {
-                holder.addView(mView, holder.indexOfChild(sibling) + 1)
+                holder.addView(view, holder.indexOfChild(sibling) + 1)
                 return
             }
             ui = ui.previousDrawUI
         }
-        container.addView(mView, 0)
+        container.addView(view, 0)
     }
 
     /**
@@ -115,9 +139,31 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
             super.handleLayout()
             return
         }
-        // Lynx lays the view out at the element's place on the page, which means nothing in the
-        // frame: it keeps its size, at the frame's top left.
-        mView.layout(0, 0, width, height)
+        layOutInFrame()
+    }
+
+    /**
+     * Lays the element's view out at the frame's top left, keeping its size: Lynx lays it out at
+     * the element's place on the page, which means nothing in the frame.
+     *
+     * The shadow proxy draws the shadow and outline around that place on the page, in a view that
+     * holds the element's there. That view covers the element's frame, and is scrolled by that
+     * place, so the element is at the frame's top left, with its shadow and outline around it.
+     * Scrolled rather than moved up and to the left: with a negative place (an element pulled up
+     * past its parent's top), a moved view would start inside the element, and Android sends no
+     * touch to the part of a child outside its parent, such as a native control at the element's
+     * top. Lynx lays the proxy's view out again to fill the frame whenever it lays the proxy out,
+     * and then the element: this runs after it.
+     */
+    private fun layOutInFrame() {
+        val proxy = shadowProxy
+        if (proxy == null) {
+            mView.layout(0, 0, width, height)
+            return
+        }
+        proxy.view.layout(0, 0, width, height)
+        proxy.view.scrollTo(left, top)
+        mView.layout(left, top, left + width, top + height)
     }
 
     /**
@@ -134,7 +180,7 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             host.measureChildren()
-            (host.view.layoutParams as? LayoutParams)?.let {
+            (host.outerView.layoutParams as? LayoutParams)?.let {
                 it.width = host.width
                 it.height = host.height
             }
@@ -142,7 +188,7 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
         }
 
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-            host.view.layout(0, 0, host.width, host.height)
+            host.layOutInFrame()
             host.layoutChildren()
         }
 

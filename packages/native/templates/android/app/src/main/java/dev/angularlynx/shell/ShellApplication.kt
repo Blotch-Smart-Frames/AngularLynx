@@ -4,9 +4,6 @@ import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.pm.ApplicationInfo
 import com.facebook.drawee.backends.pipeline.Fresco
-import com.facebook.imagepipeline.core.ImagePipelineConfig
-import com.facebook.imagepipeline.memory.PoolConfig
-import com.facebook.imagepipeline.memory.PoolFactory
 import com.lynx.service.http.LynxHttpService
 import com.lynx.service.image.LynxImageService
 import com.lynx.service.log.LynxLogService
@@ -27,11 +24,7 @@ class ShellApplication : Application() {
         // LynxImageService draws <image> through Fresco, which must be
         // initialized first. Fresco also understands asset:/// URIs natively,
         // which is how bundled images are loaded (see AssetMediaResourceFetcher).
-        val pools = PoolFactory(PoolConfig.newBuilder().build())
-        Fresco.initialize(
-            this,
-            ImagePipelineConfig.newBuilder(this).setPoolFactory(pools).build(),
-        )
+        Fresco.initialize(this, imagePipelineConfig(this))
         LynxServiceCenter.inst().registerService(LynxImageService.getInstance())
         LynxServiceCenter.inst().registerService(LynxLogService)
         LynxServiceCenter.inst().registerService(LynxHttpService)

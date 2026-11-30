@@ -32,28 +32,35 @@ const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 
 /**
  * The keywords of `animation` and `transition` that are neither a name nor a
- * time: timing functions, directions, fill modes and play states. A token
- * that's none of these, nor a time or a count, is the animation's name or
- * the transition's property.
+ * time, by the role each fills: a timing function, a direction, a fill mode
+ * or a play state. A token that's none of these, nor a time or a count, is
+ * the animation's name or the transition's property.
  */
-const KEYWORDS = new Set([
-  'ease',
-  'ease-in',
-  'ease-out',
-  'ease-in-out',
-  'linear',
-  'step-start',
-  'step-end',
-  'normal',
-  'reverse',
-  'alternate',
-  'alternate-reverse',
-  'forwards',
-  'backwards',
-  'both',
-  'running',
-  'paused',
+const KEYWORD_ROLES = new Map<string, string>([
+  ['ease', 'timing'],
+  ['ease-in', 'timing'],
+  ['ease-out', 'timing'],
+  ['ease-in-out', 'timing'],
+  ['linear', 'timing'],
+  ['step-start', 'timing'],
+  ['step-end', 'timing'],
+  ['normal', 'direction'],
+  ['reverse', 'direction'],
+  ['alternate', 'direction'],
+  ['alternate-reverse', 'direction'],
+  ['none', 'fill'],
+  ['forwards', 'fill'],
+  ['backwards', 'fill'],
+  ['both', 'fill'],
+  ['running', 'play-state'],
+  ['paused', 'play-state'],
 ]);
+
+/** A timing function written as a function: `cubic-bezier(…)` and the rest. */
+const TIMING_FUNCTION = /^(?:cubic-bezier|steps|linear)\(/i;
+
+/** `transition-behavior`'s values, which a `transition` layer can name. */
+const TRANSITION_BEHAVIORS = new Set(['normal', 'allow-discrete']);
 
 /** The CSS-wide keywords, which the build can't resolve. */
 const CSS_WIDE = /^(?:initial|inherit|unset|revert|revert-layer)$/i;
@@ -83,27 +90,25 @@ const splitTopLevel = (value: string, separator: ',' | ' '): string[] => {
 /**
  * The longhands one layer of an `animation` shorthand sets: the first time
  * is the duration and the second the delay, a number or `infinite` is the
- * iteration count, and the first other token that isn't a keyword is the
- * name, as CSS reads it. Null when a token can't be read.
+ * iteration count, a keyword fills the first of its roles still empty (see
+ * KEYWORD_ROLES), and the token left over is the name, as CSS reads it:
+ * in `3s none backwards`, `none` is the fill mode and `backwards` the name.
+ * A layer with no name names `none`. Null when a token can't be read.
  */
 const animationLayer = (layer: string): string[] | null => {
   let name: string | undefined;
   const times: string[] = [];
   let count: string | undefined;
+  const filled = new Set<string>();
   for (const token of splitTopLevel(layer, ' ')) {
     const lower = token.toLowerCase();
+    const role = TIMING_FUNCTION.test(token)
+      ? 'timing'
+      : KEYWORD_ROLES.get(lower);
     if (TIME.test(token)) times.push(token);
     else if (lower === 'infinite' || NUMBER.test(token)) count ??= lower;
-    else if (
-      KEYWORDS.has(lower) ||
-      /^(?:cubic-bezier|steps|linear)\(/i.test(token)
-    ) {
-      continue;
-    } else if (lower === 'none') {
-      // The fill mode's `none`, or the name's: either way no animation runs
-      // unless another token names one.
-      continue;
-    } else if (name === undefined) name = token;
+    else if (role !== undefined && !filled.has(role)) filled.add(role);
+    else if (name === undefined) name = token;
     else return null;
   }
   return [name ?? 'none', times[0] ?? '0s', times[1] ?? '0s', count ?? '1'];
@@ -122,8 +127,9 @@ const transitionLayer = (layer: string): string[] | null => {
     const lower = token.toLowerCase();
     if (TIME.test(token)) times.push(token);
     else if (
-      KEYWORDS.has(lower) ||
-      /^(?:cubic-bezier|steps|linear)\(/i.test(token)
+      KEYWORD_ROLES.get(lower) === 'timing' ||
+      TIMING_FUNCTION.test(token) ||
+      TRANSITION_BEHAVIORS.has(lower)
     ) {
       continue;
     } else if (property === undefined) property = lower;

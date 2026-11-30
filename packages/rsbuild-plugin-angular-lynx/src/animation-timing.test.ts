@@ -70,9 +70,36 @@ describe('animationTimingOf', () => {
     });
   });
 
+  // CSS gives each keyword to the first role it can fill that's still
+  // empty, and what's left over is the name.
+  it('reads a keyword as the name once its own role is filled', () => {
+    expect(
+      timing('.a { animation: 3s none backwards }')['animation-name'],
+    ).toBe('backwards');
+    expect(
+      timing('.a { animation: ease-in linear 1s }')['animation-name'],
+    ).toBe('linear');
+    expect(
+      timing('.a { animation: normal reverse paused running 1s }')[
+        'animation-name'
+      ],
+    ).toBe(null);
+    expect(timing('.a { animation: fade 300ms both }')['animation-name']).toBe(
+      'fade',
+    );
+    expect(timing('.a { animation: 1s ease }')['animation-name']).toBe('none');
+    // A second count is left out, as a browser drops the declaration's
+    // extra value.
+    expect(
+      timing('.a { animation: fade 1s 2 3 }')['animation-iteration-count'],
+    ).toBe('2');
+  });
+
   it('expands the transition shorthand, with `all` when it names no property', () => {
     expect(
-      timing('.a { transition: opacity 200ms ease-out 50ms, 300ms steps(4) }'),
+      timing(
+        '.a { transition: opacity 200ms ease-out 50ms allow-discrete, 300ms steps(4) normal }',
+      ),
     ).toEqual({
       'transition-property': 'opacity, all',
       'transition-duration': '200ms, 300ms',

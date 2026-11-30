@@ -35,6 +35,7 @@ import com.lynx.tasm.LynxError
 import com.lynx.tasm.LynxView
 import com.lynx.tasm.LynxViewBuilder
 import com.lynx.tasm.LynxViewClient
+import com.lynx.tasm.TemplateData
 import com.lynx.tasm.ThreadStrategyForRendering
 import com.lynx.xelement.XElementBehaviors
 
@@ -636,7 +637,15 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         // Sent before the bundle loads, so the app starts with the theme and
         // the language. The insets follow once the window reports them.
         lynxView.updateGlobalProps(globalProps(resources.configuration))
-        lynxView.renderTemplateUrl(bundleUrl, "")
+        // The bundle in the APK, decoded since the process started
+        // (MainBundle.kt); or, from the dev server, or if that didn't work,
+        // loaded from its URL.
+        val decoded = if (bundleUrl == BundleAssets.MAIN_BUNDLE) MainBundle.take() else null
+        if (decoded != null) {
+            lynxView.renderTemplateBundle(decoded, TemplateData.empty(), bundleUrl)
+        } else {
+            lynxView.renderTemplateUrl(bundleUrl, "")
+        }
     }
 
     override fun setBackHandlerEnabled(enabled: Boolean) {

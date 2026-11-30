@@ -261,7 +261,7 @@ export const applyAngularRules = async (
   // rspack's module graph, so only files that end up in the bundle report.
   const lynxDiagnostics = createLynxDiagnosticsReporter();
   // The classes each compiled file's `animate.enter` and `animate.leave` name
-  // (see animate-classes.ts), until a compile has reported on them.
+  // (see animate-classes.ts), from the latest Angular compile.
   let animateClasses: Map<string, Set<string>> | undefined;
   /**
    * What the directives, components and pipes each template uses are, for
@@ -577,10 +577,11 @@ export const applyAngularRules = async (
                 .PROCESS_ASSETS_STAGE_REPORT,
           },
           () => {
-            const classes = animateClasses;
-            animateClasses = undefined;
+            // The scan stays until the next Angular compile replaces it: a
+            // rebuild for a stylesheet alone compiles nothing, and can give a
+            // class a timing the runtime can't tell.
             const bundled = new Map(
-              [...(classes ?? [])].filter(([file]) =>
+              [...(animateClasses ?? [])].filter(([file]) =>
                 bundledFiles.has(path.normalize(file)),
               ),
             );

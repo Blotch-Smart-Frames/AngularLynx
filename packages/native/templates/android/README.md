@@ -44,6 +44,10 @@ Back is off by default, so it leaves the app like any root screen. The runtime t
 
 `MainActivity` starts with the theme `Theme.AngularLynxShell.Starting` (`res/values/themes.xml`), a child of AndroidX `core-splashscreen`'s `Theme.SplashScreen`, which draws Android 12's splash screen on every version from 7: `window_background` with `splash_icon` in the middle, the launcher icon unless angular.json's `splash` has an image. `installSplashScreen()`, before `super.onCreate`, switches it to the app's theme. Android would take the splash down at the first frame, the empty LynxView, so `setKeepOnScreenCondition` holds it until the runtime calls `NativeModules.AngularLynxShell.hideSplashScreen()` (`LynxSplashScreen` in `packages/runtime`, once the app's first screen is drawn), a development build's message shows, or five seconds pass. The exit animation fades it out over 250 ms, as the iOS shell does.
 
+`ShellModule.hideSplashScreen` posts to the UI thread as an asynchronous message (`HandlerCompat.createAsync`). While the splash is up, its check cancels each frame and schedules the next, which puts a sync barrier in the UI thread's queue, and an ordinary message waited behind it for one more canceled frame.
+
+A release build decodes its bundle while Android starts the activity: `ShellApplication` starts `MainBundle.preload()`, which decodes `main.lynx.bundle` on a thread of its own as a `TemplateBundle`, and `MainActivity` renders it with `renderTemplateBundle()`, once; an activity made again, the dev server's bundle, or a bundle that didn't decode loads from its URL. It asks for no context pool: making the main thread's PrimJS context ahead too saved about 5 ms more and kept 3 MB more of native heap.
+
 Android shows a splash icon without an icon background in a 288 dp square, cut to the circle 192 dp across in its middle. The generator draws the image at `splash.imageWidth` dp on a 288 dp canvas, smaller if its corners would reach past the circle (the build warns then), so a logo is never cropped.
 
 ## Memory

@@ -122,6 +122,8 @@ describe('isSerializedHttpUrl', () => {
     'https://example.com:80/',
     'https://example.com/a..b/.well-known/x.',
     'http://1a.example/',
+    'https://example.com/a%2Fb/c%20d',
+    'http://a.b-xn--c.example/',
   ];
   const others = [
     // Not http(s), relative, or not absolute.
@@ -152,6 +154,9 @@ describe('isSerializedHttpUrl', () => {
     'http://256.0.0.1/',
     'http://example.123/',
     'http://xn--nxasmq6b.example/',
+    'http://example.xn--p1ai/',
+    'https://example.com/%2E',
+    'http://1.2.3/',
     'http://a..b/',
     'http://example.com./',
   ];

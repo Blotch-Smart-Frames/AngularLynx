@@ -366,6 +366,13 @@ const DEFAULT_OPTIONS: {
 };
 
 /**
+ * The options' names, listed once: relayedOptions() runs for every request,
+ * and `Object.entries()` with a destructured pair for each of the nine cost
+ * it about 100,000 instructions on PrimJS (#856).
+ */
+const OPTION_NAMES = Object.keys(DEFAULT_OPTIONS);
+
+/**
  * A signal that never aborts, for requests made without one.
  */
 const neverAborts = (): AbortSignal => new AbortController().signal;
@@ -451,7 +458,9 @@ export const relayedOptions = (
   options: Record<string, unknown>,
 ): RelayedRequest['options'] => {
   const relayed: Record<string, unknown> = {};
-  for (const [name, fallback] of Object.entries(DEFAULT_OPTIONS)) {
+  for (let i = 0; i < OPTION_NAMES.length; i++) {
+    const name = OPTION_NAMES[i] as keyof typeof DEFAULT_OPTIONS;
+    const fallback = DEFAULT_OPTIONS[name];
     const value = options[name] ?? fallback;
     if (value !== fallback) relayed[name] = value;
   }

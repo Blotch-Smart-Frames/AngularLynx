@@ -106,6 +106,16 @@ The iOS Simulator: a virtual iPhone that runs on a Mac. It comes with Xcode, whi
 
 The Android emulator: a virtual Android phone that runs on your computer. It comes with Android Studio.
 
+### PSS
+
+{/* cspell:ignore dumpsys */}
+
+Proportional set size: the memory a process uses on Android, with each page it shares with other processes counted in proportion to how many share it. `adb shell dumpsys meminfo` reports it, and the [Benchmarks](/guide/benchmarks#on-an-android-phone) page uses it for memory.
+
+### Thermal status
+
+How hot Android says the phone is, from none through light, moderate and severe to shutdown. A hot phone slows its processor, so a benchmark run records it.
+
 ### Hitch
 
 A frame that reaches the screen later than the display expected it, so the motion stutters. Apple measures a scroll's smoothness as its **hitch time ratio**: the milliseconds of lateness per second of scrolling. Under 5 is good, over 10 is bad. The [Benchmarks](/guide/benchmarks#scrolling) page measures it for each framework.
@@ -139,6 +149,10 @@ An Android app file that installs directly on a phone or [emulator](#emulator).
 ### `.aab`
 
 An Android App Bundle, the file you upload to Google Play. Google Play turns it into an `.apk` for each user's phone.
+
+### R8
+
+The tool an Android release build shrinks its Java and Kotlin with: it removes the code nothing uses and gives what's left short names.
 
 ### Share Extension
 

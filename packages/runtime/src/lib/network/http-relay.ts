@@ -70,6 +70,52 @@ const BYTE_ORDER_MARK = 0xfeff;
 /** Leading and trailing HTTP whitespace, which a header value drops. */
 const HTTP_WHITESPACE = /^[\t\n\r ]+|[\t\n\r ]+$/g;
 
+/** A space: the highest of HTTP's whitespace (tab, line feed, carriage return, space). */
+const SPACE = 0x20;
+
+/** `)`, which the script guard starts with. */
+const CLOSING_PARENTHESIS = 0x29;
+
+/**
+ * A header value without the HTTP whitespace at its ends, as the main
+ * thread's Headers trims it.
+ *
+ * Nearly every value the native side sends has none, and PrimJS, with no JIT,
+ * runs a `replace()` with a regular expression in about 24,000 instructions
+ * whether it finds anything or not (a Pixel 9 Pro Fold, #856): seven headers
+ * cost a response more than parsing its JSON did. So a value whose first and
+ * last characters are both above a space is returned as it is, and only the
+ * others are searched.
+ */
+const trimmed = (value: string): string =>
+  value.charCodeAt(0) > SPACE && value.charCodeAt(value.length - 1) > SPACE
+    ? value
+    : value.replace(HTTP_WHITESPACE, '');
+
+/**
+ * Whether each injector's HttpClient sends its requests through
+ * `FetchBackend` itself, with no response size limit, by the injector's
+ * `DestroyRef` (which is the injector). Neither changes while the injector
+ * lives, and each `inject()` that asked cost a request about 30,000
+ * instructions on PrimJS (#856).
+ */
+const relayingInjectors = new WeakMap<DestroyRef, boolean>();
+
+/**
+ * Whether the HttpClient of the injector this runs in sends its requests
+ * through `FetchBackend` itself, with no response size limit.
+ */
+const backendRelays = (destroyRef: DestroyRef): boolean => {
+  let relays = relayingInjectors.get(destroyRef);
+  if (relays === undefined) {
+    relays =
+      Object.getPrototypeOf(inject(HttpBackend)) === FetchBackend.prototype &&
+      inject(HTTP_FETCH_MAX_RESPONSE_SIZE) === null;
+    relayingInjectors.set(destroyRef, relays);
+  }
+  return relays;
+};
+
 /**
  * The request as the relay carries it, built as `FetchBackend` and the main
  * thread's `Request` would build it, or null when it should go to
@@ -77,21 +123,20 @@ const HTTP_WHITESPACE = /^[\t\n\r ]+|[\t\n\r ]+$/g;
  */
 const relayedRequest = (
   request: HttpRequest<unknown>,
+  destroyRef: DestroyRef,
 ): RelayedRequest | null => {
-  // Each `inject()` and check here is in the injector of the HttpClient
-  // that sends the request, whose backend it would be.
+  // `fetch` is checked for each request, since a test or a library can
+  // replace it at any time. The backend and the size limit are those of the
+  // injector of the HttpClient that sends the request, which this runs in.
   if ((globalThis as { fetch?: unknown }).fetch !== relayFetch) return null;
-  if (Object.getPrototypeOf(inject(HttpBackend)) !== FetchBackend.prototype) {
-    return null;
-  }
+  if (!backendRelays(destroyRef)) return null;
   if (
     request.reportProgress ||
     request.reportDownloadProgress ||
     request.reportUploadProgress ||
     (request.responseType !== 'json' && request.responseType !== 'text') ||
     // FetchBackend warns about the two together, in development.
-    (request.withCredentials && request.credentials) ||
-    inject(HTTP_FETCH_MAX_RESPONSE_SIZE) !== null
+    (request.withCredentials && request.credentials)
   ) {
     return null;
   }
@@ -164,25 +209,50 @@ const relayedHeaders = (
 /**
  * A response's headers as FetchBackend gives them, from the main thread's
  * `Headers`: names lowercased, sorted, and each name's values joined with
- * `, `, except `Set-Cookie`'s.
+ * `, `, except `Set-Cookie`'s. They're what `HttpHeaders` takes, which reads
+ * them only when something asks it for a header.
+ *
+ * One pass, into an object with no prototype (a header can be named
+ * `constructor`): the names are sorted only when they didn't arrive in order,
+ * and no value is searched for whitespace unless it could have some (see
+ * trimmed()). Building a `Map` of arrays, sorting its keys and joining each
+ * array cost a response about 300,000 instructions on PrimJS (#856).
  */
-const responseHeaders = (relayed: [string, string][]): HttpHeaders => {
-  const byName = new Map<string, string[]>();
-  for (const [name, value] of relayed) {
-    const key = name.toLowerCase();
-    const values = byName.get(key);
+const responseHeaders = (
+  relayed: [string, string][],
+): Record<string, string | string[]> => {
+  let fields: Record<string, string | string[]> = Object.create(null);
+  const names: string[] = [];
+  let inOrder = true;
+  for (let i = 0; i < relayed.length; i++) {
+    const entry = relayed[i] as [string, string];
+    const name = entry[0].toLowerCase();
     // As the main thread's Headers trims them. The native side's names and
     // values are valid, so they aren't checked again.
-    const trimmed = value.replace(HTTP_WHITESPACE, '');
-    if (values) values.push(trimmed);
-    else byName.set(key, [trimmed]);
+    const value = trimmed(entry[1]);
+    const held = fields[name];
+    if (held === undefined) {
+      if (names.length > 0 && name < (names[names.length - 1] as string)) {
+        inOrder = false;
+      }
+      names.push(name);
+      fields[name] = name === 'set-cookie' ? [value] : value;
+    } else if (typeof held === 'string') {
+      fields[name] = `${held}, ${value}`;
+    } else {
+      held.push(value);
+    }
   }
-  const init: Record<string, string | string[]> = {};
-  for (const name of [...byName.keys()].sort()) {
-    const values = byName.get(name) as string[];
-    init[name] = name === 'set-cookie' ? values : values.join(', ');
+  if (!inOrder) {
+    const arrived = fields;
+    fields = Object.create(null);
+    names.sort();
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i] as string;
+      fields[name] = arrived[name] as string | string[];
+    }
   }
-  return new HttpHeaders(init);
+  return fields;
 };
 
 /**
@@ -227,7 +297,12 @@ const parseBody = (
   status: number,
 ): unknown => {
   if (request.responseType === 'text') return text;
-  const json = text.replace(SCRIPT_GUARD, '');
+  // The guard starts with `)`, which JSON never does: only a body that
+  // starts with one is searched for it (see trimmed()).
+  const json =
+    text.charCodeAt(0) === CLOSING_PARENTHESIS
+      ? text.replace(SCRIPT_GUARD, '')
+      : text;
   if (json === '') return null;
   try {
     return JSON.parse(json);
@@ -267,7 +342,8 @@ const relay = (
       callOnBackground('abortFetch', id).catch(() => {});
     };
     const respond = (response: RelayedResponse) => {
-      const headers = responseHeaders(response.headers);
+      const fields = responseHeaders(response.headers);
+      const headers = new HttpHeaders(fields);
       const { statusText } = response;
       const url = response.url || request.urlWithParams;
       let status = response.status;
@@ -278,10 +354,13 @@ const relay = (
           observer.complete();
           return;
         }
+        // From the fields, not `headers.get()`: HttpHeaders builds its map
+        // of every header the first time it's asked for one, which a request
+        // for a body alone never does.
         const text = bodyText(
           response.body,
           request.responseType,
-          headers.get('content-type') ?? '',
+          (fields['content-type'] as string | undefined) ?? '',
         );
         try {
           body = parseBody(request, text, status);
@@ -293,20 +372,37 @@ const relay = (
         }
       }
       if (status === 0) status = body ? 200 : 0;
-      const init = {
-        headers,
-        status,
-        statusText,
-        url,
-        redirected: response.redirected,
-        // Lynx's HTTP services have no CORS (see LynxResponse's `type`).
-        responseType: 'basic' as const,
-      };
+      const { redirected } = response;
+      // Lynx's HTTP services have no CORS (see LynxResponse's `type`).
+      const responseType = 'basic';
+      // Each written out, not spread from one object: PrimJS copies an
+      // object's properties into another in about 50,000 instructions,
+      // whatever it holds (#856).
       if (status >= 200 && status < 300) {
-        observer.next(new HttpResponse({ body, ...init }));
+        observer.next(
+          new HttpResponse({
+            body,
+            headers,
+            status,
+            statusText,
+            url,
+            redirected,
+            responseType,
+          }),
+        );
         observer.complete();
       } else {
-        observer.error(new HttpErrorResponse({ error: body, ...init }));
+        observer.error(
+          new HttpErrorResponse({
+            error: body,
+            headers,
+            status,
+            statusText,
+            url,
+            redirected,
+            responseType,
+          }),
+        );
       }
     };
     callOnBackground('fetch', id, relayed).then(
@@ -343,6 +439,7 @@ const relay = (
  * @returns The request's events.
  */
 export const relayHttpRequest: HttpInterceptorFn = (request, next) => {
-  const relayed = relayedRequest(request);
-  return relayed ? relay(request, relayed, inject(DestroyRef)) : next(request);
+  const destroyRef = inject(DestroyRef);
+  const relayed = relayedRequest(request, destroyRef);
+  return relayed ? relay(request, relayed, destroyRef) : next(request);
 };

@@ -355,6 +355,67 @@ describe('class changes during change detection', () => {
     ]);
   });
 
+  it("give a new element its scope class and static class in one write, as each of a component's elements is", () => {
+    // EmulatedLynxRenderer.createElement, then Angular's static `class`.
+    const els = [view(), view(), view()];
+    cycle(() => {
+      for (const el of els) {
+        el.addScopeClass('_ngcontent-c1');
+        el.setAttribute('class', 'box');
+      }
+      expect(log).toEqual([]);
+    });
+
+    expect(log).toEqual([
+      ...els.map((el) => ['set', fake(el).id, 'box _ngcontent-c1']),
+      ['flush'],
+    ]);
+    // A scope class, which the class string keeps (see #scopeClasses).
+    cycle(() => els[0]!.setAttribute('class', 'cell'));
+    expect(fake(els[0]!).classes).toEqual(['cell', '_ngcontent-c1']);
+    // And once, though it's added again.
+    els[1]!.addScopeClass('_ngcontent-c1');
+    expect(fake(els[1]!).classes).toEqual(['box', '_ngcontent-c1']);
+  });
+
+  it("give a new element another component's scope class first too", () => {
+    const first = view();
+    const second = view();
+    cycle(() => {
+      first.addScopeClass('_ngcontent-c1');
+      second.addScopeClass('_ngcontent-c2');
+      second.addScopeClass('_ngtag-app-card');
+    });
+
+    expect(fake(first).classes).toEqual(['_ngcontent-c1']);
+    expect(fake(second).classes).toEqual(['_ngcontent-c2', '_ngtag-app-card']);
+  });
+
+  it('add a first scope class with a space in it at once, as Lynx keeps it whole', () => {
+    const el = view();
+    cycle(() => el.addScopeClass('odd scope'));
+
+    expect(callsOn(el)).toEqual([['add', fake(el).id, 'odd scope']]);
+  });
+
+  it("note a new element's first scope class while a list item is bound", () => {
+    const el = view();
+    bindListItem(() => {
+      cycle(() => el.addScopeClass('_ngcontent-c1'));
+      expect(log).toEqual([['set', fake(el).id, '_ngcontent-c1']]);
+    });
+  });
+
+  it('write an empty class string on an element with no scope classes', () => {
+    const el = view();
+    cycle(() => {
+      el.setAttribute('class', 'a');
+      el.setAttribute('class', '');
+    });
+
+    expect(fake(el).classes).toEqual([]);
+  });
+
   it('write the classes of a list item being built before its own flush', () => {
     const el = view();
     bindListItem(() => {

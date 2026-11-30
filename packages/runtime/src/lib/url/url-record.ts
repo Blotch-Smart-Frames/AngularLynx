@@ -72,10 +72,22 @@ const isSlash = (char: string | undefined, special: boolean): boolean =>
  * that a server decodes and resolves, while the URL claims a different path.
  */
 const isSingleDot = (segment: string): boolean =>
-  segment === '.' || segment.toLowerCase() === '%2e';
+  segment === '.' || (segment.length === 3 && segment.toLowerCase() === '%2e');
 
+const DOUBLE_DOTS: ReadonlySet<string> = new Set([
+  '..',
+  '.%2e',
+  '%2e.',
+  '%2e%2e',
+]);
+
+/**
+ * Every spelling of `..` is 2, 4 or 6 characters long, which settles almost
+ * every segment without lowercasing it.
+ */
 const isDoubleDot = (segment: string): boolean =>
-  ['..', '.%2e', '%2e.', '%2e%2e'].includes(segment.toLowerCase());
+  (segment.length === 2 || segment.length === 4 || segment.length === 6) &&
+  DOUBLE_DOTS.has(segment.toLowerCase());
 
 /**
  * Splits off the query and fragment. Everything before them is the path (or
@@ -228,7 +240,7 @@ export const parsePort = (scheme: string, input: string): number | null => {
 /**
  * A copy of `base` without its path, query and fragment.
  */
-const withBaseAuthority = (base: UrlRecord): UrlRecord => ({
+const withBaseAuthority = (base: Readonly<UrlRecord>): UrlRecord => ({
   ...base,
   path: [],
   query: null,
@@ -239,7 +251,7 @@ const withBaseAuthority = (base: UrlRecord): UrlRecord => ({
  * Resolves `input`, which has no scheme, against `base`: the standard's
  * "relative state".
  */
-const parseRelative = (input: string, base: UrlRecord): UrlRecord => {
+const parseRelative = (input: string, base: Readonly<UrlRecord>): UrlRecord => {
   const special = isSpecialScheme(base.scheme);
   if (isSlash(input[0], special)) {
     if (isSlash(input[1], special)) {
@@ -279,7 +291,10 @@ const parseRelative = (input: string, base: UrlRecord): UrlRecord => {
  * `localhost` host is the same as none. Windows drive-letter quirks are not
  * modeled: Lynx apps don't get Windows file paths.
  */
-const parseFile = (input: string, base: UrlRecord | undefined): UrlRecord => {
+const parseFile = (
+  input: string,
+  base: Readonly<UrlRecord> | undefined,
+): UrlRecord => {
   if (isSlash(input[0], true) && isSlash(input[1], true)) {
     const afterSlashes = input.slice(2);
     const hostEnd = afterSlashes.search(/[/\\?#]/);
@@ -316,16 +331,33 @@ const parseFile = (input: string, base: UrlRecord | undefined): UrlRecord => {
 };
 
 /**
+ * Whether `input` starts or ends with a C0 control or space, or has a tab or
+ * newline anywhere: what {@link parseUrl} drops before it parses.
+ */
+const needsCleaning = (input: string): boolean =>
+  input.charCodeAt(0) <= 0x20 ||
+  input.charCodeAt(input.length - 1) <= 0x20 ||
+  /[\t\n\r]/.test(input);
+
+/**
  * The basic URL parser (https://url.spec.whatwg.org/#concept-basic-url-parser).
  * Throws `TypeError: Invalid URL` where the standard returns failure.
  */
-export const parseUrl = (rawInput: string, base?: UrlRecord): UrlRecord => {
+export const parseUrl = (
+  rawInput: string,
+  base?: Readonly<UrlRecord>,
+): UrlRecord => {
   // Leading and trailing C0 controls and spaces are dropped, and tabs and
   // newlines are ignored anywhere, so a URL wrapped across lines still parses.
-  const input = rawInput
-    // oxlint-disable-next-line no-control-regex -- the standard trims C0 controls and spaces
-    .replace(/^[\u0000- ]+|[\u0000- ]+$/g, '')
-    .replace(/[\t\n\r]/g, '');
+  // Checked first because nearly every URL has none of them, and the two
+  // replacements cost a URL's parse a good share of its time on an
+  // interpreter like Lynx's PrimJS.
+  const input = needsCleaning(rawInput)
+    ? rawInput
+        // oxlint-disable-next-line no-control-regex -- the standard trims C0 controls and spaces
+        .replace(/^[\u0000- ]+|[\u0000- ]+$/g, '')
+        .replace(/[\t\n\r]/g, '')
+    : rawInput;
 
   const schemeMatch = SCHEME.exec(input);
   if (schemeMatch) {

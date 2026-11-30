@@ -37,6 +37,9 @@ const DOT_SEGMENT = /\/(?:\.|%2e){1,2}(?=\/|$)/i;
 /** A host's last label that makes the parser read the host as IPv4 (`127.1`, `0x7f.0.0.1`). */
 const NUMBER_LABEL = /^(?:[0-9]+|0x[0-9a-f]*)$/i;
 
+const DIGIT_ZERO = 0x30;
+const DIGIT_NINE = 0x39;
+
 /** An IPv4 address as the parser writes one: four decimal parts, 0 to 255, without leading zeros. */
 const IPV4 =
   /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$/;
@@ -61,18 +64,24 @@ const IPV4 =
 export const isSerializedHttpUrl = (url: string): boolean => {
   const match = HTTP_URL.exec(url);
   if (!match) return false;
-  const [, scheme, host, port, path] = match as unknown as [
-    string,
-    string,
-    string,
-    string | undefined,
-    string,
-  ];
-  if (DOT_SEGMENT.test(path)) return false;
-  const labels = host.split('.');
-  if (labels.some((label) => label.startsWith('xn--'))) return false;
+  const scheme = match[1] as string;
+  const host = match[2] as string;
+  const port = match[3];
+  const path = match[4] as string;
+  // The checks below run for every request, and a regular expression costs
+  // PrimJS about 15,000 instructions however little it reads (#856), so each
+  // one runs only where a plain search says it could match: a dot segment has
+  // a `.` or a `%`, and a number starts with a digit.
+  if ((path.includes('.') || path.includes('%')) && DOT_SEGMENT.test(path)) {
+    return false;
+  }
+  if (host.startsWith('xn--') || host.includes('.xn--')) return false;
+  const last = host.slice(host.lastIndexOf('.') + 1);
+  const first = last.charCodeAt(0);
   if (
-    NUMBER_LABEL.test(labels[labels.length - 1] as string) &&
+    first >= DIGIT_ZERO &&
+    first <= DIGIT_NINE &&
+    NUMBER_LABEL.test(last) &&
     !IPV4.test(host)
   ) {
     return false;

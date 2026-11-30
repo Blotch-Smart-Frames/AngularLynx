@@ -36,6 +36,7 @@ import {
 import type { ElementRef } from '../types/lynx';
 import type { ListItemAttributes } from './lynx-list-element';
 import { toLynxDisplay, withLynxDisplay } from './display';
+import { documentPosition } from './document-position';
 import { flushCount, noteFlush } from './flushes';
 import { flushTreeWithListUpdates } from './list-updates';
 import { withFlatCalc } from './nested-calc';
@@ -6389,6 +6390,39 @@ export class LynxElement implements BaseLynxElement {
     } else {
       afterNextFlush(call);
     }
+  }
+
+  /**
+   * Gives the element the focus, as a DOM element's `focus()` does: an
+   * `<input>` or a `<textarea>` takes it and opens the keyboard, through its
+   * `focus` UI method. Lynx's other elements have no focus to take, so for
+   * them nothing happens, as for a DOM element that can't be focused.
+   * Angular's Signal Forms calls it for `FormField.focus()` and
+   * `focusBoundControl()`. The DOM's options (`preventScroll`,
+   * `focusVisible`) have nothing to set on Lynx, which doesn't scroll to a
+   * focused field.
+   */
+  focus(_options?: FocusOptions): void {
+    this.invoke('focus');
+  }
+
+  /**
+   * Takes the focus from the element, as a DOM element's `blur()` does: an
+   * `<input>` or a `<textarea>` gives it up and closes the keyboard, through
+   * its `blur` UI method. Nothing happens for Lynx's other elements.
+   */
+  blur(): void {
+    this.invoke('blur');
+  }
+
+  /**
+   * Where `other` is in the page from this element, as the DOM's
+   * `compareDocumentPosition()` answers, in Angular's order of the elements
+   * (see documentPosition). Signal Forms asks it to find the first of a
+   * form's fields to focus.
+   */
+  compareDocumentPosition(other: LynxElement): number {
+    return documentPosition(this, other);
   }
 
   /**

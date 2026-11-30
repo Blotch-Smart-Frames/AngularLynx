@@ -63,6 +63,12 @@ export type LynxEvent<Detail = unknown> = {
    */
   stopPropagation(): void;
   /**
+   * Stops the event at this element as stopPropagation() does, and skips
+   * the element's handlers that come after this one too, as on the web.
+   * AngularLynx adds it where Lynx doesn't.
+   */
+  stopImmediatePropagation(): void;
+  /**
    * There's no default action to prevent. AngularLynx adds it where Lynx
    * doesn't, as Angular calls it when a handler returns `false`.
    */

@@ -48,19 +48,21 @@ type LynxEvent<Detail = unknown> = {
   readonly currentTarget: LynxEventTarget;
   readonly detail: Detail;
   stopPropagation(): void;
+  stopImmediatePropagation(): void;
   preventDefault(): void;
 };
 ```
 
-| Field               | Description                                                                                                                                                              |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `type`              | The event's name without its prefix, such as `'load'`.                                                                                                                   |
-| `timestamp`         | When the event fired, in milliseconds. It's `timestamp`, not the DOM's `timeStamp`.                                                                                      |
-| `target`            | The element the event started on.                                                                                                                                        |
-| `currentTarget`     | The element whose handler is running.                                                                                                                                    |
-| `detail`            | The event's own data. `LynxEvent` with no `Detail` has `detail: unknown`: for events with none, such as `bindstartplay`.                                                 |
-| `stopPropagation()` | Stops the event at this element, as on the web: no ancestor's handler runs (see [Handling taps and events](/guide/elements/event-handling#stop-an-event-from-bubbling)). |
-| `preventDefault()`  | Does nothing. Lynx has no default action to prevent.                                                                                                                     |
+| Field                        | Description                                                                                                                                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `type`                       | The event's name without its prefix, such as `'load'`.                                                                                                                   |
+| `timestamp`                  | When the event fired, in milliseconds. It's `timestamp`, not the DOM's `timeStamp`.                                                                                      |
+| `target`                     | The element the event started on.                                                                                                                                        |
+| `currentTarget`              | The element whose handler is running.                                                                                                                                    |
+| `detail`                     | The event's own data. `LynxEvent` with no `Detail` has `detail: unknown`: for events with none, such as `bindstartplay`.                                                 |
+| `stopPropagation()`          | Stops the event at this element, as on the web: no ancestor's handler runs (see [Handling taps and events](/guide/elements/event-handling#stop-an-event-from-bubbling)). |
+| `stopImmediatePropagation()` | Stops the event as `stopPropagation()` does, and skips this element's handlers after this one too.                                                                       |
+| `preventDefault()`           | Does nothing. Lynx has no default action to prevent.                                                                                                                     |
 
 ### `LynxEventTarget`
 

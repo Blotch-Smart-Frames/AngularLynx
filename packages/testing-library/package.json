@@ -1,6 +1,6 @@
 {
   "name": "@blotch/angular-lynx-testing-library",
-  "version": "22.3.2",
+  "version": "22.3.3",
   "description": "Testing utilities for AngularLynx apps",
   "homepage": "https://github.com/Blotch-Smart-Frames/AngularLynx#readme",
   "bugs": {
@@ -59,7 +59,7 @@
     "@angular/compiler": "^22.3.0",
     "@angular/core": "^22.3.0",
     "@angular/platform-browser": "^22.3.0",
-    "@blotch/angular-lynx": "^22.3.2"
+    "@blotch/angular-lynx": "^22.3.3"
   },
   "ng-update": {
     "packageGroup": [

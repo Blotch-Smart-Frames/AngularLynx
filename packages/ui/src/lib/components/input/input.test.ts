@@ -1,5 +1,11 @@
 import { Component, type Provider, signal } from '@angular/core';
-import { FormField, form } from '@angular/forms/signals';
+import {
+  FormField,
+  form,
+  maxLength,
+  readonly,
+  required,
+} from '@angular/forms/signals';
 import { LynxTheme } from '@blotch/angular-lynx';
 import {
   fireEvent,
@@ -359,5 +365,64 @@ describe('UiInput', () => {
     // The ring follows the field's corners.
     expect(ring().classList).toContain('rounded-lg');
     expect(field().classList).toContain('text-base');
+  });
+});
+
+describe('UiInput in a form', () => {
+  @Component({
+    imports: [FormField, UiInput],
+    template: `
+      <ui-input label="Name" [formField]="profile.name" />
+      <ui-input label="Email" [formField]="profile.second" />
+    `,
+  })
+  class SignalHost {
+    readonly locked = signal(false);
+    readonly model = signal({ name: '', second: '' });
+    readonly profile = form(this.model, (p) => {
+      required(p.name);
+      maxLength(p.name, 20);
+      readonly(p.second, () => this.locked());
+    });
+  }
+
+  it("focuses its field for the form's focusBoundControl()", async () => {
+    const { componentRef, getByRole } = await render(SignalHost);
+    const host = componentRef.instance as SignalHost;
+
+    host.profile.second().focusBoundControl();
+    expect(document.activeElement).toBe(
+      getByRole('textbox', { name: 'Email' }),
+    );
+
+    // The form's first field, which takes comparing where they are.
+    host.profile().focusBoundControl();
+    expect(document.activeElement).toBe(getByRole('textbox', { name: 'Name' }));
+  });
+
+  it("sets the form's maxLength() as its field's maxlength", async () => {
+    const { getByRole } = await render(SignalHost);
+
+    expect(
+      getByRole('textbox', { name: 'Name' }).getAttribute('maxlength'),
+    ).toBe('20');
+    expect(
+      getByRole('textbox', { name: 'Email' }).hasAttribute('maxlength'),
+    ).toBe(false);
+  });
+
+  it("makes its field read-only as the form's readonly() says", async () => {
+    const { componentRef, getByRole } = await render(SignalHost);
+    const host = componentRef.instance as SignalHost;
+    const field = getByRole('textbox', { name: 'Email' });
+    expect(field.hasAttribute('readonly')).toBe(false);
+
+    host.locked.set(true);
+    await waitForUpdate();
+    expect(field.getAttribute('readonly')).toBe('true');
+
+    host.locked.set(false);
+    await waitForUpdate();
+    expect(field.hasAttribute('readonly')).toBe(false);
   });
 });

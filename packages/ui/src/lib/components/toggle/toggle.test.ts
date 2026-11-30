@@ -1,4 +1,5 @@
 import { Component, signal, viewChild } from '@angular/core';
+import { FormField, form, minLength } from '@angular/forms/signals';
 import {
   fireEvent,
   render,
@@ -692,5 +693,50 @@ describe('UiToggleGroup, segmented', () => {
     expect(frame()).toBeNull();
     expect(item('Week').classList).toContain('border-border');
     expect(item('Week').classList).toContain('bg-accent');
+  });
+});
+
+describe('UiToggleGroup in a form', () => {
+  @Component({
+    imports: [FormField, UiToggleGroup, UiToggleGroupItem, LYNX_ELEMENTS],
+    template: `
+      <ui-toggle-group type="multiple" [formField]="filters.days">
+        <ui-toggle-group-item value="sat"
+          ><text>Sat</text></ui-toggle-group-item
+        >
+        <ui-toggle-group-item value="sun"
+          ><text>Sun</text></ui-toggle-group-item
+        >
+      </ui-toggle-group>
+    `,
+  })
+  class SignalHost {
+    readonly model = signal({ days: [] as string[] });
+    readonly filters = form(this.model, (f) => minLength(f.days, 1));
+    readonly group = viewChild.required(UiToggleGroup);
+  }
+
+  it('gives Signal Forms the pressed values, and is touched by a press', async () => {
+    const { componentRef, getByText } = await render(SignalHost);
+    const host = componentRef.instance as SignalHost;
+    expect(host.filters.days().touched()).toBe(false);
+
+    fireEvent.tap(getByText('Sun').parentElement!);
+    await waitForUpdate();
+
+    expect(host.model().days).toEqual(['sun']);
+    expect(host.filters.days().touched()).toBe(true);
+    expect(host.filters.days().valid()).toBe(true);
+  });
+
+  it('is touched when the segmented indicator lands on an item', async () => {
+    const { componentRef } = await render(SignalHost);
+    const host = componentRef.instance as SignalHost;
+
+    host.group().select('sat');
+    await waitForUpdate();
+
+    expect(host.model().days).toEqual(['sat']);
+    expect(host.filters.days().touched()).toBe(true);
   });
 });

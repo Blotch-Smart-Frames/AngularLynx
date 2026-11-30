@@ -12,6 +12,7 @@ import {
   output,
   signal,
 } from '@angular/core';
+import { type FormValueControl } from '@angular/forms/signals';
 import { type BaseLynxElement, LYNX_ELEMENTS } from '@blotch/angular-lynx';
 
 import { cn } from '../../utils/cn';
@@ -41,6 +42,12 @@ const multiSelectItem = () => UiMultiSelectItem;
  * accessibility label belongs to the trigger, so the host drops its copies.
  * The sheet, its search and its filtering are `ui-select`'s (see
  * UiSelectSheet), with a header that names the field and closes the sheet.
+ *
+ * `value` is a `model()` holding the chosen items' values, so it works with
+ * `[(value)]`, with Signal Forms' `[formField]` (it implements
+ * FormValueControl), and with reactive forms' `[formControl]` and
+ * `formControlName` and `[(ngModel)]`. The sheet closing marks the field
+ * touched.
  */
 @Component({
   selector: 'ui-multi-select',
@@ -115,7 +122,7 @@ const multiSelectItem = () => UiMultiSelectItem;
       </view>
       <ui-select-sheet
         [open]="sheetOpen()"
-        (openChange)="sheetOpen.set($event)"
+        (openChange)="setOpen($event)"
         [searchable]="searchable()"
         [query]="query()"
         (queryChange)="query.set($event)"
@@ -141,7 +148,7 @@ const multiSelectItem = () => UiMultiSelectItem;
     </view>
   `,
 })
-export class UiMultiSelect {
+export class UiMultiSelect implements FormValueControl<readonly string[]> {
   /** The chosen items' values, in the order they were chosen. */
   readonly value = model<readonly string[]>([]);
   readonly placeholder = input('Select...');
@@ -179,6 +186,11 @@ export class UiMultiSelect {
 
   /** Emits the new value every time an item is toggled. */
   readonly changed = output<readonly string[]>();
+  /**
+   * The sheet closed, for forms, which mark the field as touched
+   * (FormUiControl's `touch`), as a web select is once it loses focus.
+   */
+  readonly touch = output<void>();
 
   /** A finger (or the mouse) is down on the trigger. */
   protected readonly pressing = signal(false);
@@ -294,16 +306,27 @@ export class UiMultiSelect {
 
   toggle(): void {
     if (this.disabled()) return;
-    this.sheetOpen.update((v) => !v);
+    this.setOpen(!this.sheetOpen());
   }
 
   open(): void {
     if (this.disabled()) return;
-    this.sheetOpen.set(true);
+    this.setOpen(true);
   }
 
   close(): void {
-    this.sheetOpen.set(false);
+    this.setOpen(false);
+  }
+
+  /**
+   * Opens or closes the sheet. The sheet closing, however it closes, is the
+   * user done with the field, as a web select loses its focus once its list
+   * closes: forms mark the field touched on `touch`.
+   */
+  protected setOpen(open: boolean): void {
+    const wasOpen = this.sheetOpen();
+    this.sheetOpen.set(open);
+    if (wasOpen && !open) this.touch.emit();
   }
 }
 

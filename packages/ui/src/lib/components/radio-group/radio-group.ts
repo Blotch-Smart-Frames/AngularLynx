@@ -11,6 +11,7 @@ import {
   output,
   viewChild,
 } from '@angular/core';
+import { type FormValueControl } from '@angular/forms/signals';
 import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
 
 import { type AnimationHandle, popIn, popOut } from '../../utils/animate';
@@ -22,6 +23,12 @@ import { cn } from '../../utils/cn';
  * it, so a class on <ui-radio-group> or <ui-radio-group-item> lands on the
  * host whatever the component does: with a styled view inside as well, a gap
  * or padding applied twice.
+ *
+ * The group's `value` is a `model()` holding the chosen item's `value`, so
+ * it works with `[(value)]`, with Signal Forms' `[formField]` (it implements
+ * FormValueControl), and with reactive forms' `[formControl]` and
+ * `formControlName` and `[(ngModel)]`. Choosing an item marks the field
+ * touched.
  */
 @Component({
   selector: 'ui-radio-group',
@@ -29,12 +36,18 @@ import { cn } from '../../utils/cn';
   host: { '[class]': 'containerClass()' },
   template: '<ng-content />',
 })
-export class UiRadioGroup {
+export class UiRadioGroup implements FormValueControl<string> {
   readonly value = model<string>('');
   readonly disabled = input(false, { transform: booleanAttribute });
   readonly userClass = input<string>('', { alias: 'class' });
 
   readonly changed = output<string>();
+  /**
+   * The user chose an item, for forms, which mark the field as touched
+   * (FormUiControl's `touch`): a phone's radio button takes no focus to
+   * lose.
+   */
+  readonly touch = output<void>();
 
   protected readonly containerClass = computed(() =>
     // The items are 44px rows already, so they sit close, as a list's do.
@@ -45,6 +58,7 @@ export class UiRadioGroup {
     if (this.disabled()) return;
     this.value.set(value);
     this.changed.emit(value);
+    this.touch.emit();
   }
 }
 

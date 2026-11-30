@@ -6,6 +6,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.os.Trace
 import android.util.Log
+import androidx.core.os.HandlerCompat
 import com.lynx.jsbridge.LynxMethod
 import com.lynx.jsbridge.LynxModule
 import com.lynx.tasm.LynxEnv
@@ -71,6 +72,15 @@ class ShellModule(context: Context, param: Any?) : LynxModule(context, param) {
     private val host = param as Host
     private val main = Handler(Looper.getMainLooper())
 
+    // The UI thread's queue for hideSplashScreen, whose messages don't wait
+    // behind a frame's sync barrier. While the splash screen is up, its
+    // pre-draw check cancels each frame and schedules the next, and each
+    // schedule puts a sync barrier in the UI thread's queue that holds back
+    // every ordinary message until that frame runs. So a hide posted to
+    // `main` ran only after the next frame had been canceled once more, and
+    // the screen came a frame later than it could: 8 ms at 120 Hz.
+    private val beforeNextFrame = HandlerCompat.createAsync(Looper.getMainLooper())
+
     interface Host {
         fun setBackHandlerEnabled(enabled: Boolean)
         fun hideSplashScreen()
@@ -84,7 +94,7 @@ class ShellModule(context: Context, param: Any?) : LynxModule(context, param) {
 
     @LynxMethod
     fun hideSplashScreen() {
-        main.post { host.hideSplashScreen() }
+        beforeNextFrame.post { host.hideSplashScreen() }
     }
 
     @LynxMethod

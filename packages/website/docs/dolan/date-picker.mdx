@@ -97,6 +97,18 @@ A disabled picker dims and doesn't open.
 
 `UiDatePicker` has public `open()`, `close()` and `toggle()` methods. Get it with `viewChild(UiDatePicker)` and call them from a handler. `open()` and `toggle()` do nothing while disabled.
 
+### Forms
+
+`value` is a `model()`, so it works with every Angular forms API:
+
+```angular-html
+<ui-date-picker [formField]="profile.field" />
+<ui-date-picker [formControl]="control" />
+<ui-date-picker [(ngModel)]="value" />
+```
+
+The sheet closing marks the field touched. A form's `minDate()` and `maxDate()` become `min` and `max`, so the calendar fades the days outside them. See [Forms](/guide/forms).
+
 ## API
 
 | Input                 | Type                              | Default            | Description                                                               |
@@ -118,10 +130,11 @@ A disabled picker dims and doesn't open.
 | `disabled`            | `boolean`                         | `false`            | Dims the field and stops it from opening.                                 |
 | `class`               | `string`                          | `''`               | Extra Tailwind classes for the column that holds the label and the field. |
 
-| Output        | Type           | Description                                                    |
-| ------------- | -------------- | -------------------------------------------------------------- |
-| `changed`     | `Date \| null` | Emits the day the user tapped, or `null` when they cleared it. |
-| `valueChange` | `Date \| null` | Emits the new value, for `[(value)]`.                          |
+| Output        | Type           | Description                                                          |
+| ------------- | -------------- | -------------------------------------------------------------------- |
+| `changed`     | `Date \| null` | Emits the day the user tapped, or `null` when they cleared it.       |
+| `valueChange` | `Date \| null` | Emits the new value, for `[(value)]`.                                |
+| `touch`       | `void`         | Emits when the sheet closes, for forms: the field counts as touched. |
 
 ## Accessibility
 

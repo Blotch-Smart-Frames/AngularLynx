@@ -1,4 +1,6 @@
 import { Component, type Provider, signal } from '@angular/core';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { FormField, form, required } from '@angular/forms/signals';
 import {
   fireEvent,
   render,
@@ -740,5 +742,88 @@ describe('UiSelect projected content', () => {
     expect(
       glyph.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+});
+
+describe('UiSelect in a form', () => {
+  @Component({
+    imports: [UiSelect, UiSelectItem, LYNX_ELEMENTS, FormField],
+    template: `
+      <ui-select #select label="Fruit" [formField]="order.fruit">
+        <ui-select-item value="apple" label="Apple" />
+        <ui-select-item value="pear" label="Pear" />
+      </ui-select>
+      <text class="close-from-code" (bindtap)="select.close()">Close</text>
+    `,
+  })
+  class SignalHost {
+    readonly model = signal({ fruit: '' });
+    readonly order = form(this.model, (o) => required(o.fruit));
+  }
+
+  it('gives Signal Forms the chosen value, and is touched once the sheet closes', async () => {
+    const { componentRef, container, getByText } = await render(SignalHost);
+    const host = componentRef.instance as SignalHost;
+    const overlay = container.querySelector('overlay')!;
+
+    // Closing a sheet that isn't open isn't the user done with the field.
+    fireEvent.tap(getByText('Close'));
+    await waitForUpdate();
+    expect(host.order.fruit().touched()).toBe(false);
+
+    fireEvent.tap(triggerOf(container));
+    await waitForOpen();
+    expect(host.order.fruit().touched()).toBe(false);
+
+    fireEvent.tap(within(overlay).getByText('Pear').parentElement!);
+    await waitForClose(overlay);
+
+    expect(host.model().fruit).toBe('pear');
+    expect(host.order.fruit().touched()).toBe(true);
+    expect(host.order.fruit().valid()).toBe(true);
+  });
+
+  it('is touched when the sheet is dismissed with nothing chosen', async () => {
+    const { componentRef, container } = await render(SignalHost);
+    const host = componentRef.instance as SignalHost;
+    const overlay = container.querySelector('overlay')!;
+
+    fireEvent.tap(triggerOf(container));
+    await waitForOpen();
+    fireEvent.tap(overlay.querySelector('view')!);
+    await waitForClose(overlay);
+
+    expect(host.order.fruit().touched()).toBe(true);
+    expect(
+      host.order
+        .fruit()
+        .errors()
+        .map((e) => e.kind),
+    ).toEqual(['required']);
+  });
+
+  it('marks a reactive form control touched once the sheet closes', async () => {
+    @Component({
+      imports: [UiSelect, UiSelectItem, ReactiveFormsModule],
+      template: `
+        <ui-select label="Fruit" [formControl]="fruit">
+          <ui-select-item value="apple" label="Apple" />
+        </ui-select>
+      `,
+    })
+    class ReactiveHost {
+      readonly fruit = new FormControl('', { nonNullable: true });
+    }
+    const { componentRef, container } = await render(ReactiveHost);
+    const host = componentRef.instance as ReactiveHost;
+    const overlay = container.querySelector('overlay')!;
+
+    fireEvent.tap(triggerOf(container));
+    await waitForOpen();
+    fireEvent.tap(within(overlay).getByText('Apple').parentElement!);
+    await waitForClose(overlay);
+
+    expect(host.fruit.value).toBe('apple');
+    expect(host.fruit.touched).toBe(true);
   });
 });

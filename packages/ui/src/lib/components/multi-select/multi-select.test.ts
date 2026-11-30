@@ -1,4 +1,5 @@
 import { Component, signal } from '@angular/core';
+import { FormField, form, minLength } from '@angular/forms/signals';
 import {
   fireEvent,
   render,
@@ -605,5 +606,50 @@ describe('UiMultiSelect accessibility', () => {
     const { getByRole } = await render(UnnamedHost);
     const trigger = getByRole('button', { name: 'News' });
     expect(trigger.hasAttribute('accessibility-value')).toBe(false);
+  });
+});
+
+describe('UiMultiSelect in a form', () => {
+  @Component({
+    imports: [UiMultiSelect, UiMultiSelectItem, LYNX_ELEMENTS, FormField],
+    template: `
+      <ui-multi-select #select label="Topics" [formField]="profile.topics">
+        <ui-multi-select-item value="news" label="News" />
+        <ui-multi-select-item value="sport" label="Sport" />
+      </ui-multi-select>
+      <text (bindtap)="select.close()">Close</text>
+    `,
+  })
+  class SignalHost {
+    readonly model = signal({ topics: [] as readonly string[] });
+    readonly profile = form(this.model, (p) => minLength(p.topics, 2));
+  }
+
+  it('gives Signal Forms the chosen values, and is touched once the sheet closes', async () => {
+    const { componentRef, container, getByRole, getByText } =
+      await render(SignalHost);
+    const host = componentRef.instance as SignalHost;
+    const overlay = container.querySelector('overlay')!;
+
+    // Closing a sheet that isn't open isn't the user done with the field.
+    fireEvent.tap(getByText('Close'));
+    await waitForUpdate();
+    expect(host.profile.topics().touched()).toBe(false);
+
+    fireEvent.tap(getByRole('button', { name: 'Topics' }));
+    await vi.advanceTimersByTimeAsync(OPENED);
+    await waitForUpdate();
+    fireEvent.tap(within(overlay).getByText('News').parentElement!);
+    fireEvent.tap(within(overlay).getByText('Sport').parentElement!);
+    await waitForUpdate();
+    expect(host.model().topics).toEqual(['news', 'sport']);
+    expect(host.profile.topics().touched()).toBe(false);
+
+    fireEvent.tap(within(overlay).getByText('Done'));
+    await vi.advanceTimersByTimeAsync(CLOSED);
+    await waitForUpdate();
+
+    expect(host.profile.topics().touched()).toBe(true);
+    expect(host.profile.topics().valid()).toBe(true);
   });
 });

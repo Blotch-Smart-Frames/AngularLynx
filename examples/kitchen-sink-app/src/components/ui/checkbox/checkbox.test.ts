@@ -1,4 +1,11 @@
-import { Component, type Provider, signal } from '@angular/core';
+import { Component, type Provider, signal, viewChild } from '@angular/core';
+import {
+  FormControl,
+  FormsModule,
+  NgModel,
+  ReactiveFormsModule,
+} from '@angular/forms';
+import { FormField, disabled, form, required } from '@angular/forms/signals';
 import { LynxTheme } from '@blotch/angular-lynx';
 import {
   fireEvent,
@@ -288,5 +295,85 @@ describe('UiCheckbox accessibility', () => {
     expect(checkbox().getAttribute('accessibility-traits')).toBe(
       'button,disabled',
     );
+  });
+});
+
+describe('UiCheckbox in a form', () => {
+  it('gives Signal Forms its state, and is touched by a tap', async () => {
+    @Component({
+      imports: [FormField, UiCheckbox],
+      template: `<ui-checkbox
+        label="Accept the terms"
+        [formField]="signUp.terms"
+      />`,
+    })
+    class SignalHost {
+      readonly model = signal({ terms: false });
+      readonly signUp = form(this.model, (s) =>
+        required(s.terms, { message: 'Accept the terms to go on' }),
+      );
+    }
+    const { componentRef, getByRole } = await render(SignalHost);
+    const host = componentRef.instance as SignalHost;
+    const checkbox = getByRole('button', { name: 'Accept the terms' });
+    expect(host.signUp.terms().touched()).toBe(false);
+    expect(host.signUp.terms().valid()).toBe(false);
+
+    fireEvent.tap(checkbox);
+    await waitForUpdate();
+
+    expect(host.model().terms).toBe(true);
+    expect(host.signUp.terms().touched()).toBe(true);
+    expect(host.signUp.terms().valid()).toBe(true);
+    expect(checkbox.getAttribute('accessibility-value')).toBe('Checked');
+  });
+
+  it('is disabled by the form, and then a tap neither checks nor touches it', async () => {
+    @Component({
+      imports: [FormField, UiCheckbox],
+      template: `<ui-checkbox label="News" [formField]="settings.news" />`,
+    })
+    class DisabledHost {
+      readonly model = signal({ news: false });
+      readonly settings = form(this.model, (s) => disabled(s.news));
+    }
+    const { componentRef, getByRole } = await render(DisabledHost);
+    const host = componentRef.instance as DisabledHost;
+    const checkbox = getByRole('button', { name: 'News' });
+    expect(checkbox.getAttribute('accessibility-traits')).toBe(
+      'button,disabled',
+    );
+
+    fireEvent.tap(checkbox);
+    await waitForUpdate();
+
+    expect(host.model().news).toBe(false);
+    expect(host.settings.news().touched()).toBe(false);
+  });
+
+  it('marks a reactive form control and an ngModel touched by a tap', async () => {
+    @Component({
+      imports: [ReactiveFormsModule, FormsModule, UiCheckbox],
+      template: `
+        <ui-checkbox label="Terms" [formControl]="terms" />
+        <ui-checkbox label="News" [(ngModel)]="news" />
+      `,
+    })
+    class TouchHost {
+      readonly terms = new FormControl(false, { nonNullable: true });
+      news = false;
+      readonly newsModel = viewChild.required(NgModel);
+    }
+    const { componentRef, getByRole } = await render(TouchHost);
+    const host = componentRef.instance as TouchHost;
+
+    fireEvent.tap(getByRole('button', { name: 'Terms' }));
+    fireEvent.tap(getByRole('button', { name: 'News' }));
+    await waitForUpdate();
+
+    expect(host.terms.value).toBe(true);
+    expect(host.terms.touched).toBe(true);
+    expect(host.news).toBe(true);
+    expect(host.newsModel().touched).toBe(true);
   });
 });

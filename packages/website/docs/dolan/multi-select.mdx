@@ -113,6 +113,18 @@ expect(
 ).toBeTruthy();
 ```
 
+### Forms
+
+`value` is a `model()`, so it works with every Angular forms API:
+
+```angular-html
+<ui-multi-select [formField]="profile.field" />
+<ui-multi-select [formControl]="control" />
+<ui-multi-select [(ngModel)]="value" />
+```
+
+The sheet closing marks the field touched. `UiMultiSelect` implements Signal Forms' `FormValueControl`. See [Forms](/guide/forms).
+
 ## API
 
 ### UiMultiSelect
@@ -132,11 +144,12 @@ expect(
 | `emptyText`           | `string`            | `'No results'` | Shown in a searchable sheet while no item is.                                |
 | `doneLabel`           | `string`            | `'Done'`       | The label of the button that closes the sheet.                               |
 
-| Output        | Type                | Description                                        |
-| ------------- | ------------------- | -------------------------------------------------- |
-| `changed`     | `readonly string[]` | Emits the new value every time an item is toggled. |
-| `valueChange` | `readonly string[]` | Emits the new value, for `[(value)]`.              |
-| `queryChange` | `string`            | Emits the search text, for `[(query)]`.            |
+| Output        | Type                | Description                                                          |
+| ------------- | ------------------- | -------------------------------------------------------------------- |
+| `changed`     | `readonly string[]` | Emits the new value every time an item is toggled.                   |
+| `valueChange` | `readonly string[]` | Emits the new value, for `[(value)]`.                                |
+| `queryChange` | `string`            | Emits the search text, for `[(query)]`.                              |
+| `touch`       | `void`              | Emits when the sheet closes, for forms: the field counts as touched. |
 
 ### UiMultiSelectItem
 

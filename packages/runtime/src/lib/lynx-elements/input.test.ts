@@ -107,4 +107,19 @@ describe.each([
     expect(fakeEl.setAttribute).toHaveBeenCalledWith('disabled', true);
     expect(fakeEl.removeAttribute).toHaveBeenCalledWith('readonly');
   });
+
+  it('takes disabled and readonly away when they turn false, as Signal Forms sets them', () => {
+    const dir = TestBed.runInInjectionContext(() => new Cls());
+    const changes: SimpleChanges = {
+      disabled: change(false),
+      readonly: change(false),
+    };
+
+    dir.ngOnChanges(changes);
+
+    // The web preview's field reads disabled="false" as disabled.
+    expect(fakeEl.removeAttribute).toHaveBeenCalledWith('disabled');
+    expect(fakeEl.removeAttribute).toHaveBeenCalledWith('readonly');
+    expect(fakeEl.setAttribute).not.toHaveBeenCalled();
+  });
 });

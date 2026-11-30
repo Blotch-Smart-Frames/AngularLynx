@@ -363,7 +363,8 @@ const isTextField = (
  * text in the JSDOM field's `value`, where a test reads it (`input.value`,
  * `toHaveValue`), and `getValue` reads it back: the runtime shows a bound
  * value with setValue (see LynxElement's setProperty), so a field shows on
- * screen what it reads here. Other methods do nothing. Each answers at once
+ * screen what it reads here. `focus` and `blur` move JSDOM's focus. Other
+ * methods do nothing. Each answers at once
  * that it ran, as a device answers for an element whose UI it has made.
  */
 (globalThis as any).__InvokeUIMethod = (
@@ -375,6 +376,12 @@ const isTextField = (
   if (isTextField(element) && methodName === 'setValue') {
     element.value = String(params?.value ?? '');
   }
+  // A field's focus and blur move JSDOM's focus, so a test can read which
+  // field has it (`document.activeElement`, `toHaveFocus()`), as after a
+  // form's focusBoundControl(). They don't fire bindfocus or bindblur, which
+  // fireEvent.focus and fireEvent.blur do.
+  if (isTextField(element) && methodName === 'focus') element.focus();
+  if (isTextField(element) && methodName === 'blur') element.blur();
   if (isTextField(element) && methodName === 'getValue') {
     callback?.({
       code: 0,

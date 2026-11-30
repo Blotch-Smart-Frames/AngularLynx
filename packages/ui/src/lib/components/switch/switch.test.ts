@@ -40,11 +40,13 @@ import { UiSwitch, type SwitchVariant } from './switch';
         accessibility-label="Wi-Fi"
         class="ml-2"
         (changed)="changes.push($event)"
+        (touch)="touches = touches + 1"
       />
     </view>
   `,
 })
 class SwitchHost {
+  touches = 0;
   readonly checked = signal(false);
   readonly disabled = signal(false);
   readonly variant = signal<SwitchVariant>('default');
@@ -685,6 +687,44 @@ describe('UiSwitch', () => {
       expect(host.wifi).toBe(true);
     });
 
+    it('is touched after each tap and each drag, however it lands', async () => {
+      const { host, tap, touch, lift, update } = await renderSwitch();
+
+      await tap();
+      expect(host.touches).toBe(1);
+
+      // A drag let go on the side it started changes nothing, but the
+      // person was done with the switch.
+      await touch('touchstart', 40);
+      await touch('touchmove', 34);
+      await lift();
+      expect(host.checked()).toBe(true);
+      expect(host.touches).toBe(2);
+
+      await update(() => host.disabled.set(true));
+      await tap();
+      expect(host.touches).toBe(2);
+    });
+
+    it('marks a reactive form control touched on a tap', async () => {
+      @Component({
+        imports: [ReactiveFormsModule, UiSwitch],
+        template: `<ui-switch
+          [formControl]="wifi"
+          accessibility-label="Wi-Fi"
+        />`,
+      })
+      class TouchHost {
+        readonly wifi = new FormControl(false, { nonNullable: true });
+      }
+      const { componentRef, getByRole } = await render(TouchHost);
+      const host = componentRef.instance as TouchHost;
+
+      fireEvent.tap(getByRole('button', { name: 'Wi-Fi' }));
+      await waitForUpdate();
+      expect(host.wifi.touched).toBe(true);
+    });
+
     it('binds to a Signal Forms field', async () => {
       @Component({
         imports: [FormField, UiSwitch],
@@ -700,9 +740,11 @@ describe('UiSwitch', () => {
       const { componentRef, getByRole } = await render(SignalHost);
       const host = componentRef.instance as SignalHost;
 
+      expect(host.settings.wifi().touched()).toBe(false);
       fireEvent.tap(getByRole('button', { name: 'Wi-Fi' }));
       await waitForUpdate();
       expect(host.model().wifi).toBe(true);
+      expect(host.settings.wifi().touched()).toBe(true);
     });
   });
 });

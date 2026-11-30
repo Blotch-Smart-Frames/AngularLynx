@@ -89,6 +89,18 @@ The arrows' screen reader labels are inputs. Mark them for [translation](/guide/
 />
 ```
 
+### Forms
+
+`value` is a `model()`, so it works with every Angular forms API:
+
+```angular-html
+<ui-calendar [formField]="profile.field" />
+<ui-calendar [formControl]="control" />
+<ui-calendar [(ngModel)]="value" />
+```
+
+Picking a day marks the field touched. A form's `minDate()` and `maxDate()` become `min` and `max`. See [Forms](/guide/forms).
+
 ## API
 
 | Input                | Type                              | Default            | Description                                                   |
@@ -103,10 +115,11 @@ The arrows' screen reader labels are inputs. Mark them for [translation](/guide/
 | `nextYearLabel`      | `string`                          | `'Next year'`      | What screen readers say for the arrow on, among the months.   |
 | `class`              | `string`                          | `''`               | Extra Tailwind classes for the calendar's column.             |
 
-| Output        | Type           | Description                           |
-| ------------- | -------------- | ------------------------------------- |
-| `changed`     | `Date`         | Emits the day the user tapped.        |
-| `valueChange` | `Date \| null` | Emits the new value, for `[(value)]`. |
+| Output        | Type           | Description                                                         |
+| ------------- | -------------- | ------------------------------------------------------------------- |
+| `changed`     | `Date`         | Emits the day the user tapped.                                      |
+| `valueChange` | `Date \| null` | Emits the new value, for `[(value)]`.                               |
+| `touch`       | `void`         | Emits when a day is picked, for forms: the field counts as touched. |
 
 `Weekday`, the type of `weekStartsOn`, is exported too.
 

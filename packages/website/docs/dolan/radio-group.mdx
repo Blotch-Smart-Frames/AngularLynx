@@ -50,6 +50,18 @@ export class App {
 
 Disabling the group dims every item and ignores taps. There's no per-item `disabled`.
 
+### Forms
+
+`value` is a `model()`, so it works with every Angular forms API:
+
+```angular-html
+<ui-radio-group [formField]="profile.field" />
+<ui-radio-group [formControl]="control" />
+<ui-radio-group [(ngModel)]="value" />
+```
+
+Choosing an item marks the field touched. `UiRadioGroup` implements Signal Forms' `FormValueControl`. See [Forms](/guide/forms).
+
 ## API
 
 ### UiRadioGroup
@@ -60,10 +72,11 @@ Disabling the group dims every item and ignores taps. There's no per-item `disab
 | `disabled` | `boolean` | `false` | Dims every item and ignores taps.                |
 | `class`    | `string`  | `''`    | Extra Tailwind classes for the column of items.  |
 
-| Output        | Type     | Description                                  |
-| ------------- | -------- | -------------------------------------------- |
-| `changed`     | `string` | Emits the value of the item the user tapped. |
-| `valueChange` | `string` | Emits the new value, for `[(value)]`.        |
+| Output        | Type     | Description                                                           |
+| ------------- | -------- | --------------------------------------------------------------------- |
+| `changed`     | `string` | Emits the value of the item the user tapped.                          |
+| `valueChange` | `string` | Emits the new value, for `[(value)]`.                                 |
+| `touch`       | `void`   | Emits when an item is chosen, for forms: the field counts as touched. |
 
 ### UiRadioGroupItem
 

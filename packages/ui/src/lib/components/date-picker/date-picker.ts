@@ -32,6 +32,15 @@ import { provideIcons } from '../icon/icons';
  * the accessibility label belongs to the trigger, so the host drops its
  * copies of both: an element with the attribute is a second match for
  * getByPlaceholderText or getByLabelText.
+ *
+ * `value` is a `model()`, so it works with `[(value)]`, with Signal Forms'
+ * `[formField]`, which also gives it the field's `minDate()` and `maxDate()`
+ * as `min` and `max`, and with reactive forms' `[formControl]` and
+ * `formControlName` and `[(ngModel)]`. The sheet closing marks the field
+ * touched. Its `min` and `max` take `undefined` for no limit, as Signal
+ * Forms gives a field without `minDate()` or `maxDate()`, and `null`, which
+ * an app can bind. It doesn't declare FormValueControl, whose `min` and `max`
+ * can't be `null`.
  */
 @Component({
   selector: 'ui-date-picker',
@@ -88,7 +97,7 @@ import { provideIcons } from '../icon/icons';
            the days, wherever it was left. -->
       <ui-bottom-sheet
         [open]="sheetOpen()"
-        (openChange)="sheetOpen.set($event)"
+        (openChange)="setOpen($event)"
         (closed)="calendarShown.set(false)"
       >
         @if (calendarShown()) {
@@ -141,9 +150,9 @@ export class UiDatePicker {
   readonly disabled = input(false, { transform: booleanAttribute });
   readonly userClass = input<string>('', { alias: 'class' });
   /** The first day that can be picked. */
-  readonly min = input<Date | null>(null);
+  readonly min = input<Date | null | undefined>(null);
   /** The last day that can be picked. */
-  readonly max = input<Date | null>(null);
+  readonly max = input<Date | null | undefined>(null);
   /** The weekday in the calendar's first column; the locale's without one. */
   readonly weekStartsOn = input<Weekday | undefined>(undefined);
   /**
@@ -161,6 +170,11 @@ export class UiDatePicker {
 
   /** Emits the day the user picked, or null when they cleared it. */
   readonly changed = output<Date | null>();
+  /**
+   * The sheet closed, for forms, which mark the field as touched
+   * (FormUiControl's `touch`), as a web date field is once it loses focus.
+   */
+  readonly touch = output<void>();
 
   readonly #locale = inject(LOCALE_ID);
 
@@ -247,14 +261,25 @@ export class UiDatePicker {
   open(): void {
     if (this.disabled()) return;
     this.calendarShown.set(true);
-    this.sheetOpen.set(true);
+    this.setOpen(true);
   }
 
   /**
    * Closes the sheet without changing the day.
    */
   close(): void {
-    this.sheetOpen.set(false);
+    this.setOpen(false);
+  }
+
+  /**
+   * Opens or closes the sheet. The sheet closing, however it closes, is the
+   * user done with the field, as a web date field loses its focus once its
+   * picker closes: forms mark the field touched on `touch`.
+   */
+  protected setOpen(open: boolean): void {
+    const wasOpen = this.sheetOpen();
+    this.sheetOpen.set(open);
+    if (wasOpen && !open) this.touch.emit();
   }
 
   /**

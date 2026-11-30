@@ -208,6 +208,15 @@ const rowsOf = <T>(cells: readonly T[], size: number): T[][] =>
  *
  * The host is the calendar's column, and takes the app's class: Angular gives
  * a component's host every static attribute the app writes on it.
+ *
+ * `value` is a `model()`, so it works with `[(value)]`, with Signal Forms'
+ * `[formField]`, which also gives it the field's `minDate()` and `maxDate()`
+ * as `min` and `max`, and with reactive forms' `[formControl]` and
+ * `formControlName` and `[(ngModel)]`. Picking a day marks the field
+ * touched. Its `min` and `max` take `undefined` for no limit, as Signal
+ * Forms gives a field without `minDate()` or `maxDate()`, and `null`, which
+ * an app can bind. It doesn't declare FormValueControl, whose `min` and `max`
+ * can't be `null`.
  */
 @Component({
   selector: 'ui-calendar',
@@ -385,9 +394,9 @@ export class UiCalendar {
   /** The chosen day, at local midnight, or null while none is. */
   readonly value = model<Date | null>(null);
   /** The first day that can be picked. Earlier days show faded. */
-  readonly min = input<Date | null>(null);
+  readonly min = input<Date | null | undefined>(null);
   /** The last day that can be picked. Later days show faded. */
-  readonly max = input<Date | null>(null);
+  readonly max = input<Date | null | undefined>(null);
   /**
    * The weekday in the first column (0 is Sunday). Without one, the
    * locale's: Sunday in `en-US`, Monday in most of Europe.
@@ -405,6 +414,11 @@ export class UiCalendar {
 
   /** Emits the day the user tapped. */
   readonly changed = output<Date>();
+  /**
+   * The user picked a day, for forms, which mark the field as touched
+   * (FormUiControl's `touch`): a phone's calendar takes no focus to lose.
+   */
+  readonly touch = output<void>();
 
   readonly #locale = inject(LOCALE_ID);
   /** Today, which the calendar marks. Read once, as the calendar is created. */
@@ -653,6 +667,7 @@ export class UiCalendar {
     if (day.disabled) return;
     this.value.set(day.date);
     this.changed.emit(day.date);
+    this.touch.emit();
   }
 
   protected pickMonth(month: CalendarCell): void {

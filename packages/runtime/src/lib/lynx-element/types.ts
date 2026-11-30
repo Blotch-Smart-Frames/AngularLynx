@@ -126,4 +126,15 @@ export type BaseLynxElement = Pick<LynxJsElement, 'setAttribute'> & {
    * LynxElement implements it via __InvokeUIMethod.
    */
   invoke(methodName: string, params?: Record<string, unknown>): void;
+  /**
+   * Gives the element the focus, as a DOM element's `focus()` does: an
+   * `<input>` or `<textarea>` takes it and opens the keyboard. Lynx's other
+   * elements have no focus, and nothing happens.
+   */
+  focus(options?: FocusOptions): void;
+  /**
+   * Takes the focus from an `<input>` or `<textarea>`, which closes the
+   * keyboard. Nothing happens for other elements.
+   */
+  blur(): void;
 };

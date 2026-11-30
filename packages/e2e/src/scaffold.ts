@@ -1054,6 +1054,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'webview.ts',
     'video-toggle.ts',
     'overlays.ts',
+    'contacts.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
@@ -1110,6 +1111,10 @@ export const routes: Routes = [
   {
     path: 'overlays',
     loadComponent: () => import('./overlays').then((m) => m.OverlaysRoute),
+  },
+  {
+    path: 'contacts',
+    loadComponent: () => import('./contacts').then((m) => m.ContactsRoute),
   },
 ];
 `,
@@ -1705,7 +1710,7 @@ const addShareTarget = (appDir: string) => {
 /**
  * Asks to read the address book (`permissions.contacts`), so the native
  * builds keep the shells' module that reads it (#925), which contacts.yaml's
- * "Read contacts" runs. The picker is in every app. compile-features.ts
+ * "Read contacts" (fixtures/contacts.ts) runs. The picker is in every app. compile-features.ts
  * builds the shells without it, as most apps get them.
  */
 const addContacts = (appDir: string) => {

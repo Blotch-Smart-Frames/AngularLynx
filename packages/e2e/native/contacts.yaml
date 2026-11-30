@@ -1,6 +1,6 @@
 # Layer 6, the app's own builds only: LynxContacts (issue #925). The
-# storage page's "Pick contact", "Pick phone" and "Pick email"
-# (fixtures/storage.ts) open the system's picker (ContactsUI's on iOS, the
+# contacts page's "Pick contact", "Pick phone" and "Pick email"
+# (fixtures/contacts.ts) open the system's picker (ContactsUI's on iOS, the
 # contacts app's ACTION_PICK on Android), which every app has and which runs
 # outside the app, so it needs no permission. The Simulator comes with sample
 # contacts, Kate Bell among them, and the harness adds her to the emulator's
@@ -13,7 +13,7 @@
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
-- tapOn: Open storage
+- tapOn: Open contacts
 - tapOn: Pick contact
 - extendedWaitUntil:
     visible: Kate Bell

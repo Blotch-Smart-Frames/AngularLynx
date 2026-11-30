@@ -49,6 +49,14 @@ declare global {
    */
   // eslint-disable-next-line no-var
   var __LYNX_SOURCE_LOCALE__: string;
+  /**
+   * False in an app's bundles, where the rsbuild plugin defines it: the
+   * runtime never runs in the testing library's environment there, so the
+   * paths only that environment takes are dropped (see
+   * testing-environment.ts). Undefined in tests.
+   */
+  // eslint-disable-next-line no-var
+  var __LYNX_TESTING_ENV__: boolean | undefined;
 
   // MTS worklet registry — set up in runtime.ts, used by mainThreadFn()
   // oxlint-disable-next-line typescript/consistent-type-definitions -- interface required for global augmentation

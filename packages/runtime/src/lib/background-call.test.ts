@@ -570,6 +570,20 @@ describe('callOnBackground()', () => {
 
       await expect(call).resolves.toBeUndefined();
     });
+
+    it("doesn't answer in place in an app's bundle, where the build says it never runs in one", async () => {
+      // So the background thread's half isn't in the main-thread script.
+      vi.stubGlobal('__LYNX_TESTING_ENV__', false);
+      const pair = threadPair();
+      const resumeExposure = vi.fn();
+      const mod = await loadInEnvironment(() => pair, { resumeExposure });
+
+      void mod.callOnBackground('resumeExposure');
+      await flush();
+
+      expect(resumeExposure).not.toHaveBeenCalled();
+      expect(pair.on.background['AngularLynx.BackgroundCall']).toBeUndefined();
+    });
   });
 
   // NativeModules, JS modules and prefetching exist only on the background

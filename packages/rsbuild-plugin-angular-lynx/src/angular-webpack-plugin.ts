@@ -212,6 +212,11 @@ class AngularWebpackPlugin {
       // Web target flag. Native builds get `false`, so any `if (__WEB__)` block
       // in the runtime is dead-code-eliminated from native bundles.
       __WEB__: JSON.stringify(Boolean(options.isWeb)),
+      // An app's bundle never runs in the testing library's environment, so
+      // the runtime's paths for it, and what only they reach (the background
+      // thread's handlers in the main-thread script), are dropped (the
+      // runtime's testing-environment.ts).
+      __LYNX_TESTING_ENV__: JSON.stringify(false),
       __DISABLE_CREATE_SELECTOR_QUERY_INCOMPATIBLE_WARNING__: JSON.stringify(
         options.disableCreateSelectorQueryIncompatibleWarning,
       ),

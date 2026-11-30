@@ -1555,8 +1555,13 @@ describe('EngineThreadHint', () => {
   it('looks for a missing engine thread again no more than once a second', () => {
     const source = shell('EngineThreadHint.kt');
     expect(source).toContain('const val SEARCH_INTERVAL_MILLIS = 1_000L');
-    expect(source).toContain(
+    const guard = source.indexOf(
       'if (missedAt?.let { now - it < SEARCH_INTERVAL_MILLIS } == true) return null',
+    );
+    expect(guard).toBeGreaterThan(-1);
+    // The guard must come before the scan, or every touch would scan again.
+    expect(source.indexOf('val threads = engineThreads()')).toBeGreaterThan(
+      guard,
     );
     expect(source).toMatch(
       /if \(threads\.isEmpty\(\)\) \{\s+missedAt = now\s+return null/,

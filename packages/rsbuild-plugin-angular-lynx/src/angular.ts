@@ -9,7 +9,12 @@ import {
 } from './angular-rebuild-coordinator.js';
 import type { BackgroundEntries } from './background-entry.js';
 import type { NativeFeaturesCollector } from './native-features.js';
+import {
+  scanCompiledOutputForAnimateClasses,
+  unresolvedAnimateClassWarnings,
+} from './animate-classes.js';
 import { applyBudgets } from './budgets-plugin.js';
+import { styleIndexOf } from './style-index.js';
 import { applyFileReplacements } from './file-replacements.js';
 import { LAYERS } from './layers.js';
 import {
@@ -255,6 +260,9 @@ export const applyAngularRules = async (
   // Lynx diagnostics (HTML elements, unsupported CSS, ...) wait here for
   // rspack's module graph, so only files that end up in the bundle report.
   const lynxDiagnostics = createLynxDiagnosticsReporter();
+  // The classes each compiled file's `animate.enter` and `animate.leave` name
+  // (see animate-classes.ts), until a compile has reported on them.
+  let animateClasses: Map<string, Set<string>> | undefined;
   /**
    * What the directives, components and pipes each template uses are, for
    * the static blocks (static-blocks.ts), from the latest compile's output.
@@ -463,6 +471,11 @@ export const applyAngularRules = async (
       ])),
     ]);
 
+    // The classes each file's `animate.enter` and `animate.leave` name, which
+    // the compiler hook below checks against the app's CSS once it's built
+    // (see animate-classes.ts).
+    animateClasses = scanCompiledOutputForAnimateClasses(typeScriptFileCache);
+
     // Kept rather than printed: the compiler hook below reports them through
     // rspack, so type and template errors fail the build like `ng build`.
     // The "unknown element" and "unknown property" ones Lynx's native
@@ -539,9 +552,56 @@ export const applyAngularRules = async (
         // modules are the files in the bundle. They come before module
         // concatenation, so each is still its own file. A watch rebuild passes
         // the whole graph too, not just the rebuilt modules.
+        let bundledFiles = new Set<string>();
         rspackCompilation.hooks.finishModules.tap(
           'lynx:angular:lynx-diagnostics',
-          (modules) => lynxDiagnostics.report(modules),
+          (modules) => {
+            lynxDiagnostics.report(modules);
+            bundledFiles = new Set(
+              [...modules].flatMap((module) => {
+                const file = module.nameForCondition();
+                return file ? [path.normalize(file)] : [];
+              }),
+            );
+          },
+        );
+        // The `animate.enter` and `animate.leave` classes whose timing the
+        // runtime can't tell (see animate-classes.ts), once the CSS is built,
+        // for the files the bundle contains. Only when a template names one:
+        // the index is built again here, from the same stylesheets.
+        rspackCompilation.hooks.processAssets.tap(
+          {
+            name: 'lynx:angular:animate-classes',
+            stage:
+              rspackCompilation.compiler.webpack.Compilation
+                .PROCESS_ASSETS_STAGE_REPORT,
+          },
+          () => {
+            const classes = animateClasses;
+            animateClasses = undefined;
+            const bundled = new Map(
+              [...(classes ?? [])].filter(([file]) =>
+                bundledFiles.has(path.normalize(file)),
+              ),
+            );
+            if (bundled.size === 0) return;
+            const index = styleIndexOf(
+              Object.keys(rspackCompilation.assets)
+                .filter((name) => name.endsWith('.css'))
+                .map((name) =>
+                  // Each name is a key of the compilation's assets.
+                  rspackCompilation.getAsset(name)!.source.source().toString(),
+                ),
+            );
+            for (const message of unresolvedAnimateClassWarnings(
+              bundled,
+              index,
+            )) {
+              const warning = new Error(message);
+              warning.name = 'AngularLynxAnimateWarning';
+              rspackCompilation.warnings.push(warning);
+            }
+          },
         );
       },
     );

@@ -262,4 +262,50 @@ describe('LynxElement classes', () => {
       ),
     );
   });
+
+  // Angular's animate.leave asks it of an element (see animate-enter-leave.test.ts).
+  describe('classList', () => {
+    it('tells which classes the element has', () => {
+      const el = view();
+      el.addScopeClass('_ngcontent-x');
+      el.addClass('a');
+      expect(el.classList.contains('a')).toBe(true);
+      expect(el.classList.contains('_ngcontent-x')).toBe(true);
+      expect(el.classList.contains('b')).toBe(false);
+      expect(el.classList.contains('_ngcontent')).toBe(false);
+    });
+
+    it('reads a class string that is not a plain list of names', () => {
+      const el = view();
+      el.setAttribute('class', 'a  b');
+      el.addClass('x y');
+      expect(el.classList.contains('b')).toBe(true);
+      expect(el.classList.contains('y')).toBe(true);
+      expect(el.classList.contains('c')).toBe(false);
+    });
+
+    it('adds, removes and toggles classes as addClass and removeClass do', () => {
+      const el = view();
+      const native = el.element as unknown as FakeEl;
+      el.classList.add('a', 'b');
+      el.classList.remove('a');
+      expect(native.classes).toEqual(['b']);
+      expect(el.classList.toggle('c')).toBe(true);
+      expect(el.classList.toggle('b')).toBe(false);
+      expect(el.classList.toggle('c', true)).toBe(true);
+      expect(el.classList.toggle('d', false)).toBe(false);
+      expect(native.classes).toEqual(['c']);
+    });
+  });
+
+  it('is an element node, and raw text a text node', () => {
+    const el = view();
+    expect(el.nodeType).toBe(1);
+    el.tagName = 'raw-text';
+    expect(el.nodeType).toBe(3);
+  });
+
+  it('has no Web Animations API animations', () => {
+    expect(view().getAnimations()).toEqual([]);
+  });
 });

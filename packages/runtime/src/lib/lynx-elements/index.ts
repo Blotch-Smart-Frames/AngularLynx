@@ -52,6 +52,9 @@ export { LynxBlurView } from './blur-view';
 export { LynxCoverView } from './cover-view';
 export {
   LYNX_FORM_ACCESSORS,
+  LynxFieldValueAccessor,
+  type LynxFieldParseError,
+  type LynxFieldValue,
   LynxInputValueAccessor,
   LynxTextareaValueAccessor,
 } from '../forms';

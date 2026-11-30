@@ -367,13 +367,16 @@ def run_once(device, trace_processor, package, activity, args, keep):
     swipes = args.swipes + 1
     duration = trace_duration_ms(swipes, args.gap, args.swipe_ms)
     device.shell("rm", "-f", DEVICE_TRACE, check=False)
-    subprocess.run(
+    # With --background, perfetto prints the pid of the session it leaves
+    # running. The phone may run sessions of its own (statsd's), so this one
+    # is waited for by its pid.
+    perfetto = subprocess.run(
         [device.adb, "-s", device.serial, "shell", "perfetto", "--background", "--txt", "-c", "-", "-o", DEVICE_TRACE],
         input=TRACE_CONFIG.format(duration=duration),
         check=True,
         capture_output=True,
         text=True,
-    )
+    ).stdout.strip()
     # Perfetto takes a moment to start its data sources.
     time.sleep(1.5)
     for _ in range(swipes):
@@ -382,7 +385,7 @@ def run_once(device, trace_processor, package, activity, args, keep):
         device.shell("input", "swipe", x, str(bottom), x, str(top), str(args.swipe_ms))
         time.sleep(args.gap)
     deadline = time.monotonic() + duration / 1000 + 30
-    while device.shell("pidof", "perfetto", check=False).strip() and time.monotonic() < deadline:
+    while device.shell("ps", "-p", perfetto, "-o", "NAME=", check=False).strip() and time.monotonic() < deadline:
         time.sleep(1)
     memory = device.memory(package)
     device.shell("am", "force-stop", package)

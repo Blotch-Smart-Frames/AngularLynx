@@ -10,9 +10,9 @@
  *   })
  *   export class My {}
  *
- * The rsbuild plugin automatically injects CUSTOM_ELEMENTS_SCHEMA at build time
- * so the build always succeeds even without importing LYNX_ELEMENTS. These stubs
- * are purely for IDE ergonomics.
+ * The rsbuild plugin leaves out Angular's unknown-element and unknown-property
+ * errors, so the build succeeds even without importing LYNX_ELEMENTS. These
+ * stubs are purely for IDE ergonomics.
  *
  * Implementation notes:
  * - These are @Directive, NOT @Component. Using @Component causes Angular to treat

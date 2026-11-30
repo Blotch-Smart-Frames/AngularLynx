@@ -137,15 +137,15 @@
 
 ## Build Plugin
 
-| Feature                               |          AngularLynx           |   React Lynx    |       Vue Lynx       |
-| ------------------------------------- | :----------------------------: | :-------------: | :------------------: |
-| AOT compilation                       |               ✅               |       N/A       |         N/A          |
-| JIT compilation                       |               ✅               |       N/A       |         N/A          |
-| Tailwind CSS                          |       ✅ (auto-detected)       |       ✅        |          ✅          |
-| CSS Modules                           |               ✅               |       ✅        |          ✅          |
-| Dual-thread entry splitting           |               ✅               |       ✅        |          ✅          |
-| Auto CUSTOM_ELEMENTS_SCHEMA injection |               ✅               |       N/A       |  N/A (isNativeTag)   |
-| Worklet transform                     | ✅ (`"main thread"` directive) | ✅ (SWC plugin) | ✅ (worklet loaders) |
+| Feature                            |          AngularLynx           |   React Lynx    |       Vue Lynx       |
+| ---------------------------------- | :----------------------------: | :-------------: | :------------------: |
+| AOT compilation                    |               ✅               |       N/A       |         N/A          |
+| JIT compilation                    |               ✅               |       N/A       |         N/A          |
+| Tailwind CSS                       |       ✅ (auto-detected)       |       ✅        |          ✅          |
+| CSS Modules                        |               ✅               |       ✅        |          ✅          |
+| Dual-thread entry splitting        |               ✅               |       ✅        |          ✅          |
+| No schema needed for Lynx elements |               ✅               |       N/A       |  N/A (isNativeTag)   |
+| Worklet transform                  | ✅ (`"main thread"` directive) | ✅ (SWC plugin) | ✅ (worklet loaders) |
 
 ## Accessibility
 
@@ -161,7 +161,7 @@
 
 - Custom route reuse strategy that manages Lynx's element pool
 - Build-time diagnostics catching invalid HTML elements and unsupported CSS
-- Auto CUSTOM_ELEMENTS_SCHEMA injection (zero config for template type-checking)
+- No schema needed for Lynx elements in `ng build` (Angular's unknown-element errors are left out)
 - Tailwind auto-detection
 - Typed a11y attributes on every Lynx element directive (React/Vue only passthrough)
 - Full testing library: `render()`, `fireEvent`, `screen` queries, Vitest integration

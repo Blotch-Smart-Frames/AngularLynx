@@ -27,9 +27,9 @@ export default defineConfig({
         // plugin API hooks. Its side effects (worker pool, tsconfig read, fs
         // scoped-css cache) are only meaningful inside a live rspeedy build; a
         // faithful in-process test would only exercise the mock. The individual
-        // pure helpers it composes (build-schema-source-file-cache, component-
-        // styles-cache, lynx-diagnostics, transform-module, worklet-transform,
-        // utils/angular/*) are all covered.
+        // pure helpers it composes (component-styles-cache, lynx-diagnostics,
+        // transform-module, worklet-transform, utils/angular/*) are all
+        // covered.
         'src/angular.ts',
       ],
       thresholds: {

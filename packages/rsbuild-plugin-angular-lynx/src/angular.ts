@@ -16,7 +16,6 @@ import {
   resolveBackgroundTreeShaking,
   wrapsBackgroundInitializers,
 } from './background-tree-shaking.js';
-import { buildLynxSchemaSourceFileCache } from './build-schema-source-file-cache.js';
 import {
   createTransformStylesheet,
   forgetComponentStyleSizes,
@@ -43,7 +42,7 @@ import { importEsBuiltinsWhereNamed } from './es-builtins.js';
 import { importEagerly, resolveEagerImports } from './eager-imports.js';
 import { enableOnDemand, resolveRuntimeEntry } from './on-demand.js';
 import { markHostElementsPure } from './pure-host-elements.js';
-import { seedCompilationSourceFiles } from './seed-compilation-source-files.js';
+import { readProjectFileNames } from './project-file-names.js';
 import { addEntryHotAccept, hotUpdatesEnabled } from './hot-updates.js';
 import {
   buildTransformedCode,
@@ -103,9 +102,9 @@ const splitBackgroundPrivateChains = (code: string, file: string): string =>
  *   1. **Angular's compiler** (`@angular/build`) — runs `createAngularCompilation`
  *      to type-check templates, transform component metadata, and emit JS+CSS.
  *   2. **Lynx's native element model** — Angular's template type-checker has
- *      no knowledge of `<view>`, `<text>`, `<scroll-view>`, etc., so we inject
- *      CUSTOM_ELEMENTS_SCHEMA into every @Component-bearing source file before
- *      Angular's compiler sees it (see build-schema-source-file-cache.ts).
+ *      no knowledge of `<view>`, `<text>`, `<scroll-view>`, etc., so the
+ *      unknown-element and unknown-property diagnostics it reports for them
+ *      are dropped (see angular-diagnostics.ts).
  *   3. **rspack's loader pipeline** — Angular emits transformed output into a
  *      `typeScriptFileCache`; the `api.transform()` hook below intercepts every
  *      `.ts`/`.js` request and serves the precompiled content instead of
@@ -113,7 +112,6 @@ const splitBackgroundPrivateChains = (code: string, file: string): string =>
  *
  * The flow runs before every environment build, including watch rebuilds:
  *   onBeforeEnvironmentCompile → angular-rebuild-coordinator (dedupe + serialize)
- *     → buildLynxSchemaSourceFileCache (schema inject)
  *     → compilation.update (rebuilds only: invalidate the changed files)
  *     → compilation.initialize (Angular AOT walk + transformStylesheet callback)
  *     → emitAffectedFiles (refreshes typeScriptFileCache)
@@ -243,9 +241,6 @@ export const applyAngularRules = async (
   // rspack's watcher collected the edit, so they're reported as changed
   // outputs to make rspack pick them up in the same rebuild.
   const writtenStylesheets = new Set<string>();
-  // Project files seen by the previous compile. A rebuild re-parses only new
-  // or changed files for schema injection instead of every component.
-  let knownSourceFiles = new Set<string>();
   // The compiled modules that call backgroundFn(), createMainThreadRef() or
   // new MainThreadRef() at module level, which the background entry imports
   // (background-entry.ts). Kept up to date from each compile's output.
@@ -280,18 +275,7 @@ export const applyAngularRules = async (
   const compileAngular = async (
     changedFiles: ReadonlySet<string> | undefined,
   ): Promise<AngularCompileResult> => {
-    // Pre-populate Angular's sourceFileCache with schema-injected TypeScript source
-    // so that Angular's template type-checker never errors on Lynx native elements
-    // (<view>, <text>, <scroll-view>, etc.) — users don't need CUSTOM_ELEMENTS_SCHEMA
-    // in every component.
-    const { sourceFileCache, fileNames } = buildLynxSchemaSourceFileCache(
-      tsconfig,
-      changedFiles &&
-        ((file) =>
-          changedFiles.has(path.normalize(file)) ||
-          !knownSourceFiles.has(file)),
-    );
-    knownSourceFiles = new Set(fileNames);
+    const fileNames = readProjectFileNames(tsconfig);
 
     if (changedFiles) {
       // Evicts Angular's cached copies of the changed files. For the default
@@ -299,16 +283,6 @@ export const applyAngularRules = async (
       // changed; the worker ignores `hostOptions.modifiedFiles` below.
       await compilation.update?.(new Set(changedFiles));
     }
-    // Angular 22.2 removed `hostOptions.sourceFileCache`; the cache now lives
-    // on the compilation, so seed it there before initialize() builds the host.
-    // Seeding has to follow update(), which would evict the fresh copies.
-    const seeded = seedCompilationSourceFiles(compilation, sourceFileCache);
-    const seededFiles = new Set(
-      seeded
-        ? [...sourceFileCache.keys()].map((file) => path.normalize(file))
-        : [],
-    );
-
     writtenStylesheets.clear();
     let result: Awaited<ReturnType<typeof compilation.initialize>>;
     try {
@@ -324,13 +298,8 @@ export const applyAngularRules = async (
           // and type-checks that one. The bundler is redirected separately
           // (applyFileReplacements), as in Angular's own builders.
           fileReplacements: buildOptions.fileReplacements,
-          // Angular reads this to find changed templates and stylesheets. An
-          // in-process compilation also evicts these files from its source
-          // cache again, so the files just seeded are left out to keep their
-          // schema-injected copies.
-          modifiedFiles:
-            changedFiles &&
-            new Set([...changedFiles].filter((file) => !seededFiles.has(file))),
+          // Angular reads this to find changed templates and stylesheets.
+          modifiedFiles: changedFiles && new Set(changedFiles),
         },
         // Angular 22.2 replaced the compiler-options transformer callback with
         // declarative overrides. `transformCompilerOptions()` in @angular/build
@@ -496,8 +465,8 @@ export const applyAngularRules = async (
 
     // Kept rather than printed: the compiler hook below reports them through
     // rspack, so type and template errors fail the build like `ng build`.
-    // Only diagnostics the schema injection doesn't already cover are kept,
-    // i.e. real errors, not "unknown element" noise for Lynx native elements.
+    // The "unknown element" and "unknown property" ones Lynx's native
+    // elements cause are left out (see is-lynx-unknown-element-message.ts).
     angularDiagnostics = filterAngularDiagnostics(
       await compilation.diagnoseFiles(
         useTypeChecking

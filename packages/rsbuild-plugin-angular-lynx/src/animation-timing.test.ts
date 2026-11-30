@@ -79,20 +79,14 @@ describe('animationTimingOf', () => {
     expect(
       timing('.a { animation: ease-in linear 1s }')['animation-name'],
     ).toBe('linear');
+    // Two names: invalid, so the declaration is dropped.
     expect(
-      timing('.a { animation: normal reverse paused running 1s }')[
-        'animation-name'
-      ],
-    ).toBe(null);
+      timing('.a { animation: normal reverse paused running 1s }'),
+    ).toEqual({});
     expect(timing('.a { animation: fade 300ms both }')['animation-name']).toBe(
       'fade',
     );
     expect(timing('.a { animation: 1s ease }')['animation-name']).toBe('none');
-    // A second count is left out, as a browser drops the declaration's
-    // extra value.
-    expect(
-      timing('.a { animation: fade 1s 2 3 }')['animation-iteration-count'],
-    ).toBe('2');
   });
 
   it('expands the transition shorthand, with `all` when it names no property', () => {
@@ -137,7 +131,34 @@ describe('animationTimingOf', () => {
     });
   });
 
-  it("can't read a var(), a CSS-wide keyword, or a token it doesn't know", () => {
+  // CSS drops an invalid declaration whole, so the one before it stands.
+  it('drops an invalid shorthand, as CSS does', () => {
+    for (const invalid of [
+      'fade 1s 2 3',
+      'fade slide 1s',
+      'fade 1s 2s 3s',
+      'fade 1s ease ease ease',
+    ]) {
+      expect(
+        timing(`.a { animation: fade 300ms; animation: ${invalid} }`),
+      ).toEqual({
+        'animation-name': 'fade',
+        'animation-duration': '300ms',
+        'animation-delay': '0s',
+        'animation-iteration-count': '1',
+      });
+    }
+    expect(
+      timing('.a { transition: opacity 1s; transition: opacity transform 1s }'),
+    ).toEqual({
+      'transition-property': 'opacity',
+      'transition-duration': '1s',
+      'transition-delay': '0s',
+    });
+    expect(timing('.a { transition: opacity 1s 2s 3s }')).toEqual({});
+  });
+
+  it("can't read a var() or a CSS-wide keyword", () => {
     expect(timing('.a { animation-duration: var(--d) }')).toEqual({
       'animation-duration': null,
     });
@@ -146,11 +167,5 @@ describe('animationTimingOf', () => {
       'transition-duration': null,
       'transition-delay': null,
     });
-    expect(timing('.a { animation: fade slide 1s }')['animation-name']).toBe(
-      null,
-    );
-    expect(
-      timing('.a { transition: opacity transform 1s }')['transition-property'],
-    ).toBe(null);
   });
 });

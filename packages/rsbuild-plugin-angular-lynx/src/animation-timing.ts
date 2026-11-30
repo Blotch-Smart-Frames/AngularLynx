@@ -93,7 +93,8 @@ const splitTopLevel = (value: string, separator: ',' | ' '): string[] => {
  * iteration count, a keyword fills the first of its roles still empty (see
  * KEYWORD_ROLES), and the token left over is the name, as CSS reads it:
  * in `3s none backwards`, `none` is the fill mode and `backwards` the name.
- * A layer with no name names `none`. Null when a token can't be read.
+ * A layer with no name names `none`. Null for a layer CSS finds invalid:
+ * a second name or count, or a third time.
  */
 const animationLayer = (layer: string): string[] | null => {
   let name: string | undefined;
@@ -106,19 +107,22 @@ const animationLayer = (layer: string): string[] | null => {
       ? 'timing'
       : KEYWORD_ROLES.get(lower);
     if (TIME.test(token)) times.push(token);
-    else if (lower === 'infinite' || NUMBER.test(token)) count ??= lower;
-    else if (role !== undefined && !filled.has(role)) filled.add(role);
+    else if (lower === 'infinite' || NUMBER.test(token)) {
+      if (count !== undefined) return null;
+      count = lower;
+    } else if (role !== undefined && !filled.has(role)) filled.add(role);
     else if (name === undefined) name = token;
     else return null;
   }
+  if (times.length > 2) return null;
   return [name ?? 'none', times[0] ?? '0s', times[1] ?? '0s', count ?? '1'];
 };
 
 /**
  * The longhands one layer of a `transition` shorthand sets: the first time
  * is the duration and the second the delay, and the token that isn't a
- * keyword is the property (`all` when there's none). Null when a token
- * can't be read.
+ * keyword is the property (`all` when there's none). Null for a layer CSS
+ * finds invalid: a second property, or a third time.
  */
 const transitionLayer = (layer: string): string[] | null => {
   let property: string | undefined;
@@ -135,30 +139,30 @@ const transitionLayer = (layer: string): string[] | null => {
     } else if (property === undefined) property = lower;
     else return null;
   }
+  if (times.length > 2) return null;
   return [property ?? 'all', times[0] ?? '0s', times[1] ?? '0s'];
 };
 
 /**
- * What a shorthand's value sets each of its longhands to, as comma lists, or
- * null when the build can't read it (a `var()`, a CSS-wide keyword, or a
- * token it doesn't know).
+ * What a shorthand's value sets each of its longhands to, as comma lists:
+ * null for each when the build can't know the value (a `var()` or a
+ * CSS-wide keyword), and undefined when CSS finds a layer invalid, which
+ * drops the whole declaration, so an earlier one stands.
  */
 const expandShorthand = (
   layerOf: (layer: string) => string[] | null,
   longhands: readonly AnimationTimingProperty[],
   value: string,
-): Map<AnimationTimingProperty, string | null> => {
-  const layers = unreadable(value)
-    ? null
-    : splitTopLevel(value, ',').map(layerOf);
+): Map<AnimationTimingProperty, string | null> | undefined => {
   const values = new Map<AnimationTimingProperty, string | null>();
+  if (unreadable(value)) {
+    for (const longhand of longhands) values.set(longhand, null);
+    return values;
+  }
+  const layers = splitTopLevel(value, ',').map(layerOf);
+  if (layers.some((layer) => layer === null)) return undefined;
   longhands.forEach((longhand, i) => {
-    values.set(
-      longhand,
-      layers === null || layers.some((layer) => layer === null)
-        ? null
-        : layers.map((layer) => layer![i]).join(', '),
-    );
+    values.set(longhand, layers.map((layer) => layer![i]).join(', '));
   });
   return values;
 };
@@ -171,7 +175,7 @@ const unreadable = (value: string): boolean =>
 
 /**
  * A longhand's value as the runtime answers it, a comma list with one space
- * after each comma, or null when the build can't read it.
+ * after each comma, or null when the build can't know it.
  */
 const longhandValue = (value: string): string | null =>
   unreadable(value) ? null : splitTopLevel(value, ',').join(', ');
@@ -180,8 +184,9 @@ const longhandValue = (value: string): string | null =>
  * The values a rule's declarations give the properties Angular reads (see
  * ANIMATION_TIMING_PROPERTIES), by property, each with whether it's
  * `!important`: each shorthand expanded into its longhands, and a later
- * declaration in the rule replacing an earlier one, as in a browser. A value
- * is null where the build can't read it (see expandShorthand).
+ * declaration in the rule replacing an earlier one, as in a browser, and an
+ * invalid shorthand dropped. A value is null where the build can't know it
+ * (see expandShorthand).
  */
 export const animationTimingOf = (
   rule: Rule,
@@ -212,7 +217,9 @@ export const animationTimingOf = (
         property === 'animation'
           ? expandShorthand(animationLayer, ANIMATION_LONGHANDS, node.value)
           : expandShorthand(transitionLayer, TRANSITION_LONGHANDS, node.value);
-      for (const [longhand, value] of expanded) set(longhand, value, important);
+      for (const [longhand, value] of expanded ?? []) {
+        set(longhand, value, important);
+      }
     } else if (
       (ANIMATION_TIMING_PROPERTIES as readonly string[]).includes(property)
     ) {

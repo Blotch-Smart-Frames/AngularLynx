@@ -76,6 +76,8 @@ An element can have as many handlers for an event as you like, as on the web: he
 
 **`$event.stopPropagation()` works as on the web.** The handlers on the element itself all run, and the event goes no further: no ancestor's handler runs, and a `document:` or `window:` listener doesn't hear it. `$event.stopImmediatePropagation()` also skips the element's handlers that come after it. Call them while the handler runs, not after an `await`. `preventDefault()` does nothing, since Lynx has no default action to prevent.
 
+**Pointer events are the exception on iOS and Android.** Lynx has no pointer events, so each element with a `(pointerdown)` or another pointer listener makes its own from its own touches. A child's `$event.stopPropagation()` in a pointer listener doesn't keep its parent's pointer listener, or a `document:` or `window:` one, from hearing the pointer. `stopImmediatePropagation()` still skips the element's later pointer listeners. In the web preview, pointer events are the browser's, and stop as on the web.
+
 Lynx also has its own way, in the event's name. The prefix decides how the event travels:
 
 | Prefix          | Behavior                                 | Example                        |

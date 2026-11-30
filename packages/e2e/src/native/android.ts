@@ -185,7 +185,7 @@ export const runOnAndroidEmulator = async ({
 
 /**
  * Marks the contact {@link addSampleContact} adds, so a local run on the same
- * emulator finds it rather than adding a second Kate Bell.
+ * emulator replaces it rather than adding a second Kate Bell.
  */
 const SAMPLE_CONTACT_SOURCE = 'angular-lynx-e2e';
 
@@ -212,11 +212,23 @@ const addSampleContact = async (
           '--projection',
           '_id',
           '--where',
-          `"sourceid='${SAMPLE_CONTACT_SOURCE}' AND deleted=0"`,
+          `"sourceid='${SAMPLE_CONTACT_SOURCE}'"`,
         ])
       ).output,
     )?.[1];
-  if (await findId()) return;
+  // An earlier run's contact is replaced rather than kept, since a run
+  // stopped between the inserts below leaves one without all its rows. As
+  // a sync adapter, the delete removes the rows rather than marking them
+  // deleted, so the replacement is the only Kate Bell.
+  await adb([
+    'shell',
+    'content',
+    'delete',
+    '--uri',
+    `"${rawContacts}?caller_is_syncadapter=true"`,
+    '--where',
+    `"sourceid='${SAMPLE_CONTACT_SOURCE}'"`,
+  ]);
   await adb([
     'shell',
     'content',

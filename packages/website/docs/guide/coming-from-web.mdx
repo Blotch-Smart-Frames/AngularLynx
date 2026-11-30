@@ -20,6 +20,7 @@ This page lists everything that changes when you move Angular code from the brow
 | Zone.js or zoneless                                     | Zoneless only                                                                           |
 | `<a routerLink>`                                        | `routerLink` on any element, `<a>` included                                             |
 | `document`, `window`                                    | Not available                                                                           |
+| `aria-label`, `role="button"`                           | Read by VoiceOver and TalkBack. ARIA with no Lynx equivalent does nothing               |
 
 ## Your web templates render
 
@@ -130,6 +131,7 @@ Libraries that touch the DOM, or depend on browser APIs, won't work. That includ
 | `@angular/animations`                                               |   ❌   | Use CSS transitions or `LynxTransition`. [Animations](/guide/animations/)                                                                                                         |
 | `HttpClient`, `httpResource`, `fetch`                               |   ⚠️   | Absolute URLs only, and no `Blob` or `FormData` bodies. [HTTP requests](/guide/http)                                                                                              |
 | Zone.js, `NgZone`                                                   |   ❌   |                                                                                                                                                                                   |
+| ARIA attributes                                                     |   ⚠️   | `aria-label`, `aria-hidden`, `aria-valuetext` and the common roles. Not `aria-checked` or `aria-expanded`. [Accessibility](/guide/accessibility#use-aria-attributes)              |
 | Angular Material, CDK overlays                                      |   ❌   | They render HTML. Use the [UI components](/dolan/)                                                                                                                                |
 | `ng generate`, `ng test`, `ng build`, `ng update`                   |   ✅   | [Schematics](/api/schematics)                                                                                                                                                     |
 

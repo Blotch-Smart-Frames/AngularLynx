@@ -756,6 +756,21 @@ describe('LynxElement', () => {
       );
     });
 
+    it('is its accessibility-label on Lynx for Web too', () => {
+      vi.stubGlobal('__WEB__', true);
+      element = new LynxElement(fakeRef);
+      element.tagName = 'image';
+
+      element.setAttribute('alt', 'The team at the summit');
+      vi.unstubAllGlobals();
+
+      expect(globalThis.__SetAttribute).toHaveBeenCalledWith(
+        fakeRef,
+        'accessibility-label',
+        'The team at the summit',
+      );
+    });
+
     it('stays alt on another element, which has none', () => {
       element = new LynxElement(fakeRef);
       element.tagName = 'view';
@@ -767,6 +782,197 @@ describe('LynxElement', () => {
         'alt',
         'Ignored',
       );
+    });
+  });
+
+  describe('ARIA attributes', () => {
+    /**
+     * What the element has natively, by name, after every write.
+     */
+    const native = (): Record<string, unknown> => {
+      LynxElement.commitPendingAttributeRemovals();
+      const attributes: Record<string, unknown> = {};
+      for (const [, name, value] of (
+        globalThis.__SetAttribute as ReturnType<typeof vi.fn>
+      ).mock.calls) {
+        if (value == null) delete attributes[name];
+        else attributes[name] = value;
+      }
+      return attributes;
+    };
+
+    beforeEach(() => {
+      globalThis.__SetAttribute = vi.fn();
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("gives aria-label as Lynx's accessibility-label, and keeps it", () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('aria-label', 'Close');
+
+      expect(native()).toEqual({
+        'aria-label': 'Close',
+        'accessibility-label': 'Close',
+      });
+    });
+
+    it('makes a role="button" a button the screen reader stops at', () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('role', 'button');
+
+      expect(native()).toEqual({
+        role: 'button',
+        'accessibility-element': true,
+        'accessibility-traits': 'button',
+      });
+    });
+
+    it('adds aria-selected and aria-disabled to the traits, and takes them away', () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('role', 'tab button');
+      element.setAttribute('aria-selected', 'true');
+      element.setAttribute('aria-disabled', true);
+      expect(native()['accessibility-traits']).toBe('button,selected,disabled');
+
+      element.setAttribute('aria-selected', 'false');
+      element.removeAttribute('aria-disabled');
+      expect(native()['accessibility-traits']).toBe('button');
+    });
+
+    it("adds the ARIA states to the app's own traits, which replace the role's", () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('aria-selected', 'true');
+      expect(native()['accessibility-traits']).toBe('selected');
+
+      element.setAttribute('role', 'button');
+      element.setAttribute('accessibility-traits', 'link');
+      expect(native()['accessibility-traits']).toBe('link,selected');
+    });
+
+    it("leaves Android's one trait alone, as it reads no list", () => {
+      vi.stubGlobal('SystemInfo', { platform: 'Android' });
+      element = new LynxElement(fakeRef);
+      element.setAttribute('role', 'button');
+      element.setAttribute('aria-selected', 'true');
+
+      expect(native()['accessibility-traits']).toBe('button');
+    });
+
+    it('hides an aria-hidden element and its children, and shows it again', () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('aria-hidden', true);
+      expect(native()['accessibility-elements-hidden']).toBe(true);
+
+      element.setAttribute('aria-hidden', 'false');
+      expect(native()).not.toHaveProperty('accessibility-elements-hidden');
+    });
+
+    it('reads aria-valuetext as the value', () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('aria-valuetext', '3 of 5');
+
+      expect(native()['accessibility-value']).toBe('3 of 5');
+    });
+
+    it('makes a heading one for both screen readers', () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('role', 'heading');
+
+      expect(native()).toMatchObject({
+        'accessibility-traits': 'header',
+        'accessibility-heading': true,
+        'accessibility-element': true,
+      });
+    });
+
+    it("names a switch's kind for TalkBack", () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('role', 'switch');
+
+      expect(native()).toMatchObject({
+        'accessibility-traits': 'button',
+        'accessibility-role-description': 'switch',
+      });
+    });
+
+    it('takes a role="presentation" element out of the stops', () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('role', 'presentation');
+
+      expect(native()['accessibility-element']).toBe(false);
+    });
+
+    it('takes away what a role gave when it goes, and gives nothing for an unknown one', () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('role', 'button');
+      element.setAttribute('role', 'listbox');
+
+      expect(native()).toEqual({ role: 'listbox' });
+    });
+
+    it("keeps the app's own Lynx attribute, set before or after", () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('accessibility-label', 'Own');
+      element.setAttribute('aria-label', 'From ARIA');
+      expect(native()['accessibility-label']).toBe('Own');
+
+      const other = new LynxElement({} as ElementRef);
+      const before = (globalThis.__SetAttribute as ReturnType<typeof vi.fn>)
+        .mock.calls.length;
+      other.setAttribute('aria-label', 'From ARIA');
+      other.setAttribute('accessibility-label', 'Own');
+      other.setAttribute('aria-label', 'Changed');
+      const labels = (
+        globalThis.__SetAttribute as ReturnType<typeof vi.fn>
+      ).mock.calls
+        .slice(before)
+        .filter((call) => call[1] === 'accessibility-label')
+        .map((call) => call[2]);
+      expect(labels).toEqual(['From ARIA', 'Own']);
+    });
+
+    it("gives ARIA's back when the app takes its own away", () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('aria-label', 'From ARIA');
+      element.setAttribute('accessibility-label', 'Own');
+      element.removeAttribute('accessibility-label');
+
+      expect(native()['accessibility-label']).toBe('From ARIA');
+    });
+
+    it("prefers an image's aria-label to its alt, as a browser does", () => {
+      element = new LynxElement(fakeRef);
+      element.tagName = 'image';
+      element.setAttribute('alt', 'Alt');
+      expect(native()['accessibility-label']).toBe('Alt');
+
+      element.setAttribute('aria-label', 'Label');
+      expect(native()['accessibility-label']).toBe('Label');
+
+      element.removeAttribute('aria-label');
+      element.removeAttribute('alt');
+      expect(native()).toEqual({});
+    });
+
+    it('changes nothing for an ARIA attribute taken away before any was set', () => {
+      element = new LynxElement(fakeRef);
+      element.tagName = 'image';
+      element.removeAttribute('aria-label');
+      element.removeAttribute('alt');
+
+      expect(native()).toEqual({});
+    });
+
+    it('leaves ARIA to the browser on Lynx for Web', () => {
+      vi.stubGlobal('__WEB__', true);
+      element = new LynxElement(fakeRef);
+      element.setAttribute('aria-label', 'Close');
+      element.setAttribute('role', 'button');
+
+      expect(native()).toEqual({ 'aria-label': 'Close', role: 'button' });
     });
   });
 

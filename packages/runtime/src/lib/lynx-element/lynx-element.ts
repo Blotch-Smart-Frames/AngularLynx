@@ -107,6 +107,14 @@ import { removeNativeHandler } from './remove-native-handler';
 import { addNativeEvent } from './event-registration';
 import { dropsTap, WebLongPress } from './web-long-press';
 import {
+  accessibilityFromAria,
+  ARIA_ATTRIBUTES,
+  ARIA_TARGETS,
+  type AriaTarget,
+  roleTraitsOf,
+  traitsFromAriaStates,
+} from './aria';
+import {
   addEventMethods,
   beginDispatch,
   endDispatch,
@@ -243,6 +251,7 @@ type AttributeKind =
  * attributeKind).
  */
 const SPECIAL_ATTRIBUTE_NAMES: ReadonlySet<string> = new Set([
+  ...ARIA_ATTRIBUTES,
   'text',
   'hidden',
   'alt',
@@ -1311,6 +1320,17 @@ export class LynxElement implements BaseLynxElement {
    */
   #ownTraits: unknown = null;
   #addedTraits: string[] | null = null;
+  /**
+   * The ARIA attributes the app set, and an `<img>`'s `alt`, on iOS and
+   * Android (see aria.ts). Null until it sets one.
+   */
+  #aria: Map<string, string> | null = null;
+  /** The Lynx attributes they gave, as last written (see #applyAria). */
+  #fromAria: Map<AriaTarget, unknown> | null = null;
+  /** The traits the element's role gives when it has none of its own. */
+  #roleTraits: string | null = null;
+  /** The traits its ARIA states add: `selected` and `disabled`. */
+  #ariaTraits: readonly string[] = [];
   /** Every listener Angular added, in the order it added them. */
   #listeners: Listener[] | null = null;
   /** Recognizes long presses on Lynx for Web (see #listenForWebLongPress). */
@@ -2410,9 +2430,22 @@ export class LynxElement implements BaseLynxElement {
     // An `<img>`'s `alt` (an `<img>` is an `<image>`, see web-tags.ts) is what
     // a screen reader says for it, which Lynx calls `accessibility-label`.
     // An `<image>` is an accessibility element already, so it's read.
+    //
+    // Natively it's one of the ARIA attributes' sources (see #applyAria),
+    // which an `aria-label` comes before, as on the web.
     if (name === 'alt' && this.tagName === 'image') {
+      if (!__WEB__) {
+        this.#setAria('alt', value);
+        return;
+      }
       name = 'accessibility-label';
     }
+    // `aria-label`, `role` and the others, which Lynx doesn't read (see
+    // aria.ts), give the Lynx attributes iOS and Android read. They still go
+    // to native below, where getAttribute() reads them. Lynx for Web's
+    // elements are DOM elements, whose ARIA the browser reads already.
+    const isAria = !__WEB__ && ARIA_ATTRIBUTES.has(name);
+    if (isAria) this.#noteAria(name, value);
     // HTML's `lang`, whose language a <q> in it draws the marks of (see
     // #setQuoteDepth). It still goes to native below.
     if (name === 'lang') this.#setLang(value);
@@ -2469,19 +2502,24 @@ export class LynxElement implements BaseLynxElement {
       }
       if (name === 'accessibility-traits') {
         this.#ownTraits = value ?? null;
-        value = withAddedTraits(this.#ownTraits, this.#addedTraits);
+        value = withAddedTraits(this.#ownTraits ?? this.#roleTraits, [
+          ...(this.#addedTraits ?? []),
+          ...this.#ariaTraits,
+        ]);
       }
       if (value == null) {
-        // At the flush, unless it's set again first: see #removedAttributes.
-        (this.#removedAttributes ??= new Set()).add(name);
-        LynxElement.#pendingAttributeRemovals.add(this);
-        requestSettleFlush();
-        // Mirror for recreation. removeAttribute() funnels here with
-        // value=null, so drop the key then rather than replaying a cleared
-        // attribute.
-        this.#attrs?.delete(name);
+        this.#removePlainAttribute(name);
       } else {
         this.#writePlainAttribute(name, value);
+      }
+      // An ARIA attribute changed, or the app took away a Lynx attribute of
+      // its own that an ARIA attribute gives too.
+      // (An ARIA attribute taken away before any was set changes nothing.)
+      if (
+        (isAria && this.#aria) ||
+        (value == null && this.#fromAria?.has(name as AriaTarget))
+      ) {
+        this.#applyAria();
       }
       if (this.tagName === 'blur-view' && BLUR_MATERIAL_ATTRIBUTES.has(name)) {
         this.updateBlurMaterial();
@@ -2615,6 +2653,81 @@ export class LynxElement implements BaseLynxElement {
     // called, a call for each attribute of each element mounted.
     if (!isInsideChangeDetection()) requestSettleFlush();
     (this.#attrs ??= new Map()).set(name, value);
+  }
+
+  /**
+   * Takes `name` away from the element, at the flush, unless it's set again
+   * first (see #removedAttributes).
+   */
+  #removePlainAttribute(name: string): void {
+    (this.#removedAttributes ??= new Set()).add(name);
+    LynxElement.#pendingAttributeRemovals.add(this);
+    requestSettleFlush();
+    // Mirror for recreation. removeAttribute() funnels here with value=null,
+    // so drop the key then rather than replaying a cleared attribute.
+    this.#attrs?.delete(name);
+  }
+
+  /**
+   * Keeps an ARIA attribute's value (see aria.ts), as a string, as an
+   * attribute is: Angular's `[aria-hidden]="true"` gives `true`.
+   */
+  #noteAria(name: string, value: unknown): void {
+    if (value == null) {
+      this.#aria?.delete(name);
+    } else {
+      (this.#aria ??= new Map()).set(name, String(value));
+    }
+  }
+
+  /**
+   * Sets an ARIA source that isn't written to native itself (an `<img>`'s
+   * `alt`, whose Lynx name is the label), and writes what it gives.
+   */
+  #setAria(name: string, value: unknown): void {
+    this.#noteAria(name, value);
+    if (this.#aria) this.#applyAria();
+  }
+
+  /**
+   * Writes the Lynx accessibility attributes the element's ARIA attributes
+   * give (see accessibilityFromAria), and takes away those they no longer
+   * do.
+   *
+   * The app's own Lynx attribute wins: one the element has that isn't what
+   * ARIA gave it last was set by the app, through the plain path
+   * setAttribute takes for a Lynx name, so it's left alone, and ARIA's
+   * comes back only if the app takes its own away. Likewise the app's own
+   * `accessibility-traits` replace the role's, and the ARIA states' traits
+   * are added to whichever it has, as LynxAccessibilityTraits's are.
+   */
+  #applyAria(): void {
+    // Called once an ARIA source is noted, which makes the map.
+    const aria = this.#aria!;
+    const next = accessibilityFromAria(aria);
+    const before = this.#fromAria;
+    for (const name of ARIA_TARGETS) {
+      const was = before?.get(name);
+      const now = next.get(name);
+      const current = this.#attrs?.get(name);
+      if (current !== undefined && current !== was) continue;
+      if (now === undefined) {
+        if (current !== undefined) this.#removePlainAttribute(name);
+      } else if (now !== current) {
+        this.#writePlainAttribute(name, now);
+      }
+    }
+    this.#fromAria = next;
+    const roleTraits = roleTraitsOf(aria);
+    const ariaTraits = traitsFromAriaStates(aria);
+    if (
+      roleTraits !== this.#roleTraits ||
+      ariaTraits.join() !== this.#ariaTraits.join()
+    ) {
+      this.#roleTraits = roleTraits;
+      this.#ariaTraits = ariaTraits;
+      this.setAttribute('accessibility-traits', this.#ownTraits);
+    }
   }
 
   /**

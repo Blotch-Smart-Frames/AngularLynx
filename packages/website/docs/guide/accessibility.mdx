@@ -35,6 +35,41 @@ Use `id` unless you have a reason not to.
 - **`accessibility-status` is read before the label,** on iOS and Android: `accessibility-status="Unread"` on a row labeled `Inbox` reads "Unread, Inbox".
 - **An active `routerLinkActive` link is `selected` for you.** `LYNX_ELEMENTS` adds the trait while its route is active, after the element's own traits. See [Routing](/guide/routing/#navigate-between-screens).
 
+## Use ARIA attributes
+
+```angular-html
+<view role="button" aria-label="Add to favorites" (click)="favorite()">
+  <image src="assets/heart.png" class="h-6 w-6" />
+</view>
+```
+
+Lynx doesn't read ARIA, so on iOS and Android AngularLynx gives each ARIA attribute that has an equivalent as Lynx's own. That covers the attributes you'd write on the web, and what libraries such as Angular Aria set. Bindings work too, such as `[aria-label]="name()"` and `[aria-selected]="chosen()"`.
+
+| ARIA                                 | Lynx                                                                             | iOS      | Android                           |
+| ------------------------------------ | -------------------------------------------------------------------------------- | -------- | --------------------------------- |
+| `aria-label`                         | `accessibility-label`                                                            | ✅       | ✅                                |
+| `aria-hidden="true"`                 | `accessibility-elements-hidden`                                                  | ✅       | The element, not what's inside it |
+| `aria-valuetext`                     | `accessibility-value`                                                            | ✅       | ✅ Android 11+                    |
+| `aria-selected="true"`               | The `selected` trait                                                             | ✅       | ❌                                |
+| `aria-disabled="true"`               | The `disabled` trait                                                             | ✅       | ❌                                |
+| `role="button"`                      | The `button` trait, and `accessibility-element`                                  | ✅       | ✅                                |
+| `role="img"`, `role="image"`         | The `image` trait, and `accessibility-element`                                   | ✅       | ✅                                |
+| `role="heading"`                     | The `header` trait, `accessibility-heading` and `accessibility-element`          | ✅       | ✅                                |
+| `role="link"`                        | The `link` trait, and `accessibility-element`                                    | ✅       | One stop, not a link              |
+| `role="searchbox"`                   | The `search` trait, and `accessibility-element`                                  | ✅       | One stop, not a search box        |
+| `role="tablist"`                     | The `tabbar` trait                                                               | ✅       | ❌                                |
+| `role="switch"`, `role="checkbox"`   | The `button` trait, `accessibility-role-description` and `accessibility-element` | A button | A switch or a checkbox            |
+| `role="progressbar"`                 | `accessibility-role-description` and `accessibility-element`                     | One stop | A progress bar                    |
+| `role="none"`, `role="presentation"` | `accessibility-element="false"`                                                  | ✅       | ✅                                |
+
+- **A Lynx attribute you set yourself wins.** With `aria-label="Close"` and `accessibility-label="Close the dialog"`, the screen reader reads "Close the dialog", whichever you set first. Your own `accessibility-traits` replace the role's, and `aria-selected` and `aria-disabled` add to whichever it has, as [`[lynxAccessibilityTraits]`](#mark-whats-selected) does.
+- **An `<img>`'s `aria-label` comes before its `alt`,** as in a browser.
+- **TalkBack doesn't hear `aria-selected` or `aria-disabled`.** Lynx 4.1's Android reads one trait per element, and has no selected or disabled state (an open Lynx pull request, [lynx-family/lynx#11000](https://github.com/lynx-family/lynx/pull/11000), would add them). VoiceOver reads both.
+- **TalkBack still reaches what's inside an `aria-hidden` element.** Lynx 4.1's Android hides the element itself, and leaves its children in TalkBack's tree, as it does for `accessibility-elements-hidden` written yourself. Hide each child that's an element of its own too, with `accessibility-element="false"` or `role="presentation"`.
+- **VoiceOver takes each view directly inside a `role="tablist"` for a tab.** Put it on the row whose children are the tabs.
+- **The rest of ARIA does nothing,** because Lynx has no equivalent: `aria-checked`, `aria-pressed`, `aria-expanded`, `aria-current`, `aria-valuenow`, `aria-describedby`, `aria-labelledby`, `aria-live` and every other role. Say a switch's state with `aria-valuetext` (`"On"`, `"Off"`), and announce a change with [`LynxAccessibility.announce()`](#announce-changes-and-move-focus-from-code).
+- **In the [web preview](/guide/glossary#web-preview)**, the browser reads the ARIA attributes themselves.
+
 ## Mark what's selected
 
 When one of several options is chosen, such as Landscape or Portrait, the chosen one needs the `selected` trait. Bind it with `[lynxAccessibilityTraits]`, which `LYNX_ELEMENTS` includes:
@@ -86,7 +121,7 @@ A test finds the chosen option with `getByRole('button', { name: 'Landscape', se
 </view>
 ```
 
-`[accessibility-elements-hidden]="true"` hides an element and everything inside it from the screen reader.
+`[accessibility-elements-hidden]="true"` hides an element and everything inside it from VoiceOver. On Android, Lynx 4.1 hides only the element: TalkBack still reaches the elements inside it, so give those `[accessibility-element]="false"` too.
 
 ## Keep focus inside a dialog
 
@@ -257,6 +292,8 @@ You can test either way in [Lynx Explorer](/guide/glossary#lynx-explorer) or in 
 | `accessibility-exclusive-focus` | `true` / `false`             | Keeps focus inside the element                                    |
 | `accessibility-status`          | text                         | A state read before the label, such as "Unread"                   |
 | `accessibility-heading`         | `true` / `false`             | Makes the element a heading on Android                            |
+
+The ARIA attributes that give these are under [Use ARIA attributes](#use-aria-attributes).
 
 The full list, with platform support, is in the [accessibility API reference](/api/angular-lynx/accessibility).
 

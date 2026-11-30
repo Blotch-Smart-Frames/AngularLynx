@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  ARIA_ATTRIBUTES,
   type Dependency,
   STATIC_BLOCK_ATTRIBUTE,
   foldStaticBlocks,
@@ -307,6 +308,8 @@ describe('foldStaticBlocks', () => {
     ['a data- attribute', '["data-x", "1"]'],
     ['an animation', '["@fade", ""]'],
     ['accessibility traits', '["accessibility-traits", "button"]'],
+    ['a role', '["role", "button"]'],
+    ['an aria-label', '["aria-label", "Close"]'],
     ['the platform’s animators', '["enable-new-animator", "false"]'],
     ['a binding’s name', '[3, "src"]'],
     ['a template', '[4, "ngIf"]'],
@@ -664,5 +667,24 @@ describe('foldStaticBlocks', () => {
     expect(source).toContain(
       `export const STATIC_BLOCK_ATTRIBUTE = '${STATIC_BLOCK_ATTRIBUTE}';`,
     );
+  });
+});
+
+describe('ARIA_ATTRIBUTES', () => {
+  // A static element's attributes skip LynxElement.setAttribute, so an ARIA
+  // attribute missing from this copy would never reach a screen reader.
+  it("is the runtime's list", () => {
+    const source = fs.readFileSync(
+      path.join(
+        import.meta.dirname,
+        '../../runtime/src/lib/lynx-element/aria.ts',
+      ),
+      'utf-8',
+    );
+    const list = /ARIA_ATTRIBUTES[^=]*= new Set\(\[([^\]]*)\]/.exec(
+      source,
+    )![1]!;
+    const names = [...list.matchAll(/'([^']+)'/g)].map(([, name]) => name);
+    expect([...ARIA_ATTRIBUTES]).toEqual(names);
   });
 });

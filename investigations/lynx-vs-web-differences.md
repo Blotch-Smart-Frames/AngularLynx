@@ -1331,6 +1331,29 @@ A second `__AddEvent()` for the same event name **replaces** the first. `Attribu
 
 ---
 
+## ARIA attributes reach no screen reader on iOS or Android
+
+### What you'd expect (web)
+
+`aria-label`, `role="button"`, `aria-hidden` and the ARIA states tell the screen reader what an element is. Angular Aria and the CDK's a11y package set them for you.
+
+### What Lynx does
+
+Lynx 4.1 reads none of them. Its accessibility props are its own (`LynxUI.m`'s `LYNX_PROP_DEFINE`s and `LynxBaseUI`/`LynxUI.java`'s `@LynxProp`s): `accessibility-label`, `-traits`, `-element`, `-value`, `-elements-hidden`, `-heading`, `-role-description`, `-status` and the rest. An `aria-label` was kept as an attribute and ignored. Lynx for Web's elements are DOM elements, so the browser reads ARIA there.
+
+What each has to map onto:
+
+- **iOS** turns each trait of a comma list into a `UIAccessibilityTraits` flag (`LynxConverter toAccessibilityTraits:`), sets `accessibilityValue`, and `accessibilityElementsHidden` for `accessibility-elements-hidden`. It ignores `accessibility-heading` and `accessibility-role-description`.
+- **Android** reads one trait, `none`, `image` or `button`, as a class name (`LynxAccessibilityHelper.LynxAccessibilityTraits`); `accessibility-role-description` of `switch`, `checkbox`, `image` or `progressbar` as that widget's class, any other text as the role's words (`CustomAccessibilityDelegateCompat`); `accessibility-heading` as `setAccessibilityHeading`; `accessibility-value` as `setStateDescription` (Android 11+); and `accessibility-elements-hidden` as `IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS`. It has no selected, disabled, checked or expanded state.
+
+### What AngularLynx does
+
+`LynxElement.setAttribute` gives the ARIA attributes with a true equivalent as Lynx's (`packages/runtime/src/lib/lynx-element/aria.ts`): `aria-label` → `accessibility-label`, `aria-hidden="true"` → `accessibility-elements-hidden`, `aria-valuetext` → `accessibility-value`, `aria-selected`/`aria-disabled` → the `selected`/`disabled` traits (merged as `[lynxAccessibilityTraits]`'s are, so iOS only), and `role` → traits, `accessibility-element`, and on Android `accessibility-heading` or a role description. The app's own Lynx attribute wins, whichever is set first. The ARIA attribute is still written, so `getAttribute()` reads it. A static element with one of them stays Angular's (the build plugin's `SPECIAL_ATTRIBUTES`), or the build would write it with `__SetAttribute` and skip the mapping. `aria-checked`, `aria-pressed`, `aria-expanded`, `aria-current`, `aria-valuenow`, the relationship attributes and the other roles stay unmapped: Lynx has nothing that means the same.
+
+On an Android 17 emulator with TalkBack on, reading `UiAutomation.getRootInActiveWindow()`, `accessibility-elements-hidden` (written directly, or from `aria-hidden`, with or without `flatten="false"`) took the element itself out of TalkBack's tree but left a `role="button"` inside it there, focusable. The XCTest tree on the iOS 27.0 Simulator left out the whole subtree.
+
+---
+
 ## `accessibility-traits` takes a comma list on iOS, and a single trait on Android
 
 ### What you'd expect (web)

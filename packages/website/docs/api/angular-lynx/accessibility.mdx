@@ -177,6 +177,10 @@ HarmonyOS, like Android, reads a single trait: `'button'`, `'image'` or `'text'`
 
 Write the plural: Lynx ignores `accessibility-trait`. `ng update` renames it in apps written before 22.2.3, when `LYNX_ELEMENTS` declared the singular.
 
+## ARIA attributes
+
+On iOS and Android, `aria-label`, `aria-hidden`, `aria-valuetext`, `aria-selected`, `aria-disabled` and `role` give the attributes above, and the rest of ARIA does nothing. [Use ARIA attributes](/guide/accessibility#use-aria-attributes) has the table. An attribute above that you set yourself wins over the one ARIA gives.
+
 ## Types
 
 ### `AccessibilityTrait`

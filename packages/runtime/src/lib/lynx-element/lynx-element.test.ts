@@ -934,6 +934,15 @@ describe('LynxElement', () => {
       expect(labels).toEqual(['From ARIA', 'Own']);
     });
 
+    it("keeps the app's own Lynx attribute when ARIA once gave the same value", () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('accessibility-label', 'Fixed');
+      element.setAttribute('aria-label', 'Fixed');
+      element.setAttribute('aria-label', 'Changed');
+
+      expect(native()['accessibility-label']).toBe('Fixed');
+    });
+
     it("gives ARIA's back when the app takes its own away", () => {
       element = new LynxElement(fakeRef);
       element.setAttribute('aria-label', 'From ARIA');

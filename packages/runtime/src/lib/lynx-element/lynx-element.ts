@@ -252,6 +252,9 @@ type AttributeKind =
  */
 const SPECIAL_ATTRIBUTE_NAMES: ReadonlySet<string> = new Set([
   ...ARIA_ATTRIBUTES,
+  // The Lynx attributes ARIA gives, whose writes by the app are its own
+  // (see #ownAccessibility).
+  ...ARIA_TARGETS,
   'text',
   'hidden',
   'alt',
@@ -1327,6 +1330,12 @@ export class LynxElement implements BaseLynxElement {
   #aria: Map<string, string> | null = null;
   /** The Lynx attributes they gave, as last written (see #applyAria). */
   #fromAria: Map<AriaTarget, unknown> | null = null;
+  /**
+   * The Lynx accessibility attributes ARIA gives that the app set itself,
+   * whatever their value: ARIA leaves them alone until the app takes them
+   * away (see #applyAria).
+   */
+  #ownAccessibility: Set<AriaTarget> | null = null;
   /** The traits the element's role gives when it has none of its own. */
   #roleTraits: string | null = null;
   /** The traits its ARIA states add: `selected` and `disabled`. */
@@ -2507,6 +2516,12 @@ export class LynxElement implements BaseLynxElement {
           ...this.#ariaTraits,
         ]);
       }
+      // The app's own, set through this path: ARIA writes its own through
+      // #writePlainAttribute.
+      if (!__WEB__ && (ARIA_TARGETS as readonly string[]).includes(name)) {
+        if (value == null) this.#ownAccessibility?.delete(name as AriaTarget);
+        else (this.#ownAccessibility ??= new Set()).add(name as AriaTarget);
+      }
       if (value == null) {
         this.#removePlainAttribute(name);
       } else {
@@ -2694,10 +2709,10 @@ export class LynxElement implements BaseLynxElement {
    * give (see accessibilityFromAria), and takes away those they no longer
    * do.
    *
-   * The app's own Lynx attribute wins: one the element has that isn't what
-   * ARIA gave it last was set by the app, through the plain path
-   * setAttribute takes for a Lynx name, so it's left alone, and ARIA's
-   * comes back only if the app takes its own away. Likewise the app's own
+   * The app's own Lynx attribute wins: one the app set, through the plain
+   * path setAttribute takes for a Lynx name, is left alone whatever its
+   * value, even ARIA's own, and ARIA's comes back only if the app takes its
+   * own away. Likewise the app's own
    * `accessibility-traits` replace the role's, and the ARIA states' traits
    * are added to whichever it has, as LynxAccessibilityTraits's are.
    */
@@ -2705,12 +2720,10 @@ export class LynxElement implements BaseLynxElement {
     // Called once an ARIA source is noted, which makes the map.
     const aria = this.#aria!;
     const next = accessibilityFromAria(aria);
-    const before = this.#fromAria;
     for (const name of ARIA_TARGETS) {
-      const was = before?.get(name);
+      if (this.#ownAccessibility?.has(name)) continue;
       const now = next.get(name);
       const current = this.#attrs?.get(name);
-      if (current !== undefined && current !== was) continue;
       if (now === undefined) {
         if (current !== undefined) this.#removePlainAttribute(name);
       } else if (now !== current) {

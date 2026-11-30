@@ -45,15 +45,35 @@ export type Dispatch = {
 /** The dispatch running now, or null between events. */
 let dispatching: Dispatch | null = null;
 
+/** What lastStopped is when no event was stopped: an object no event is. */
+const NONE_STOPPED: { readonly event: unknown; readonly element: object } = {
+  event: {},
+  element: {},
+};
+
 /**
  * The last event a listener stopped, and its element: on Lynx for Web the
  * elements after it on the event's path get the same object, one after
  * another, before anything else runs. One is enough, and no map is keyed
- * by an event object. Before the first stop, an object no event is.
+ * by an event object. It's let go on the next timer, once the path is done,
+ * so a screen destroyed after it isn't kept.
  */
-let lastStopped: { readonly event: unknown; readonly element: object } = {
-  event: {},
-  element: {},
+let lastStopped = NONE_STOPPED;
+
+/** Whether a timer to let go of lastStopped is set. */
+let releasing = false;
+
+/**
+ * Lets go of lastStopped on the next timer: every element on the event's
+ * path has heard it by then, synchronously, as web-core dispatches it.
+ */
+const releaseLater = (): void => {
+  if (releasing) return;
+  releasing = true;
+  setTimeout(() => {
+    releasing = false;
+    lastStopped = NONE_STOPPED;
+  }, 0);
 };
 
 /**
@@ -66,6 +86,7 @@ const record = (event: unknown, bits: number): void => {
   if (!running || running.event !== event) return;
   running.bits |= bits;
   lastStopped = { event, element: running.element };
+  releaseLater();
 };
 
 /**

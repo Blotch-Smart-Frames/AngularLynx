@@ -34,9 +34,23 @@ const BLOCK_PARENTS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The ARIA attributes LynxElement.setAttribute gives as Lynx's accessibility
+ * attributes on iOS and Android (the runtime's `ARIA_ATTRIBUTES`, in
+ * `lynx-element/aria.ts`; a test keeps the two in step).
+ */
+export const ARIA_ATTRIBUTES: ReadonlySet<string> = new Set([
+  'role',
+  'aria-label',
+  'aria-hidden',
+  'aria-disabled',
+  'aria-selected',
+  'aria-valuetext',
+]);
+
+/**
  * Attributes LynxElement.setAttribute does more with than `__SetAttribute`:
- * `hidden` and `alt` become other attributes, `id` is `__SetID`,
- * `accessibility-traits` adds the runtime's own traits, and
+ * `hidden`, `alt` and the ARIA attributes become other attributes, `id` is
+ * `__SetID`, `accessibility-traits` adds the runtime's own traits, and
  * `enable-new-animator` makes the runtime end the element's animation when
  * Angular destroys it, which iOS's platform animator would otherwise keep
  * running. A static element with one stays an element of Angular's.
@@ -47,6 +61,7 @@ const SPECIAL_ATTRIBUTES: ReadonlySet<string> = new Set([
   'id',
   'accessibility-traits',
   'enable-new-animator',
+  ...ARIA_ATTRIBUTES,
 ]);
 
 /**

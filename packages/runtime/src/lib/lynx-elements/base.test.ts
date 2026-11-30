@@ -16,7 +16,7 @@ import {
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { By } from '@angular/platform-browser';
 import { LynxElementBase, templateAttributeValue } from './base';
-import { LynxList } from './list';
+import { LynxList, LynxListItem } from './list';
 import { LynxText } from './text';
 
 describe('LynxElementBase', () => {
@@ -245,6 +245,19 @@ describe('templateAttributeValue', () => {
       expect(templateAttributeValue(name, 'x')).toBeUndefined();
       expect(templateAttributeValue(name, '')).toBeUndefined();
     }
+  });
+
+  it("reads a list item's key as LynxListItem declares it, a number as a string", () => {
+    const inputs = getDirectiveDef(LynxListItem)!.inputs as Record<
+      string,
+      [string, number, ((value: unknown) => unknown) | null]
+    >;
+    const transform = inputs['item-key']![2]!;
+    for (const value of samples) {
+      expect(templateAttributeValue('item-key', value)).toBe(transform(value));
+    }
+    expect(templateAttributeValue('item-key', 42)).toBe('42');
+    expect(templateAttributeValue('item-key', 'a')).toBe('a');
   });
 
   it('passes an attribute no element directive declares as it is', () => {

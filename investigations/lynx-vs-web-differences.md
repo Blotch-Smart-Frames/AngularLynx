@@ -1331,6 +1331,29 @@ A second `__AddEvent()` for the same event name **replaces** the first. `Attribu
 
 ---
 
+## ARIA attributes reach no screen reader on iOS or Android
+
+### What you'd expect (web)
+
+`aria-label`, `role="button"`, `aria-hidden` and the ARIA states tell the screen reader what an element is. Angular Aria and the CDK's a11y package set them for you.
+
+### What Lynx does
+
+Lynx 4.1 reads none of them. Its accessibility props are its own (`LynxUI.m`'s `LYNX_PROP_DEFINE`s and `LynxBaseUI`/`LynxUI.java`'s `@LynxProp`s): `accessibility-label`, `-traits`, `-element`, `-value`, `-elements-hidden`, `-heading`, `-role-description`, `-status` and the rest. An `aria-label` was kept as an attribute and ignored. Lynx for Web's elements are DOM elements, so the browser reads ARIA there.
+
+What each has to map onto:
+
+- **iOS** turns each trait of a comma list into a `UIAccessibilityTraits` flag (`LynxConverter toAccessibilityTraits:`), sets `accessibilityValue`, and `accessibilityElementsHidden` for `accessibility-elements-hidden`. It ignores `accessibility-heading` and `accessibility-role-description`.
+- **Android** reads one trait, `none`, `image` or `button`, as a class name (`LynxAccessibilityHelper.LynxAccessibilityTraits`); `accessibility-role-description` of `switch`, `checkbox`, `image` or `progressbar` as that widget's class, any other text as the role's words (`CustomAccessibilityDelegateCompat`); `accessibility-heading` as `setAccessibilityHeading`; `accessibility-value` as `setStateDescription` (Android 11+); and `accessibility-elements-hidden` as `IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS`. It has no selected, disabled, checked or expanded state.
+
+### What AngularLynx does
+
+`LynxElement.setAttribute` gives the ARIA attributes with a true equivalent as Lynx's (`packages/runtime/src/lib/lynx-element/aria.ts`): `aria-label` → `accessibility-label`, `aria-hidden="true"` → `accessibility-elements-hidden`, `aria-valuetext` → `accessibility-value`, `aria-selected`/`aria-disabled` → the `selected`/`disabled` traits (merged as `[lynxAccessibilityTraits]`'s are, so iOS only), and `role` → traits, `accessibility-element`, and on Android `accessibility-heading` or a role description. The app's own Lynx attribute wins, whichever is set first. The ARIA attribute is still written, so `getAttribute()` reads it. A static element with one of them stays Angular's (the build plugin's `SPECIAL_ATTRIBUTES`), or the build would write it with `__SetAttribute` and skip the mapping. `aria-checked`, `aria-pressed`, `aria-expanded`, `aria-current`, `aria-valuenow`, the relationship attributes and the other roles stay unmapped: Lynx has nothing that means the same.
+
+On an Android 17 emulator with TalkBack on, reading `UiAutomation.getRootInActiveWindow()`, `accessibility-elements-hidden` (written directly, or from `aria-hidden`, with or without `flatten="false"`) took the element itself out of TalkBack's tree but left a `role="button"` inside it there, focusable. The XCTest tree on the iOS 27.0 Simulator left out the whole subtree.
+
+---
+
 ## `accessibility-traits` takes a comma list on iOS, and a single trait on Android
 
 ### What you'd expect (web)
@@ -4805,7 +4828,7 @@ The short stalls under `MOST_ON_TASM` were in one run only, and the scroll posit
 
 ---
 
-## Event objects have no `stopPropagation()` / `preventDefault()` on the background thread
+## Lynx's event objects have no `stopPropagation()` / `preventDefault()`, and stop an event only through a main-thread handler's result
 
 ### What you'd expect (web)
 
@@ -4827,11 +4850,13 @@ Propagation is controlled **statically** by the event prefix, not at runtime:
 
 There is also no default action to prevent, so `preventDefault()` has no meaning either.
 
+A main-thread handler can stop an event at runtime, though: `TouchEventHandler::HandleEventOperations` (`core/renderer/events/touch_event_handler.cc`) reads `eventReturnResult` from what a worklet handler returns, and skips every other element's handlers for bit 1 (`kStopPropagationBit`) and every remaining handler for bit 2 (`kStopImmediatePropagationBit`). That's how ReactLynx's main-thread scripts get `stopPropagation()` (`addEventMethodsIfNeeded` in its worklet runtime). Lynx for Web's web-core ignores the result, but hands every element on the event's path the same event object (`dispatch_event_by_path` in `event_apis.rs`).
+
 ### The fix in AngularLynx
 
-`LynxElement.addEventListener` (`packages/runtime/src/lib/lynx-element/lynx-element.ts`) wraps every handler. Before calling it, the wrapper adds no-op `stopPropagation`/`preventDefault`/`stopImmediatePropagation` shims to the event — but only when absent, so it never clobbers the real methods available in main-thread scripts. This gives Angular DOM parity: `$event.stopPropagation()` and return-`false` handlers no longer crash.
+Every AngularLynx handler is a main-thread worklet handler, so `$event.stopPropagation()` works as on the web (`packages/runtime/src/lib/lynx-element/propagation.ts`). Before the listeners run, `LynxElement`'s dispatch gives the event `stopPropagation()`, `stopImmediatePropagation()` and `preventDefault()` (one shared function each, which finds its event through `this`). A stop is kept for the dispatch that's running; the element's handler then returns `{ eventReturnResult: bits }`, and on Lynx for Web the next element's handler finds the event stopped and runs nothing. `stopImmediatePropagation()` also skips the element's later listeners. The document's and window's bubbling listeners don't hear a stopped event either (`GlobalEvents.stopBubbling`), and a capturing `document:` listener that stops one keeps it from the elements, since the page's `global-bind` handler runs first. `preventDefault()` does nothing.
 
-To actually stop propagation, use the `catch` prefix (`(catchtap)="..."`), not a runtime `stopPropagation()` call. Overlay components (`dialog`, `sheet`, `nav-drawer`, `alert-dialog`, `action-sheet`, `select`) use an empty `onPanelTap()` handler on a `catchtap` panel for exactly this reason — the `catch` prefix stops the tap from reaching the backdrop.
+The `catch` prefix still stops an event with no code. Overlay components (`dialog`, `sheet`, `nav-drawer`, `alert-dialog`, `action-sheet`, `select`) use an empty `onPanelTap()` handler on a `catchtap` panel, so the tap never reaches the backdrop. A `catch` leaves the document's listeners hearing the event, on the next timer, which a click-outside listener relies on.
 
 ---
 

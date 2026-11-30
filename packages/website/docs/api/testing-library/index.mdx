@@ -112,7 +112,7 @@ fireEvent.tap(element: Element, init?: Record<string, unknown>): boolean;
 
 Fires a Lynx event at `element`, which runs the handlers a device would, such as `(bindtap)`. The methods and their bindings are in the [Event reference](/api/testing-library/event-reference).
 
-- **Bubbling**: touch, mouse and key events go from `element` up to the page, as on a device, so a tap on a row reaches its card's `(click)`. A `(catch*)` handler runs and stops the event there, and `(capture-*)` handlers run first, from the page down. Other events, such as `scroll` and `input`, run only `element`'s own handler.
+- **Bubbling**: touch, mouse and key events go from `element` up to the page, as on a device, so a tap on a row reaches its card's `(click)`. A `(catch*)` handler, or one that calls `$event.stopPropagation()`, runs and stops the event there, and `(capture-*)` handlers run first, from the page down. Other events, such as `scroll` and `input`, run only `element`'s own handler.
 - **`init`**: properties to set on the event. `{ detail: { value: 'hi' } }` arrives as `$event.detail.value`.
 - **`init.bubbles`**: overrides whether the event goes up to the page. `{ bubbles: false }` keeps a tap on `element`.
 - **`init.eventType`**: fires at one kind of handler on `element` alone, such as `'catchEvent'` for its `(catch*)` handler.

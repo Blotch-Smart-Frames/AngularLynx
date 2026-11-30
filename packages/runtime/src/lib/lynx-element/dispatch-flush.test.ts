@@ -165,7 +165,8 @@ describe("iOS's scroll placeholder", () => {
     expect(flush).not.toHaveBeenCalled();
   });
 
-  it('gives every event without them the same no-op DOM methods', async () => {
+  it('gives every event without them the same DOM methods', async () => {
+    // Not three new functions per event: scroll comes on every frame.
     const element = await scrollView();
     element.addEventListener('bindscroll', () => {});
     const scroll = nativeHandler('scroll');
@@ -173,10 +174,15 @@ describe("iOS's scroll placeholder", () => {
     const second: Record<string, unknown> = { type: 'scroll' };
     scroll(first);
     scroll(second);
-    expect(first['stopPropagation']).toBe(second['stopPropagation']);
-    expect(first['preventDefault']).toBe(first['stopPropagation']);
-    expect(first['stopImmediatePropagation']).toBe(first['stopPropagation']);
-    expect((first['stopPropagation'] as () => unknown)()).toBeUndefined();
+    for (const name of [
+      'stopPropagation',
+      'stopImmediatePropagation',
+      'preventDefault',
+    ]) {
+      expect(typeof first[name]).toBe('function');
+      expect(first[name]).toBe(second[name]);
+    }
+    expect((first['preventDefault'] as () => unknown)()).toBeUndefined();
   });
 
   it("still brings the flush a list item's build left for later", async () => {

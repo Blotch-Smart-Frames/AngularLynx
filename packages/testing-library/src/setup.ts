@@ -254,12 +254,11 @@ lynxTestingEnv.switchToMainThread();
 // __AddEvent in the testing environment calls runWorklet(handler, [event]) when
 // an event handler is registered as type:'worklet'. AngularLynx registers all
 // event handlers this way (see LynxElement.addEventListener). runWorklet simply
-// invokes the callback — same as the polyfill in runtime.ts for the real device.
-(globalThis as any).runWorklet = (value: unknown, params: unknown[]) => {
-  if (typeof value === 'function') {
-    value(...params);
-  }
-};
+// invokes the callback and returns its result, as the polyfill in
+// global-callbacks.ts does on a device, where Lynx reads the stop bits a
+// listener's stopPropagation() sets from it (see fire-event.ts's deliver()).
+(globalThis as any).runWorklet = (value: unknown, params: unknown[]) =>
+  typeof value === 'function' ? value(...params) : undefined;
 
 // ─── Missing PAPI polyfills ──────────────────────────────────────────────────
 

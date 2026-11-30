@@ -70,19 +70,39 @@ describe('EventsDemo', () => {
     destroyDemo = destroy;
 
     // A tap on the "Bubbles" child fires its own handler AND bubbles to the
-    // outer handler; the "Stops" child (catchtap) only fires its own.
+    // outer handler; the "Stopped" and "Caught" children only fire their own.
     instance.onBubbleTap();
     instance.onOuterTap();
+    instance.onStopTap(new Event('tap'));
     instance.onCatchTap();
 
     expect(instance.bubbleCount()).toBe(1);
     expect(instance.outerCount()).toBe(1);
+    expect(instance.stopCount()).toBe(1);
     expect(instance.catchCount()).toBe(1);
 
     instance.resetPropagation();
     expect(instance.outerCount()).toBe(0);
     expect(instance.bubbleCount()).toBe(0);
+    expect(instance.stopCount()).toBe(0);
     expect(instance.catchCount()).toBe(0);
+  });
+
+  it('bubbles a tap to the outer view unless the child stops it', async () => {
+    const { instance, container, destroy } = await renderOnce(EventsDemo);
+    destroyDemo = destroy;
+    const { getByText } = getQueriesForElement(container as HTMLElement);
+
+    fireEvent.tap(getByText('Bubbles').parentElement!);
+    expect(instance.bubbleCount()).toBe(1);
+    expect(instance.outerCount()).toBe(1);
+
+    // $event.stopPropagation(), and (catchtap): the outer view hears neither.
+    fireEvent.tap(getByText('Stopped').parentElement!);
+    fireEvent.tap(getByText('Caught').parentElement!);
+    expect(instance.stopCount()).toBe(1);
+    expect(instance.catchCount()).toBe(1);
+    expect(instance.outerCount()).toBe(1);
   });
 
   it('separates long press from tap on the same area', async () => {

@@ -1,6 +1,6 @@
 # Handling taps and events
 
-[Lynx](/guide/glossary#lynx) elements fire native events: taps, touches, scrolls and text input. You bind them with Angular's `(event)` syntax, using Lynx names such as `(bindtap)`.
+[Lynx](/guide/glossary#lynx) elements fire native events: taps, touches, scrolls and text input. You bind them with Angular's `(event)` syntax: a DOM name such as `(click)` where Lynx sends that event, or a Lynx name such as `(bindtap)`.
 
 <Go example="element-event-handling" defaultFile="src/app/app.ts" />
 
@@ -15,7 +15,7 @@ import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
   imports: [LYNX_ELEMENTS],
   template: `
     @for (color of colors; track color) {
-      <view class="rounded-lg bg-card p-4" (bindtap)="selected.set(color)">
+      <view class="rounded-lg bg-card p-4" (click)="selected.set(color)">
         <text class="text-foreground">{{ color }}</text>
       </view>
     }
@@ -28,9 +28,9 @@ export class ColorPicker {
 }
 ```
 
-- **`bindtap` is Lynx's click.** It fires when a finger presses and lifts without moving far. In the [web preview](/guide/glossary#web-preview), a mouse click fires it too.
-- **`(click)` works too.** It runs on a tap, like `(bindtap)`, as Lynx for Web maps the two. That's how Angular's `routerLink` navigates on a tap. Other DOM event names work where Lynx sends the same event: see [DOM event names](#dom-event-names).
-- **Pass values as arguments.** `(bindtap)="select(item)"` is simpler than reading the item back from the event.
+- **`(click)` runs on a tap.** It fires when a finger presses and lifts without moving far, and bubbles as on the web. In the [web preview](/guide/glossary#web-preview), a mouse click fires it too. That's also how Angular's `routerLink` navigates on a tap.
+- **`(bindtap)` is Lynx's own name for it.** The two are the same event, as Lynx for Web maps them, so use either. Other DOM event names work where Lynx sends the same event: see [DOM event names](#dom-event-names).
+- **Pass values as arguments.** `(click)="select(item)"` is simpler than reading the item back from the event.
 - **Handlers run on the [main thread](/guide/glossary#main-thread)**, inside the native event. Do anything there you'd do on the web: change signals, navigate, open overlays, start animations. See [Threads](/guide/concepts/threads).
 
 ## DOM event names
@@ -55,7 +55,7 @@ Other DOM names, such as `(mousedown)`, `(keydown)` or `(submit)`, never run, an
 ## Several handlers on one element
 
 ```angular-html
-<view routerLink="/orders/1042" (bindtap)="track('order')">
+<view routerLink="/orders/1042" (click)="track('order')">
   <text>Order #1042</text>
 </view>
 ```
@@ -65,15 +65,20 @@ An element can have as many handlers for an event as you like, as on the web: he
 ## Stop an event from bubbling
 
 ```angular-html
-<view class="h-full w-full bg-black/50" (bindtap)="close()">
-  <!-- catchtap keeps taps on the panel from reaching the backdrop -->
-  <view class="rounded-lg bg-background p-6" (catchtap)="noop()">
-    <text>Tapping here doesn't close the dialog.</text>
+<view class="flex-row items-center p-4" (click)="open(item)">
+  <text class="flex-1">{{ item.name }}</text>
+  <!-- Deleting the row doesn't also open it -->
+  <view class="p-2" (click)="remove(item); $event.stopPropagation()">
+    <text>Delete</text>
   </view>
 </view>
 ```
 
-The prefix on the event name decides how the event travels:
+**`$event.stopPropagation()` works as on the web for a tap, a touch event and the other events Lynx sends.** The element's other handlers all run, and the event propagates no further: no ancestor's handler runs after it, and a bubbling `document:` or `window:` listener doesn't hear it. Listeners that ran before it, an ancestor's `capture-` handler or a capturing `document:` one, have heard it already, and a capturing `document:` listener that calls it keeps the event from the elements. `$event.stopImmediatePropagation()` also skips the element's handlers that come after it. Call them while the handler runs, not after an `await`. On these events `preventDefault()` does nothing, since Lynx has no default action to prevent.
+
+**Pointer events are the exception on iOS and Android.** Lynx has no pointer events, so each element with a `(pointerdown)` or another pointer listener makes its own from its own touches, and so do `document:` and `window:`. Their `stopPropagation()` therefore reaches no other listener's pointer event: a child's doesn't keep its parent's pointer listener, or a `document:` or `window:` one, from hearing the pointer, and a capturing `document:` pointer listener's doesn't keep it from the elements. To stop a touch from reaching other elements, stop its touch event or tap instead. `stopImmediatePropagation()` still skips the element's own later pointer listeners, and `preventDefault()` sets `defaultPrevented`, with nothing to prevent. In the web preview, pointer listeners get the browser's own pointer events, whose `stopPropagation()` and `preventDefault()` work as in a browser.
+
+Lynx also has its own way, in the event's name. The prefix decides how the event travels:
 
 | Prefix          | Behavior                                 | Example                        |
 | --------------- | ---------------------------------------- | ------------------------------ |
@@ -82,8 +87,18 @@ The prefix on the event name decides how the event travels:
 | `capture-bind`  | Handles it on the way down, then bubbles | `(capture-bindtap)="onTap()"`  |
 | `capture-catch` | Handles it on the way down, then stops   | `(capture-catchtap)="onTap()"` |
 
-- **Use `catch`, not `$event.stopPropagation()`.** Lynx sets propagation by the prefix. AngularLynx turns `stopPropagation()` and `preventDefault()` into harmless no-ops so web-style code doesn't crash, but they don't stop anything.
-- **A `catch` handler can be empty.** The prefix alone stops the event, so `(catchtap)="noop()"` with an empty method is a common pattern.
+```angular-html
+<view class="h-full w-full bg-black/50" (click)="close()">
+  <!-- catchtap keeps taps on the panel from reaching the backdrop -->
+  <view class="rounded-lg bg-background p-6" (catchtap)="noop()">
+    <text>Tapping here doesn't close the dialog.</text>
+  </view>
+</view>
+```
+
+- **`catch` stops every time, without code.** The prefix alone stops the event, so `(catchtap)="noop()"` with an empty method is a common pattern for a panel over a backdrop. `stopPropagation()` decides as the handler runs, so it can stop some taps and not others.
+- **`catch` leaves `document:` and `window:` listeners hearing it,** on the next timer, so a click-outside listener still sees a tap inside a panel. `stopPropagation()` hides the event from their bubbling listeners, as a browser does.
+- **Both stop it natively,** so a handler Lynx runs for an ancestor, such as a [main-thread script](/guide/main-thread/), doesn't run either. On iOS and Android, Lynx skips the other elements' handlers when one returns its stop result, which AngularLynx returns for a handler that called `stopPropagation()`. In the [web preview](/guide/glossary#web-preview), AngularLynx skips them itself.
 
 ## Read the event object
 
@@ -173,7 +188,7 @@ Each element's page under [API → Elements](/api/elements/view) lists all its e
 
 | Use                                            | For                                                                                                                        |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `bindtap` and `bindlongpress`                  | Buttons, list rows, anything you press. Start here.                                                                        |
+| `(click)` and `bindlongpress`                  | Buttons, list rows, anything you press. Start here.                                                                        |
 | [Gestures](/guide/gestures/) (`[lynxGesture]`) | Drags and swipes, or several interactions on one element that must not clash, such as a drag that shouldn't count as a tap |
 | Touch events (`bindtouchstart`…)               | Raw finger positions, such as a pressed state or a custom drawing pad                                                      |
 | [Main-thread scripts](/guide/main-thread/)     | Moving an element on every frame with no lag                                                                               |

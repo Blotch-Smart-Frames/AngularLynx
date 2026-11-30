@@ -208,8 +208,10 @@ const FRAME = 16;
 const WARM_UP_DELAY = 1000;
 
 /**
- * The panel's opacity while it's drawn unseen (see #warmUp): low enough not
- * to show over the page, and above 0, which Android doesn't draw at all.
+ * The backdrop's opacity while the sheet is drawn unseen (see #warmUp): low
+ * enough not to show over the page, and above 0, which Android doesn't draw
+ * at all. The backdrop fades in as the sheet opens, so Android draws it, and
+ * the panel in it, into a layer the size of the screen, as here.
  */
 const WARM_UP_OPACITY = '0.01';
 
@@ -219,6 +221,13 @@ const WARM_UP_OPACITY = '0.01';
  * sheet's.
  */
 const warmedUp = new WeakSet<ApplicationRef>();
+
+/**
+ * The sheet waiting to draw itself unseen in each app (see WARM_UP_DELAY),
+ * so that no other schedules it meanwhile. One destroyed before its time
+ * gives the claim up, and the next sheet drawn schedules it instead.
+ */
+const warmingUp = new WeakMap<ApplicationRef, UiBottomSheet>();
 
 /**
  * The platform, as SystemInfo names it, or undefined where there's no
@@ -981,7 +990,6 @@ export class UiBottomSheet implements OnDestroy {
    * slides in and out, unless Reduce Motion keeps it from sliding.
    */
   #panelOpacity(): string {
-    if (this.warming()) return WARM_UP_OPACITY;
     const sliding =
       this.look() !== 'glass' &&
       !this.#calm() &&
@@ -1001,7 +1009,7 @@ export class UiBottomSheet implements OnDestroy {
     const clearing =
       this.#motion() === 'shrink' || (this.#dimsByColor() && this.#leaving());
     const revealed =
-      this.#presented() && !clearing
+      (this.#presented() || this.warming()) && !clearing
         ? Math.max(0, 1 - offset / BACKDROP_CLEAR_DISTANCE)
         : 0;
     return `rgba(0, 0, 0, ${BACKDROP_DIM[this.look()] * revealed})`;
@@ -1013,10 +1021,9 @@ export class UiBottomSheet implements OnDestroy {
    * color instead (see backdropStyle).
    */
   #backdropOpacity(): string {
+    if (this.warming()) return WARM_UP_OPACITY;
     const hidden =
-      !this.warming() &&
-      !this.#dimsByColor() &&
-      (this.#leaving() || !this.#presented());
+      !this.#dimsByColor() && (this.#leaving() || !this.#presented());
     return hidden ? '0' : '1';
   }
 
@@ -1430,6 +1437,8 @@ export class UiBottomSheet implements OnDestroy {
   ngOnDestroy(): void {
     for (const timer of this.#timers) clearTimeout(timer);
     for (const cancel of this.#frames) cancel();
+    // Its warm-up won't happen: the next sheet drawn may schedule it.
+    if (warmingUp.get(this.#app) === this) warmingUp.delete(this.#app);
   }
 
   /**
@@ -1480,21 +1489,33 @@ export class UiBottomSheet implements OnDestroy {
 
   /**
    * On Android, a while after the first sheet in the app is drawn (see
-   * WARM_UP_DELAY), draws it once where it opens, unseen. A sheet's first
-   * opening in a process paid for its window's first showing and for the
-   * first drawing of its panel's rounded corners and shadow, and made the
-   * first frames of its slide late; one opened again in the same process is
-   * on time. Paid here, the first opening costs what any other does.
+   * WARM_UP_DELAY), draws it once where it opens, unseen. The first time a
+   * process draws the fading backdrop's layer, the size of the screen, with
+   * the panel's rounded corners and shadow in it, Android's RenderThread
+   * takes 20 to 25ms over one frame, and the first frames of the slide were
+   * late; a sheet opened again in the same process is on time. Paid here,
+   * the first opening costs what any other does.
    */
   protected readonly scheduleWarmUp = afterNextRender(() => {
-    if (warmedUp.has(this.#app) || this.#platform !== 'Android') return;
-    warmedUp.add(this.#app);
-    this.#later(() => this.#warmUp(), WARM_UP_DELAY);
+    if (
+      warmedUp.has(this.#app) ||
+      warmingUp.has(this.#app) ||
+      this.#platform !== 'Android'
+    ) {
+      return;
+    }
+    warmingUp.set(this.#app, this);
+    this.#later(() => {
+      warmingUp.delete(this.#app);
+      warmedUp.add(this.#app);
+      this.#warmUp();
+    }, WARM_UP_DELAY);
   });
 
   /**
-   * Shows the overlay with the panel at its first detent, nearly
-   * transparent and taking no touches, until it's been drawn, then hides it.
+   * Shows the overlay with the panel at its first detent, in a backdrop
+   * faded nearly out (see WARM_UP_OPACITY) and taking no touches, until it's
+   * been drawn, then hides it.
    * An opening that comes meanwhile takes over (see #doOpen).
    */
   #warmUp(): void {

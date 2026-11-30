@@ -223,6 +223,13 @@ const WARM_UP_OPACITY = '0.01';
 const warmedUp = new WeakSet<ApplicationRef>();
 
 /**
+ * The sheet waiting to draw itself unseen in each app (see WARM_UP_DELAY),
+ * so that no other schedules it meanwhile. One destroyed before its time
+ * gives the claim up, and the next sheet drawn schedules it instead.
+ */
+const warmingUp = new WeakMap<ApplicationRef, UiBottomSheet>();
+
+/**
  * The platform, as SystemInfo names it, or undefined where there's no
  * SystemInfo to read, such as in unit tests, where LynxSystemInfo throws.
  */
@@ -1430,6 +1437,8 @@ export class UiBottomSheet implements OnDestroy {
   ngOnDestroy(): void {
     for (const timer of this.#timers) clearTimeout(timer);
     for (const cancel of this.#frames) cancel();
+    // Its warm-up won't happen: the next sheet drawn may schedule it.
+    if (warmingUp.get(this.#app) === this) warmingUp.delete(this.#app);
   }
 
   /**
@@ -1488,9 +1497,19 @@ export class UiBottomSheet implements OnDestroy {
    * the first opening costs what any other does.
    */
   protected readonly scheduleWarmUp = afterNextRender(() => {
-    if (warmedUp.has(this.#app) || this.#platform !== 'Android') return;
-    warmedUp.add(this.#app);
-    this.#later(() => this.#warmUp(), WARM_UP_DELAY);
+    if (
+      warmedUp.has(this.#app) ||
+      warmingUp.has(this.#app) ||
+      this.#platform !== 'Android'
+    ) {
+      return;
+    }
+    warmingUp.set(this.#app, this);
+    this.#later(() => {
+      warmingUp.delete(this.#app);
+      warmedUp.add(this.#app);
+      this.#warmUp();
+    }, WARM_UP_DELAY);
   });
 
   /**

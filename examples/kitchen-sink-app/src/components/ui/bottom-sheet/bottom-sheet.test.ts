@@ -603,6 +603,26 @@ class DetentHost {
 class TwoSheets {}
 
 /**
+ * Two sheets an app shows one after the other, for a warm-up its first
+ * sheet didn't live to do.
+ */
+@Component({
+  imports: [UiBottomSheet, LYNX_ELEMENTS],
+  template: `
+    @if (first()) {
+      <ui-bottom-sheet><text>First</text></ui-bottom-sheet>
+    }
+    @if (second()) {
+      <ui-bottom-sheet><text>Second</text></ui-bottom-sheet>
+    }
+  `,
+})
+class SheetsInTurn {
+  readonly first = signal(true);
+  readonly second = signal(false);
+}
+
+/**
  * How long after it's first drawn a sheet on Android draws itself unseen
  * (see #warmUp).
  */
@@ -1279,13 +1299,14 @@ describe('UiBottomSheet detents and glass variant', () => {
         transform: style(sheet.panel, 'transform'),
         opacity: style(sheet.panel, 'opacity'),
         height: style(sheet.panel, 'height'),
-        // The backdrop shows the panel, clear; a screen reader isn't held.
+        // The backdrop's fade and dim, and whether a screen reader is held
+        // in the panel.
         backdrop: style(sheet.backdrop, 'opacity'),
         dim: style(sheet.backdrop, 'background-color'),
         exclusive: sheet.panel.getAttribute('accessibility-exclusive-focus'),
       });
 
-      it('draws itself where it opens, nearly transparent and taking no touches, then hides', async () => {
+      it('draws itself where it opens, in a backdrop faded nearly out, taking no touches, then hides', async () => {
         const sheet = await renderDetents(ANDROID);
         await layOut(sheet);
         await after(WARM_UP - 100);
@@ -1306,10 +1327,10 @@ describe('UiBottomSheet detents and glass variant', () => {
           passThrough: 'true',
           ignoreFocus: 'true',
           transform: 'translateY(0px)',
-          opacity: '0.01',
+          opacity: '0.8',
           height: `${MEDIUM}px`,
-          backdrop: '1',
-          dim: 'rgba(0, 0, 0, 0)',
+          backdrop: '0.01',
+          dim: 'rgba(0, 0, 0, 0.32)',
           exclusive: 'false',
         });
         expect(warmState(sheet)).toEqual({
@@ -1429,6 +1450,45 @@ describe('UiBottomSheet detents and glass variant', () => {
           expect(shown).not.toContain('true');
           componentRef.destroy();
         }
+      });
+
+      it('is left to the next sheet when the first is gone before its time, and not done again', async () => {
+        vi.stubGlobal('SystemInfo', ANDROID);
+        const { container, componentRef } = await render(SheetsInTurn, {
+          providers: [
+            { provide: LynxAccessibilitySettings, useValue: settings },
+          ],
+        });
+        await waitForUpdate();
+        await after(WARM_UP - 500);
+        // The first sheet is destroyed before its warm-up, and a second one
+        // drawn: the second one warms up a second after it was drawn.
+        componentRef.instance.first.set(false);
+        componentRef.instance.second.set(true);
+        await waitForUpdate();
+        await untilWarm();
+        const second = container.querySelector('overlay')!;
+        expect(second.getAttribute('visible')).toBe('true');
+        // Not laid out: it waits for the screen as long as it does, then
+        // hides (see 'draws at its content height…').
+        await after(16 * FRAME);
+        expect(second.getAttribute('visible')).toBe('false');
+
+        // Done once: a sheet drawn after it doesn't again.
+        componentRef.instance.first.set(true);
+        await waitForUpdate();
+        const shown: (string | null)[] = [];
+        const first = [...container.querySelectorAll('overlay')].find(
+          (overlay) => overlay !== second,
+        )!;
+        const observer = new MutationObserver(() =>
+          shown.push(first.getAttribute('visible')),
+        );
+        observer.observe(first, { attributes: true });
+        await untilWarm();
+        await after(4 * FRAME);
+        observer.disconnect();
+        expect(shown).not.toContain('true');
       });
 
       it('happens once in an app, for the first of its sheets', async () => {

@@ -2321,10 +2321,15 @@ export class LynxElement implements BaseLynxElement {
    */
   get classList(): LynxClassList {
     return {
+      // Native's list while the element doesn't know all of it (see
+      // #nativeClasses), as for an element a server render's snapshot made;
+      // nothing waits to reach native then.
       contains: (name) =>
-        this.#classesListed
-          ? hasClassName(this.#classes, name)
-          : splitClasses(this.#classes).includes(name),
+        this.#nativeClasses === false
+          ? __GetClasses(this.element).includes(name)
+          : this.#classesListed
+            ? hasClassName(this.#classes, name)
+            : splitClasses(this.#classes).includes(name),
       add: (...names) => {
         for (const name of names) this.addClass(name);
       },

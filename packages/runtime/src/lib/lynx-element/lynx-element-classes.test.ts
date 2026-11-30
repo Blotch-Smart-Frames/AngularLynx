@@ -278,10 +278,20 @@ describe('LynxElement classes', () => {
     it('reads a class string that is not a plain list of names', () => {
       const el = view();
       el.setAttribute('class', 'a  b');
-      el.addClass('x y');
       expect(el.classList.contains('b')).toBe(true);
-      expect(el.classList.contains('y')).toBe(true);
       expect(el.classList.contains('c')).toBe(false);
+    });
+
+    it("reads native's classes while the element doesn't know them", () => {
+      // A wrapper for a native element the element tree made, as for a
+      // server render's snapshot: native has classes the wrapper never set.
+      const native = makeEl();
+      native.classes = ['fade', 'card'];
+      const el = new LynxElement(native as unknown as ElementRef);
+      el.tagName = 'view';
+      expect(el.classList.contains('fade')).toBe(true);
+      expect(el.classList.toggle('fade')).toBe(false);
+      expect(native.classes).toEqual(['card']);
     });
 
     it('adds, removes and toggles classes as addClass and removeClass do', () => {

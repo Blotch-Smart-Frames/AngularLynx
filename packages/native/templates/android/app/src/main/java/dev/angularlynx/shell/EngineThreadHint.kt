@@ -19,7 +19,7 @@ import java.io.File
  * frequency from how busy the thread has been, so each burst starts on a
  * core that's slow, and most are over before the scheduler has caught up. On
  * a Pixel 9 Pro Fold a push ran at an average of 1.2 GHz on a phone whose
- * cores reach 3.1, and took 45 ms from the tap's handler to the page's first
+ * cores reach 3.1, and took 44 ms from the tap's handler to the page's first
  * render. The UI thread and RenderThread don't have this problem: Android
  * keeps a performance hint session for them itself.
  *
@@ -29,7 +29,7 @@ import java.io.File
  * Nothing here can time the engine thread's work, so the target is a frame
  * and each report says the last work took two, at the moments its longest
  * work starts: a finger going down, moving and lifting. With it the same
- * push took 23 ms. The reports stop when the touches do, and the system
+ * push took 22 ms. The reports stop when the touches do, and the system
  * lets the thread back down by itself.
  *
  * Android 12 and later. A phone whose system has no such sessions gives
@@ -60,7 +60,10 @@ class EngineThreadHint(context: Context) {
      * Reports for a touch `event` the activity is about to dispatch: always
      * for a finger going down or lifting, where a press, a tap or a swipe's
      * end starts the engine thread's work, and for a move no more often than
-     * the system reads reports, for the handlers a drag runs.
+     * the system reads reports, for the handlers a drag runs. Reporting only
+     * when a finger goes down pushed a page as fast, but over a scroll of
+     * a long list the engine thread then ran 10% longer, for no measurable
+     * saving in energy.
      */
     fun touched(event: MotionEvent) {
         val now = SystemClock.uptimeMillis()

@@ -1529,8 +1529,8 @@ describe('EngineThreadHint', () => {
     );
 
   // Lynx's engine thread works in bursts, which Android's scheduler starts
-  // on a slow core: on a Pixel 9 Pro Fold a push took 45 ms from the tap's
-  // handler to the page's first render without the session and 23 ms with it.
+  // on a slow core: on a Pixel 9 Pro Fold a push took 44 ms from the tap's
+  // handler to the page's first render without the session and 22 ms with it.
   it("keeps a performance hint session for Lynx's engine thread, reported over its target", () => {
     const source = shell('EngineThreadHint.kt');
     // Lynx's own name for the thread, which the session's ids are found by.

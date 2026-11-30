@@ -2357,8 +2357,28 @@ export class LynxElement implements BaseLynxElement {
     return matchedAnimationTimingFor(
       property,
       this.#ruleTokens(),
-      this.#ancestorTokens(),
+      this.#animationAncestorTokens(),
     );
+  }
+
+  /**
+   * The tokens of this element's ancestors, nearest first, as Lynx matches
+   * the rules that animate it: by the tree its CSS sees, anonymous `<text>`s
+   * included, which the build's selectors match through (see the build
+   * plugin's type-selectors.ts). An element a server render's snapshot made
+   * has no runtime parent, so its ancestors are read up the native tree, as
+   * a `<q>`'s are (see #quoteParent).
+   */
+  #animationAncestorTokens(): (index: number) => Set<string> | undefined {
+    const ancestors: Set<string>[] = [];
+    let next = this.#quoteParent();
+    return (index) => {
+      while (ancestors.length <= index && next) {
+        ancestors.push(next.#styleTokens());
+        next = next.#quoteParent();
+      }
+      return ancestors[index];
+    };
   }
 
   /**

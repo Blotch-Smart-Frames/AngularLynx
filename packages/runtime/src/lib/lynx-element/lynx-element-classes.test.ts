@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ElementRef } from '../types/lynx';
 import { LynxElement } from './lynx-element';
+import { resetStyleIndex } from './text-flow';
 
 type FakeEl = {
   id: number;
@@ -317,5 +318,32 @@ describe('LynxElement classes', () => {
 
   it('has no Web Animations API animations', () => {
     expect(view().getAnimations()).toEqual([]);
+  });
+
+  // A server render's snapshot gives its elements native parents but no
+  // runtime ones (see LynxHydrateDocument), and Lynx matches `.card > .fade`
+  // by the native tree.
+  it('reads an animation timing that requires an ancestor from the native tree', () => {
+    (globalThis as Record<string, unknown>)['__angularLynxStyleIndex'] = {
+      rules: [],
+      animations: [[['fade'], [['>', ['card']]], 1, '300ms', 2000, 0, 0]],
+    };
+    resetStyleIndex();
+    try {
+      const card = view();
+      card.addClass('card');
+      const fade = view();
+      fade.addClass('fade');
+      const g = globalThis as Record<string, (...args: unknown[]) => void>;
+      g['__AppendElement']!(card.element, fade.element);
+      expect(fade.animationTiming('animation-duration')).toBe('300ms');
+      // And once the runtime knows the parent, from it.
+      const other = view();
+      other.appendChild(fade);
+      expect(fade.animationTiming('animation-duration')).toBeUndefined();
+    } finally {
+      delete (globalThis as Record<string, unknown>)['__angularLynxStyleIndex'];
+      resetStyleIndex();
+    }
   });
 });

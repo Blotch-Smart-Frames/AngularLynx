@@ -581,7 +581,7 @@ function setContactsPermission(
 Steer [`LynxContacts`](/api/angular-lynx/contacts), whose two native modules the setup fakes. Each test starts with an empty address book, no picker open, and a person who hasn't been asked: the first `getAll()` asks, and they allow it. A `FakeContact` is a `name`, with any of `id`, `phones`, `emails` and `postalAddresses`.
 
 - **`answerContactPicker()`** closes the open picker as the person would, or queues the answer for the next one; `null` closes it without picking. It picks as the phones do, for the `select` the app asked for:
-  - **`phone`** or **`email`**: one of the contact's numbers or addresses, its first or `value`. It throws for a contact without one, which the real picker won't let the person tap.
+  - **`phone`** or **`email`**: one of the contact's numbers or addresses, its first or `value`. It throws for a contact without one, which the real picker won't let the person tap. A queued answer can't throw in the spec, so the picker it answers fails instead, with a `ContactsError` of code `failed` whose message says why.
   - **`contact`**: the whole contact, as iOS hands it over (and Android, to an app that may read the address book). Pass `nameOnly: true` to answer as Android does for an app that can't: the id and name, with empty lists.
 - **`failContactPicker()`** ends the open picker, or the next one, with a `ContactsError` of that code.
 - **`contactPicker()`** says whether a picker is open, and what it asked the person to pick.

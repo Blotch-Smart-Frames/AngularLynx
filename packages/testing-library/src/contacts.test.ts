@@ -208,6 +208,23 @@ describe('the contact picker', () => {
     ).toBeInTheDocument();
   });
 
+  it("fails a picker with the answer's own error when the answer given before it opens couldn't be picked", async () => {
+    answerContactPicker({ name: 'Grace' });
+    answerContactPicker(ADA);
+    const { componentRef } = await render(InviteFriend);
+    const failed = componentRef.instance.contacts.pick({ select: 'email' });
+    await expect(failed).rejects.toThrow(
+      /Grace for a picker of email addresses, but it has none/,
+    );
+    await expect(failed).rejects.toMatchObject({ code: 'failed' });
+    // The next picker takes the next answer.
+    fireEvent.tap(screen.getByText('Pick a number'));
+    await settle();
+    expect(
+      screen.getByText('Picked Ada Lovelace | +44 20 7946 0000'),
+    ).toBeInTheDocument();
+  });
+
   it('rejects a second picker while one is open, and fails as failContactPicker() says', async () => {
     await render(InviteFriend);
     fireEvent.tap(screen.getByText('Pick a contact'));

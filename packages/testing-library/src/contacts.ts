@@ -164,7 +164,17 @@ export const installContactsModule = (threadGlobals: {
       }
       const answer = state.queued.shift();
       if (answer) {
-        done(answer(select));
+        let result: object;
+        try {
+          result = answer(select);
+        } catch (error) {
+          // An answer given before the picker opened is only checked now,
+          // in the app's call. Thrown here, the runtime would read it as a
+          // host without the module and reject with `unavailable`, so the
+          // spec would never see what was wrong with its answer.
+          result = failure('failed', (error as Error).message);
+        }
+        done(result);
         return;
       }
       state.open = { select, done };
@@ -305,7 +315,9 @@ export const addContact = (
  * - `select: 'phone'` or `'email'`: one of the contact's numbers or
  *   addresses, its first or `options.value`, which is all the app gets
  *   besides its name. It throws for a contact without one, which the
- *   system's picker wouldn't let the person tap.
+ *   system's picker wouldn't let the person tap. Given before the picker
+ *   opens, it can't throw in the spec, so the picker fails instead, with a
+ *   `ContactsError` whose code is `failed` and whose message says why.
  * - `select: 'contact'`: the whole contact, as iOS hands it over, or with
  *   `options.nameOnly`, its id and name alone, as Android's picker hands it
  *   to an app that can't read the address book.

@@ -18,19 +18,19 @@ Import `LYNX_ELEMENTS`, which includes the value accessors for `<input>` and `<t
 
 Lynx has only `<input>` and `<textarea>`: no checkbox, radio or select element. For those, use the UI components. Every control below binds to all three APIs (`[formField]`, `[formControl]`/`formControlName` and `[(ngModel)]`).
 
-| Control                                                                                 | Value               | Touched when           |
-| --------------------------------------------------------------------------------------- | ------------------- | ---------------------- |
-| `<input>`, `<textarea>`                                                                 | `string`            | It loses focus         |
-| `<input type="number">`, `type="digit"`                                                 | `number \| null`    | It loses focus         |
-| [Input](/dolan/input), [Textarea](/dolan/textarea), [Search Field](/dolan/search-field) | `string`            | It loses focus         |
-| [Switch](/dolan/switch), [Checkbox](/dolan/checkbox)                                    | `boolean`           | It's tapped or dragged |
-| [Radio Group](/dolan/radio-group)                                                       | `string`            | An item is chosen      |
-| [Toggle Group](/dolan/toggle)                                                           | `string[]`          | An item is pressed     |
-| [Select](/dolan/select)                                                                 | `string`            | Its sheet closes       |
-| [Multi-select](/dolan/multi-select)                                                     | `readonly string[]` | Its sheet closes       |
-| [Date Picker](/dolan/date-picker)                                                       | `Date \| null`      | Its sheet closes       |
-| [Calendar](/dolan/calendar)                                                             | `Date \| null`      | A day is picked        |
-| [Slider](/dolan/slider)                                                                 | `number`            | A drag or tap ends     |
+| Control                                                                                 | Value               | Touched when                                 |
+| --------------------------------------------------------------------------------------- | ------------------- | -------------------------------------------- |
+| `<input>`, `<textarea>`                                                                 | `string`            | It loses focus                               |
+| `<input type="number">`, `type="digit"`                                                 | `number \| null`    | It loses focus                               |
+| [Input](/dolan/input), [Textarea](/dolan/textarea), [Search Field](/dolan/search-field) | `string`            | It loses focus                               |
+| [Switch](/dolan/switch), [Checkbox](/dolan/checkbox)                                    | `boolean`           | It's tapped or dragged                       |
+| [Radio Group](/dolan/radio-group)                                                       | `string`            | An item is chosen                            |
+| [Toggle Group](/dolan/toggle)                                                           | `string[]`          | An item is pressed, or its indicator dragged |
+| [Select](/dolan/select)                                                                 | `string`            | Its sheet closes                             |
+| [Multi-select](/dolan/multi-select)                                                     | `readonly string[]` | Its sheet closes                             |
+| [Date Picker](/dolan/date-picker)                                                       | `Date \| null`      | Its sheet closes                             |
+| [Calendar](/dolan/calendar)                                                             | `Date \| null`      | A day is picked                              |
+| [Slider](/dolan/slider)                                                                 | `number`            | A drag or tap ends                           |
 
 - **Touched** is when a form shows its errors. A phone's switch or select never takes the focus, so each control marks itself touched when the person is done with it.
 - **A single [Toggle](/dolan/toggle) isn't a form control.** Its state is `pressed`, not `value` or `checked`. Use a Switch or a Checkbox in a form.
@@ -53,6 +53,11 @@ import { UiSwitch } from '../components/ui/switch';
     }
 
     <input placeholder="Age" type="number" [formField]="signUp.age" />
+    @if (signUp.age().touched() && signUp.age().errors()[0]; as error) {
+      <text class="text-destructive">{{
+        error.kind === 'parse' ? 'Enter a number' : error.message
+      }}</text>
+    }
 
     <ui-switch accessibility-label="News" [formField]="signUp.news" />
 
@@ -70,8 +75,8 @@ export class SignUp {
 
   readonly signUp = form(this.#model, (s) => {
     required(s.email, { message: 'Enter your email' });
-    required(s.age);
-    min(s.age, 18);
+    required(s.age, { message: 'Enter your age' });
+    min(s.age, 18, { message: 'You must be 18 or over' });
   });
 
   send(): void {
@@ -97,7 +102,7 @@ A `type="number"` or `type="digit"` field gives its form a **number**, and `null
 <input type="number" placeholder="Age" [formField]="profile.age" />
 ```
 
-- **Text that isn't a number** (`1,5`, or a lone `-`) leaves the value as it was and puts a `parse` error on the field.
+- **Text that isn't a number** (`1,5`, a lone `-`, `0x10` or `Infinity`: anything but a finite decimal, as a web number field takes) leaves the value as it was and puts a `parse` error on the field. It has no message: show one of your own for `error.kind === 'parse'`, as the example above does.
 - **A field bound to a string keeps strings.** A `FormControl('')` or a `string` field on a `type="number"` field still gets `'42'`. Give it a `number | null` to get numbers.
 - **Reactive forms differ from the web here.** On the web, a reactive control on a number field gets numbers whatever it started as. Here, start it as a number or `null`: `new FormControl<number | null>(null)`.
 - The Input UI component holds a string. Use `<input type="number">` for a number field.

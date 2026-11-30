@@ -225,9 +225,17 @@ const warmedUp = new WeakSet<ApplicationRef>();
 /**
  * The sheet waiting to draw itself unseen in each app (see WARM_UP_DELAY),
  * so that no other schedules it meanwhile. One destroyed before its time
- * gives the claim up, and the next sheet drawn schedules it instead.
+ * hands the claim to another of the app's drawn sheets (see `drawnSheets`),
+ * or, with none, gives it up, and the next sheet drawn schedules it instead.
  */
 const warmingUp = new WeakMap<ApplicationRef, UiBottomSheet>();
+
+/**
+ * The sheets drawn in each app on Android while it hasn't warmed up yet, in
+ * the order they were drawn: those a claim can be handed to (see
+ * `warmingUp`). Emptied once the app has warmed up.
+ */
+const drawnSheets = new WeakMap<ApplicationRef, Set<UiBottomSheet>>();
 
 /**
  * The platform, as SystemInfo names it, or undefined where there's no
@@ -1437,8 +1445,14 @@ export class UiBottomSheet implements OnDestroy {
   ngOnDestroy(): void {
     for (const timer of this.#timers) clearTimeout(timer);
     for (const cancel of this.#frames) cancel();
-    // Its warm-up won't happen: the next sheet drawn may schedule it.
-    if (warmingUp.get(this.#app) === this) warmingUp.delete(this.#app);
+    const drawn = drawnSheets.get(this.#app);
+    drawn?.delete(this);
+    if (!drawn || warmingUp.get(this.#app) !== this) return;
+    // Its warm-up won't happen here: another drawn sheet takes it over, or,
+    // with none, the next sheet drawn schedules it.
+    warmingUp.delete(this.#app);
+    const [heir] = drawn;
+    if (heir) heir.#claimWarmUp();
   }
 
   /**
@@ -1497,20 +1511,25 @@ export class UiBottomSheet implements OnDestroy {
    * the first opening costs what any other does.
    */
   protected readonly scheduleWarmUp = afterNextRender(() => {
-    if (
-      warmedUp.has(this.#app) ||
-      warmingUp.has(this.#app) ||
-      this.#platform !== 'Android'
-    ) {
-      return;
-    }
+    if (warmedUp.has(this.#app) || this.#platform !== 'Android') return;
+    const drawn = drawnSheets.get(this.#app) ?? new Set<UiBottomSheet>();
+    drawnSheets.set(this.#app, drawn.add(this));
+    if (!warmingUp.has(this.#app)) this.#claimWarmUp();
+  });
+
+  /**
+   * Takes the app's claim to draw a sheet unseen (see `warmingUp`), and
+   * draws this one WARM_UP_DELAY from now.
+   */
+  #claimWarmUp(): void {
     warmingUp.set(this.#app, this);
     this.#later(() => {
       warmingUp.delete(this.#app);
+      drawnSheets.delete(this.#app);
       warmedUp.add(this.#app);
       this.#warmUp();
     }, WARM_UP_DELAY);
-  });
+  }
 
   /**
    * Shows the overlay with the panel at its first detent, in a backdrop

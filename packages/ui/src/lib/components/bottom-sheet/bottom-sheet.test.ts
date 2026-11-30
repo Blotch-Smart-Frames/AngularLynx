@@ -1491,6 +1491,45 @@ describe('UiBottomSheet detents and glass variant', () => {
         expect(shown).not.toContain('true');
       });
 
+      it('is handed to a sheet already drawn when the first is gone before its time, and done once', async () => {
+        vi.stubGlobal('SystemInfo', ANDROID);
+        const { container, componentRef } = await render(SheetsInTurn, {
+          providers: [
+            { provide: LynxAccessibilitySettings, useValue: settings },
+          ],
+        });
+        componentRef.instance.second.set(true);
+        await waitForUpdate();
+        const [, second] = container.querySelectorAll('overlay');
+        // Each time the second sheet's overlay shows or hides.
+        const shown: (string | null)[] = [];
+        const observer = new MutationObserver(() =>
+          shown.push(second!.getAttribute('visible')),
+        );
+        observer.observe(second!, { attributes: true });
+        await after(WARM_UP - 500);
+        // The first sheet, which holds the claim, is destroyed before its
+        // warm-up: the second, drawn already, warms up a second later.
+        componentRef.instance.first.set(false);
+        await waitForUpdate();
+        // Past when the first would have: nothing yet.
+        await after(600);
+        expect(second!.getAttribute('visible')).toBe('false');
+        await after(WARM_UP - 600 + STEPS);
+        expect(second!.getAttribute('visible')).toBe('true');
+
+        // Not laid out: it waits for the screen as long as it does, hides,
+        // and doesn't show again.
+        await after(16 * FRAME + WARM_UP);
+        observer.disconnect();
+        expect(second!.getAttribute('visible')).toBe('false');
+        expect(
+          shown.filter(
+            (visible, i) => visible === 'true' && shown[i - 1] !== 'true',
+          ),
+        ).toHaveLength(1);
+      });
+
       it('happens once in an app, for the first of its sheets', async () => {
         vi.stubGlobal('SystemInfo', ANDROID);
         const { container } = await render(TwoSheets, {

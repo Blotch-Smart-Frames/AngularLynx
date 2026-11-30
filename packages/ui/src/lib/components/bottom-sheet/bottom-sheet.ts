@@ -224,9 +224,10 @@ const warmedUp = new WeakSet<ApplicationRef>();
 
 /**
  * The sheet waiting to draw itself unseen in each app (see WARM_UP_DELAY),
- * so that no other schedules it meanwhile. One destroyed before its time
- * hands the claim to another of the app's drawn sheets (see `drawnSheets`),
- * or, with none, gives it up, and the next sheet drawn schedules it instead.
+ * or drawing itself, so that no other schedules it meanwhile. One destroyed
+ * before its draw is done hands the claim to another of the app's drawn
+ * sheets (see `drawnSheets`), or, with none, gives it up, and the next sheet
+ * drawn schedules it instead.
  */
 const warmingUp = new WeakMap<ApplicationRef, UiBottomSheet>();
 
@@ -1487,6 +1488,8 @@ export class UiBottomSheet implements OnDestroy {
    * it's been drawn there.
    */
   #doOpen(): void {
+    // Opened while it draws itself unseen: the opening draws it instead.
+    if (this.warming()) this.#warmedUp();
     const sequence = ++this.#sequence;
     this.#later(() => {
       // Opened while it draws itself unseen: from below the screen, as
@@ -1518,16 +1521,22 @@ export class UiBottomSheet implements OnDestroy {
 
   /**
    * Takes the app's claim to draw a sheet unseen (see `warmingUp`), and
-   * draws this one WARM_UP_DELAY from now.
+   * draws this one WARM_UP_DELAY from now. The claim is kept until the draw
+   * is done (see #warmedUp).
    */
   #claimWarmUp(): void {
     warmingUp.set(this.#app, this);
-    this.#later(() => {
-      warmingUp.delete(this.#app);
-      drawnSheets.delete(this.#app);
-      warmedUp.add(this.#app);
-      this.#warmUp();
-    }, WARM_UP_DELAY);
+    this.#later(() => this.#warmUp(), WARM_UP_DELAY);
+  }
+
+  /**
+   * Marks the app warmed up, once a sheet has been drawn in it, unseen or
+   * opened, and lets go of its claim and its drawn sheets.
+   */
+  #warmedUp(): void {
+    warmingUp.delete(this.#app);
+    drawnSheets.delete(this.#app);
+    warmedUp.add(this.#app);
   }
 
   /**
@@ -1537,7 +1546,11 @@ export class UiBottomSheet implements OnDestroy {
    * An opening that comes meanwhile takes over (see #doOpen).
    */
   #warmUp(): void {
-    if (this.open() || this.overlayVisible()) return;
+    if (this.open() || this.overlayVisible()) {
+      // Open already: its opening was drawn.
+      this.#warmedUp();
+      return;
+    }
     const sequence = ++this.#sequence;
     this.warming.set(true);
     this.overlayVisible.set(true);
@@ -1568,6 +1581,7 @@ export class UiBottomSheet implements OnDestroy {
             this.warming.set(false);
             this.overlayVisible.set(false);
             this.#height.set(null);
+            this.#warmedUp();
           }),
         ),
       );

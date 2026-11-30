@@ -2049,6 +2049,31 @@ describe('LynxElement', () => {
       stopBubbling.mockRestore();
     });
 
+    it("stops the document's listeners before a later listener of the element runs, once", () => {
+      // The page's own last listener is the one that delivers the event to
+      // the document and the window (GlobalEvents.late): a page or `body:`
+      // listener before it that stops the event keeps them from hearing it.
+      element = new LynxElement(fakeRef);
+      const order: string[] = [];
+      const stopBubbling = vi
+        .spyOn(globalEvents(), 'stopBubbling')
+        .mockImplementation(() => order.push('stop'));
+      element.addEventListener('click', (event: any) => {
+        order.push('first');
+        event.stopPropagation();
+        event.stopPropagation();
+      });
+      element.addEventListener('bindtap', (event: any) => {
+        order.push('late');
+        event.stopPropagation();
+      });
+
+      handlerOf(fakeRef)({ type: 'tap' });
+
+      expect(order).toEqual(['first', 'stop', 'late']);
+      stopBubbling.mockRestore();
+    });
+
     it("leaves the document hearing an event a global-bind listener's stop or a catch alone stopped", () => {
       element = new LynxElement(fakeRef);
       const stopBubbling = vi.spyOn(globalEvents(), 'stopBubbling');

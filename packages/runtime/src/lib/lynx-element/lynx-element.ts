@@ -7052,6 +7052,8 @@ export class LynxElement implements BaseLynxElement {
     let result: unknown;
     // The stop-propagation bits any listener asked for (see eventResultBits).
     let stopBits = 0;
+    // Whether the document's and the window's listeners were told of the stop.
+    let bubblingStopped = false;
     // The first error a listener threw, rethrown once the others have run.
     let failure: { error: unknown } | null = null;
     // As a DOM event does: the listeners are those registered when the event
@@ -7072,20 +7074,28 @@ export class LynxElement implements BaseLynxElement {
         failure ??= { error };
       }
       stopBits |= dispatch.bits;
+      // A stopped event doesn't reach the document's and the window's
+      // bubbling listeners either, which hear it after the elements' (see
+      // GlobalEvents.early). Stopped here, as soon as a listener asks, since
+      // the page's own last listener is the one that delivers it to them
+      // (GlobalEvents.late), and a page or `body:` listener runs before it.
+      // A `global-bind` listener is the start of their dispatch, not an
+      // element's, and a `catch` alone leaves them hearing it, as
+      // ui-popover's click-outside needs.
+      if (
+        stopBits &&
+        !bubblingStopped &&
+        entry.eventType !== 'global-bindEvent'
+      ) {
+        bubblingStopped = true;
+        globalEvents().stopBubbling(domEventNameOf(entry.eventName));
+      }
       // stopImmediatePropagation(): the element's other listeners don't run
       // either, as on the DOM.
       if (stopBits & STOP_IMMEDIATE_PROPAGATION) break;
     }
     // The loop catches what a listener throws, so this always runs.
     endDispatch(dispatch);
-    // A stopped event doesn't reach the document's and the window's
-    // bubbling listeners either, which hear it after the elements' (see
-    // GlobalEvents.early). A `global-bind` listener is the start of their
-    // dispatch, not an element's, and a `catch` alone leaves them hearing
-    // it, as ui-popover's click-outside needs.
-    if (stopBits && entry.eventType !== 'global-bindEvent') {
-      globalEvents().stopBubbling(domEventNameOf(entry.eventName));
-    }
     // Native events are delivered straight to this callback by the Lynx SDK —
     // OUTSIDE Angular's begin()/end() change-detection cycle. So a handler that
     // imperatively mutates the native tree (e.g. `el.setStyle(...)` for a press

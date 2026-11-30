@@ -3,6 +3,7 @@
  * the path Lynx sends them on a device.
  */
 
+import { DOCUMENT } from '@angular/common';
 import { Component, signal } from '@angular/core';
 import type {
   AccessibilityActionDetail,
@@ -565,6 +566,69 @@ describe('fireEvent — the path an event takes', () => {
     expect(ran).toEqual(['row', 'panel']);
   });
 
+  it('stops at a (click) that calls $event.stopPropagation(), as on the web', async () => {
+    const ran: string[] = [];
+
+    @Component({
+      selector: 'test-stop',
+      template: `
+        <view (click)="ran.push('row')">
+          <view
+            class="delete"
+            (click)="ran.push('delete'); $event.stopPropagation()"
+          ></view>
+          <view class="open" (click)="ran.push('open')"></view>
+        </view>
+      `,
+    })
+    class StopComponent {
+      readonly ran = ran;
+    }
+
+    const { container } = await render(StopComponent);
+    fireEvent.tap(container.querySelector('.delete')!);
+    expect(ran).toEqual(['delete']);
+
+    fireEvent.tap(container.querySelector('.open')!);
+    expect(ran).toEqual(['delete', 'open', 'row']);
+  });
+
+  it('runs no other handler after stopImmediatePropagation()', () => {
+    const ran: string[] = [];
+    const outer = document.createElement('view');
+    const inner = document.createElement('view');
+    outer.appendChild(inner);
+    document.body.appendChild(outer);
+    addHandler(outer, 'capture-bindEvent', 'tap', () => {
+      ran.push('outer capture');
+      return { eventReturnResult: 2 };
+    });
+    addHandler(inner, 'bindEvent', 'tap', () => ran.push('inner'));
+
+    fireEvent.tap(inner);
+
+    expect(ran).toEqual(['outer capture']);
+    outer.remove();
+  });
+
+  it('runs no element handler after a global-bind handler stops the event', () => {
+    const ran: string[] = [];
+    const page = document.createElement('view');
+    const row = document.createElement('view');
+    page.appendChild(row);
+    document.body.appendChild(page);
+    addHandler(page, 'global-bindEvent', 'tap', () => {
+      ran.push('global');
+      return { eventReturnResult: 1 };
+    });
+    addHandler(row, 'bindEvent', 'tap', () => ran.push('row'));
+
+    fireEvent.tap(row);
+
+    expect(ran).toEqual(['global']);
+    page.remove();
+  });
+
   it("runs the tapped element's own (catchtap)", async () => {
     let caught = 0;
 
@@ -776,6 +840,10 @@ describe('fireEvent and document: and window: listeners', () => {
     template: `
       <view id="card" (bindtap)="heard.log.push('card')">
         <view id="caught" (catchtap)="heard.log.push('caught')"></view>
+        <view
+          id="stopped"
+          (click)="heard.log.push('stopped'); $event.stopPropagation()"
+        ></view>
       </view>
     `,
     host: {
@@ -809,6 +877,28 @@ describe('fireEvent and document: and window: listeners', () => {
     await new Promise((resolve) => setTimeout(resolve));
 
     expect(heard.log).toEqual(['caught', 'document', 'window']);
+  });
+
+  it('keeps a click an element stopped from their bubbling listeners', async () => {
+    const { container } = await render(GlobalListeners);
+
+    fireEvent.tap(container.querySelector('#stopped')!);
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(heard.log).toEqual(['stopped']);
+  });
+
+  it('keeps a click a capturing document listener stopped from the elements', async () => {
+    const { container, componentRef } = await render(GlobalListeners);
+    const lynxDocument = componentRef.injector.get(DOCUMENT);
+    const stop = (event: Event) => event.stopPropagation();
+    lynxDocument.addEventListener('click', stop, true);
+
+    fireEvent.tap(container.querySelector('#card')!);
+    await new Promise((resolve) => setTimeout(resolve));
+    lynxDocument.removeEventListener('click', stop, true);
+
+    expect(heard.log).toEqual([]);
   });
 
   it('turns touches into pointer events at the element touched', async () => {

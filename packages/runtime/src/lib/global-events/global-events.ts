@@ -260,6 +260,23 @@ export class GlobalEvents {
   }
 
   /**
+   * An element's listener stopped the screen event the document and window
+   * hear as `type`: the latest one begun that has a delivery of it hears no
+   * more, as a browser's document doesn't hear a click stopped below it. Its
+   * capturing listeners have run, as they would have in a browser.
+   */
+  stopBubbling(type: string): void {
+    for (let i = this.#pending.length - 1; i >= 0; i--) {
+      const stopped = this.#pending[i].dispatches.filter(
+        (dispatch) => dispatch.type === type,
+      );
+      if (stopped.length === 0) continue;
+      for (const dispatch of stopped) dispatch.stop();
+      return;
+    }
+  }
+
+  /**
    * Runs the second halves of the screen events still pending. Natively,
    * one event's listeners all run before the next event begins, so one still
    * pending when the next begins was stopped on its way to the page, and its

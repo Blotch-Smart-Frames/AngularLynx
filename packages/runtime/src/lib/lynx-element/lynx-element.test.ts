@@ -1650,15 +1650,14 @@ describe('LynxElement', () => {
       expect(typeof received.stopPropagation).toBe('function');
       expect(typeof received.preventDefault).toBe('function');
       expect(typeof received.stopImmediatePropagation).toBe('function');
-      // Shims are no-ops (Lynx controls propagation via the bind/catch prefix,
-      // not at runtime) — they must not throw.
+      // preventDefault() has nothing to prevent; none of them throws.
       expect(() => received.preventDefault()).not.toThrow();
       expect(() => received.stopImmediatePropagation()).not.toThrow();
     });
 
     it('does not clobber event methods that already exist', () => {
-      // In main-thread-script contexts Lynx provides a real stopPropagation —
-      // we must preserve it rather than replace it with a no-op.
+      // An event with a stopPropagation() of its own still has it called,
+      // beside the one that stops the event for the elements above.
       element = new LynxElement(fakeRef);
       const realStop = vi.fn();
       const cb = vi.fn((event: any) => event.stopPropagation());
@@ -1693,6 +1692,23 @@ describe('LynxElement', () => {
       expect(realStopImmediate).toHaveBeenCalledTimes(1);
     });
 
+    it('stops an event whose own stopPropagation() it kept', () => {
+      element = new LynxElement(fakeRef);
+      const realStop = vi.fn();
+      element.addEventListener('bindtap', (event: any) =>
+        event.stopPropagation(),
+      );
+      const event = { type: 'tap', stopPropagation: realStop };
+
+      expect(registeredListener()(event)).toEqual({ eventReturnResult: 1 });
+      expect(realStop).toHaveBeenCalledTimes(1);
+      // Heard again, as on Lynx for Web by the next element, it isn't
+      // wrapped twice.
+      const kept = event.stopPropagation;
+      registeredListener()(event);
+      expect(event.stopPropagation).toBe(kept);
+    });
+
     it('returns the handler return value (Angular return-false path)', () => {
       element = new LynxElement(fakeRef);
       const cb = vi.fn(() => false);
@@ -1710,6 +1726,200 @@ describe('LynxElement', () => {
 
       expect(() => registeredListener()(undefined)).not.toThrow();
       expect(cb).toHaveBeenCalledWith(undefined);
+    });
+  });
+  describe('stopPropagation()', () => {
+    const addEvent = () => globalThis.__AddEvent as ReturnType<typeof vi.fn>;
+    /**
+     * The handler registered natively for `target`'s event `name`, as Lynx
+     * would call it.
+     */
+    const handlerOf = (
+      target: ElementRef,
+      name = 'tap',
+    ): ((event: unknown) => unknown) =>
+      (
+        addEvent()
+          .mock.calls.filter((call) => call[0] === target && call[2] === name)
+          .at(-1)![3] as { value: (e: unknown) => unknown }
+      ).value;
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("asks native to stop the event, and still runs the element's other listeners", () => {
+      // Lynx skips every other element's handler when a worklet handler
+      // returns kStopPropagationBit (TouchEventHandler::HandleEventOperations).
+      element = new LynxElement(fakeRef);
+      const after = vi.fn();
+      element.addEventListener('click', (event: any) =>
+        event.stopPropagation(),
+      );
+      element.addEventListener('bindtap', after);
+
+      expect(handlerOf(fakeRef)({ type: 'tap' })).toEqual({
+        eventReturnResult: 1,
+      });
+      expect(after).toHaveBeenCalledTimes(1);
+    });
+
+    it("stopImmediatePropagation() skips the element's other listeners too", () => {
+      element = new LynxElement(fakeRef);
+      const after = vi.fn();
+      element.addEventListener('bindtap', (event: any) =>
+        event.stopImmediatePropagation(),
+      );
+      element.addEventListener('bindtap', after);
+
+      expect(handlerOf(fakeRef)({ type: 'tap' })).toEqual({
+        eventReturnResult: 3,
+      });
+      expect(after).not.toHaveBeenCalled();
+    });
+
+    it('stops nothing from a listener that returned false', () => {
+      // Angular's wrapper calls preventDefault() for it, which stops nothing.
+      element = new LynxElement(fakeRef);
+      element.addEventListener('bindtap', () => false);
+
+      expect(handlerOf(fakeRef)({ type: 'tap' })).toBe(false);
+    });
+
+    it('does nothing once the listeners have run', async () => {
+      // As a DOM event's, after its dispatch.
+      element = new LynxElement(fakeRef);
+      let later: Promise<void> = Promise.resolve();
+      element.addEventListener('bindtap', (event: any) => {
+        later = Promise.resolve().then(() => event.stopPropagation());
+      });
+      const event = { type: 'tap' };
+
+      expect(handlerOf(fakeRef)(event)).toBeUndefined();
+      await later;
+      expect(handlerOf(fakeRef)(event)).toBeUndefined();
+    });
+
+    it('stops the event at the element whose listener asked, inside another dispatch', () => {
+      // A listener that makes another element's listeners run, then stops
+      // its own event.
+      element = new LynxElement(fakeRef);
+      const innerRef = {} as ElementRef;
+      const inner = new LynxElement(innerRef);
+      inner.addEventListener('bindtap', () => undefined);
+      element.addEventListener('bindtap', (event: any) => {
+        handlerOf(innerRef)({ type: 'tap' });
+        event.stopPropagation();
+      });
+
+      expect(handlerOf(fakeRef)({ type: 'tap' })).toEqual({
+        eventReturnResult: 1,
+      });
+    });
+
+    it("keeps the document's bubbling listeners from hearing it", () => {
+      element = new LynxElement(fakeRef);
+      const stopBubbling = vi.spyOn(globalEvents(), 'stopBubbling');
+      element.addEventListener('click', (event: any) =>
+        event.stopPropagation(),
+      );
+      element.addEventListener('bindtouchstart', (event: any) =>
+        event.stopPropagation(),
+      );
+
+      handlerOf(fakeRef)({ type: 'tap' });
+      expect(stopBubbling).toHaveBeenLastCalledWith('click');
+      handlerOf(fakeRef, 'touchstart')({ type: 'touchstart' });
+      expect(stopBubbling).toHaveBeenLastCalledWith('touchstart');
+      stopBubbling.mockRestore();
+    });
+
+    it("leaves the document hearing an event a global-bind listener's stop or a catch alone stopped", () => {
+      element = new LynxElement(fakeRef);
+      const stopBubbling = vi.spyOn(globalEvents(), 'stopBubbling');
+      element.addEventListener('global-bindtap', (event: any) =>
+        event.stopPropagation(),
+      );
+      handlerOf(fakeRef)({ type: 'tap' });
+
+      const otherRef = {} as ElementRef;
+      new LynxElement(otherRef).addEventListener('catchtap', () => undefined);
+      handlerOf(otherRef)({ type: 'tap' });
+
+      expect(stopBubbling).not.toHaveBeenCalled();
+      stopBubbling.mockRestore();
+    });
+
+    describe('on Lynx for Web', () => {
+      beforeEach(() => {
+        // web-core ignores what a handler returns, and hands each element on
+        // the path the same event object (dispatch_event_by_path).
+        vi.stubGlobal('__WEB__', true);
+        globalThis.__GetParent = vi.fn(() => null);
+      });
+
+      it('keeps the event from the elements after the one that stopped it, but not from a global-bind listener', () => {
+        const childRef = {} as ElementRef;
+        const parentRef = {} as ElementRef;
+        const pageRef = {} as ElementRef;
+        const log: string[] = [];
+        const child = new LynxElement(childRef);
+        const parent = new LynxElement(parentRef);
+        const page = new LynxElement(pageRef);
+        child.addEventListener('click', (event: any) => {
+          log.push('child');
+          event.stopPropagation();
+        });
+        child.addEventListener('bindtap', () => log.push('child again'));
+        parent.addEventListener('click', () => log.push('parent'));
+        page.addEventListener('global-bindtap', () => log.push('global'));
+        const event = { type: 'tap' };
+
+        handlerOf(childRef)(event);
+        expect(handlerOf(parentRef)(event)).toBeUndefined();
+        handlerOf(pageRef)(event);
+
+        expect(log).toEqual(['child', 'child again', 'global']);
+      });
+
+      it('lets the element that stopped an event hear it again', () => {
+        // Its capture and bubbling halves, were they registered apart.
+        const listener = vi.fn((event: any) => event.stopPropagation());
+        new LynxElement(fakeRef).addEventListener('click', listener);
+        const event = { type: 'tap' };
+
+        handlerOf(fakeRef)(event);
+        handlerOf(fakeRef)(event);
+
+        expect(listener).toHaveBeenCalledTimes(2);
+      });
+
+      it('runs the listeners for an event that came without an object', () => {
+        const listener = vi.fn();
+        new LynxElement(fakeRef).addEventListener('click', listener);
+
+        handlerOf(fakeRef)(undefined);
+
+        expect(listener).toHaveBeenCalledWith(undefined);
+      });
+
+      it('lets an event nothing stopped reach every element', () => {
+        const childRef = {} as ElementRef;
+        const parentRef = {} as ElementRef;
+        const log: string[] = [];
+        new LynxElement(childRef).addEventListener('click', () =>
+          log.push('child'),
+        );
+        new LynxElement(parentRef).addEventListener('click', () =>
+          log.push('parent'),
+        );
+        const event = { type: 'tap' };
+
+        handlerOf(childRef)(event);
+        handlerOf(parentRef)(event);
+
+        expect(log).toEqual(['child', 'parent']);
+      });
     });
   });
 });

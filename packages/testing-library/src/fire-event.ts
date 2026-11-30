@@ -177,6 +177,39 @@ const createLynxEvent = (
   return event;
 };
 
+/** Lynx's `EventResult::kStopPropagationBit`. */
+const STOP_PROPAGATION = 1;
+
+/** Lynx's `EventResult::kStopImmediatePropagationBit`. */
+const STOP_IMMEDIATE_PROPAGATION = 2;
+
+/**
+ * Runs `handler` with `event`, and returns the bits of Lynx's `EventResult`
+ * its worklet returned, which a device reads to stop the event
+ * (`TouchEventHandler::HandleEventOperations`): a listener's
+ * `$event.stopPropagation()` sets them. The testing environment's handler
+ * drops what its worklet returns, so it's read from runWorklet as it
+ * returns.
+ */
+const runHandler = (handler: (event: Event) => void, event: Event): number => {
+  const store = globalThis as { runWorklet?: (...args: unknown[]) => unknown };
+  const run = store.runWorklet;
+  let bits = 0;
+  store.runWorklet = (...args: unknown[]) => {
+    const result = run?.(...args);
+    const returned = (result as { eventReturnResult?: unknown } | null)
+      ?.eventReturnResult;
+    if (typeof returned === 'number') bits |= returned;
+    return result;
+  };
+  try {
+    handler(event);
+  } finally {
+    store.runWorklet = run;
+  }
+  return bits;
+};
+
 /**
  * Every element in `target`'s tree with a `global-bind` handler for `name`:
  * Lynx runs one for an event on any element of the page.
@@ -197,8 +230,11 @@ const globalHandlersOf = (target: Element, name: string): Element[] => {
  * `window:` listener runs. An event that
  * bubbles goes down from the page to the target, running `capture-bind` and
  * `capture-catch` handlers, then back up, running `bind` and `catch` ones. A
- * `catch` handler of either phase runs and stops the event there. Any other
- * event runs the target's own `bind` or `catch` handler and nothing more.
+ * `catch` handler of either phase runs and stops the event there, and so
+ * does a handler whose listener called `stopPropagation()`, as Lynx reads
+ * the bits it returns; after `stopImmediatePropagation()` no other handler
+ * runs. Any other event runs the target's own `bind` or `catch` handler and
+ * nothing more.
  *
  * It calls the handlers rather than dispatching one DOM event, because the
  * testing environment listens for a separate DOM event per kind
@@ -228,7 +264,7 @@ const deliver = (
   let notCanceled = true;
   /**
    * Runs each element's handlers of `types` in turn. Returns true once a
-   * catch handler stops the event.
+   * catch handler, or a listener's stopPropagation(), stops the event.
    */
   const runPhase = (elements: Element[], types: string[]): boolean => {
     for (const element of elements) {
@@ -237,19 +273,27 @@ const deliver = (
         const handler = handlerOf(element, type, name);
         if (!handler) continue;
         const event = createLynxEvent(target, type, name, init);
-        handler(event);
+        const bits = runHandler(handler, event);
         notCanceled &&= !event.defaultPrevented;
-        caught ||= type.endsWith('catchEvent');
+        if (bits & STOP_IMMEDIATE_PROPAGATION) return true;
+        caught ||= type.endsWith('catchEvent') || !!(bits & STOP_PROPAGATION);
       }
       if (caught) return true;
     }
     return false;
   };
-  for (const element of globalHandlersOf(target, name)) {
+  // Lynx runs them first, so one that stops the event stops it for every
+  // element (see native-source.ts in the runtime).
+  const stoppedGlobally = globalHandlersOf(target, name).some((element) => {
     const event = createLynxEvent(target, 'global-bindEvent', name, init);
-    handlerOf(element, 'global-bindEvent', name)!(event);
+    const bits = runHandler(
+      handlerOf(element, 'global-bindEvent', name)!,
+      event,
+    );
     notCanceled &&= !event.defaultPrevented;
-  }
+    return bits !== 0;
+  });
+  if (stoppedGlobally) return notCanceled;
   // Lynx has no capture phase for the events that stay on their target.
   const captured =
     !!init['bubbles'] && runPhase([...chain].reverse(), CAPTURE_PHASE);

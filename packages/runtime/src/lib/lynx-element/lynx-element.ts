@@ -106,6 +106,13 @@ import { noteReleased, scheduleCollection } from './collect-garbage';
 import { removeNativeHandler } from './remove-native-handler';
 import { addNativeEvent } from './event-registration';
 import { dropsTap, WebLongPress } from './web-long-press';
+import {
+  addEventMethods,
+  beginDispatch,
+  endDispatch,
+  STOP_IMMEDIATE_PROPAGATION,
+  stoppedBefore,
+} from './propagation';
 import { webVideoDetail } from './web-video';
 import {
   type StaticBlock,
@@ -151,6 +158,13 @@ const combinedEventType = (listeners: Listener[]): LynxEventType => {
   if (capture) return stops ? 'capture-catchEvent' : 'capture-bindEvent';
   return stops ? 'catchEvent' : 'bindEvent';
 };
+
+/**
+ * The type the document's and the window's listeners hear Lynx event `name`
+ * under (see Delivery): a tap reaches their `click` listeners.
+ */
+const domEventNameOf = (name: string): string =>
+  name === 'tap' ? 'click' : name;
 
 /**
  * Parses a listener name from Angular (`bindtap`, `catchscroll`, `click`, …)
@@ -969,13 +983,6 @@ export const listenForScrollsFromTheStart = (element: LynxElement): void => {
 };
 
 const ignoreScroll = (): void => {};
-
-/**
- * The stopPropagation()/preventDefault()/stopImmediatePropagation() an event
- * without them gets (see #dispatch). One function for every event, rather
- * than three new ones per event: touchmove and scroll come on every frame.
- */
-const noop = (): void => {};
 
 /**
  * Whether inserting `child` into `parent` before a sibling would leave it
@@ -6827,23 +6834,16 @@ export class LynxElement implements BaseLynxElement {
   /**
    * Runs every listener for the event `entry` belongs to.
    *
-   * Lynx's background-thread event objects don't implement the DOM-style
-   * stopPropagation()/preventDefault() methods. Lynx only exposes them in
-   * main-thread scripts, yet its own .d.ts declares them on every event — so
-   * TypeScript never catches the gap. Angular templates (and Angular's own
-   * listener wrapper, which calls preventDefault() whenever a handler returns
-   * false) assume every event has them, so a handler like
-   * `$event.stopPropagation()` throws "not a function" at runtime.
-   *
-   * Propagation in Lynx is controlled statically by the bind/catch event
-   * prefix, and there is no runtime default to prevent, so we inject no-op
-   * shims — only when missing, to avoid clobbering the real methods that DO
-   * exist in main-thread-script contexts. This gives Angular DOM parity:
-   * handlers that call these methods run without crashing. We augment the
-   * event before invoking the listeners (Angular's wrapper may call
-   * preventDefault() during that call) and return the last one's result (the
-   * return-false path relies on it). Mirrors React Lynx's
-   * addEventMethodsIfNeeded.
+   * Lynx's event objects lack the DOM's stopPropagation(),
+   * stopImmediatePropagation() and preventDefault(), though Lynx's own .d.ts
+   * declares them, and Angular's templates and its listener wrapper (which
+   * calls preventDefault() whenever a listener returns false) call them. So
+   * the event gets them before any listener runs (see propagation.ts), and
+   * a listener that stops the event keeps it from the elements above, as on
+   * the web: natively through the bits this returns, and on Lynx for Web by
+   * the next element's dispatch finding it stopped. This returns the last
+   * listener's result otherwise, which Angular's return-false path relies
+   * on.
    */
   #dispatch(entry: Listener, event: any): unknown {
     // iOS sends a scroll-view's `scroll` on every frame, to the placeholder
@@ -6866,16 +6866,20 @@ export class LynxElement implements BaseLynxElement {
       return undefined;
     }
     if (event && typeof event === 'object') {
-      if (typeof event.stopPropagation !== 'function') {
-        event.stopPropagation = noop;
-      }
-      if (typeof event.preventDefault !== 'function') {
-        event.preventDefault = noop;
-      }
-      if (typeof event.stopImmediatePropagation !== 'function') {
-        event.stopImmediatePropagation = noop;
-      }
+      addEventMethods(event);
       fillTargetValue(event);
+    }
+    // A listener of an element it went through first stopped it: on Lynx for
+    // Web, which hands the next element on the path the same event and
+    // doesn't read the bits that element's handler returned. A `global-bind`
+    // listener hears every event, wherever it's stopped (see
+    // native-source.ts).
+    if (
+      __WEB__ &&
+      entry.eventType !== 'global-bindEvent' &&
+      stoppedBefore(event, this)
+    ) {
+      return undefined;
     }
     // The browser's click after a long press on Lynx for Web, which native
     // Lynx doesn't follow with a tap (see web-long-press.ts).
@@ -6932,6 +6936,7 @@ export class LynxElement implements BaseLynxElement {
     // that throws would otherwise silence the template's listener and an
     // IntersectionObserver's after it. Angular's own listener wrapper catches
     // what a template listener throws, so this matters for the rest.
+    const dispatch = beginDispatch(this, event);
     for (const other of this.#listenersLike(entry)) {
       if (!this.#listeners!.includes(other)) continue;
       try {
@@ -6940,6 +6945,20 @@ export class LynxElement implements BaseLynxElement {
       } catch (error) {
         failure ??= { error };
       }
+      stopBits |= dispatch.bits;
+      // stopImmediatePropagation(): the element's other listeners don't run
+      // either, as on the DOM.
+      if (stopBits & STOP_IMMEDIATE_PROPAGATION) break;
+    }
+    // The loop catches what a listener throws, so this always runs.
+    endDispatch(dispatch);
+    // A stopped event doesn't reach the document's and the window's
+    // bubbling listeners either, which hear it after the elements' (see
+    // GlobalEvents.early). A `global-bind` listener is the start of their
+    // dispatch, not an element's, and a `catch` alone leaves them hearing
+    // it, as ui-popover's click-outside needs.
+    if (stopBits && entry.eventType !== 'global-bindEvent') {
+      globalEvents().stopBubbling(domEventNameOf(entry.eventName));
     }
     // Native events are delivered straight to this callback by the Lynx SDK —
     // OUTSIDE Angular's begin()/end() change-detection cycle. So a handler that

@@ -52,14 +52,15 @@ type LynxEvent<Detail = unknown> = {
 };
 ```
 
-| Field                                   | Description                                                                                                                                       |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `type`                                  | The event's name without its prefix, such as `'load'`.                                                                                            |
-| `timestamp`                             | When the event fired, in milliseconds. It's `timestamp`, not the DOM's `timeStamp`.                                                               |
-| `target`                                | The element the event started on.                                                                                                                 |
-| `currentTarget`                         | The element whose handler is running.                                                                                                             |
-| `detail`                                | The event's own data. `LynxEvent` with no `Detail` has `detail: unknown`: for events with none, such as `bindstartplay`.                          |
-| `stopPropagation()`, `preventDefault()` | Do nothing. Use the `catch` prefix to stop an event (see [Handling taps and events](/guide/elements/event-handling#stop-an-event-from-bubbling)). |
+| Field               | Description                                                                                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `type`              | The event's name without its prefix, such as `'load'`.                                                                                                                   |
+| `timestamp`         | When the event fired, in milliseconds. It's `timestamp`, not the DOM's `timeStamp`.                                                                                      |
+| `target`            | The element the event started on.                                                                                                                                        |
+| `currentTarget`     | The element whose handler is running.                                                                                                                                    |
+| `detail`            | The event's own data. `LynxEvent` with no `Detail` has `detail: unknown`: for events with none, such as `bindstartplay`.                                                 |
+| `stopPropagation()` | Stops the event at this element, as on the web: no ancestor's handler runs (see [Handling taps and events](/guide/elements/event-handling#stop-an-event-from-bubbling)). |
+| `preventDefault()`  | Does nothing. Lynx has no default action to prevent.                                                                                                                     |
 
 ### `LynxEventTarget`
 
@@ -151,7 +152,8 @@ An element's `ownerDocument` is a `document` that hears the screen's events, and
 | `body:`                | Those of the page element, which every element is in: the events that bubble up to it                                                                                                            |
 
 - **They run after the touched element's listeners and the body's**, as in a browser. A capturing listener, `{ capture: true }`, runs before them.
-- **They hear a touch that a `(catchtap)` or another `catch` handler stopped.** In a browser, `stopPropagation()` hides an event from the document. On Lynx they still hear it, on the next timer, after every listener of that touch.
+- **A `stopPropagation()` hides an event from them**, as in a browser: an element's handler that calls it keeps a `click` or a touch event from their bubbling listeners. A capturing listener that calls it keeps the event from the elements.
+- **They hear a touch that a `(catchtap)` or another `catch` handler stopped,** unlike a browser's document after `stopPropagation()`, on the next timer, after every listener of that touch.
 - **A pointer event's `target` is the element touched**, the `nativeElement` of its `ElementRef`, and its `offsetX`/`offsetY` are relative to that element. A touch event and a `click` are Lynx's own event objects, as an element's listeners get them.
 - **`window.innerWidth` and `window.innerHeight` are the LynxView's size** in CSS pixels. Until its first layout, they're the screen's, from `SystemInfo`.
 - **iOS and Android send no mouse events**, so `document:mousemove` never runs there: listen for `pointermove`.

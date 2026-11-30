@@ -107,6 +107,10 @@ class ContactPickerModule(context: Context, param: Any?) : LynxModule(context, p
 
     /** The row [uri] the picker granted, as the runtime takes a contact. */
     private fun describePicked(uri: Uri, select: String): JavaOnlyMap? {
+        // Another app can answer ACTION_PICK. Only a row of the contacts
+        // provider is a picked contact: anything else isn't queried, so an
+        // app holding READ_CONTACTS doesn't read another provider for it.
+        if (uri.authority != ContactsContract.AUTHORITY) return null
         val resolver = appContext.contentResolver
         if (select == "phone" || select == "email") {
             val column = if (select == "phone") Phone.NUMBER else Email.ADDRESS

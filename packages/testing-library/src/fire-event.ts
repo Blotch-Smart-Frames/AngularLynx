@@ -177,6 +177,12 @@ const createLynxEvent = (
   return event;
 };
 
+/** A runWorklet: the testing environment's, or a reader of it. */
+type Worklet = (...args: unknown[]) => unknown;
+
+/** Each reader runHandler puts in runWorklet's place, to the one it calls. */
+const readers = new WeakMap<Worklet, Worklet | undefined>();
+
 /** Lynx's `EventResult::kStopPropagationBit`. */
 const STOP_PROPAGATION = 1;
 
@@ -192,16 +198,22 @@ const STOP_IMMEDIATE_PROPAGATION = 2;
  * returns.
  */
 const runHandler = (handler: (event: Event) => void, event: Event): number => {
-  const store = globalThis as { runWorklet?: (...args: unknown[]) => unknown };
+  const store = globalThis as { runWorklet?: Worklet };
   const run = store.runWorklet;
+  // The testing environment's own runWorklet, under any reader an enclosing
+  // fireEvent put there: a fireEvent inside a listener reads its own event's
+  // bits, which the enclosing one's mustn't take for its listener's.
+  const base = run && (readers.get(run) ?? run);
   let bits = 0;
-  store.runWorklet = (...args: unknown[]) => {
-    const result = run?.(...args);
+  const reader: Worklet = (...args) => {
+    const result = base?.(...args);
     const returned = (result as { eventReturnResult?: unknown } | null)
       ?.eventReturnResult;
     if (typeof returned === 'number') bits |= returned;
     return result;
   };
+  readers.set(reader, base);
+  store.runWorklet = reader;
   try {
     handler(event);
   } finally {

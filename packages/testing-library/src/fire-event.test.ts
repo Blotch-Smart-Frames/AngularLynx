@@ -611,6 +611,30 @@ describe('fireEvent — the path an event takes', () => {
     outer.remove();
   });
 
+  it('keeps a fireEvent inside a handler from stopping the enclosing event', () => {
+    const ran: string[] = [];
+    const b = document.createElement('view');
+    const a = document.createElement('view');
+    const c = document.createElement('view');
+    b.appendChild(a);
+    document.body.append(b, c);
+    addHandler(c, 'bindEvent', 'tap', () => {
+      ran.push('c');
+      return { eventReturnResult: 3 };
+    });
+    addHandler(a, 'bindEvent', 'tap', () => {
+      ran.push('a');
+      fireEvent.tap(c);
+    });
+    addHandler(b, 'bindEvent', 'tap', () => ran.push('b'));
+
+    fireEvent.tap(a);
+
+    expect(ran).toEqual(['a', 'c', 'b']);
+    b.remove();
+    c.remove();
+  });
+
   it('runs no element handler after a global-bind handler stops the event', () => {
     const ran: string[] = [];
     const page = document.createElement('view');

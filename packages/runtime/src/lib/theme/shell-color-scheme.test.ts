@@ -69,6 +69,22 @@ describe('tellShellColorScheme', () => {
     expect(callOnBackground).toHaveBeenCalledOnce();
   });
 
+  it("goes through the background thread when the host won't give the module", () => {
+    vi.stubGlobal('lynx', {
+      module: () => {
+        throw new Error('no such module');
+      },
+    });
+    tellShellColorScheme('dark');
+    expect(callOnBackground).toHaveBeenCalledOnce();
+  });
+
+  it('goes through the background thread when the host has no such module', () => {
+    vi.stubGlobal('lynx', { module: () => undefined });
+    tellShellColorScheme('dark');
+    expect(callOnBackground).toHaveBeenCalledOnce();
+  });
+
   it('ignores a host without the module', async () => {
     vi.stubGlobal('lynx', undefined);
     callOnBackground.mockImplementationOnce(() =>

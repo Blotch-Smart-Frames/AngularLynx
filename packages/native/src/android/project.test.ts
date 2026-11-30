@@ -747,8 +747,12 @@ describe('androidGenerator', () => {
     ]) {
       expect(read(manifest)).toContain(`android.permission.${permission}"`);
     }
-    // Once, though both parts need it.
+    // Once, though both parts need it, and the network state once, though
+    // the template declares it for LynxNetwork too.
     expect(read(manifest).match(/ACCESS_WIFI_STATE/g)).toHaveLength(1);
+    expect(
+      read(manifest).match(/"android\.permission\.ACCESS_NETWORK_STATE"/g),
+    ).toHaveLength(1);
     expect(read(manifest)).toContain(
       '<uses-feature android:name="android.hardware.wifi" android:required="false" />',
     );
@@ -782,7 +786,13 @@ describe('androidGenerator', () => {
     expect(existsSync(module)).toBe(false);
     expect(read(activity)).not.toMatch(/WifiModule|angular-lynx:wifi/);
     expect(read(activity)).toContain('// angular-lynx:canvas');
-    expect(read(manifest)).not.toMatch(/WIFI|NETWORK_STATE|hardware\.wifi/);
+    expect(read(manifest)).not.toMatch(
+      /WIFI|CHANGE_NETWORK_STATE|hardware\.wifi/,
+    );
+    // Every app reads whether the phone is online (LynxNetwork).
+    expect(read(manifest)).toContain(
+      '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
+    );
   });
 
   it('keeps the calendar module, its launcher and its registration only in an app with calendar', () => {

@@ -101,6 +101,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     // it, so a resumed activity is the one with the focus.
     private var topResumed = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
 
+    // Whether the phone is online, for LynxNetwork: sent in the global props,
+    // and again each time it changes. Closed in onDestroy.
+    private var networkStatus: NetworkStatus? = null
+
     // Sends the accessibility settings again when the user changes one while
     // the app is open: Remove animations (the animator duration scale), the
     // contrast level (Android 14) and high contrast text (Android 16). The
@@ -672,6 +676,9 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             highContrastTextListener = listener
         }
 
+        // Before the first props, which it reads synchronously.
+        networkStatus = NetworkStatus(this) { sendGlobalProps() }
+
         onBackPressedDispatcher.addCallback(this, backHandler)
         // Sent before the bundle loads, so the app starts with the theme and
         // the language. The insets follow once the window reports them.
@@ -817,8 +824,8 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
      * (LynxSafeArea), `appLocale` (LynxLocale), `appTimeZone` (the `intl`
      * build option's Intl.DateTimeFormat), the accessibility settings and
      * text scale (LynxAccessibilitySettings), `appState` (LynxAppState),
-     * `osVersion` (LynxSystemInfo), `initialURL` (LynxLinking and the
-     * router) and the window's and the LynxView's sizes in dp (LynxViewport),
+     * `online` (LynxNetwork), `osVersion` (LynxSystemInfo), `initialURL`
+     * (LynxLinking and the router) and the window's and the LynxView's sizes in dp (LynxViewport),
      * plus the safe-area insets in dp and `edgeToEdge`, which
      * env(safe-area-inset-*) reads. The iOS shell sends the same keys, and Lynx Explorer sends theme
      * and isNotchScreen too. Android 12 and later also send the wallpaper's
@@ -849,6 +856,8 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // (LynxAccessibilitySettings.textScale).
             "textScale" to textScale(config),
             "appState" to appState,
+            // Whether the phone has a connection to the internet.
+            "online" to (networkStatus?.online ?: true),
         )
         // The user's language as a BCP 47 tag, such as "fr-FR".
         ConfigurationCompat.getLocales(config)[0]?.let { props["appLocale"] = it.toLanguageTag() }
@@ -947,6 +956,7 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         if (ShareTargetModule.arrived === shareArrived) ShareTargetModule.arrived = null
         // /angular-lynx:share-target
         engineThreadHint?.close()
+        networkStatus?.close()
         contentResolver.unregisterContentObserver(animationScaleObserver)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             (contrastListener as UiModeManager.ContrastChangeListener?)?.let {

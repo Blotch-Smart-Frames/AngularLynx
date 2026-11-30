@@ -40,6 +40,7 @@ Lynx has `fetch` only on the background thread, and Angular runs on the main thr
 - **Progress** (`reportProgress`) arrives once, when the body is complete.
 - **Responses arrive whole.** `response.body` is a `ReadableStream`, but it yields the whole body as one chunk once the response has ended. A response that stays open, such as server-sent events, never arrives. Firebase Firestore detects this and switches to long polling by itself.
 - **Failures:** a request that never reaches the server is an `HttpErrorResponse` with status 0. (Lynx's HTTP service reports it as status 499 with no headers; the runtime turns that into a network error.)
+- **Offline:** Lynx has no `navigator.onLine`; read `LynxNetwork.online()` to say the phone is offline and to load again once it's back (see [lynx-gotchas.md](lynx-gotchas.md)).
 - **`statusText` is `OK` for every status on iOS.** Check `status`.
 - **`withCredentials` does nothing**: the host app's HTTP stack owns cookies.
 - **Tests:** `provideHttpClient()` + `provideHttpClientTesting()` in `render()`'s providers, as in any Angular app.

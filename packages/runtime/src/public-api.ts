@@ -289,6 +289,7 @@ export type {
   OpenInAppOptions,
 } from './lib/linking';
 export { LynxNativeModule } from './lib/native-module';
+export { LynxNetwork } from './lib/network-status';
 export { LynxPortal, PortalRef } from './lib/portal';
 export type { PortalConfig } from './lib/portal';
 export type { NativeModuleMap, NativeModuleProxy } from './lib/native-module';

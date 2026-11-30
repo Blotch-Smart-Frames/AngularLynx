@@ -6564,6 +6564,22 @@ Nothing reaches the app's code. The host app has to tell the LynxView itself (`L
 
 ---
 
+## Lynx can't tell the app whether the phone is online
+
+### What you'd expect (web)
+
+`navigator.onLine` says whether the browser has a network, and the window's `online` and `offline` events say when that changes, so a page can show that it's offline and load again once it's back. Offline-first libraries lean on it, and on IndexedDB to keep what they loaded (Firestore's offline cache, for one).
+
+### What Lynx does
+
+Nothing. Lynx has no `navigator` on its main thread (the build plugin's polyfills.js installs one holding only an empty `userAgent`, for the libraries that read it), no connection API on either thread, and no IndexedDB. So a request made offline just fails, or waits, and a library's own offline detection reads `undefined`.
+
+### The fix
+
+`LynxNetwork` (`packages/runtime/src/lib/network-status/network.ts`) reads `online` (a boolean) from the host's global props, and on the web the page's `navigator.onLine` with its `online` and `offline` events (on the page's window, `__GetPageElement().ownerDocument.defaultView`: the main thread runs in an iframe). The shells send it with the other global props, and again as it changes (`NetworkStatus.swift` and `NetworkStatus.kt`): iOS from `NWPathMonitor` (online while the path is `satisfied`, and online until its first path, so an app doesn't flash an offline screen at launch), Android from `ConnectivityManager.registerDefaultNetworkCallback` (online while the default network has `NET_CAPABILITY_INTERNET` and `NET_CAPABILITY_VALIDATED`, so a captive portal counts as offline; read synchronously from `activeNetwork` for the first props, and with `ACCESS_NETWORK_STATE`, which every generated app now declares). A global prop, as `appState` is, so the app has the right answer from its first line. Lynx Explorer sends none, so the app is always online there. It doesn't set `navigator.onLine`: a library reading it still sees `undefined`.
+
+---
+
 ## Lynx has no API for the user's accessibility display settings
 
 ### What you'd expect (web)

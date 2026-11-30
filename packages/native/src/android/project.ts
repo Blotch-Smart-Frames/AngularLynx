@@ -531,20 +531,17 @@ export const properties = (app: ResolvedApp): string =>
  * reading the network (`WifiManager.getConnectionInfo`, with the location
  * permission `permissions.location` adds) and joining one
  * (`WifiNetworkSuggestion`, and `ConnectivityManager.requestNetwork` for a
- * `WifiNetworkSpecifier`).
+ * `WifiNetworkSpecifier`). Both need `ACCESS_NETWORK_STATE` too, which the
+ * manifest template declares for every app, since `LynxNetwork` needs it.
  */
 const wifiPermissions = (app: ResolvedApp): readonly string[] => [
   ...(app.wifi.readCurrentNetwork
-    ? [
-        'android.permission.ACCESS_WIFI_STATE',
-        'android.permission.ACCESS_NETWORK_STATE',
-      ]
+    ? ['android.permission.ACCESS_WIFI_STATE']
     : []),
   ...(app.wifi.join
     ? [
         'android.permission.ACCESS_WIFI_STATE',
         'android.permission.CHANGE_WIFI_STATE',
-        'android.permission.ACCESS_NETWORK_STATE',
         'android.permission.CHANGE_NETWORK_STATE',
       ]
     : []),

@@ -6,6 +6,8 @@ import com.lynx.tasm.TemplateBundle
 import com.lynx.tasm.TemplateBundleOption
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * The app's bundle, decoded on a thread of its own while Android is still
@@ -29,6 +31,20 @@ import java.util.concurrent.FutureTask
 object MainBundle {
     private const val TAG = "AngularLynxShell"
 
+    /**
+     * How long take() waits for a decode that hasn't finished. Waiting is the
+     * quicker way to the first frame: the decode has at most its whole time
+     * left, and loading from the URL instead decodes the whole bundle again,
+     * from the start, on the engine thread. On a Pixel 9 Pro Fold the decode
+     * takes about 15 ms and had finished by take() in every traced launch
+     * (it ran from 40-57 ms to before take() at 59-78 ms). The bound is
+     * there for a decode that never ends, such as a stuck read, which would
+     * otherwise hold the UI thread until Android reported it not
+     * responding: well past a slow phone's decode, and far short of the
+     * splash screen's 5 s timeout.
+     */
+    private const val WAIT_MS = 250L
+
     private var decoding: FutureTask<TemplateBundle?>? = null
 
     /**
@@ -43,9 +59,9 @@ object MainBundle {
     }
 
     /**
-     * The decoded bundle, waiting for the decoding if it hasn't finished, or
-     * null when it wasn't started or failed: then MainActivity loads the
-     * bundle from its URL. Handed out once, so the process doesn't hold the
+     * The decoded bundle, waiting up to WAIT_MS for the decoding if it hasn't
+     * finished, or null when it wasn't started, failed or took longer: then
+     * MainActivity loads the bundle from its URL. Handed out once, so the process doesn't hold the
      * decoded bundle after the first render: an activity made again (after a
      * configuration change) loads the bundle as before.
      */
@@ -53,7 +69,10 @@ object MainBundle {
         val task = decoding ?: return null
         decoding = null
         return try {
-            task.get()?.takeIf { it.isValid }
+            task.get(WAIT_MS, TimeUnit.MILLISECONDS)?.takeIf { it.isValid }
+        } catch (_: TimeoutException) {
+            Log.w(TAG, "Still decoding ${BundleAssets.MAIN_BUNDLE} after $WAIT_MS ms: loading it from its URL")
+            null
         } catch (error: ExecutionException) {
             Log.w(TAG, "Couldn't decode ${BundleAssets.MAIN_BUNDLE} ahead", error.cause)
             null

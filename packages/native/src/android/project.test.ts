@@ -1169,6 +1169,16 @@ describe('androidGenerator', () => {
     expect(bundle).toContain('TemplateBundle.fromTemplate(bytes, option)');
     expect(bundle).not.toContain('.setContextPoolSize(');
     expect(bundle).toContain('decoding = null');
+    // A decode still running waits a while, as it has at most its whole time
+    // left and the URL decodes it again from the start, but not without end:
+    // a stuck decode would hold the UI thread until Android called it not
+    // responding.
+    expect(bundle).toContain(
+      'task.get(WAIT_MS, TimeUnit.MILLISECONDS)?.takeIf { it.isValid }',
+    );
+    expect(bundle).toContain('private const val WAIT_MS = 250L');
+    expect(bundle).toContain('catch (_: TimeoutException)');
+    expect(bundle).not.toContain('task.get()');
     // The bundle in the APK renders from it; the dev server's, or one that
     // didn't decode, loads from its URL as before.
     const activity = shell('MainActivity.kt');

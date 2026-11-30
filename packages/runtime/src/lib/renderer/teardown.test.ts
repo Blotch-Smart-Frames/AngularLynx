@@ -706,9 +706,7 @@ class ReprojBlockHost {}
   imports: [ReprojSlot],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  template: `<reproj-slot
-    ><text class="rt">{{ label() }}</text></reproj-slot
-  >`,
+  template: `<reproj-slot><text class="rt">{{ label() }}</text></reproj-slot>`,
 })
 class ReprojRawTextHost {
   readonly label = signal('dynamic');

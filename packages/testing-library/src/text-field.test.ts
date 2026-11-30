@@ -81,7 +81,7 @@ describe('text fields', () => {
   it('leave a non-field element without a value for an input event', async () => {
     @Component({
       imports: [LYNX_ELEMENTS],
-      template: `<view class="box" (bindinput)="(0)"></view>`,
+      template: `<view class="box" (bindinput)="0"></view>`,
     })
     class Box {}
     const { container } = await render(Box);

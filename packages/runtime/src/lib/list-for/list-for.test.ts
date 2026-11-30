@@ -1822,9 +1822,7 @@ describe('*lynxListFor', () => {
         </list>
         <list>
           @for (row of more(); track row.id) {
-            <list-item
-              ><text class="name">{{ row.name }}</text></list-item
-            >
+            <list-item><text class="name">{{ row.name }}</text></list-item>
           }
         </list>
       `,
@@ -1880,9 +1878,7 @@ describe('*lynxListFor', () => {
           <list-item *lynxListFor="let row of rows">
             <list>
               @for (n of [1, 2, 3]; track n) {
-                <list-item
-                  ><text>{{ row.name }} {{ n }}</text></list-item
-                >
+                <list-item><text>{{ row.name }} {{ n }}</text></list-item>
               }
             </list>
           </list-item>

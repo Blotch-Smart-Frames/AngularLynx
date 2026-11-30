@@ -59,9 +59,7 @@ describe('fireEvent', () => {
   it('dispatches tap event to bindtap handler', async () => {
     @Component({
       selector: 'test-tap',
-      template: `<view (bindtap)="onTap()"
-        ><text>{{ count() }}</text></view
-      >`,
+      template: `<view (bindtap)="onTap()"><text>{{ count() }}</text></view>`,
     })
     class TapComponent {
       count = signal(0);

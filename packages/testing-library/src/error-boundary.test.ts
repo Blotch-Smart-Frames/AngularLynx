@@ -85,9 +85,7 @@ class NetworkError extends Error {
 
 @Component({
   selector: 'fragile-widget',
-  template: `<view class="widget"
-    ><text>{{ label() }}</text></view
-  >`,
+  template: `<view class="widget"><text>{{ label() }}</text></view>`,
   imports: [LYNX_ELEMENTS],
 })
 class FragileWidget {

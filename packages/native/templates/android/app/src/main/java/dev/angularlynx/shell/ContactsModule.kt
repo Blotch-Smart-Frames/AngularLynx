@@ -60,7 +60,15 @@ class ContactsModule(context: Context, param: Any?) : LynxModule(context, param)
     // joins it instead of opening another.
     private val askers = mutableListOf<(Answer) -> Unit>()
 
+    // Set once Lynx lets the module go (a reload), so a prompt posted to the
+    // UI thread before then isn't opened after: its answer would reach a
+    // thread that has quit, and the prompt would hold the activity's one
+    // prompt until the person answered it, keeping the next page's module
+    // `busy`. Its askers are answered CLOSED by destroy().
+    @Volatile private var closed = false
+
     override fun destroy() {
+        closed = true
         handler.post {
             answerAll(Answer.CLOSED)
             thread.quitSafely()
@@ -174,6 +182,7 @@ class ContactsModule(context: Context, param: Any?) : LynxModule(context, param)
         if (askers.size > 1) return
         val host = mParam as? PermissionHost
         main.post {
+            if (closed) return@post
             val asked = try {
                 host?.requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS)) {
                     handler.post { answered() }

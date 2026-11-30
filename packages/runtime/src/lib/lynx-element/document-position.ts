@@ -28,6 +28,25 @@ const CONTAINED_BY = 16;
 const IMPLEMENTATION_SPECIFIC = 32;
 
 /**
+ * Each tree's root, by the order in which documentPosition first met it: the
+ * order of disconnected trees, which stays the same between calls.
+ */
+const rootOrder = new WeakMap<TreeNode, number>();
+let nextRoot = 0;
+
+/**
+ * The root's place among the roots documentPosition has met.
+ */
+const placeOf = (root: TreeNode): number => {
+  let place = rootOrder.get(root);
+  if (place === undefined) {
+    place = nextRoot++;
+    rootOrder.set(root, place);
+  }
+  return place;
+};
+
+/**
  * `node` and its ancestors, the root first. It stops at a node it has seen:
  * above the page, which is Angular's root, the testing library's DOM has a
  * wrapper of its `<body>` that is its own parent.
@@ -60,7 +79,13 @@ export const documentPosition = (
   const mine = ancestry(reference);
   const theirs = ancestry(other);
   if (mine[0] !== theirs[0]) {
-    return DISCONNECTED | IMPLEMENTATION_SPECIFIC | FOLLOWING;
+    // By their roots, as the DOM allows, so that the answer the other way
+    // round is the opposite one, and every element of one tree comes on the
+    // same side of every element of the other.
+    const follows = placeOf(theirs[0]!) > placeOf(mine[0]!);
+    return (
+      DISCONNECTED | IMPLEMENTATION_SPECIFIC | (follows ? FOLLOWING : PRECEDING)
+    );
   }
   let depth = 1;
   while (

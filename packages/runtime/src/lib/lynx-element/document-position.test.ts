@@ -83,11 +83,20 @@ describe('documentPosition', () => {
   });
 
   it('says elements of different trees are disconnected, in a fixed order', () => {
-    const { name } = tree();
-    const other = tree().name;
-    expect(documentPosition(name, other)).toBe(
-      DISCONNECTED | IMPLEMENTATION_SPECIFIC | FOLLOWING,
+    const { name, email } = tree();
+    const other = tree();
+    const one = documentPosition(name, other.name);
+    expect(one & (DISCONNECTED | IMPLEMENTATION_SPECIFIC)).toBe(
+      DISCONNECTED | IMPLEMENTATION_SPECIFIC,
     );
+    // The other way round, the opposite order.
+    const back = documentPosition(other.name, name);
+    expect(one & (PRECEDING | FOLLOWING)).not.toBe(0);
+    expect((one ^ back) & (PRECEDING | FOLLOWING)).toBe(PRECEDING | FOLLOWING);
+    // The same between calls, and for every element of each tree.
+    expect(documentPosition(name, other.name)).toBe(one);
+    expect(documentPosition(email, other.footer)).toBe(one);
+    expect(documentPosition(other.email, email)).toBe(back);
   });
 
   it("answers the bit Signal Forms' firstInDom reads", () => {

@@ -4,24 +4,24 @@ This page lists everything that changes when you move Angular code from the brow
 
 ## Cheat sheet
 
-| On the web                                              | On Lynx                                                                                |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `<div>`                                                 | `<view>`. A `<div>` renders as one                                                     |
-| `<span>`, `<p>`, `<h1>`                                 | `<text>`. They render as one, and inherit text styles                                  |
-| `<img src>`                                             | `<image src>`, which needs a width and height. An `<img>` renders as one, sized to fit |
-| A scrolling `<div>`                                     | `<scroll-view>`, or `<list>` for long lists                                            |
-| `<button (click)>`                                      | `<view (click)>` with a `<text>` inside. A `<button>` renders as a `<text>` that taps  |
-| `<input (input)>`                                       | `<input (bindinput)>`, with the value in `$event.detail.value`. `(input)` works too    |
-| `(click)`                                               | `(click)`, which runs on a tap. Lynx's own name for it is `(bindtap)`                  |
-| `$event.stopPropagation()`                              | Works, as does Lynx's `(catchtap)`: the tap goes no further up                         |
-| `:root { --x: … }`                                      | `page { --x: … }`                                                                      |
-| `display: block`                                        | `display: linear`, the default. `display: block` becomes it                            |
-| `:hover`                                                | No equivalent. Use signals                                                             |
-| `bootstrapApplication` from `@angular/platform-browser` | `bootstrapApplication` from `@blotch/angular-lynx`                                     |
-| Zone.js or zoneless                                     | Zoneless only                                                                          |
-| `<a routerLink>`                                        | `routerLink` on any element, `<a>` included                                            |
-| `document`, `window`                                    | Not available                                                                          |
-| `aria-label`, `role="button"`                           | Read by VoiceOver and TalkBack. ARIA with no Lynx equivalent does nothing              |
+| On the web                                              | On Lynx                                                                                                                                                                    |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<div>`                                                 | `<view>`. A `<div>` renders as one                                                                                                                                         |
+| `<span>`, `<p>`, `<h1>`                                 | `<text>`. They render as one, and inherit text styles                                                                                                                      |
+| `<img src>`                                             | `<image src>`, which needs a width and height. An `<img>` renders as one, sized to fit                                                                                     |
+| A scrolling `<div>`                                     | `<scroll-view>`, or `<list>` for long lists                                                                                                                                |
+| `<button (click)>`                                      | `<view (click)>` with a `<text>` inside. A `<button>` renders as a `<text>` that taps                                                                                      |
+| `<input (input)>`                                       | `<input (bindinput)>`, with the value in `$event.detail.value`. `(input)` works too                                                                                        |
+| `(click)`                                               | `(click)`, which runs on a tap. Lynx's own name for it is `(bindtap)`                                                                                                      |
+| `$event.stopPropagation()`                              | Works for a tap and touch events, as does Lynx's `(catchtap)`: the tap goes no further up. On iOS and Android a pointer listener's stops only that element's pointer event |
+| `:root { --x: … }`                                      | `page { --x: … }`                                                                                                                                                          |
+| `display: block`                                        | `display: linear`, the default. `display: block` becomes it                                                                                                                |
+| `:hover`                                                | No equivalent. Use signals                                                                                                                                                 |
+| `bootstrapApplication` from `@angular/platform-browser` | `bootstrapApplication` from `@blotch/angular-lynx`                                                                                                                         |
+| Zone.js or zoneless                                     | Zoneless only                                                                                                                                                              |
+| `<a routerLink>`                                        | `routerLink` on any element, `<a>` included                                                                                                                                |
+| `document`, `window`                                    | Not available                                                                                                                                                              |
+| `aria-label`, `role="button"`                           | Read by VoiceOver and TalkBack. ARIA with no Lynx equivalent does nothing                                                                                                  |
 
 ## Your web templates render
 

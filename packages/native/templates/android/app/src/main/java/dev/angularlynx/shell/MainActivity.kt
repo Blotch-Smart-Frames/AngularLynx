@@ -34,6 +34,7 @@ import com.lynx.jsbridge.LynxModule
 import com.lynx.react.bridge.JavaOnlyArray
 import com.lynx.react.bridge.JavaOnlyMap
 import com.lynx.tasm.LynxBooleanOption
+import com.lynx.tasm.LynxColorScheme
 import com.lynx.tasm.LynxError
 import com.lynx.tasm.LynxView
 import com.lynx.tasm.LynxViewBuilder
@@ -72,6 +73,15 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     // The font scale the LynxView was built with, which Lynx gives each engine
     // it sets up (see onLoadSuccess below).
     private var builtFontScale = 1f
+
+    // The color scheme Lynx answers `prefers-color-scheme` with, in the media
+    // queries it evaluates itself: the phone's, unless the app chose light or
+    // dark (ShellModule.setColorScheme). The one the LynxView was built with,
+    // which Lynx gives each engine it sets up, as it does the font scale, and
+    // the one last given to it.
+    private var colorSchemeOverride: LynxColorScheme? = null
+    private var builtColorScheme = LynxColorScheme.LIGHT
+    private var appliedColorScheme = LynxColorScheme.LIGHT
 
     // The safe-area insets, and whether the screen has a cutout, as the
     // window last reported them. Sent in the global props.
@@ -373,6 +383,8 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         // --platform android` runs, the dev server's (DevServer.kt).
         val bundleUrl = DevServer.bundleUrl(this) ?: BundleAssets.MAIN_BUNDLE
         builtFontScale = textScale(resources.configuration)
+        builtColorScheme = colorScheme(resources.configuration)
+        appliedColorScheme = builtColorScheme
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             engineThreadHint = EngineThreadHint(this)
         }
@@ -393,6 +405,9 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // scale only `sp` lengths by it, which the page's root font size
             // is written in, so every rem grows with it and a px size doesn't.
             setFontScale(builtFontScale)
+            // The phone's light or dark, from the first frame, for the media
+            // queries Lynx evaluates itself (see colorScheme()).
+            setColorScheme(builtColorScheme)
             setTemplateProvider(AssetTemplateProvider(this@MainActivity))
             setTemplateResourceFetcher(AssetTemplateResourceFetcher(this@MainActivity))
             setMediaResourceFetcher(AssetMediaResourceFetcher())
@@ -560,7 +575,12 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // /angular-lynx:canvas
             // Live reload, in the debug build: it renders the bundle again
             // after every edit.
-            DevServer.register(this) { lynxView.renderTemplateUrl(bundleUrl, "") }
+            // A new app starts from the phone's color scheme, as the runtime
+            // does, until it chooses one itself.
+            DevServer.register(this) {
+                colorSchemeOverride = null
+                lynxView.renderTemplateUrl(bundleUrl, "")
+            }
             // The app's native plugins' modules and elements (angular.json's
             // `nativePlugins`), after the shell's own and the dev server's,
             // as on iOS. A module gets this activity as its param, as the
@@ -590,9 +610,12 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // updateFontScale doesn't change that. So a size chosen since then
             // would be lost on reload while textScale kept it; give the new
             // page the current scale.
+            // The same goes for the color scheme.
             override fun onLoadSuccess() {
                 val scale = textScale(resources.configuration)
                 if (scale != builtFontScale) lynxView.updateFontScale(scale)
+                appliedColorScheme = builtColorScheme
+                applyColorScheme(resources.configuration)
             }
         })
 
@@ -686,6 +709,15 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     // The splash screen goes at the next frame (see onCreate). Once gone,
     // nothing: the development build loads the app again on every edit, and
     // each load asks.
+    override fun setColorScheme(scheme: String) {
+        colorSchemeOverride = when (scheme) {
+            "light" -> LynxColorScheme.LIGHT
+            "dark" -> LynxColorScheme.DARK
+            else -> null
+        }
+        applyColorScheme(resources.configuration)
+    }
+
     override fun hideSplashScreen() {
         keepSplashScreen = false
         splashTimeout.removeCallbacksAndMessages(null)
@@ -760,7 +792,29 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         super.onConfigurationChanged(newConfig)
         updateWindowAppearance()
         lynxView.updateFontScale(textScale(newConfig))
+        applyColorScheme(newConfig)
         lynxView.updateGlobalProps(globalProps(newConfig))
+    }
+
+    // Lynx has no `prefers-color-scheme` of its own to read: it answers the
+    // media queries it evaluates itself, those that combine the color scheme
+    // with another condition (the build turns one on the color scheme alone
+    // into `page.dark` rules), from the scheme the host gives it, which is
+    // light unless the host says otherwise. The app's own choice wins over
+    // the phone's, as it does for the `dark` class.
+    private fun colorScheme(config: Configuration): LynxColorScheme {
+        colorSchemeOverride?.let { return it }
+        val night = config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        return if (night) LynxColorScheme.DARK else LynxColorScheme.LIGHT
+    }
+
+    // On the UI thread, which Lynx requires. Only a change: Lynx resolves the
+    // page's styles again for each.
+    private fun applyColorScheme(config: Configuration) {
+        val scheme = colorScheme(config)
+        if (scheme == appliedColorScheme) return
+        appliedColorScheme = scheme
+        lynxView.updateColorScheme(scheme)
     }
 
     // Lynx 4 lays the page out again at a new size by itself, once the host

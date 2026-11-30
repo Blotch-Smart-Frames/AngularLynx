@@ -16,6 +16,12 @@ import os
 /// has released about a screen's worth of elements and the app has settled
 /// (`collect-garbage.ts` in `packages/runtime`).
 ///
+/// `setColorScheme(scheme)` takes the app's own choice (the runtime's
+/// `LynxTheme.setColorScheme()`): `light` or `dark` has Lynx answer
+/// `prefers-color-scheme` in the media queries it evaluates itself with that
+/// whatever the phone says, and `system` with the phone's again
+/// (LynxViewController's colorScheme()).
+///
 /// `hideSplashScreen` fades out the copy of the launch screen the shell keeps
 /// over the app until its first screen is ready (SplashScreen.swift). The
 /// runtime's LynxSplashScreen calls it.
@@ -39,6 +45,7 @@ final class ShellModule: NSObject, LynxModule {
     [
       "collectGarbage": NSStringFromSelector(#selector(collectGarbage)),
       "hideSplashScreen": NSStringFromSelector(#selector(hideSplashScreen)),
+      "setColorScheme": NSStringFromSelector(#selector(setColorScheme(_:))),
       "reportFullyDrawn": NSStringFromSelector(#selector(reportFullyDrawn)),
       "markEvent": NSStringFromSelector(#selector(markEvent(_:))),
     ]
@@ -48,10 +55,15 @@ final class ShellModule: NSObject, LynxModule {
     super.init()
   }
 
+  /// The controller showing the app, for setColorScheme. Weak, as Lynx keeps
+  /// the param as long as the config, which the controller keeps.
+  private weak var host: LynxViewController?
+
   // Swift can't import an optional initializer as optional, so Lynx's
-  // initWithParam: is required here. Registered without a param, the module
-  // ignores it.
+  // initWithParam: is required here. The shell registers it with an
+  // AngularLynxPluginHost holding its LynxViewController.
   init(param: Any) {
+    host = (param as? AngularLynxPluginHost)?.viewController as? LynxViewController
     super.init()
   }
 
@@ -60,6 +72,14 @@ final class ShellModule: NSObject, LynxModule {
   @objc func collectGarbage() {
     DispatchQueue.main.async {
       LynxEnv.sharedInstance().trimMemory(.moderate)
+    }
+  }
+
+  // Lynx calls modules off the main thread, and takes a new color scheme on
+  // it.
+  @objc func setColorScheme(_ scheme: String) {
+    DispatchQueue.main.async { [weak host] in
+      host?.setColorScheme(scheme)
     }
   }
 

@@ -6,12 +6,16 @@ import {
   setColorSchemePreference,
   watchBrowserColorScheme,
 } from '../theme/color-scheme';
+import { tellShellColorScheme } from '../theme/shell-color-scheme';
 import type { ElementRef } from '../types/lynx';
 import { DARK_CLASS, followColorScheme } from './page-color-scheme';
 
 vi.mock('../lynx-element', async (importOriginal) => ({
   ...(await importOriginal<typeof lynxElement>()),
   scheduleSettleFlush: vi.fn(),
+}));
+vi.mock('../theme/shell-color-scheme', () => ({
+  tellShellColorScheme: vi.fn(),
 }));
 
 /**
@@ -55,6 +59,7 @@ describe('followColorScheme', () => {
       classes.set(ref, value.split(' ').filter(Boolean));
     });
     vi.mocked(scheduleSettleFlush).mockClear();
+    vi.mocked(tellShellColorScheme).mockClear();
   });
 
   afterEach(() => {
@@ -135,6 +140,20 @@ describe('followColorScheme', () => {
 
     setColorSchemePreference('system');
     expect(isDark(root)).toBe(false);
+  });
+
+  // So that Lynx answers prefers-color-scheme in the media queries it
+  // evaluates itself with the app's choice too.
+  it("tells the shell the app's choice, at the start and as it changes", () => {
+    vi.stubGlobal('lynx', { __globalProps: { theme: 'Light' } });
+    followColorScheme(page());
+    expect(tellShellColorScheme).toHaveBeenLastCalledWith('system');
+
+    setColorSchemePreference('dark');
+    expect(tellShellColorScheme).toHaveBeenLastCalledWith('dark');
+
+    setColorSchemePreference('system');
+    expect(tellShellColorScheme).toHaveBeenLastCalledWith('system');
   });
 
   // An app's own <page class="…"> is written as one class string.

@@ -179,13 +179,17 @@ export const applyAngularRules = async (
   // How unknown elements and properties (NG8001, NG8002) are reported, and
   // what a component may use without importing LYNX_ELEMENTS: the tags and
   // attributes LYNX_ELEMENTS declares, read from the runtime the app builds
-  // with (see element-checks.ts).
+  // with: the copy rsbuild's root resolves, as the bundle's does
+  // (resolveRuntimeEntry), not angular.json's directory, which in a
+  // workspace can hold another copy or none (see element-checks.ts).
   const elementChecks = resolveElementChecks(
     pluginOptions.elementChecks,
     cli?.buildOptions,
   );
   const lynxElementAttributes =
-    elementChecks === 'off' ? undefined : readLynxElementAttributes(basePath);
+    elementChecks === 'off'
+      ? undefined
+      : readLynxElementAttributes(api.context.rootPath);
   if (elementChecks !== 'off' && !lynxElementAttributes) {
     // Without them every Lynx element in a component that doesn't import
     // LYNX_ELEMENTS would be reported, so none are (as with 'off').

@@ -166,14 +166,17 @@ export class LynxSystemInfo {
   }
 
   /**
-   * Screen width in logical/CSS pixels (`pixelWidth / pixelRatio`).
+   * Screen width in logical/CSS pixels (`pixelWidth / pixelRatio`), when the
+   * page started: it doesn't follow a fold, a rotation or split screen, as
+   * {@link LynxViewport.screenWidth} does.
    */
   get screenWidth(): number {
     return this.#info.pixelWidth / this.#info.pixelRatio;
   }
 
   /**
-   * Screen height in logical/CSS pixels (`pixelHeight / pixelRatio`).
+   * Screen height in logical/CSS pixels (`pixelHeight / pixelRatio`), when
+   * the page started. See {@link LynxSystemInfo.screenWidth}.
    */
   get screenHeight(): number {
     return this.#info.pixelHeight / this.#info.pixelRatio;

@@ -15,7 +15,7 @@ This page lists everything that changes when you move Angular code from the brow
 | `(click)`                                               | `(bindtap)`, or `(catchtap)` to stop it bubbling. `(click)` works too                   |
 | `:root { --x: … }`                                      | `page { --x: … }`                                                                       |
 | `display: block`                                        | `display: linear`, the default. `display: block` becomes it                             |
-| `:hover`, `@media`                                      | No equivalent. Use signals, and `LynxSystemInfo` for screen size                        |
+| `:hover`                                                | No equivalent. Use signals                                                              |
 | `bootstrapApplication` from `@angular/platform-browser` | `bootstrapApplication` from `@blotch/angular-lynx`                                      |
 | Zone.js or zoneless                                     | Zoneless only                                                                           |
 | `<a routerLink>`                                        | `routerLink` on any element, `<a>` included                                             |
@@ -94,7 +94,7 @@ Lynx has its own CSS engine. It supports most layout CSS, but its defaults diffe
 - **`box-sizing` is `border-box`**, and margins don't collapse.
 - **Only `font-size` is inherited.** A `font-size` on a `<view>` reaches the `<text>` inside it, but a `color` there doesn't color it.
 - **`rem` is 14px**, not 16px. The [UI components' theme](/dolan/theming) makes it 16px.
-- **Some features are missing:** `:hover`, `::before`, `@media` and `!important`.
+- **Some features are missing:** `:hover`, `::before` and `!important`. `@media` works, against the page's size.
 
 [CSS on Lynx](/guide/styling/) covers every difference. [Tailwind CSS](/guide/tailwindcss) 4 works as on the web: the build adapts its CSS for Lynx.
 

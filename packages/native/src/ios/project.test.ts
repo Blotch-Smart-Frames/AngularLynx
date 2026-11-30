@@ -1154,6 +1154,45 @@ describe('iosGenerator', () => {
     ).toThrow('small.png is 512×512. The app icon must be a 1024×1024 PNG.');
   });
 
+  it('tells Lynx and the app the window and LynxView sizes when the window changes size', () => {
+    iosGenerator.configure(dir, app(), dir);
+    const swift = readFileSync(
+      path.join(dir, 'App/LynxViewController.swift'),
+      'utf8',
+    );
+    const layout = swift.slice(swift.indexOf('private func layoutLynxView()'));
+    const body = layout.slice(0, layout.indexOf('\n  }'));
+    // The window's bounds, not only the view's: rpx follows them.
+    expect(body).toContain('view.window?.bounds.size ?? lastScreen');
+    expect(body).toContain(
+      'guard frame != lastViewport || screen != lastScreen else { return }',
+    );
+    // In Lynx's foldable guide's order: the window's size, which lays
+    // nothing out by itself, then the viewport, then the global props, then
+    // the layout.
+    const metrics = body.indexOf(
+      'lynxView.updateScreenMetrics(withWidth: screen.width, height: screen.height)',
+    );
+    const viewport = body.indexOf('lynxView.updateViewport(');
+    const props = body.indexOf(
+      'lynxView.updateGlobalProps(with: globalProps())',
+    );
+    const layoutCall = body.indexOf('lynxView.triggerLayout()');
+    expect(metrics).toBeGreaterThan(-1);
+    expect(viewport).toBeGreaterThan(metrics);
+    expect(props).toBeGreaterThan(viewport);
+    expect(layoutCall).toBeGreaterThan(props);
+    // LynxViewport reads them in points.
+    for (const [key, value] of [
+      ['screenWidth', 'lastScreen.width'],
+      ['screenHeight', 'lastScreen.height'],
+      ['viewportWidth', 'lastViewport.width'],
+      ['viewportHeight', 'lastViewport.height'],
+    ]) {
+      expect(swift).toContain(`"${key}": ${value},`);
+    }
+  });
+
   it('rejects an icon that is not a PNG', () => {
     writeFileSync(path.join(dir, 'icon.jpg'), 'not a png at all, honestly');
     expect(() =>

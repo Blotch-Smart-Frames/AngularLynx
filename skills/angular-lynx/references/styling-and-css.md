@@ -66,9 +66,22 @@ Components from prebuilt libraries (a package from npm, or a workspace library c
 
 ## Responsive Units
 
-- `rpx` — responsive pixels. `750rpx` = full screen width regardless of device
+- `rpx` — responsive pixels. `750rpx` = the app window's width, whatever the device
 - `px`, `%`, `vw`, `vh` all work as expected
 - No `em`, `rem` support on non-text elements
+
+## Adapting to the window's size
+
+The apps `ng build --platform` makes tell Lynx when the window changes size (a foldable phone folding or unfolding, a rotation with `"orientation": "all"`, Android's split screen, and on Android the keyboard, which shortens the page), and Lynx lays the page out again: `%`, `vw`, `vh` and `rpx` follow, `px` and `rem` don't. `rpx` measures the window, so `32rpx` of padding doubles when a phone unfolds; keep it for shares of the window. The app keeps running through all of these.
+
+To change the layout itself, inject `LynxViewport`: `width()` and `height()` are the page's size and `screenWidth()` and `screenHeight()` the window's, as signals in CSS pixels, and `orientation()` is `'portrait'` or `'landscape'` by the page's shape (an unfolded phone held upright can be landscape). They come from the host's `viewportWidth`, `viewportHeight`, `screenWidth` and `screenHeight` global props, which the generated apps send before Lynx lays the page out; elsewhere (Lynx Explorer, the web preview) `width()` and `height()` follow the window's `resize` event.
+
+```typescript
+readonly #viewport = inject(LynxViewport);
+readonly twoPane = computed(() => this.#viewport.width() >= 600);
+```
+
+`@media` width rules and Tailwind's `md:` apply too, against the page's size, but don't toggle `display` with one (see "`@media` measures the page" in [lynx-gotchas.md](lynx-gotchas.md)): use `@if` on `LynxViewport`.
 
 ## Safe Area
 
@@ -94,18 +107,17 @@ Pad for the notch, the status bar and the home indicator with `env(safe-area-ins
 
 ## Not Supported
 
-| Feature                | Alternative                            |
-| ---------------------- | -------------------------------------- |
-| `@media` queries       | Runtime logic with conditional classes |
-| `::before` / `::after` | Explicit `<view>` elements             |
-| `:hover` / `:focus`    | Signal-driven class toggling           |
-| `:active`              | Touch events and a signal (see below)  |
-| `pointer-events`       | DOM ordering (sibling stacking)        |
-| `float` / `clear`      | Flex or linear layout                  |
-| `outline`              | Use `border`                           |
-| `!important`           | Specificity-based overrides            |
-| `will-change`          | Lynx manages layer promotion natively  |
-| `currentColor`         | Explicit color values                  |
+| Feature                | Alternative                           |
+| ---------------------- | ------------------------------------- |
+| `::before` / `::after` | Explicit `<view>` elements            |
+| `:hover` / `:focus`    | Signal-driven class toggling          |
+| `:active`              | Touch events and a signal (see below) |
+| `pointer-events`       | DOM ordering (sibling stacking)       |
+| `float` / `clear`      | Flex or linear layout                 |
+| `outline`              | Use `border`                          |
+| `!important`           | Specificity-based overrides           |
+| `will-change`          | Lynx manages layer promotion natively |
+| `currentColor`         | Explicit color values                 |
 
 A `prefers-color-scheme` query on its own is the exception: see "Dark Mode" below.
 
@@ -182,7 +194,7 @@ providers: [provideColorScheme('light')];
 
 - **Define the colors as variables twice:** light values on `page`, dark ones under `page.dark`. Because variables inherit, every element switches with the class, with no code in the app, and the first frame is already in the right theme.
 - **Give text a color.** A `<text>` with no color draws black, which vanishes on a dark background.
-- **`@media (prefers-color-scheme: dark)` and Tailwind's `dark:` work.** Lynx has no `@media`, so the build turns each query for the color scheme alone into rules under `page.dark` (`:root { … }` becomes `page.dark { … }`, `.card { … }` becomes `page.dark .card { … }`), and `(prefers-color-scheme: light)` into rules under `page:not(.dark)`, in global and component styles, with Tailwind 3 and 4. So `class="bg-white dark:bg-zinc-900"` follows the app's appearance, `setColorScheme()` included. A query with any other condition (`(prefers-color-scheme: dark) and (min-width: 640px)`) still doesn't apply. Keep Tailwind's own `dark` variant: a `@custom-variant dark (&:where(.dark, .dark *))` copied from a web app writes selectors Lynx can't match.
+- **`@media (prefers-color-scheme: dark)` and Tailwind's `dark:` work.** Lynx answers `prefers-color-scheme` from its own setting, which doesn't follow the app's appearance, so the build turns each query for the color scheme alone into rules under `page.dark` (`:root { … }` becomes `page.dark { … }`, `.card { … }` becomes `page.dark .card { … }`), and `(prefers-color-scheme: light)` into rules under `page:not(.dark)`, in global and component styles, with Tailwind 3 and 4. So `class="bg-white dark:bg-zinc-900"` follows the app's appearance, `setColorScheme()` included. A query with any other condition (`(prefers-color-scheme: dark) and (min-width: 640px)`) is left to Lynx, which evaluates it as light, because the shells don't call `updateColorScheme`: keep a dark rule out of a combined query. Keep Tailwind's own `dark` variant: a `@custom-variant dark (&:where(.dark, .dark *))` copied from a web app writes selectors Lynx can't match.
 - **Rules under `page.dark`, such as `page.dark .card`, restyle when the class changes**, because the build plugin's `enableCSSInvalidation` is on by default. Setting it to `false` saves Lynx some work on each class change, but then a combinator matches only when an element's own classes are set, and `dark:` classes keep the appearance the screen first rendered in.
 - **`setColorScheme()` lasts until the app closes.** Store the user's choice (`LynxLocalStorage`) and set it again at the next start.
 - **The dolan UI theme does all of this:** its `default.css` and `dark.css` (under `page.dark`) switch every component, icon and chart with the appearance, and give `page` a background and unstyled text the foreground color. Import both files.

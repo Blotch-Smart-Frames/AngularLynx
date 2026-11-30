@@ -466,6 +466,14 @@ class AngularWebpackPlugin {
         encodeData.sourceContent.config = {
           ...encodeData.sourceContent.config,
           enableCSSInlineVariables: true,
+          // Lynx 4 encodes @media rules only with enableCSSRule (Lynx's
+          // pluginLynxConfig option, in @lynx-js/type-config's config keys);
+          // without it the encoder drops them, Tailwind's md: and the other
+          // breakpoints included. Lynx evaluates them against the LynxView's
+          // size, and again when the shells tell it a new one (a fold, a
+          // rotation). It encodes every CSS rule through its unified rule
+          // path then, which grows a bundle by a few KB even with no @media.
+          enableCSSRule: true,
           // Lynx runs every animation and transition from a CADisplayLink on
           // iOS, and only asks it for more than 60 fps with 'high'. The app's
           // Info.plist has to allow it too (CADisableMinimumFrameDurationOnPhone

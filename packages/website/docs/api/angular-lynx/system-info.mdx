@@ -87,6 +87,8 @@ get screenHeight(): number;
 
 The screen's size in CSS pixels: the physical size divided by `pixelRatio`.
 
+- **It's the size when the page started.** It doesn't follow a phone folding or unfolding, a rotation or split screen. For a size that does, as signals, use [`LynxViewport`](/api/angular-lynx/viewport).
+
 ### `LynxSystemInfo.runtimeType`
 
 ```typescript
@@ -122,5 +124,6 @@ The platform, spelled exactly as Lynx reports it. Compare with the strings as wr
 ## Related
 
 - [Safe area](/api/angular-lynx/safe-area)
+- [Viewport](/api/angular-lynx/viewport)
 - [Theme](/api/angular-lynx/theme)
 - [The JavaScript environment](/guide/concepts/javascript-environment)

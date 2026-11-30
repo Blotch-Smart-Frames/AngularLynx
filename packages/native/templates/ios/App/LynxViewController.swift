@@ -9,6 +9,9 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
   /// it sets up (see lynxView(_:didLoadFinishedWithUrl:)).
   private var builtFontScale: CGFloat = 1
   private var lastViewport: CGRect = .zero
+  /// The window's size, as Lynx last heard it: the screen's, which the
+  /// LynxView is built with, until layoutLynxView finds the view in its window.
+  private var lastScreen: CGSize = .zero
 
   /// Where the app is, for LynxAppState: "active", "inactive" or
   /// "background". Sent in the global props, and again as the scene's
@@ -51,7 +54,7 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     view.backgroundColor = UIColor(named: "LaunchBackground") ?? .systemBackground
 
     let fetcher = BundleResourceFetcher.shared
-    let screenSize = UIScreen.main.bounds.size
+    lastScreen = UIScreen.main.bounds.size
     // The shell's native modules, which the runtime's services call.
     let config = LynxConfig(provider: LynxEnv.sharedInstance().config.templateProvider)
     config.register(WebAuthModule.self)
@@ -208,7 +211,7 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
       // with lynx.module(name): WebGL needs answers synchronously. Lynx calls
       // them on its engine thread, not the UI thread (see AngularLynxWebGL.h).
       builder.enableMTSModule = true
-      builder.screenSize = screenSize
+      builder.screenSize = self.lastScreen
       // The user's text size (see textScale()). The build tells Lynx to
       // scale only `sp` lengths by it, which the page's root font size is
       // written in, so every rem grows with it and a px size doesn't.
@@ -378,10 +381,25 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
   /// env(safe-area-inset-*) the safeArea* global props below instead, as CSS
   /// variables on the page that restyle what reads them when they change, and
   /// 0 when the LynxView is inside the safe area (see `edgeToEdge` there).
+  ///
+  /// It runs again whenever the window changes size: a rotation, and on an
+  /// iPad, split view and Stage Manager. Lynx 4 lays the page out again at
+  /// the new size by itself, once it's told, in its foldable guide's order:
+  /// the window's size, which rpx lengths are a 750th of, then the
+  /// LynxView's, which %, vw, vh and @media measure against, then the global
+  /// props LynxViewport reads, all in points. A new window size alone
+  /// doesn't lay the page out again, which the viewport and triggerLayout do.
   private func layoutLynxView() {
     guard let lynxView else { return }
     let frame = edgeToEdge ? view.bounds : view.bounds.inset(by: view.safeAreaInsets)
-    guard frame != lastViewport else { return }
+    // The window's bounds, once the view is in it; before, the screen's,
+    // which the LynxView was built with.
+    let screen = view.window?.bounds.size ?? lastScreen
+    guard frame != lastViewport || screen != lastScreen else { return }
+    if screen != lastScreen {
+      lastScreen = screen
+      lynxView.updateScreenMetrics(withWidth: screen.width, height: screen.height)
+    }
     lastViewport = frame
     lynxView.frame = frame
     lynxView.preferredLayoutWidth = frame.width
@@ -396,8 +414,9 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
   /// (LynxSafeArea), `appLocale` (LynxLocale), `appTimeZone` (the `intl`
   /// build option's Intl.DateTimeFormat), the accessibility settings
   /// and text scale (LynxAccessibilitySettings), `appState` (LynxAppState),
-  /// `osVersion` (LynxSystemInfo) and `initialURL` (LynxLinking and the
-  /// router), plus the safe-area insets and `edgeToEdge`, which
+  /// `osVersion` (LynxSystemInfo), `initialURL` (LynxLinking and the
+  /// router) and the window's and the LynxView's sizes (LynxViewport), plus
+  /// the safe-area insets and `edgeToEdge`, which
   /// env(safe-area-inset-*) reads. The Android shell sends the same keys, and
   /// Lynx Explorer sends theme and isNotchScreen too.
   private func globalProps() -> LynxTemplateData {
@@ -431,6 +450,12 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
       // the OS version, so LynxSystemInfo reads it from here. The glass
       // components need it: blur-view draws Liquid Glass only from iOS 26.
       "osVersion": UIDevice.current.systemVersion,
+      // The sizes Lynx's foldable guide names, in points: the window's, and
+      // the LynxView's, which is smaller with "edgeToEdge": false.
+      "screenWidth": lastScreen.width,
+      "screenHeight": lastScreen.height,
+      "viewportWidth": lastViewport.width,
+      "viewportHeight": lastViewport.height,
     ]
     // The user's first language as a BCP 47 tag, such as "fr-FR". iOS
     // restarts the app when the language changes, so there's no update to send.

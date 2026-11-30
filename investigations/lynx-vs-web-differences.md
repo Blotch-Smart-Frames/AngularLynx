@@ -1622,6 +1622,8 @@ React Lynx's `Animation` always passes its generated id, so on native its named 
 
 A query for the color scheme alone is the exception (issue #460). The runtime gives `page` the `dark` class while the app is drawn dark, so the build plugin (`packages/rsbuild-plugin-angular-lynx/src/color-scheme.ts`) turns each `@media (prefers-color-scheme: dark)` block into rules under `page.dark`, and each `(prefers-color-scheme: light)` one into rules under `page:not(.dark)`, in every stylesheet. A selector for the page itself (`:root`, `page`) gains the condition (`page.dark`); any other becomes its descendant (`page.dark .card`). That's what Tailwind's `dark:` variant writes, with Tailwind 3 (Lynx's preset keeps the default `darkMode: 'media'`) and 4 alike. It needs `enableCSSInvalidation` (next section) to restyle when the class changes. Checked in Lynx Explorer on the iOS 27 Simulator, toggling `setColorScheme()`, and in Lynx for Web, which drops `@media` too.
 
+**Update, 2026-11-29: Lynx 4 encodes `@media` with the page config `enableCSSRule`, which the build now sets.** Without it the template encoder drops every `@media` rule (`enable_css_rule_` in `css_rule_parser.cc`), so `@media (min-width: 600px)` and Tailwind's `md:` never applied on iOS or Android. With it, Lynx matches them against the LynxView's size in CSS pixels (`StyleResolver::BuildMediaQueryEvaluator`, the viewport's size, or the screen's when the viewport isn't definite), and matches them again when the host updates the viewport or the screen metrics (`FiberElement::UpdateDynamicElementStyle…`, for a component whose stylesheet has media rules). Measured on a Pixel 9 Pro Fold emulator (Android 17, Lynx 4.1.0), unfolded (851.7 dp wide) then folded (443.1) then unfolded: a `min-width: 600px` rule's `background-color`, `color`, `width` and `opacity`, and Tailwind's `md:bg-green-600`, applied unfolded, came off folded and came back unfolded. But a `display` set in a media rule didn't follow: on a `<text>` it applied at launch and kept its launch value after the fold, and on a `<view>` a media rule's `display: none` didn't apply even at launch. So don't toggle `display` with `@media`; use `@if` on `LynxViewport`. The color scheme alone stays the build's `page.dark` rules: a query that combines it with another condition is now Lynx's to answer, from its own preferred scheme, which is light unless the host calls `updateColorScheme`, and the generated apps don't. The flag sends every CSS rule through Lynx's unified rule path, which grew the examples' bundles by 0.8 to 4.3 KB (0.1 to 0.6%) with the main-thread script unchanged.
+
 ---
 
 ## `rpx` is a Lynx-specific responsive unit
@@ -6502,7 +6504,7 @@ Tailwind 4 targets current browsers: its output uses cascade layers (`@layer`), 
 
 Checked in Lynx Explorer 4.1 on iOS and Android, and in Lynx for Web (Chromium), with hand-written probes and with real Tailwind 4.3 output:
 
-- **`@layer` blocks are dropped**, natively and on the web: the template encoder only reads `@layer`, `@media` and `@supports` behind a compile option (`enable_css_rule_`, `css_rule_parser.cc` in lynx-family/lynx), and web-core's `encodeCSS` skips them. All of Tailwind 4's utilities are in `@layer utilities`, so nothing applies.
+- **`@layer` blocks are dropped**, natively and on the web: the template encoder only reads `@layer`, `@media` and `@supports` behind a compile option (`enable_css_rule_`, `css_rule_parser.cc` in lynx-family/lynx), and web-core's `encodeCSS` skips them. (The build turns that option on since 2026-11-29, for `@media`; the Tailwind 4 rewrite below still flattens the layers, and what Lynx now makes of a hand-written `@layer` or `@supports` hasn't been checked.) All of Tailwind 4's utilities are in `@layer utilities`, so nothing applies.
 - **`@property` is ignored.** A variable Tailwind registers with an initial value (`--tw-border-style: solid`) stays unset. `--x: initial` is a literal value to Lynx, not "unset", so a `var(--x, fallback)` reading it breaks.
 - **A selector list with an unknown pseudo-class loses the whole rule** at encode time, with a build warning: `:root, :host` (where Tailwind puts its theme), and `:where(…)`/`:is(…)`.
 - **`:last-child` never matches**, so `:not(:last-child)` matches every child. `* + *` works.
@@ -8043,3 +8045,25 @@ On iOS, an element with a border color keeps it per side whatever the border's w
 ### The fix
 
 `@blotch/ui`'s Tailwind 4 theme (`packages/ui/src/lib/theme/tailwind.css`) gives the color to Tailwind's border-width classes only (`border`, `border-t`, `border-x-2`, … up to `-8`), in the base layer, which the build puts before the utilities, so `border-primary` still wins. A class not on the list needs a color class of its own: another width (`border-3`, `border-[1.5px]`), a prefixed one (`dark:border`, which keeps its prefix in the element's classes, so `.border` doesn't match it), or `divide-y` (`divide-border`) (issue #949). The Tailwind 3 plugin can't name the classes in its `addBase`: Tailwind 3 then registers them as base-layer candidates, and its class sorter puts `border` before every other class. It gives the color with `addDefaults('border-width', …)` instead, and turns on Tailwind 3's `optimizeUniversalDefaults`, which writes a group's defaults for the classes an app uses that carry its `@defaults` marker: every border-width utility, prefixed and arbitrary ones included (`dark:border`, `border-[1.5px]`), and nothing else under the Lynx preset. The build then prints Tailwind's notice that an experimental feature is on, and an app config with its own `experimental` object replaces the plugin's and gets the `*` rule back (issue #957).
+
+---
+
+## The page follows a new window size only when the host tells Lynx, and `SystemInfo` never does
+
+### What you'd expect (web)
+
+A browser lays the page out again whenever its window changes size: `vw`, `%` and `@media` follow, `innerWidth` changes and `resize` fires. Nothing has to tell it.
+
+### What Lynx does
+
+Lynx 4 lays a page out again at a new size, but only once the host tells it (its [foldable guide](https://lynxjs.org/next/guide/inclusion/foldable-devices)): the window's size (`updateScreenMetrics`), which `rpx` is a 750th of, then the LynxView's (`updateViewport`), which `%`, `vw`, `vh` and `@media` measure against, then the `screenWidth`, `screenHeight`, `viewportWidth` and `viewportHeight` global props for the page's code.
+
+- **A new window size lays nothing out by itself** (`LynxView.h`, `LynxView.java`): only the next viewport update applies the new `rpx`. On Android, `LynxTemplateRender.updateScreenMetrics` marks the viewport for an update even at the same size (`mShouldUpdateViewport`), and the LynxView updates its viewport itself in `onMeasure`. iOS doesn't dedupe the screen metrics, Android does.
+- **The units differ:** Android's `updateScreenMetrics(int, int)` takes pixels and divides by the density itself (`lynx_template_render_android.cc`); iOS's takes points.
+- **`SystemInfo` is built once when the page loads** (`GenerateSystemInfo` in `core/renderer/utils/base/tasm_utils.cc`), so its `pixelWidth` and `pixelHeight` keep the starting size.
+
+Measured on a Pixel 9 Pro Fold emulator (Android 17, Lynx 4.1.0, 2026-11-29) with master's shell, which sent neither: unfolded at 851.7 × 882.9 dp and then folded to the outer screen (443.1 × 994.5 dp), a `375rpx` box stayed 1,038 px wide on a 1,080 px screen (half the inner screen's width, not the outer's), while `50%` and `50vw` boxes followed, to 540 px. `SystemInfo`'s screen stayed 851.7 × 882.9.
+
+### The fix
+
+The shells send all three in that order whenever the window changes size: Android from the container's `onMeasure` (`MainActivity.updateSizes`), which comes before the LynxView's own and follows split screen too, iOS from `layoutLynxView()`. The runtime's `LynxViewport` reads the global props as signals, and falls back to the window's `resize` event, which the runtime fires from Lynx's page `resize` event, for a host that doesn't send them. With the shells' change, the same `375rpx` box went to 540 px folded and back to 1,038 px unfolded.

@@ -1069,6 +1069,7 @@ describe('AngularWebpackPlugin', () => {
         expect(configOf(new AngularWebpackPlugin())).toEqual({
           lepusStrict: true,
           enableCSSInlineVariables: true,
+          enableCSSRule: true,
           preferredFps: 'high',
           enableElementInvokeUIMethodPendingTask: true,
           enableMultiTouch: false,
@@ -1173,6 +1174,7 @@ describe('AngularWebpackPlugin', () => {
         expect(args.encodeData.sourceContent.config).toEqual({
           lepusStrict: true,
           enableCSSInlineVariables: true,
+          enableCSSRule: true,
           preferredFps: 'high',
           enableElementInvokeUIMethodPendingTask: true,
           enableMultiTouch: false,

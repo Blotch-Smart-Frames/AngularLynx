@@ -29,7 +29,7 @@ SurfaceFlinger dropped for a newer one was never shown, and isn't counted.
 Each swipe is bounded by its finger: InputDispatcher, in system_server,
 traces each touch event it sends the app's window
 (`publishMotionEvent(inputChannel=<the app's window>, action=DOWN)`, and
-UP), so a swipe's frames are those from its finger landing to the next
+UP; `action=0` and `action=1` on Android 12 and 13), so a swipe's frames are those from its finger landing to the next
 swipe's, whatever the app's own threads were doing. Within that, the motion
 ends with the last run of frames, split where nothing is presented for over
 250 ms, of at least 150 ms and 15 frames: a list at rest draws nothing, and
@@ -49,7 +49,8 @@ short: it's kept, as the same swipe is in every app. For each swipe:
   lowers it as the fling slows, so fps measures the deceleration's curve as
   much as the app; fast_fps doesn't. If the first frame came more than
   50 ms after the finger landed, the 400 ms start at 50 ms instead, so a
-  stall before it counts.
+  stall before it counts, and a stall across the end of the 400 ms counts up
+  to the end.
 - median_instant_fps: the median of 1 / the interval between the app's
   frames over the same 400 ms, which one long frame doesn't move.
 - hitches: how many frames were late, and hitch_ms by how much in all, and
@@ -134,13 +135,18 @@ where p.name = '{package}' or p.name like '{package}:%'
 order by a.ts
 """
 # InputDispatcher, in system_server, names a slice for each touch event it
-# sends a window, with the window's input channel and the event's action.
+# sends a window, with the window's input channel and the event's action: by
+# name from Android 14 (DOWN, UP), as a number on Android 12 and 13 (0, 1).
 GESTURES_QUERY = """
 select ts, name from slice
 where name like 'publishMotionEvent(inputChannel=%{package}%, action=DOWN)'
    or name like 'publishMotionEvent(inputChannel=%{package}%, action=UP)'
+   or name like 'publishMotionEvent(inputChannel=%{package}%, action=0)'
+   or name like 'publishMotionEvent(inputChannel=%{package}%, action=1)'
 order by ts
 """
+# The action at the end of a GESTURES_QUERY slice's name, by name or number.
+GESTURE_ACTIONS = {"DOWN)": "down", "0)": "down", "UP)": "up", "1)": "up"}
 
 
 # Within a swipe's slot (from its finger down to the next swipe's), frames
@@ -258,8 +264,14 @@ def measure(motion, down):
             late[i] += interval - period
     hitch_ms = sum(late) / 1e6
     start = min(first, down + FIRST_FRAME_NS)
-    fast = [actual for actual in times if start < actual <= start + FAST_WINDOW_NS]
-    fast_fps = len(fast) / ((fast[-1] - start) / 1e9) if fast else 0.0
+    end = start + FAST_WINDOW_NS
+    fast = [actual for actual in times if start < actual <= end]
+    # A stall across the window's end counts up to the end. An ordinary
+    # vsync's wait doesn't, so an unbroken swipe still counts to its last
+    # frame in the window.
+    after = next((actual for actual in times if actual > end), None)
+    stalled = bool(fast) and after is not None and after - fast[-1] > MISSED_FRAME_PERIODS * period
+    fast_fps = len(fast) / (((end if stalled else fast[-1]) - start) / 1e9) if fast else 0.0
     fast_intervals = [b - a for a, b in zip([start, *fast], fast) if b > a]
     return {
         "scroll_ms": f"{seconds * 1000:.1f}",
@@ -331,7 +343,7 @@ def query(trace_processor, trace, sql):
 def parse_gestures_output(text):
     """GESTURES_QUERY's CSV output as (ts_ns, "down" or "up") events."""
     reader = csv.DictReader(io.StringIO(text))
-    return [(int(row["ts"]), "down" if row["name"].endswith("action=DOWN)") else "up") for row in reader]
+    return [(int(row["ts"]), GESTURE_ACTIONS[row["name"].rsplit("action=", 1)[1]]) for row in reader]
 
 
 def read_frames(trace_processor, trace, package):

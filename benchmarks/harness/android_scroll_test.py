@@ -83,6 +83,12 @@ class MeasureTest(unittest.TestCase):
         self.assertEqual(m["fast_fps"], f"{(12 + 19) / (after[18][1] / 1e9):.1f}")
         self.assertLess(float(m["fast_fps"]), 80)
 
+    def test_a_stall_across_the_end_of_the_first_400_ms_counts_to_its_end(self):
+        # 13 frames at 120 Hz from 20 ms, then nothing until 600 ms: the 12
+        # after the first are spread over the whole window, to 420 ms.
+        m = measure(frames(P120, 13, start=20_000_000) + frames(P120, 100, start=600_000_000))
+        self.assertEqual(m["fast_fps"], "30.0")
+
     def test_one_missed_vsync_is_not_a_hitch(self):
         motion = frames(P120, 100) + frames(P120, 100, start=101 * P120)
         self.assertEqual(measure(motion)["hitches"], "0")
@@ -239,6 +245,16 @@ class QueryTest(unittest.TestCase):
         self.assertEqual(
             android_scroll.parse_gestures_output(text), [(117379948960430, "down"), (117380100206767, "up")]
         )
+
+    def test_the_apps_touch_events_on_android_13(self):
+        # Android 12 and 13 write the action as a number: 0 down, 1 up.
+        channel = "5958a0e com.example/dev.angularlynx.shell.MainActivity"
+        text = (
+            '"ts","name"\n'
+            f'10,"publishMotionEvent(inputChannel={channel}, action=0)"\n'
+            f'20,"publishMotionEvent(inputChannel={channel}, action=1)"\n'
+        )
+        self.assertEqual(android_scroll.parse_gestures_output(text), [(10, "down"), (20, "up")])
 
     def test_the_trace_lasts_through_every_swipe(self):
         # Eleven swipes of a second each, 4 s apart: 1.5 s to start, 55 s of

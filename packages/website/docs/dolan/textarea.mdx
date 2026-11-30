@@ -76,24 +76,26 @@ A non-empty `error` replaces the helper text with red text and turns the focus r
 
 ### Signal Forms
 
-`UiTextarea` implements Angular's `FormValueControl`, so `[formField]` works on it the same way as on [Input](/dolan/input#signal-forms). It emits `touch` when the field loses focus, so the field counts as touched and an error can show as soon as the user leaves it, as on an input.
+`UiTextarea` implements Angular's `FormValueControl`, so `[formField]` works on it the same way as on [Input](/dolan/input#signal-forms). It emits `touch` when the field loses focus, so the field counts as touched and an error can show as soon as the user leaves it, as on an input. A form's `maxLength()` and `readonly()` reach the field, and `focusBoundControl()` focuses it.
 
 ## API
 
 ### UiTextarea
 
-| Input                 | Type                  | Default     | Description                                                 |
-| --------------------- | --------------------- | ----------- | ----------------------------------------------------------- |
-| `value`               | `string`              | `''`        | The text. Supports `[(value)]`.                             |
-| `label`               | `string`              | `''`        | Text above the field. Hidden when empty.                    |
-| `accessibility-label` | `string`              | `''`        | The field's name for screen readers when it has no `label`. |
-| `placeholder`         | `string`              | `''`        | Hint shown while the field is empty.                        |
-| `helperText`          | `string`              | `''`        | Muted text under the field. Hidden while `error` is set.    |
-| `error`               | `string`              | `''`        | Error text. Turns the ring red and shakes the field.        |
-| `disabled`            | `boolean`             | `false`     | Dims the field and ignores typing.                          |
-| `minLines`            | `number`              | `3`         | Starting height, in lines.                                  |
-| `maxLines`            | `number \| undefined` | `undefined` | Height at which the field stops growing and scrolls.        |
-| `class`               | `string`              | `''`        | Extra Tailwind classes for the outer block.                 |
+| Input                 | Type                  | Default     | Description                                                                   |
+| --------------------- | --------------------- | ----------- | ----------------------------------------------------------------------------- |
+| `value`               | `string`              | `''`        | The text. Supports `[(value)]`.                                               |
+| `label`               | `string`              | `''`        | Text above the field. Hidden when empty.                                      |
+| `accessibility-label` | `string`              | `''`        | The field's name for screen readers when it has no `label`.                   |
+| `placeholder`         | `string`              | `''`        | Hint shown while the field is empty.                                          |
+| `helperText`          | `string`              | `''`        | Muted text under the field. Hidden while `error` is set.                      |
+| `error`               | `string`              | `''`        | Error text. Turns the ring red and shakes the field.                          |
+| `disabled`            | `boolean`             | `false`     | Dims the field and ignores typing.                                            |
+| `minLines`            | `number`              | `3`         | Starting height, in lines.                                                    |
+| `maxLines`            | `number \| undefined` | `undefined` | Height at which the field stops growing and scrolls.                          |
+| `class`               | `string`              | `''`        | Extra Tailwind classes for the outer block.                                   |
+| `maxLength`           | `number`              | —           | The most characters the field takes. Signal Forms sets it from `maxLength()`. |
+| `readonly`            | `boolean`             | `false`     | The text can't be changed. Signal Forms sets it from `readonly()`.            |
 
 | Output        | Type     | Description                                         |
 | ------------- | -------- | --------------------------------------------------- |

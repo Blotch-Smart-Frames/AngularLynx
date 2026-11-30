@@ -140,6 +140,18 @@ A group passes its `variant` and `size` to every item.
 <ui-toggle-group type="single" disabled [value]="['left']">…</ui-toggle-group>
 ```
 
+### Forms
+
+`value` is a `model()`, so it works with every Angular forms API:
+
+```angular-html
+<ui-toggle-group [formField]="profile.field" />
+<ui-toggle-group [formControl]="control" />
+<ui-toggle-group [(ngModel)]="value" />
+```
+
+Pressing an item marks the field touched. `UiToggleGroup` implements Signal Forms' `FormValueControl`. A single `ui-toggle` isn't a form control: its state is `pressed`. Use a [Switch](/dolan/switch) or a [Checkbox](/dolan/checkbox) in a form. See [Forms](/guide/forms).
+
 ## API
 
 ### UiToggle
@@ -167,9 +179,10 @@ A group passes its `variant` and `size` to every item.
 | `disabled` | `boolean`                               | `false`     | Dims every item and ignores taps.                                    |
 | `class`    | `string`                                | `''`        | Extra Tailwind classes for the row.                                  |
 
-| Output        | Type       | Description                           |
-| ------------- | ---------- | ------------------------------------- |
-| `valueChange` | `string[]` | Emits the new value, for `[(value)]`. |
+| Output        | Type       | Description                                                            |
+| ------------- | ---------- | ---------------------------------------------------------------------- |
+| `valueChange` | `string[]` | Emits the new value, for `[(value)]`.                                  |
+| `touch`       | `void`     | Emits when an item is pressed, for forms: the field counts as touched. |
 
 ### UiToggleGroupItem
 

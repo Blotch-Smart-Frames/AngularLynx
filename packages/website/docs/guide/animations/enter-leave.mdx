@@ -83,7 +83,7 @@ It can't follow a timing that's:
 - in a selector with an attribute, `:not()` or another pseudo-class, or a sibling combinator
 - set with an inline `style`
 
-For those, it answers that there's no animation: the enter class comes off a frame after it's added, and a leaving element is removed at once. The build warns about each `animate.enter` or `animate.leave` class a rule like that sets a timing for. Move the timing into a plain rule for the class, or [run your own animation](#run-your-own-animation).
+For those, it answers that there's no animation: the enter class comes off a frame after it's added, and a leaving element is removed at once. The build warns about each class written in an `animate.enter="…"` or `animate.leave="…"` in your app's templates that a rule like that sets a timing for, or that two stylesheets give different timings. It can't see the classes of a bound `[animate.enter]="classes()"`, or of a library's templates, so a build without a warning doesn't vouch for those. Move the timing into a plain rule for the class, or [run your own animation](#run-your-own-animation).
 
 ### Run your own animation
 
@@ -141,7 +141,14 @@ export class List {
 To keep `animate.enter` and `animate.leave` doing nothing on a phone, as before AngularLynx supported them (for templates shared with a web app, say), add `provideAnimateEnterLeaveDisabled()`:
 
 ```typescript title="src/app/app.config.ts"
-import { provideAnimateEnterLeaveDisabled } from '@blotch/angular-lynx';
+import {
+  type ApplicationConfig,
+  provideZonelessChangeDetection,
+} from '@angular/core';
+import {
+  provideAnimateEnterLeaveDisabled,
+  provideRenderer,
+} from '@blotch/angular-lynx';
 
 export const appConfig: ApplicationConfig = {
   providers: [

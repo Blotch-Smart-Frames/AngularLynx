@@ -115,6 +115,14 @@ export const themeColor =
       : `rgba(var(--${name}-rgb), ${opacityValue})`;
 
 /**
+ * Tailwind 3's `addDefaults`, which its plugins get but its types leave out:
+ * declarations for every rule marked `@defaults <group>`.
+ */
+type DefaultsApi = {
+  addDefaults: (group: string, declarations: Record<string, string>) => void;
+};
+
+/**
  * Tailwind plugin that maps @blotch/ui CSS variables to semantic color utilities
  * and registers safe-area-aware padding utilities.
  *
@@ -139,18 +147,32 @@ export const themeColor =
  * utilities that keep content clear of notches and home indicators.
  */
 export const blotchPlugin = plugin(
-  ({ addBase, addUtilities, matchUtilities, theme }) => {
-    // Every element, which costs each about 1.3 KB of native memory on iOS.
-    // tailwind.css gives it only to the border-width classes; a rule for
-    // them here would have the class sorter put `border` first (#957).
-    addBase({
-      '*': {
-        'border-color': 'var(--border)',
-      },
+  (api) => {
+    const { addUtilities, matchUtilities, theme } = api;
+    // A plain `border` draws in the theme's border color rather than Lynx's
+    // black. Tailwind 3 marks each border-width utility (`border`,
+    // `border-t`, any width, prefixed or arbitrary) with
+    // `@defaults border-width`, and with optimizeUniversalDefaults (set in
+    // this plugin's config) gives the group's declarations only to the
+    // classes the app uses, in the base layer, so a color class such as
+    // `border-primary` still wins. shadcn/ui's
+    // `* { border-color: var(--border) }` gave the color to every element,
+    // and on iOS Lynx then keeps four colors for each, about 1.3 KB of native
+    // memory whether it has a border or not. An `addBase` rule naming the
+    // classes would make them base-layer candidates, and the class sorter
+    // would then put `border` before every other class (#957).
+    (api as PluginAPI & DefaultsApi).addDefaults('border-width', {
+      'border-color': 'var(--border)',
     });
     addSafeAreaUtilities({ addUtilities, matchUtilities, theme });
   },
   {
+    // Gives the border-width defaults above to the classes that use them.
+    // Without it, Tailwind 3 writes them for `*`. With the Lynx preset, no
+    // other utility has defaults (the preset's transform variables are a
+    // plain `*` rule), so nothing else changes. An app's own `experimental`
+    // replaces this object, and brings `*` back.
+    experimental: { optimizeUniversalDefaults: true },
     theme: {
       extend: {
         // Tailwind's types only allow strings here, but it also takes a

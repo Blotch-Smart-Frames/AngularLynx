@@ -83,10 +83,12 @@ describe('addSafeAreaUtilities', () => {
 });
 
 describe('blotchPlugin', () => {
-  it('runs the plugin setup callback, registering base styles and safe area utilities', () => {
+  it('runs the plugin setup callback, registering the border defaults and safe area utilities', () => {
     // Reach the plugin's `handler` (the first arg to the tailwind `plugin()`
-    // factory) so its `addBase` + `addSafeAreaUtilities` calls are covered.
+    // factory) so its `addDefaults` + `addSafeAreaUtilities` calls are
+    // covered.
     const addBase = vi.fn();
+    const addDefaults = vi.fn();
     const addUtilities = vi.fn();
     const matchUtilities = vi.fn();
     const theme = vi.fn(() => ({ '4': '1rem' }));
@@ -101,17 +103,32 @@ describe('blotchPlugin', () => {
 
     factory.handler({
       addBase,
+      addDefaults,
       addUtilities,
       matchUtilities,
       theme,
     });
 
-    expect(addBase).toHaveBeenCalledWith({
-      '*': { 'border-color': 'var(--border)' },
+    // The border-width classes' defaults, not a rule for every element: on
+    // iOS, each element with a border color keeps about 1.3 KB of native
+    // memory for it (#957).
+    expect(addDefaults).toHaveBeenCalledWith('border-width', {
+      'border-color': 'var(--border)',
     });
+    expect(addBase).not.toHaveBeenCalled();
     // The safe area utilities came through — bare + matched variants added.
     expect(addUtilities).toHaveBeenCalled();
     expect(matchUtilities).toHaveBeenCalled();
+  });
+
+  it('scopes Tailwind 3 defaults to the classes that use them', () => {
+    // Without the flag, Tailwind 3 writes the border-width defaults for `*`.
+    const factory = blotchPlugin as unknown as {
+      config?: { experimental?: Record<string, unknown> };
+    };
+    expect(factory.config?.experimental).toEqual({
+      optimizeUniversalDefaults: true,
+    });
   });
 
   it('exposes a config object containing the theme extension colors', () => {

@@ -131,3 +131,93 @@ describe('blotchPlugin colors in a Tailwind build', () => {
     expect(css).not.toContain('glass-dim');
   });
 });
+
+/**
+ * Compiles `classes` with Tailwind's base layer and utilities, as an app's
+ * stylesheet does, and returns the CSS.
+ */
+const compileWithBase = async (classes: string): Promise<string> => {
+  const result = await postcss([
+    tailwindcss({
+      content: [{ raw: classes, extension: 'html' }],
+      presets: [preset],
+      plugins: [blotchPlugin],
+    }),
+  ]).process('@tailwind base;\n@tailwind utilities;', { from: undefined });
+  return result.css;
+};
+
+/**
+ * The selectors of the rule that gives `border-color: var(--border)`.
+ */
+const borderColorSelectors = (css: string): string[] => {
+  const match = /([^{}]+)\{\s*border-color:\s*var\(--border\)\s*;?\s*\}/.exec(
+    css,
+  );
+  return (match?.[1] ?? '').split(',').map((selector) => selector.trim());
+};
+
+describe('blotchPlugin border color in a Tailwind build', () => {
+  it('gives the border color only to the border-width classes an app uses', async () => {
+    // Every element with a border color, border or not, keeps about 1.3 KB
+    // of native memory for it on iOS (#957), so `p-4` gets none.
+    const css = await compileWithBase(
+      'border border-t-2 border-x-4 border-[1.5px] dark:border p-4',
+    );
+
+    expect(borderColorSelectors(css).sort()).toEqual(
+      [
+        '.border',
+        '.border-t-2',
+        '.border-x-4',
+        String.raw`.border-\[1\.5px\]`,
+        String.raw`.dark\:border`,
+      ].sort(),
+    );
+    expect(css).not.toMatch(/\*[^{]*\{[^}]*border-color/);
+  });
+
+  it('lets a color class win over the default', async () => {
+    const css = await compileWithBase('border border-primary');
+
+    // Both are one class, so the later rule wins.
+    expect(css.indexOf('border-color: var(--border)')).toBeLessThan(
+      css.indexOf('.border-primary'),
+    );
+    expect(css.indexOf('.border-primary')).toBeGreaterThan(-1);
+  });
+
+  it('writes no border color when no element has a border', async () => {
+    const css = await compileWithBase('p-4 bg-primary');
+
+    expect(css).not.toContain('var(--border)');
+  });
+
+  it("leaves Tailwind's class order alone", () => {
+    // A base-layer rule naming `.border` would make oxfmt's class sorter,
+    // which reads this order, put `border` before every other class.
+    const tailwindRequire = createRequire(
+      createRequire(import.meta.url).resolve('tailwindcss'),
+    );
+    const { createContext } = tailwindRequire('./lib/setupContextUtils') as {
+      createContext: (config: unknown) => {
+        getClassOrder: (classes: string[]) => [string, bigint | null][];
+      };
+    };
+    const resolveConfig = tailwindRequire('../resolveConfig') as (
+      config: unknown,
+    ) => unknown;
+    const order = new Map(
+      createContext(
+        resolveConfig({
+          content: [],
+          presets: [preset],
+          plugins: [blotchPlugin],
+        }),
+      ).getClassOrder(['border', 'rounded-lg', 'p-4']),
+    );
+
+    // Tailwind 3 sorts the radius utilities before the width ones.
+    expect(order.get('border')!).toBeGreaterThan(order.get('rounded-lg')!);
+  });
+});

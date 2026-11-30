@@ -1,6 +1,14 @@
 import { registerLocaleData } from '@angular/common';
 import localeDe from '@angular/common/locales/de';
 import { Component, LOCALE_ID, signal } from '@angular/core';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import {
+  FormField,
+  form,
+  maxDate,
+  minDate,
+  required,
+} from '@angular/forms/signals';
 import {
   fireEvent,
   render,
@@ -520,5 +528,89 @@ describe('UiDatePicker accessibility', () => {
     const { getByRole } = await render(BareHost);
     const trigger = getByRole('button', { name: 'Select date' });
     expect(trigger.hasAttribute('accessibility-value')).toBe(false);
+  });
+});
+
+describe('UiDatePicker in a form', () => {
+  @Component({
+    imports: [UiDatePicker, LYNX_ELEMENTS, FormField],
+    template: `
+      <ui-date-picker #picker label="Ends on" [formField]="trip.ends" />
+      <text (bindtap)="picker.close()">Close</text>
+    `,
+  })
+  class SignalHost {
+    readonly model = signal({ ends: null as Date | null });
+    readonly trip = form(this.model, (t) => {
+      required(t.ends);
+      minDate(t.ends, new Date(2026, 10, 9));
+      maxDate(t.ends, new Date(2026, 10, 20));
+    });
+  }
+
+  it('gives Signal Forms the picked day, and is touched once the sheet closes', async () => {
+    const { componentRef, container, getByText } = await render(SignalHost);
+    const host = componentRef.instance as SignalHost;
+    const overlay = container.querySelector('overlay')!;
+
+    // Closing a sheet that isn't open isn't the user done with the field.
+    fireEvent.tap(getByText('Close'));
+    await waitForUpdate();
+    expect(host.trip.ends().touched()).toBe(false);
+
+    fireEvent.tap(triggerOf(container));
+    await waitForOpen();
+    fireEvent.tap(
+      within(overlay).getByRole('button', {
+        name: 'Thursday, November 12, 2026',
+      }),
+    );
+    await waitForClose(overlay);
+
+    expect(host.model().ends).toEqual(new Date(2026, 10, 12));
+    expect(host.trip.ends().touched()).toBe(true);
+    expect(host.trip.ends().valid()).toBe(true);
+  });
+
+  it("takes the form's minDate() and maxDate() as the days that can be picked", async () => {
+    const { componentRef, container } = await render(SignalHost);
+    const host = componentRef.instance as SignalHost;
+    const overlay = container.querySelector('overlay')!;
+
+    fireEvent.tap(triggerOf(container));
+    await waitForOpen();
+    // The 8th is before minDate() and the 21st after maxDate(): tapping
+    // either picks nothing.
+    fireEvent.tap(
+      within(overlay).getByRole('button', { name: 'Sunday, November 8, 2026' }),
+    );
+    fireEvent.tap(
+      within(overlay).getByRole('button', {
+        name: 'Saturday, November 21, 2026',
+      }),
+    );
+    await waitForUpdate();
+
+    expect(host.model().ends).toBeNull();
+  });
+
+  it('marks a reactive form control touched once the sheet is dismissed', async () => {
+    @Component({
+      imports: [UiDatePicker, ReactiveFormsModule],
+      template: `<ui-date-picker label="Ends on" [formControl]="ends" />`,
+    })
+    class ReactiveHost {
+      readonly ends = new FormControl<Date | null>(null);
+    }
+    const { componentRef, container } = await render(ReactiveHost);
+    const host = componentRef.instance as ReactiveHost;
+    const overlay = container.querySelector('overlay')!;
+
+    fireEvent.tap(triggerOf(container));
+    await waitForOpen();
+    fireEvent.tap(overlay.querySelector('view')!);
+    await waitForClose(overlay);
+
+    expect(host.ends.touched).toBe(true);
   });
 });

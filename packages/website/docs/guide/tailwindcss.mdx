@@ -199,7 +199,7 @@ The component's own rules are scoped to its template, as on the web. See [Compon
 
 These are the gaps you'll notice first:
 
-- **The `hover:`, `focus:`, `sm:` and `md:` variants** don't work on a phone. Lynx has no `:hover` or `:focus`, and AngularLynx apps don't support `@media`. `dark:` does work: see [Dark mode](#dark-mode).
+- **The `hover:` and `focus:` variants** don't work on a phone: Lynx has no `:hover` or `:focus`. `sm:`, `md:` and the other breakpoints do, against the page's size (see [Adaptive layouts](/guide/adaptive-layouts#media-rules)), and so does `dark:`: see [Dark mode](#dark-mode).
 - **`inline` and `inline-block`** have no effect. Lynx has no flow layout.
 - **`overflow-auto` and `overflow-scroll`** don't scroll a `<view>`. Use `<scroll-view>`.
 - **`uppercase`, `lowercase` and `capitalize`** do nothing. Lynx has no `text-transform`.

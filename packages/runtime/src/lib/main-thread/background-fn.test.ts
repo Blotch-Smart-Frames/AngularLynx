@@ -107,6 +107,21 @@ describe('backgroundFn', () => {
       );
     });
 
+    // In an app's bundle the build defines the flag false, so the function's
+    // body isn't kept in the main-thread script for a registry nothing reads.
+    it("doesn't register it in an app's bundle, which never runs in the environment", async () => {
+      vi.stubGlobal('__LYNX_TESTING_ENV__', false);
+      vi.resetModules();
+      const fresh = await import('./background-fn');
+      const registerWorklet = vi.fn();
+      vi.stubGlobal('registerWorklet', registerWorklet);
+      vi.stubGlobal('lynxTestingEnv', {});
+
+      fresh.backgroundFn(() => 'hi');
+
+      expect(registerWorklet).not.toHaveBeenCalled();
+    });
+
     it('still returns a handle with an incrementing id', () => {
       const first = backgroundFn(() => 'hi');
       const second = backgroundFn(() => 'there');

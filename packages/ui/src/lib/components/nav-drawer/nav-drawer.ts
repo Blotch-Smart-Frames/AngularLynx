@@ -154,10 +154,9 @@ export class UiNavDrawer implements OnDestroy {
   }
 
   /**
-   * No-op tap handler for the panel. `catchtap` (vs `bindtap`) already stops
-   * the tap from bubbling to the backdrop — Lynx controls propagation via the
-   * event prefix, not at runtime. (The renderer shims `event.stopPropagation()`
-   * as a no-op so DOM-style handlers don't crash, but it has no effect here.)
+   * No-op tap handler for the panel. Its `catchtap` (rather than `bindtap`)
+   * is what stops a tap on the panel at the panel, natively, so it never
+   * reaches the backdrop's handler, which closes it.
    */
   protected onPanelTap(): void {}
 

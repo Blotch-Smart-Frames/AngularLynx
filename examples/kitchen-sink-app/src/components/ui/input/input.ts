@@ -10,9 +10,10 @@ import {
   model,
   output,
   signal,
+  viewChild,
 } from '@angular/core';
 import { type FormValueControl } from '@angular/forms/signals';
-import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
+import { type BaseLynxElement, LYNX_ELEMENTS } from '@blotch/angular-lynx';
 
 import { type AnimationHandle, shake } from '@blotch/dolan/utils/animate';
 import { cn } from '@blotch/dolan/utils/cn';
@@ -92,6 +93,7 @@ import { injectIconColor } from '../icon/icon-theme';
            iOS Safari from zooming the page when a field in the web preview
            takes the focus. -->
       <input
+        #field
         accessibility-element="true"
         [attr.accessibility-label]="label() || accessibilityLabel() || null"
         [attr.placeholder]="placeholder()"
@@ -100,6 +102,8 @@ import { injectIconColor } from '../icon/icon-theme';
         [attr.type]="type()"
         [value]="value()"
         [attr.disabled]="disabled() || undefined"
+        [maxlength]="maxLength()"
+        [readonly]="readonly()"
         class="text-base text-foreground"
         style="border: none; background: transparent; height: 100%; width: 100%; position: relative; z-index: 1;"
         (bindinput)="onInput($event)"
@@ -130,6 +134,16 @@ export class UiInput implements FormValueControl<string> {
   readonly helperText = input<string>('');
   readonly error = input<string>('');
   readonly disabled = input(false, { transform: booleanAttribute });
+  /**
+   * The text can be read and selected but not changed. Signal Forms sets it
+   * from the form's `readonly()` rule.
+   */
+  readonly readonly = input(false, { transform: booleanAttribute });
+  /**
+   * The most characters the field takes: the keyboard stops there. Signal
+   * Forms sets it from the form's `maxLength()` rule.
+   */
+  readonly maxLength = input<number | undefined>(undefined);
   readonly userClass = input<string>('', { alias: 'class' });
 
   readonly changed = output<string>();
@@ -142,6 +156,9 @@ export class UiInput implements FormValueControl<string> {
    * isn't read by any of them.
    */
   readonly touch = output<void>();
+
+  /** The native field, always in the template. */
+  readonly fieldRef = viewChild.required<ElementRef<BaseLynxElement>>('field');
 
   readonly #host = inject(ElementRef).nativeElement;
   readonly #resolveColor = injectIconColor();
@@ -229,6 +246,15 @@ export class UiInput implements FormValueControl<string> {
   protected readonly errorClass = computed(() =>
     cn('text-sm text-destructive'),
   );
+
+  /**
+   * Gives the field the focus, which opens the keyboard. Signal Forms calls
+   * it for `focusBoundControl()` (FormUiControl's `focus`): the host is a
+   * view, which has no focus to take.
+   */
+  focus(): void {
+    this.fieldRef().nativeElement.focus();
+  }
 
   protected onFocus(): void {
     this.#isFocused.set(true);

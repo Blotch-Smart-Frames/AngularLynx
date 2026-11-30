@@ -309,6 +309,11 @@ export class UiSearchField implements FormValueControl<string> {
   readonly canceled = output<void>();
   readonly focused = output<void>();
   readonly blurred = output<void>();
+  /**
+   * The field lost focus, for forms, which mark it as touched as they do a
+   * native input (FormUiControl's `touch`).
+   */
+  readonly touch = output<void>();
 
   readonly #container = inject(UI_SEARCH_FIELD_CONTAINER, { optional: true });
   readonly #settings = inject(LynxAccessibilitySettings);
@@ -589,6 +594,7 @@ export class UiSearchField implements FormValueControl<string> {
     this.#keyboardHeight.set(0);
     this.#settle();
     this.blurred.emit();
+    this.touch.emit();
   }
 
   /**

@@ -13,6 +13,8 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import android.util.Size
+import android.view.View.MeasureSpec
 import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
 import androidx.activity.BackEventCompat
@@ -70,6 +72,11 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     // window last reported them. Sent in the global props.
     private var safeArea = Insets.NONE
     private var hasCutout = false
+
+    // The window's size and the LynxView's, in px, as the container was last
+    // measured (see updateSizes). Null until the first measure.
+    private var windowSize: Size? = null
+    private var viewportSize: Size? = null
 
     // Where the app is, for LynxAppState, sent in the global props and again
     // as the activity's lifecycle moves: "active" from onResume, "inactive"
@@ -582,7 +589,25 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         // variables on the page. With "edgeToEdge": false in angular.json
         // the page sits inside the safe area, and the runtime keeps env() at
         // 0. The iOS shell matches.
-        val container = FrameLayout(this)
+        // The container fills the window, edge to edge, so each measure brings
+        // the window's size, and the LynxView's, before the LynxView is
+        // measured: a phone folding or unfolding, a rotation, or split screen
+        // resizing the window (see updateSizes).
+        val container = object : FrameLayout(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY &&
+                    MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY
+                ) {
+                    val width = MeasureSpec.getSize(widthMeasureSpec)
+                    val height = MeasureSpec.getSize(heightMeasureSpec)
+                    updateSizes(
+                        Size(width, height),
+                        Size(width - paddingLeft - paddingRight, height - paddingTop - paddingBottom),
+                    )
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }
         container.addView(lynxView, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
             val bars = insets.getInsets(
@@ -711,11 +736,41 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     //
     // A new font size arrives here too (the manifest lists fontScale), and the
     // page's root font size, with every rem, takes the new scale at once.
+    //
+    // So does a phone folding or unfolding, or rotating, but the new size is
+    // sent from the container's measure instead (updateSizes), which follows
+    // every change in the window's size, including split screen's, and comes
+    // before the LynxView is measured at it.
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateWindowAppearance()
         lynxView.updateFontScale(textScale(newConfig))
         lynxView.updateGlobalProps(globalProps(newConfig))
+    }
+
+    // Lynx 4 lays the page out again at a new size by itself, once the host
+    // tells it, in Lynx's foldable guide's order: the window's size, which
+    // rpx lengths are a 750th of, then the LynxView's, which %, vw, vh and
+    // @media measure against, then the global props LynxViewport reads. The
+    // window's is in px: LynxView.updateScreenMetrics divides it by the
+    // density itself. It's the window's rather than the display's, as on iOS,
+    // so a window sharing the screen in split screen is the one measured.
+    //
+    // Measuring gives a new size before the LynxView's onMeasure, which
+    // updates the viewport by itself, so the page is laid out once at its new
+    // size. A new window size alone doesn't lay the page out again (Lynx
+    // only takes note of it), so the viewport is updated here too: with the
+    // size it already has, that's what applies the new rpx.
+    private fun updateSizes(window: Size, viewport: Size) {
+        if (window == windowSize && viewport == viewportSize) return
+        if (window != windowSize) lynxView.updateScreenMetrics(window.width, window.height)
+        windowSize = window
+        viewportSize = viewport
+        lynxView.updateViewport(
+            MeasureSpec.makeMeasureSpec(viewport.width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(viewport.height, MeasureSpec.EXACTLY),
+        )
+        sendGlobalProps()
     }
 
     // How much larger than the default the user's font size is (Settings >
@@ -747,10 +802,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
      * (LynxSafeArea), `appLocale` (LynxLocale), `appTimeZone` (the `intl`
      * build option's Intl.DateTimeFormat), the accessibility settings and
      * text scale (LynxAccessibilitySettings), `appState` (LynxAppState),
-     * `osVersion` (LynxSystemInfo) and `initialURL` (LynxLinking and the
-     * router), plus the
-     * safe-area insets in dp and `edgeToEdge`, which env(safe-area-inset-*)
-     * reads. The iOS shell sends the same keys, and Lynx Explorer sends theme
+     * `osVersion` (LynxSystemInfo), `initialURL` (LynxLinking and the
+     * router) and the window's and the LynxView's sizes in dp (LynxViewport),
+     * plus the safe-area insets in dp and `edgeToEdge`, which
+     * env(safe-area-inset-*) reads. The iOS shell sends the same keys, and Lynx Explorer sends theme
      * and isNotchScreen too. Android 12 and later also send the wallpaper's
      * colors, `dynamicColors` (LynxTheme.dynamicColors), which iOS has no
      * equivalent of.
@@ -786,6 +841,17 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         // option's Intl.DateTimeFormat formats in the device's zone by default,
         // which it reads from the engine's local time, and names it with this.
         props["appTimeZone"] = java.util.TimeZone.getDefault().id
+        // The sizes Lynx's foldable guide names, in dp, once the container has
+        // been measured: the window's, and the LynxView's, which is smaller
+        // with "edgeToEdge": false and while the keyboard is open.
+        windowSize?.let {
+            props["screenWidth"] = it.width / density
+            props["screenHeight"] = it.height / density
+        }
+        viewportSize?.let {
+            props["viewportWidth"] = it.width / density
+            props["viewportHeight"] = it.height / density
+        }
         DynamicColors.read(this)?.let { props["dynamicColors"] = it }
         // The link that started the app, which the router starts at. In
         // every update, since each sends the whole set.

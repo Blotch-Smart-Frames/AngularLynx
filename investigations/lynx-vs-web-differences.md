@@ -1331,6 +1331,29 @@ A second `__AddEvent()` for the same event name **replaces** the first. `Attribu
 
 ---
 
+## ARIA attributes reach no screen reader on iOS or Android
+
+### What you'd expect (web)
+
+`aria-label`, `role="button"`, `aria-hidden` and the ARIA states tell the screen reader what an element is. Angular Aria and the CDK's a11y package set them for you.
+
+### What Lynx does
+
+Lynx 4.1 reads none of them. Its accessibility props are its own (`LynxUI.m`'s `LYNX_PROP_DEFINE`s and `LynxBaseUI`/`LynxUI.java`'s `@LynxProp`s): `accessibility-label`, `-traits`, `-element`, `-value`, `-elements-hidden`, `-heading`, `-role-description`, `-status` and the rest. An `aria-label` was kept as an attribute and ignored. Lynx for Web's elements are DOM elements, so the browser reads ARIA there.
+
+What each has to map onto:
+
+- **iOS** turns each trait of a comma list into a `UIAccessibilityTraits` flag (`LynxConverter toAccessibilityTraits:`), sets `accessibilityValue`, and `accessibilityElementsHidden` for `accessibility-elements-hidden`. It ignores `accessibility-heading` and `accessibility-role-description`.
+- **Android** reads one trait, `none`, `image` or `button`, as a class name (`LynxAccessibilityHelper.LynxAccessibilityTraits`); `accessibility-role-description` of `switch`, `checkbox`, `image` or `progressbar` as that widget's class, any other text as the role's words (`CustomAccessibilityDelegateCompat`); `accessibility-heading` as `setAccessibilityHeading`; `accessibility-value` as `setStateDescription` (Android 11+); and `accessibility-elements-hidden` as `IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS`. It has no selected, disabled, checked or expanded state.
+
+### What AngularLynx does
+
+`LynxElement.setAttribute` gives the ARIA attributes with a true equivalent as Lynx's (`packages/runtime/src/lib/lynx-element/aria.ts`): `aria-label` → `accessibility-label`, `aria-hidden="true"` → `accessibility-elements-hidden`, `aria-valuetext` → `accessibility-value`, `aria-selected`/`aria-disabled` → the `selected`/`disabled` traits (merged as `[lynxAccessibilityTraits]`'s are, so iOS only), and `role` → traits, `accessibility-element`, and on Android `accessibility-heading` or a role description. The app's own Lynx attribute wins, whichever is set first. The ARIA attribute is still written, so `getAttribute()` reads it. A static element with one of them stays Angular's (the build plugin's `SPECIAL_ATTRIBUTES`), or the build would write it with `__SetAttribute` and skip the mapping. `aria-checked`, `aria-pressed`, `aria-expanded`, `aria-current`, `aria-valuenow`, the relationship attributes and the other roles stay unmapped: Lynx has nothing that means the same.
+
+On an Android 17 emulator with TalkBack on, reading `UiAutomation.getRootInActiveWindow()`, `accessibility-elements-hidden` (written directly, or from `aria-hidden`, with or without `flatten="false"`) took the element itself out of TalkBack's tree but left a `role="button"` inside it there, focusable. The XCTest tree on the iOS 27.0 Simulator left out the whole subtree.
+
+---
+
 ## `accessibility-traits` takes a comma list on iOS, and a single trait on Android
 
 ### What you'd expect (web)
@@ -1621,6 +1644,8 @@ React Lynx's `Animation` always passes its generated id, so on native its named 
 ### What we do about it
 
 A query for the color scheme alone is the exception (issue #460). The runtime gives `page` the `dark` class while the app is drawn dark, so the build plugin (`packages/rsbuild-plugin-angular-lynx/src/color-scheme.ts`) turns each `@media (prefers-color-scheme: dark)` block into rules under `page.dark`, and each `(prefers-color-scheme: light)` one into rules under `page:not(.dark)`, in every stylesheet. A selector for the page itself (`:root`, `page`) gains the condition (`page.dark`); any other becomes its descendant (`page.dark .card`). That's what Tailwind's `dark:` variant writes, with Tailwind 3 (Lynx's preset keeps the default `darkMode: 'media'`) and 4 alike. It needs `enableCSSInvalidation` (next section) to restyle when the class changes. Checked in Lynx Explorer on the iOS 27 Simulator, toggling `setColorScheme()`, and in Lynx for Web, which drops `@media` too.
+
+**Update, 2026-11-29: Lynx 4 encodes `@media` with the page config `enableCSSRule`, which the build now sets.** Without it the template encoder drops every `@media` rule (`enable_css_rule_` in `css_rule_parser.cc`), so `@media (min-width: 600px)` and Tailwind's `md:` never applied on iOS or Android. With it, Lynx matches them against the LynxView's size in CSS pixels (`StyleResolver::BuildMediaQueryEvaluator`, the viewport's size, or the screen's when the viewport isn't definite), and matches them again when the host updates the viewport or the screen metrics (`FiberElement::UpdateDynamicElementStyle…`, for a component whose stylesheet has media rules). Measured on a Pixel 9 Pro Fold emulator (Android 17, Lynx 4.1.0), unfolded (851.7 dp wide) then folded (443.1) then unfolded: a `min-width: 600px` rule's `background-color`, `color`, `width` and `opacity`, and Tailwind's `md:bg-green-600`, applied unfolded, came off folded and came back unfolded. But a `display` set in a media rule didn't follow: on a `<text>` it applied at launch and kept its launch value after the fold, and on a `<view>` a media rule's `display: none` didn't apply even at launch. So don't toggle `display` with `@media`; use `@if` on `LynxViewport`. The color scheme alone stays the build's `page.dark` rules: a query that combines it with another condition is now Lynx's to answer, from its own preferred scheme, which is light unless the host calls `updateColorScheme`, and the generated apps don't. The flag sends every CSS rule through Lynx's unified rule path, which grew the examples' bundles by 0.8 to 4.3 KB (0.1 to 0.6%) with the main-thread script unchanged.
 
 ---
 
@@ -4803,7 +4828,7 @@ The short stalls under `MOST_ON_TASM` were in one run only, and the scroll posit
 
 ---
 
-## Event objects have no `stopPropagation()` / `preventDefault()` on the background thread
+## Lynx's event objects have no `stopPropagation()` / `preventDefault()`, and stop an event only through a main-thread handler's result
 
 ### What you'd expect (web)
 
@@ -4825,11 +4850,13 @@ Propagation is controlled **statically** by the event prefix, not at runtime:
 
 There is also no default action to prevent, so `preventDefault()` has no meaning either.
 
+A main-thread handler can stop an event at runtime, though: `TouchEventHandler::HandleEventOperations` (`core/renderer/events/touch_event_handler.cc`) reads `eventReturnResult` from what a worklet handler returns, and skips every other element's handlers for bit 1 (`kStopPropagationBit`) and every remaining handler for bit 2 (`kStopImmediatePropagationBit`). That's how ReactLynx's main-thread scripts get `stopPropagation()` (`addEventMethodsIfNeeded` in its worklet runtime). Lynx for Web's web-core ignores the result, but hands every element on the event's path the same event object (`dispatch_event_by_path` in `event_apis.rs`).
+
 ### The fix in AngularLynx
 
-`LynxElement.addEventListener` (`packages/runtime/src/lib/lynx-element/lynx-element.ts`) wraps every handler. Before calling it, the wrapper adds no-op `stopPropagation`/`preventDefault`/`stopImmediatePropagation` shims to the event — but only when absent, so it never clobbers the real methods available in main-thread scripts. This gives Angular DOM parity: `$event.stopPropagation()` and return-`false` handlers no longer crash.
+Every AngularLynx handler is a main-thread worklet handler, so `$event.stopPropagation()` works as on the web (`packages/runtime/src/lib/lynx-element/propagation.ts`). Before the listeners run, `LynxElement`'s dispatch gives the event `stopPropagation()`, `stopImmediatePropagation()` and `preventDefault()` (one shared function each, which finds its event through `this`). A stop is kept for the dispatch that's running; the element's handler then returns `{ eventReturnResult: bits }`, and on Lynx for Web the next element's handler finds the event stopped and runs nothing. `stopImmediatePropagation()` also skips the element's later listeners. The document's and window's bubbling listeners don't hear a stopped event either (`GlobalEvents.stopBubbling`), and a capturing `document:` listener that stops one keeps it from the elements, since the page's `global-bind` handler runs first. `preventDefault()` does nothing.
 
-To actually stop propagation, use the `catch` prefix (`(catchtap)="..."`), not a runtime `stopPropagation()` call. Overlay components (`dialog`, `sheet`, `nav-drawer`, `alert-dialog`, `action-sheet`, `select`) use an empty `onPanelTap()` handler on a `catchtap` panel for exactly this reason — the `catch` prefix stops the tap from reaching the backdrop.
+The `catch` prefix still stops an event with no code. Overlay components (`dialog`, `sheet`, `nav-drawer`, `alert-dialog`, `action-sheet`, `select`) use an empty `onPanelTap()` handler on a `catchtap` panel, so the tap never reaches the backdrop. A `catch` leaves the document's listeners hearing the event, on the next timer, which a click-outside listener relies on.
 
 ---
 
@@ -6502,7 +6529,7 @@ Tailwind 4 targets current browsers: its output uses cascade layers (`@layer`), 
 
 Checked in Lynx Explorer 4.1 on iOS and Android, and in Lynx for Web (Chromium), with hand-written probes and with real Tailwind 4.3 output:
 
-- **`@layer` blocks are dropped**, natively and on the web: the template encoder only reads `@layer`, `@media` and `@supports` behind a compile option (`enable_css_rule_`, `css_rule_parser.cc` in lynx-family/lynx), and web-core's `encodeCSS` skips them. All of Tailwind 4's utilities are in `@layer utilities`, so nothing applies.
+- **`@layer` blocks are dropped**, natively and on the web: the template encoder only reads `@layer`, `@media` and `@supports` behind a compile option (`enable_css_rule_`, `css_rule_parser.cc` in lynx-family/lynx), and web-core's `encodeCSS` skips them. (The build turns that option on since 2026-11-29, for `@media`; the Tailwind 4 rewrite below still flattens the layers, and what Lynx now makes of a hand-written `@layer` or `@supports` hasn't been checked.) All of Tailwind 4's utilities are in `@layer utilities`, so nothing applies.
 - **`@property` is ignored.** A variable Tailwind registers with an initial value (`--tw-border-style: solid`) stays unset. `--x: initial` is a literal value to Lynx, not "unset", so a `var(--x, fallback)` reading it breaks.
 - **A selector list with an unknown pseudo-class loses the whole rule** at encode time, with a build warning: `:root, :host` (where Tailwind puts its theme), and `:where(…)`/`:is(…)`.
 - **`:last-child` never matches**, so `:not(:last-child)` matches every child. `* + *` works.
@@ -8043,3 +8070,25 @@ On iOS, an element with a border color keeps it per side whatever the border's w
 ### The fix
 
 `@blotch/ui`'s Tailwind 4 theme (`packages/ui/src/lib/theme/tailwind.css`) gives the color to Tailwind's border-width classes only (`border`, `border-t`, `border-x-2`, … up to `-8`), in the base layer, which the build puts before the utilities, so `border-primary` still wins. A class not on the list needs a color class of its own: another width (`border-3`, `border-[1.5px]`), a prefixed one (`dark:border`, which keeps its prefix in the element's classes, so `.border` doesn't match it), or `divide-y` (`divide-border`) (issue #949). The Tailwind 3 plugin can't name the classes in its `addBase`: Tailwind 3 then registers them as base-layer candidates, and its class sorter puts `border` before every other class. It gives the color with `addDefaults('border-width', …)` instead, and turns on Tailwind 3's `optimizeUniversalDefaults`, which writes a group's defaults for the classes an app uses that carry its `@defaults` marker: every border-width utility, prefixed and arbitrary ones included (`dark:border`, `border-[1.5px]`), and nothing else under the Lynx preset. The build then prints Tailwind's notice that an experimental feature is on, and an app config with its own `experimental` object replaces the plugin's and gets the `*` rule back (issue #957).
+
+---
+
+## The page follows a new window size only when the host tells Lynx, and `SystemInfo` never does
+
+### What you'd expect (web)
+
+A browser lays the page out again whenever its window changes size: `vw`, `%` and `@media` follow, `innerWidth` changes and `resize` fires. Nothing has to tell it.
+
+### What Lynx does
+
+Lynx 4 lays a page out again at a new size, but only once the host tells it (its [foldable guide](https://lynxjs.org/next/guide/inclusion/foldable-devices)): the window's size (`updateScreenMetrics`), which `rpx` is a 750th of, then the LynxView's (`updateViewport`), which `%`, `vw`, `vh` and `@media` measure against, then the `screenWidth`, `screenHeight`, `viewportWidth` and `viewportHeight` global props for the page's code.
+
+- **A new window size lays nothing out by itself** (`LynxView.h`, `LynxView.java`): only the next viewport update applies the new `rpx`. On Android, `LynxTemplateRender.updateScreenMetrics` marks the viewport for an update even at the same size (`mShouldUpdateViewport`), and the LynxView updates its viewport itself in `onMeasure`. iOS doesn't dedupe the screen metrics, Android does.
+- **The units differ:** Android's `updateScreenMetrics(int, int)` takes pixels and divides by the density itself (`lynx_template_render_android.cc`); iOS's takes points.
+- **`SystemInfo` is built once when the page loads** (`GenerateSystemInfo` in `core/renderer/utils/base/tasm_utils.cc`), so its `pixelWidth` and `pixelHeight` keep the starting size.
+
+Measured on a Pixel 9 Pro Fold emulator (Android 17, Lynx 4.1.0, 2026-11-29) with master's shell, which sent neither: unfolded at 851.7 × 882.9 dp and then folded to the outer screen (443.1 × 994.5 dp), a `375rpx` box stayed 1,038 px wide on a 1,080 px screen (half the inner screen's width, not the outer's), while `50%` and `50vw` boxes followed, to 540 px. `SystemInfo`'s screen stayed 851.7 × 882.9.
+
+### The fix
+
+The shells send all three in that order whenever the window changes size: Android from the container's `onMeasure` (`MainActivity.updateSizes`), which comes before the LynxView's own and follows split screen too, iOS from `layoutLynxView()`. The runtime's `LynxViewport` reads the global props as signals, and falls back to the window's `resize` event, which the runtime fires from Lynx's page `resize` event, for a host that doesn't send them. With the shells' change, the same `375rpx` box went to 540 px folded and back to 1,038 px unfolded.

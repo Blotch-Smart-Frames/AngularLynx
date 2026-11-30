@@ -23,14 +23,22 @@ import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
           </text>
           <view
             class="items-center rounded-[10px] bg-indigo-50 p-5"
-            (bindtap)="onOuterTap()"
+            (click)="onOuterTap()"
           >
             <text class="mb-3 text-[13px] text-indigo-700">
-              Outer (bindtap — bubbles)
+              Outer (click — bubbles)
             </text>
             <view
+              class="mb-2 rounded-lg bg-indigo-500 px-6 py-3.5"
+              (click)="onInnerTap(); $event.stopPropagation()"
+            >
+              <text class="text-[13px] text-white">
+                Inner ($event.stopPropagation())
+              </text>
+            </view>
+            <view
               class="rounded-lg bg-indigo-500 px-6 py-3.5"
-              (catchtap)="onInnerTap()"
+              (catchtap)="onCaughtTap()"
             >
               <text class="text-[13px] text-white">
                 Inner (catchtap — stops propagation)
@@ -62,10 +70,17 @@ export class App {
   readonly log = signal<string[]>([]);
 
   onOuterTap(): void {
-    this.log.update((entries) => [...entries.slice(-4), 'Outer tapped (bind)']);
+    this.log.update((entries) => [...entries.slice(-4), 'Outer tapped']);
   }
 
   onInnerTap(): void {
+    this.log.update((entries) => [
+      ...entries.slice(-4),
+      'Inner tapped (stopPropagation — stopped)',
+    ]);
+  }
+
+  onCaughtTap(): void {
     this.log.update((entries) => [
       ...entries.slice(-4),
       'Inner tapped (catch — stopped)',

@@ -405,6 +405,17 @@ describe('AngularWebpackPlugin', () => {
         expect(capturedDefineArgs['__WEB__']).toBe('false');
       });
 
+      it("defines __LYNX_TESTING_ENV__ false, so the runtime's paths for the testing library's environment are dropped", () => {
+        for (const isWeb of [false, true]) {
+          const { compiler, capturedDefineArgs } = createMockCompiler();
+          setupBeforeEncodeHook();
+
+          new AngularWebpackPlugin({ isWeb }).apply(compiler as never);
+
+          expect(capturedDefineArgs['__LYNX_TESTING_ENV__']).toBe('false');
+        }
+      });
+
       it('sets __DISABLE_CREATE_SELECTOR_QUERY_INCOMPATIBLE_WARNING__ from option', () => {
         const { compiler, capturedDefineArgs } = createMockCompiler();
         setupBeforeEncodeHook();
@@ -1069,6 +1080,7 @@ describe('AngularWebpackPlugin', () => {
         expect(configOf(new AngularWebpackPlugin())).toEqual({
           lepusStrict: true,
           enableCSSInlineVariables: true,
+          enableCSSRule: true,
           preferredFps: 'high',
           enableElementInvokeUIMethodPendingTask: true,
           enableMultiTouch: false,
@@ -1173,6 +1185,7 @@ describe('AngularWebpackPlugin', () => {
         expect(args.encodeData.sourceContent.config).toEqual({
           lepusStrict: true,
           enableCSSInlineVariables: true,
+          enableCSSRule: true,
           preferredFps: 'high',
           enableElementInvokeUIMethodPendingTask: true,
           enableMultiTouch: false,

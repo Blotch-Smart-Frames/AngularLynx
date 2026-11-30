@@ -30,11 +30,11 @@ const makeContacts = (offset: number): Contact[] =>
         class="contacts"
         list-type="single"
         scroll-orientation="vertical"
-        [attr.lower-threshold-item-count]="5"
+        [lower-threshold-item-count]="5"
         (bindscrolltolower)="loadMore()"
       >
         @for (contact of contacts(); track contact.id) {
-          <list-item [attr.item-key]="contact.id">
+          <list-item [item-key]="contact.id">
             <view class="row">
               <text class="name">{{ contact.name }}</text>
             </view>

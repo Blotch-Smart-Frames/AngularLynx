@@ -4,10 +4,6 @@ Curated list of Lynx-vs-web differences that cause bugs. Organized by severity.
 
 ## Critical (Will Crash or Break Your App)
 
-### Missing `item-key` on `<list-item>`
-
-The native list engine requires a unique `item-key` attribute on every `<list-item>`. Without it, the engine crashes. **Fix:** Always set `item-key="{{ uniqueId }}"`. With `*lynxListFor`, `trackBy` gives it.
-
 ### Zone.js incompatibility
 
 Zone.js depends on browser globals that don't exist in Lynx. Using it crashes at bootstrap. **Fix:** Use `provideZonelessChangeDetection()` (mandatory).
@@ -147,9 +143,9 @@ iOS keeps the system's pale gray: its setter takes a color a string attribute ne
 
 ## Missing APIs
 
-### No `@media` queries
+### `@media` measures the page, and a `display` in one is unreliable
 
-Use runtime logic with conditional classes. `prefers-color-scheme` on its own works: the build turns it into rules under `page.dark` (see "Dark Mode" in [styling-and-css.md](styling-and-css.md)). For `prefers-reduced-motion`, `prefers-reduced-transparency` and `prefers-contrast`, inject `LynxAccessibilitySettings`: its `reduceMotion()`, `reduceTransparency()` and `increaseContrast()` signals come from the host app's global props (the `ng build --platform` apps send them) and, in the web preview, from the browser's media queries. Its `textScale()`, the phone's text size, comes from the global props only, and is 1 in the web preview.
+Width breakpoints work (`md:`, `@media (min-width: 600px)`): the build turns on Lynx 4's `enableCSSRule`, and Lynx matches them against the LynxView's size and again when it changes (see "Adapting to the window's size" in [styling-and-css.md](styling-and-css.md)). But a `display` set in a media rule doesn't always apply on Lynx 4.1, at launch or after a fold, though colors, sizes and opacity do: show or hide parts with `@if (viewport.width() >= 600)` on `LynxViewport` instead. `prefers-color-scheme` on its own works: the build turns it into rules under `page.dark` (see "Dark Mode" in [styling-and-css.md](styling-and-css.md)). Combined with another condition it's left to Lynx, which answers it with light in the generated apps. For `prefers-reduced-motion`, `prefers-reduced-transparency` and `prefers-contrast`, inject `LynxAccessibilitySettings`: its `reduceMotion()`, `reduceTransparency()` and `increaseContrast()` signals come from the host app's global props (the `ng build --platform` apps send them) and, in the web preview, from the browser's media queries. Its `textScale()`, the phone's text size, comes from the global props only, and is 1 in the web preview.
 
 ### No visibility event when the app leaves the screen or comes back
 
@@ -167,6 +163,10 @@ In a spec, `setAppState('background')` and `setAppState('active')` from the test
 ### `SystemInfo.osVersion` is missing where Angular runs
 
 Lynx builds the native main thread's `SystemInfo` without the OS version. `LynxSystemInfo.osVersion` fills it in from the host's `osVersion` global prop (the generated apps send it), or else from the background thread shortly after the first frame; read it in a `computed()`.
+
+### `SystemInfo`'s screen size doesn't follow a fold
+
+Lynx sets `SystemInfo` once, when the page starts, so `LynxSystemInfo.screenWidth` and `screenHeight` keep the size the app started at through a phone folding or unfolding, a rotation or split screen. Read `LynxViewport` instead.
 
 ### `LynxSystemInfo.platform` is spelled as Lynx reports it
 

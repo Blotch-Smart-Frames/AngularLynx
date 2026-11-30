@@ -57,10 +57,18 @@ export type LynxEvent<Detail = unknown> = {
   /** The event's own data. */
   readonly detail: Detail;
   /**
-   * Does nothing to native events: the `catch` prefix (`catchtap`) stops an
-   * event. AngularLynx adds it where Lynx doesn't, so web-style code runs.
+   * Stops the event from propagating further, as on the web: the element's
+   * other handlers run, and no ancestor's runs after it, though one that
+   * ran before it (a `capture-` handler) has heard it. AngularLynx adds it
+   * where Lynx doesn't. The `catch` prefix (`catchtap`) also stops an event.
    */
   stopPropagation(): void;
+  /**
+   * Stops the event at this element as stopPropagation() does, and skips
+   * the element's handlers that come after this one too, as on the web.
+   * AngularLynx adds it where Lynx doesn't.
+   */
+  stopImmediatePropagation(): void;
   /**
    * There's no default action to prevent. AngularLynx adds it where Lynx
    * doesn't, as Angular calls it when a handler returns `false`.

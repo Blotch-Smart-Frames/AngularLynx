@@ -18,7 +18,7 @@ For every property and value Lynx accepts, see the [Lynx CSS reference](https://
 | `1rem` is 16px                                | `1rem` is 14px                                                                        |
 | `overflow: auto` scrolls                      | Only `<scroll-view>` and `<list>` scroll                                              |
 | `position: fixed` pins to the viewport        | Positions against the `page`. Use `<overlay>` for floating UI                         |
-| `:hover`, `::before`, `@media`, `!important`  | [Not supported](#selectors-and-rules)                                                 |
+| `:hover`, `::before`, `!important`            | [Not supported](#selectors-and-rules)                                                 |
 | `hsl(240 6% 10%)`                             | [Dropped silently](#colors). Write `hsl(240, 6%, 10%)` or `rgba()`                    |
 
 ## The root is `page`
@@ -172,21 +172,20 @@ The [UI components](/dolan/) theme works this way. Its Tailwind plugin turns `bg
 ## Selectors and rules
 
 - **Selectors that work:** type (`text`), class, ID, `*`, compound (`.a.b`), descendant, child (`>`), sibling (`+`, `~`), and `:not()`.
-- **At-rules that work:** `@font-face`, `@keyframes` and `@import`.
+- **At-rules that work:** `@font-face`, `@keyframes`, `@import` and `@media`, against the page's size (see [Adaptive layouts](/guide/adaptive-layouts#media-rules)).
 
-| Missing                                                     | Use instead                                                               |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `:hover`, `:focus`, `:active`                               | A class bound to a signal: see [Pressed states](#pressed-states)          |
-| `::before`, `::after`                                       | A real element                                                            |
-| `:first-child`, `:nth-child()` and other structural classes | A class bound to `@for`'s `$first`, `$last` or `$index`                   |
-| Attribute selectors such as `[disabled]`                    | A class                                                                   |
-| `:is()`, `:where()`, `:has()`                               | Separate selectors                                                        |
-| `@media`, except `prefers-color-scheme` alone               | Signals and class bindings. For themes, see [Dark mode](/guide/dark-mode) |
-| `@supports`, `@layer`, `@container`, `@property`            | Nothing                                                                   |
-| `!important`                                                | A more specific selector                                                  |
-| `pointer-events`                                            | Leave it out: the build fails on it. The last sibling gets the taps       |
-| `float`, `columns`                                          | Flexbox or grid                                                           |
-| `outline`                                                   | `border`                                                                  |
+| Missing                                                     | Use instead                                                         |
+| ----------------------------------------------------------- | ------------------------------------------------------------------- |
+| `:hover`, `:focus`, `:active`                               | A class bound to a signal: see [Pressed states](#pressed-states)    |
+| `::before`, `::after`                                       | A real element                                                      |
+| `:first-child`, `:nth-child()` and other structural classes | A class bound to `@for`'s `$first`, `$last` or `$index`             |
+| Attribute selectors such as `[disabled]`                    | A class                                                             |
+| `:is()`, `:where()`, `:has()`                               | Separate selectors                                                  |
+| `@supports`, `@layer`, `@container`, `@property`            | Nothing                                                             |
+| `!important`                                                | A more specific selector                                            |
+| `pointer-events`                                            | Leave it out: the build fails on it. The last sibling gets the taps |
+| `float`, `columns`                                          | Flexbox or grid                                                     |
+| `outline`                                                   | `border`                                                            |
 
 **Combinators restyle when a class changes**, as on the web. `.selected .label` applies as soon as an ancestor gains `selected`.
 

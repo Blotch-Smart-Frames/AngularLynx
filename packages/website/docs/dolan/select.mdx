@@ -169,6 +169,18 @@ A disabled select dims and doesn't open.
 
 `UiSelect` has public `open()`, `close()` and `toggle()` methods. Get it with `viewChild(UiSelect)` and call them from a handler. `open()` and `toggle()` do nothing while disabled.
 
+### Forms
+
+`value` is a `model()`, so it works with every Angular forms API:
+
+```angular-html
+<ui-select [formField]="profile.field" />
+<ui-select [formControl]="control" />
+<ui-select [(ngModel)]="value" />
+```
+
+The sheet closing marks the field touched, whether an item was chosen or not. `UiSelect` implements Signal Forms' `FormValueControl`. See [Forms](/guide/forms).
+
 ## API
 
 ### UiSelect
@@ -187,11 +199,12 @@ A disabled select dims and doesn't open.
 | `searchPlaceholder`   | `string`  | `'Search'`     | Shown in the search field while it's empty.                                                     |
 | `emptyText`           | `string`  | `'No results'` | Shown in a searchable sheet while no item is.                                                   |
 
-| Output        | Type     | Description                                  |
-| ------------- | -------- | -------------------------------------------- |
-| `changed`     | `string` | Emits the value of the item the user tapped. |
-| `valueChange` | `string` | Emits the new value, for `[(value)]`.        |
-| `queryChange` | `string` | Emits the search text, for `[(query)]`.      |
+| Output        | Type     | Description                                                          |
+| ------------- | -------- | -------------------------------------------------------------------- |
+| `changed`     | `string` | Emits the value of the item the user tapped.                         |
+| `valueChange` | `string` | Emits the new value, for `[(value)]`.                                |
+| `queryChange` | `string` | Emits the search text, for `[(query)]`.                              |
+| `touch`       | `void`   | Emits when the sheet closes, for forms: the field counts as touched. |
 
 | Content       | Description                                        |
 | ------------- | -------------------------------------------------- |

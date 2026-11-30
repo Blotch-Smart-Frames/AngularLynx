@@ -1,10 +1,6 @@
 # Forms
 
-Angular's reactive forms, template-driven forms and Signal Forms all work with [Lynx](/guide/glossary#lynx)'s `<input>` and `<textarea>`. `LYNX_ELEMENTS` connects the native fields to Angular's form APIs, so you write the same form code as on the web.
-
-:::warning No checkbox, radio or select element
-Lynx has only `<input>` and `<textarea>`. For the other controls, use the [UI components](/dolan/): [Checkbox](/dolan/checkbox), [Radio Group](/dolan/radio-group), [Select](/dolan/select), [Slider](/dolan/slider) and [Switch](/dolan/switch). The slider and the switch bind to every forms API below through their `value` and `checked` models.
-:::
+Angular's Signal Forms, reactive forms and template-driven forms all work on Lynx. Bind Lynx's `<input>` and `<textarea>`, or the [UI components](/dolan/), and write the same form code as on the web.
 
 <Go example="forms" defaultFile="src/app/app.ts" />
 
@@ -14,9 +10,117 @@ Import `LYNX_ELEMENTS`, which includes the value accessors for `<input>` and `<t
 
 | API                         | Import                                      |
 | --------------------------- | ------------------------------------------- |
+| Signal Forms                | `FormField` from `@angular/forms/signals`   |
 | Reactive forms              | `ReactiveFormsModule` from `@angular/forms` |
 | Template-driven (`ngModel`) | `FormsModule` from `@angular/forms`         |
-| Signal Forms                | `FormField` from `@angular/forms/signals`   |
+
+## What binds
+
+Lynx has only `<input>` and `<textarea>`: no checkbox, radio or select element. For those, use the UI components. Every control below binds to all three APIs (`[formField]`, `[formControl]`/`formControlName` and `[(ngModel)]`).
+
+| Control                                                                                 | Value               | Touched when                                 |
+| --------------------------------------------------------------------------------------- | ------------------- | -------------------------------------------- |
+| `<input>`, `<textarea>`                                                                 | `string`            | It loses focus                               |
+| `<input type="number">`, `type="digit"`                                                 | `number \| null`    | It loses focus                               |
+| [Input](/dolan/input), [Textarea](/dolan/textarea), [Search Field](/dolan/search-field) | `string`            | It loses focus                               |
+| [Switch](/dolan/switch), [Checkbox](/dolan/checkbox)                                    | `boolean`           | It's tapped or dragged                       |
+| [Radio Group](/dolan/radio-group)                                                       | `string`            | An item is chosen                            |
+| [Toggle Group](/dolan/toggle)                                                           | `string[]`          | An item is pressed, or its indicator dragged |
+| [Select](/dolan/select)                                                                 | `string`            | Its sheet closes                             |
+| [Multi-select](/dolan/multi-select)                                                     | `readonly string[]` | Its sheet closes                             |
+| [Date Picker](/dolan/date-picker)                                                       | `Date \| null`      | Its sheet closes                             |
+| [Calendar](/dolan/calendar)                                                             | `Date \| null`      | A day is picked                              |
+| [Slider](/dolan/slider)                                                                 | `number`            | A drag or tap ends                           |
+
+- **Touched** is when a form shows its errors. A phone's switch or select never takes the focus, so each control marks itself touched when the person is done with it.
+- **A single [Toggle](/dolan/toggle) isn't a form control.** Its state is `pressed`, not `value` or `checked`. Use a Switch or a Checkbox in a form.
+
+## Signal Forms
+
+```typescript title="src/app/sign-up.ts"
+import { Component, signal } from '@angular/core';
+import { FormField, form, min, required, submit } from '@angular/forms/signals';
+import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
+import { UiSwitch } from '../components/ui/switch';
+
+@Component({
+  selector: 'app-sign-up',
+  imports: [LYNX_ELEMENTS, FormField, UiSwitch],
+  template: `
+    <input placeholder="Email" type="email" [formField]="signUp.email" />
+    @if (signUp.email().touched() && signUp.email().errors()[0]; as error) {
+      <text class="text-destructive">{{ error.message }}</text>
+    }
+
+    <input placeholder="Age" type="number" [formField]="signUp.age" />
+    @if (signUp.age().touched() && signUp.age().errors()[0]; as error) {
+      <text class="text-destructive">{{
+        error.kind === 'parse' ? 'Enter a number' : error.message
+      }}</text>
+    }
+
+    <ui-switch accessibility-label="News" [formField]="signUp.news" />
+
+    <view class="rounded-md bg-primary px-4 py-2" (bindtap)="send()">
+      <text class="text-primary-foreground">Sign up</text>
+    </view>
+  `,
+})
+export class SignUp {
+  readonly #model = signal({
+    email: '',
+    age: null as number | null,
+    news: true,
+  });
+
+  readonly signUp = form(this.#model, (s) => {
+    required(s.email, { message: 'Enter your email' });
+    required(s.age, { message: 'Enter your age' });
+    min(s.age, 18, { message: 'You must be 18 or over' });
+  });
+
+  send(): void {
+    void submit(this.signUp, {
+      action: async () => console.log(this.#model()),
+      // Focus the first field with an error: a text field opens the keyboard.
+      onInvalid: (field) =>
+        field().errorSummary()[0]?.fieldTree().focusBoundControl(),
+    });
+  }
+}
+```
+
+- **`submit()` marks every field touched**, so every error shows, and runs `action` only when the form is valid.
+- **`focusBoundControl()` works**, on a field or on the whole form, which focuses its first bound field. An `<input>`, a `<textarea>` and the text UI components take the focus and open the keyboard. A switch or a select has no focus to take.
+- **Put the form on a `<view>`.** Lynx has no `<form>` element and no submit event, so submit from a tap.
+
+## Numbers
+
+A `type="number"` or `type="digit"` field gives its form a **number**, and `null` while it's empty, as Angular's number fields do on the web. Bind it to a `number | null`:
+
+```angular-html
+<input type="number" placeholder="Age" [formField]="profile.age" />
+```
+
+- **Text that isn't a number** (`1,5`, a lone `-`, `0x10` or `Infinity`: anything but a finite decimal, as a web number field takes) leaves the value as it was and puts a `parse` error on the field. A point with nothing after it is taken, as a browser's number field takes it typed: `1.` is 1, on the way to `1.5`, so typing it shows no error. It has no message: show one of your own for `error.kind === 'parse'`, as the example above does.
+- **A field bound to a string keeps strings.** A `FormControl('')` or a `string` field on a `type="number"` field still gets `'42'`. Give it a `number | null` to get numbers.
+- **Reactive forms differ from the web here.** On the web, a reactive control on a number field gets numbers whatever it started as. Here, start it as a number or `null`: `new FormControl<number | null>(null)`.
+- The Input UI component holds a string. Use `<input type="number">` for a number field.
+
+## Constraints
+
+Rules in the form reach the field, so the field behaves as the form says:
+
+| Rule                     | What the field does                             |
+| ------------------------ | ----------------------------------------------- |
+| `maxLength()`            | The keyboard stops at that many characters.     |
+| `readonly()`             | The text can't be changed.                      |
+| `disabled()`             | The field and its keyboard are off.             |
+| `minDate()`, `maxDate()` | A Date Picker or Calendar can't pick past them. |
+
+- They reach `<input>`, `<textarea>`, and the UI components that have the matching input.
+- **`min()`, `max()`, `minLength()`, `pattern()` and `required()` only validate.** Lynx's fields have no attribute for them.
+- With reactive forms, bind `[maxLength]` on the field, as on the web: `<input [formControl]="note" [maxLength]="140" />`.
 
 ## Reactive forms
 
@@ -39,11 +143,9 @@ import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
       @if (form.controls.name.invalid && form.controls.name.touched) {
         <text class="text-destructive">Name is required</text>
       }
-
-      <input type="email" placeholder="Email" formControlName="email" />
       <textarea placeholder="Message" formControlName="message"></textarea>
 
-      <view class="rounded-md bg-primary px-4 py-2" (bindtap)="submit()">
+      <view class="rounded-md bg-primary px-4 py-2" (bindtap)="send()">
         <text class="text-primary-foreground">Send</text>
       </view>
     </view>
@@ -55,24 +157,17 @@ export class Contact {
       nonNullable: true,
       validators: Validators.required,
     }),
-    email: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.required, Validators.email],
-    }),
     message: new FormControl('', { nonNullable: true }),
   });
 
-  submit(): void {
+  send(): void {
     this.form.markAllAsTouched();
-    if (this.form.valid) {
-      console.log(this.form.getRawValue());
-    }
+    if (this.form.valid) console.log(this.form.getRawValue());
   }
 }
 ```
 
-- **Put `[formGroup]` on a `<view>`.** Lynx has no `<form>` element, and a `<view>` holds the group as well.
-- **Submit from a tap.** There's no submit event, so call your method from `(bindtap)`.
+- **`disable()` and `enable()` work.** They take the field's keyboard away and give it back.
 - **Write `<textarea></textarea>` in full.** Angular doesn't allow `<textarea />`.
 
 ## Template-driven forms
@@ -81,106 +176,23 @@ export class Contact {
 import { Component, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
+import { UiCheckbox } from '../components/ui/checkbox';
 
 @Component({
   selector: 'app-settings',
-  imports: [LYNX_ELEMENTS, FormsModule],
+  imports: [LYNX_ELEMENTS, FormsModule, UiCheckbox],
   template: `
-    <view>
-      <input placeholder="Display name" [(ngModel)]="displayName" />
-      <textarea placeholder="Bio" [(ngModel)]="bio"></textarea>
-      <text>Preview: {{ displayName() }}</text>
-    </view>
+    <input placeholder="Display name" [(ngModel)]="displayName" />
+    <ui-checkbox label="Show my email" [(ngModel)]="showEmail" />
   `,
 })
 export class Settings {
   readonly displayName = signal('');
-  readonly bio = signal('');
+  readonly showEmail = signal(false);
 }
 ```
 
 `[(ngModel)]` can bind straight to a signal.
-
-## Signal Forms
-
-```typescript title="src/app/signup.ts"
-import { Component, signal } from '@angular/core';
-import {
-  FormField,
-  email,
-  form,
-  required,
-  submit,
-} from '@angular/forms/signals';
-import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
-
-@Component({
-  selector: 'app-signup',
-  imports: [LYNX_ELEMENTS, FormField],
-  template: `
-    <view>
-      <input type="email" placeholder="Email" [formField]="signup.email" />
-      @if (signup.email().touched() && signup.email().errors()[0]; as error) {
-        <text class="text-destructive">{{ error.message }}</text>
-      }
-
-      <input
-        type="password"
-        placeholder="Password"
-        [formField]="signup.password"
-      />
-
-      <view class="rounded-md bg-primary px-4 py-2" (bindtap)="onSubmit()">
-        <text class="text-primary-foreground">Sign up</text>
-      </view>
-    </view>
-  `,
-})
-export class Signup {
-  readonly #model = signal({ email: '', password: '' });
-
-  readonly signup = form(this.#model, (s) => {
-    required(s.email, { message: 'Email is required' });
-    email(s.email, { message: 'Enter a valid email address' });
-    required(s.password, { message: 'Password is required' });
-  });
-
-  onSubmit(): void {
-    submit(this.signup, async () => {
-      console.log(this.#model());
-    });
-  }
-}
-```
-
-- **`[formField]` works on `<input>` and `<textarea>`,** through the same value accessor as the other APIs.
-- **`submit()` marks every field as touched**, so the errors show, and runs your action only when the form is valid.
-
-## Show validation errors
-
-```typescript title="src/app/email-field.ts"
-import { JsonPipe } from '@angular/common';
-import { Component } from '@angular/core';
-import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
-
-@Component({
-  selector: 'app-email-field',
-  imports: [LYNX_ELEMENTS, ReactiveFormsModule, JsonPipe],
-  template: `
-    <input type="email" placeholder="Email" [formControl]="email" />
-    @if (email.invalid && email.touched) {
-      <text class="text-destructive">{{ email.errors | json }}</text>
-    }
-  `,
-})
-export class EmailField {
-  readonly email = new FormControl('', [Validators.required, Validators.email]);
-}
-```
-
-- **A field counts as touched when it loses focus.** The value accessor listens for Lynx's `bindblur` event.
-- **`disable()` and `enable()` work.** They set and remove the native `disabled` attribute, which also blocks the keyboard.
 
 ## Set a value from code
 
@@ -217,18 +229,19 @@ export class SearchBox {
 
 - **`confirm-type` sets the keyboard's action key.** Use `done` (the default), `next`, `go`, `search` or `send`. Pressing it fires `(bindconfirm)`, with the text in `detail.value`.
 - **`(bindfocus)` and `(bindblur)`** fire when the field gains and loses focus, also with `detail.value`.
+- **Focus a field from code** with `focus()` on its element, as on the web: `this.search().nativeElement.focus()`. `blur()` closes the keyboard.
 - **`type` picks the keyboard:** `text`, `number`, `digit`, `password`, `tel` or `email`.
 - **The keyboard doesn't move the page.** Lynx's `<input>` doesn't scroll out of the keyboard's way, so the keyboard can cover the field being typed in. Put long forms in a `<scroll-view>` with extra space at the bottom, so people can scroll a covered field into view. A field at the bottom of the screen can rise above the keyboard itself, as the [Search Field](/dolan/search-field#the-keyboard) does: the input's `(bindkeyboardheightchange)` sends the keyboard's height in `detail.height`, in points on iOS and physical pixels on Android.
 - **`avoid-keyboard` moves the whole page.** Lynx's own keyboard avoidance on an `<input>` (`avoid-keyboard="true"`, with `avoid-keyboard-spacing="8px"`) shifts the entire Lynx view up until the focused field clears the keyboard, so the top of the page goes off screen. It suits a form; a bar at the bottom should rise on its own instead.
 
 ## Limitations
 
-- **`type="number"` gives you strings.** Lynx always sends the text as a string, so a number field's control holds `'42'`, not `42`. Convert it with `Number()` when you read it.
 - **No `<label for>`.** Lynx doesn't link labels to fields. Put a `<text>` next to the field, or use the [Label](/dolan/label) component.
+- **No `:invalid` or `:focus` styles.** Lynx has no form pseudo-classes. Style from the field's state instead, such as `[class.border-destructive]="field().invalid()"`.
 
 ## Related
 
 - [`<input>`](/api/elements/input) and [`<textarea>`](/api/elements/textarea): every attribute and event
-- [Form value accessors](/api/angular-lynx/elements)
-- [Input](/dolan/input) and [Textarea](/dolan/textarea) UI components
+- [Form value accessors](/api/angular-lynx/elements#lynxinputvalueaccessor-and-lynxtextareavalueaccessor)
+- [Signal Forms example](/examples/forms)
 - [Forms on angular.dev](https://angular.dev/guide/forms)

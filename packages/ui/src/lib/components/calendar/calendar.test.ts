@@ -2,6 +2,7 @@ import { registerLocaleData } from '@angular/common';
 import localeDe from '@angular/common/locales/de';
 import localeJa from '@angular/common/locales/ja';
 import { Component, LOCALE_ID, signal } from '@angular/core';
+import { FormField, form, minDate } from '@angular/forms/signals';
 import {
   fireEvent,
   render,
@@ -609,5 +610,41 @@ describe('UiCalendar locales', () => {
       'S',
       'S',
     ]);
+  });
+});
+
+describe('UiCalendar in a form', () => {
+  @Component({
+    imports: [FormField, UiCalendar],
+    template: `<ui-calendar [formField]="booking.day" />`,
+  })
+  class SignalHost {
+    readonly model = signal({ day: null as Date | null });
+    readonly booking = form(this.model, (b) =>
+      minDate(b.day, new Date(2026, 10, 10)),
+    );
+  }
+
+  it('gives Signal Forms the picked day, and is touched once one is picked', async () => {
+    const { componentRef, getByRole } = await render(SignalHost);
+    const host = componentRef.instance as SignalHost;
+    expect(host.booking.day().touched()).toBe(false);
+
+    fireEvent.tap(getByRole('button', { name: 'Friday, November 13, 2026' }));
+    await waitForUpdate();
+
+    expect(host.model().day).toEqual(new Date(2026, 10, 13));
+    expect(host.booking.day().touched()).toBe(true);
+  });
+
+  it("takes the form's minDate() as its first day", async () => {
+    const { componentRef, getByRole } = await render(SignalHost);
+    const host = componentRef.instance as SignalHost;
+
+    fireEvent.tap(getByRole('button', { name: 'Monday, November 9, 2026' }));
+    await waitForUpdate();
+
+    expect(host.model().day).toBeNull();
+    expect(host.booking.day().touched()).toBe(false);
   });
 });

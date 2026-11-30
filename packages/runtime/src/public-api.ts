@@ -175,6 +175,9 @@ export {
   LynxInlineTruncation,
   LynxInput,
   LynxInputValueAccessor,
+  LynxFieldValueAccessor,
+  type LynxFieldParseError,
+  type LynxFieldValue,
   LynxList,
   LynxListFor,
   LynxListItem,
@@ -410,6 +413,8 @@ export type {
   LynxColorScheme,
 } from './lib/theme';
 export { LynxTransition, LynxTransitionGroup } from './lib/transition';
+export { LynxViewport } from './lib/viewport';
+export type { ViewportOrientation } from './lib/viewport';
 export {
   LynxWebAuthSession,
   WebAuthSessionError,

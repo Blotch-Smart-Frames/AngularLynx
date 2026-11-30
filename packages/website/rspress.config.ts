@@ -230,6 +230,7 @@ export default defineConfig({
         { text: 'Dark Mode', link: '/guide/dark-mode' },
         { text: 'Custom Fonts', link: '/guide/custom-fonts/' },
         { text: 'Safe Area', link: '/guide/safe-area' },
+        { text: 'Adaptive Layouts', link: '/guide/adaptive-layouts' },
         {
           text: 'Animations',
           collapsed: true,
@@ -378,6 +379,7 @@ export default defineConfig({
           items: [
             { text: 'LynxTheme', link: '/api/angular-lynx/theme' },
             { text: 'LynxSafeArea', link: '/api/angular-lynx/safe-area' },
+            { text: 'LynxViewport', link: '/api/angular-lynx/viewport' },
             { text: 'LynxLocale', link: '/api/angular-lynx/locale' },
             { text: 'LynxSystemInfo', link: '/api/angular-lynx/system-info' },
             { text: 'LynxAppState', link: '/api/angular-lynx/app-state' },

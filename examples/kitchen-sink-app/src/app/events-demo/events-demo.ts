@@ -20,10 +20,10 @@ import { ScreenHost } from '../screen-host';
  * of the model:
  *
  *  - `bindtap` — the basic per-tap handler.
- *  - `bindtap` vs `catchtap` — Lynx controls event propagation through the event
- *    *prefix*, not a runtime `stopPropagation()` call. `bind*` lets a tap bubble
- *    to ancestor handlers; `catch*` consumes it. This card makes that difference
- *    visible with three independent counters.
+ *  - Propagation — a `(click)` (a tap) bubbles to its ancestors' handlers, as
+ *    on the web. Two ways stop it: `$event.stopPropagation()` in the handler,
+ *    as on the web, or Lynx's `catchtap` prefix. This card makes the
+ *    difference visible with four independent counters.
  *  - `bindlongpress` — a hold gesture that fires independently of tap.
  *  - `bindtouchstart/move/end` — the raw touch stream, which delivers the full
  *    TouchEvent (with live coordinates) on the background thread as the finger
@@ -49,7 +49,7 @@ import { ScreenHost } from '../screen-host';
     <app-demo-screen
       heading="Events"
       category="Platform"
-      description="Lynx's native event system — tap, bubbling vs. catch, long press, and live touch tracking."
+      description="Lynx's native event system — tap, bubbling, stopping a tap, long press, and live touch tracking."
     >
       <!-- ── Tap: the basic (bindtap) handler ── -->
       <ui-card class="w-full">
@@ -80,7 +80,7 @@ import { ScreenHost } from '../screen-host';
         </ui-card-content>
       </ui-card>
 
-      <!-- ── Propagation: (bindtap) bubbles, (catchtap) stops ── -->
+      <!-- ── Propagation: (click) bubbles; stopPropagation() and (catchtap) stop ── -->
       <ui-card class="w-full">
         <ui-card-header class="gap-1 p-4">
           <view class="flex-row items-center gap-2 flex">
@@ -88,17 +88,18 @@ import { ScreenHost } from '../screen-host';
             <ui-card-title class="text-lg">Propagation</ui-card-title>
           </view>
           <ui-card-description>
-            (catchtap) stops a tap from reaching the parent; (bindtap) lets it
-            bubble through.
+            A (click) bubbles up to the parent. $event.stopPropagation() and
+            (catchtap) both stop it.
           </ui-card-description>
         </ui-card-header>
         <ui-card-content class="flex-col gap-3 p-4 pt-0 flex">
-          <!-- The outer view has its own (bindtap). Tapping empty space here, or
-               the "Bubbles" child (also bindtap), increments Outer. The "Stops"
-               child uses (catchtap), so its tap never reaches this handler. -->
+          <!-- The outer view has its own (click). Tapping empty space here, or
+               the "Bubbles" child (also a plain click), increments Outer. The
+               "Stopped" child calls $event.stopPropagation() and the "Caught"
+               child uses (catchtap), so neither tap reaches this handler. -->
           <view
             class="flex-col gap-3 rounded-lg border border-dashed border-border bg-muted p-4 flex"
-            (bindtap)="onOuterTap()"
+            (click)="onOuterTap()"
           >
             <text class="text-sm text-muted-foreground">
               Outer view — tap a child below
@@ -106,7 +107,7 @@ import { ScreenHost } from '../screen-host';
             <view class="flex-row gap-3 flex">
               <view
                 class="flex-1 items-center rounded-md bg-primary py-3 flex justify-center"
-                (bindtap)="onBubbleTap()"
+                (click)="onBubbleTap()"
               >
                 <text class="text-sm font-medium text-primary-foreground">
                   Bubbles
@@ -114,10 +115,18 @@ import { ScreenHost } from '../screen-host';
               </view>
               <view
                 class="flex-1 items-center rounded-md bg-secondary py-3 flex justify-center"
+                (click)="onStopTap($event)"
+              >
+                <text class="text-sm font-medium text-secondary-foreground">
+                  Stopped
+                </text>
+              </view>
+              <view
+                class="flex-1 items-center rounded-md bg-secondary py-3 flex justify-center"
                 (catchtap)="onCatchTap()"
               >
                 <text class="text-sm font-medium text-secondary-foreground">
-                  Stops
+                  Caught
                 </text>
               </view>
             </view>
@@ -128,7 +137,10 @@ import { ScreenHost } from '../screen-host';
               Bubbles: {{ bubbleCount() }}
             </ui-badge>
             <ui-badge variant="outline" [animated]="false">
-              Stops: {{ catchCount() }}
+              Stopped: {{ stopCount() }}
+            </ui-badge>
+            <ui-badge variant="outline" [animated]="false">
+              Caught: {{ catchCount() }}
             </ui-badge>
           </view>
           <ui-button size="sm" variant="outline" (pressed)="resetPropagation()">
@@ -242,16 +254,27 @@ export class EventsDemo {
   // ── Propagation ──
   readonly outerCount = signal(0);
   readonly bubbleCount = signal(0);
+  readonly stopCount = signal(0);
   readonly catchCount = signal(0);
 
-  /** Fires for a tap on the outer view directly, or a tap that bubbled up from
-   *  the "Bubbles" (bindtap) child. */
+  /**
+   * Fires for a tap on the outer view directly, or a tap that bubbled up from
+   * the "Bubbles" child.
+   */
   onOuterTap(): void {
     this.outerCount.update((v) => v + 1);
   }
 
   onBubbleTap(): void {
     this.bubbleCount.update((v) => v + 1);
+  }
+
+  /**
+   * Stops the tap here, as on the web: onOuterTap() never runs.
+   */
+  onStopTap(event: Event): void {
+    this.stopCount.update((v) => v + 1);
+    event.stopPropagation();
   }
 
   /**
@@ -264,6 +287,7 @@ export class EventsDemo {
   resetPropagation(): void {
     this.outerCount.set(0);
     this.bubbleCount.set(0);
+    this.stopCount.set(0);
     this.catchCount.set(0);
   }
 

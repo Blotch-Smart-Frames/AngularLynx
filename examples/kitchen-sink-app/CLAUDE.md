@@ -45,8 +45,8 @@ Every route wraps its content in either:
 - Defer navigation/signal writes triggered from native event callbacks via
   `setTimeout(..., 0)` — mutating the element tree inside a Lynx worklet
   callback crashes. See `App.navigateTo()`.
-- Use `catchtap` (not `bindtap`) on modal/dialog panels to stop tap bubbling —
-  Lynx controls propagation via the event prefix, not `stopPropagation()`.
+- Stop a tap from bubbling with `catchtap` on modal/dialog panels, or with
+  `$event.stopPropagation()` in a `(click)` handler, as on the web.
 
 ## Testing
 

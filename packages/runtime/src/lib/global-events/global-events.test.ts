@@ -116,6 +116,61 @@ describe('GlobalEvents', () => {
       expect(log.slice(2)).toEqual(['document', 'window']);
     });
 
+    it("doesn't bubble once an element's listener stopped it", () => {
+      const { events } = hub();
+      const log: string[] = [];
+      listen(events, log);
+      events.document.addEventListener('pong', () => log.push('pong'));
+
+      events.early('tap', [
+        {
+          type: 'ping',
+          event: new LynxEvent('ping', { bubbles: true }),
+          target: {},
+        },
+        {
+          type: 'pong',
+          event: new LynxEvent('pong', { bubbles: true }),
+          target: {},
+        },
+      ]);
+      events.stopBubbling('ping');
+      events.late('tap');
+      vi.runAllTimers();
+
+      // Its capturing listeners had run; the other delivery still bubbles.
+      expect(log).toEqual(['window capture', 'document capture', 'pong']);
+    });
+
+    it('stops the latest event with a delivery of the type', () => {
+      const { events } = hub();
+      const first = new LynxEvent('ping', { bubbles: true });
+      const second = new LynxEvent('ping', { bubbles: true });
+      const heard: unknown[] = [];
+      events.document.addEventListener('ping', (event: unknown) =>
+        heard.push(event),
+      );
+
+      events.early('first', [{ type: 'ping', event: first, target: {} }]);
+      events.early('second', [{ type: 'ping', event: second, target: {} }]);
+      events.early('other', [
+        {
+          type: 'other',
+          event: new LynxEvent('other', { bubbles: true }),
+          target: {},
+        },
+      ]);
+      events.stopBubbling('ping');
+      events.finishPending();
+
+      expect(heard).toEqual([first]);
+    });
+
+    it('does nothing when no event of the type is pending', () => {
+      const { events } = hub();
+      expect(() => events.stopBubbling('ping')).not.toThrow();
+    });
+
     it('waits for nothing when none of its events has a listener', () => {
       // A touchmove with only a pointerdown listener: nothing to capture,
       // and no second half to finish later.

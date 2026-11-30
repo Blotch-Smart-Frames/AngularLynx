@@ -12,6 +12,7 @@ import {
   output,
   signal,
 } from '@angular/core';
+import { type FormValueControl } from '@angular/forms/signals';
 import { type BaseLynxElement, LYNX_ELEMENTS } from '@blotch/angular-lynx';
 
 import { cn } from '@blotch/dolan/utils/cn';
@@ -48,6 +49,12 @@ const selectItem = () => UiSelectItem;
  * accessibility label belongs to the trigger, so the host drops its copies:
  * an element with the attribute is a second match for getByPlaceholderText
  * or getByLabelText.
+ *
+ * `value` is a `model()` holding the chosen item's `value`, so it works with
+ * `[(value)]`, with Signal Forms' `[formField]` (it implements
+ * FormValueControl), and with reactive forms' `[formControl]` and
+ * `formControlName` and `[(ngModel)]`. The sheet closing marks the field
+ * touched.
  */
 @Component({
   selector: 'ui-select',
@@ -116,7 +123,7 @@ const selectItem = () => UiSelectItem;
       <ui-select-sheet
         [title]="label()"
         [open]="sheetOpen()"
-        (openChange)="sheetOpen.set($event)"
+        (openChange)="setOpen($event)"
         [searchable]="searchable()"
         [query]="query()"
         (queryChange)="query.set($event)"
@@ -129,7 +136,7 @@ const selectItem = () => UiSelectItem;
     </view>
   `,
 })
-export class UiSelect {
+export class UiSelect implements FormValueControl<string> {
   readonly value = model<string>('');
   readonly placeholder = input('Select...');
   /**
@@ -164,6 +171,11 @@ export class UiSelect {
   readonly emptyText = input('No results');
 
   readonly changed = output<string>();
+  /**
+   * The sheet closed, for forms, which mark the field as touched
+   * (FormUiControl's `touch`), as a web select is once it loses focus.
+   */
+  readonly touch = output<void>();
 
   readonly #resolveColor = injectIconColor();
 
@@ -279,16 +291,27 @@ export class UiSelect {
 
   toggle(): void {
     if (this.disabled()) return;
-    this.sheetOpen.update((v) => !v);
+    this.setOpen(!this.sheetOpen());
   }
 
   open(): void {
     if (this.disabled()) return;
-    this.sheetOpen.set(true);
+    this.setOpen(true);
   }
 
   close(): void {
-    this.sheetOpen.set(false);
+    this.setOpen(false);
+  }
+
+  /**
+   * Opens or closes the sheet. The sheet closing, however it closes, is the
+   * user done with the field, as a web select loses its focus once its list
+   * closes: forms mark the field touched on `touch`.
+   */
+  protected setOpen(open: boolean): void {
+    const wasOpen = this.sheetOpen();
+    this.sheetOpen.set(open);
+    if (wasOpen && !open) this.touch.emit();
   }
 }
 

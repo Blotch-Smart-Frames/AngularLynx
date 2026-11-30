@@ -1398,6 +1398,33 @@ describe('UiBottomSheet detents and glass variant', () => {
         expect(sheet.overlay.getAttribute('visible')).toBe('true');
       });
 
+      it('opens only once when the opening ends the warm-up', async () => {
+        const invoke = vi.spyOn(
+          globalThis as unknown as InvokeUIMethod,
+          '__InvokeUIMethod',
+        );
+        const sheet = await renderDetents(ANDROID);
+        await layOut(sheet);
+        const observer = new MutationObserver(() => {
+          if (sheet.overlay.getAttribute('ignore-focus') === 'true') {
+            sheet.host.open.set(true);
+          }
+        });
+        observer.observe(sheet.overlay, { attributes: true, subtree: true });
+        await untilWarm();
+        await nextFrame();
+        observer.disconnect();
+        await after(10 * FRAME);
+
+        // Ending the warm-up mustn't start a second opening: one screen
+        // reader focus request, as for any opening.
+        const focusRequests = invoke.mock.calls.filter(
+          ([, method]) => method === 'requestAccessibilityFocus',
+        );
+        expect(focusRequests).toHaveLength(1);
+        invoke.mockRestore();
+      });
+
       it('gives way to an opening while it waits for the screen to be laid out', async () => {
         const sheet = await renderDetents(ANDROID);
         await untilWarm();

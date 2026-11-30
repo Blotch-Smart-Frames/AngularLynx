@@ -128,13 +128,13 @@
     },
     "bottom-sheet": {
       "bottom-sheet.ts": {
-        "hash": "c32d6d80b66817c9"
+        "hash": "c6a16984ee89ffec"
       },
       "index.ts": {
         "hash": "d155f2dba5ff3987"
       },
       "bottom-sheet.test.ts": {
-        "hash": "ca85063b688b90e0"
+        "hash": "dddbd5e9e4b475d9"
       }
     },
     "select": {

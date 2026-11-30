@@ -1489,7 +1489,9 @@ export class UiBottomSheet implements OnDestroy {
    */
   #doOpen(): void {
     // Opened while it draws itself unseen: the opening draws it instead.
-    if (this.warming()) this.#warmedUp();
+    // Untracked: #doOpen runs inside openOrClose's effect, and clearing
+    // warming below must not run that effect, and so open, a second time.
+    if (untracked(this.warming)) this.#warmedUp();
     const sequence = ++this.#sequence;
     this.#later(() => {
       // Opened while it draws itself unseen: from below the screen, as

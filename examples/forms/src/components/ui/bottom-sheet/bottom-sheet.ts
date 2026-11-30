@@ -1,10 +1,13 @@
 import {
   type OnDestroy,
+  ApplicationRef,
   Component,
   Directive,
   ElementRef,
+  Injector,
   Renderer2,
   ViewEncapsulation,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -18,6 +21,7 @@ import {
 import {
   LYNX_ELEMENTS,
   LynxAccessibilitySettings,
+  LynxSystemInfo,
   MainThreadElement,
   afterFrame,
 } from '@blotch/angular-lynx';
@@ -196,6 +200,56 @@ const LAYOUT_TRIES = 10;
 /** One frame, for waiting on layout. */
 const FRAME = 16;
 
+/**
+ * How long after the first sheet in an app is drawn the sheet draws itself
+ * once, unseen, on Android (see UiBottomSheet's #warmUp): long enough to
+ * leave the app's start, and the screen the sheet is on, to themselves.
+ */
+const WARM_UP_DELAY = 1000;
+
+/**
+ * The backdrop's opacity while the sheet is drawn unseen (see #warmUp): low
+ * enough not to show over the page, and above 0, which Android doesn't draw
+ * at all. The backdrop fades in as the sheet opens, so Android draws it, and
+ * the panel in it, into a layer the size of the screen, as here.
+ */
+const WARM_UP_OPACITY = '0.01';
+
+/**
+ * The apps a sheet has drawn itself unseen in (see #warmUp). Once an app is
+ * enough: what the first opening paid for is the process's, not the
+ * sheet's.
+ */
+const warmedUp = new WeakSet<ApplicationRef>();
+
+/**
+ * The sheet waiting to draw itself unseen in each app (see WARM_UP_DELAY),
+ * or drawing itself, so that no other schedules it meanwhile. One destroyed
+ * before its draw is done hands the claim to another of the app's drawn
+ * sheets (see `drawnSheets`), or, with none, gives it up, and the next sheet
+ * drawn schedules it instead.
+ */
+const warmingUp = new WeakMap<ApplicationRef, UiBottomSheet>();
+
+/**
+ * The sheets drawn in each app on Android while it hasn't warmed up yet, in
+ * the order they were drawn: those a claim can be handed to (see
+ * `warmingUp`). Emptied once the app has warmed up.
+ */
+const drawnSheets = new WeakMap<ApplicationRef, Set<UiBottomSheet>>();
+
+/**
+ * The platform, as SystemInfo names it, or undefined where there's no
+ * SystemInfo to read, such as in unit tests, where LynxSystemInfo throws.
+ */
+const platformOf = (injector: Injector): string | undefined => {
+  try {
+    return injector.get(LynxSystemInfo).platform;
+  } catch {
+    return undefined;
+  }
+};
+
 /** The panel's own classes in each look. */
 const PANEL_CLASS: Readonly<Record<SheetLook, string>> = {
   // On the card color: a tone above the page in the dark, which with the
@@ -289,8 +343,12 @@ const layoutWidth = (event: unknown): number =>
   template: `
     <!-- Android's back button closes the sheet: while an overlay shows, it
          takes the press and fires requestclose. -->
+    <!-- While the sheet draws itself unseen (see #warmUp), its window
+         takes neither touches nor focus, which would hide the keyboard. -->
     <overlay
       [attr.visible]="overlayVisible()"
+      [attr.events-pass-through]="warming() || null"
+      [attr.ignore-focus]="warming() || null"
       [style]="overlayStyle()"
       (bindrequestclose)="open.set(false)"
     >
@@ -328,7 +386,7 @@ const layoutWidth = (event: unknown): number =>
           [attr.enable-new-animator]="panelAnimator()"
           [class]="panelClass()"
           [style]="panelStyle()"
-          [accessibility-exclusive-focus]="overlayVisible()"
+          [accessibility-exclusive-focus]="overlayVisible() && !warming()"
           (catchtap)="onPanelTap()"
         >
           @if (look() === 'glass') {
@@ -403,6 +461,8 @@ export class UiBottomSheet implements OnDestroy {
   readonly closed = output<void>();
 
   readonly #settings = inject(LynxAccessibilitySettings);
+  readonly #app = inject(ApplicationRef);
+  readonly #platform = platformOf(inject(Injector));
   readonly #design = injectGlassDesign();
 
   /** The look on this platform: the default, or the glass variant's design. */
@@ -420,6 +480,11 @@ export class UiBottomSheet implements OnDestroy {
   readonly glassId = `ui-sheet-${++sheetCount}`;
 
   protected readonly overlayVisible = signal(false);
+  /**
+   * Whether the sheet is drawing itself once, unseen, ahead of its first
+   * opening (see #warmUp).
+   */
+  protected readonly warming = signal(false);
   /**
    * `width`/`height`/`top`/`left` are web-only necessities: on web
    * `<overlay>` has no intrinsic full-screen sizing (unlike native), so
@@ -911,7 +976,9 @@ export class UiBottomSheet implements OnDestroy {
     offset: number,
     visible: number | null,
   ): string {
-    if (!this.#presented()) return 'translateY(110%)';
+    if (!this.#presented()) {
+      return this.warming() ? 'translateY(0px)' : 'translateY(110%)';
+    }
     if (this.#leaving() && !this.#calm()) {
       return offset > 0
         ? `translateY(${Math.max(DISMISS_TRANSLATE, this.#screenHeight())}px)`
@@ -951,7 +1018,7 @@ export class UiBottomSheet implements OnDestroy {
     const clearing =
       this.#motion() === 'shrink' || (this.#dimsByColor() && this.#leaving());
     const revealed =
-      this.#presented() && !clearing
+      (this.#presented() || this.warming()) && !clearing
         ? Math.max(0, 1 - offset / BACKDROP_CLEAR_DISTANCE)
         : 0;
     return `rgba(0, 0, 0, ${BACKDROP_DIM[this.look()] * revealed})`;
@@ -963,6 +1030,7 @@ export class UiBottomSheet implements OnDestroy {
    * color instead (see backdropStyle).
    */
   #backdropOpacity(): string {
+    if (this.warming()) return WARM_UP_OPACITY;
     const hidden =
       !this.#dimsByColor() && (this.#leaving() || !this.#presented());
     return hidden ? '0' : '1';
@@ -1071,10 +1139,9 @@ export class UiBottomSheet implements OnDestroy {
   }
 
   /**
-   * No-op tap handler for the panel. `catchtap` (vs `bindtap`) already stops
-   * the tap from bubbling to the backdrop — Lynx controls propagation via the
-   * event prefix, not at runtime. (The renderer shims `event.stopPropagation()`
-   * as a no-op so DOM-style handlers don't crash, but it has no effect here.)
+   * No-op tap handler for the panel. Its `catchtap` (rather than `bindtap`)
+   * is what stops a tap on the panel at the panel, natively, so it never
+   * reaches the backdrop's handler, which closes it.
    */
   protected onPanelTap(): void {}
 
@@ -1378,6 +1445,14 @@ export class UiBottomSheet implements OnDestroy {
   ngOnDestroy(): void {
     for (const timer of this.#timers) clearTimeout(timer);
     for (const cancel of this.#frames) cancel();
+    const drawn = drawnSheets.get(this.#app);
+    drawn?.delete(this);
+    if (!drawn || warmingUp.get(this.#app) !== this) return;
+    // Its warm-up won't happen here: another drawn sheet takes it over, or,
+    // with none, the next sheet drawn schedules it.
+    warmingUp.delete(this.#app);
+    const [heir] = drawn;
+    if (heir) heir.#claimWarmUp();
   }
 
   /**
@@ -1413,14 +1488,104 @@ export class UiBottomSheet implements OnDestroy {
    * it's been drawn there.
    */
   #doOpen(): void {
+    // Opened while it draws itself unseen: the opening draws it instead.
+    if (this.warming()) this.#warmedUp();
     const sequence = ++this.#sequence;
     this.#later(() => {
+      // Opened while it draws itself unseen: from below the screen, as
+      // ever (see #warmUp).
+      this.warming.set(false);
       this.overlayVisible.set(true);
       // Nothing moves the panel now: it can change animators (see
       // panelAnimator).
       this.#onPlatform.set(!this.#grows());
       this.#afterFrame(() => this.#present(LAYOUT_TRIES, sequence));
     }, 0);
+  }
+
+  /**
+   * On Android, a while after the first sheet in the app is drawn (see
+   * WARM_UP_DELAY), draws it once where it opens, unseen. The first time a
+   * process draws the fading backdrop's layer, the size of the screen, with
+   * the panel's rounded corners and shadow in it, Android's RenderThread
+   * takes 20 to 25ms over one frame, and the first frames of the slide were
+   * late; a sheet opened again in the same process is on time. Paid here,
+   * the first opening costs what any other does.
+   */
+  protected readonly scheduleWarmUp = afterNextRender(() => {
+    if (warmedUp.has(this.#app) || this.#platform !== 'Android') return;
+    const drawn = drawnSheets.get(this.#app) ?? new Set<UiBottomSheet>();
+    drawnSheets.set(this.#app, drawn.add(this));
+    if (!warmingUp.has(this.#app)) this.#claimWarmUp();
+  });
+
+  /**
+   * Takes the app's claim to draw a sheet unseen (see `warmingUp`), and
+   * draws this one WARM_UP_DELAY from now. The claim is kept until the draw
+   * is done (see #warmedUp).
+   */
+  #claimWarmUp(): void {
+    warmingUp.set(this.#app, this);
+    this.#later(() => this.#warmUp(), WARM_UP_DELAY);
+  }
+
+  /**
+   * Marks the app warmed up, once a sheet has been drawn in it, unseen or
+   * opened, and lets go of its claim and its drawn sheets.
+   */
+  #warmedUp(): void {
+    warmingUp.delete(this.#app);
+    drawnSheets.delete(this.#app);
+    warmedUp.add(this.#app);
+  }
+
+  /**
+   * Shows the overlay with the panel at its first detent, in a backdrop
+   * faded nearly out (see WARM_UP_OPACITY) and taking no touches, until it's
+   * been drawn, then hides it.
+   * An opening that comes meanwhile takes over (see #doOpen).
+   */
+  #warmUp(): void {
+    if (this.open() || this.overlayVisible()) {
+      // Open already: its opening was drawn.
+      this.#warmedUp();
+      return;
+    }
+    const sequence = ++this.#sequence;
+    this.warming.set(true);
+    this.overlayVisible.set(true);
+    this.#afterFrame(() => this.#drawWarm(LAYOUT_TRIES, sequence));
+  }
+
+  /**
+   * Once the screen's laid out (or after `tries` frames without it), draws
+   * the warming panel at its first detent for a frame, then hides it.
+   */
+  #drawWarm(tries: number, sequence: number): void {
+    const laidOut = this.#screenHeight() > 0 && this.#largeHeight() > 0;
+    if (!laidOut && tries > 0) {
+      this.#later(
+        () =>
+          this.#inSequence(sequence, () => this.#drawWarm(tries - 1, sequence)),
+        FRAME,
+      );
+      return;
+    }
+    this.#inSequence(sequence, () => {
+      if (laidOut) this.#height.set(this.#restingHeight(this.#detentList()[0]));
+      // Two frames: the one that draws it, and the one after, as the
+      // opening's slide draws it again.
+      this.#afterFrame(() =>
+        this.#afterFrame(() =>
+          this.#inSequence(sequence, () => {
+            this.warming.set(false);
+            this.overlayVisible.set(false);
+            this.#height.set(null);
+            this.#warmedUp();
+          }),
+        ),
+      );
+    });
   }
 
   /**

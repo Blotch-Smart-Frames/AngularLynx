@@ -71,9 +71,7 @@ class AccessoryHost {}
     <list ui-bar-scroll id="feed" scroll-orientation="vertical">
       <text largeTitleAccessory>3 unread</text>
       @for (row of rows(); track row) {
-        <list-item [attr.item-key]="row"
-          ><text>{{ row }}</text></list-item
-        >
+        <list-item [attr.item-key]="row"><text>{{ row }}</text></list-item>
       }
     </list>
   `,

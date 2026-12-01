@@ -130,7 +130,7 @@ class LynxPlatformLocation extends PlatformLocation {
 }
 ```
 
-A `PlatformLocation` with its own in-memory history. It parses URLs by hand, because the Lynx JavaScript environment has no `URL` class.
+A `PlatformLocation` with its own in-memory history, since Lynx has no browser history or `window.location`. Its URLs are the router's paths, with no origin, so `href` puts `lynx://app` in front of them.
 
 | Member                               | What it does                                                                               |
 | ------------------------------------ | ------------------------------------------------------------------------------------------ |

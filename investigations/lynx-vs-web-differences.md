@@ -4447,6 +4447,20 @@ text-shadow: 2px 2px 0.1px red;
 - Logs can be viewed via Lynx DevTool's remote debugging or native platform log viewers (adb logcat, Xcode console)
 - In development, a remote dev logger can intercept `console.*` calls and forward them to the rspeedy dev server via `fetch()` (background thread only)
 - For on-device error visibility, the AngularLynx renderer captures unhandled errors to `globalThis.__lynxLastError` for rendering in the UI
+- The main thread's `console` has `log`, `info`, `warn`, `error`, `debug`, `time`, `timeEnd`, `group`, `groupEnd`, `table` and `count`, but no `trace`, `assert` or `dir`: calling one throws "not a function". Checked with `typeof` on Lynx 4.1, on the iOS Simulator and a Pixel 9 Pro Fold, in apps built with `ng build --platform`.
+- Each `console.error()` on the main thread is also reported to the host as a Lynx error (`JSErrorReporter::reportException`, error code 1101, sub-code 110100), as an uncaught error is: the iOS log shows `LynxTemplateRender onErrorOccurred`, and Android's `AngularLynxShell: Lynx error`. `console.log()` reaches `adb logcat` under the tag `lynx`, as `[main-thread.js] …`; in the iOS Simulator's release build it didn't reach the system log.
+
+---
+
+## Lynx's timers don't pass extra arguments to the callback
+
+### What you'd expect (web)
+
+`setTimeout(callback, delay, ...args)` calls `callback(...args)`.
+
+### What Lynx does
+
+The main thread's `setTimeout` (Lynx's own, which AngularLynx puts on `globalThis`) calls the callback with one argument of its own, whatever the call passed after the delay: `setTimeout((a) => …, 0, 'passed')` got `[object Object]` on Android and a value that printed as `[unsupported type]` on iOS (Lynx 4.1, apps built with `ng build --platform`). The handle it returns is a number. Pass values through a closure instead. `@blotch/angular-lynx/tsconfig.shared.json`'s types give the callback no parameters, so a library shared with a web app can't rely on the web's behavior.
 
 ---
 

@@ -191,7 +191,10 @@ Lynx removes the element's view, but knows nothing of your sheet or dialog. Clos
 - **On iOS,** when `willMove(toSuperComponent:)` gets `nil`.
 - **On Android,** in `destroy()`.
 
-Lynx tells only the element it removes. So before removing an ancestor of an open sheet, set `open` to false.
+Lynx tells only the element it removes. So close the sheet before you remove one of its ancestors:
+
+- **Set `open` to false in an earlier update** than the one that removes the ancestor.
+- **The same update isn't enough.** Angular doesn't refresh a view it's removing, so the sheet never gets `open` false, and it stays on screen.
 
 ### Present once there's somewhere to present
 

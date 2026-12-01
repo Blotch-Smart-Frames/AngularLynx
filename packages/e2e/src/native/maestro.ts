@@ -10,6 +10,7 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { REPO_ROOT } from '../../../release/src/packages.ts';
 import { CheckError, runAllowFailure, type RunResult } from '../process.ts';
+import { expectedMainThreadGlobals } from './main-thread-globals.ts';
 
 export type Platform = 'ios' | 'android';
 
@@ -762,6 +763,12 @@ export const FLOWS: readonly Flow[] = [
     deviceFault: stalledMetalCompiler,
   },
   {
+    file: 'globals.yaml',
+    seconds: 15,
+    description:
+      'has the globals main-thread-globals.d.ts declares and its stand-ins, and no others',
+  },
+  {
     file: 'contacts.yaml',
     seconds: 55,
     description:
@@ -1161,6 +1168,9 @@ const runMaestro = (
       `OPEN_WITH=${host.kind}`,
       '-e',
       `BUNDLE_URL=${host.kind === 'explorer' ? host.bundleUrl : ''}`,
+      // What native/globals.yaml expects the globals page to list.
+      '-e',
+      `MAIN_THREAD_GLOBALS=${expectedMainThreadGlobals()}`,
       // Asking for a report also makes Maestro run a single flow as a suite,
       // so a retry of one flow prints the same result lines.
       '--format',

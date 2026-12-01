@@ -110,11 +110,11 @@ import {
     @if (bluetooth.state() === 'unauthorized') {
       <text>Blotch needs Bluetooth to find your Frame.</text>
       @if (askedAgain()) {
-        <view (bindtap)="linking.openAppSettings()">
+        <view (click)="linking.openAppSettings()">
           <text>Open Settings</text>
         </view>
       } @else {
-        <view (bindtap)="askAgain()">
+        <view (click)="askAgain()">
           <text>Allow Bluetooth</text>
         </view>
       }

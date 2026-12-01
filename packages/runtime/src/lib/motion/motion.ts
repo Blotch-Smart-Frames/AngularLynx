@@ -599,9 +599,9 @@ export class LynxMotion {
   /**
    * Starts sampling for a new watch or shake handler. The shells keep a gate
    * for each: it lets through the samples measured after the shell made it,
-   * spaced by its own interval, so a watch slower than another gets every
-   * sample it would alone, and a new one never gets a sample from before it
-   * started. And each call runs the sensor's registration again, so a rate
+   * spaced by its own interval over every sample the sensor sends, so a
+   * watch slower than another isn't left what the faster one's spacing
+   * passed, and a new one never gets a sample from before it started. And each call runs the sensor's registration again, so a rate
    * Android refused is tried again (issue #1021).
    */
   #added(id: number, sensor: Sensor, interval: number): void {

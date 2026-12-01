@@ -193,23 +193,30 @@ print(clock.milliseconds(uptime) - before)
         .map((line) => JSON.parse(line) as unknown);
     };
 
-    it('gives a watch slower than another the samples it would get alone', () => {
+    it('spaces a watch slower than another by its own interval, over every sample the sensor sends', () => {
       // Samples every 10 ms, as Android may send them, to watches of 25 and
       // 40 ms. One gate at 25 ms passed 0, 30, 60 and 90, and the 40 ms
-      // watch got 0 and 60 of them.
-      const [fast, slow] = runGates(`
-var gates = MotionGates()
-gates.add(1, "acceleration", interval: 25)
-gates.add(2, "acceleration", interval: 40)
-var got: [Int: [Double]] = [1: [], 2: []]
-for t in stride(from: 0.0, through: 120, by: 10) {
-  for id in gates.offer("acceleration", [t, 0, 0, 9.8], now: t).due { got[id]!.append(t) }
+      // watch got 0 and 60 of them. At 25 ms, as the sensor runs for the
+      // faster watch, there's no sample at 40 or 80: the slower one gets the
+      // first after its interval.
+      const [fast, slow, quantized] = runGates(`
+func run(every step: Double) -> [Int: [Double]] {
+  var gates = MotionGates()
+  gates.add(1, "acceleration", interval: 25)
+  gates.add(2, "acceleration", interval: 40)
+  var got: [Int: [Double]] = [1: [], 2: []]
+  for t in stride(from: 0.0, through: 120, by: step) {
+    for id in gates.offer("acceleration", [t, 0, 0, 9.8], now: t).due { got[id]!.append(t) }
+  }
+  return got
 }
-print(got[1]!)
-print(got[2]!)
+print(run(every: 10)[1]!)
+print(run(every: 10)[2]!)
+print(run(every: 25)[2]!)
 `);
       expect(fast).toEqual([0, 30, 60, 90, 120]);
       expect(slow).toEqual([0, 40, 80, 120]);
+      expect(quantized).toEqual([0, 50, 100]);
     }, 60_000);
 
     it("gives a new watch only samples offered after it started, and leaves other sensors' alone", () => {

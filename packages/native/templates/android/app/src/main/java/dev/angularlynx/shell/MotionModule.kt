@@ -27,10 +27,10 @@ import com.lynx.tasm.behavior.LynxContext
  *
  * `addWatch(id, sensor, interval)` adds a watch of a sensor that wants a
  * sample every `interval` milliseconds, or a shake handler; `removeWatch(id)`
- * removes it; and `availability` calls back with which sensors the phone has. Each
- * sensor runs at the shortest interval any of its watches asks for, and
- * each watch has a gate of its own (`MotionGates`), so a watch gets the
- * samples it would alone, measured after it started. The sensors are
+ * removes it; and `availability` calls back with which sensors the phone
+ * has. Each sensor runs at the shortest interval any of its watches asks
+ * for, and each watch has a gate of its own (`MotionGates`), which spaces
+ * the samples measured after it started by its own interval. The sensors are
  * `acceleration` (`TYPE_ACCELEROMETER`, in m/s² with gravity), `rotation`
  * (`TYPE_GYROSCOPE`, in rad/s), `orientation` (`TYPE_GAME_ROTATION_VECTOR`,
  * which leaves the magnetometer out, as a rotation matrix), `heading`
@@ -348,8 +348,11 @@ class MotionModule : LynxContextModule {
  * - A watch gets a sample once its own interval has passed since the last it
  *   got, by the samples' times, with the runtime's rule (`due()` in
  *   motion.ts): up to a quarter of the interval early, 4 ms at most, counts.
- *   A watch slower than another beside it gets each sample it would alone,
- *   rather than what's left after the faster one's spacing.
+ *   A watch slower than another beside it is spaced over every sample the
+ *   sensor sends, not over what the faster one's spacing left. The sensor
+ *   sends at the faster rate, so where the intervals don't divide, it gets
+ *   the first sample after its interval: a 40 ms watch beside a 25 ms one
+ *   gets one every 50 ms.
  * - A gate is made when its watch starts, and takes no sample measured
  *   before then (`since`): one already in the next event isn't tagged for
  *   it, and neither is one still queued for the module's thread.

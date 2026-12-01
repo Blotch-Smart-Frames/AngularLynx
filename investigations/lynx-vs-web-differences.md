@@ -3857,15 +3857,15 @@ Both only work in grid layout — they have no effect in flex or linear layouts.
 
 ---
 
-## Angular components must use `CUSTOM_ELEMENTS_SCHEMA` for Lynx elements
+## Angular doesn't know Lynx's elements without `LYNX_ELEMENTS`
 
 ### What you'd expect (Angular web)
 
-Angular validates element names against its schema of known HTML/SVG elements. Unknown elements cause template compilation errors.
+Angular validates element names against its schema of known HTML/SVG elements. An unknown element (NG8001) or a property binding no element or directive takes (NG8002) is a template error.
 
 ### What Lynx does
 
-Lynx elements (`x-view`, `x-text`, `x-image`, `x-scroll-view`, `x-list`, etc.) are not known to Angular's element schema. Every component that uses Lynx elements in its template must include `schemas: [CUSTOM_ELEMENTS_SCHEMA]` in its `@Component` decorator — otherwise Angular throws template errors during compilation.
+Lynx's elements (`view`, `text`, `image`, `scroll-view`, `list`, …) aren't in Angular's DOM schema. `LYNX_ELEMENTS` declares each as a directive, with the attributes Lynx reads as inputs, and `ng test` and the editor need it in a component's `imports`. `ng build` and `ng serve` don't: the build plugin reads `LYNX_ELEMENTS` from the runtime's type declarations and leaves out the NG8001 and NG8002 Angular reports for Lynx's elements and their declared attributes, and for those attributes on the HTML tags the runtime renders as Lynx elements (`<div [flatten]>`). It reports the rest, such as a component left out of `imports` (which renders as an empty `<view>`) or a mistyped input (a binding that goes nowhere), as warnings by default, or as errors or not at all with the `elementChecks` build option. `CUSTOM_ELEMENTS_SCHEMA` only accepts dashed tags (`scroll-view`, not `view`), and accepts every one, so it isn't the fix.
 
 ---
 

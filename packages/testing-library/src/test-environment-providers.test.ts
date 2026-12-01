@@ -10,6 +10,7 @@
 
 import {
   Component,
+  ErrorHandler,
   inject,
   InjectionToken,
   makeEnvironmentProviders,
@@ -17,6 +18,8 @@ import {
   provideEnvironmentInitializer,
 } from '@angular/core';
 import { getTestBed } from '@angular/core/testing';
+import { BrowserModule } from '@angular/platform-browser';
+import { LynxErrorHandler } from '@blotch/angular-lynx';
 import {
   BrowserTestingModule,
   platformBrowserTesting,
@@ -96,6 +99,98 @@ describe('render() with a TestBed test environment', () => {
     expect(container.querySelector('view > text')?.textContent).toBe(
       'from providersFile',
     );
+  });
+
+  it('leaves out BrowserTestingModule inside a module of the environment', async () => {
+    const PREFIX = new InjectionToken<string>('PREFIX');
+
+    @Component({
+      selector: 'test-prefixed-greeting',
+      template: `<view><text>{{ prefix }} {{ greeting }}</text></view>`,
+    })
+    class PrefixedGreeting {
+      readonly prefix = inject(PREFIX);
+      readonly greeting = inject(GREETING);
+    }
+
+    @NgModule({ providers: [{ provide: PREFIX, useValue: 'imported' }] })
+    class PrefixModule {}
+
+    /**
+     * Brings BrowserTestingModule as BrowserDynamicTestingModule does, with a
+     * forRoot()-style import and providers of its own next to it.
+     */
+    @NgModule({
+      imports: [
+        BrowserTestingModule,
+        { ngModule: PrefixModule, providers: [] },
+        [TestModule],
+      ],
+      exports: [BrowserTestingModule],
+      providers: [{ provide: GREETING, useValue: 'wrapped' }],
+    })
+    class WrappedTestingModule {}
+
+    getTestBed().initTestEnvironment(
+      WrappedTestingModule,
+      platformBrowserTesting(),
+    );
+
+    const { container } = await render(PrefixedGreeting);
+
+    expect(container.querySelector('test-prefixed-greeting')).toBeNull();
+    // The wrapping module's own provider follows its imports', as in
+    // importProvidersFrom().
+    expect(container.querySelector('view > text')?.textContent).toBe(
+      'imported wrapped',
+    );
+    expect(environmentStarts).toEqual(['providersFile']);
+  });
+
+  it("leaves out BrowserModule inside a forRoot() entry, keeping the entry's providers", async () => {
+    @NgModule({ imports: [BrowserModule] })
+    class ConfiguredModule {}
+
+    @NgModule({ imports: [BrowserModule] })
+    class PlainModule {}
+
+    getTestBed().initTestEnvironment(
+      // initTestEnvironment() is typed for modules, but takes what
+      // importProvidersFrom() takes.
+      [
+        {
+          ngModule: ConfiguredModule,
+          providers: [{ provide: GREETING, useValue: 'from forRoot()' }],
+        },
+        { ngModule: PlainModule },
+      ] as never,
+      platformBrowserTesting(),
+    );
+
+    const { container, componentRef } = await render(Greeting);
+
+    expect(container.querySelector('test-greeting')).toBeNull();
+    expect(container.querySelector('view > text')?.textContent).toBe(
+      'from forRoot()',
+    );
+    // BrowserModule's ErrorHandler would replace Lynx's along with its
+    // renderer.
+    expect(componentRef.injector.get(ErrorHandler)).toBeInstanceOf(
+      LynxErrorHandler,
+    );
+  });
+
+  it("passes over an entry that isn't an NgModule, as importProvidersFrom() does", async () => {
+    class NotAModule {}
+
+    getTestBed().initTestEnvironment(
+      [NotAModule, TestModule],
+      platformBrowserTesting(),
+    );
+
+    const { getByText } = await render(Greeting);
+
+    expect(getByText('from providersFile')).toBeTruthy();
   });
 
   it('takes an environment of one module', async () => {

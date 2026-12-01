@@ -30,7 +30,7 @@ import {
   type Type,
 } from '@angular/core';
 import { getTestBed } from '@angular/core/testing';
-import { createApplication } from '@angular/platform-browser';
+import { BrowserModule, createApplication } from '@angular/platform-browser';
 import { BrowserTestingModule } from '@angular/platform-browser/testing';
 import {
   type BoundFunctions,
@@ -220,6 +220,71 @@ export type RenderResult<Q extends Queries = LynxQueries, C = unknown> = {
 } & BoundLynxQueries &
   BoundFunctions<Q>;
 
+type EnvironmentProvider = Provider | EnvironmentProviders;
+
+/**
+ * The modules whose providers render() leaves out of the test environment's:
+ * BrowserModule's DOM renderer and ErrorHandler would replace Lynx's.
+ * BrowserTestingModule, which brings BrowserModule, is the one Angular's
+ * builder passes, but an environment can bring either through a module that
+ * imports it, such as the older BrowserDynamicTestingModule.
+ */
+const BROWSER_MODULES = new Set<unknown>([BrowserModule, BrowserTestingModule]);
+
+/**
+ * An entry in a module's imports, or initTestEnvironment()'s: a module, a
+ * module with providers (`forRoot()`), or a list of them.
+ */
+type ModuleEntry =
+  | Type<unknown>
+  | { ngModule: Type<unknown>; providers?: EnvironmentProvider[] }
+  | ModuleEntry[];
+
+/**
+ * The injector definition Angular compiles for an NgModule, which lists the
+ * modules it imports and exports (`imports`) and its providers. Angular's own
+ * importProvidersFrom() walks the same field.
+ */
+type InjectorDef = { imports: ModuleEntry[]; providers: EnvironmentProvider[] };
+
+const injectorDef = (module: Type<unknown>): InjectorDef | undefined =>
+  (module as { ɵinj?: InjectorDef }).ɵinj;
+
+const moduleOf = (entry: Exclude<ModuleEntry, ModuleEntry[]>): Type<unknown> =>
+  'ngModule' in entry ? entry.ngModule : entry;
+
+/**
+ * Whether the entry is a browser module, or has one among its imports.
+ */
+const bringsBrowserModule = (entry: ModuleEntry): boolean => {
+  if (Array.isArray(entry)) return entry.some(bringsBrowserModule);
+  const module = moduleOf(entry);
+  return (
+    BROWSER_MODULES.has(module) ||
+    (injectorDef(module)?.imports.some(bringsBrowserModule) ?? false)
+  );
+};
+
+/**
+ * The entry's providers, without the browser modules'. An entry with none of
+ * them among its imports goes to importProvidersFrom() whole; one with a
+ * browser module inside is taken apart, in the order importProvidersFrom()
+ * collects it: its imports (each the same way), then its own providers.
+ */
+const providersWithoutBrowser = (entry: ModuleEntry): EnvironmentProvider[] => {
+  if (Array.isArray(entry)) return entry.flatMap(providersWithoutBrowser);
+  if (!bringsBrowserModule(entry)) return [importProvidersFrom(entry)];
+  const module = moduleOf(entry);
+  if (BROWSER_MODULES.has(module)) return [];
+  // bringsBrowserModule() found a browser module through this definition.
+  const def = injectorDef(module)!;
+  return [
+    ...def.imports.flatMap(providersWithoutBrowser),
+    ...def.providers,
+    ...('ngModule' in entry ? (entry.providers ?? []) : []),
+  ];
+};
+
 /**
  * The providers of TestBed's test environment, other than the browser's, as
  * TestBed gives every TestBed test.
@@ -230,22 +295,13 @@ export type RenderResult<Q extends Queries = LynxQueries, C = unknown> = {
  * app of its own rather than TestBed's, so without this a spec rendered with
  * none of them, and had to repeat the app's `provideIcons()` (#1055).
  *
- * BrowserTestingModule stays out: it brings BrowserModule, whose DOM renderer
- * would take over from Lynx's. Read at each render(), since a spec can reset
- * the environment or set up another.
+ * Read at each render(), since a spec can reset the environment or set up
+ * another.
  */
-const testEnvironmentProviders = (): EnvironmentProviders[] => {
+const testEnvironmentProviders = (): EnvironmentProvider[] =>
   // null until initTestEnvironment(), as under plain Vitest without a setup
   // that calls it.
-  const ngModule = getTestBed().ngModule as
-    | Type<unknown>
-    | Type<unknown>[]
-    | null;
-  const modules = [ngModule ?? []]
-    .flat()
-    .filter((module) => module !== BrowserTestingModule);
-  return modules.length ? [importProvidersFrom(...modules)] : [];
-};
+  providersWithoutBrowser((getTestBed().ngModule as ModuleEntry | null) ?? []);
 
 let currentAppRef: ApplicationRef | null = null;
 

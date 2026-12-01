@@ -292,7 +292,7 @@ import { provideAppIcons } from './app/icons';
 export default [provideAppIcons()];
 ```
 
-`render()` reads them from TestBed's test environment, which Angular's unit-test builder sets up with them, and leaves out `BrowserTestingModule`, whose DOM renderer would replace Lynx's. Under plain Vitest, a setup file that calls `getTestBed().initTestEnvironment()` with a module of providers does the same.
+`render()` reads them from TestBed's test environment, which Angular's unit-test builder sets up with them, and leaves out `BrowserTestingModule` and `BrowserModule`, even when a module of the environment imports one (as `BrowserDynamicTestingModule` does): their DOM renderer and `ErrorHandler` would replace Lynx's. Under plain Vitest, a setup file that calls `getTestBed().initTestEnvironment()` with a module of providers does the same.
 
 ### Reactive signals
 

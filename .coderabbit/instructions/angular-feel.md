@@ -52,13 +52,16 @@ versions ago may not be now.
   Angular's token, not our class.
 - **Angular's shapes.** Standalone only: AngularLynx ships no NgModule of its own, and an app
   declares none. Importing one of Angular's own modules into a standalone component's `imports`
-  (`ReactiveFormsModule`, `FormsModule`) is what angular.dev teaches, so that's fine. Provider
-  functions return `EnvironmentProviders`. Services are `providedIn: 'root'` and reached with
-  `inject()`. State is a read-only signal and derived state `computed()`. A stream of events is an
-  `Observable` or an `output()`, a one-off async result a `Promise` or a `resource()`, wherever
-  Angular uses one. Inputs are `input()`, `input.required()` or `model()`, with `booleanAttribute`
-  and `numberAttribute` where Angular's own directives use them, so `<x disabled>` works. Options
-  are an object with Angular's option names where the meaning is the same. A function that needs an
+  (`ReactiveFormsModule`, `FormsModule`) is what angular.dev teaches, so that's fine. A provider
+  function for app-wide setup returns `EnvironmentProviders` (`makeEnvironmentProviders()`), as
+  `provideRouter()` and `provideHttpClient()` do, so it can't land in a component's `providers` by
+  mistake (NG0207). One that also works in a component's `providers` returns `Provider[]`, as
+  `provideSignalFormsConfig()` does. Services are `providedIn: 'root'` and reached with `inject()`.
+  State is a read-only signal and derived state `computed()`. A stream of events is an `Observable`
+  or an `output()`, a one-off async result a `Promise` or a `resource()`, wherever Angular uses one.
+  Inputs are `input()`, `input.required()` or `model()`, with `booleanAttribute` and
+  `numberAttribute` where Angular's own directives use them, so `<x disabled>` works. Options are an
+  object with Angular's option names where the meaning is the same. A function that needs an
   injection context takes `{ injector }`, as `toSignal()` and `effect()` do.
 - **Angular's lifecycle.** Cleanup follows `DestroyRef`: a subscription made in a component ends
   with it, or hands back something with `unsubscribe()`, never a separate `unsubscribe(id)` call.

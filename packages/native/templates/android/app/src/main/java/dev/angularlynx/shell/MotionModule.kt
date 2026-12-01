@@ -150,11 +150,15 @@ class MotionModule : LynxContextModule {
      */
     @LynxMethod
     fun addWatch(id: Double, sensor: String, interval: Double) {
+        val key = watchId(id) ?: return
         handler.post {
+            // The runtime never gives an id twice; another caller that does
+            // replaces the gate, and the old one's timer goes with it.
+            awaiting.remove(key)?.let(handler::removeCallbacks)
             // From now, on the samples' clock: a sensor event measured before,
             // still queued behind this post, isn't the new watch's.
             gates.add(
-                id.toInt(),
+                key,
                 sensor,
                 // At most the runtime's longest, 2³¹−1 ms, for anything else
                 // that calls the module: a held sample waits that long on
@@ -168,9 +172,10 @@ class MotionModule : LynxContextModule {
 
     @LynxMethod
     fun removeWatch(id: Double) {
+        val key = watchId(id) ?: return
         handler.post {
-            awaiting.remove(id.toInt())?.let(handler::removeCallbacks)
-            val sensor = gates.remove(id.toInt()) ?: return@post
+            awaiting.remove(key)?.let(handler::removeCallbacks)
+            val sensor = gates.remove(key) ?: return@post
             if (!gates.watches(sensor)) {
                 // Samples still waiting for the next event were for the
                 // watches that just stopped.
@@ -181,6 +186,13 @@ class MotionModule : LynxContextModule {
             apply()
         }
     }
+
+    /**
+     * A watch's id as the gates key it, or null for one that isn't a whole
+     * Int, which toInt() would round or clamp into another watch's id: the
+     * runtime only sends whole numbers, as iOS's `Int(exactly:)` checks.
+     */
+    private fun watchId(id: Double): Int? = id.toInt().takeIf { it.toDouble() == id }
 
     /** Calls back with which sensors the phone has. */
     @LynxMethod

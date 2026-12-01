@@ -100,8 +100,15 @@ describe("the shells' MotionModule (issue #1021)", () => {
       'self.awaiting.removeValue(forKey: id)?.cancel()',
     );
     expect(androidModule).toContain(
-      'awaiting.remove(id.toInt())?.let(handler::removeCallbacks)',
+      'awaiting.remove(key)?.let(handler::removeCallbacks)',
     );
+    // Adding an id again replaces its gate and retires the old one's timer.
+    expect(swiftFunction('addWatch')).toContain(
+      'self.awaiting.removeValue(forKey: id)?.cancel()',
+    );
+    expect(
+      androidModule.match(/val key = watchId\(id\) \?: return/g),
+    ).toHaveLength(2);
     expect(module.match(/cancelAwaiting\(\)/g)).toHaveLength(3);
     expect(androidModule.match(/cancelAwaiting\(\)/g)).toHaveLength(3);
     // A heading is stamped with when iOS determined it, not when the main

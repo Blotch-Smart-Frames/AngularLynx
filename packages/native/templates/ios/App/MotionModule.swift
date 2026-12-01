@@ -129,6 +129,9 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
     // that isn't, from anything else that calls the module.
     guard let id = Int(exactly: id) else { return }
     queue.async {
+      // The runtime never gives an id twice; another caller that does
+      // replaces the gate, and the old one's timer goes with it.
+      self.awaiting.removeValue(forKey: id)?.cancel()
       self.gates.add(
         // At least 5 ms, as the runtime asks: Core Motion's rates top out
         // near 100 Hz on most iPhones anyway. At most the runtime's longest,

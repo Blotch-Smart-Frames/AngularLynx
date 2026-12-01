@@ -58,13 +58,15 @@ versions ago may not be now.
   mistake (NG0207). One that also works in a component's `providers` returns `Provider[]`, as
   `provideSignalFormsConfig()` does. Services are reached with `inject()`. One that the whole app
   shares is `providedIn: 'root'`; one meant for a component or a route is provided there, in its
-  `providers`, so it lives and dies with them, as Angular's DI guide shows. State is a read-only
-  signal and derived state `computed()`. A stream of events is an `Observable` or an `output()`, a
-  one-off async result a `Promise` or a `resource()`, wherever Angular uses one. Inputs are
-  `input()`, `input.required()` or `model()`, with `booleanAttribute` and `numberAttribute` where
-  Angular's own directives use them, so `<x disabled>` works. Options are an object with Angular's
-  option names where the meaning is the same. A function that needs an injection context takes `{
-  injector }`, as `toSignal()` and `effect()` do.
+  `providers`, so it lives and dies with them, as Angular's DI guide shows. State that a service or
+  directive exposes is a read-only signal (`asReadonly()`), so callers can't set it, and derived
+  state is `computed()`. A component's own state is a writable `signal()`, which a `model()` input
+  can bind to two-way. A stream of events is an `Observable` or an `output()`, a one-off async
+  result a `Promise` or a `resource()`, wherever Angular uses one. Inputs are `input()`,
+  `input.required()` or `model()`, with `booleanAttribute` and `numberAttribute` where Angular's own
+  directives use them, so `<x disabled>` works. Options are an object with Angular's option names
+  where the meaning is the same. A function that needs an injection context takes `{ injector }`, as
+  `toSignal()` and `effect()` do.
 - **Angular's lifecycle.** Cleanup follows `DestroyRef`: a subscription made in a component ends
   with it, or hands back something with `unsubscribe()`, never a separate `unsubscribe(id)` call.
   Errors go to `ErrorHandler`, and an error a developer causes says what to do, as Angular's

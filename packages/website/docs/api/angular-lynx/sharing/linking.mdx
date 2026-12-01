@@ -4,6 +4,26 @@ Opens links outside the app, in the browser, in another app, or in a browser she
 
 [Open links outside the app](/guide/open-links) and [Open the app from a link](/guide/deep-links) show it in use.
 
+## Set it up in angular.json
+
+Opening links needs no setup. Three options in the `build` target decide which links open the app, and which apps it can ask about:
+
+```json title="angular.json"
+"options": {
+  "deepLinkSchemes": ["myapp"],
+  "appLinkDomains": ["example.com"],
+  "canOpenURLSchemes": ["whatsapp"]
+}
+```
+
+| Option              | What it does                                                                                                                            |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `deepLinkSchemes`   | Custom URL schemes that open the app. `myapp://orders/42` opens it, and `provideRouter()` goes to `/orders/42`                          |
+| `appLinkDomains`    | Your own websites, whose `https` links open the app: Universal Links on iOS, App Links on Android. iOS needs a paid `ios.teamId`        |
+| `canOpenURLSchemes` | Other apps' schemes [`canOpenURL()`](#lynxlinkingcanopenurl) can ask about. `http`, `https`, `mailto`, `tel` and `sms` are always there |
+
+`ng build --platform` builds them into the apps. [Open the app from a link](/guide/deep-links) covers the files your site serves for `appLinkDomains`.
+
 ## Usage
 
 ```typescript
@@ -26,18 +46,18 @@ linking.onURL((url) => console.log('Opened with', url));
 class LynxLinking {}
 ```
 
-| Host                                                             | `openURL()`                | `openInApp()`              | `canOpenURL()`             |
-| ---------------------------------------------------------------- | -------------------------- | -------------------------- | -------------------------- |
-| iOS (`ng build --platform ios`)                                  | `UIApplication.open`       | `SFSafariViewController`   | `UIApplication.canOpenURL` |
-| Android (`ng build --platform android`)                          | An `ACTION_VIEW` intent    | A Custom Tab               | `resolveActivity`          |
-| Web preview                                                      | A new tab                  | A new tab                  | `true`                     |
-| Lynx Explorer                                                    | Rejects with `unavailable` | Rejects with `unavailable` | `false`                    |
-| Unit tests ([testing library](/api/testing-library/#openedurls)) | Records the URL            | Records the URL            | `true`                     |
+| Host                                                                          | `openURL()`                | `openInApp()`              | `canOpenURL()`             |
+| ----------------------------------------------------------------------------- | -------------------------- | -------------------------- | -------------------------- |
+| iOS (`ng build --platform ios`)                                               | `UIApplication.open`       | `SFSafariViewController`   | `UIApplication.canOpenURL` |
+| Android (`ng build --platform android`)                                       | An `ACTION_VIEW` intent    | A Custom Tab               | `resolveActivity`          |
+| Web preview                                                                   | A new tab                  | A new tab                  | `true`                     |
+| Lynx Explorer                                                                 | Rejects with `unavailable` | Rejects with `unavailable` | `false`                    |
+| Unit tests ([testing library](/api/testing-library/fakes/sharing#openedurls)) | Records the URL            | Records the URL            | `true`                     |
 
-Links to the app arrive only in the apps `--platform` builds (`ng build` or `ng serve`), from a scheme in angular.json's [`deepLinkSchemes`](/api/build/#native-app-options).
+Links to the app arrive only in the apps `--platform` builds (`ng build` or `ng serve`), from a scheme in angular.json's [`deepLinkSchemes`](#set-it-up-in-angularjson), or a domain in its `appLinkDomains`.
 
 - **In the web preview and Lynx Explorer**, [`getInitialURL()`](#lynxlinkinggetinitialurl) is `null` and no [`onURL()`](#lynxlinkingonurl) handler is called.
-- **In unit tests**, the testing library's [`render()`](/api/testing-library/#rendercomponent-options) starts the app with one (its `initialURL` option). [`openLink()`](/api/testing-library/#openlink) sends one while it's open.
+- **In unit tests**, the testing library's [`render()`](/api/testing-library/render#rendercomponent-options) starts the app with one (its `initialURL` option). [`openLink()`](/api/testing-library/fakes/sharing#openlink) sends one while it's open.
 
 ### `LynxLinking.openURL()`
 
@@ -86,7 +106,7 @@ Resolves whether something on the device opens `url`.
 - **iOS** answers only for the schemes the app declares.
 - **Android 11 and later** answer only for the apps the app says it looks for.
 
-So list the schemes you ask about in [`canOpenURLSchemes`](/api/build/#native-app-options) in angular.json. `http`, `https`, `mailto`, `tel` and `sms` are always declared. For any other scheme, the answer is `false`.
+So list the schemes you ask about in [`canOpenURLSchemes`](#set-it-up-in-angularjson) in angular.json. `http`, `https`, `mailto`, `tel` and `sms` are always declared. For any other scheme, the answer is `false`.
 
 ### `LynxLinking.getInitialURL()`
 

@@ -2,11 +2,11 @@
 
 Records **audio from the microphone**: a voice note, a voice message, or a meeting to transcribe. `import { LynxAudioRecorder } from '@blotch/angular-lynx';`
 
-A recording follows how loud the person is as they speak, and stops into a clip: an `.m4a` file you can play back, share with [`LynxShare`](/api/angular-lynx/sharing/share) or upload.
+A recording follows how loud the person is as they speak. It stops into a clip: an `.m4a` file you can play back, share with [`LynxShare`](/api/angular-lynx/sharing/share) or upload.
 
 ## Turn it on
 
-Set `permissions.microphone` in your build options, with the reason you record:
+Add `permissions.microphone` to the `build` target's options in angular.json, with the [reason](/guide/native-apps/permissions) iOS shows when it asks:
 
 ```json title="angular.json"
 "options": {
@@ -14,12 +14,14 @@ Set `permissions.microphone` in your build options, with the reason you record:
 }
 ```
 
-That adds what each app needs:
+What it adds:
 
 - **iOS:** `NSMicrophoneUsageDescription`, the reason iOS's prompt shows.
 - **Android:** the `RECORD_AUDIO` permission, which Android asks the person for the first time the app records. The microphone feature is declared not required, so Google Play still offers the app to devices without one.
 
-Without it, the native code is left out of both apps, and `start()` rejects with `unavailable`.
+Without it, the native code is left out of both apps. `permission` is then `unsupported`, and `start()` rejects with `unavailable`.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
 
 ## Usage
 
@@ -110,7 +112,7 @@ The note keeps its Send button once `maxDuration` stops it, and once the system 
 - **iOS:** a phone call, FaceTime or Siri taking the microphone, or the app going to the background.
 - **Android:** the app going to the background.
 
-A recording runs only while the app is in the foreground: Android gives an app in the background only silence, and iOS stops it without the background audio mode. Show a Resume button while it's `paused`.
+A recording runs only while the app is in the foreground. Android gives an app in the background only silence, and iOS stops it without the background audio mode. Show a Resume button while it's `paused`.
 
 ## Share or upload a clip
 
@@ -126,7 +128,9 @@ async shareNote(recording: AudioRecording) {
 }
 ```
 
-`clip.uri` is a `file://` URL in the app's temporary folder, which the system may clear once the app isn't running. `cancel()` deletes the file of a recording that's still open; there's no call yet that deletes a clip's file once it has stopped. Save `await clip.blob()` with [`LynxFilePicker`](/api/angular-lynx/media/file-picker) or upload it to keep it.
+`clip.uri` is a `file://` URL in the app's temporary folder, which the system may clear once the app isn't running. To keep it, save `await clip.blob()` with [`LynxFilePicker`](/api/angular-lynx/media/file-picker) or upload it.
+
+`cancel()` deletes the file of a recording that's still open. There's no call yet that deletes a clip's file once it has stopped.
 
 ## Methods
 
@@ -194,7 +198,7 @@ A phone records AAC in mono at 44.1 kHz, asking the encoder for 64,000 bits a se
 
 ## Testing
 
-The testing library fakes the microphone. The first `start()` asks and the person allows it; [`setMicrophonePermission()`](/api/testing-library#setmicrophonepermission) says otherwise, and `setRecordedAudio()` sets what a clip holds:
+The testing library fakes the microphone. The first `start()` asks and the person allows it; [`setMicrophonePermission()`](/api/testing-library/fakes/sensors#setmicrophonepermission) says otherwise, and `setRecordedAudio()` sets what a clip holds:
 
 ```typescript
 setRecordedAudio({ bytes: new Uint8Array([1, 2, 3]), durationMs: 4200 });
@@ -209,5 +213,6 @@ expect(screen.getByText('Sending 4 s')).toBeInTheDocument();
 
 ## Related
 
-- [Native apps](/guide/native-apps): `permissions` and the other build options
+- [Permission reasons](/guide/native-apps/permissions): the `microphone` reason and the other `permissions`
+- [Turn on device features](/guide/native-apps/device-features): every opt-in build option
 - [`LynxShare`](/api/angular-lynx/sharing/share): share a clip

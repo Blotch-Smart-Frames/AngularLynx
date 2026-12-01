@@ -1,11 +1,34 @@
 # LynxContacts
 
-Picks a **contact from the person's address book**, or reads it: inviting a friend, splitting a bill, filling in a delivery contact, or finding friends who already use the app. `import { LynxContacts } from '@blotch/angular-lynx';`
+Picks a **contact from the person's address book**, or reads it. `import { LynxContacts } from '@blotch/angular-lynx';`
+
+Use it to invite a friend, split a bill, fill in a delivery contact, or find friends who already use the app.
 
 There are two ways in:
 
 - **`pick()`** opens the system's contact picker. The person chooses, and the app gets only what they chose. It needs no permission and no option, so every app has it. Use it whenever the person picks.
-- **`getAll()`** reads every contact the person lets the app read. It needs their permission and `permissions.contacts` in angular.json.
+- **`getAll()`** reads every contact the person lets the app read. It needs their permission and [`permissions.contacts`](#turn-it-on) in angular.json.
+
+## Turn it on
+
+`pick()` needs no setting: every app has it. Only reading the address book with `getAll()` needs one.
+
+Add `permissions.contacts` to the `build` target's options in angular.json, with the [reason](/guide/native-apps/permissions) iOS shows when it asks:
+
+```json title="angular.json"
+"options": {
+  "permissions": { "contacts": "Finds friends who already use the app" }
+}
+```
+
+What it adds:
+
+- **iOS:** `NSContactsUsageDescription`, the reason iOS's prompt shows.
+- **Android:** the `READ_CONTACTS` permission, which Android asks the person for the first time the app reads.
+
+Without it, the code that reads the address book is left out of both apps. App Store Connect would flag an app that has it without the reason. `permission()` is then `unsupported`, and `getAll()` rejects with `unavailable`. The picker is still there.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
 
 ## Pick a contact
 
@@ -45,32 +68,21 @@ export class Invite {
 
 `pick()` resolves with a `Contact`, or `null` when the person closes the picker. What the person picks is set by `select`:
 
-| `select`              | The person picks           | The contact comes with                                                                                                                                                        |
-| --------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `'phone'`             | one of a contact's numbers | its id, its name and that number in `phones`, on every platform                                                                                                               |
-| `'email'`             | one email address          | its id, its name and that address in `emails`, on every platform                                                                                                              |
-| `'contact'` (default) | a whole contact            | **iOS:** every phone, email and postal address. **Android:** its id and name, with empty lists, unless the app may read the address book (see below), when it has all of them |
+| `select`              | The person picks           | The contact comes with                                                                                                                           |
+| --------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `'phone'`             | one of a contact's numbers | its id, its name and that number in `phones`, on every platform                                                                                  |
+| `'email'`             | one email address          | its id, its name and that address in `emails`, on every platform                                                                                 |
+| `'contact'` (default) | a whole contact            | **iOS:** every phone, email and postal address. **Android:** its id and name, with empty lists, unless the app may read the address book (below) |
 
-So to get a number or an address, ask for it with `'phone'` or `'email'`: that's the same everywhere, and needs nothing. Android's picker hands an app only the contact's name when it picks a whole contact. The rest of the contact is in the address book, which needs `READ_CONTACTS`. An app with `permissions.contacts`, whose person allowed it (`permission()` is `granted`), gets every field on Android too.
+**To get a number or an address, ask for it with `'phone'` or `'email'`.** That's the same everywhere, and needs nothing.
+
+Android's picker hands an app only the contact's name when it picks a whole contact. The rest of the contact is in the address book, which needs `READ_CONTACTS`. So an app with `permissions.contacts`, whose person allowed it (`permission()` is `granted`), gets every field on Android too.
 
 The picker never asks for a permission. On iOS it's ContactsUI's `CNContactPickerViewController`, which runs outside the app. On Android it's the contacts app's own picker (`ACTION_PICK`). One picker opens at a time: a second `pick()` while one is open rejects with `busy`.
 
 ## Read the address book
 
-Set `permissions.contacts` in your build options, with the reason you read the contacts:
-
-```json title="angular.json"
-"options": {
-  "permissions": { "contacts": "Finds friends who already use the app" }
-}
-```
-
-That adds what each app needs:
-
-- **iOS:** `NSContactsUsageDescription`, the reason iOS's prompt shows.
-- **Android:** the `READ_CONTACTS` permission, which Android asks the person for the first time the app reads.
-
-Without it, the code that reads the address book is left out of both apps (App Store Connect flags an app that has it without the reason), `permission()` is `unsupported`, and `getAll()` rejects with `unavailable`. The picker is still there.
+With [`permissions.contacts`](#turn-it-on) set, `getAll()` reads the address book:
 
 ```typescript
 async findFriends() {
@@ -80,7 +92,9 @@ async findFriends() {
 }
 ```
 
-`getAll()` asks the person first if they haven't been asked, and resolves with the contacts sorted by name, as the phone sorts them. `fields` says which lists to read besides the id and the name (`phones`, `emails`, `postalAddresses`; `phones` and `emails` by default). The others come back empty, so reading fewer is faster and keeps less of the person's data in the app.
+`getAll()` asks the person first if they haven't been asked. It resolves with the contacts sorted by name, as the phone sorts them.
+
+`fields` says which lists to read besides the id and the name: `phones`, `emails` or `postalAddresses`, with `phones` and `emails` by default. The others come back empty, so reading fewer is faster and keeps less of the person's data in the app.
 
 ### Tell the person first
 
@@ -159,7 +173,7 @@ type Contact = {
 
 ## Testing
 
-The testing library fakes both: [`answerContactPicker()`](/api/testing-library#answercontactpicker) closes the picker with a contact, `addContact()` fills the address book and `setContactsPermission()` sets what the person answered.
+The testing library fakes both: [`answerContactPicker()`](/api/testing-library/fakes/people#answercontactpicker) closes the picker with a contact, `addContact()` fills the address book and `setContactsPermission()` sets what the person answered.
 
 ```typescript
 fireEvent.tap(screen.getByText('Invite a friend'));

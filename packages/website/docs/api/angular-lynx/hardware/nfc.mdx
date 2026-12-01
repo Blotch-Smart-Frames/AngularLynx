@@ -6,7 +6,7 @@ An NFC tag holds an **[NDEF](/guide/glossary#ndef) message**: a short list of re
 
 ## Turn it on
 
-Set `permissions.nfc` in your build options, with the reason you read tags:
+Add `permissions.nfc` to the `build` target's options in angular.json, with the [reason](/guide/native-apps/permissions) your app reads tags:
 
 ```json title="angular.json"
 "options": {
@@ -14,16 +14,18 @@ Set `permissions.nfc` in your build options, with the reason you read tags:
 }
 ```
 
-That adds what each app needs:
+What it adds:
 
 - **iOS:** `NFCReaderUsageDescription`, and the **NFC Tag Reading** [entitlement](/guide/glossary#entitlement).
 - **Android:** the `NFC` permission, granted at install. The NFC feature is declared not required, so Google Play still offers the app to phones without NFC.
 
-Without it, the native code is left out of both apps, and every call rejects with `unsupported`.
+Without it, the native code is left out of both apps. `state` is then `unsupported`, and every call rejects with `unsupported`.
 
 :::warning A paid Apple team
 A free Personal Team can't sign the NFC Tag Reading entitlement. Set `ios.teamId` to a team in the paid Apple Developer Program to run the app on an iPhone. The Simulator needs no team, but it has no NFC reader.
 :::
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
 
 ## Usage
 
@@ -76,7 +78,11 @@ await this.nfc.write(
 );
 ```
 
-`write()` replaces what the next tag holds. It rejects with `readOnly` for a locked tag, and `tooLarge` when the records don't fit. It throws a `TypeError` before any tag comes near for no records or an invalid one, such as a `mime` record without a media type. Records too big for the tag are `tooLarge`, which only the tag can tell.
+`write()` replaces what the next tag holds.
+
+- **A locked tag** rejects with `readOnly`.
+- **Records that don't fit** reject with `tooLarge`. Only the tag can tell.
+- **No records, or an invalid one,** throw a `TypeError` before any tag comes near. A `mime` record without a media type is invalid, for example.
 
 ## Read several tags
 
@@ -96,7 +102,15 @@ async stopScanning() {
 }
 ```
 
-`scan()` calls back with each tag until you call `stop()`, or until the scan ends by itself: the person closes iOS's sheet (`canceled`), it times out (`timeout`), or the system fails (`failed`). Its `error` signal then holds the reason, and `scanning` turns `false`. A tag it can't read is skipped. On iOS the sheet stays up for the whole scan. A tag held near the phone may be read again.
+`scan()` calls back with each tag until you call `stop()`, or until the scan ends by itself:
+
+- the person closes iOS's sheet (`canceled`)
+- it times out (`timeout`)
+- the system fails (`failed`)
+
+Its `error` signal then holds the reason, and `scanning` turns `false`.
+
+A tag it can't read is skipped, and a tag held near the phone may be read again. On iOS the sheet stays up for the whole scan.
 
 ## Methods
 
@@ -161,7 +175,7 @@ Every call rejects with an `NfcError` (apart from `write()`'s `TypeError` for in
 
 ## Testing
 
-The testing library fakes the reader. [`tapNfcTag()`](/api/testing-library#tapnfctag) brings a tag near the phone:
+The testing library fakes the reader. [`tapNfcTag()`](/api/testing-library/fakes/connectivity#tapnfctag) brings a tag near the phone:
 
 ```typescript
 fireEvent.tap(screen.getByText('Scan your card'));
@@ -174,5 +188,6 @@ expect(
 
 ## Related
 
-- [Native apps](/guide/native-apps): `permissions` and the other build options
+- [Permission reasons](/guide/native-apps/permissions): the `nfc` reason and the other `permissions`
+- [Turn on device features](/guide/native-apps/device-features): every opt-in build option
 - [`LynxBarcodeScanner`](/api/angular-lynx/hardware/barcode-scanner): read a QR code with the camera instead

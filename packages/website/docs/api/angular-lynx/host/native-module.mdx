@@ -2,7 +2,7 @@
 
 Call native code that the host app exposes, and share JavaScript modules within a page. `import { LynxNativeModule, type NativeModuleMap, type NativeModuleProxy } from '@blotch/angular-lynx';`
 
-A **native module** is an object that the [host app](/guide/glossary#host-app) (the native iOS or Android app that runs your bundle) registers, with methods written in Swift, Kotlin or another native language.
+A **native module** is an object that the [host app](/guide/glossary#host-app) registers, with methods written in Swift, Kotlin or another native language. The host app is the native iOS or Android app that runs your bundle.
 
 ## Usage
 
@@ -92,7 +92,12 @@ Returns a stand-in for a JavaScript module registered in this page, such as Lynx
 registerJSModule<T extends object>(name: string, module: T): void;
 ```
 
-Registers `module` under `name`, so other code in this page, including native callbacks, can find it. The background thread registers a copy: its methods, including ones on `module`'s class, call yours on the main thread with their arguments copied as JSON, and their return values are dropped. Its other fields are copied once.
+Registers `module` under `name`, so other code in this page, including native callbacks, can find it.
+
+The background thread registers a copy:
+
+- **Its methods,** including ones on `module`'s class, call yours on the main thread with their arguments copied as JSON. Their return values are dropped.
+- **Its other fields** are copied once.
 
 ## Types
 
@@ -148,7 +153,11 @@ type NativeModuleProxy<T> = {
 };
 ```
 
-A native module as `getNativeModule()` returns it. Native modules exist only on the background thread, so each method call is sent there: it takes the same arguments and returns a promise of the method's result, copied as JSON. Callbacks you pass are called back on the main thread. Only methods are on it; other properties of the module aren't reachable.
+A native module as `getNativeModule()` returns it. Native modules exist only on the background thread, so each method call is sent there.
+
+- **Each method** takes the same arguments and returns a promise of the method's result, copied as JSON.
+- **Callbacks you pass** are called back on the main thread.
+- **Only methods are on it.** Other properties of the module aren't reachable.
 
 ## Related
 

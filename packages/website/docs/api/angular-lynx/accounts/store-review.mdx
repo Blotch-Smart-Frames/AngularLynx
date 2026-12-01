@@ -2,11 +2,9 @@
 
 Asks the person to rate your app without leaving it, with the App Store's or Google Play's own rating prompt. `import { LynxStoreReview } from '@blotch/angular-lynx';`
 
-**Both stores require their own prompt** for this: Apple's guideline 5.6.1 forbids a custom one. Opening the store's page with [`LynxLinking`](/api/angular-lynx/sharing/linking) takes the person out of the app, and gets far fewer ratings.
-
 ## Turn it on
 
-Set `storeReview` in your build options:
+Add `storeReview` to the `build` target's options in angular.json:
 
 ```json title="angular.json"
 "options": {
@@ -14,7 +12,14 @@ Set `storeReview` in your build options:
 }
 ```
 
-Without it, the native code behind the prompt is left out of both apps, and Google Play's review library out of the Android one. `request()` then resolves without showing anything.
+What it adds:
+
+- **iOS:** the native code behind StoreKit's review prompt.
+- **Android:** the native code behind Google Play's In-App Review API, and Play's review library.
+
+Without it, all of that is left out of both apps. `request()` never rejects, so nothing fails: it resolves without showing anything.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
 
 ## Usage
 
@@ -43,7 +48,12 @@ export class OrderPlaced {
 
 `Orders` stands for the app's own service.
 
-**Ask after a moment of success**, such as a finished order or a level won. Don't ask from a button, or behind a "Do you like the app?" question: Apple and Google both forbid it, and the store may show nothing, which would leave the button doing nothing.
+**Ask after a moment of success**, such as a finished order or a level won.
+
+- **Don't ask from a button,** or behind a "Do you like the app?" question. Apple and Google both forbid it.
+- **The store may show nothing,** which would leave such a button doing nothing.
+
+**Both stores require their own prompt** for this: Apple's guideline 5.6.1 forbids a custom one. Opening the store's page with [`LynxLinking`](/api/angular-lynx/sharing/linking) takes the person out of the app, and gets far fewer ratings.
 
 ## API
 
@@ -62,15 +72,22 @@ Asks the store for its rating prompt. It resolves once the request is made, whet
 
 **The store decides whether the prompt shows**, and doesn't tell the app. So call it whenever the moment is right, and leave the limit to the store.
 
-| Platform                                       | Prompt                                                                                                                                                                                                  |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| iOS                                            | StoreKit's `requestReview(in:)`: at most 3 times in 365 days in an App Store build, never in TestFlight, and every time in a development build or the Simulator, where it can't submit                  |
-| Android                                        | Google Play's In-App Review API: within a quota Play doesn't publish, only for an account that installed the app from Google Play, and never without the Play Store. It resolves once the prompt closes |
-| [Web preview](/guide/glossary#web-preview)     | Nothing                                                                                                                                                                                                 |
-| Unit tests with the testing library            | Nothing. [`reviewRequests()`](/api/testing-library#reviewrequests) counts the requests                                                                                                                  |
-| [Lynx Explorer](/guide/glossary#lynx-explorer) | Nothing                                                                                                                                                                                                 |
+| Platform                                       | Prompt                                                                                                |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| iOS                                            | StoreKit's `requestReview(in:)`                                                                       |
+| Android                                        | Google Play's In-App Review API. It resolves once the prompt closes                                   |
+| [Web preview](/guide/glossary#web-preview)     | Nothing                                                                                               |
+| Unit tests with the testing library            | Nothing. [`reviewRequests()`](/api/testing-library/fakes/accounts#reviewrequests) counts the requests |
+| [Lynx Explorer](/guide/glossary#lynx-explorer) | Nothing                                                                                               |
 
-To see Android's prompt before release, install the app from Google Play as a tester: from an internal test track, or a link from internal app sharing. A build that was never installed from Play shows nothing.
+When each store shows it:
+
+- **iOS:** at most 3 times in 365 days in an App Store build, and never in TestFlight. A development build or the Simulator shows it every time, but it can't submit there.
+- **Android:** within a quota Play doesn't publish, and only for an account that installed the app from Google Play. Never without the Play Store.
+
+### See Android's prompt before release
+
+Install the app from Google Play as a tester: from an internal test track, or a link from internal app sharing. A build that was never installed from Play shows nothing.
 
 Android installs one build over another only when their signing certificates are compatible: the same one, or, from Android 9, a newer one the installed app's key was rotated to.
 
@@ -79,7 +96,7 @@ Android installs one build over another only when their signing certificates are
 
 ## Testing
 
-[`reviewRequests()`](/api/testing-library#reviewrequests) returns how many times the app asked in this test:
+[`reviewRequests()`](/api/testing-library/fakes/accounts#reviewrequests) returns how many times the app asked in this test:
 
 ```typescript
 import { render, reviewRequests } from '@blotch/angular-lynx-testing-library';
@@ -90,5 +107,5 @@ expect(reviewRequests()).toBe(1);
 
 ## Related
 
-- [Native apps](/guide/native-apps): the `storeReview` option and the other build options
+- [Turn on device features](/guide/native-apps/device-features): `storeReview` and the other opt-in settings
 - [`LynxLinking`](/api/angular-lynx/sharing/linking): open the store's page instead

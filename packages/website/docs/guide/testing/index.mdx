@@ -114,7 +114,7 @@ it('favorites the item', async () => {
 });
 ```
 
-- **`getByRole`** reads `accessibility-traits`: `button`, `link`, `image` as `img`, `header` as `heading`. The [API reference](/api/testing-library/#byrole) has the full list.
+- **`getByRole`** reads `accessibility-traits`: `button`, `link`, `image` as `img`, `header` as `heading`. The [API reference](/api/testing-library/queries#byrole) has the full list.
 - **`name`** is the `accessibility-label`, or a `<text>`'s own text.
 - **Screen readers must reach the element.** A `<view>` needs `accessibility-element="true"`, so the test fails when people using a screen reader couldn't find the button.
 - **`getByAccessibilityLabel`** finds any element by its `accessibility-label`.

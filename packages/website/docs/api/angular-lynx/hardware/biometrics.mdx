@@ -4,16 +4,28 @@ Asks the person to confirm who they are with Face ID, Touch ID or a fingerprint.
 
 To keep a secret, such as a refresh token, readable only after the person confirms, store it with [`LynxSecureStorage`'s `requireBiometrics`](/api/angular-lynx/persistent-storage#secure-storage-behind-biometrics). The platform then won't hand it over without a face or a finger, which a check in your own code can't promise.
 
-## Setup
+## Turn it on
 
-Only apps that ask for biometrics in angular.json get the native module behind it. The reason is what iOS shows the first time the app uses Face ID, and the prompt's default text on both platforms:
+Add `permissions.biometrics` to the `build` target's options in angular.json, with the [reason](/guide/native-apps/permissions) iOS shows the first time the app uses Face ID:
 
-```jsonc
-// angular.json, the build target's options
-"permissions": { "biometrics": "Unlock your notes" }
+```json title="angular.json"
+"options": {
+  "permissions": { "biometrics": "Unlock your notes" }
+}
 ```
 
-That adds `NSFaceIDUsageDescription` to Info.plist on iOS and `USE_BIOMETRIC` to the manifest on Android. Without it, `ng build --platform` leaves the module (and, on Android, AndroidX Biometric) out of the app, and `LynxBiometrics` behaves as in the web preview.
+The reason is also the prompt's default text on both platforms.
+
+What it adds:
+
+- **iOS:** `NSFaceIDUsageDescription`. Touch ID needs no reason, but Face ID fails without one.
+- **Android:** the `USE_BIOMETRIC` permission, granted at install, and the AndroidX Biometric library that shows the prompt.
+
+It also turns on [`LynxSecureStorage`'s `requireBiometrics`](/api/angular-lynx/persistent-storage#secure-storage-behind-biometrics).
+
+Without it, `ng build --platform` leaves the module out of the app, and on Android AndroidX Biometric too. `LynxBiometrics` then behaves as in the web preview: `availability()` reports `none`, and `authenticate()` rejects with `unavailable`.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
 
 ## Usage
 
@@ -41,9 +53,12 @@ if (type !== 'none' && enrolled) {
 class LynxBiometrics {}
 ```
 
-Uses `LAContext` on iOS and AndroidX's `BiometricPrompt` on Android. Only the apps `ng build --platform` makes with `permissions.biometrics` have it. Elsewhere, such as Lynx Explorer and the web preview, `availability()` reports `none` and `authenticate()` rejects with `unavailable`. The [testing library](/api/testing-library#biometrics) stands for a phone with Face ID set up.
+- **iOS:** `LAContext`.
+- **Android:** AndroidX's `BiometricPrompt`.
+- **Elsewhere:** only the apps `ng build --platform` makes with `permissions.biometrics` have it. In Lynx Explorer and the web preview, for example, `availability()` reports `none` and `authenticate()` rejects with `unavailable`.
+- **The [testing library](/api/testing-library/fakes/sensors#biometrics)** stands for a phone with Face ID set up.
 
-Android counts only strong (Class 3) biometrics, the ones that can unlock a Keystore key, so `authenticate()` and the values kept behind biometrics agree on what confirms the person. A phone whose face unlock is weak reports its fingerprint sensor, or `none`.
+Android counts only strong (Class 3) biometrics, the ones that can unlock a Keystore key. That way `authenticate()` and the values kept behind biometrics agree on what confirms the person. A phone whose face unlock is weak reports its fingerprint sensor, or `none`.
 
 ### `LynxBiometrics.availability()`
 

@@ -2,13 +2,9 @@
 
 Signs the person in with Sign in with Apple's own sheet on iOS, and gives you the identity token and authorization code your server checks with Apple. `import { LynxAppleSignIn, AppleSignInError } from '@blotch/angular-lynx';`
 
-**App Review usually asks for it beside other social logins.** Under Apple's guideline 4.8, an app whose main login is Google, Facebook or another third-party service must also offer a login that limits what it collects to a name and email, lets the person hide their email, and doesn't track them for ads. Sign in with Apple meets that. The guideline has exceptions, such as an app that signs in only with its own accounts, or with a company's. The native sheet is the one people expect on iOS: Face ID, then done, with no web page.
-
-The sheet is iOS's alone. In the Android app, sign in with Apple's web flow through [`LynxWebAuthSession`](/api/angular-lynx/accounts/web-auth-session) instead, and use [`isAvailable()`](#isavailable) to choose. The [web preview](/guide/glossary#web-preview) and [Lynx Explorer](/guide/glossary#lynx-explorer) have neither.
-
 ## Turn it on
 
-Set `signInWithApple` in your build options:
+Add `signInWithApple` to the `build` target's options in angular.json, with your team's `ios.teamId`:
 
 ```json title="angular.json"
 "options": {
@@ -17,9 +13,18 @@ Set `signInWithApple` in your build options:
 }
 ```
 
-This adds the `com.apple.developer.applesignin` entitlement and the native code behind the sheet to the iOS app. Without it, both are left out, and `signIn()` rejects with `unsupported`.
+What it adds:
 
-**Signing the entitlement needs a team in the paid Apple Developer Program.** A free Personal Team can't sign it, and the build says so. Xcode turns on Sign in with Apple for the App ID when it makes the provisioning profile. The Simulator app needs no team.
+- **iOS:** the `com.apple.developer.applesignin` [entitlement](/guide/glossary#entitlement), the native code behind the sheet, and iOS's own [`<apple-sign-in-button>`](/api/elements/apple-sign-in-button). Xcode turns on Sign in with Apple for the [App ID](/guide/glossary#app-id) when it makes the [provisioning profile](/guide/glossary#provisioning-profile).
+- **Android:** nothing. The sheet is iOS's alone.
+
+Without it, the entitlement and the native code are left out. `isAvailable()` resolves `false`, and `signIn()` rejects with `unsupported`.
+
+:::warning
+**Signing the entitlement needs a team in the paid Apple Developer Program.** A free [Personal Team](/guide/glossary#personal-team) can't sign it, and the build says so. The Simulator app needs no team.
+:::
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
 
 ## Usage
 
@@ -72,24 +77,47 @@ export class SignIn {
 
 `Auth` stands for the app's own service, which sends the result to your server.
 
-**Start it from [`<apple-sign-in-button>`](/api/elements/apple-sign-in-button)**, which App Review checks against Apple's [Sign in with Apple guidelines](https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple). In the iOS app it's iOS's own button, with the logo, the title in the phone's language, and Apple's colors and corners. Elsewhere the runtime draws the same button. Keep it at least as prominent as the other logins.
+**Use [`isAvailable()`](#isavailable) to choose a sign-in.** In the Android app, sign in with Apple's web flow through [`LynxWebAuthSession`](/api/angular-lynx/accounts/web-auth-session) instead. The [web preview](/guide/glossary#web-preview) and [Lynx Explorer](/guide/glossary#lynx-explorer) have neither.
+
+**Start it from [`<apple-sign-in-button>`](/api/elements/apple-sign-in-button)**, which App Review checks against Apple's [Sign in with Apple guidelines](https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple).
+
+- In the iOS app it's iOS's own button, with the logo, the title in the phone's language, and Apple's colors and corners.
+- Elsewhere the runtime draws the same button.
+- Keep it at least as prominent as the other logins.
 
 ### Check the result on your server
 
 The app can't trust what it gets back by itself. Send `identityToken` and `authorizationCode` to your server, which:
 
-1. Verifies `identityToken`, a JWT, against Apple's public keys (`https://appleid.apple.com/auth/keys`): its `iss` is `https://appleid.apple.com`, its `aud` your app ID, and its `nonce` the hash of yours, if you sent one. The token's `sub` is the person's ID: key the account on it, never on a `user` the app sends alongside, which anyone can change.
-2. Exchanges `authorizationCode` at `https://appleid.apple.com/auth/token` for a refresh token. Keep it: revoking it is how the server deletes the person's Apple sign-in when they delete their account, which guideline 5.1.1(v) requires.
+1. **Verifies `identityToken`**, a JWT, against Apple's public keys (`https://appleid.apple.com/auth/keys`). It checks that:
+   - its `iss` is `https://appleid.apple.com`
+   - its `aud` is your app ID
+   - its `nonce` is the hash of yours, if you sent one
 
-Services such as Firebase Authentication and Supabase do the first: pass them the token, with the raw nonce if you sent one. The user they return has their own ID, which they link to the token's `sub`, so key the account on theirs. They don't keep Apple's refresh token, so plan the second yourself. Firebase, for one, revokes with `revokeToken(withAuthorizationCode:)`, which needs a fresh code from a new sign-in. Check your service's account deletion guide.
+   The token's `sub` is the person's ID. Key the account on it, never on a `user` the app sends alongside, which anyone can change.
+
+2. **Exchanges `authorizationCode`** at `https://appleid.apple.com/auth/token` for a refresh token. Keep it: revoking it is how the server deletes the person's Apple sign-in when they delete their account. Guideline 5.1.1(v) requires that.
+
+**Services such as Firebase Authentication and Supabase do step 1.** Pass them the token, with the raw nonce if you sent one.
+
+- **Their user has its own ID,** which they link to the token's `sub`. Key the account on theirs.
+- **They don't keep Apple's refresh token,** so plan step 2 yourself. Firebase, for one, revokes with `revokeToken(withAuthorizationCode:)`, which needs a fresh code from a new sign-in. Check your service's account deletion guide.
 
 ### Use a nonce
 
-A nonce ties the identity token to one sign-in, so a token someone copies can't be replayed. Make a random string, pass its SHA-256 as `nonce`, and send the string itself to the server, which checks that the token's `nonce` claim is its hash. That's the form Firebase and Supabase take.
+A **nonce** ties the identity token to one sign-in, so a token someone copies can't be replayed:
+
+1. Make a random string.
+2. Pass its SHA-256 as `nonce`.
+3. Send the string itself to the server. It checks that the token's `nonce` claim is the string's hash.
+
+That's the form Firebase and Supabase take.
 
 ### Check the sign-in at launch
 
-The person can stop using their Apple ID with your app in Settings. Apple asks apps to check at launch, and sign the person out when it's `revoked`. The check takes Apple's `user` from the sign-in, so keep it on the device even when your account uses another ID, such as a Firebase UID:
+The person can stop using their Apple ID with your app in Settings. Apple asks apps to check at launch, and sign the person out when it's `revoked`.
+
+The check takes Apple's `user` from the sign-in. So keep it on the device, even when your account uses another ID, such as a Firebase UID:
 
 ```typescript
 const state = await appleSignIn.getCredentialState(appleUser);
@@ -98,16 +126,30 @@ if (state === 'revoked' || state === 'notFound') {
 }
 ```
 
+## When App Review asks for it
+
+**App Review usually asks for it beside other social logins.** Under Apple's guideline 4.8, an app whose main login is Google, Facebook or another third-party service must also offer a login that:
+
+- limits what it collects to a name and email
+- lets the person hide their email
+- doesn't track them for ads
+
+Sign in with Apple meets that. The guideline has exceptions, such as an app that signs in only with its own accounts, or with a company's.
+
+The native sheet is also the one people expect on iOS: Face ID, then done, with no web page.
+
 ## Platforms
 
-| Platform                                       | `signIn()`                                                                                                                                                                                 |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| iOS, with `signInWithApple`                    | Apple's sheet (`ASAuthorizationAppleIDProvider`), over the app. On a phone or Simulator signed in to no Apple Account, iOS offers Settings instead, and closing that rejects with `failed` |
-| iOS, without `signInWithApple`                 | Rejects with `unsupported`                                                                                                                                                                 |
-| Android                                        | Rejects with `unsupported`. Use Apple's web flow with [`LynxWebAuthSession`](/guide/web-sign-in) and a Services ID                                                                         |
-| [Web preview](/guide/glossary#web-preview)     | Rejects with `unsupported`                                                                                                                                                                 |
-| Unit tests with the testing library            | What [`setAppleSignInResult()`](/api/testing-library#setapplesigninresult) says, and `canceled` until a spec says                                                                          |
-| [Lynx Explorer](/guide/glossary#lynx-explorer) | Rejects with `unsupported`                                                                                                                                                                 |
+| Platform                                       | `signIn()`                                                                                                                       |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| iOS, with `signInWithApple`                    | Apple's sheet (`ASAuthorizationAppleIDProvider`), over the app                                                                   |
+| iOS, without `signInWithApple`                 | Rejects with `unsupported`                                                                                                       |
+| Android                                        | Rejects with `unsupported`. Use Apple's web flow with [`LynxWebAuthSession`](/guide/web-sign-in) and a Services ID               |
+| [Web preview](/guide/glossary#web-preview)     | Rejects with `unsupported`                                                                                                       |
+| Unit tests with the testing library            | What [`setAppleSignInResult()`](/api/testing-library/fakes/accounts#setapplesigninresult) says, and `canceled` until a spec says |
+| [Lynx Explorer](/guide/glossary#lynx-explorer) | Rejects with `unsupported`                                                                                                       |
+
+On a phone or Simulator signed in to no Apple Account, iOS offers Settings instead of the sheet. Closing that rejects with `failed`.
 
 ## API
 
@@ -188,11 +230,13 @@ class AppleSignInError extends Error {
 }
 ```
 
-| `code`        | Why                                                                                                                                                                                                                                               |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `canceled`    | The person closed the sheet                                                                                                                                                                                                                       |
-| `unsupported` | The host has no native sheet: Android, the web preview, Lynx Explorer, or an iOS app built without `signInWithApple`                                                                                                                              |
-| `failed`      | Apple couldn't sign the person in, a sign-in was already open, or Apple returned no token. The message ends with Apple's error code: `1000` also comes from a phone signed in to no Apple Account, and from an app signed without the entitlement |
+| `code`        | Why                                                                                                                  |
+| ------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `canceled`    | The person closed the sheet                                                                                          |
+| `unsupported` | The host has no native sheet: Android, the web preview, Lynx Explorer, or an iOS app built without `signInWithApple` |
+| `failed`      | Apple couldn't sign the person in, a sign-in was already open, or Apple returned no token                            |
+
+A `failed` error's message ends with Apple's error code. Code `1000` also comes from a phone signed in to no Apple Account, and from an app signed without the entitlement.
 
 ## Testing
 
@@ -213,10 +257,10 @@ fireEvent.tap(document.querySelector('apple-sign-in-button')!);
 await waitForUpdate();
 ```
 
-See [`setAppleSignInResult()`](/api/testing-library#setapplesigninresult) for the rest: failing a sign-in, taking the sheet away as on Android, and a user's credential state.
+See [`setAppleSignInResult()`](/api/testing-library/fakes/accounts#setapplesigninresult) for the rest: failing a sign-in, taking the sheet away as on Android, and a user's credential state.
 
 ## Related
 
 - [`<apple-sign-in-button>`](/api/elements/apple-sign-in-button): the button that starts it
 - [Sign in with a web page](/guide/web-sign-in): Apple's web flow, for Android
-- [Native apps](/guide/native-apps): the `signInWithApple` option and the other build options
+- [Turn on device features](/guide/native-apps/device-features): `signInWithApple` and the other opt-in settings

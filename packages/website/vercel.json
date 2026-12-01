@@ -187,6 +187,11 @@
       "source": "/api/angular-lynx/:page(host-data|native-module|back-button|splash-screen|fully-drawn)",
       "destination": "/api/angular-lynx/host/:page",
       "permanent": true
+    },
+    {
+      "source": "/guide/native-plugins-hosted-children",
+      "destination": "/guide/native-plugins/hosted-children",
+      "permanent": true
     }
   ]
 }

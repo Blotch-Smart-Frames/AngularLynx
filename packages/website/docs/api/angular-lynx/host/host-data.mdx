@@ -57,7 +57,12 @@ The page's InitData as a signal.
 readonly initData: WritableSignal<InitData>;
 ```
 
-Starts with the InitData the host passed when it opened the page, after your [default data processor](#registerdataprocessors) has run on it. It's `{}` when the host passes none, and outside Lynx. AngularLynx also keeps the value as `lynx.__initData`, as React Lynx does. When the host sends new data, it's merged into the current value. When the host resets the data, the new data replaces it.
+Starts with the InitData the host passed when it opened the page, after your [default data processor](#registerdataprocessors) has run on it.
+
+- **It's `{}`** when the host passes none, and outside Lynx.
+- **AngularLynx also keeps the value** as `lynx.__initData`.
+- **When the host sends new data,** it's merged into the current value.
+- **When the host resets the data,** the new data replaces it.
 
 ### `LynxGlobalData`
 

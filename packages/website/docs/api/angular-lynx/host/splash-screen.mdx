@@ -1,6 +1,22 @@
 # LynxSplashScreen
 
-Keeps the app's splash screen, angular.json's [`splash`](/guide/native-apps#the-splash-screen), up until the app's first screen is ready, then fades it out. `import { LynxSplashScreen, provideSplashScreen, type SplashScreenOptions, type SplashScreenHide } from '@blotch/angular-lynx';`
+Keeps the app's splash screen up until the app's first screen is ready, then fades it out. `import { LynxSplashScreen, provideSplashScreen, type SplashScreenOptions, type SplashScreenHide } from '@blotch/angular-lynx';`
+
+## Set it up in angular.json
+
+The splash screen's image and color come from the `build` target's `splash` option:
+
+```json title="angular.json"
+"options": {
+  "splash": {
+    "image": "src/assets/splash.png",
+    "imageWidth": 180,
+    "backgroundColor": "#F4EFE6"
+  }
+}
+```
+
+Without an `image`, iOS shows the color alone, and Android the app's icon. [The splash screen](/guide/native-apps/app-identity#the-splash-screen) covers every field, and dark mode.
 
 ## Usage
 
@@ -24,7 +40,12 @@ provideSplashScreen({ hide: 'manual' });
 inject(LynxSplashScreen).hide();
 ```
 
-The phone takes a splash screen down as soon as the app draws its first frame. In an AngularLynx app that frame would be empty: the app hasn't run yet, and its first screen may have work to do before it can draw, such as restoring a signed-in session from [`LynxSecureStorage`](/api/angular-lynx/persistent-storage) or running a lazy route's guard. So the apps `ng build --platform` makes keep it up until the app hides it here.
+**The phone takes a splash screen down as soon as the app draws its first frame.** In an AngularLynx app that frame would be empty:
+
+- The app hasn't run yet.
+- Its first screen may have work to do before it can draw, such as restoring a signed-in session from [`LynxSecureStorage`](/api/angular-lynx/persistent-storage), or running a lazy route's guard.
+
+So the apps `ng build --platform` makes keep it up until the app hides it here.
 
 | Host                                                           | What `hide()` does                                                     |
 | -------------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -50,12 +71,17 @@ type SplashScreenHide = 'afterFirstNavigation' | 'manual';
 
 Says when the splash screen goes. Without it, it goes at the first frame Angular draws.
 
-| `hide`                             | The splash screen goes                                                                                                                                                                                                        |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `'afterFirstNavigation'` (default) | Once the router's first navigation has ended, its guards and resolvers run and its lazy routes loaded, and its screen is drawn. A guard's redirect is followed to the screen it leads to. A navigation that fails ends it too |
-| `'manual'`                         | When the app calls `LynxSplashScreen.hide()`                                                                                                                                                                                  |
+| `hide`                             | The splash screen goes                                                |
+| ---------------------------------- | --------------------------------------------------------------------- |
+| `'afterFirstNavigation'` (default) | Once the router's first navigation has ended, and its screen is drawn |
+| `'manual'`                         | When the app calls `LynxSplashScreen.hide()`                          |
 
-`'afterFirstNavigation'` needs the router: it throws without `provideRouter()`.
+With `'afterFirstNavigation'`:
+
+- **The navigation ends** once its guards and resolvers have run, and its lazy routes have loaded.
+- **A guard's redirect is followed** to the screen it leads to.
+- **A navigation that fails** ends it too.
+- **It needs the router:** it throws without `provideRouter()`.
 
 ### `LynxSplashScreen`
 
@@ -72,10 +98,10 @@ class LynxSplashScreen {
 | `visible` | Whether the splash screen is still up: `true` until `hide()` is called, by the app or the runtime              |
 | `hide()`  | Fades the splash screen out, once the changes the app has made so far are drawn. Calling it again does nothing |
 
-The apps also take the splash screen down five seconds after they start, whether or not the app has hidden it, so a first screen that never settles can't leave the app behind its logo.
+**After five seconds, the apps take the splash screen down anyway,** whether or not the app has hidden it. So a first screen that never settles can't leave the app behind its logo.
 
 ## Related
 
-- [The splash screen](/guide/native-apps#the-splash-screen): the `splash` option
+- [The splash screen](/guide/native-apps/app-identity#the-splash-screen): the `splash` option
 - [Splash screen example](/examples/splash-screen)
 - [Know when the first screen is drawn](/guide/embedding/shell-module#know-when-the-first-screen-is-drawn), in an app of your own

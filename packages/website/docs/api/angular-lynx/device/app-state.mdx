@@ -60,7 +60,9 @@ class LynxAppState {
 - **`state()`:** where the app is: `'active'`, `'inactive'` or `'background'` (see [`LynxAppStateValue`](#lynxappstatevalue)).
 - **`active()`:** `true` while `state()` is `'active'`: the app is in the foreground, taking touches. It turns `false` as soon as the app stops taking them, before it leaves the screen.
 
-Lynx tells the app's code nothing when it leaves the screen or comes back, so the state comes from the [host app](/guide/glossary#host-app), in the `appState` [global prop](/guide/embedding/host-data#what-the-generated-apps-pass), as the [accessibility settings](/api/angular-lynx/accessibility#lynxaccessibilitysettings) do. Being a global prop rather than an event, it's right from the app's first line, and a change can't come before anything listens.
+**Lynx tells the app's code nothing when it leaves the screen or comes back.** So the state comes from the [host app](/guide/glossary#host-app), in the `appState` [global prop](/guide/embedding/host-data#what-the-generated-apps-pass), as the [accessibility settings](/api/angular-lynx/accessibility#lynxaccessibilitysettings) do.
+
+Being a global prop rather than an event, it's right from the app's first line, and a change can't come before anything listens.
 
 | Where the app runs                             | Where the state comes from                                                                                                                                                                                |
 | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -71,7 +73,7 @@ Lynx tells the app's code nothing when it leaves the screen or comes back, so th
 
 Your own native app can send `appState` the same way, with each of its global props updates.
 
-In a spec, the testing library's [`setAppState()`](/api/testing-library#setappstate) sends the app to the background and brings it back.
+In a spec, the testing library's [`setAppState()`](/api/testing-library/fakes/device#setappstate) sends the app to the background and brings it back.
 
 ## Types
 
@@ -84,7 +86,9 @@ type LynxAppStateValue = 'active' | 'inactive' | 'background';
 ```
 
 - **`'active'`:** in the foreground, taking touches.
-- **`'inactive'`:** on screen, or on its way on or off it, but not taking touches. On iOS, Control Center or Notification Center is pulled over the app, the app switcher is open, or a call came in, and an app is `inactive` as it launches, until its scene is active. On Android, another app's window has the focus, as in split screen.
+- **`'inactive'`:** on screen, or on its way on or off it, but not taking touches.
+  - **On iOS,** Control Center or Notification Center is pulled over the app, the app switcher is open, or a call came in. An app is also `inactive` as it launches, until its scene is active.
+  - **On Android,** another app's window has the focus, as in split screen.
 - **`'background'`:** out of sight. Lynx pauses the app's timers and animations, and the system may end it.
 
 ## Related

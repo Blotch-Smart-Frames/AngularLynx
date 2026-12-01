@@ -6,13 +6,22 @@ Use it for a one-tap "Save to Photos": a photo editor's export, a ticket or a QR
 
 ## Turn it on
 
-The photo library is opt-in. Set `permissions.savePhotos` in the build target's options in angular.json, with the reason iOS shows when it asks:
+Add `permissions.savePhotos` to the `build` target's options in angular.json, with the [reason](/guide/native-apps/permissions) iOS shows when it asks:
 
-```jsonc
-"permissions": { "savePhotos": "Save your edits to Photos" }
+```json title="angular.json"
+"options": {
+  "permissions": { "savePhotos": "Save your edits to Photos" }
+}
 ```
 
-An app without it has no photo library code, on iOS or Android, and `save()` rejects with `unavailable`. On Android 10 and later it needs no permission; for Android 7 to 9 the manifest gets the storage permissions, capped at Android 9 (`maxSdkVersion="28"`).
+What it adds:
+
+- **iOS:** the photo library module, and your reason as `NSPhotoLibraryAddUsageDescription`. Every app has that key, for the share sheet's Save Image. Until you give your own reason, it's "Saves the images you choose to your photo library."
+- **Android:** the photo library module. Android 10 and later need no permission. Android 7 to 9 get the storage permissions, capped at Android 9 (`maxSdkVersion="28"`).
+
+Without it, the app has no photo library code, on iOS or Android. `save()` rejects with `unavailable`, and `addPermission` is `unsupported`.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
 
 ## Usage
 
@@ -57,11 +66,14 @@ class LynxPhotoLibrary {
 }
 ```
 
-- **iOS:** `PHPhotoLibrary` with add-only access, the access the share sheet's Save Image uses: the app can add photos and videos but can't see the library. iOS asks the first time, with `permissions.savePhotos`'s reason.
-- **Android:** MediaStore, into `Pictures/<app name>` for a photo and `Movies/<app name>` for a video, where the gallery and Google Photos find them. Android 10 and later need no permission. Android 7 to 9 need the storage permission (`READ_EXTERNAL_STORAGE` and `WRITE_EXTERNAL_STORAGE`, which `permissions.savePhotos` declares for those versions only): the first `save()` there asks for it with Android's own message, and saves once the person allows it.
+- **iOS:** `PHPhotoLibrary` with add-only access, the access the share sheet's Save Image uses. The app can add photos and videos but can't see the library. iOS asks the first time, with `permissions.savePhotos`'s reason.
+- **Android:** MediaStore, into `Pictures/<app name>` for a photo and `Movies/<app name>` for a video, where the gallery and Google Photos find them. Android 10 and later need no permission.
+- **Android 7 to 9** need the storage permission: `READ_EXTERNAL_STORAGE` and `WRITE_EXTERNAL_STORAGE`, which `permissions.savePhotos` declares for those versions only. The first `save()` there asks for it with Android's own message, and saves once the person allows it.
 - **Web preview:** downloads the file, as a browser has no photo library. Call `save()` from the tap's handler, as for `LynxShare`.
 
-Only the apps `--platform` builds, with `ng build` or `ng serve`, have it; elsewhere, such as Lynx Explorer, `save()` rejects with `unavailable`. Under the testing library, [`savedPhotos()`](/api/testing-library#savedphotos) lists what was saved and `setPhotoLibraryPermission()` sets what the person answers.
+Only the apps `--platform` builds, with `ng build` or `ng serve`, have it. Elsewhere, such as in Lynx Explorer, `save()` rejects with `unavailable`.
+
+Under the testing library, [`savedPhotos()`](/api/testing-library/fakes/media#savedphotos) lists what was saved, and `setPhotoLibraryPermission()` sets what the person answers.
 
 ### `LynxPhotoLibrary.save()`
 
@@ -69,7 +81,13 @@ Only the apps `--platform` builds, with `ng build` or `ng serve`, have it; elsew
 save(file: PhotoLibraryFile): Promise<string>;
 ```
 
-Adds the image or the video to the library, asking the person first if the app hasn't yet, and resolves with the new item's ID: iOS's `PHAsset` local identifier, Android's `content://` URI, and in the web preview the file's name. Rejects with a `TypeError` when `file` has no Blob, and with a [`PhotoLibraryError`](#photolibraryerror) otherwise.
+Adds the image or the video to the library, asking the person first if the app hasn't yet. Resolves with the new item's ID:
+
+- **iOS:** its `PHAsset` local identifier
+- **Android:** its `content://` URI
+- **Web preview:** the file's name
+
+Rejects with a `TypeError` when `file` has no Blob, and with a [`PhotoLibraryError`](#photolibraryerror) otherwise.
 
 ### `PhotoLibraryFile`
 
@@ -93,7 +111,9 @@ readonly addPermission: Signal<PhotoLibraryPermission>;
 type PhotoLibraryPermission = 'granted' | 'limited' | 'denied' | 'undetermined' | 'unsupported';
 ```
 
-Whether the app may add to the photo library, read from the phone when the service is first injected and again after each `save()`. Use it to show a "Turn on in Settings" hint once the person has said no. You don't need to check it before saving: `save()` asks when it's `undetermined`.
+Whether the app may add to the photo library, read from the phone when the service is first injected and again after each `save()`.
+
+Use it to show a "Turn on in Settings" hint once the person has said no. You don't need to check it before saving: `save()` asks when it's `undetermined`.
 
 | Value          | Meaning                                                                                             |
 | -------------- | --------------------------------------------------------------------------------------------------- |
@@ -103,7 +123,7 @@ Whether the app may add to the photo library, read from the phone when the servi
 | `undetermined` | The app hasn't asked yet; the first `save()` asks. Also what it holds until the phone first answers |
 | `unsupported`  | The host has no photo library module: no `permissions.savePhotos`, Lynx Explorer                    |
 
-On Android 7 to 9, a person who refused the storage prompt without ticking "Don't ask again" can still be asked, so `addPermission` stays `undetermined` and the next `save()` asks again. It's `denied` once only Settings can change it.
+On Android 7 to 9, a person who refused the storage prompt without ticking "Don't ask again" can still be asked. So `addPermission` stays `undetermined`, and the next `save()` asks again. It's `denied` once only Settings can change it.
 
 ### `PhotoLibraryError`
 
@@ -125,4 +145,6 @@ type PhotoLibraryErrorCode =
 
 ## Reading the library
 
-`permissions.photos` (`NSPhotoLibraryUsageDescription`) is for an app whose own native code reads the whole library, and it's iOS only: Android declares nothing for it, since Google Play rejects an app that declares `READ_MEDIA_IMAGES` without a core need for the whole library. Neither `LynxPhotoLibrary` nor `LynxImagePicker`, whose pickers need no permission, needs it.
+`permissions.photos` (`NSPhotoLibraryUsageDescription`) is for an app whose own native code reads the whole library. Neither `LynxPhotoLibrary` nor `LynxImagePicker`, whose pickers need no permission, needs it.
+
+It's iOS only. Android declares nothing for it, since Google Play rejects an app that declares `READ_MEDIA_IMAGES` without a core need for the whole library.

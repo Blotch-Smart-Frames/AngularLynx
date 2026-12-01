@@ -21,7 +21,7 @@ export class Pokedex {
 
 The phone already knows when the app draws its **first frame**. That frame is often a splash screen or a spinner. `reportFullyDrawn()` marks the moment the person can use the screen.
 
-- **It waits for the screen.** The report goes after the next batch of changes reaches native, so it marks what Angular has just rendered being drawn, not the data arriving.
+- **It waits for the screen.** The report goes after the next batch of changes reaches native. So it marks what Angular has just rendered being drawn, not the data arriving.
 - **Only the first call counts,** for the life of the app.
 
 ## Where it shows up

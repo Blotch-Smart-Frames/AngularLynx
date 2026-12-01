@@ -40,7 +40,7 @@ class LynxViewport {}
 
 Reads the sizes the [host app](/guide/glossary#host-app) sends in its global props, as Lynx's [foldable guide](https://lynxjs.org/next/guide/inclusion/foldable-devices) describes. The apps `ng build --platform` makes send them, and send them again before Lynx lays the page out at a new size, so a template that reads them changes with the layout.
 
-- **A host that doesn't send them**, such as [Lynx Explorer](/guide/glossary#lynx-explorer), and the [web preview](/guide/glossary#web-preview) still get a `width` and `height` that follow: the window's `resize` event, once Lynx has laid the page out at its new size. `screenWidth` and `screenHeight` then stay the screen's from when the page started.
+- **A host that doesn't send them**, such as [Lynx Explorer](/guide/glossary#lynx-explorer), and the [web preview](/guide/glossary#web-preview) still get a `width` and `height` that follow. They come from the window's `resize` event, once Lynx has laid the page out at its new size. `screenWidth` and `screenHeight` then stay the screen's from when the page started.
 - **All sizes are in CSS pixels:** points on iOS, dp on Android.
 
 ### `LynxViewport.width` and `height`

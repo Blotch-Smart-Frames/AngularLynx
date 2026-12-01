@@ -185,7 +185,7 @@ adb shell am start -a android.intent.action.VIEW -d 'tickets://events/jazz-night
 ## In the web preview, Lynx Explorer and tests
 
 - **In the [web preview](/guide/glossary#web-preview) and in Lynx Explorer,** no link ever opens the app: `getInitialURL()` is `null`, and `onURL()` handlers aren't called. The router starts at `/`.
-- **In unit tests,** start the app with a link with the testing library's [`render()`](/api/testing-library/#rendercomponent-options) option `initialURL`, and send one while it's open with [`openLink()`](/api/testing-library/#openlink). Then check where it went:
+- **In unit tests,** start the app with a link with the testing library's [`render()`](/api/testing-library/render#rendercomponent-options) option `initialURL`, and send one while it's open with [`openLink()`](/api/testing-library/fakes/sharing#openlink). Then check where it went:
 
 ```typescript title="src/app/app.test.ts"
 import {

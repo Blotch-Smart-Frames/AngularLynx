@@ -142,6 +142,7 @@ export default defineConfig({
         { text: 'Badge', link: '/dolan/badge' },
         { text: 'List', link: '/dolan/list' },
         { text: 'Chart', link: '/dolan/chart' },
+        { text: 'Chart Colors', link: '/dolan/chart-colors' },
         { text: 'Line Chart', link: '/dolan/line-chart' },
         { text: 'Area Chart', link: '/dolan/area-chart' },
         { text: 'Bar Chart', link: '/dolan/bar-chart' },
@@ -244,6 +245,10 @@ export default defineConfig({
               text: 'Enter and Leave Transitions',
               link: '/guide/animations/enter-leave',
             },
+            {
+              text: 'Enter and Leave with LynxTransition',
+              link: '/guide/animations/lynx-transition',
+            },
           ],
         },
         { dividerType: 'solid' },
@@ -299,11 +304,42 @@ export default defineConfig({
         { dividerType: 'solid' },
         { sectionHeaderText: 'Ship' },
         { text: 'Build Your App', link: '/guide/building-for-production' },
-        { text: 'Run on iOS and Android', link: '/guide/native-apps' },
-        { text: 'Add Native Code', link: '/guide/native-plugins' },
         {
-          text: 'Show Children in a Sheet',
-          link: '/guide/native-plugins-hosted-children',
+          text: 'Run on iOS and Android',
+          collapsed: true,
+          items: [
+            { text: 'Overview', link: '/guide/native-apps/' },
+            {
+              text: 'Simulators and Phones',
+              link: '/guide/native-apps/devices',
+            },
+            { text: 'App Identity', link: '/guide/native-apps/app-identity' },
+            {
+              text: 'Turn On Device Features',
+              link: '/guide/native-apps/device-features',
+            },
+            { text: 'Permissions', link: '/guide/native-apps/permissions' },
+            { text: 'Eject', link: '/guide/native-apps/eject' },
+          ],
+        },
+        {
+          text: 'Add Native Code',
+          collapsed: true,
+          items: [
+            { text: 'Overview', link: '/guide/native-plugins/' },
+            {
+              text: 'Write a Native Module',
+              link: '/guide/native-plugins/modules',
+            },
+            {
+              text: 'Write a Native Element',
+              link: '/guide/native-plugins/elements',
+            },
+            {
+              text: 'Show Children in a Sheet',
+              link: '/guide/native-plugins/hosted-children',
+            },
+          ],
         },
         { text: 'Publish to the App Stores', link: '/guide/publishing' },
         {
@@ -365,7 +401,21 @@ export default defineConfig({
                 },
               ],
             },
-            { text: 'Elements', link: '/api/angular-lynx/elements' },
+            {
+              text: 'Elements',
+              collapsed: true,
+              items: [
+                { text: 'Overview', link: '/api/angular-lynx/elements/' },
+                {
+                  text: 'Host and Native Elements',
+                  link: '/api/angular-lynx/elements/host-and-native',
+                },
+                {
+                  text: 'Form Accessors',
+                  link: '/api/angular-lynx/elements/form-accessors',
+                },
+              ],
+            },
             {
               text: 'Element Events',
               link: '/api/angular-lynx/element-events',
@@ -582,9 +632,47 @@ export default defineConfig({
           link: '/api/testing-library/',
           collapsed: true,
           items: [
+            { text: 'render()', link: '/api/testing-library/render' },
+            { text: 'Queries', link: '/api/testing-library/queries' },
+            { text: 'fireEvent', link: '/api/testing-library/fire-event' },
             {
               text: 'Event Reference',
               link: '/api/testing-library/event-reference',
+            },
+            {
+              text: 'Device Fakes',
+              link: '/api/testing-library/fakes/',
+              collapsed: true,
+              items: [
+                {
+                  text: 'Device and Host',
+                  link: '/api/testing-library/fakes/device',
+                },
+                {
+                  text: 'Bluetooth, NFC and Wi-Fi',
+                  link: '/api/testing-library/fakes/connectivity',
+                },
+                {
+                  text: 'Sensors and Microphone',
+                  link: '/api/testing-library/fakes/sensors',
+                },
+                {
+                  text: 'Camera, Photos and Files',
+                  link: '/api/testing-library/fakes/media',
+                },
+                {
+                  text: 'Contacts and Calendar',
+                  link: '/api/testing-library/fakes/people',
+                },
+                {
+                  text: 'Sharing and Links',
+                  link: '/api/testing-library/fakes/sharing',
+                },
+                {
+                  text: 'Sign-in, Reviews and Tracking',
+                  link: '/api/testing-library/fakes/accounts',
+                },
+              ],
             },
           ],
         },

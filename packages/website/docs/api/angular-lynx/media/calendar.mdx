@@ -6,7 +6,7 @@ Adds a booking, a ticket or an appointment to the person's calendar, through the
 
 ## Turn it on
 
-Set `calendar` in your build options:
+Add `calendar` to the `build` target's options in angular.json:
 
 ```json title="angular.json"
 "options": {
@@ -14,7 +14,14 @@ Set `calendar` in your build options:
 }
 ```
 
+What it adds:
+
+- **iOS:** the module that opens EventKitUI's event editor. It needs no reason, since the editor needs no calendar permission.
+- **Android:** the module, and the lines that open the calendar app's editor. It needs no permission either.
+
 Without it, the native code behind the editor is left out of both apps, and `addEvent()` rejects with `unavailable`.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
 
 ## Usage
 
@@ -90,16 +97,16 @@ Opens the editor with `event`, and resolves with how it closed:
 
 It throws a `TypeError` for an event without a title, with an invalid `Date`, or that ends before it starts. It rejects with a `CalendarError` when there's no editor to open.
 
-| Platform                                       | Editor                                                                                                                                                    |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| iOS 17 and later                               | The system's event editor (EventKitUI). Resolves `saved` or `canceled`                                                                                    |
-| iOS 15 and 16                                  | None: the editor there needs full calendar access. Rejects with `unavailable`                                                                             |
-| Android                                        | The calendar app's own editor. Resolves `unknown`, or `saved` from a calendar app that says so: Google Calendar answers the same whether or not you saved |
-| [Web preview](/guide/glossary#web-preview)     | Downloads the event as an `.ics` file, which the browser or the computer's calendar opens. Resolves `unknown`                                             |
-| Unit tests with the testing library            | A fake editor, which [`answerCalendarSheet()`](/api/testing-library#answercalendarsheet) closes                                                           |
-| [Lynx Explorer](/guide/glossary#lynx-explorer) | None. Rejects with `unavailable`                                                                                                                          |
+| Platform                                       | Editor                                                                                                        |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| iOS 17 and later                               | The system's event editor (EventKitUI). Resolves `saved` or `canceled`                                        |
+| iOS 15 and 16                                  | None: the editor there needs full calendar access. Rejects with `unavailable`                                 |
+| Android                                        | The calendar app's own editor. Resolves `unknown`, or `saved` from a calendar app that says so                |
+| [Web preview](/guide/glossary#web-preview)     | Downloads the event as an `.ics` file, which the browser or the computer's calendar opens. Resolves `unknown` |
+| Unit tests with the testing library            | A fake editor, which [`answerCalendarSheet()`](/api/testing-library/fakes/people#answercalendarsheet) closes  |
+| [Lynx Explorer](/guide/glossary#lynx-explorer) | None. Rejects with `unavailable`                                                                              |
 
-**Don't count on `saved` on Android.** Show what's next as if the event was added, and let the person add it again if they want.
+**Don't count on `saved` on Android.** Google Calendar answers the same whether or not the person saved. Show what's next as if the event was added, and let the person add it again if they want.
 
 ### `CalendarEvent`
 
@@ -123,7 +130,7 @@ It throws a `TypeError` for an event without a title, with an invalid `Date`, or
 
 ## Testing
 
-[`calendarEvents()`](/api/testing-library#calendarevents) lists the events the app opened the editor with, and [`answerCalendarSheet()`](/api/testing-library#answercalendarsheet) closes it:
+[`calendarEvents()`](/api/testing-library/fakes/people#calendarevents) lists the events the app opened the editor with, and [`answerCalendarSheet()`](/api/testing-library/fakes/people#answercalendarsheet) closes it:
 
 ```typescript
 import {
@@ -148,5 +155,5 @@ expect(screen.getByText('Added to your calendar')).toBeInTheDocument();
 
 ## Related
 
-- [Native apps](/guide/native-apps): the `calendar` option and the other build options
+- [Turn on device features](/guide/native-apps/device-features): the `calendar` option and the other opt-in build options
 - [`LynxShare`](/api/angular-lynx/sharing/share): share a booking instead

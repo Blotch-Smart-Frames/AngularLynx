@@ -1,18 +1,29 @@
 # LynxBluetooth
 
-Finds Bluetooth LE devices nearby and talks to them as a GATT client: what an app needs to set up or control an accessory, such as handing a smart device the Wi-Fi password. Lynx has no `navigator.bluetooth`. `import { LynxBluetooth, BluetoothError, canonicalBluetoothUUID } from '@blotch/angular-lynx';`
+Finds **Bluetooth LE** devices nearby and talks to them, to set up or control an accessory, such as handing a smart device the Wi-Fi password. `import { LynxBluetooth, BluetoothError, canonicalBluetoothUUID } from '@blotch/angular-lynx';`
 
-## Setup
+Lynx has no `navigator.bluetooth`. `LynxBluetooth` is a **GATT client**: it reads, writes and subscribes to a device's **characteristics**, the values it groups into **services**.
 
-Add `bluetooth` to the [permissions](/guide/native-apps#set-the-app-identity) in angular.json, with the reason iOS shows when it asks:
+## Turn it on
+
+Add `permissions.bluetooth` to the `build` target's options in angular.json, with the [reason](/guide/native-apps/permissions) iOS shows when it asks:
 
 ```json title="angular.json"
-"permissions": {
-  "bluetooth": "To find your frame and give it your Wi-Fi."
+"options": {
+  "permissions": { "bluetooth": "To find your frame and give it your Wi-Fi." }
 }
 ```
 
-Without it the app ships no Bluetooth code at all. App Store Connect rejects an app whose code uses Bluetooth without a reason, so the build leaves the module out rather than risk it.
+What it adds:
+
+- **iOS:** `NSBluetoothAlwaysUsageDescription`, the reason iOS's prompt shows.
+- **Android 12 and later:** the "Nearby devices" permissions, `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT`, which Android asks for. The scan permission promises the app doesn't work out the phone's location from what it finds, so it needs no location. In return, Android leaves some beacons out of a scan's results.
+- **Android 11 and earlier:** `BLUETOOTH`, `BLUETOOTH_ADMIN` and fine location, which scanning needed then.
+- **Google Play:** Bluetooth LE is declared not required, so Play still offers the app to phones without it.
+
+Without it, the app ships no Bluetooth code at all. App Store Connect flags an app whose code uses Bluetooth without a reason (ITMS-90683), so the build leaves the module out rather than risk it. `state` is then `unsupported`, and every call rejects with `unavailable`.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
 
 ## Usage
 
@@ -49,7 +60,11 @@ export class SetUpFrame {
 }
 ```
 
-A name or a service in an advertisement doesn't prove which device sent it: anything nearby can advertise the same. Before writing a secret such as a Wi-Fi password, check that the device holds a key only yours has, and encrypt the secret so only it can read it. Here `sealed` is the Wi-Fi password, encrypted that way.
+:::warning Check the device before you send a secret
+A name or a service in an advertisement doesn't prove which device sent it: anything nearby can advertise the same.
+
+Before writing a secret such as a Wi-Fi password, check that the device holds a key only yours has. Then encrypt the secret so only it can read it. Here `sealed` is the Wi-Fi password, encrypted that way.
+:::
 
 ## API
 
@@ -60,15 +75,18 @@ A name or a service in an advertisement doesn't prove which device sent it: anyt
 class LynxBluetooth {}
 ```
 
-| Platform                                       | Bluetooth                                                                                       |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| iOS                                            | Core Bluetooth                                                                                  |
-| Android                                        | `android.bluetooth`                                                                             |
-| Unit tests with the testing library            | The devices a spec adds with [`addBluetoothDevice()`](/api/testing-library/#addbluetoothdevice) |
-| [Web preview](/guide/glossary#web-preview)     | None: `state` is `unsupported` and every call rejects with `unavailable`                        |
-| [Lynx Explorer](/guide/glossary#lynx-explorer) | None: `state` is `unsupported` and every call rejects with `unavailable`                        |
+| Platform                                       | Bluetooth                                                                                                         |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| iOS                                            | Core Bluetooth                                                                                                    |
+| Android                                        | `android.bluetooth`                                                                                               |
+| Unit tests with the testing library            | The devices a spec adds with [`addBluetoothDevice()`](/api/testing-library/fakes/connectivity#addbluetoothdevice) |
+| [Web preview](/guide/glossary#web-preview)     | None: `state` is `unsupported` and every call rejects with `unavailable`                                          |
+| [Lynx Explorer](/guide/glossary#lynx-explorer) | None: `state` is `unsupported` and every call rejects with `unavailable`                                          |
 
-There's no background mode. In the background iOS pauses a scan until the app is back, while Android carries on scanning, which costs battery: stop a scan the app doesn't need there, which [`LynxAppState`](/api/angular-lynx/device/app-state) says when. A scan and its connections end when the app closes. There's no pairing call: when a device needs an encrypted link for a characteristic, the system pairs with it by itself, with its own prompt, the first time the app uses that characteristic. The app can't advertise as a device itself.
+- **No background mode.** In the background, iOS pauses a scan until the app is back. Android carries on scanning, which costs battery: stop a scan the app doesn't need there. [`LynxAppState`](/api/angular-lynx/device/app-state) says when.
+- **A scan and its connections end** when the app closes.
+- **No pairing call.** When a device needs an encrypted link for a characteristic, the system pairs with it by itself, with its own prompt. It does so the first time the app uses that characteristic.
+- **No advertising.** The app can't advertise as a device itself.
 
 ### `state`
 
@@ -101,10 +119,13 @@ Where Bluetooth stands, kept up to date as the person turns it on or off or answ
 requestPermission(): Promise<BluetoothState>;
 ```
 
-Asks the person for permission, if they haven't been asked, and resolves with the state after they answer. [`scan()`](#scan) and [`connect()`](#connect) ask by themselves: call this first to ask at a moment you choose, such as after a screen that says what Bluetooth is for.
+Asks the person for permission, if they haven't been asked, and resolves with the state after they answer.
+
+[`scan()`](#scan) and [`connect()`](#connect) ask by themselves. Call this first to ask at a moment you choose, such as after a screen that says what Bluetooth is for.
 
 - **iOS** asks with the `bluetooth` reason from angular.json.
-- **Android 12 and later** ask for "Nearby devices". **Android 11 and earlier** ask for location instead, which scanning needed then; the app is never given the location.
+- **Android 12 and later** ask for "Nearby devices".
+- **Android 11 and earlier** ask for location instead, which scanning needed then. The app is never given the location.
 
 ### `scan()`
 
@@ -121,7 +142,7 @@ type BluetoothScanOptions = {
 };
 ```
 
-Looks for devices advertising nearby. `onDevice` gets each one the first time it's seen, and then about once a second while it's in range, with its latest signal strength. Resolves once the scan has started, and rejects with a [`BluetoothError`](#bluetootherror) when it can't.
+Looks for devices advertising nearby. `onDevice` gets each one the first time it's seen. It then gets it again about once a second while it's in range, with its latest signal strength. Resolves once the scan has started, and rejects with a [`BluetoothError`](#bluetootherror) when it can't.
 
 - **Give `services`.** Without them the scan sees every device advertising nearby, which on a busy street is a lot.
 - **One scan runs at a time.** Starting another ends the first. Keep one running rather than restarting it: Android quietly gives an app no results after it starts five scans in 30 seconds.
@@ -145,7 +166,10 @@ type BluetoothScan = {
 };
 ```
 
-A device's `id` is what `connect()` takes. On iOS it's a UUID the system makes up for the app, the same each time it sees the device; on Android it's the device's Bluetooth address. `name` is the name it advertises, or else the name the phone already has for it, such as from connecting to it before; `namePrefix` matches it. `rssi` is in dBm: closer to 0 is nearer. `manufacturerData` is keyed by the company identifier the Bluetooth SIG assigned, without its two bytes.
+- **`id`** is what `connect()` takes. On iOS it's a UUID the system makes up for the app, the same each time it sees the device. On Android it's the device's Bluetooth address.
+- **`name`** is the name it advertises, or else the name the phone already has for it, such as from connecting to it before. `namePrefix` matches it.
+- **`rssi`** is the signal strength in dBm: closer to 0 is nearer.
+- **`manufacturerData`** is keyed by the company identifier the Bluetooth SIG assigned. Each value leaves out those two bytes.
 
 A scan's `error` says why it ended on its own, such as Bluetooth being turned off.
 
@@ -155,7 +179,11 @@ A scan's `error` says why it ended on its own, such as Bluetooth being turned of
 connect(id: string, options?: { readonly timeout?: number }): Promise<BluetoothConnection>;
 ```
 
-Connects to a device a scan saw, and discovers every service and characteristic before it resolves. It gives up after `timeout` milliseconds, 10 seconds by default: neither platform gives up on a device that's gone by itself. A `timeout` that isn't a positive number rejects with a `RangeError`. Connecting to a device that's connected resolves with the connection it has.
+Connects to a device a scan saw, and discovers every service and characteristic before it resolves.
+
+- **It gives up after `timeout` milliseconds,** 10 seconds by default. Neither platform gives up by itself on a device that's gone.
+- **A `timeout` that isn't a positive number** rejects with a `RangeError`.
+- **Connecting to a device that's connected** resolves with the connection it has.
 
 ### `BluetoothConnection`
 
@@ -193,8 +221,15 @@ type BluetoothService = {
 ```
 
 - **`write()`** waits for the device to confirm by default, and takes up to 512 bytes. With `withResponse: false` it's quicker but carries at most `maxWriteLength` bytes, and a lost write is lost. A longer value rejects with `failed`: split it.
-- **`subscribe()`** calls `listener` with each value the characteristic notifies or indicates, and resolves with a function that stops it. The device stops sending once the last listener of the characteristic stops. iOS reports a read's answer and a notification the same way, so while a characteristic is subscribed on iOS its listeners also get what a `read()` gets, and a `read()` can resolve with a notification that arrived first instead of the read's own answer, which can hold an older value.
+- **`subscribe()`** calls `listener` with each value the characteristic notifies or indicates. It resolves with a function that stops it. The device stops sending once the last listener of the characteristic stops.
 - **`connected`** turns `false` when the device goes out of range or switches off, and after `disconnect()`. A connection that has ended rejects every call with `notConnected`: connect again for a new one.
+
+:::info Reads and notifications mix on iOS
+iOS reports a read's answer and a notification the same way. So while a characteristic is subscribed on iOS:
+
+- Its listeners also get what a `read()` gets.
+- A `read()` can resolve with a notification that arrived first, instead of the read's own answer. That notification can hold an older value.
+  :::
 
 ### `canonicalBluetoothUUID()`
 
@@ -202,7 +237,9 @@ type BluetoothService = {
 function canonicalBluetoothUUID(uuid: string): string;
 ```
 
-Spells a UUID as every call gives it back: 128 bits, lowercase, with hyphens. A 16- or 32-bit UUID, as the Bluetooth specifications give the standard services (`'180f'` for Battery), stands for one on the Bluetooth base UUID. Every call takes either spelling; compare the UUIDs a sighting or a connection gives with this. It throws a `TypeError` for anything else.
+Spells a UUID as every call gives it back: 128 bits, lowercase, with hyphens. It throws a `TypeError` for anything that isn't a UUID.
+
+The Bluetooth specifications give the standard services a 16- or 32-bit UUID, such as `'180f'` for Battery. That stands for one on the Bluetooth base UUID. Every call takes either spelling, so compare the UUIDs a sighting or a connection gives with this.
 
 ### `BluetoothError`
 
@@ -224,7 +261,7 @@ class BluetoothError extends Error {
 
 ## In tests
 
-Under the [testing library](/guide/testing/), the devices in range are the ones a spec adds with [`addBluetoothDevice()`](/api/testing-library/#addbluetoothdevice), and [`setBluetoothState()`](/api/testing-library/#setbluetoothstate) turns the radio off or refuses permission:
+Under the [testing library](/guide/testing/), the devices in range are the ones a spec adds with [`addBluetoothDevice()`](/api/testing-library/fakes/connectivity#addbluetoothdevice). [`setBluetoothState()`](/api/testing-library/fakes/connectivity#setbluetoothstate) turns the radio off or refuses permission:
 
 ```typescript
 const frame = addBluetoothDevice({
@@ -252,5 +289,6 @@ expect(await screen.findByText('online')).toBeInTheDocument();
 
 ## Related
 
-- [Permissions](/guide/native-apps#set-the-app-identity), where `bluetooth` is declared
+- [Permission reasons](/guide/native-apps/permissions): the `bluetooth` reason and the other `permissions`
+- [Turn on device features](/guide/native-apps/device-features): every opt-in build option
 - [`LynxNativeModule`](/api/angular-lynx/host/native-module), for the host app's own native code

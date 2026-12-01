@@ -140,7 +140,9 @@ export const surface = async (signal: AbortSignal): Promise<unknown[]> => {
   const code: number = exception.code;
 
   const encoder = new TextEncoder();
-  const bytes: Uint8Array = encoder.encode('hi');
+  // A Blob part or a request body is a view of an ArrayBuffer in the DOM's
+  // types, not of any buffer, which a bare Uint8Array may be.
+  const bytes: Uint8Array<ArrayBuffer> = encoder.encode('hi');
   const progress = encoder.encodeInto('hi', new Uint8Array(4));
   const text: string = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   // The DOM types each encoding as a string, so code may too.
@@ -154,6 +156,7 @@ export const surface = async (signal: AbortSignal): Promise<unknown[]> => {
   const blob = new Blob(['a', bytes, new ArrayBuffer(1)], {
     type: 'text/plain',
   });
+  new Request(url, { method: 'PUT', body: bytes });
   const objectUrl: string = URL.createObjectURL(blob);
   URL.revokeObjectURL(objectUrl);
   const blobText: string = await blob.slice(0, 1, 'text/plain').text();

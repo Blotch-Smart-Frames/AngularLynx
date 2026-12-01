@@ -46,6 +46,25 @@
 // references to these types), which a type alias can't.
 /* oxlint-disable typescript/consistent-type-definitions */
 
+// --- Buffers -------------------------------------------------------------
+
+/**
+ * The type of a `SharedArrayBuffer`, without its constructor or `Atomics`,
+ * which the preset's `lib` leaves out. A bare `Uint8Array` is then a view of
+ * an `ArrayBuffer` or a `SharedArrayBuffer`, as in a web app's compile, so
+ * one the DOM's types refuse as a `Blob` part or a request body is refused
+ * here too: type it `Uint8Array<ArrayBuffer>` for those.
+ */
+interface SharedArrayBuffer {
+  readonly byteLength: number;
+  slice(begin?: number, end?: number): SharedArrayBuffer;
+  readonly [Symbol.toStringTag]: 'SharedArrayBuffer';
+}
+
+interface ArrayBufferTypes {
+  SharedArrayBuffer: SharedArrayBuffer;
+}
+
 // --- console -------------------------------------------------------------
 
 /**
@@ -362,7 +381,7 @@ interface TextEncoderEncodeIntoResult {
 
 interface TextEncoder {
   readonly encoding: string;
-  encode(input?: string): Uint8Array;
+  encode(input?: string): Uint8Array<ArrayBuffer>;
   encodeInto(
     source: string,
     destination: Uint8Array,
@@ -416,15 +435,15 @@ interface Crypto {
    */
   getRandomValues<
     T extends
-      | Int8Array
-      | Uint8Array
-      | Uint8ClampedArray
-      | Int16Array
-      | Uint16Array
-      | Int32Array
-      | Uint32Array
-      | BigInt64Array
-      | BigUint64Array,
+      | Int8Array<ArrayBuffer>
+      | Uint8Array<ArrayBuffer>
+      | Uint8ClampedArray<ArrayBuffer>
+      | Int16Array<ArrayBuffer>
+      | Uint16Array<ArrayBuffer>
+      | Int32Array<ArrayBuffer>
+      | Uint32Array<ArrayBuffer>
+      | BigInt64Array<ArrayBuffer>
+      | BigUint64Array<ArrayBuffer>,
   >(
     array: T,
   ): T;
@@ -436,7 +455,7 @@ declare var crypto: Crypto;
 
 // --- Blob and streams ----------------------------------------------------
 
-type BlobPart = string | Blob | ArrayBuffer | ArrayBufferView;
+type BlobPart = string | Blob | ArrayBuffer | ArrayBufferView<ArrayBuffer>;
 
 interface BlobPropertyBag {
   type?: string;
@@ -446,10 +465,10 @@ interface Blob {
   readonly size: number;
   readonly type: string;
   arrayBuffer(): Promise<ArrayBuffer>;
-  bytes(): Promise<Uint8Array>;
+  bytes(): Promise<Uint8Array<ArrayBuffer>>;
   text(): Promise<string>;
   slice(start?: number, end?: number, contentType?: string): Blob;
-  stream(): ReadableStream<Uint8Array>;
+  stream(): ReadableStream<Uint8Array<ArrayBuffer>>;
 }
 
 declare var Blob: {
@@ -544,7 +563,12 @@ declare var Headers: {
  * What a request can send. Lynx has no `FormData`, and a stream can't cross
  * to the background thread, which makes the request.
  */
-type BodyInit = string | URLSearchParams | ArrayBuffer | ArrayBufferView | Blob;
+type BodyInit =
+  | string
+  | URLSearchParams
+  | ArrayBuffer
+  | ArrayBufferView<ArrayBuffer>
+  | Blob;
 
 type RequestInfo = Request | string;
 type RequestCache =
@@ -603,11 +627,11 @@ interface ResponseInit {
  * `body` yields one chunk. There's no `formData()`.
  */
 interface Body {
-  readonly body: ReadableStream<Uint8Array> | null;
+  readonly body: ReadableStream<Uint8Array<ArrayBuffer>> | null;
   readonly bodyUsed: boolean;
   arrayBuffer(): Promise<ArrayBuffer>;
   blob(): Promise<Blob>;
-  bytes(): Promise<Uint8Array>;
+  bytes(): Promise<Uint8Array<ArrayBuffer>>;
   json(): Promise<any>;
   text(): Promise<string>;
 }

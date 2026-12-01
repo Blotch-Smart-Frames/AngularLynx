@@ -124,6 +124,7 @@ These are type errors under the preset. Keep them in the app that has them, or p
 - **Storage:** `localStorage` and `sessionStorage`. Declare an abstract class in the library, and provide it from each app, with `localStorage` on the web and [`LynxLocalStorage`](/guide/persistent-storage) on the phone.
 - **`FormData` and `WebSocket`:** Lynx has neither.
 - **`XMLHttpRequest`:** it exists, but use `HttpClient` or `fetch`.
+- **A bare `Uint8Array` as a `Blob` part or a request body:** the DOM's types take only a view of an `ArrayBuffer` there, so type it `Uint8Array<ArrayBuffer>`. `TextEncoder.encode()` returns one.
 - **Newer JavaScript the engine can't add:** `new Error(message, { cause })`, resizable `ArrayBuffer`s, `Float16Array` and `Atomics`.
 
 ### Storage behind a service

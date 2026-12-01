@@ -216,6 +216,14 @@ const DISALLOWED: Record<string, { code: string; error: string }> = {
     code: `cancelAnimationFrame(null);`,
     error: `is not assignable to parameter of type 'number'`,
   },
+  'a Uint8Array of any buffer as a Blob part': {
+    code: `export const part = (bytes: Uint8Array) => new Blob([bytes]);`,
+    error: `is not assignable to type 'BlobPart'`,
+  },
+  'a Uint8Array of any buffer as a request body': {
+    code: `export const send = (bytes: Uint8Array) => fetch('https://example.com', { body: bytes });`,
+    error: `is not assignable to type 'BodyInit | null | undefined'`,
+  },
   'a stream request body': {
     code: `fetch('https://example.com', { body: {} as ReadableStream });`,
     error: `is not assignable to type 'BodyInit | null | undefined'`,
@@ -253,14 +261,22 @@ describe('tsconfig.shared.json', () => {
       ),
     );
     // A web app's compile: the DOM's own declarations, as `ng new`'s target
-    // brings them in, with the same ECMAScript libraries.
+    // brings them in, with the same ECMAScript libraries and the
+    // SharedArrayBuffer every target since ES2017 has, which widens a bare
+    // Uint8Array to a view of either kind of buffer.
     // It's also the way back to typing a library against the DOM: `types`
     // and `lib` in its own tsconfig.json replace the preset's.
     web = typeCheck(
       'web',
       { 'dom.ts': `export const view = document.querySelector('view');\n` },
       {
-        lib: [...presetLib(), 'DOM', 'DOM.Iterable', 'DOM.AsyncIterable'],
+        lib: [
+          ...presetLib(),
+          'ES2017.SharedMemory',
+          'DOM',
+          'DOM.Iterable',
+          'DOM.AsyncIterable',
+        ],
         types: [],
       },
     );

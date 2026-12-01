@@ -111,7 +111,7 @@ readonly addPermission: Signal<PhotoLibraryPermission>;
 type PhotoLibraryPermission = 'granted' | 'limited' | 'denied' | 'undetermined' | 'unsupported';
 ```
 
-Whether the app may add to the photo library, read from the phone when the service is first injected and again after each `save()`.
+Whether the app may add to the photo library, read from the phone when the service is first injected, after each `save()`, and each time the app comes back to the front, since the person can change it in Settings meanwhile.
 
 Use it to show a "Turn on in Settings" hint once the person has said no. You don't need to check it before saving: `save()` asks when it's `undetermined`.
 

@@ -1,4 +1,12 @@
-import { Injectable, type Signal, signal } from '@angular/core';
+import {
+  effect,
+  inject,
+  Injectable,
+  type Signal,
+  signal,
+  untracked,
+} from '@angular/core';
+import { LynxAppState } from '../app-state/app-state';
 import { callOnBackground } from '../background-call';
 import { bytesToBase64 } from '../network/base64';
 import { download, pageWindow } from '../share/share';
@@ -237,13 +245,20 @@ export class LynxPhotoLibrary {
 
   /**
    * Whether the app may add to the photo library, read from the phone when
-   * the service is first injected and again after each {@link save}. Use it
-   * to show a "Turn on in Settings" hint once the person has said no, rather
-   * than a button that can only fail. Saving never needs it checked first:
-   * `save()` asks when the answer is `undetermined`.
+   * the service is first injected, after each {@link save}, and each time
+   * the app comes back to the front, since the person can change it in
+   * Settings meanwhile. Use it to show a "Turn on in Settings" hint once the
+   * person has said no, rather than a button that can only fail. Saving
+   * never needs it checked first: `save()` asks when the answer is
+   * `undetermined`.
    */
   readonly addPermission: Signal<PhotoLibraryPermission> =
     this.#permission.asReadonly();
+  /**
+   * Counts the answers a save brought, so a read that started before one
+   * can't put an older permission back.
+   */
+  #saves = 0;
 
   constructor() {
     if (pageWindow()) {
@@ -251,11 +266,33 @@ export class LynxPhotoLibrary {
       this.#permission.set('granted');
       return;
     }
+    void this.#read();
+    // The person can allow the library in Settings, where an app sends them
+    // with LynxLinking.openAppSettings(), and the phone doesn't say so, so
+    // it's read again when the app comes back.
+    const appState = inject(LynxAppState);
+    let wasActive = untracked(appState.active);
+    effect(() => {
+      const active = appState.active();
+      if (active && !wasActive) untracked(() => void this.#read());
+      wasActive = active;
+    });
+  }
+
+  /**
+   * Reads the permission from the phone, without asking.
+   */
+  async #read(): Promise<void> {
+    const saves = this.#saves;
+    let result: NativeResult | undefined;
+    try {
+      result = await this.#call('permission', []);
+    } catch {
+      this.#permission.set('unsupported');
+      return;
+    }
     // A failed read leaves the signal as it was; save() reports it.
-    void this.#call('permission', []).then(
-      (result) => this.#update(result),
-      () => this.#permission.set('unsupported'),
-    );
+    if (saves === this.#saves) this.#update(result);
   }
 
   /**
@@ -300,6 +337,7 @@ export class LynxPhotoLibrary {
       this.#permission.set('unsupported');
       throw new PhotoLibraryError('unavailable', UNAVAILABLE);
     }
+    this.#saves++;
     this.#update(result);
     if (typeof result?.id === 'string' && result.error === undefined) {
       return result.id;

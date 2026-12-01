@@ -484,7 +484,7 @@ const cloneError = (error: Error): Error => {
 
 /**
  * The buffers of `options.transfer`, checked as the spec checks a transfer
- * list: each is an ArrayBuffer, none twice.
+ * list: each is an ArrayBuffer, none twice, none detached.
  */
 const transferList = (
   options: CloneOptions | null | undefined,
@@ -510,6 +510,11 @@ const transferList = (
     }
     if (buffers.has(item as ArrayBuffer)) {
       throw dataCloneError('An ArrayBuffer is in the transfer list twice.');
+    }
+    // Checked here, before any is detached, so a throw leaves every buffer
+    // of the list as it was.
+    if ((item as { detached?: boolean }).detached) {
+      throw dataCloneError('An ArrayBuffer in the transfer list is detached.');
     }
     buffers.add(item as ArrayBuffer);
   }

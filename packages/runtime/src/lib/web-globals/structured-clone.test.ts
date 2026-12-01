@@ -378,6 +378,16 @@ describe('lynxStructuredClone', () => {
     });
   });
 
+  it('refuses a detached buffer in the transfer list before it detaches any other', () => {
+    both((fn) => {
+      const kept = new ArrayBuffer(2);
+      const detached = new ArrayBuffer(1);
+      detached.transfer();
+      dataCloneError(() => fn(1, { transfer: [kept, detached] }));
+      expect(kept.byteLength).toBe(2);
+    });
+  });
+
   it('takes no options, or options without a transfer list', () => {
     both((fn) => {
       expect(fn(1, undefined)).toBe(1);

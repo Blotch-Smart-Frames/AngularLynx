@@ -277,6 +277,32 @@ describe('LynxBluetooth', () => {
       expect(bluetooth.state()).toBe('poweredOff');
     });
 
+    it.each([
+      ['the older', [0, 1]],
+      ['the newer', [1, 0]],
+    ])(
+      'keeps the newer of two reads that overlap, when %s answers first',
+      async (_first, order) => {
+        const module = stubModule();
+        const answers: Done[] = [];
+        module.getState.mockImplementation((done: Done) => {
+          answers.push(done);
+        });
+        // The first read is still waiting as the app comes back.
+        const bluetooth = createInjector().get(LynxBluetooth);
+        await settle();
+        leaveAndComeBack();
+        await settle();
+        expect(answers).toHaveLength(2);
+
+        const states = ['unauthorized', 'poweredOn'];
+        for (const read of order) answers[read]!({ state: states[read] });
+        await settle();
+
+        expect(bluetooth.state()).toBe('poweredOn');
+      },
+    );
+
     it('reads a state it does not know as unknown', async () => {
       stubModule({ getState: { state: 'sleeping' } });
       expect((await createBluetooth()).state()).toBe('unknown');

@@ -158,6 +158,58 @@ describe('LynxPhotoLibrary', () => {
       expect(library.addPermission()).toBe('granted');
     });
 
+    it.each([
+      ['the older', [0, 1]],
+      ['the newer', [1, 0]],
+    ])(
+      'keeps the newer of two reads that overlap, when %s answers first',
+      async (_first, order) => {
+        const { permission } = stubModule();
+        const answers: Done[] = [];
+        permission.mockImplementation((callback: Done) => {
+          answers.push(callback);
+        });
+        // The first read is still waiting as the app comes back.
+        const library = createLibrary();
+        active.set(false);
+        TestBed.tick();
+        active.set(true);
+        TestBed.tick();
+        await vi.waitFor(() => expect(answers).toHaveLength(2));
+
+        const permissions = ['denied', 'granted'];
+        for (const read of order)
+          answers[read]!({ permission: permissions[read] });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(library.addPermission()).toBe('granted');
+      },
+    );
+
+    it("lets a read land past a save whose answer doesn't say the permission", async () => {
+      const { permission, save, finish } = stubModule('denied');
+      const library = createLibrary();
+      await vi.waitFor(() => expect(library.addPermission()).toBe('denied'));
+      let answer: Done | undefined;
+      permission.mockImplementation((callback: Done) => {
+        answer = callback;
+      });
+
+      active.set(false);
+      TestBed.tick();
+      active.set(true);
+      TestBed.tick();
+      await vi.waitFor(() => expect(answer).toBeDefined());
+      const saved = library.save({ blob: jpeg() });
+      await vi.waitFor(() => expect(save).toHaveBeenCalled());
+      finish({ error: 'failed' });
+      await rejection(saved);
+      answer!({ permission: 'granted' });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(library.addPermission()).toBe('granted');
+    });
+
     it('sends the file as base64 with its name and type, and resolves its ID', async () => {
       const { save, request, finish } = stubModule();
       const library = createLibrary();

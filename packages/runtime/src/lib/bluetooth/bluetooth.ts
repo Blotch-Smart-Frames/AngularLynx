@@ -660,6 +660,11 @@ export class LynxBluetooth {
    * that started before one of them can't put an older state back.
    */
   #stateVersion = 0;
+  /**
+   * Counts the reads started, so of two reads that overlap, such as the
+   * first one and one as the app comes back, only the newer one lands.
+   */
+  #reads = 0;
   readonly #connections = new Map<string, Connection>();
   readonly #connecting = new Map<string, Promise<BluetoothConnection>>();
   #scan?: Scan;
@@ -699,6 +704,7 @@ export class LynxBluetooth {
    */
   async #readState(): Promise<void> {
     const version = this.#stateVersion;
+    const read = ++this.#reads;
     let state: BluetoothState;
     try {
       state = toState(
@@ -707,7 +713,9 @@ export class LynxBluetooth {
     } catch {
       state = 'unsupported';
     }
-    if (version === this.#stateVersion) this.#setState(state);
+    if (read === this.#reads && version === this.#stateVersion) {
+      this.#setState(state);
+    }
   }
 
   #setState(state: BluetoothState): void {

@@ -259,6 +259,11 @@ export class LynxPhotoLibrary {
    * can't put an older permission back.
    */
   #saves = 0;
+  /**
+   * Counts the reads started, so of two reads that overlap, such as the
+   * first one and one as the app comes back, only the newer one lands.
+   */
+  #reads = 0;
 
   constructor() {
     if (pageWindow()) {
@@ -284,15 +289,19 @@ export class LynxPhotoLibrary {
    */
   async #read(): Promise<void> {
     const saves = this.#saves;
+    const read = ++this.#reads;
     let result: NativeResult | undefined;
+    let missing = false;
     try {
       result = await this.#call('permission', []);
     } catch {
-      this.#permission.set('unsupported');
-      return;
+      missing = true;
     }
-    // A failed read leaves the signal as it was; save() reports it.
-    if (saves === this.#saves) this.#update(result);
+    if (read !== this.#reads || saves !== this.#saves) return;
+    // No module is `unsupported`; an answer without a permission it knows
+    // leaves the signal as it was, and save() reports what's wrong.
+    if (missing) this.#permission.set('unsupported');
+    else this.#update(result);
   }
 
   /**
@@ -337,7 +346,10 @@ export class LynxPhotoLibrary {
       this.#permission.set('unsupported');
       throw new PhotoLibraryError('unavailable', UNAVAILABLE);
     }
-    this.#saves++;
+    // Only an answer that says the permission outdates a read still going.
+    if (PERMISSIONS.includes(result?.permission as PhotoLibraryPermission)) {
+      this.#saves++;
+    }
     this.#update(result);
     if (typeof result?.id === 'string' && result.error === undefined) {
       return result.id;

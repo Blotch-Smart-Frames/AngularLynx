@@ -286,13 +286,18 @@ describe('LynxMotion under the testing library', () => {
         .listeners['angularLynxMotion'] ?? [];
     expect(listeners()).toHaveLength(1);
     const [standIn] = listeners() as ((batch: unknown) => void)[];
-    /** The id the fake has for the shaker's handler. */
-    const [shakerId] = [
-      ...env.backgroundThread.globalThis.NativeModules.AngularLynxMotion.gates.keys(),
-    ] as number[];
+    // The shake as the fake sends it, heard beside the app, for the id it
+    // tags for the shaker's handler.
+    const emitter =
+      env.backgroundThread.globalThis.lynx.getJSModule('GlobalEventEmitter');
+    const sent: { shake: number[] }[] = [];
+    const hear = (batch: { shake: number[] }) => sent.push(batch);
+    emitter.addListener('angularLynxMotion', hear);
     shakeDevice();
+    emitter.removeListener('angularLynxMotion', hear);
     await settle();
     expect(shaken).toHaveBeenCalledOnce();
+    const [shakerId] = sent[0]!.shake;
 
     componentRef.instance.shown.set(false);
     await settle();

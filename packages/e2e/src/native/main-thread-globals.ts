@@ -1,8 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import ts from 'typescript';
-
 import { REPO_ROOT } from '../../../release/src/packages.ts';
 
 /**
@@ -49,30 +47,30 @@ export const STAND_IN_GLOBALS: readonly string[] = [
 ];
 
 /**
- * The globals a declaration file declares: its functions and variables, read
- * with TypeScript's parser as packages/runtime/src/tsconfig-shared.test.ts
- * reads them.
+ * A top-level `declare var`, `declare function` (once per overload) or
+ * `declare const`, at the start of its line, and the name it declares.
+ */
+const DECLARATION =
+  /^declare (?:var|let|const|function) ([\p{L}_$][\p{L}\p{N}_$]*)/gmu;
+
+/**
+ * The globals a declaration file declares: its functions and variables.
+ *
+ * Read line by line, not with TypeScript's parser, because the native E2E
+ * jobs run this harness from a checkout without `npm ci`, where only Node's
+ * own modules resolve. src/native/main-thread-globals.test.ts holds the
+ * result to what TypeScript's parser reads from the same file.
  */
 export const declaredGlobals = (
   file = MAIN_THREAD_GLOBALS_FILE,
-): readonly string[] => {
-  const source = ts.createSourceFile(
-    file,
-    readFileSync(file, 'utf8'),
-    ts.ScriptTarget.Latest,
-  );
-  return source.statements.flatMap((statement) => {
-    if (ts.isFunctionDeclaration(statement) && statement.name) {
-      return [statement.name.text];
-    }
-    if (ts.isVariableStatement(statement)) {
-      return statement.declarationList.declarations.map((declaration) =>
-        declaration.name.getText(source),
-      );
-    }
-    return [];
-  });
-};
+): readonly string[] => [
+  ...new Set(
+    Array.from(
+      readFileSync(file, 'utf8').matchAll(DECLARATION),
+      ([, name]) => name ?? '',
+    ),
+  ),
+];
 
 /**
  * What the globals page (fixtures/globals.ts) must list on a phone: every

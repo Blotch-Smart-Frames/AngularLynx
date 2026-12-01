@@ -8,8 +8,32 @@ import { REPO_ROOT } from '../../../release/src/packages.ts';
 import {
   declaredGlobals,
   expectedMainThreadGlobals,
+  MAIN_THREAD_GLOBALS_FILE,
   STAND_IN_GLOBALS,
 } from './main-thread-globals.ts';
+
+/**
+ * The globals main-thread-globals.d.ts declares, read with TypeScript's
+ * parser, as packages/runtime/src/tsconfig-shared.test.ts reads them.
+ */
+const parsedGlobals = (): readonly string[] => {
+  const source = ts.createSourceFile(
+    MAIN_THREAD_GLOBALS_FILE,
+    readFileSync(MAIN_THREAD_GLOBALS_FILE, 'utf8'),
+    ts.ScriptTarget.Latest,
+  );
+  return source.statements.flatMap((statement) => {
+    if (ts.isFunctionDeclaration(statement) && statement.name) {
+      return [statement.name.text];
+    }
+    if (ts.isVariableStatement(statement)) {
+      return statement.declarationList.declarations.map((declaration) =>
+        declaration.name.getText(source),
+      );
+    }
+    return [];
+  });
+};
 
 /**
  * The globals page's checks (fixtures/globals.ts), by name, each with the
@@ -48,6 +72,24 @@ describe('the globals page and native/globals.yaml', () => {
     expect(declared).toContain('fetch');
     expect(declared).toContain('console');
     expect(declared).not.toContain('document');
+  });
+
+  it("reads the same globals as TypeScript's parser, each once", () => {
+    expect(declaredGlobals()).toEqual([...new Set(parsedGlobals())]);
+  });
+
+  it("runs with only Node's own modules, as the native jobs run it", () => {
+    // The native E2E jobs run the harness from a checkout without `npm ci`.
+    const imports = readFileSync(
+      path.join(REPO_ROOT, 'packages/e2e/src/native/main-thread-globals.ts'),
+      'utf8',
+    ).matchAll(/^import .* from '([^']+)';$/gm);
+    for (const [, specifier = ''] of imports) {
+      expect(
+        specifier.startsWith('node:') || specifier.startsWith('.'),
+        specifier,
+      ).toBe(true);
+    }
   });
 
   it('checks each global by its own name, as shared code would name it', () => {

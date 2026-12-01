@@ -2689,8 +2689,8 @@ On the background thread (the only one that has it; see "Network APIs" above), L
 - **No `FormData`** — cannot send multipart form data.
 - **No `Blob`** — binary data handling is limited.
 - **No redirect or `keepalive` options** — redirect behavior may differ from web.
-- **Streaming needs a page config flag** — `response.body.getReader()` is experimental and needs `enableFetchAPIStandardStreaming` (next entry).
-- **Server-Sent Events** use `lynx.EventSource`, not a global `EventSource`.
+- **Streaming needs a flag** — `response.body` streams only with `enableFetchAPIStandardStreaming` (see "`fetch` streaming requires an explicit `enableFetchAPIStandardStreaming` flag").
+- **Server-Sent Events** — Lynx's `lynx.EventSource` doesn't work against an ordinary server (same entry). The main thread's `EventSource` is the runtime's own.
 
 ---
 
@@ -3908,11 +3908,21 @@ Background-thread code can still be split normally. This means main-thread bundl
 
 ### What you'd expect (web)
 
-`response.body.getReader()` for streaming fetch responses works out of the box.
+`response.body.getReader()` yields each chunk of a response as it arrives, `XMLHttpRequest` and Angular's `reportProgress` report a download's progress as it goes, and `EventSource` reads server-sent events from any server.
 
 ### What Lynx does
 
-**Streaming body reading** via `response.body.getReader()` is experimental, and Lynx's networking guide says it needs the page config `enableFetchAPIStandardStreaming: true`. Without it, Lynx keeps a non-standard streaming fallback (`lynx_config.yml`), so `response.body` may not support the Readable Streams API. `pluginAngularLynx()` has no option for this flag yet. Additionally, third-party HTTP libraries may need adjustments due to subtle differences in Lynx's fetch implementation compared to the web spec (no CORS, no FormData/Blob, no redirect support).
+Verified on Lynx 4.1.0 (the shells' version), on a Pixel 9 Pro Fold and the iOS Simulator, against a local Node server; source read at the 4.1.0 tag.
+
+- **Lynx's `fetch` buffers the whole body** unless the page config sets `enableFetchAPIStandardStreaming: true`. `lynx.fetch` copies that value into the request's `lynxExtension`, over anything the caller set (`js_libraries/lynx-core/src/lynx/lynx.ts`), so it can't be turned on for one request, and with it every request streams. The fetch module itself (`LynxFetchModule.java`, `LynxFetchModule.m`) reads the flag per request: called directly with `lynxExtension: { enableFetchAPIStandardStreaming: true }`, it resolves with the head and a `lynxExtension.streamingId`, then sends each chunk as a global event under that ID (`{ event: 'onData', data: ArrayBuffer }`, then `onEnd` or `onError`), which only the background thread's `GlobalEventEmitter` receives. Android reads the body 8 KB at a time.
+- **The other mode, `lynxExtension: { useStreaming: true }`, is ByteDance's own:** it expects the body to carry HTTP chunked framing after OkHttp or `URLSession` has already removed it, and fails with `errorStreamingMalformedResponse` on Android and delivers nothing on iOS for any ordinary body. It wins when both flags are set. `lynx.EventSource` always uses it, so it fails the same way, and it also reads each chunk as a whole event, with no reconnection, `retry`, `Last-Event-ID` or `readyState`.
+- **No cancel:** `lynx.fetch` rejects on abort without telling native, and neither platform's HTTP service has a way to cancel a request (Android's `LynxHttpService` has no cancel path; iOS makes a `URLSession` per streaming request and never invalidates it).
+- **Errors go missing.** On Android, an `IOException` while reading a streamed body (the connection drops) escapes OkHttp's `onResponse`, which logs "Callback failure" and sends no `onError` or `onEnd`. On iOS, a streamed request that fails before any response (a refused connection) never calls back: the service resolves only from `didReceiveResponse`, and the error goes to the `streamingId` the JS hasn't been given.
+- **iOS sniffs `text/plain`.** `URLSession` holds back the first 512 bytes of a `text/plain` response without `X-Content-Type-Options: nosniff` to work out its type, so a slow stream of short lines arrives in one piece. `nosniff`, `text/event-stream`, `application/octet-stream`, NDJSON, or 512 bytes up front stream from the first byte. Android has no such delay.
+
+### What AngularLynx does
+
+The main thread's `fetch` streams a response when the request asks for its chunks as it's sent (`network/streaming.ts`): `HttpClient` with download progress (the relay wraps `FetchBackend` in a streaming scope, since `FetchBackend` gives `fetch` nothing to tell it by), an `XMLHttpRequest` with a `progress` listener, a request that accepts `text/event-stream`, `lynxExtension: { enableFetchAPIStandardStreaming: true }`, or `provideFetchStreaming()`. The background thread calls the fetch module with the flag for that request alone, listens under its `streamingId`, and relays each chunk to the main thread as text (decoded across chunk boundaries, for a UTF-8 text type) or base64 (`network/background-fetch.ts`, `background-call.ts`'s `AngularLynx.FetchStream` event); `Response.body` is a `ReadableStream` fed by them. Every other request keeps the single message. `EventSource` is the runtime's own, on that stream (`network/event-source.ts`). Abort stops the relay and errors the body, but the download carries on natively; the two missing errors above aren't reported either. Each chunk cost the Pixel's engine thread about 0.9 ms in the debug shell (200 chunks of 27 bytes: 172–176 ms against 6–11 ms for the same body whole), and its background thread about 1.2 ms; 1 MB in 129 chunks cost what 1 MB whole did (320–344 ms against 283–330 ms), since decoding the base64 dominates both.
 
 ---
 

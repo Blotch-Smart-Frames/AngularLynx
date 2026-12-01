@@ -1,16 +1,22 @@
-import { callOnBackground } from '../background-call';
+import { callOnBackground, listenToFetchStream } from '../background-call';
 import type {
   RelayedBody,
   RelayedRequest,
   RelayedResponse,
+  StreamMessage,
 } from './background-fetch';
 import { base64ToBytes, bytesToBase64 } from './base64';
 import { LynxBlob } from './blob';
 import { blobForURL, decodeDataURL } from './blob-urls';
 import { readBundledAsset, typeOfAsset } from './bundled-asset';
 import { LynxHeaders, type HeadersInit } from './headers';
-import { isDisturbed, LynxReadableStream } from './readable-stream';
+import {
+  isDisturbed,
+  LynxReadableStream,
+  type LynxReadableStreamController,
+} from './readable-stream';
 import { isRelative, isSerializedHttpUrl, nextRelayId } from './relay';
+import { shouldStream } from './streaming';
 import { LynxTextDecoder, LynxTextEncoder } from './text-codec';
 
 /**
@@ -23,10 +29,11 @@ import { LynxTextDecoder, LynxTextEncoder } from './text-codec';
  * through callOnBackground() and builds the `Response` from what comes back
  * (background-fetch.ts has the other half).
  *
- * The whole body arrives at once: Lynx's own `fetch` doesn't stream unless
- * the page sets `enableFetchAPIStandardStreaming`, and the relay carries one
- * message per call. So `response.body` yields one chunk, and a download
- * reports its progress once, when it's done.
+ * A response's body arrives in one piece, one message from the background
+ * thread, unless the request streams (streaming.ts says which do): then the
+ * background thread sends each chunk as Lynx's fetch module delivers it,
+ * and `response.body` yields them as they come, so a download reports its
+ * progress as it goes and server-sent events arrive one by one.
  *
  * Bodies can be strings, `URLSearchParams`, `ArrayBuffer`s, typed arrays and
  * `Blob`s (blob.ts's, which is the main thread's `Blob`), sent with the
@@ -53,6 +60,11 @@ export type RequestInit = {
   redirect?: string;
   referrer?: string;
   referrerPolicy?: string;
+  /**
+   * Lynx's own request options. `enableFetchAPIStandardStreaming: true`
+   * streams the response (see streaming.ts).
+   */
+  lynxExtension?: Record<string, unknown>;
 };
 
 export type ResponseInit = {
@@ -167,6 +179,14 @@ const isStream = (body: unknown): body is LynxReadableStream<Uint8Array> =>
   typeof (body as { getReader?: unknown }).getReader === 'function';
 
 /**
+ * A body that's a stream, as a clone gets it: unlike a stream given to the
+ * constructor, a clone of a network response keeps its own kind.
+ */
+class ExtractedStream {
+  constructor(readonly stream: LynxReadableStream<Uint8Array>) {}
+}
+
+/**
  * What `Request` and `Response` share: the body and the ways to read it.
  */
 abstract class LynxBody {
@@ -234,15 +254,26 @@ abstract class LynxBody {
   }
 
   /**
-   * The body for a clone, which must not share the original's stream.
+   * The body for a clone, which must not share the original's stream: text
+   * or bytes, or for a body that's a stream, one branch of it (`tee()`),
+   * while this body keeps the other.
+   */
+  protected cloneBody(): BodySource | ExtractedStream {
+    this.#assertUnused('clone');
+    if (this.#streamed) {
+      const [mine, theirs] = this.#stream!.tee();
+      this.#stream = mine;
+      return new ExtractedStream(theirs);
+    }
+    return this.#source;
+  }
+
+  /**
+   * The body for a request's clone. A request's body is never a stream
+   * (extractBody refuses one).
    */
   protected cloneSource(): BodySource {
     this.#assertUnused('clone');
-    if (this.#streamed) {
-      throw new TypeError(
-        "Failed to execute 'clone': a body given as a stream can't be cloned on Lynx",
-      );
-    }
     return this.#source;
   }
 
@@ -509,13 +540,19 @@ export class LynxResponse extends LynxBody {
       );
     }
     // A response, unlike a request, can take a stream for its body.
+    const stream =
+      body instanceof ExtractedStream
+        ? body.stream
+        : isStream(body)
+          ? body
+          : undefined;
     const { source, type } =
       body instanceof ExtractedBody
         ? { source: body.source, type: null }
-        : isStream(body)
+        : stream
           ? { source: null, type: null }
           : extractBody(body);
-    super(source, isStream(body) ? body : undefined);
+    super(source, stream);
     this.status = status;
     this.statusText = init.statusText ?? '';
     this.headers = new LynxHeaders(init.headers);
@@ -532,8 +569,9 @@ export class LynxResponse extends LynxBody {
   }
 
   clone(): LynxResponse {
+    const body = this.cloneBody();
     return new LynxResponse(
-      new ExtractedBody(this.cloneSource()),
+      body instanceof ExtractedStream ? body : new ExtractedBody(body),
       {
         status: this.status,
         statusText: this.statusText,
@@ -599,6 +637,112 @@ export class LynxResponse extends LynxBody {
     );
   }
 }
+
+/**
+ * Builds the response to a request that streams, from its head and the
+ * stream its body's chunks go into.
+ *
+ * @param head - The response's head, from the background thread.
+ * @param body - The body, or null for a response that has none.
+ * @returns The response.
+ */
+const streamedResponse = (
+  head: RelayedResponse,
+  body: LynxReadableStream<Uint8Array> | null,
+): LynxResponse =>
+  new LynxResponse(
+    body ?? new ExtractedBody(null),
+    { status: head.status, statusText: head.statusText, headers: head.headers },
+    { url: head.url, redirected: head.redirected, type: 'basic' },
+  );
+
+/** The Fetch Standard's null body statuses, whose responses have no body. */
+const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304]);
+
+/**
+ * Sends a request whose response streams (see streaming.ts), and resolves
+ * with the response once its head arrives. Its body is a stream that gets
+ * each chunk as the background thread sends it, then closes, or errors with
+ * a TypeError if the connection fails.
+ *
+ * Aborting the signal, or canceling the body, stops the chunks: an abort
+ * before the head rejects, after it errors the body with the signal's
+ * reason, as the Fetch Standard says. Lynx's fetch module can't cancel a
+ * request, so the download itself carries on in the background, unread.
+ */
+const streamFetch = (
+  request: LynxRequest,
+  resolve: (response: LynxResponse) => void,
+  reject: (reason: unknown) => void,
+): void => {
+  const { signal } = request;
+  const id = nextRelayId();
+  let controller!: LynxReadableStreamController<Uint8Array>;
+  let settled = false;
+  let encoder: LynxTextEncoder | undefined;
+  // finish() stops this listener, so it hears nothing once the body has
+  // ended or won't be read.
+  const stopListening = listenToFetchStream(id, (message: StreamMessage) => {
+    if ('text' in message) {
+      encoder ??= new LynxTextEncoder();
+      controller.enqueue(encoder.encode(message.text));
+    } else if ('base64' in message) {
+      controller.enqueue(base64ToBytes(message.base64));
+    } else {
+      finish();
+      if ('end' in message) controller.close();
+      else controller.error(new TypeError(message.error));
+    }
+  });
+  const body = new LynxReadableStream<Uint8Array>({
+    start: (c) => {
+      controller = c;
+    },
+    cancel: () => {
+      finish();
+      callOnBackground('abortFetch', id).catch(() => {});
+    },
+  });
+  /**
+   * Stops taking chunks, once the body has ended or won't be read.
+   */
+  const finish = () => {
+    stopListening();
+    signal.removeEventListener('abort', onAbort);
+  };
+  /**
+   * Stops the request: rejects before the head, errors the body after it.
+   * finish() removes this listener, so it never runs once the body has
+   * ended or been canceled.
+   */
+  const onAbort = () => {
+    finish();
+    callOnBackground('abortFetch', id).catch(() => {});
+    if (!settled) {
+      settled = true;
+      reject(signal.reason);
+    } else {
+      controller.error(signal.reason);
+    }
+  };
+  signal.addEventListener('abort', onAbort);
+  callOnBackground('fetchStream', id, request.toRelayed()).then(
+    (head) => {
+      if (settled) return;
+      settled = true;
+      const hasBody =
+        request.method !== 'HEAD' && !NULL_BODY_STATUSES.has(head.status);
+      if (!hasBody) finish();
+      resolve(streamedResponse(head, hasBody ? body : null));
+    },
+    (error: Error) => {
+      if (settled) return;
+      settled = true;
+      finish();
+      reject(new TypeError(error.message));
+    },
+  );
+};
 
 /**
  * The response to a request for a relative URL: for a GET, the file the app
@@ -689,6 +833,10 @@ export const relayFetch = (
     if (local) {
       if (local instanceof LynxResponse) resolve(local);
       else reject(local);
+      return;
+    }
+    if (shouldStream(request, init?.lynxExtension)) {
+      streamFetch(request, resolve, reject);
       return;
     }
     const id = nextRelayId();

@@ -26,7 +26,7 @@ ng test --watch=false   # runs once
 ```
 
 - **The builder.** `ng add` points the `test` target in `angular.json` at `@blotch/angular-lynx-build:unit-test`. It's Angular's own unit-test builder (Vitest), set up for Lynx, so it takes the same options: `include`, `coverage`, `setupFiles`, `providersFile` and the rest.
-- **Test files.** It runs every `*.spec.ts` and `*.test.ts` file. Angular's `TestBed` works too, so the specs that `ng generate service` or `ng generate pipe` writes run as they are.
+- **Test files.** It runs every `*.spec.ts` and `*.test.ts` file. Angular's `TestBed` works too, so the specs that `ng generate service` or `ng generate pipe` writes run as they are. A spec that uses only `TestBed` runs in jsdom, as a web app's does, which has no `EventSource` or `IntersectionObserver`: the runtime gives those to a spec that imports `@blotch/angular-lynx-testing-library`, or the spec stubs them.
 - **Strict templates.** Tests compile ahead of time, like the app, and their templates are checked strictly. A component that uses Lynx elements must import `LYNX_ELEMENTS` from `@blotch/angular-lynx`. Generated components already do.
 
 ## Render a component

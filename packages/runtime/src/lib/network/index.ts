@@ -6,6 +6,7 @@ import {
   revokeObjectURL,
 } from './blob-urls';
 import { LynxDOMException } from './dom-exception';
+import { LynxEventSource } from './event-source';
 import { LynxRequest, LynxResponse, relayFetch } from './fetch';
 import { LynxHeaders } from './headers';
 import { LynxReadableStream } from './readable-stream';
@@ -169,4 +170,19 @@ export const installXMLHttpRequest = (
 ): void => {
   installFetch(target);
   installer(target)('XMLHttpRequest', LynxXMLHttpRequest);
+};
+
+/**
+ * Installs `EventSource` on `target`, Lynx's main thread, where it's missing,
+ * for server-sent events. It reads each stream through `fetch`, so that
+ * comes too (installFetch()).
+ *
+ * Not every app gets it: the build plugin calls ɵenableEventSource() in each
+ * module that names it (see enable.ts). The web preview keeps the browser's.
+ *
+ * @param target - The global object.
+ */
+export const installEventSource = (target: Record<string, unknown>): void => {
+  installFetch(target);
+  installer(target)('EventSource', LynxEventSource);
 };

@@ -209,6 +209,13 @@ describe('enableOnDemand, for the main thread’s globals', () => {
     );
   });
 
+  it('gives EventSource to a module that uses it', () => {
+    const code = `export const events = new EventSource('https://example.com/events');`;
+    expect(enableOnDemand(code, '/app/src/events.ts')).toBe(
+      calls('ɵenableEventSource') + code,
+    );
+  });
+
   it('gives IntersectionObserver to a module that uses it, or compiles @defer (on viewport)', () => {
     const observer = `export const o = new IntersectionObserver(() => {});`;
     expect(enableOnDemand(observer, '/app/src/o.ts')).toBe(

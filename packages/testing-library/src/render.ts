@@ -42,6 +42,7 @@ import {
   ɵenableBlob,
   ɵenableCanvas,
   ɵenableCanvas2D,
+  ɵenableEventSource,
   ɵenableEventTarget,
   ɵenableFetch,
   ɵenableGetRandomValues,
@@ -55,7 +56,7 @@ import {
 } from '@blotch/angular-lynx';
 import { type BoundLynxQueries, type LynxQueries, queries } from './queries.js';
 
-// An app's build gives its main thread fetch, XMLHttpRequest,
+// An app's build gives its main thread fetch, XMLHttpRequest, EventSource,
 // IntersectionObserver, TextEncoder, TextDecoder, ReadableStream, Blob, the
 // canvas and its 2D context, crypto.getRandomValues, structuredClone and
 // EventTarget only where a module names them (the build plugin's
@@ -67,6 +68,7 @@ import { type BoundLynxQueries, type LynxQueries, queries } from './queries.js';
 // Blob, crypto, structuredClone and EventTarget).
 ɵenableFetch();
 ɵenableXMLHttpRequest();
+ɵenableEventSource();
 ɵenableIntersectionObserver();
 ɵenableTextEncoder();
 ɵenableTextDecoder();

@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LynxResponse } from './fetch';
 import { LynxHeaders } from './headers';
+import {
+  LynxReadableStream,
+  type LynxReadableStreamController,
+} from './readable-stream';
+import { setFetchStreaming, shouldStream } from './streaming';
 import { LynxXMLHttpRequest, type XhrEvent } from './xhr';
 
 const URL_ = 'https://example.com/data';
@@ -112,15 +117,19 @@ describe('LynxXMLHttpRequest', () => {
     xhr.send();
     await flush();
 
+    // With a progress listener the response streams, and reports its
+    // progress as the XHR Standard does: the bytes so far, and the
+    // Content-Length, 0 without one.
     expect(events).toEqual([
       'readystatechange:1',
       'loadstart:0/0',
       'readystatechange:2',
       'readystatechange:3',
-      'progress:7/7',
+      'progress:7/0',
+      'progress:7/0',
       'readystatechange:4',
-      'load:7/7',
-      'loadend:7/7',
+      'load:7/0',
+      'loadend:7/0',
     ]);
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe(URL_);
@@ -301,11 +310,262 @@ describe('LynxXMLHttpRequest', () => {
     );
     const xhr = new LynxXMLHttpRequest();
     const loaded: number[] = [];
-    xhr.onprogress = (event) => loaded.push(event.loaded);
+    xhr.onprogress = (event) =>
+      loaded.push(event.loaded, event.total, +event.lengthComputable);
     xhr.open('GET', URL_);
     xhr.send();
     await flush();
-    expect(loaded).toEqual([6]);
+    // A chunk's progress, then the closing one.
+    expect(loaded).toEqual([6, 6, 1, 6, 6, 1]);
+  });
+
+  it('loads a response without a progress listener in one piece, without streaming it, firing the events in the order it always has', async () => {
+    const streamed: boolean[] = [];
+    stubFetch(() => {
+      streamed.push(
+        shouldStream(
+          { url: URL_, method: 'GET', headers: new LynxHeaders() },
+          undefined,
+        ),
+      );
+      return new LynxResponse('{"a":1}', {
+        headers: { 'content-type': 'application/json' },
+      }) as unknown as Response;
+    });
+    const xhr = new LynxXMLHttpRequest();
+    const events: string[] = [];
+    for (const type of ['readystatechange', 'load', 'loadend']) {
+      xhr.addEventListener(type, (event: XhrEvent) =>
+        events.push(
+          type === 'readystatechange'
+            ? `${type}:${xhr.readyState}`
+            : `${type}:${event.loaded}/${event.total}`,
+        ),
+      );
+    }
+    xhr.open('GET', URL_);
+    xhr.send();
+    await flush();
+
+    expect(streamed).toEqual([false]);
+    expect(events).toEqual([
+      'readystatechange:1',
+      'readystatechange:2',
+      'readystatechange:3',
+      'readystatechange:4',
+      'load:7/7',
+      'loadend:7/7',
+    ]);
+  });
+
+  it('streams a response with a progress listener, firing progress as chunks arrive, at most every 50 ms, with the text so far', async () => {
+    vi.useFakeTimers();
+    let controller!: LynxReadableStreamController<Uint8Array>;
+    const streamed: boolean[] = [];
+    stubFetch(() => {
+      streamed.push(
+        shouldStream(
+          { url: URL_, method: 'GET', headers: new LynxHeaders() },
+          undefined,
+        ),
+      );
+      return new LynxResponse(
+        new LynxReadableStream<Uint8Array>({
+          start: (c) => {
+            controller = c;
+          },
+        }),
+        { headers: { 'content-length': '9' } },
+      ) as unknown as Response;
+    });
+    const xhr = new LynxXMLHttpRequest();
+    const seen: string[] = [];
+    xhr.addEventListener('progress', (event: XhrEvent) =>
+      seen.push(`${event.loaded}/${event.total} ${xhr.responseText}`),
+    );
+    xhr.open('GET', URL_);
+    xhr.send();
+    await vi.advanceTimersByTimeAsync(0);
+    const encode = (text: string) => new TextEncoder().encode(text);
+    controller.enqueue(encode('abc'));
+    await vi.advanceTimersByTimeAsync(0);
+    // Within 50 ms of the last: no event, but the text is there.
+    controller.enqueue(encode('def'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(xhr.responseText).toBe('abcdef');
+    await vi.advanceTimersByTimeAsync(60);
+    controller.enqueue(encode('ghi'));
+    await vi.advanceTimersByTimeAsync(0);
+    controller.close();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(streamed).toEqual([true]);
+    expect(seen).toEqual(['3/9 abc', '9/9 abcdefghi', '9/9 abcdefghi']);
+    expect(xhr.readyState).toBe(4);
+    expect(xhr.response).toBe('abcdefghi');
+  });
+
+  it('streams a json or arraybuffer response, and builds its value at the end', async () => {
+    for (const [type, expected] of [
+      ['json', { a: 1 }],
+      ['arraybuffer', [123, 34, 97, 34, 58, 49, 125]],
+    ] as const) {
+      stubFetch();
+      const xhr = new LynxXMLHttpRequest();
+      xhr.responseType = type;
+      xhr.onprogress = () => {};
+      xhr.open('GET', URL_);
+      xhr.send();
+      await flush();
+      expect(
+        type === 'arraybuffer'
+          ? [...new Uint8Array(xhr.response as ArrayBuffer)]
+          : xhr.response,
+      ).toEqual(expected);
+    }
+  });
+
+  it('stops reading a streamed response when aborted', async () => {
+    let controller!: LynxReadableStreamController<Uint8Array>;
+    stubFetch(
+      () =>
+        new LynxResponse(
+          new LynxReadableStream<Uint8Array>({
+            start: (c) => {
+              controller = c;
+            },
+            cancel: () => {
+              canceled = true;
+            },
+          }),
+        ) as unknown as Response,
+    );
+    let canceled = false;
+    const xhr = new LynxXMLHttpRequest();
+    const events = record(xhr);
+    xhr.open('GET', URL_);
+    xhr.send();
+    await flush();
+    controller.enqueue(new TextEncoder().encode('a'));
+    await flush();
+    xhr.abort();
+    controller.enqueue(new TextEncoder().encode('b'));
+    await flush();
+    expect(canceled).toBe(true);
+    expect(events.slice(-3)).toEqual([
+      'readystatechange:4',
+      'abort:0/0',
+      'loadend:0/0',
+    ]);
+  });
+
+  it('reports the Content-Length as the total of a response it loads in one piece', async () => {
+    stubFetch(
+      () =>
+        new LynxResponse('abc', {
+          headers: { 'content-length': '3' },
+        }) as unknown as Response,
+    );
+    const xhr = new LynxXMLHttpRequest();
+    const loads: string[] = [];
+    xhr.onload = (event) => loads.push(`${event.loaded}/${event.total}`);
+    xhr.open('GET', URL_);
+    xhr.send();
+    await flush();
+    expect(loads).toEqual(['3/3']);
+  });
+
+  it('gives a streamed json response that is empty or not JSON a null response', async () => {
+    for (const body of ['', '{not json']) {
+      stubFetch(() => new LynxResponse(body) as unknown as Response);
+      const xhr = new LynxXMLHttpRequest();
+      xhr.responseType = 'json';
+      xhr.onprogress = () => {};
+      xhr.open('GET', URL_);
+      xhr.send();
+      await flush();
+      expect(xhr.readyState).toBe(4);
+      expect(xhr.response).toBeNull();
+    }
+  });
+
+  it('streams a blob response into a Blob of its type, and gives a document, or a blob where there’s no Blob, a null response', async () => {
+    const load = async (
+      type: XMLHttpRequestResponseType,
+      headers: Record<string, string> = {},
+    ) => {
+      // Bytes, which give a response no type of their own.
+      stubFetch(
+        () =>
+          new LynxResponse(new TextEncoder().encode('abc'), {
+            headers,
+          }) as unknown as Response,
+      );
+      const xhr = new LynxXMLHttpRequest();
+      xhr.responseType = type;
+      xhr.onprogress = () => {};
+      xhr.open('GET', URL_);
+      xhr.send();
+      await flush();
+      return xhr.response;
+    };
+
+    const typed = (await load('blob', { 'content-type': 'image/png' })) as Blob;
+    expect(typed.type).toBe('image/png');
+    expect(await typed.text()).toBe('abc');
+    expect(((await load('blob')) as Blob).type).toBe('');
+    expect(await load('document')).toBeNull();
+    vi.stubGlobal('Blob', undefined);
+    expect(await load('blob')).toBeNull();
+  });
+
+  it('ends an aborted streamed response even when canceling its body fails', async () => {
+    let controller!: LynxReadableStreamController<Uint8Array>;
+    stubFetch(
+      () =>
+        new LynxResponse(
+          new LynxReadableStream<Uint8Array>({
+            start: (c) => {
+              controller = c;
+            },
+            cancel: () => Promise.reject(new TypeError('already failed')),
+          }),
+        ) as unknown as Response,
+    );
+    const xhr = new LynxXMLHttpRequest();
+    const events = record(xhr);
+    xhr.open('GET', URL_);
+    xhr.send();
+    await flush();
+    controller.enqueue(new TextEncoder().encode('a'));
+    await flush();
+    xhr.abort();
+    controller.enqueue(new TextEncoder().encode('b'));
+    await flush();
+    expect(events.slice(-2)).toEqual(['abort:0/0', 'loadend:0/0']);
+  });
+
+  it("reports a download's progress once, at the end, with setFetchStreaming('never')", async () => {
+    setFetchStreaming('never');
+    try {
+      stubFetch(
+        () =>
+          new LynxResponse('abcdef', {
+            headers: { 'content-length': '6' },
+          }) as unknown as Response,
+      );
+      const xhr = new LynxXMLHttpRequest();
+      const progress: string[] = [];
+      xhr.onprogress = (event) =>
+        progress.push(`${event.loaded}/${event.total}`);
+      xhr.open('GET', URL_);
+      xhr.send();
+      await flush();
+      expect(progress).toEqual(['6/6']);
+      expect(xhr.response).toBe('abcdef');
+    } finally {
+      setFetchStreaming('auto');
+    }
   });
 
   it('ends with error when the request fails', async () => {

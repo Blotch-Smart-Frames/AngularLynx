@@ -94,7 +94,8 @@ Lynx can make network requests only from the [background thread](/guide/concepts
 - **They're in your app's bundle only when it uses them.** The build looks at the files of your app and its libraries:
   - It adds `fetch` where a file names it (or `Headers`, `Request`, `Response`), or provides `HttpClient` (`provideHttpClient()`, `HttpClientModule`).
   - It adds `XMLHttpRequest` where a file names it or `withXhr()`.
-  - Code that looks either up by a name it builds at runtime finds it missing, unless another file names it. In that case, call `ɵenableFetch()` or `ɵenableXMLHttpRequest()` from `@blotch/angular-lynx` first.
+  - It adds `EventSource` where a file names it.
+  - Code that looks one up by a name it builds at runtime finds it missing, unless another file names it. In that case, call `ɵenableFetch()`, `ɵenableXMLHttpRequest()` or `ɵenableEventSource()` from `@blotch/angular-lynx` first.
 
 ## What's different on a device
 
@@ -103,14 +104,55 @@ Lynx can make network requests only from the [background thread](/guide/concepts
 - **There's no CORS.** A device isn't a browser, so a server doesn't need `Access-Control-Allow-Origin` headers. The web preview is a browser, so it still applies there.
 - **Send strings, JSON, `URLSearchParams`, `ArrayBuffer`s, typed arrays or `Blob`s.** A `Blob` is sent with its type as the `Content-Type`, unless you set one. So a photo from [`LynxImagePicker`](/guide/image-picker) uploads as it is. Lynx has no `FormData`, so send the file itself rather than a form. `responseType: 'blob'` works too.
 - **Calling Lynx's own `fetch` in a [`backgroundFn`](/api/main-thread/background-fn)? Spell `Content-Type` exactly.** Up to Lynx 4.2, header names there are case-sensitive: a request that sets `content-type` gets a second, `text/plain` one, and the server may read either. `response.headers.get()` is case-sensitive too, and a response's header names come lowercase on Android but capitalized on iOS. The `fetch` and `HttpClient` your components use take care of this.
-- **Responses arrive whole.** `response.body` is a `ReadableStream`, but it gives you the whole body in one chunk once the response has ended. So a response that stays open, such as server-sent events, never arrives. Firebase Firestore detects this and switches to long polling by itself.
-- **Progress arrives once.** With `reportProgress`, the download (and, with `withXhr()`, the upload) reports its progress once, when it's complete.
+- **An upload's progress arrives once.** With `withXhr()` and `reportProgress`, the upload reports its progress once, when the response starts: Lynx reports nothing of an upload as it goes. A download's progress arrives as the body does (see [Streaming responses](#streaming-responses)).
 - **A request that never reaches the server fails with status 0**, as on the web. The error says why, for example "Could not connect to the server."
 - **Lynx has no `navigator.onLine`.** Read [`LynxNetwork.online()`](/api/angular-lynx/device/network) to tell the person they're offline, and to load again once they're back.
 - **Don't rely on `statusText`.** On iOS, Lynx reports `OK` for every status. Check `status` instead.
 - **Cookies belong to the host app.** `withCredentials` has no effect: the [host app](/guide/glossary#host-app)'s networking decides which cookies are sent.
 
 The host app has to provide Lynx's HTTP service. Lynx Explorer and the apps [`ng build --platform`](/guide/native-apps/) makes have it. If you [embed](/guide/embedding/) your app in a native app of your own, register it there, as Lynx's [integration guide](https://lynxjs.org/guide/start/integrate-with-existing-apps) shows.
+
+## Streaming responses
+
+A response can arrive as it's sent rather than all at once, as in a browser: `response.body` gives you each chunk as it comes, a download reports its progress as it goes, and `EventSource` gets server-sent events one by one.
+
+```typescript
+// Progress as the body arrives, with HttpClient…
+this.#http
+  .get(url, { observe: 'events', reportProgress: true, responseType: 'text' })
+  .subscribe((event) => {
+    if (event.type === HttpEventType.DownloadProgress) {
+      this.received.set(event.loaded);
+      this.text.set(event.partialText ?? '');
+    }
+  });
+
+// …or httpResource, whose progress() follows it.
+readonly report = httpResource.text(() => ({ url, reportProgress: true }));
+
+// Server-sent events, reconnecting with Last-Event-ID when the stream ends.
+const events = new EventSource('https://api.example.com/events');
+events.addEventListener('price', (event) => this.price.set(event.data));
+```
+
+A streamed response costs more than one that arrives whole: each chunk is a message from the background thread, and on iOS each request opens a connection of its own. So a response streams only when something asks for its chunks, which has to be known when the request is sent:
+
+- **`HttpClient` asks for download progress**: `reportProgress` (or `reportDownloadProgress`), with either backend. `httpResource` with `reportProgress: true` too.
+- **An `XMLHttpRequest` has a `progress` listener** when it's sent. Its `responseText` holds what has arrived so far.
+- **The request accepts `text/event-stream`**, as `EventSource` and the libraries that read server-sent events over `fetch` send.
+- **The request asks for it**, with Lynx's own flag: `fetch(url, { lynxExtension: { enableFetchAPIStandardStreaming: true } })`.
+- **Your app says so**, with `provideFetchStreaming()` from `@blotch/angular-lynx` in its providers: `'always'` streams every request, for a library that reads `response.body` without asking in any of these ways, and a function streams the requests it returns `true` for, such as a streaming API's: `provideFetchStreaming((request) => request.url.startsWith('https://llm.example.com/'))`. It holds while the app's injector does, so in a spec it ends with the `TestBed`.
+
+Any other response arrives whole, as one chunk once it has ended, in one message, which is the cheaper way for the JSON most requests fetch. `provideFetchStreaming('never')` makes every response arrive whole, as they all did before AngularLynx could stream them, with progress reported once at the end. That includes `text/event-stream` responses, so an `EventSource` receives nothing until the server ends the stream; an app that needs live events keeps `'auto'`, the default. All of this is for iOS and Android: in the web preview, `provideFetchStreaming()` changes nothing, and the browser's own `fetch` and `EventSource` stream as they always do.
+
+`EventSource` is AngularLynx's own on iOS and Android, built on the streaming `fetch`, and follows the HTML standard: `event`, `data`, `id` and `retry` fields, messages split across chunks, `readyState`, and reconnection after the stream ends or drops, with the last event's ID as `Last-Event-ID`. A response that isn't a `200` `text/event-stream` closes it for good, with an `error` event. In the web preview it's the browser's. Lynx's own `lynx.EventSource` expects a framing only ByteDance's servers send, so it doesn't work against an ordinary server.
+
+What's different from a browser:
+
+- **iOS holds back the start of a plain-text response.** `URLSession`, which Lynx's iOS HTTP service uses, keeps the first 512 bytes of a `text/plain` response while it works out its type, so a slow stream of short lines arrives in one piece until 512 bytes have come or the response ends. Send `X-Content-Type-Options: nosniff`, or a type it doesn't check, such as `text/event-stream`, `application/x-ndjson` or `application/octet-stream`, and it streams from the first byte. Android has no such delay.
+- **Stopping a response doesn't stop the download.** Aborting the request after its head errors the body with the signal's reason. Canceling `response.body` ends it, so a read after that finishes rather than fails, as the Streams Standard says. Unsubscribing from `HttpClient` and closing the `EventSource` stop the chunks too. Either way, Lynx's HTTP service has no way to cancel a request, so the bytes still download in the background until the server ends the response.
+- **A dropped connection isn't always reported.** If the connection drops halfway through a response, iOS reports it and `EventSource` reconnects; Android's HTTP service stops without a word, so the response neither ends nor fails, and `EventSource` waits. On iOS, a streamed request that can't connect at all (a server that's down) never settles either. Responses that arrive whole report both as failures, on both platforms.
+- **There's no backpressure.** Chunks arrive as fast as the network delivers them, however fast you read them.
 
 ## Test it
 

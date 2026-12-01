@@ -559,7 +559,8 @@
     "xcprivacy",
     "yalc",
     "zoneless",
-    "zoomable"
+    "zoomable",
+    "nosniff"
   ],
   "patterns": [
     {

@@ -62,7 +62,7 @@ On Android, sign in through Apple's web flow with [`LynxWebAuthSession`](/api/an
 
 ## Testing
 
-In the [testing library](/api/testing-library/), the button is iOS's element while the fake Sign in with Apple module is there, as it is by default: `document.querySelector('apple-sign-in-button')` finds it, with its attributes. After [`setAppleSignInAvailable(false)`](/api/testing-library/fakes/accounts#setapplesigninresult), it's the one the runtime draws, whose title `screen.getByText('Sign in with Apple')` finds. `fireEvent.tap()` taps either.
+In the [testing library](/api/testing-library/), the button is iOS's element while the fake Sign in with Apple module is there, as it is by default: `document.querySelector('apple-sign-in-button')` finds it, with its attributes. After [`setAppleSignInAvailable(false)`](/api/testing-library/fakes/accounts#setapplesigninavailable), it's the one the runtime draws, whose title `screen.getByText('Sign in with Apple')` finds. `fireEvent.tap()` taps either.
 
 ## Related
 

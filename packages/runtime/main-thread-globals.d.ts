@@ -200,10 +200,13 @@ interface URLSearchParams {
     callbackfn: (value: string, key: string, parent: URLSearchParams) => void,
     thisArg?: any,
   ): void;
-  entries(): IterableIterator<[string, string]>;
-  keys(): IterableIterator<string>;
-  values(): IterableIterator<string>;
-  [Symbol.iterator](): IterableIterator<[string, string]>;
+  entries(): IterableIterator<[string, string], BuiltinIteratorReturn>;
+  keys(): IterableIterator<string, BuiltinIteratorReturn>;
+  values(): IterableIterator<string, BuiltinIteratorReturn>;
+  [Symbol.iterator](): IterableIterator<
+    [string, string],
+    BuiltinIteratorReturn
+  >;
   toString(): string;
 }
 
@@ -354,7 +357,7 @@ interface QueuingStrategy<T = any> {
 }
 
 interface ReadableStreamDefaultReader<R = any> {
-  readonly closed: Promise<undefined>;
+  readonly closed: Promise<void>;
   cancel(reason?: any): Promise<void>;
   read(): Promise<ReadableStreamReadResult<R>>;
   releaseLock(): void;
@@ -369,10 +372,12 @@ interface ReadableStream<R = any> {
   cancel(reason?: any): Promise<void>;
   getReader(): ReadableStreamDefaultReader<R>;
   tee(): [ReadableStream<R>, ReadableStream<R>];
-  values(options?: { preventCancel?: boolean }): AsyncIterableIterator<R>;
+  values(options?: {
+    preventCancel?: boolean;
+  }): AsyncIterableIterator<R, BuiltinIteratorReturn>;
   [Symbol.asyncIterator](options?: {
     preventCancel?: boolean;
-  }): AsyncIterableIterator<R>;
+  }): AsyncIterableIterator<R, BuiltinIteratorReturn>;
 }
 
 declare var ReadableStream: {
@@ -398,10 +403,13 @@ interface Headers {
     callbackfn: (value: string, key: string, parent: Headers) => void,
     thisArg?: any,
   ): void;
-  entries(): IterableIterator<[string, string]>;
-  keys(): IterableIterator<string>;
-  values(): IterableIterator<string>;
-  [Symbol.iterator](): IterableIterator<[string, string]>;
+  entries(): IterableIterator<[string, string], BuiltinIteratorReturn>;
+  keys(): IterableIterator<string, BuiltinIteratorReturn>;
+  values(): IterableIterator<string, BuiltinIteratorReturn>;
+  [Symbol.iterator](): IterableIterator<
+    [string, string],
+    BuiltinIteratorReturn
+  >;
 }
 
 declare var Headers: {

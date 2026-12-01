@@ -195,6 +195,21 @@ const DISALLOWED: Record<string, { code: string; error: string }> = {
     code: `new Headers(new Map([['Accept', 'text/plain']]));`,
     error: `is not assignable to parameter of type`,
   },
+  "an iterator's completion value": {
+    code: `const key: string = new URLSearchParams().keys().next().value;`,
+    error: `is not assignable to type 'string'`,
+  },
+  "an async iterator's completion value": {
+    code: `const chunk = async (stream: ReadableStream<string>) => {
+  const value: string = (await stream.values().next()).value;
+  return value;
+};`,
+    error: `is not assignable to type 'string'`,
+  },
+  "a reader's closed promise as undefined": {
+    code: `const done: Promise<undefined> = new ReadableStream().getReader().closed;`,
+    error: `is not assignable to type 'Promise<undefined>'`,
+  },
   'ReadableStream.from': {
     code: `ReadableStream.from([1]);`,
     error: `Property 'from' does not exist`,

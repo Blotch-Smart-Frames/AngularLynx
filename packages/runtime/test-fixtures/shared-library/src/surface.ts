@@ -80,6 +80,8 @@ export const surface = async (signal: AbortSignal): Promise<unknown[]> => {
   const one: string | null = params.get('a');
   const entries = [...params, ...params.entries()];
   const keys = [...params.keys(), ...params.values()];
+  // An iterator that has finished has no value.
+  const firstKey: string | undefined = params.keys().next().value;
 
   const encoded: string = btoa('hi');
   const decoded: string = atob(encoded);
@@ -115,6 +117,7 @@ export const surface = async (signal: AbortSignal): Promise<unknown[]> => {
   });
   const [left, right] = stream.tee();
   const reader = left.getReader();
+  const closed: Promise<void> = reader.closed;
   const chunk = await reader.read();
   // The DOM lets a finished read carry a value, typed as the chunk's.
   let rest = chunk.done ? chunk.value : undefined;
@@ -122,6 +125,12 @@ export const surface = async (signal: AbortSignal): Promise<unknown[]> => {
   parts.push(String(rest.length));
   reader.releaseLock();
   for await (const piece of right) parts.push(String(piece.length));
+  // A finished stream's iterator has no value.
+  const closedStream = new ReadableStream<string>({
+    start: (closing) => closing.close(),
+  });
+  const nextPiece: string | undefined = (await closedStream.values().next())
+    .value;
 
   const headers = new Headers({ Accept: 'application/json' });
   new Headers([['Accept', 'text/plain']]);
@@ -195,6 +204,9 @@ export const surface = async (signal: AbortSignal): Promise<unknown[]> => {
     one,
     entries,
     keys,
+    firstKey,
+    closed,
+    nextPiece,
     decoded,
     code,
     progress,

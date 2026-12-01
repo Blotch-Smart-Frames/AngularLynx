@@ -102,7 +102,7 @@ type BluetoothState =
   | 'poweredOn';
 ```
 
-Where Bluetooth stands, kept up to date as the person turns it on or off or answers the permission prompt. Reading it never asks for permission.
+Where Bluetooth stands, kept up to date as the person turns it on or off or answers the permission prompt, and read again each time the app comes back to the front, since the person can allow it in Settings meanwhile. Reading it never asks for permission.
 
 | State          | Meaning                                                                                                                                                                                      |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

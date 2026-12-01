@@ -3431,8 +3431,9 @@ export class LynxWebGL2RenderingContext {
 }
 
 // Declaration merging gives the class the constants' types, which only an
-// interface can do.
-// oxlint-disable-next-line typescript/consistent-type-definitions -- interface required for declaration merging
+// interface can do. oxlint reports the merge on both halves since 1.96; the
+// class's comment explains why it's safe here.
+// oxlint-disable-next-line typescript/consistent-type-definitions, typescript/no-unsafe-declaration-merging -- interface required for declaration merging; the constants are assigned to the prototype in the constructor
 export interface LynxWebGL2RenderingContext extends Readonly<typeof GL> {}
 
 /**

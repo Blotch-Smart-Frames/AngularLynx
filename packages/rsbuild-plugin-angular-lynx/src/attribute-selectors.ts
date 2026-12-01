@@ -265,15 +265,18 @@ const rewriteSelector = (selector: selectorParser.Selector): void => {
     // `html[data-theme='dark']` stand for the page, where the root
     // component's host binds its attributes. Both markers at once
     // (`html:root`) are still one page, and `page` takes the place of a
-    // universal selector (`*:root`). A namespaced one (`*|*:root`) keeps
-    // the compound as written, as a namespaced `html` does.
+    // universal selector (`*:root`). A compound with a namespaced type or
+    // universal selector (`*|*:root`, `*|html:root`) stays as written.
     if (attribute.parent === selector) {
       const compound = compoundOf(selector, attribute);
       const roots = compound.filter(isDocumentRoot);
       const universals = compound.filter((node) => node.type === 'universal');
+      const named = compound.filter(
+        (node) => node.type === 'universal' || node.type === 'tag',
+      );
       if (
         roots.length &&
-        universals.every((universal) => namespaceOf(universal) === undefined)
+        named.every((node) => namespaceOf(node) === undefined)
       ) {
         const replaced = [...roots, ...universals];
         const page = selectorParser.tag({ value: 'page' });

@@ -148,6 +148,9 @@ describe('rewriteAttributeSelectors', () => {
     expect(rewriteAttributeSelectors('svg|*:root[data-x]')).toBe(
       'svg|*:root._ngattr_data-x',
     );
+    expect(rewriteAttributeSelectors('*|html:root[data-x]')).toBe(
+      '*|html:root._ngattr_data-x',
+    );
   });
 
   it('leaves a root without an attribute selector to the other rewrites', () => {

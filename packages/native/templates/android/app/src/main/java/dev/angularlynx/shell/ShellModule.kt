@@ -9,7 +9,10 @@ import android.util.Log
 import androidx.core.os.HandlerCompat
 import com.lynx.jsbridge.LynxMethod
 import com.lynx.jsbridge.LynxModule
+import com.lynx.react.bridge.JavaOnlyArray
 import com.lynx.tasm.LynxEnv
+import java.nio.ByteBuffer
+import java.security.SecureRandom
 
 /**
  * Native module the AngularLynx runtime calls as
@@ -73,6 +76,14 @@ import com.lynx.tasm.LynxEnv
  * as the iOS harness does with the two signposts. The clock is in the
  * message, rather than taken from logcat's timestamps, because those are
  * wall-clock time, which an emulator steps when it syncs with its host.
+ *
+ * `getRandomValues(byteLength)` returns that many bytes from the system's
+ * secure random generator (`SecureRandom`), as 32-bit words with the byte
+ * count last (wordsFromBytes in ModuleBytes.kt). It's what
+ * `crypto.getRandomValues()` fills arrays from on Lynx's main thread, which
+ * has no secure source of its own, so the runtime calls it synchronously
+ * there, through main-thread modules (random-values.ts in
+ * `packages/runtime`).
  */
 class ShellModule(context: Context, param: Any?) : LynxModule(context, param) {
     private val host = param as Host
@@ -129,6 +140,15 @@ class ShellModule(context: Context, param: Any?) : LynxModule(context, param) {
         Log.i(NAME, "Mark $name at $at ns")
     }
 
+    // On the calling thread, Lynx's engine thread: SecureRandom is
+    // thread-safe, and the runtime waits for the answer.
+    @LynxMethod
+    fun getRandomValues(byteLength: Int): JavaOnlyArray {
+        val bytes = ByteArray(byteLength.coerceIn(0, MAX_RANDOM_BYTES))
+        secureRandom.nextBytes(bytes)
+        return wordsFromBytes(ByteBuffer.wrap(bytes), bytes.size)
+    }
+
     @LynxMethod
     fun collectGarbage() {
         main.post { LynxEnv.inst().trimMemory(MEMORY_PRESSURE_MODERATE) }
@@ -136,6 +156,13 @@ class ShellModule(context: Context, param: Any?) : LynxModule(context, param) {
 
     companion object {
         const val NAME = "AngularLynxShell"
+
+        // The most bytes one call returns: the most crypto.getRandomValues()
+        // fills at once.
+        const val MAX_RANDOM_BYTES = 65536
+
+        // One generator for every call, seeded by the system.
+        private val secureRandom = SecureRandom()
         const val BACK_EVENT = "angularLynxBack"
 
         // Android's predictive back gesture as it goes (see MainActivity's

@@ -14,6 +14,7 @@ Lynx doesn't provide some APIs that Angular relies on. AngularLynx adds them bef
 - `ReadableStream`, `TextEncoder`, `TextDecoder` (UTF-8 only), `atob()`, `btoa()`, `DOMException`
 - `Blob`, `URL.createObjectURL()`, `ProgressEvent`
 - `IntersectionObserver`, from Lynx's own visibility checks: see [Detect when elements are visible](/guide/exposure#use-intersectionobserver)
+- `structuredClone()`, `EventTarget` and `crypto.getRandomValues()`: see [Copies, events and random numbers](#copies-events-and-random-numbers)
 - For drawing in a [`<canvas>`](/api/elements/canvas):
   - `document.createElement('canvas')` and `OffscreenCanvas`: canvases off the page, with a 2D or WebGL2 context
   - `Path2D`, `ImageData`, `createImageBitmap()`, `ImageBitmap`
@@ -24,7 +25,7 @@ Lynx doesn't provide some APIs that Angular relies on. AngularLynx adds them bef
 
 ### Added only when used
 
-`fetch`, `XMLHttpRequest`, `IntersectionObserver`, `ReadableStream`, `TextEncoder`, `TextDecoder` and `Blob` come only into apps that use them. Lynx loads all of an app's code into memory, whether it runs or not.
+`fetch`, `XMLHttpRequest`, `IntersectionObserver`, `ReadableStream`, `TextEncoder`, `TextDecoder`, `Blob`, `structuredClone()`, `EventTarget` and `crypto.getRandomValues()` come only into apps that use them. Lynx loads all of an app's code into memory, whether it runs or not.
 
 The build adds each where a file of your app or its libraries names it, or names an API that uses it:
 
@@ -36,7 +37,7 @@ The build adds each where a file of your app or its libraries names it, or names
 - `fetch` brings `ReadableStream`, `TextEncoder`, `TextDecoder` and `Blob` too, for reading a response
 - `LynxImagePicker` brings `Blob`
 
-**A name built at runtime isn't seen.** Code that reaches one as `globalThis['fe' + 'tch']` finds it missing, unless another file names it. Write the name out, or call its enable function from `@blotch/angular-lynx` first: `ɵenableFetch()`, `ɵenableXMLHttpRequest()`, `ɵenableIntersectionObserver()`, `ɵenableReadableStream()`, `ɵenableTextEncoder()`, `ɵenableTextDecoder()` or `ɵenableBlob()`.
+**A name built at runtime isn't seen.** Code that reaches one as `globalThis['fe' + 'tch']` finds it missing, unless another file names it. Write the name out, or call its enable function from `@blotch/angular-lynx` first: `ɵenableFetch()`, `ɵenableXMLHttpRequest()`, `ɵenableIntersectionObserver()`, `ɵenableReadableStream()`, `ɵenableTextEncoder()`, `ɵenableTextDecoder()`, `ɵenableBlob()`, `ɵenableStructuredClone()`, `ɵenableEventTarget()` or `ɵenableGetRandomValues()`.
 
 The drawing APIs come the same way. See [`<canvas>`](/api/elements/canvas).
 
@@ -50,6 +51,33 @@ The build also adds small `document`, `window` and `navigator` objects. They are
 - **`document` and `window` can be listened on.** They hear touches anywhere on screen. See [`document:`, `window:` and `body:` listeners](/api/angular-lynx/element-events#document-window-and-body-listeners).
 - **`window` hears `resize`.** `window.innerWidth` and `window.innerHeight` are the screen's size.
 - **`Event` and `CustomEvent` are there**, for code that dispatches events of its own.
+
+### Copies, events and random numbers
+
+These work as they do in a browser, on the main thread, where your Angular code runs:
+
+- **`structuredClone(value)`** copies a value deeply, as the browser does: objects and arrays, `Map`, `Set`, `Date`, `RegExp`, `ArrayBuffer` and typed arrays, errors, and cycles. A class instance comes back as a plain object. A function or a symbol throws a `DataCloneError`.
+- **`EventTarget`** can be made with `new EventTarget()` or extended, to give an object of your own events. `once`, `signal` and `handleEvent` work as in the browser.
+- **`crypto.getRandomValues()`** fills an array from the phone's secure random generator. It's there in the apps `ng build --platform` makes, and with `ng serve --platform`. [Lynx Explorer](/guide/glossary#lynx-explorer) has no secure random source the main thread can use, so there it's missing, and the console says so.
+
+```ts
+export class CartStore extends EventTarget {
+  #items: Item[] = [];
+
+  add(item: Item): void {
+    this.#items.push(item);
+    this.dispatchEvent(
+      new CustomEvent('change', { detail: structuredClone(this.#items) }),
+    );
+  }
+}
+
+const id = crypto.getRandomValues(new Uint8Array(16));
+```
+
+On a device, `structuredClone(value, { transfer: [buffer] })` copies the buffer and leaves the original as it is: Lynx's engine can't empty one, as a browser does.
+
+`crypto.randomUUID()` still isn't secure, so use `getRandomValues()` for anything secret. The [background thread](/guide/concepts/threads) has none of the three.
 
 ## What's missing, and what to use instead
 
@@ -138,13 +166,12 @@ const name = ['to', 'Sorted'].join('');
 
 These are still missing, because they need the engine itself, or they're browser APIs rather than JavaScript:
 
-| Missing                                                          | Use instead                                        |
-| ---------------------------------------------------------------- | -------------------------------------------------- |
-| The `d` and `v` regular expression flags                         | Patterns without them                              |
-| `new Error(message, { cause })`                                  | Set `error.cause` after creating the error         |
-| `JSON.rawJSON()`, and `context.source` in a `JSON.parse` reviver | Not available                                      |
-| Resizable `ArrayBuffer`s, `transfer()`, `Float16Array`           | Not available                                      |
-| `structuredClone(value)`                                         | `JSON.parse(JSON.stringify(value))` for plain data |
+| Missing                                                          | Use instead                                |
+| ---------------------------------------------------------------- | ------------------------------------------ |
+| The `d` and `v` regular expression flags                         | Patterns without them                      |
+| `new Error(message, { cause })`                                  | Set `error.cause` after creating the error |
+| `JSON.rawJSON()`, and `context.source` in a `JSON.parse` reviver | Not available                              |
+| Resizable `ArrayBuffer`s, `transfer()`, `Float16Array`           | Not available                              |
 
 :::warning A missing method can blank the whole screen
 If a template or a `computed()` calls something that's missing, the render fails, and nothing on screen updates. The error is "not a function" or "is not defined". It's not about signals.

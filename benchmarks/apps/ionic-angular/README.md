@@ -16,15 +16,16 @@ each one is native code in the app.
 ## Versions
 
 Every dependency is pinned to an exact version in `package.json`, and `package-lock.json` holds
-the rest; `ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` pins
-Capacitor's Swift package. The ones that matter:
+the rest. Since Capacitor 9, the iOS project's Swift packages are the npm packages themselves
+(`ios/App/CapApp-SPM/Package.swift`, which `cap sync` writes, points at `node_modules`), so the
+lockfile pins them too. The ones that matter:
 
 | Package | Version |
 | --- | --- |
 | `@ionic/angular`, `@ionic/core` | 9.0.14 |
-| `@capacitor/core`, `@capacitor/ios`, `@capacitor/cli`, `capacitor-swift-pm` | 8.6.3 |
-| `@capacitor/preferences` | 8.0.1 |
-| `@capacitor/status-bar` | 8.0.4 |
+| `@capacitor/core`, `@capacitor/ios`, `@capacitor/cli` | 9.0.0 |
+| `@capacitor/preferences` | 9.0.2 |
+| `@capacitor/status-bar` | 9.0.2 |
 | `@angular/core`, `@angular/common`, `@angular/router`, `@angular/cdk`, `@angular/build` | 22.3.0 |
 | `@tanstack/angular-query-experimental` | 5.107.2 |
 | `ionicons` | 8.1.1 |
@@ -42,7 +43,7 @@ Capacitor's Swift package. The ones that matter:
 | zustand + AsyncStorage `persist` | `@capacitor/preferences` (UserDefaults) holding the favourites as JSON, in a signal (`src/app/data/favourites.ts`) |
 | expo-image with the Pokéball placeholder | an `<img>`, the logo shown until it fires `load` (`src/app/components/pokemon-image.ts`) |
 | SVG icons through react-native-svg-transformer | the same SVGs (`src/assets/icons`), through `<ion-icon [src]>`, which fills them with the text color |
-| `modules/app-startup-module` | a Capacitor plugin in the app (`ios/App/App/AppStartupPlugin.swift`), registered by the app's bridge view controller (`ios/App/App/ViewController.swift`, which `SceneDelegate.swift` makes the window's root) and called through `registerPlugin()` (`src/app/startup/app-startup.ts`) |
+| `modules/app-startup-module` | a Capacitor plugin in the app (`ios/App/App/AppStartupPlugin.swift`), registered by the app's bridge view controller (`ios/App/App/ViewController.swift`, which `CapacitorView.swift` returns as the SwiftUI app's root) and called through `registerPlugin()` (`src/app/startup/app-startup.ts`) |
 
 ## Marks
 
@@ -125,7 +126,7 @@ xcrun devicectl device install app --device <device UDID> \
 
 ### Android
 
-`npm install @capacitor/android@8.6.3` (it isn't a dependency, since the benchmark is iOS-only), then
+`npm install @capacitor/android@9.0.0` (it isn't a dependency, since the benchmark is iOS-only), then
 `npx cap add android`, then a release build in Android Studio. The benchmark doesn't run Android
 yet, and this app has no Android project.
 

@@ -295,10 +295,10 @@ export type {
 } from './lib/linking';
 export { LynxNativeModule } from './lib/native-module';
 export { LynxNetwork } from './lib/network-status';
-export {
-  setFetchStreaming,
-  type FetchStreaming,
-  type FetchStreamingRule,
+export { provideFetchStreaming } from './lib/network/provide-fetch-streaming';
+export type {
+  FetchStreaming,
+  FetchStreamingRule,
 } from './lib/network/streaming';
 export { LynxPortal, PortalRef } from './lib/portal';
 export type { PortalConfig } from './lib/portal';

@@ -544,14 +544,18 @@ describe('LynxEventSource', () => {
     expect(seen).toEqual(['open', 'message: a']);
   });
 
-  it('keeps the target an event already has', () => {
-    const source = new LynxEventSource(URL_);
-    const other = {};
+  it('makes each source the target of its own dispatch, as the DOM does', () => {
+    const first = new LynxEventSource(URL_);
+    const second = new LynxEventSource(URL_);
     const targets: unknown[] = [];
-    source.onmessage = (event) => targets.push(event.target);
-    source.dispatchEvent({ type: 'message', target: other } as never);
-    expect(targets).toEqual([other]);
-    source.close();
+    first.onmessage = (event) => targets.push(event.target);
+    second.onmessage = (event) => targets.push(event.target);
+    const event = new MessageEvent('message', { data: 'x' });
+    first.dispatchEvent(event);
+    second.dispatchEvent(event);
+    expect(targets).toEqual([first, second]);
+    first.close();
+    second.close();
   });
 
   it('neither announces nor reconnects when closed as the connection drops', async () => {

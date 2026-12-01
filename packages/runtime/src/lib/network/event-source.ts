@@ -170,9 +170,9 @@ export class LynxEventSource {
   dispatchEvent(event: { type: string }): boolean {
     // The listeners' dispatch sets these too, but `on<type>` runs first. A
     // platform Event has them as getters, which only a definition shadows.
-    if ((event as { target?: unknown }).target == null) {
-      setEventProperty(event, 'target', this);
-    }
+    // Nothing propagates to an EventSource, so each dispatch is its own
+    // target's, as the DOM sets it, even for an event dispatched before.
+    setEventProperty(event, 'target', this);
     setEventProperty(event, 'currentTarget', this);
     const handler = (this as any)[`on${event.type}`];
     // `on<type>` runs among the listeners, in the order it was set; set

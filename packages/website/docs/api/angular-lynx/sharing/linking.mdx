@@ -130,15 +130,30 @@ Rejects with a [`LinkingError`](#linkingerror): `unavailable` in the web preview
   template: `
     @if (bluetooth.state() === 'unauthorized') {
       <text>Blotch needs Bluetooth to find your Frame.</text>
-      <view (bindtap)="linking.openAppSettings()">
-        <text>Open Settings</text>
-      </view>
+      @if (askedAgain()) {
+        <view (bindtap)="linking.openAppSettings()">
+          <text>Open Settings</text>
+        </view>
+      } @else {
+        <view (bindtap)="askAgain()">
+          <text>Allow Bluetooth</text>
+        </view>
+      }
     }
   `,
 })
 export class FindFrame {
   protected readonly bluetooth = inject(LynxBluetooth);
   protected readonly linking = inject(LynxLinking);
+  // Android asks once more after a first refusal, so ask again before
+  // offering Settings. Where the system no longer asks, as on iOS after a
+  // refusal, requestPermission() answers at once.
+  protected readonly askedAgain = signal(false);
+
+  protected async askAgain(): Promise<void> {
+    await this.bluetooth.requestPermission();
+    this.askedAgain.set(true);
+  }
 }
 ```
 

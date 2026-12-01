@@ -25,7 +25,7 @@ rest of the tree.
 | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | Flutter (stable), Impeller                                                                                                  | 3.50.1 (framework `ae9b586f34`, engine `4d35714800`) |
 | Dart                                                                                                                        | 3.14.0                                               |
-| `material_ui`, `cupertino_ui` (Flutter's Material and Cupertino widgets, packages since `flutter create` began adding them) | 1.11.1, 1.1.7                                        |
+| `material_ui`, `cupertino_ui` (Flutter's Material and Cupertino widgets, packages since `flutter create` began adding them) | 1.12.0, 1.1.7                                        |
 | `http`                                                                                                                      | 1.6.0                                                |
 | `shared_preferences` (`shared_preferences_foundation` on iOS)                                                               | 2.5.6 (2.6.2)                                        |
 | `flutter_svg`                                                                                                               | 2.5.1                                                |

@@ -2,7 +2,7 @@
 
 ## The Problem
 
-Lynx apps run on-device (iPhone/Android via Lynx Explorer). There is no browser console, no DevTools, no `console.log` visible panel. You must use alternative approaches to see logs and errors.
+Lynx apps run on-device (iPhone/Android via Lynx Explorer). `console.log()` works, but there's no console panel on the phone: `console.*` output goes to Lynx's log, which Lynx DevTool's console shows for Lynx Explorer and `adb logcat` (tag `lynx`) shows on Android. A `--platform` build has no DevTool. The main thread's `console` has `log`, `info`, `warn`, `error`, `debug`, `time`, `timeEnd`, `group`, `groupEnd`, `table` and `count`, but no `trace`, `assert` or `dir`, and Lynx reports each `console.error()` to the host app as an error (`AngularLynxShell: Lynx error` in logcat). To see logs while `ng serve` runs, use `LynxLogger`.
 
 ## LynxLogger
 

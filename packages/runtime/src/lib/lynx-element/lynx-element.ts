@@ -2447,7 +2447,28 @@ export class LynxElement implements BaseLynxElement {
     const selectors = attributeSelectorsOf(name);
     if (selectors !== undefined) {
       for (const entry of selectors) {
-        this.setRuntimeClass(entry[0], matchesAttributeSelector(entry, value));
+        const on = matchesAttributeSelector(entry, value);
+        // A wrapper made for an element it didn't build, as querySelector()
+        // makes for a static block's, doesn't know native's classes (see
+        // #nativeClasses), so a class it never gave may be there: it's taken
+        // off native's list itself.
+        if (
+          !this.setRuntimeClass(entry[0], on) &&
+          !on &&
+          this.#nativeClasses === false
+        ) {
+          this.removeClass(entry[0]);
+        }
+      }
+      // A selector on `src` made it a name the fast path above leaves to
+      // this one, which must still give an <image> an object URL's Blob.
+      if (
+        this.tagName === 'image' &&
+        (name === 'src' || name === 'placeholder') &&
+        typeof value === 'string' &&
+        value.startsWith('blob:')
+      ) {
+        value = dataURLForObjectURL(value) ?? value;
       }
     }
     // HTML's `hidden`, as `[hidden]="!open()"` or a bare `hidden` sets it.

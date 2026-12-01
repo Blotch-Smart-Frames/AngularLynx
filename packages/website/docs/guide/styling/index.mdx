@@ -213,11 +213,11 @@ Lynx's CSS engine matches no attribute selector, so the build turns each into a 
 <view [attr.aria-expanded]="open()"><view class="chevron"></view></view>
 ```
 
-- **Every operator works:** `[a]`, `[a=v]`, `[a~=v]`, `[a|=v]`, `[a^=v]`, `[a$=v]`, `[a*=v]` and the `i` flag, in global and component styles, and inside `:not()`.
+- **Every operator works:** `[a]`, `[a=v]`, `[a~=v]`, `[a|=v]`, `[a^=v]`, `[a$=v]`, `[a*=v]` and the `i` flag, in global and component styles, and inside a `:not()` of compounds, such as `:not([disabled])`.
 - **`:root` and `html` are the page.** Bind the attribute on the root component's host, which is the page: `host: { '[attr.data-theme]': 'theme()' }`.
 - **A changing attribute restyles at once,** with the descendants a combinator matches.
 - **A property binding of `false`** (`[disabled]="false"`) counts as no attribute, as a browser's boolean properties do.
-- **Some stay as written,** with a build warning naming the selector and the file: one inside `:is()`, `:where()` or `:has()`, one with a namespace, and `[class]`, `[style]` and `[id]`. Use a class there.
+- **Some stay as written,** with a build warning naming the selector and the file: one inside `:is()`, `:where()` or `:has()`, one inside a `:not()` with a combinator in it (`:not(.list [hidden])`), one with a namespace, and `[class]`, `[style]` and `[id]`. Use a class there.
 
 To leave the CSS as written, set the `attributeSelectors` build option to `false` in `angular.json` (or the plugin's `attributeSelectors` option). Attribute selectors then match nothing on iOS and Android.
 

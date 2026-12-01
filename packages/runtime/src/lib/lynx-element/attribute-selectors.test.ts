@@ -5,6 +5,8 @@
 // is set before the first element is made, as the build prepends it to the
 // main-thread script: setAttribute reads which names it lists once each.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { LynxBlob } from '../network/blob';
+import { createObjectURL, revokeObjectURL } from '../network/blob-urls';
 import type { ElementRef } from '../types/lynx';
 import {
   type AttributeSelectorEntry,
@@ -72,6 +74,8 @@ const INDEX: Record<string, AttributeSelectorEntry[]> = {
     ['_ngattr_data-state_Eopen', '=', 'open'],
   ],
   'data-tone': [['_ngattr_data-tone_Pwarn_I', '^=', 'warn', 1]],
+  src: [['_ngattr_src']],
+  placeholder: [['_ngattr_placeholder']],
 };
 
 const view = (): LynxElement => {
@@ -150,6 +154,13 @@ describe('matchesAttributeSelector', () => {
     expect(match(['c', '^=', 'WARN', 1], 'warning')).toBe(true);
   });
 
+  it('folds only ASCII letters with the i flag, as CSS does', () => {
+    expect(match(['c', '=', 'É', 1], 'é')).toBe(false);
+    expect(match(['c', '=', 'Éa', 1], 'ÉA')).toBe(true);
+    // A Unicode-aware lower-casing would fold the Kelvin sign into `k`.
+    expect(match(['c', '=', 'k', 1], '\u212a')).toBe(false);
+  });
+
   it('lists the classes of the conditions a value meets', () => {
     expect(attributeSelectorClasses(INDEX['data-state']!, 'open')).toEqual([
       '_ngattr_data-state',
@@ -215,6 +226,52 @@ describe('LynxElement.setAttribute', () => {
     expect(classesOf(el)).toEqual(['btn', 'primary', '_ngattr_disabled']);
     el.removeAttribute('disabled');
     expect(classesOf(el)).toEqual(['btn', 'primary']);
+  });
+
+  it("still gives an <image> an object URL's Blob when a selector names `src`", () => {
+    const url = createObjectURL(
+      new LynxBlob([new Uint8Array([0xff, 0xd8])], { type: 'image/jpeg' }),
+    );
+    const el = view();
+    el.tagName = 'image';
+    el.setAttribute('src', url);
+    revokeObjectURL(url);
+    expect(log).toContainEqual([
+      'setAttribute',
+      'src',
+      'data:image/jpeg;base64,/9g=',
+    ]);
+    expect(classesOf(el)).toEqual(['_ngattr_src']);
+
+    // Its placeholder too, and only an <image>'s, and only an object URL.
+    const placeholder = createObjectURL(
+      new LynxBlob([new Uint8Array([0xff, 0xd8])], { type: 'image/jpeg' }),
+    );
+    el.setAttribute('placeholder', placeholder);
+    el.setAttribute('src', 'https://example.com/a.png');
+    el.setAttribute('src', 'blob:lynx/unknown');
+    const other = view();
+    other.setAttribute('src', placeholder);
+    revokeObjectURL(placeholder);
+    expect(log.filter(([call]) => call === 'setAttribute').slice(1)).toEqual([
+      ['setAttribute', 'placeholder', 'data:image/jpeg;base64,/9g='],
+      ['setAttribute', 'src', 'https://example.com/a.png'],
+      ['setAttribute', 'src', 'blob:lynx/unknown'],
+      ['setAttribute', 'src', placeholder],
+    ]);
+  });
+
+  it('takes a class off an element whose wrapper never gave it, as a static block’s', () => {
+    // A static block builds its elements with their classes and no wrapper;
+    // querySelector() later makes one, which doesn't know native's classes.
+    const native = makeEl();
+    native.classes = ['box', '_ngattr_aria-expanded_Etrue'];
+    const el = new LynxElement(native as unknown as ElementRef);
+    el.tagName = 'view';
+    el.setAttribute('aria-expanded', 'false');
+    expect(native.classes).toEqual(['box']);
+    el.setAttribute('aria-expanded', 'true');
+    expect(native.classes).toEqual(['box', '_ngattr_aria-expanded_Etrue']);
   });
 
   it('adds no class for an attribute no selector names', () => {

@@ -520,7 +520,10 @@ export const styleIndexOf = (stylesheets: readonly string[]): StyleIndex => {
   if (attributeClasses.size) {
     // By name, then class, so the index doesn't change with the order the
     // stylesheets come in.
-    const attributes: Record<string, AttributeSelectorEntry[]> = {};
+    // Without a prototype, so an attribute named `constructor` or
+    // `toString` starts a list of its own rather than finding Object's.
+    const attributes: Record<string, AttributeSelectorEntry[]> =
+      Object.create(null);
     for (const [name, entry] of [...attributeClasses.values()].sort(
       ([a, x], [b, y]) => (a + ' ' + x[0] < b + ' ' + y[0] ? -1 : 1),
     )) {

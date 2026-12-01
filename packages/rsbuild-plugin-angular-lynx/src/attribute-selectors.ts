@@ -92,7 +92,10 @@ const decode = (encoded: string): string | null => {
     if (!/^[0-9a-f]+$/.test(digits) || digits.length !== (wide ? 6 : 2)) {
       return null;
     }
-    text += String.fromCodePoint(Number.parseInt(digits, 16));
+    const code = Number.parseInt(digits, 16);
+    // Six hex digits reach past Unicode, which String.fromCodePoint throws on.
+    if (code > 0x10ffff) return null;
+    text += String.fromCodePoint(code);
     index += wide ? 8 : 3;
   }
   return text;
@@ -177,18 +180,22 @@ const reasonToKeep = (attribute: selectorParser.Attribute): string | null => {
   }
   const container = attribute.parent?.parent;
   if (container?.type === 'root') return null;
-  // `:not([x])` and `:not(.a[x])`: Lynx matches `:not()` of a compound.
+  // `:not([x])` and `:not(.a[x], .b)`: Lynx matches `:not()` of compounds.
+  // Every argument is checked, not only the attribute's: one with a
+  // combinator leaves the whole selector as written.
   if (
     container?.type === 'pseudo' &&
     container.value.toLowerCase() === ':not' &&
     container.parent?.parent?.type === 'root' &&
-    !attribute.parent!.nodes.some((node) => node.type === 'combinator')
+    // A pseudo-class's arguments are selectors.
+    (container.nodes as selectorParser.Selector[]).every(
+      (argument) => !argument.nodes.some((node) => node.type === 'combinator'),
+    )
   ) {
     return null;
   }
-  return container?.type === 'pseudo'
-    ? `it's inside \`${container.value}()\``
-    : "it's nested where Lynx can't match it";
+  // A selector's parent is the list, at the top or in a pseudo-class.
+  return `it's inside \`${(container as selectorParser.Pseudo).value}()\``;
 };
 
 /**
@@ -248,13 +255,14 @@ const rewriteSelector = (selector: selectorParser.Selector): void => {
   for (const attribute of attributes) {
     // The root's compound: `:root[data-theme='dark']` and
     // `html[data-theme='dark']` stand for the page, where the root
-    // component's host binds its attributes.
+    // component's host binds its attributes. Both markers at once
+    // (`html:root`) are still one page.
     if (attribute.parent === selector) {
-      for (const node of compoundOf(selector, attribute)) {
-        if (!isDocumentRoot(node)) continue;
+      const roots = compoundOf(selector, attribute).filter(isDocumentRoot);
+      if (roots.length) {
         const page = selectorParser.tag({ value: 'page' });
-        page.spaces.before = node.spaces.before;
-        node.remove();
+        page.spaces.before = roots[0]!.spaces.before;
+        for (const root of roots) root.remove();
         // A type selector can only start a compound.
         const compound = compoundOf(selector, attribute);
         selector.insertBefore(compound[0]!, page);
@@ -266,7 +274,8 @@ const rewriteSelector = (selector: selectorParser.Selector): void => {
     };
     if (attribute.operator !== undefined) {
       condition.operator = attribute.operator as AttributeOperator;
-      condition.value = attribute.value ?? '';
+      // An operator always comes with a value, `''` for `[a=""]`.
+      condition.value = attribute.value!;
       if (attribute.insensitive) condition.insensitive = true;
     }
     const replacement = selectorParser.className({

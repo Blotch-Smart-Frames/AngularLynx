@@ -58,6 +58,17 @@ export const resetAttributeSelectors = (): void => {
   byName = undefined;
 };
 
+/** The ASCII capitals, the only letters the `i` flag folds. */
+const ASCII_CAPITALS = /[A-Z]/g;
+
+/**
+ * `text` with its ASCII letters in lower case and every other character as
+ * it is: CSS's `i` flag compares in ASCII case only, so `É` and `é` differ,
+ * where toLowerCase() would fold them (and the Kelvin sign into `k`).
+ */
+const asciiLowerCase = (text: string): string =>
+  text.replace(ASCII_CAPITALS, (letter) => letter.toLowerCase());
+
 /** Whitespace, as CSS splits a `~=` selector's list of words by it. */
 const WHITESPACE = /[ \t\n\r\f]+/;
 
@@ -79,8 +90,8 @@ export const matchesAttributeSelector = (
   let actual = String(value);
   let wanted = expected;
   if (insensitive) {
-    actual = actual.toLowerCase();
-    wanted = wanted.toLowerCase();
+    actual = asciiLowerCase(actual);
+    wanted = asciiLowerCase(wanted);
   }
   switch (operator) {
     case '=':

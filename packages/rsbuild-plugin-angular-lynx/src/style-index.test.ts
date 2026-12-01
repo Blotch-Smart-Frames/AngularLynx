@@ -558,6 +558,18 @@ describe('attributes', () => {
     });
   });
 
+  it('lists an attribute named as an Object property, as any other', () => {
+    expect(
+      styleIndexOf([rewrite('[constructor] { color: red; }')]).attributes,
+    ).toEqual({ constructor: [['_ngattr_constructor']] });
+  });
+
+  it('leaves out a class it can’t read a condition from', () => {
+    expect(
+      styleIndexOf(['._ngattr_x_Zq { color: red; }']).attributes,
+    ).toBeUndefined();
+  });
+
   it('reads the classes the same in whatever order the stylesheets come', () => {
     const a = rewrite('[data-x=a] { color: red; }');
     const b = rewrite('[data-x=b] { color: red; } [data-y] { color: red; }');

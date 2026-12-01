@@ -38,6 +38,11 @@ describe('attributeClassOf', () => {
     ).toBe('_ngattr_lang_Den');
   });
 
+  it('takes a missing value as empty', () => {
+    expect(attributeClassOf({ name: 'x', operator: '=' })).toBe('_ngattr_x_E');
+    expect(rewriteAttributeSelectors('[x=""]')).toBe('._ngattr_x_E');
+  });
+
   it("escapes what a class name can't hold, and marks the i flag", () => {
     expect(
       attributeClassOf({
@@ -68,6 +73,14 @@ describe('attributeClassOf', () => {
     expect(conditionOfClass('_ngattr-a-href')).toBeNull();
     expect(conditionOfClass('_ngattr_bad_zz')).toBeNull();
     expect(conditionOfClass('_ngattr_')).toBeNull();
+    expect(conditionOfClass('_ngattr_a.b')).toBeNull();
+    // Above U+10FFFF, which String.fromCodePoint throws on.
+    expect(conditionOfClass('_ngattr_x_E_u110000')).toBeNull();
+    expect(conditionOfClass('_ngattr_x_E_u10ffff')).toEqual({
+      name: 'x',
+      operator: '=',
+      value: '\u{10ffff}',
+    });
   });
 });
 
@@ -103,6 +116,10 @@ describe('rewriteAttributeSelectors', () => {
     expect(rewriteAttributeSelectors('[data-theme=dark]:root')).toBe(
       'page._ngattr_data-theme_Edark',
     );
+    // Both at once are one page.
+    expect(rewriteAttributeSelectors('html:root[data-theme=dark] .a')).toBe(
+      'page._ngattr_data-theme_Edark .a',
+    );
   });
 
   it('leaves a root without an attribute selector to the other rewrites', () => {
@@ -133,7 +150,11 @@ describe('rewriteAttributeSelectors', () => {
     [':where([data-x]) .a', 'inside `:where()`'],
     ['.a:has([data-x])', 'inside `:has()`'],
     ['.a:not(.b [data-x])', 'inside `:not()`'],
+    // Every argument of :not() must be a compound, not only the attribute's.
+    ['.a:not(.b > .c, [data-x])', 'inside `:not()`'],
     ['[xlink|href]', 'namespace'],
+    ['[a==b]', 'operator `==`'],
+    ['[_ngcontent-abc]', "Angular's own"],
     ['[class*="col-"]', '`class`'],
     ['[style]', '`style`'],
     ['[id=main]', '`id`'],

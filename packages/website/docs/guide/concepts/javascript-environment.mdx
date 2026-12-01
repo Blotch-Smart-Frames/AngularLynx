@@ -14,6 +14,7 @@ Lynx doesn't provide some APIs that Angular relies on. AngularLynx adds them bef
 - `ReadableStream`, `TextEncoder`, `TextDecoder` (UTF-8 only), `atob()`, `btoa()`, `DOMException`
 - `Blob`, `URL.createObjectURL()`, `ProgressEvent`
 - `IntersectionObserver`, from Lynx's own visibility checks: see [Detect when elements are visible](/guide/exposure#use-intersectionobserver)
+- `crypto.getRandomValues()`, from the phone's secure random generator: see [Random numbers](#random-numbers)
 - For drawing in a [`<canvas>`](/api/elements/canvas):
   - `document.createElement('canvas')` and `OffscreenCanvas`: canvases off the page, with a 2D or WebGL2 context
   - `Path2D`, `ImageData`, `createImageBitmap()`, `ImageBitmap`
@@ -24,7 +25,7 @@ Lynx doesn't provide some APIs that Angular relies on. AngularLynx adds them bef
 
 ### Added only when used
 
-`fetch`, `XMLHttpRequest`, `IntersectionObserver`, `ReadableStream`, `TextEncoder`, `TextDecoder` and `Blob` come only into apps that use them. Lynx loads all of an app's code into memory, whether it runs or not.
+`fetch`, `XMLHttpRequest`, `IntersectionObserver`, `ReadableStream`, `TextEncoder`, `TextDecoder`, `Blob` and `crypto.getRandomValues()` come only into apps that use them. Lynx loads all of an app's code into memory, whether it runs or not.
 
 The build adds each where a file of your app or its libraries names it, or names an API that uses it:
 
@@ -36,7 +37,7 @@ The build adds each where a file of your app or its libraries names it, or names
 - `fetch` brings `ReadableStream`, `TextEncoder`, `TextDecoder` and `Blob` too, for reading a response
 - `LynxImagePicker` brings `Blob`
 
-**A name built at runtime isn't seen.** Code that reaches one as `globalThis['fe' + 'tch']` finds it missing, unless another file names it. Write the name out, or call its enable function from `@blotch/angular-lynx` first: `ɵenableFetch()`, `ɵenableXMLHttpRequest()`, `ɵenableIntersectionObserver()`, `ɵenableReadableStream()`, `ɵenableTextEncoder()`, `ɵenableTextDecoder()` or `ɵenableBlob()`.
+**A name built at runtime isn't seen.** Code that reaches one as `globalThis['fe' + 'tch']` finds it missing, unless another file names it. Write the name out, or call its enable function from `@blotch/angular-lynx` first: `ɵenableFetch()`, `ɵenableXMLHttpRequest()`, `ɵenableIntersectionObserver()`, `ɵenableReadableStream()`, `ɵenableTextEncoder()`, `ɵenableTextDecoder()`, `ɵenableBlob()` or `ɵenableGetRandomValues()`.
 
 The drawing APIs come the same way. See [`<canvas>`](/api/elements/canvas).
 
@@ -51,20 +52,32 @@ The build also adds small `document`, `window` and `navigator` objects. They are
 - **`window` hears `resize`.** `window.innerWidth` and `window.innerHeight` are the screen's size.
 - **`Event` and `CustomEvent` are there**, for code that dispatches events of its own.
 
+### Random numbers
+
+`crypto.getRandomValues()` fills an array from the phone's secure random generator, as in a browser, so `uuid`, `nanoid` and sign-in code that makes a PKCE verifier work:
+
+```ts
+const bytes = crypto.getRandomValues(new Uint8Array(32));
+```
+
+Lynx itself has no secure random source, so the bytes come from a native module of the apps `ng build --platform` makes, and `ng serve --platform`'s. [Lynx Explorer](/guide/glossary#lynx-explorer) has no such module, so there it's missing, and the console says so. An app whose code never calls it is built without the module.
+
+`crypto.randomUUID()` isn't secure, so use `getRandomValues()` for anything secret. The [background thread](/guide/concepts/threads) has no `crypto`.
+
 ## What's missing, and what to use instead
 
 | Browser API                                            | On Lynx                                                                                                          |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | The DOM: `querySelector`, `createElement`, `innerHTML` | Use templates, `viewChild()` and signals. `createElement('canvas')` and `createElement('img')` work, for drawing |
 | `getComputedStyle()`                                   | [Call element methods](/guide/selector-query), or a [main-thread script](/guide/main-thread/)                    |
-| `matchMedia`                                           | [`LynxSystemInfo`](/api/angular-lynx/system-info) for screen size                                                |
-| `navigator.userAgent`, `navigator.language`            | [`LynxSystemInfo`](/api/angular-lynx/system-info), [`LynxLocale`](/api/angular-lynx/locale)                      |
+| `matchMedia`                                           | [`LynxSystemInfo`](/api/angular-lynx/device/system-info) for screen size                                         |
+| `navigator.userAgent`, `navigator.language`            | [`LynxSystemInfo`](/api/angular-lynx/device/system-info), [`LynxLocale`](/api/angular-lynx/device/locale)        |
 | `localStorage`, `sessionStorage`                       | See [Storage](#storage)                                                                                          |
 | `WebSocket`                                            | See [Network requests](#network-requests)                                                                        |
 | `Intl`                                                 | See [Intl](#intl)                                                                                                |
-| `navigator.bluetooth`                                  | [`LynxBluetooth`](/api/angular-lynx/bluetooth)                                                                   |
-| `navigator.geolocation`                                | [`LynxGeolocation`](/api/angular-lynx/geolocation)                                                               |
-| `navigator.clipboard`                                  | [`LynxClipboard`](/api/angular-lynx/clipboard)                                                                   |
+| `navigator.bluetooth`                                  | [`LynxBluetooth`](/api/angular-lynx/hardware/bluetooth)                                                          |
+| `navigator.geolocation`                                | [`LynxGeolocation`](/api/angular-lynx/hardware/geolocation)                                                      |
+| `navigator.clipboard`                                  | [`LynxClipboard`](/api/angular-lynx/device/clipboard)                                                            |
 | Web Audio, Web Workers, drag and drop                  | Not available                                                                                                    |
 
 An element's `getBoundingClientRect()`, `clientWidth` and `clientHeight` answer from its last layout, so they're empty until the element has been laid out. Use `ResizeObserver` to hear when it has, or [element methods](/guide/selector-query) to ask native for the box.

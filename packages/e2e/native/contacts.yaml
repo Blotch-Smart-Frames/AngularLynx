@@ -15,6 +15,13 @@ appId: ${APP_ID}
 - runFlow: open-app.yaml
 - tapOn: Open contacts
 - tapOn: Pick contact
+# On CI's iOS simulators, the picker sometimes doesn't appear at all for
+# over 30 seconds: the simulator stalls starting its process (35 seconds on
+# a PR's run of 2026-12-01, issue #1115). Reopening it doesn't help, as the
+# app asks for that process once and every picker waits for it, so when the
+# app's log shows it took over 30 seconds to start, the harness runs this
+# flow once more in a new session (slowContactsPickerLaunch in
+# src/native/maestro.ts).
 - extendedWaitUntil:
     visible: Kate Bell
     timeout: 30000

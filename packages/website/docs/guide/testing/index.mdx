@@ -69,6 +69,23 @@ const { getByText } = await render(Greeting, {
 
 [Testing patterns](./patterns#fake-native-apis) uses this to fake native APIs.
 
+Providers every spec needs, such as the app's `provideIcons()`, go in the file the test target names as `providersFile`. `ng test` gives them to every `render()`, as to every `TestBed` test, and a spec's own `providers` override them:
+
+```json title="angular.json"
+"test": {
+  "builder": "@blotch/angular-lynx-build:unit-test",
+  "options": {
+    "providersFile": "src/test-providers.ts"
+  }
+}
+```
+
+```typescript title="src/test-providers.ts"
+import { provideAppIcons } from './app/icons';
+
+export default [provideAppIcons()];
+```
+
 ## Query what rendered
 
 Use `getBy*` when the element must exist, and `queryBy*` when it may be absent:
@@ -114,7 +131,7 @@ it('favorites the item', async () => {
 });
 ```
 
-- **`getByRole`** reads `accessibility-traits`: `button`, `link`, `image` as `img`, `header` as `heading`. The [API reference](/api/testing-library/#byrole) has the full list.
+- **`getByRole`** reads `accessibility-traits`: `button`, `link`, `image` as `img`, `header` as `heading`. The [API reference](/api/testing-library/queries#byrole) has the full list.
 - **`name`** is the `accessibility-label`, or a `<text>`'s own text.
 - **Screen readers must reach the element.** A `<view>` needs `accessibility-element="true"`, so the test fails when people using a screen reader couldn't find the button.
 - **`getByAccessibilityLabel`** finds any element by its `accessibility-label`.

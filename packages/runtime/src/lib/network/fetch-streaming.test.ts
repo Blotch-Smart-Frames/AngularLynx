@@ -235,8 +235,11 @@ describe('the main thread’s fetch, streaming', () => {
       headers: { accept: 'text/event-stream' },
     });
     const id = lastStreamId();
-    await response.body!.cancel();
+    const reader = response.body!.getReader();
+    await reader.cancel();
 
+    // Canceled, the body ends rather than errors, as the Streams Standard says.
+    expect(await reader.read()).toEqual({ done: true, value: undefined });
     expect(call).toHaveBeenCalledWith('abortFetch', id);
     expect(listeners.size).toBe(0);
   });

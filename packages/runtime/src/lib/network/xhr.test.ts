@@ -5,7 +5,7 @@ import {
   LynxReadableStream,
   type LynxReadableStreamController,
 } from './readable-stream';
-import { shouldStream } from './streaming';
+import { setFetchStreaming, shouldStream } from './streaming';
 import { LynxXMLHttpRequest, type XhrEvent } from './xhr';
 
 const URL_ = 'https://example.com/data';
@@ -543,6 +543,29 @@ describe('LynxXMLHttpRequest', () => {
     controller.enqueue(new TextEncoder().encode('b'));
     await flush();
     expect(events.slice(-2)).toEqual(['abort:0/0', 'loadend:0/0']);
+  });
+
+  it("reports a download's progress once, at the end, with setFetchStreaming('never')", async () => {
+    setFetchStreaming('never');
+    try {
+      stubFetch(
+        () =>
+          new LynxResponse('abcdef', {
+            headers: { 'content-length': '6' },
+          }) as unknown as Response,
+      );
+      const xhr = new LynxXMLHttpRequest();
+      const progress: string[] = [];
+      xhr.onprogress = (event) =>
+        progress.push(`${event.loaded}/${event.total}`);
+      xhr.open('GET', URL_);
+      xhr.send();
+      await flush();
+      expect(progress).toEqual(['6/6']);
+      expect(xhr.response).toBe('abcdef');
+    } finally {
+      setFetchStreaming('auto');
+    }
   });
 
   it('ends with error when the request fails', async () => {

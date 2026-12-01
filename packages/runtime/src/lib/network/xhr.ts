@@ -1,7 +1,7 @@
 import { LynxBlob } from './blob';
 import { LynxDOMException } from './dom-exception';
 import { LynxHeaders } from './headers';
-import { streamingScope } from './streaming';
+import { streamingDisabled, streamingScope } from './streaming';
 
 /**
  * `XMLHttpRequest` for Lynx, which has none on either thread, built on the
@@ -216,8 +216,9 @@ export class LynxXMLHttpRequest extends XhrEventTarget {
     }
     const current = () => generation === this.#generation;
     // Only a request with a progress listener streams: it costs a message
-    // from the background thread for each chunk (streaming.ts).
-    const streams = this.listens('progress');
+    // from the background thread for each chunk (streaming.ts). With
+    // setFetchStreaming('never'), none does, and progress comes once.
+    const streams = this.listens('progress') && !streamingDisabled();
     const send = () =>
       globalThis.fetch(this.#url, {
         method: this.#method,

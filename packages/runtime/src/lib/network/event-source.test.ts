@@ -19,8 +19,14 @@ let connections: Connection[];
 /** What the next connection's response is, before its body. */
 let nextResponse: { status: number; contentType?: string; url?: string };
 
+/**
+ * Runs what's pending: the reads' microtasks and the dispatches' tasks.
+ */
 const flush = async () => {
-  for (let i = 0; i < 10; i++) await Promise.resolve();
+  for (let round = 0; round < 3; round++) {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
 };
 
 const fakeFetch = vi.fn(async (url: string, init: RequestInit) => {
@@ -98,7 +104,11 @@ const scriptedResponse = (
     body: {
       cancel,
       getReader: () => ({
-        read: async () => reads.shift() ?? { done: true, value: undefined },
+        // Each chunk a task after the last, as the network delivers them.
+        read: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          return reads.shift() ?? { done: true, value: undefined };
+        },
         cancel,
       }),
     },
@@ -238,8 +248,13 @@ describe('LynxEventSource', () => {
     connections[1]!.end();
     await vi.advanceTimersByTimeAsync(3000);
     expect(fakeFetch).toHaveBeenCalledTimes(3);
+    // The failure's error, in a task of its own (a 0 ms timer, which runs
+    // after 1 ms, as Node's does), then the wait.
+    await vi.advanceTimersByTimeAsync(1);
     expect(source.readyState).toBe(LynxEventSource.CONNECTING);
-    await vi.advanceTimersByTimeAsync(3000);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(fakeFetch).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
     expect(fakeFetch).toHaveBeenCalledTimes(4);
     source.close();
   });
@@ -503,6 +518,56 @@ describe('LynxEventSource', () => {
     expect(event.composedPath()).toEqual([source]);
     expect(new event.constructor('open').composedPath()).toEqual([]);
     source.close();
+  });
+
+  it('dispatches an Event of the platform’s own, whose target and currentTarget are getters', async () => {
+    const source = new LynxEventSource(URL_);
+    const seen: unknown[] = [];
+    source.onmessage = (event) => seen.push(event.target);
+    source.addEventListener('message', (event: any) =>
+      seen.push(event.currentTarget),
+    );
+    expect(
+      source.dispatchEvent(new MessageEvent('message', { data: 'x' })),
+    ).toBe(true);
+    expect(seen).toEqual([source, source]);
+    source.close();
+  });
+
+  it('delivers each message in a task of its own, so a close queued by one stops the next whatever the chunks', async () => {
+    const source = new LynxEventSource(URL_);
+    const seen = record(source);
+    source.onmessage = () => queueMicrotask(() => source.close());
+    await flush();
+    connections[0]!.write('data: a\n\ndata: b\n\n');
+    await flush();
+    expect(seen).toEqual(['open', 'message: a']);
+  });
+
+  it('keeps the target an event already has', () => {
+    const source = new LynxEventSource(URL_);
+    const other = {};
+    const targets: unknown[] = [];
+    source.onmessage = (event) => targets.push(event.target);
+    source.dispatchEvent({ type: 'message', target: other } as never);
+    expect(targets).toEqual([other]);
+    source.close();
+  });
+
+  it('neither announces nor reconnects when closed as the connection drops', async () => {
+    vi.useFakeTimers();
+    const source = new LynxEventSource(URL_);
+    const seen = record(source);
+    await vi.advanceTimersByTimeAsync(0);
+    connections[0]!.fail();
+    // The drop reaches it in a microtask; the error would follow in a task.
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    source.close();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(seen).toEqual(['open']);
+    expect(fakeFetch).toHaveBeenCalledTimes(1);
   });
 
   it('throws a SyntaxError for a URL it can’t parse', () => {

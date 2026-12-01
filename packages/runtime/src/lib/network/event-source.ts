@@ -1,4 +1,7 @@
-import { GlobalEventTarget } from '../global-events/event-target';
+import {
+  GlobalEventTarget,
+  setEventProperty,
+} from '../global-events/event-target';
 import { LynxDOMException } from './dom-exception';
 
 /**
@@ -18,7 +21,10 @@ import { LynxDOMException } from './dom-exception';
  * `event`, `data`, `id` and `retry` fields; it reconnects after the
  * reconnection time when the connection drops or the stream ends, sending
  * the last event ID as `Last-Event-ID`; and it fails for good, with no
- * reconnection, when the response isn't a 200 `text/event-stream`.
+ * reconnection, when the response isn't a 200 `text/event-stream`. Each
+ * message, and the `error` that announces a reconnection, is dispatched in
+ * a task of its own, as the standard queues them, so a close that a
+ * listener queues stops the next message whichever chunk carried it.
  */
 
 const CONNECTING = 0;
@@ -162,9 +168,12 @@ export class LynxEventSource {
   }
 
   dispatchEvent(event: { type: string }): boolean {
-    // The listeners' dispatch sets these too, but `on<type>` runs first.
-    (event as { target?: unknown }).target ??= this;
-    (event as { currentTarget?: unknown }).currentTarget = this;
+    // The listeners' dispatch sets these too, but `on<type>` runs first. A
+    // platform Event has them as getters, which only a definition shadows.
+    if ((event as { target?: unknown }).target == null) {
+      setEventProperty(event, 'target', this);
+    }
+    setEventProperty(event, 'currentTarget', this);
     const handler = (this as any)[`on${event.type}`];
     // `on<type>` runs among the listeners, in the order it was set; set
     // before any listener, as it nearly always is, it runs first.
@@ -177,6 +186,8 @@ export class LynxEventSource {
         });
       }
     }
+    // The listeners' dispatch sets its own, and leaves none after it.
+    delete (event as { currentTarget?: unknown }).currentTarget;
     return this.#target.dispatchEvent(event);
   }
 
@@ -260,19 +271,23 @@ export class LynxEventSource {
   }
 
   /**
-   * Reestablishes the connection after the reconnection time.
+   * Reestablishes the connection after the reconnection time, announced in
+   * a task after the messages already queued.
    */
   #reconnect(): void {
     this.#controller = undefined;
-    this.readyState = CONNECTING;
-    this.dispatchEvent(new SourceEvent('error'));
-    // A listener may have closed it.
-    if (this.readyState !== CONNECTING) return;
-    // close() clears the timer, so it fires only while still connecting.
-    this.#timer = setTimeout(() => {
-      this.#timer = undefined;
-      this.#connect();
-    }, this.#reconnectionTime);
+    setTimeout(() => {
+      if (this.readyState === CLOSED) return;
+      this.readyState = CONNECTING;
+      this.dispatchEvent(new SourceEvent('error'));
+      // A listener may have closed it.
+      if (this.readyState !== CONNECTING) return;
+      // close() clears the timer, so it fires only while still connecting.
+      this.#timer = setTimeout(() => {
+        this.#timer = undefined;
+        this.#connect();
+      }, this.#reconnectionTime);
+    }, 0);
   }
 
   /**
@@ -363,9 +378,16 @@ export class LynxEventSource {
     const type = this.#eventType || 'message';
     this.#data = '';
     this.#eventType = '';
-    if (this.readyState === CLOSED) return;
-    this.dispatchEvent(
-      new SourceMessageEvent(type, data, this.#origin, this.#lastEventId),
+    const event = new SourceMessageEvent(
+      type,
+      data,
+      this.#origin,
+      this.#lastEventId,
     );
+    // In a task, as the standard queues it: a close queued before it runs
+    // stops it.
+    setTimeout(() => {
+      if (this.readyState !== CLOSED) this.dispatchEvent(event);
+    }, 0);
   }
 }

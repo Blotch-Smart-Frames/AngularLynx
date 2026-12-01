@@ -506,7 +506,8 @@ export class LynxLinking {
   /**
    * Opens the app's own page in the phone's Settings, where the person can
    * allow what they refused: Bluetooth, the camera, the photo library,
-   * notifications, their location. Once a permission is refused, only
+   * notifications, their location. Once the system stops asking for a
+   * permission (iOS after one refusal, Android 11 and later after two), only
    * Settings can change it, and a button that opens the page is the usual
    * answer, as React Native's `Linking.openSettings()` is.
    *

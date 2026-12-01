@@ -93,7 +93,7 @@ Give the scheme alone, without `://`. iOS reads no more than 50, the five always
 
 ## Send the person to Settings
 
-Once the person refuses a permission, such as Bluetooth, the camera or their location, the app can't ask again: only the phone's Settings can change it. Offer a button that opens the app's own page there with `openAppSettings()`:
+Once the system stops asking for a permission, such as Bluetooth, the camera or their location, only the phone's Settings can change it. iOS stops after one refusal, and Android 11 and later after two. Offer a button that opens the app's own page there with `openAppSettings()`:
 
 ```typescript title="src/app/find-frame.ts"
 import { Component, inject } from '@angular/core';

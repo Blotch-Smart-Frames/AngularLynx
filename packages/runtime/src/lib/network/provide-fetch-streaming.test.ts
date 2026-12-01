@@ -8,7 +8,7 @@ import {
 } from '@angular/platform-browser/testing';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { provideFetchStreaming } from './provide-fetch-streaming';
-import { shouldStream } from './streaming';
+import { registerFetchStreaming, shouldStream } from './streaming';
 
 const request = (url: string) => ({
   url,
@@ -103,5 +103,19 @@ describe('provideFetchStreaming', () => {
 
     expect(streams()).toBe(false);
     expect(streamsEvents()).toBe(true);
+  });
+
+  it('ends a registration once, however often its end is called', () => {
+    const endNever = registerFetchStreaming('never');
+    const endAlways = registerFetchStreaming('always');
+
+    endNever();
+    endNever();
+
+    expect(streams()).toBe(true);
+
+    endAlways();
+
+    expect(streams()).toBe(false);
   });
 });

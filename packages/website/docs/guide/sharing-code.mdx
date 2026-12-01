@@ -19,11 +19,12 @@ Give the shared library a `tsconfig.json` of its own that extends the preset:
 }
 ```
 
-Check it with `npx tsc -p libs/shared`, and in CI.
+Check it with `npx tsc -p libs/shared`, and add that command to CI or to your lint script.
 
-- **It only checks the library.** Each app still compiles the library's files with its own configuration, as before.
+- **Nothing else applies the preset.** `ng build`, `ng serve` and `ng test` compile the library's files with each app's own configuration, as before, so a browser-only API in the library only shows up when its own `tsc -p` runs. Without that step, the preset does nothing.
 - **The preset sets `lib` and `types`.** They hold only what Lynx's [main thread](/guide/glossary#main-thread), where Angular runs, has. TypeScript's `dom` library isn't in them, so `document`, `window` and `localStorage` are type errors.
-- **It needs `moduleResolution` set to `bundler`**, as above and as `ng new` sets it, so TypeScript finds the preset's types through the package's exports. `node16` works too, with `"module": "Node16"`, which it requires.
+- **It needs `moduleResolution` set to `bundler`**, as above and as `ng new` sets it, so TypeScript finds the preset's types through the package's exports. `node16` works too, with `"module": "Node16"`, which it requires. `node` (node10) finds the preset's types, but not Angular's own entry points such as `@angular/common/http`, and TypeScript 6 reports it as deprecated unless you set `"ignoreDeprecations": "6.0"`. TypeScript 7 removes it.
+- **The preset turns on `skipLibCheck`.** TypeScript then skips every declaration file, including the library's own `.d.ts` files, not just those in `node_modules`. Angular's declarations name DOM types the preset leaves out, so turning it off reports errors in them.
 - **`@blotch/angular-lynx` must resolve from the library's folder.** In a workspace, the AngularLynx app's dependency is enough.
 
 ## Write a store
@@ -144,7 +145,8 @@ The web app provides its own class, which reads and writes `localStorage`.
 
 - **`Intl`.** TypeScript's base library declares it, so the preset can't leave it out, but Lynx has it only when you add it with the [`intl` build option](/guide/i18n/intl). Without it, `toLocaleString()` ignores the locale.
 - **The `d` and `v` regular expression flags.** TypeScript checks them against your `target`, not `lib`.
-- **A global reached by a name built at runtime,** such as `globalThis['fe' + 'tch']`. See [Added only when used](/guide/concepts/javascript-environment#added-only-when-used).
+- **Error's `cause` through loosely typed arguments.** `new Error(message, { cause })` is a type error, but `new Error(...args)` with `args: any[]` isn't.
+- **A global reached by a name built at runtime,** such as `globalThis['fe' + 'tch']` or `globalThis[name]`. See [Added only when used](/guide/concepts/javascript-environment#added-only-when-used).
 
 ## Use a DOM API on purpose
 

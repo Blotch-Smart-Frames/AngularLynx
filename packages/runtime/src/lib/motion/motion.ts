@@ -106,7 +106,8 @@ export type LynxMotionAvailability = {
 export type LynxMotionOptions = {
   /**
    * The time between samples, in milliseconds: 16 (about 60 a second) unless
-   * it's given, and at least 5. A target, not a guarantee: a sample up to a
+   * it's given, at least 5, and at most 2,147,483,647 (about 24 days), the
+   * longest a timer waits. A target, not a guarantee: a sample up to a
    * quarter of it early (4 ms at most) still counts, for the sensor's jitter,
    * and the shells send samples in batches, so a handler can run a few times
    * in a row.
@@ -135,35 +136,69 @@ const DEFAULT_INTERVAL = 16;
  * don't declare.
  */
 const MIN_INTERVAL = 5;
+/**
+ * The longest time between samples, 2³¹−1 ms (about 24 days): the longest a
+ * timer waits. A held sample waits an interval on one, and a browser fires a
+ * longer timeout at once, which would wait again, and again. The shells keep
+ * to it too.
+ */
+const MAX_INTERVAL = 2 ** 31 - 1;
 
 /**
  * What the shells' `angularLynxMotion` event carries: for each sensor that
  * sampled since the last event, its samples one after another in a flat
- * array, each starting with its time in milliseconds since the epoch. Flat
- * arrays of numbers are the cheapest to copy across the threads.
+ * array, each starting with the id of the watch it's for (as `addWatch`
+ * gave it) and its time in milliseconds since the epoch. A sample two watches
+ * take is there once for each. Flat arrays of numbers are the cheapest to
+ * copy across the threads.
  *
- * - `acceleration`, `rotation`: `t, x, y, z`.
- * - `orientation`: `t` and the 9 entries of the rotation matrix
+ * - `acceleration`, `rotation`: `id, t, x, y, z`.
+ * - `orientation`: `id, t` and the 9 entries of the rotation matrix
  *   orientationFromMatrix() reads.
- * - `heading`: `t, magnetic, true, accuracy`, the last two negative when
- *   unknown.
- * - `shake`: `t` for each shake.
+ * - `heading`: `id, t, magnetic, true, accuracy`, the last two negative
+ *   when unknown.
+ * - `shake`: `id, t` for each shake, once for each handler listening when
+ *   the shell heard it.
  */
 type MotionBatch = Partial<Record<Sensor, readonly number[]>>;
 
-const STRIDES: Record<Exclude<Sensor, 'shake'>, number> = {
-  acceleration: 4,
-  rotation: 4,
-  orientation: 10,
-  heading: 4,
+/** The numbers each sample takes in a batch, its id and time included. */
+const STRIDES: Record<Sensor, number> = {
+  acceleration: 5,
+  rotation: 5,
+  orientation: 11,
+  heading: 5,
+  shake: 2,
 };
+
+/**
+ * The id of the next watch or shake handler, for the whole page rather than
+ * each LynxMotion: a component can provide its own, and every one of them
+ * talks to the same module and hears the same event.
+ */
+let nextId = 1;
 
 /** One `watch` call's handler and how often it wants samples. */
 type Watcher<T> = {
+  /** Its id in the shells' module and the samples they tag for it. */
+  readonly id: number;
+  readonly sensor: keyof Samples;
   readonly interval: number;
   readonly handler: (sample: T) => void;
-  /** When it was last called, by its sample's time. */
+  /**
+   * The web preview's spacing, which the shells do for themselves: when it
+   * was last called, by its sample's time on the monotonic clock.
+   */
   last: number;
+  /**
+   * The web preview's latest sample that came too soon, with its time on
+   * the monotonic clock, and the timer that hands it over if nothing newer
+   * comes within the interval: a browser sends orientation only as it
+   * changes, and a phone put down would otherwise leave the watch on the
+   * reading before.
+   */
+  held?: { readonly m: number; readonly make: () => T };
+  timer?: ReturnType<typeof setTimeout>;
 };
 
 type Samples = {
@@ -227,17 +262,19 @@ const currentDestroyRef = (): DestroyRef | null => {
 };
 
 /**
- * A watcher whose interval lets a sample at `t` through, and marks it.
+ * Whether a watcher's interval lets a sample at `t` through, by the time of
+ * the last it got. The shells' `MotionGates` keep the same rule.
  */
-const due = <T>(watcher: Watcher<T>, t: number): boolean => {
+const due = <T>(watcher: Watcher<T>, t: number): boolean =>
   // A little early still counts: samples come with jitter, and one a hair
   // short of the interval would otherwise be skipped, halving the rate.
-  if (t - watcher.last < watcher.interval - Math.min(4, watcher.interval / 4)) {
-    return false;
-  }
-  watcher.last = t;
-  return true;
-};
+  t - watcher.last >= watcher.interval - Math.min(4, watcher.interval / 4);
+
+/**
+ * How much earlier than the interval a held sample's timer may fire and
+ * still hand it over, for a timer's own lateness and rounding.
+ */
+const TIMER_SLACK = 1;
 
 const RADIANS = Math.PI / 180;
 
@@ -265,9 +302,10 @@ const monotonic = (): number =>
  * - **Lynx Explorer:** none of them, as a phone without the sensors.
  *
  * Each sample reaches the thread Angular runs on, so the shells sample at
- * the rate asked for and send what they gathered at most once a frame, and
- * hear shakes themselves. The sensors run only while something watches, and
- * stop while the app is in the background.
+ * the rate asked for, keep for each watch only the samples its interval
+ * lets through, send what they gathered at most once a frame, and hear
+ * shakes themselves. The sensors run only while something watches, and stop
+ * while the app is in the background.
  *
  * The native module is only in apps whose angular.json build options set
  * `"motion": true`. Without it, those apps never sample anything, and
@@ -307,18 +345,22 @@ export class LynxMotion {
     heading: new Set(),
   };
   /**
-   * Each shake handler, with when it started listening (`Date.now()`): a
-   * shake heard before that, still on its way from the shell, isn't its.
+   * Each watch, by its id, for the samples the shells tag with it. One the
+   * app has stopped isn't here, so a sample on its way for it goes nowhere.
    */
-  readonly #shakeHandlers = new Map<() => void, number>();
-  /** The interval each sensor runs at, for those running. */
-  readonly #running = new Map<Sensor, number>();
+  readonly #byId = new Map<number, Watcher<any>>();
+  /**
+   * Each shake handler, by its id. The shells tag each shake with the
+   * handlers listening when they heard it, so one that starts after the
+   * shake, before it arrives, isn't called: no clock decides it.
+   */
+  readonly #shakeHandlers = new Map<number, () => void>();
   /** Whether the global event has a listener yet. */
   #listening = false;
   /**
    * The calls to the shells, one after another: the listener is added
-   * before the first `start`, so no sample comes before something hears it,
-   * and a `stop` never overtakes the `start` before it.
+   * before the first `addWatch`, so no sample comes before something hears
+   * it, and a `removeWatch` never overtakes the `addWatch` before it.
    */
   #native: Promise<unknown> = Promise.resolve();
   /**
@@ -346,13 +388,22 @@ export class LynxMotion {
     // The app is gone: nothing should keep the sensors on for it.
     inject(DestroyRef).onDestroy(() => {
       // A watch made outside an injection context outlives the app, and
-      // stopping one would otherwise start the sensor again for the others.
+      // stopping one would otherwise tell the shells about it again.
       this.#destroyed = true;
+      if (this.#listening) {
+        for (const id of [
+          ...this.#byId.keys(),
+          ...this.#shakeHandlers.keys(),
+        ]) {
+          this.#callShell('removeWatch', [id]);
+        }
+      }
+      for (const watcher of this.#byId.values()) this.#release(watcher);
       for (const watchers of Object.values(this.#watchers)) watchers.clear();
+      this.#byId.clear();
       this.#shakeHandlers.clear();
-      // A Map carries on past the entries deleted as it goes.
-      for (const sensor of this.#running.keys()) this.#stop(sensor);
       this.#web?.remove();
+      this.#web = undefined;
       const subscription = this.#subscription;
       if (subscription) {
         subscription.detach();
@@ -419,7 +470,9 @@ export class LynxMotion {
    * Calls `handler` with where the top of the phone points, from the
    * compass, about every `interval` milliseconds, until the function it
    * returns is called or the caller is destroyed. iOS reports a heading as
-   * it changes by a degree or more, so a phone held still may be quiet.
+   * it changes by a degree or more, so a phone held still may be quiet: a
+   * reading that came too soon after the last one still arrives, an
+   * interval after it, when nothing follows it.
    */
   watchHeading(handler: (sample: LynxHeading) => void): () => void;
   watchHeading(
@@ -439,15 +492,18 @@ export class LynxMotion {
    * one comes.
    */
   onShake(handler: () => void, options?: LynxShakeOptions): () => void {
-    const entry = () => handler();
+    const id = nextId++;
     // Tied to its injector first: one already destroyed throws, and leaves
     // no handler behind.
     const remove = this.#tieToDestroy(options?.injector, () => {
-      this.#shakeHandlers.delete(entry);
-      this.#update('shake');
+      this.#shakeHandlers.delete(id);
+      this.#removed(id);
     });
-    this.#shakeHandlers.set(entry, Date.now());
-    this.#update('shake');
+    // The web preview's detector starts afresh with the first listener, so
+    // samples from before it can't finish a shake for it.
+    if (this.#shakeHandlers.size === 0) this.#shakes = new ShakeDetector();
+    this.#shakeHandlers.set(id, handler);
+    this.#added(id, 'shake', 0);
     return remove;
   }
 
@@ -498,13 +554,18 @@ export class LynxMotion {
     options: LynxMotionOptions,
     handler: (sample: Samples[S]) => void,
   ): () => void {
-    const interval = Math.max(
-      MIN_INTERVAL,
-      Number.isFinite(options.interval)
-        ? (options.interval as number)
-        : DEFAULT_INTERVAL,
+    const interval = Math.min(
+      MAX_INTERVAL,
+      Math.max(
+        MIN_INTERVAL,
+        Number.isFinite(options.interval)
+          ? (options.interval as number)
+          : DEFAULT_INTERVAL,
+      ),
     );
     const watcher: Watcher<Samples[S]> = {
+      id: nextId++,
+      sensor,
       interval,
       handler,
       last: -Infinity,
@@ -514,10 +575,13 @@ export class LynxMotion {
     // no watch behind to be called.
     const remove = this.#tieToDestroy(options.injector, () => {
       watchers.delete(watcher);
-      this.#update(sensor);
+      this.#byId.delete(watcher.id);
+      this.#release(watcher);
+      this.#removed(watcher.id);
     });
     watchers.add(watcher);
-    this.#update(sensor);
+    this.#byId.set(watcher.id, watcher);
+    this.#added(watcher.id, sensor, interval);
     return remove;
   }
 
@@ -544,29 +608,15 @@ export class LynxMotion {
   }
 
   /**
-   * Starts, restarts or stops a sensor for the watchers it has now: it runs
-   * at the shortest interval any of them asked for.
+   * Starts sampling for a new watch or shake handler. The shells keep a gate
+   * for each: it lets through the samples measured after the shell made it,
+   * spaced by its own interval over every sample the sensor sends, so a
+   * watch slower than another isn't left what the faster one's spacing
+   * passed, and a new one never gets a sample from before it started. And each call runs the sensor's registration again, so a rate
+   * Android refused is tried again (issue #1021).
    */
-  #update(sensor: Sensor): void {
+  #added(id: number, sensor: Sensor, interval: number): void {
     if (this.#destroyed) return;
-    let interval: number | undefined;
-    if (sensor === 'shake') {
-      interval = this.#shakeHandlers.size > 0 ? 0 : undefined;
-    } else {
-      for (const watcher of this.#watchers[sensor]) {
-        interval = Math.min(interval ?? Infinity, watcher.interval);
-      }
-    }
-    const running = this.#running.get(sensor);
-    if (interval === running) return;
-    if (interval === undefined) {
-      this.#stop(sensor);
-      return;
-    }
-    if (sensor === 'shake' && running === undefined) {
-      this.#shakes = new ShakeDetector();
-    }
-    this.#running.set(sensor, interval);
     const page = inTestingEnvironment() ? undefined : pageWindow();
     if (page) {
       this.#listenOnWeb(page);
@@ -575,30 +625,34 @@ export class LynxMotion {
     this.#listen();
     // A host without the module (Lynx Explorer, an app built without
     // `motion`) never samples: the watch just stays quiet.
-    this.#callShell('start', [sensor, interval]);
+    this.#callShell('addWatch', [id, sensor, interval]);
   }
 
   /**
-   * Calls the shells' module after the calls before, ignoring a refusal.
+   * Stops sampling for a watch or shake handler. The shells stop a sensor
+   * once nothing watches it.
    */
-  #callShell(method: 'start' | 'stop', args: unknown[]): void {
-    this.#native = this.#native
-      .then(() =>
-        callOnBackground('callModule', 'native', MOTION_MODULE, method, args),
-      )
-      .catch(() => undefined);
-  }
-
-  #stop(sensor: Sensor): void {
-    this.#running.delete(sensor);
+  #removed(id: number): void {
+    if (this.#destroyed) return;
     if (this.#web) {
-      if (this.#running.size === 0) {
+      if (this.#byId.size === 0 && this.#shakeHandlers.size === 0) {
         this.#web.remove();
         this.#web = undefined;
       }
       return;
     }
-    this.#callShell('stop', [sensor]);
+    this.#callShell('removeWatch', [id]);
+  }
+
+  /**
+   * Calls the shells' module after the calls before, ignoring a refusal.
+   */
+  #callShell(method: 'addWatch' | 'removeWatch', args: unknown[]): void {
+    this.#native = this.#native
+      .then(() =>
+        callOnBackground('callModule', 'native', MOTION_MODULE, method, args),
+      )
+      .catch(() => undefined);
   }
 
   /**
@@ -632,43 +686,45 @@ export class LynxMotion {
   }
 
   /**
-   * Hands a batch from the shells to the watchers.
+   * Hands a batch from the shells to the watches and shake handlers it's
+   * for. The shells spaced each watch's samples already.
    */
   #receive(batch: MotionBatch | undefined): void {
     if (!batch) return;
     this.#each(batch.acceleration, STRIDES.acceleration, (s, i) =>
-      this.#emit('acceleration', s[i]!, () => ({
-        x: s[i + 1]!,
-        y: s[i + 2]!,
-        z: s[i + 3]!,
-        timestamp: s[i]!,
+      this.#deliver('acceleration', s[i]!, () => ({
+        x: s[i + 2]!,
+        y: s[i + 3]!,
+        z: s[i + 4]!,
+        timestamp: s[i + 1]!,
       })),
     );
     this.#each(batch.rotation, STRIDES.rotation, (s, i) =>
-      this.#emit('rotation', s[i]!, () => ({
-        x: s[i + 1]!,
-        y: s[i + 2]!,
-        z: s[i + 3]!,
-        timestamp: s[i]!,
+      this.#deliver('rotation', s[i]!, () => ({
+        x: s[i + 2]!,
+        y: s[i + 3]!,
+        z: s[i + 4]!,
+        timestamp: s[i + 1]!,
       })),
     );
     this.#each(batch.orientation, STRIDES.orientation, (s, i) =>
-      this.#emit('orientation', s[i]!, () => ({
-        ...orientationFromMatrix(s, i + 1),
-        timestamp: s[i]!,
+      this.#deliver('orientation', s[i]!, () => ({
+        ...orientationFromMatrix(s, i + 2),
+        timestamp: s[i + 1]!,
       })),
     );
     this.#each(batch.heading, STRIDES.heading, (s, i) =>
-      this.#emit('heading', s[i]!, () => ({
-        magneticHeading: s[i + 1]!,
-        trueHeading: s[i + 2]! >= 0 ? s[i + 2]! : null,
-        accuracy: s[i + 3]! >= 0 ? s[i + 3]! : null,
-        timestamp: s[i]!,
+      this.#deliver('heading', s[i]!, () => ({
+        magneticHeading: s[i + 2]!,
+        trueHeading: s[i + 3]! >= 0 ? s[i + 3]! : null,
+        accuracy: s[i + 4]! >= 0 ? s[i + 4]! : null,
+        timestamp: s[i + 1]!,
       })),
     );
-    for (const t of Array.isArray(batch.shake) ? batch.shake : []) {
-      this.#shake(t);
-    }
+    this.#each(batch.shake, STRIDES.shake, (s, i) => {
+      const handler = this.#shakeHandlers.get(s[i]!);
+      if (handler) this.#call(handler);
+    });
   }
 
   #each(
@@ -683,44 +739,113 @@ export class LynxMotion {
   }
 
   /**
-   * Calls each watcher of `sensor` whose interval has passed, making the
-   * sample only if one wants it.
+   * Calls the watch a sample from the shells is for, if the app still has
+   * it: one stopped since, even by a handler earlier in the same batch,
+   * isn't called.
    */
-  #emit<S extends keyof Samples>(
+  #deliver<S extends keyof Samples>(
     sensor: S,
-    t: number,
+    id: number,
     make: () => Samples[S],
   ): void {
-    let sample: Samples[S] | undefined;
-    const watchers = this.#watchers[sensor] as Set<Watcher<Samples[S]>>;
-    // The watches there are now: a handler that stops its watch and starts
-    // another would otherwise have a Set's iterator reach the new one, due
-    // at once, and so on forever. One stopped as an earlier handler runs is
-    // skipped.
-    for (const watcher of Array.from(watchers)) {
-      if (!watchers.has(watcher) || !due(watcher, t)) continue;
-      sample ??= make();
-      try {
-        watcher.handler(sample);
-      } catch (error) {
-        this.#errorHandler.handleError(error);
-      }
+    const watcher = this.#byId.get(id);
+    if (watcher?.sensor === sensor) this.#call(() => watcher.handler(make()));
+  }
+
+  /**
+   * Runs a handler, handing what it throws to the ErrorHandler so the
+   * others still run.
+   */
+  #call(run: () => void): void {
+    try {
+      run();
+    } catch (error) {
+      this.#errorHandler.handleError(error);
     }
   }
 
   /**
-   * Calls the handlers listening when the shake at `t` was heard.
+   * The web preview: calls each watcher of `sensor` whose interval has
+   * passed, by `m` on the monotonic clock, making the sample only if one
+   * wants it. A watcher it comes too soon for holds it instead.
+   *
+   * `before` is the id the next watch was to get when the browser's event
+   * came. Its readings were measured before any handler ran, so a watch one
+   * of them starts, of this sensor or another the event carries, isn't
+   * offered them; nor, from a handler that stops its watch and starts
+   * another, is the new one, which would be due at once, and so on forever.
+   * A Set's iterator skips one stopped by an earlier handler.
    */
-  #shake(t: number): void {
-    // As in #emit(): a handler that stops listening and listens again isn't
-    // called again for the same shake.
-    for (const [handler, since] of Array.from(this.#shakeHandlers)) {
-      if (!this.#shakeHandlers.has(handler) || t < since) continue;
-      try {
-        handler();
-      } catch (error) {
-        this.#errorHandler.handleError(error);
+  #emit<S extends keyof Samples>(
+    sensor: S,
+    m: number,
+    before: number,
+    make: () => Samples[S],
+  ): void {
+    let sample: Samples[S] | undefined;
+    const once = () => (sample ??= make());
+    const watchers = this.#watchers[sensor] as Set<Watcher<Samples[S]>>;
+    for (const watcher of watchers) {
+      if (watcher.id >= before) continue;
+      if (!due(watcher, m)) {
+        this.#hold(watcher, m, once);
+        continue;
       }
+      this.#release(watcher);
+      watcher.last = m;
+      this.#call(() => watcher.handler(once()));
+    }
+  }
+
+  /**
+   * The web preview: keeps a sample that came too soon for a watcher, and
+   * hands it over once an interval has passed with nothing newer, as the
+   * shells' `MotionGates` do. A newer sample replaces it, or, if it's due,
+   * takes its place.
+   */
+  #hold<T>(watcher: Watcher<T>, m: number, make: () => T): void {
+    watcher.held = { m, make };
+    if (watcher.timer !== undefined) return;
+    const wait = (): void => {
+      // Its time comes an interval after the latest held: one replaced
+      // since the timer started waits on.
+      const left = watcher.held!.m + watcher.interval - monotonic();
+      watcher.timer = setTimeout(() => {
+        watcher.timer = undefined;
+        // Held still: what clears it, a due sample or the watch stopping,
+        // stops the timer too.
+        const held = watcher.held!;
+        if (held.m + watcher.interval - monotonic() > TIMER_SLACK) {
+          wait();
+          return;
+        }
+        watcher.held = undefined;
+        watcher.last = held.m;
+        this.#call(() => watcher.handler(held.make()));
+      }, left);
+    };
+    wait();
+  }
+
+  /**
+   * Forgets a watcher's held sample, and stops its timer.
+   */
+  #release<T>(watcher: Watcher<T>): void {
+    watcher.held = undefined;
+    if (watcher.timer !== undefined) clearTimeout(watcher.timer);
+    watcher.timer = undefined;
+  }
+
+  /**
+   * The web preview: calls the shake handlers listening when the browser's
+   * event came, those with an id below `before`, as in #emit(). The events
+   * come one at a time on this thread, so those are the ones listening when
+   * the shake happened. A Map's iterator skips one stopped by an earlier
+   * handler.
+   */
+  #shake(before: number): void {
+    for (const [id, handler] of this.#shakeHandlers) {
+      if (id < before) this.#call(handler);
     }
   }
 
@@ -736,23 +861,28 @@ export class LynxMotion {
       // samples until the clock caught up.
       const t = Date.now();
       const m = monotonic();
+      // Watches started by this event's handlers have ids from here on.
+      const before = nextId;
       const a = event?.accelerationIncludingGravity;
       if (numbers(a?.x, a?.y, a?.z)) {
-        this.#emit('acceleration', m, () => ({
+        this.#emit('acceleration', m, before, () => ({
           x: a.x,
           y: a.y,
           z: a.z,
           timestamp: t,
         }));
-        if (this.#running.has('shake') && this.#shakes.add(m, a.x, a.y, a.z)) {
-          this.#shake(t);
+        if (
+          this.#shakeHandlers.size > 0 &&
+          this.#shakes.add(m, a.x, a.y, a.z)
+        ) {
+          this.#shake(before);
         }
       }
       // The web gives degrees a second, as alpha around z, beta around x and
       // gamma around y.
       const r = event?.rotationRate;
       if (numbers(r?.alpha, r?.beta, r?.gamma)) {
-        this.#emit('rotation', m, () => ({
+        this.#emit('rotation', m, before, () => ({
           x: r.beta * RADIANS,
           y: r.gamma * RADIANS,
           z: r.alpha * RADIANS,
@@ -763,13 +893,15 @@ export class LynxMotion {
     const onOrientation = (event: any): void => {
       const t = Date.now();
       const m = monotonic();
+      // Watches started by this event's handlers have ids from here on.
+      const before = nextId;
       // Most browsers send this relative to where the phone faced at the
       // start, as the shells do, and absolute orientation as its own event.
       // A browser without the relative one sends the absolute one here
       // (absolute: true), whose alpha counts from north: still the phone's
       // orientation, which a watch gets rather than nothing.
       if (numbers(event?.alpha, event?.beta, event?.gamma)) {
-        this.#emit('orientation', m, () => ({
+        this.#emit('orientation', m, before, () => ({
           alpha: event.alpha,
           beta: event.beta,
           gamma: event.gamma,
@@ -782,7 +914,7 @@ export class LynxMotion {
         typeof event?.webkitCompassHeading === 'number' &&
         event.webkitCompassHeading >= 0
       ) {
-        this.#emit('heading', m, () => ({
+        this.#emit('heading', m, before, () => ({
           magneticHeading: event.webkitCompassHeading,
           trueHeading: null,
           accuracy:
@@ -797,7 +929,7 @@ export class LynxMotion {
       ) {
         // A browser that sends absolute orientation here, rather than as
         // deviceorientationabsolute, gives the compass the same way.
-        this.#emit('heading', m, () => ({
+        this.#emit('heading', m, before, () => ({
           magneticHeading: headingFromOrientation(
             event.alpha,
             event.beta,
@@ -820,7 +952,9 @@ export class LynxMotion {
       if (!numbers(event?.alpha, event?.beta, event?.gamma)) return;
       const t = Date.now();
       const m = monotonic();
-      this.#emit('heading', m, () => ({
+      // Watches started by this event's handlers have ids from here on.
+      const before = nextId;
+      this.#emit('heading', m, before, () => ({
         magneticHeading: headingFromOrientation(
           event.alpha,
           event.beta,

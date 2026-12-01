@@ -115,13 +115,13 @@ Whether the app may add to the photo library, read from the phone when the servi
 
 Use it to show a "Turn on in Settings" hint once the person has said no. You don't need to check it before saving: `save()` asks when it's `undetermined`.
 
-| Value          | Meaning                                                                                             |
-| -------------- | --------------------------------------------------------------------------------------------------- |
-| `granted`      | The app may add. Always so on Android 10 and later, and in the web preview                          |
-| `limited`      | iOS's limited library access. Adding still works                                                    |
-| `denied`       | The person said no, or a restriction such as Screen Time blocks it. Only Settings can change it     |
-| `undetermined` | The app hasn't asked yet; the first `save()` asks. Also what it holds until the phone first answers |
-| `unsupported`  | The host has no photo library module: no `permissions.savePhotos`, Lynx Explorer                    |
+| Value          | Meaning                                                                                                                                                                                                         |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `granted`      | The app may add. Always so on Android 10 and later, and in the web preview                                                                                                                                      |
+| `limited`      | iOS's limited library access. Adding still works                                                                                                                                                                |
+| `denied`       | The person said no, or a restriction such as Screen Time blocks it. Only Settings can change it: [`openAppSettings()`](/api/angular-lynx/sharing/linking#lynxlinkingopenappsettings) opens the app's page there |
+| `undetermined` | The app hasn't asked yet; the first `save()` asks. Also what it holds until the phone first answers                                                                                                             |
+| `unsupported`  | The host has no photo library module: no `permissions.savePhotos`, Lynx Explorer                                                                                                                                |
 
 On Android 7 to 9, a person who refused the storage prompt without ticking "Don't ask again" can still be asked. So `addPermission` stays `undetermined`, and the next `save()` asks again. It's `denied` once only Settings can change it.
 

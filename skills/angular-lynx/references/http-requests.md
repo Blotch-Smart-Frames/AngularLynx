@@ -107,10 +107,11 @@ async emailSupport(): Promise<void> {
 - **`openURL(url)`** opens the URL where the phone opens it: `https` in the browser (or the app that claims the link), `mailto:` in the mail app, `tel:` in the phone app, another app's scheme in that app. Resolves once handed over; rejects with `LinkingError` `failed` when nothing opens it.
 - **`openInApp(url, { toolbarColor?, controlsColor? })`** shows an `http`/`https` page in `SFSafariViewController` (iOS) or a Custom Tab (Android). It resolves when the sheet closes on iOS, and when the app comes back to the front on Android (Android doesn't report a Custom Tab closing). Any other scheme rejects with a `TypeError`. Colors are hex or comma `rgb()`/`rgba()`; `controlsColor` is iOS only. Not for sign-in: use `LynxWebAuthSession`, which returns the redirect.
 - **`canOpenURL(url)`** resolves whether something on the phone opens the URL. iOS and Android 11+ answer only for schemes the app declares: list them in `canOpenURLSchemes` in the `build` target's options (`["whatsapp"]`, scheme alone, at most 50 with the built-in ones), which `ng build --platform` writes into `LSApplicationQueriesSchemes` and the manifest's `<queries>`. `http`, `https`, `mailto`, `tel` and `sms` are always declared. `openURL()` needs no declaration.
+- **`openAppSettings()`** opens the app's own page in the phone's Settings (iOS's page for the app, Android's App info), for a permission the person refused, which only Settings can change: put it behind an "Open Settings" button when a service says `denied` or `unauthorized`. Resolves once Settings is opening, not when the person returns; the services re-read their permission as the app comes back to the front, so the screen updates by itself (iOS ends the app when some permissions change, such as the camera's, and it restarts with the new answer). Rejects with `LinkingError` `failed` when Settings doesn't open.
 - **Relative URLs throw a `TypeError`**: give the scheme.
-- **Web preview:** both open a new tab (call them from a tap handler, before any `await`, or the browser blocks the tab); `openInApp()` resolves when the tab closes or the app's tab is shown again; `canOpenURL()` resolves `true`.
-- **Lynx Explorer:** no native module, so `openURL()`/`openInApp()` reject with `LinkingError` `unavailable`, and `canOpenURL()` resolves `false`. Your own native app registers an `AngularLynxLinking` module itself (website's "Embed in a Native App" guide).
-- **Specs:** the testing library records each URL instead of opening it: `openedURLs()` returns `[{ url, inApp }]` for the current test, and `canOpenURL()` resolves `true`.
+- **Web preview:** both open a new tab (call them from a tap handler, before any `await`, or the browser blocks the tab); `openInApp()` resolves when the tab closes or the app's tab is shown again; `canOpenURL()` resolves `true`; `openAppSettings()` rejects with `unavailable` (a browser has no Settings page for the app).
+- **Lynx Explorer:** no native module, so `openURL()`/`openInApp()`/`openAppSettings()` reject with `LinkingError` `unavailable`, and `canOpenURL()` resolves `false`. Your own native app registers an `AngularLynxLinking` module itself (website's "Embed in a Native App" guide).
+- **Specs:** the testing library records each URL instead of opening it: `openedURLs()` returns `[{ url, inApp }]` for the current test, `openedAppSettings()` counts the `openAppSettings()` calls, and `canOpenURL()` resolves `true`.
 
 ## Pick a photo to upload
 
@@ -243,6 +244,7 @@ async saveEdit(blob: Blob): Promise<void> {
     if (error instanceof PhotoLibraryError && error.code === 'permission-denied') {
       // Only Settings can change a 'denied'; on Android 7 to 9 a refusal without
       // "Don't ask again" stays 'undetermined', and the next save asks again.
+      // askForSettings shows a button that calls LynxLinking.openAppSettings().
       if (this.photos.addPermission() === 'denied') this.askForSettings.set(true);
       return;
     }

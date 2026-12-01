@@ -91,11 +91,43 @@ iOS answers only for the schemes your app declares, and Android 11 and later onl
 
 Give the scheme alone, without `://`. iOS reads no more than 50, the five always declared included. `openURL()` needs none of this: it opens any scheme.
 
+## Send the person to Settings
+
+Once the person refuses a permission, such as Bluetooth, the camera or their location, the app can't ask again: only the phone's Settings can change it. Offer a button that opens the app's own page there with `openAppSettings()`:
+
+```typescript title="src/app/find-frame.ts"
+import { Component, inject } from '@angular/core';
+import {
+  LYNX_ELEMENTS,
+  LynxBluetooth,
+  LynxLinking,
+} from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-find-frame',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    @if (bluetooth.state() === 'unauthorized') {
+      <text>Blotch needs Bluetooth to find your Frame.</text>
+      <view (bindtap)="linking.openAppSettings()">
+        <text>Open Settings</text>
+      </view>
+    }
+  `,
+})
+export class FindFrame {
+  protected readonly bluetooth = inject(LynxBluetooth);
+  protected readonly linking = inject(LynxLinking);
+}
+```
+
+On iOS it opens the app's page in Settings, and on Android its App info page. When the person comes back, `bluetooth.state()` has already changed, since the services read their permission again as the app returns to the front, so the screen moves on by itself. iOS ends an app when the person changes some of its permissions, such as the camera's, and it then starts again with the new answer.
+
 ## In the web preview, Lynx Explorer and tests
 
-- **In the [web preview](/guide/glossary#web-preview),** `openURL()` and `openInApp()` open a new tab, and `canOpenURL()` resolves `true`, since a browser can't tell. `openInApp()` resolves when the person closes the tab or comes back to your app's tab. Browsers block a new tab that doesn't come from a tap, so call them from a tap handler, before anything is awaited.
-- **In Lynx Explorer,** which doesn't have your app's native modules, `openURL()` and `openInApp()` reject with `unavailable`, and `canOpenURL()` resolves `false`. Try links on a simulator, emulator or phone with [`ng serve --platform ios` or `--platform android`](/guide/native-apps/devices). To use them in your own native app, see [Embed in a Native App](/guide/embedding/app-features#open-links-outside-the-app).
-- **In unit tests,** the [testing library](/api/testing-library/fakes/sharing#openedurls) records each URL instead of opening it, so a spec can check where a tap leads:
+- **In the [web preview](/guide/glossary#web-preview),** `openURL()` and `openInApp()` open a new tab, and `canOpenURL()` resolves `true`, since a browser can't tell. `openInApp()` resolves when the person closes the tab or comes back to your app's tab. Browsers block a new tab that doesn't come from a tap, so call them from a tap handler, before anything is awaited. A browser has no Settings page for your app, so `openAppSettings()` rejects with `unavailable`.
+- **In Lynx Explorer,** which doesn't have your app's native modules, `openURL()`, `openInApp()` and `openAppSettings()` reject with `unavailable`, and `canOpenURL()` resolves `false`. Try links on a simulator, emulator or phone with [`ng serve --platform ios` or `--platform android`](/guide/native-apps/devices). To use them in your own native app, see [Embed in a Native App](/guide/embedding/app-features#open-links-outside-the-app).
+- **In unit tests,** the [testing library](/api/testing-library/fakes/sharing#openedurls) records each URL instead of opening it, so a spec can check where a tap leads. [`openedAppSettings()`](/api/testing-library/fakes/sharing#openedappsettings) counts the times the app opened Settings:
 
 ```typescript title="src/app/account.test.ts"
 import {

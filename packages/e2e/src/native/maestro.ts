@@ -689,6 +689,17 @@ export const FLOWS: readonly Flow[] = [
     deviceFault: stalledMetalCompiler,
   },
   {
+    file: 'app-settings.yaml',
+    seconds: 22,
+    description:
+      "opens the app's own page in the phone's Settings, and comes back",
+    // Only the app's own builds have the linking module. In Lynx Explorer,
+    // openAppSettings() rejects with unavailable.
+    only: { host: 'shell' },
+    // Through the canvas page, as linking.yaml.
+    deviceFault: stalledMetalCompiler,
+  },
+  {
     file: 'app-state.yaml',
     seconds: 22,
     description: 'hears the app come back to the front',

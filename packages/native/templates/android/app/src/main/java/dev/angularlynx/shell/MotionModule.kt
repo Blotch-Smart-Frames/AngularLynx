@@ -70,8 +70,12 @@ class MotionModule : LynxContextModule {
 
     /** Each watch's gate, and each shake handler's. */
     private var gates = MotionGates()
-    /** The gates a timer will look at for a held sample. */
-    private val awaiting = HashSet<Int>()
+    /**
+     * The callback each gate with a held sample waits on, removed with the
+     * held sample: a watch that stops, or the activity pausing, leaves no
+     * work queued for as long as its interval.
+     */
+    private val awaiting = HashMap<Int, Runnable>()
     /** The rate each piece of hardware was registered at, to change it only on a change. */
     private val registered = HashMap<Int, Int>()
     private val batch = HashMap<String, MutableList<Double>>()
@@ -112,6 +116,7 @@ class MotionModule : LynxContextModule {
                         // one after it either.
                         batch.clear()
                         gates.dropHeld()
+                        cancelAwaiting()
                         shakes = ShakeDetector()
                         apply()
                     }
@@ -161,6 +166,7 @@ class MotionModule : LynxContextModule {
     @LynxMethod
     fun removeWatch(id: Double) {
         handler.post {
+            awaiting.remove(id.toInt())?.let(handler::removeCallbacks)
             val sensor = gates.remove(id.toInt()) ?: return@post
             if (!gates.watches(sensor)) {
                 // Samples still waiting for the next event were for the
@@ -190,6 +196,7 @@ class MotionModule : LynxContextModule {
         (mLynxContext.applicationContext as? Application)?.unregisterActivityLifecycleCallbacks(lifecycle)
         handler.post {
             gates = MotionGates()
+            cancelAwaiting()
             apply()
             thread.quitSafely()
         }
@@ -287,15 +294,21 @@ class MotionModule : LynxContextModule {
         when (val settled = gates.settle(id, now())) {
             null -> Unit
             is MotionGates.Settled.Wait -> {
-                awaiting.add(id)
-                handler.postDelayed({
+                val callback = Runnable {
                     awaiting.remove(id)
-                    // The activity paused: the held sample was dropped with it.
-                    if (!paused) settle(id)
-                }, ceil(settled.ms).toLong())
+                    settle(id)
+                }
+                awaiting[id] = callback
+                handler.postDelayed(callback, ceil(settled.ms).toLong())
             }
             is MotionGates.Settled.Send -> add(settled.sensor, doubleArrayOf(id.toDouble(), *settled.sample))
         }
+    }
+
+    /** Removes every gate's callback, when the held samples they wait for are dropped. */
+    private fun cancelAwaiting() {
+        awaiting.values.forEach(handler::removeCallbacks)
+        awaiting.clear()
     }
 
     /** Milliseconds on the clock the handler's timers wait on, for when a held sample came. */

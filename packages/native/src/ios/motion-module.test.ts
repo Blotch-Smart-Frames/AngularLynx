@@ -94,6 +94,16 @@ describe("the shells' MotionModule (issue #1021)", () => {
     expect(module).toContain(
       'since: self.clock.milliseconds(ProcessInfo.processInfo.systemUptime)',
     );
+    // A watch that stops, or the app leaving, takes its held sample's timer
+    // with it.
+    expect(swiftFunction('removeWatch')).toContain(
+      'self.awaiting.removeValue(forKey: id)?.cancel()',
+    );
+    expect(androidModule).toContain(
+      'awaiting.remove(id.toInt())?.let(handler::removeCallbacks)',
+    );
+    expect(module.match(/cancelAwaiting\(\)/g)).toHaveLength(3);
+    expect(androidModule.match(/cancelAwaiting\(\)/g)).toHaveLength(3);
     // An id that isn't a whole Int is refused rather than trapping.
     expect(swiftFunction('addWatch')).toContain(
       'guard let id = Int(exactly: id) else { return }',

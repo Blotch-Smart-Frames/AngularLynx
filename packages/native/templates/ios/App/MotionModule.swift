@@ -66,8 +66,10 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
   private var locationManager: CLLocationManager?
   /// Each watch's gate, and each shake handler's.
   private var gates = MotionGates()
-  /// The gates a timer will look at for a held sample.
-  private var awaiting = Set<Int>()
+  /// The timer each gate with a held sample waits on, canceled with the
+  /// held sample: a watch that stops, or the app leaving, leaves no work
+  /// waiting for as long as its interval.
+  private var awaiting: [Int: DispatchWorkItem] = [:]
   /// The intervals the hardware runs at now, to restart it only on a change.
   private var accelerometerInterval: TimeInterval?
   private var deviceMotionInterval: TimeInterval?
@@ -112,6 +114,7 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
   func destroy() {
     queue.async {
       self.gates = MotionGates()
+      self.cancelAwaiting()
       self.apply()
     }
   }
@@ -138,6 +141,7 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
   @objc func removeWatch(_ id: Double) {
     guard let id = Int(exactly: id) else { return }
     queue.async {
+      self.awaiting.removeValue(forKey: id)?.cancel()
       guard let sensor = self.gates.remove(id) else { return }
       if !self.gates.watches(sensor) {
         // Samples still waiting for the next event were for the watches
@@ -174,6 +178,7 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
           // not, and aren't half of a shake with one after it either.
           self?.batch.removeAll()
           self?.gates.dropHeld()
+          self?.cancelAwaiting()
           self?.shakes = ShakeDetector()
           self?.apply()
         }
@@ -334,7 +339,7 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
   private func offer(_ sensor: String, _ sample: [Double]) {
     let (due, held) = gates.offer(sensor, sample, now: Self.now())
     for id in due { add(sensor, [Double(id)] + sample) }
-    for id in held where !awaiting.contains(id) { settle(id) }
+    for id in held where awaiting[id] == nil { settle(id) }
   }
 
   /// Sends a gate's held sample if nothing newer has come for an interval,
@@ -343,17 +348,22 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
     switch gates.settle(id, now: Self.now()) {
     case .none: break
     case .wait(let ms):
-      awaiting.insert(id)
-      queue.asyncAfter(deadline: .now() + ms / 1000) { [weak self] in
-        guard let self else { return }
-        self.awaiting.remove(id)
-        // The app left: the held sample was dropped with it.
-        guard !self.inBackground else { return }
-        self.settle(id)
+      let work = DispatchWorkItem { [weak self] in
+        self?.awaiting.removeValue(forKey: id)
+        self?.settle(id)
       }
+      awaiting[id] = work
+      queue.asyncAfter(deadline: .now() + ms / 1000, execute: work)
     case .send(let sensor, let sample):
       add(sensor, [Double(id)] + sample)
     }
+  }
+
+  /// Cancels every gate's timer, when the held samples they wait for are
+  /// dropped.
+  private func cancelAwaiting() {
+    awaiting.values.forEach { $0.cancel() }
+    awaiting.removeAll()
   }
 
   /// Milliseconds on the uptime, the clock the timers wait on, for when a

@@ -74,8 +74,14 @@ const typeCheck = (
       { cwd: fixture, encoding: 'utf8' },
     );
   } catch (error) {
-    // tsc exits with 2 when it reports errors; they're on stdout.
-    output = String((error as { stdout?: unknown }).stdout ?? error);
+    // tsc exits with 1 or 2 when it reports errors; they're on stdout. Any
+    // other failure, or one without a diagnostic, is the compiler's own, and
+    // reading it as no errors would pass the checks of what it accepts.
+    const { status, stdout } = error as { status?: unknown; stdout?: unknown };
+    output = String(stdout ?? '');
+    if ((status !== 1 && status !== 2) || !/error TS\d+:/.test(output)) {
+      throw error;
+    }
   } finally {
     rmSync(join(fixture, added), { recursive: true, force: true });
     rmSync(join(fixture, config), { force: true });

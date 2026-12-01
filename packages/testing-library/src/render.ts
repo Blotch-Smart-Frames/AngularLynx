@@ -20,6 +20,7 @@ import {
   type ComponentMirror,
   type ComponentRef,
   type EnvironmentProviders,
+  importProvidersFrom,
   type InputSignalWithTransform,
   type Provider,
   inputBinding,
@@ -28,7 +29,9 @@ import {
   signal,
   type Type,
 } from '@angular/core';
+import { getTestBed } from '@angular/core/testing';
 import { createApplication } from '@angular/platform-browser';
+import { BrowserTestingModule } from '@angular/platform-browser/testing';
 import {
   type BoundFunctions,
   type Queries,
@@ -94,6 +97,11 @@ export type RenderInputs<C = unknown> = {
 } & Record<string, unknown>;
 
 export type RenderOptions<Q extends Queries = LynxQueries, C = unknown> = {
+  /**
+   * Providers for this render's app, after the ones every render() has: the
+   * test environment's (under `ng test`, angular.json's `providersFile`). A
+   * provider here overrides one of those for the same token.
+   */
   providers?: (Provider | EnvironmentProviders)[];
   /**
    * Custom query helpers to merge with the library's queries (see queries.ts).
@@ -211,6 +219,33 @@ export type RenderResult<Q extends Queries = LynxQueries, C = unknown> = {
   componentRef: ComponentRef<C>;
 } & BoundLynxQueries &
   BoundFunctions<Q>;
+
+/**
+ * The providers of TestBed's test environment, other than the browser's, as
+ * TestBed gives every TestBed test.
+ *
+ * `ng test` puts angular.json's `providersFile` there: Angular's unit-test
+ * builder declares the file's providers in an NgModule and passes it to
+ * `initTestEnvironment()` next to BrowserTestingModule. render() bootstraps an
+ * app of its own rather than TestBed's, so without this a spec rendered with
+ * none of them, and had to repeat the app's `provideIcons()` (#1055).
+ *
+ * BrowserTestingModule stays out: it brings BrowserModule, whose DOM renderer
+ * would take over from Lynx's. Read at each render(), since a spec can reset
+ * the environment or set up another.
+ */
+const testEnvironmentProviders = (): EnvironmentProviders[] => {
+  // null until initTestEnvironment(), as under plain Vitest without a setup
+  // that calls it.
+  const ngModule = getTestBed().ngModule as
+    | Type<unknown>
+    | Type<unknown>[]
+    | null;
+  const modules = [ngModule ?? []]
+    .flat()
+    .filter((module) => module !== BrowserTestingModule);
+  return modules.length ? [importProvidersFrom(...modules)] : [];
+};
 
 let currentAppRef: ApplicationRef | null = null;
 
@@ -351,6 +386,9 @@ export const render = async <Q extends Queries = LynxQueries, C = unknown>(
     providers: [
       provideZonelessChangeDetection(),
       provideRenderer(),
+      // After render()'s own, as an app's config follows them, and ahead of
+      // the spec's, so a spec can override one.
+      ...testEnvironmentProviders(),
       ...(options.providers ?? []),
     ],
   });

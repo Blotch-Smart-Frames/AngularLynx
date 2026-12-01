@@ -5,7 +5,7 @@ import {
   makeEnvironmentProviders,
   provideEnvironmentInitializer,
 } from '@angular/core';
-import { type FetchStreaming, setFetchStreaming } from './streaming';
+import { type FetchStreaming, registerFetchStreaming } from './streaming';
 
 /**
  * Sets which of the main thread's `fetch` requests stream their response
@@ -28,9 +28,10 @@ import { type FetchStreaming, setFetchStreaming } from './streaming';
  *   receives nothing until the server ends the stream; an app that needs
  *   live events keeps `'auto'`.
  *
- * It holds from when the app's injector is created until it's destroyed,
- * when what it replaced comes back, so a `TestBed` spec's setting ends with
- * the spec.
+ * It holds from when the app's injector is created until it's destroyed, so
+ * a `TestBed` spec's setting ends with the spec. While several injectors
+ * set it, the newest still alive holds, whatever order they're destroyed
+ * in, and once the last is destroyed requests stream as they did before.
  *
  * @usageNotes
  * ```ts
@@ -51,7 +52,7 @@ export const provideFetchStreaming = (
 ): EnvironmentProviders =>
   makeEnvironmentProviders([
     provideEnvironmentInitializer(() => {
-      const replaced = setFetchStreaming(streaming);
-      inject(DestroyRef).onDestroy(() => setFetchStreaming(replaced));
+      const destroyRef = inject(DestroyRef);
+      destroyRef.onDestroy(registerFetchStreaming(streaming));
     }),
   ]);

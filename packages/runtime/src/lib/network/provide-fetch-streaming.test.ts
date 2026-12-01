@@ -19,6 +19,18 @@ const request = (url: string) => ({
 const streams = (url = 'https://example.com/data.json') =>
   shouldStream(request(url), undefined);
 
+/**
+ * Whether a request for server-sent events streams, which 'auto' does.
+ */
+const streamsEvents = () =>
+  shouldStream(
+    {
+      ...request('https://example.com/'),
+      headers: { get: () => 'text/event-stream' },
+    },
+    undefined,
+  );
+
 describe('provideFetchStreaming', () => {
   beforeAll(() => {
     TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
@@ -65,26 +77,31 @@ describe('provideFetchStreaming', () => {
 
     inner.destroy();
 
-    expect(
-      shouldStream(
-        {
-          ...request('https://example.com/'),
-          headers: { get: () => 'text/event-stream' },
-        },
-        undefined,
-      ),
-    ).toBe(false);
+    expect(streamsEvents()).toBe(false);
 
     outer.destroy();
 
-    expect(
-      shouldStream(
-        {
-          ...request('https://example.com/'),
-          headers: { get: () => 'text/event-stream' },
-        },
-        undefined,
-      ),
-    ).toBe(true);
+    expect(streamsEvents()).toBe(true);
+  });
+
+  it('keeps each setting until its own injector is destroyed, whatever the order', () => {
+    const first = app('never');
+
+    expect(streamsEvents()).toBe(false);
+
+    const second = app('always');
+
+    expect(streams()).toBe(true);
+
+    // The first injector goes first: the second's 'always' still holds, and
+    // the first's 'never' doesn't come back when the second goes.
+    first.destroy();
+
+    expect(streams()).toBe(true);
+
+    second.destroy();
+
+    expect(streams()).toBe(false);
+    expect(streamsEvents()).toBe(true);
   });
 });

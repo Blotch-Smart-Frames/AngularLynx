@@ -32,13 +32,24 @@ export type FetchStreamingRule = (request: {
 /** What provideFetchStreaming() takes. */
 export type FetchStreaming = 'auto' | 'always' | 'never' | FetchStreamingRule;
 
-let mode: FetchStreaming = 'auto';
+/** Which requests stream while no registerFetchStreaming() is in force. */
+let base: FetchStreaming = 'auto';
+
+/**
+ * The registerFetchStreaming() settings in force, oldest first. The newest
+ * holds, and each stays until its own registration ends, whatever order they
+ * end in.
+ */
+const registered: { readonly streaming: FetchStreaming }[] = [];
+
+const mode = (): FetchStreaming => registered.at(-1)?.streaming ?? base;
 
 /** How many streaming scopes the current call runs in (streamingScope()). */
 let scopes = 0;
 
 /**
- * Sets which requests stream (provideFetchStreaming() documents the values).
+ * Sets which requests stream while no registerFetchStreaming() is in force
+ * (provideFetchStreaming() documents the values).
  *
  * @param streaming - Which requests stream.
  * @returns What it replaces.
@@ -46,9 +57,29 @@ let scopes = 0;
 export const setFetchStreaming = (
   streaming: FetchStreaming,
 ): FetchStreaming => {
-  const replaced = mode;
-  mode = streaming;
+  const replaced = base;
+  base = streaming;
   return replaced;
+};
+
+/**
+ * Puts a setting in force until the returned function ends it, for
+ * provideFetchStreaming(), which ends it when its injector is destroyed. The
+ * newest setting in force holds. Ending one that isn't the newest leaves the
+ * newest in force, and once the last ends, setFetchStreaming()'s holds again.
+ *
+ * @param streaming - Which requests stream.
+ * @returns What ends it; calling it again does nothing.
+ */
+export const registerFetchStreaming = (
+  streaming: FetchStreaming,
+): (() => void) => {
+  const registration = { streaming };
+  registered.push(registration);
+  return () => {
+    const index = registered.indexOf(registration);
+    if (index !== -1) registered.splice(index, 1);
+  };
 };
 
 /**
@@ -71,7 +102,7 @@ export const streamingScope = <T>(run: () => T): T => {
 };
 
 /** Whether provideFetchStreaming() turned streaming off. */
-export const streamingDisabled = (): boolean => mode === 'never';
+export const streamingDisabled = (): boolean => mode() === 'never';
 
 const EVENT_STREAM = 'text/event-stream';
 
@@ -87,8 +118,9 @@ export const shouldStream = (
   request: Parameters<FetchStreamingRule>[0],
   lynxExtension: unknown,
 ): boolean => {
-  if (mode === 'never') return false;
-  if (mode === 'always' || scopes > 0) return true;
+  const streaming = mode();
+  if (streaming === 'never') return false;
+  if (streaming === 'always' || scopes > 0) return true;
   if (
     typeof lynxExtension === 'object' &&
     lynxExtension !== null &&
@@ -101,5 +133,5 @@ export const shouldStream = (
   if (accept !== null && accept.toLowerCase().includes(EVENT_STREAM)) {
     return true;
   }
-  return typeof mode === 'function' && mode(request);
+  return typeof streaming === 'function' && streaming(request);
 };

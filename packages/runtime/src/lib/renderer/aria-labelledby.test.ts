@@ -1,0 +1,451 @@
+// @vitest-environment jsdom
+//
+// aria-labelledby: an element's label is the text of the elements its
+// aria-labelledby names, which the renderer keeps current at the end of each
+// cycle (see LynxElement.commitPendingLabels). Drives the REAL main-thread
+// renderer against loose-text.test.ts's fake of the native tree, with Lynx's
+// __QuerySelector for ids, so Angular's own creates, updates and removals
+// reach it as they do on a device.
+import '@angular/compiler';
+import {
+  Component,
+  CUSTOM_ELEMENTS_SCHEMA,
+  provideZonelessChangeDetection,
+  RendererFactory2,
+  signal,
+  ViewEncapsulation,
+} from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import {
+  BrowserTestingModule,
+  platformBrowserTesting,
+} from '@angular/platform-browser/testing';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LynxDocument } from '../lynx-document';
+import { setPageElementRef } from '../lynx-document/page-ref';
+import { type LynxElement, processPendingLabels } from '../lynx-element';
+import { markFirstRenderComplete } from '../lynx-render-lifecycle';
+import type { FakeNativeGlobal } from '../testing/fake-native-global';
+import { LynxRendererFactory2 } from './lynx-renderer-factory2';
+import { LYNX_DOCUMENT } from './token';
+
+type FakeEl = {
+  id: number;
+  tag: string;
+  parent: FakeEl | null;
+  children: FakeEl[];
+  text?: string;
+  attrs: Map<string, unknown>;
+  classes: Set<string>;
+  hasPaintingNode: boolean;
+};
+
+let nextId = 1;
+let pageRoot: FakeEl;
+const pendingRemovedSinceFlush = new Set<FakeEl>();
+
+const makeEl = (tag: string, text?: string): FakeEl => ({
+  id: nextId++,
+  tag,
+  parent: null,
+  children: [],
+  text,
+  attrs: new Map(),
+  classes: new Set(),
+  hasPaintingNode: true,
+});
+
+const detach = (child: FakeEl): void => {
+  const p = child.parent;
+  if (!p) return;
+  const i = p.children.indexOf(child);
+  if (i >= 0) p.children.splice(i, 1);
+  child.parent = null;
+};
+
+const installNativeFakes = (): void => {
+  nextId = 1;
+  pageRoot = makeEl('page');
+  pendingRemovedSinceFlush.clear();
+
+  const g = globalThis as unknown as FakeNativeGlobal<FakeEl>;
+
+  g.__CreatePage = () => pageRoot;
+  g.__CreateView = () => makeEl('view');
+  g.__CreateText = () => makeEl('text');
+  g.__CreateScrollView = () => makeEl('scroll-view');
+  g.__CreateImage = () => makeEl('image');
+  g.__CreateRawText = (text: string) => makeEl('raw-text', text);
+  g.__CreateElement = (tag: string) => makeEl(tag);
+  g.__CreateWrapperElement = () => makeEl('wrapper');
+  g.__CreateList = () => makeEl('list');
+  g.__UpdateListCallbacks = () => {};
+
+  g.__GetElementUniqueID = (n: FakeEl) => n.id;
+  g.__GetTag = (n: FakeEl) => n.tag;
+
+  g.__AppendElement = (parent: FakeEl, child: FakeEl) => {
+    detach(child);
+    parent.children.push(child);
+    child.parent = parent;
+    pendingRemovedSinceFlush.delete(child);
+    return child;
+  };
+  g.__InsertElementBefore = (parent: FakeEl, child: FakeEl, ref: FakeEl) => {
+    detach(child);
+    const i = parent.children.indexOf(ref);
+    parent.children.splice(i < 0 ? parent.children.length : i, 0, child);
+    child.parent = parent;
+    pendingRemovedSinceFlush.delete(child);
+    return child;
+  };
+  g.__RemoveElement = (parent: FakeEl, child: FakeEl) => {
+    const i = parent.children.indexOf(child);
+    if (i >= 0) parent.children.splice(i, 1);
+    child.parent = null;
+    pendingRemovedSinceFlush.add(child);
+    return child;
+  };
+
+  g.__GetParent = (n: FakeEl) => n.parent ?? null;
+  g.__GetChildren = (n: FakeEl) => n.children.slice();
+  g.__FirstElement = (n: FakeEl) => n.children[0] ?? null;
+  g.__LastElement = (n: FakeEl) => n.children[n.children.length - 1] ?? null;
+  g.__NextElement = (n: FakeEl) => {
+    const p = n.parent;
+    if (!p) return null;
+    const i = p.children.indexOf(n);
+    return p.children[i + 1] ?? null;
+  };
+
+  g.__SetClasses = (n: FakeEl, s: string | undefined) => {
+    n.classes = new Set((s ?? '').split(/\s+/).filter(Boolean));
+  };
+  g.__GetClasses = (n: FakeEl) => [...n.classes];
+  g.__AddClass = (n: FakeEl, name: string) => n.classes.add(name);
+  g.__SetAttribute = (n: FakeEl, name: string, value: unknown) =>
+    n.attrs.set(name, value);
+  g.__GetAttributeByName = (n: FakeEl, name: string) => n.attrs.get(name);
+  g.__SetID = (n: FakeEl, id: string) => n.attrs.set('id', id);
+  g.__SetDataset = () => {};
+  // Records display, so shape() can leave out Angular's comment anchors,
+  // which are views with display: none (see createCommentElement).
+  g.__AddInlineStyle = (n: FakeEl, key: string, value: unknown) => {
+    if (key === 'display') n.attrs.set('display', value);
+  };
+  // Records the whole inline style, so a test can see a hidden element.
+  g.__SetInlineStyles = (n: FakeEl, value: unknown) => {
+    n.attrs.set('style', value);
+  };
+  g.__AddEvent = () => {};
+  g.__FlushElementTree = () => {
+    const killSubtree = (n: FakeEl): void => {
+      n.hasPaintingNode = false;
+      for (const c of n.children) killSubtree(c);
+    };
+    for (const node of pendingRemovedSinceFlush) killSubtree(node);
+    pendingRemovedSinceFlush.clear();
+  };
+  g.__ElementAnimate = () => {};
+  // `#id` among the elements under `root`, as Lynx's __QuerySelector finds
+  // an id selector.
+  (g as unknown as { __QuerySelector: unknown }).__QuerySelector = (
+    root: FakeEl,
+    selector: string,
+  ) => {
+    const walk = (n: FakeEl): FakeEl | null => {
+      for (const c of n.children) {
+        if (`#${String(c.attrs.get('id'))}` === selector) return c;
+        const found = walk(c);
+        if (found) return found;
+      }
+      return null;
+    };
+    return walk(root);
+  };
+
+  setPageElementRef(pageRoot as unknown as never);
+};
+
+const flush = (): Promise<void> =>
+  new Promise<void>((resolve) => setTimeout(resolve));
+
+/**
+ * The fake native element with `role`, under the page.
+ */
+const byRole = (role: string): FakeEl => {
+  const walk = (n: FakeEl): FakeEl | undefined => {
+    for (const c of n.children) {
+      if (c.attrs.get('role') === role) return c;
+      const found = walk(c);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  const found = walk(pageRoot);
+  if (!found) throw new Error(`no element with role ${role}`);
+  return found;
+};
+
+/**
+ * The label a screen reader reads for the element with `role`: a removed
+ * attribute is written as null.
+ */
+const labelOf = (role: string): unknown =>
+  byRole(role).attrs.get('accessibility-label') ?? undefined;
+
+@Component({
+  selector: 'labeled-host',
+  encapsulation: ViewEncapsulation.None,
+  schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  template: `
+    <text id="title">{{ title() }}</text>
+    <view id="hint"><text>Tap to</text><text>edit</text></view>
+    <text id="named" aria-label="Own name">Ignored</text>
+    <text id="runs">Hello <text>world</text></text>
+    @if (later()) {
+      <text id="later">Later</text>
+    }
+    <view role="dialog" [attr.aria-labelledby]="ids()"></view>
+    <view role="button" aria-label="Close" aria-labelledby="title"></view>
+    @if (showLabeled()) {
+      <view role="group" aria-labelledby="title"></view>
+    }
+  `,
+})
+class LabeledHost {
+  readonly title = signal('Settings');
+  readonly ids = signal<string | null>('title');
+  readonly later = signal(false);
+  readonly showLabeled = signal(true);
+}
+
+describe('aria-labelledby', () => {
+  let fixture: ReturnType<typeof TestBed.createComponent<LabeledHost>>;
+
+  beforeAll(() => {
+    TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
+  });
+
+  beforeEach(() => {
+    vi.stubGlobal('__MAIN_THREAD__', true);
+    installNativeFakes();
+    markFirstRenderComplete();
+    const doc = new LynxDocument();
+    // The page the ids are looked up under (see LynxElement.usePage).
+    doc.createRootElement();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: LYNX_DOCUMENT, useValue: doc },
+        LynxRendererFactory2,
+        { provide: RendererFactory2, useExisting: LynxRendererFactory2 },
+      ],
+    });
+    fixture = TestBed.createComponent(LabeledHost);
+    fixture.detectChanges();
+  });
+
+  it('labels the element with the text of the element it names', () => {
+    expect(labelOf('dialog')).toBe('Settings');
+  });
+
+  it('follows the text as it changes', async () => {
+    fixture.componentInstance.title.set('Privacy');
+    fixture.detectChanges();
+    await flush();
+
+    expect(labelOf('dialog')).toBe('Privacy');
+  });
+
+  it('follows the attribute, joining the texts of the ids in turn', async () => {
+    fixture.componentInstance.ids.set('hint missing title');
+    fixture.detectChanges();
+    await flush();
+    expect(labelOf('dialog')).toBe('Tap to edit Settings');
+
+    fixture.componentInstance.ids.set('named runs');
+    fixture.detectChanges();
+    await flush();
+    expect(labelOf('dialog')).toBe('Own name Hello world');
+  });
+
+  it('finds an element that appears after the attribute', async () => {
+    fixture.componentInstance.ids.set('later');
+    fixture.detectChanges();
+    await flush();
+    expect(labelOf('dialog')).toBeUndefined();
+
+    fixture.componentInstance.later.set(true);
+    fixture.detectChanges();
+    await flush();
+    expect(labelOf('dialog')).toBe('Later');
+
+    fixture.componentInstance.later.set(false);
+    fixture.detectChanges();
+    await flush();
+    expect(labelOf('dialog')).toBeUndefined();
+  });
+
+  it('takes the label away with the attribute', async () => {
+    fixture.componentInstance.ids.set(null);
+    fixture.detectChanges();
+    await flush();
+
+    expect(labelOf('dialog')).toBeUndefined();
+  });
+
+  it('keeps an aria-label the element has, as it had before', () => {
+    expect(labelOf('button')).toBe('Close');
+  });
+
+  it('reads nothing for a removed element, and again when one is put back', async () => {
+    fixture.componentInstance.showLabeled.set(false);
+    fixture.detectChanges();
+    await flush();
+    fixture.componentInstance.title.set('Account');
+    fixture.detectChanges();
+    await flush();
+
+    fixture.componentInstance.showLabeled.set(true);
+    fixture.detectChanges();
+    await flush();
+    expect(labelOf('group')).toBe('Account');
+  });
+
+  it('changes nothing when nothing it names changed', () => {
+    const calls = vi.fn();
+    const set = (globalThis as unknown as FakeNativeGlobal<FakeEl>)
+      .__SetAttribute;
+    (globalThis as unknown as FakeNativeGlobal<FakeEl>).__SetAttribute = (
+      n,
+      name,
+      value,
+    ) => {
+      if (name === 'accessibility-label') calls();
+      set(n, name, value);
+    };
+    processPendingLabels();
+    fixture.detectChanges();
+
+    expect(calls).not.toHaveBeenCalled();
+  });
+});
+
+describe('aria-labelledby, element by element', () => {
+  let doc: LynxDocument;
+  let page: LynxElement;
+
+  /**
+   * The fake native element a wrapper drives.
+   */
+  const native = (el: LynxElement): FakeEl => el.element as unknown as FakeEl;
+
+  /**
+   * A `<view role="dialog">` on the page, labeled by `ids`.
+   */
+  const labeled = (ids: string): LynxElement => {
+    const dialog = doc.createElement('view');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-labelledby', ids);
+    page.appendChild(dialog);
+    return dialog;
+  };
+
+  /**
+   * An element on the page with `id`.
+   */
+  const withId = (tag: string, id: string): LynxElement => {
+    const element = doc.createElement(tag);
+    element.setAttribute('id', id);
+    page.appendChild(element);
+    return element;
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal('__MAIN_THREAD__', true);
+    installNativeFakes();
+    doc = new LynxDocument();
+    page = doc.createRootElement();
+  });
+
+  it("reads a <text>'s lone text, which has no run", () => {
+    withId('text', 'title').setLoneText('Lone');
+    const dialog = labeled('title');
+    processPendingLabels();
+
+    expect(native(dialog).attrs.get('accessibility-label')).toBe('Lone');
+  });
+
+  it("reads a static block's texts, which have no wrappers", () => {
+    withId('view', 'block').setStaticBlock(
+      [
+        ['text', '', '', [], ['Static', ['text', '', '', [], [' text']]]],
+        'more',
+      ],
+      '',
+      false,
+    );
+    const dialog = labeled('block');
+    processPendingLabels();
+
+    expect(native(dialog).attrs.get('accessibility-label')).toBe(
+      'Static text more',
+    );
+  });
+
+  it('reads a run whose text was taken away as no text', () => {
+    const title = withId('text', 'emptied');
+    const run = doc.createText('Gone');
+    title.appendChild(run);
+    run.setAttribute('text', null);
+    const dialog = labeled('emptied');
+    processPendingLabels();
+
+    expect(native(dialog).attrs.get('accessibility-label') ?? null).toBeNull();
+  });
+
+  it("reads an image's alt", () => {
+    withId('image', 'photo').setAttribute('alt', 'A harbor');
+    const dialog = labeled('photo');
+    processPendingLabels();
+
+    expect(native(dialog).attrs.get('accessibility-label')).toBe('A harbor');
+  });
+
+  it('skips an id Lynx can’t find, and an element with no wrapper', () => {
+    const bare = makeEl('text');
+    // An id no wrapper was registered under, in this test or an earlier one.
+    bare.id = 1e9;
+    bare.attrs.set('id', 'bare');
+    pageRoot.children.push(bare);
+    bare.parent = pageRoot;
+    const dialog = labeled('a.b  bare');
+    processPendingLabels();
+
+    expect(native(dialog).attrs.get('accessibility-label') ?? null).toBeNull();
+  });
+
+  it('drops an element that was collected', () => {
+    /**
+     * A WeakRef whose element has gone, as a collected one's has.
+     */
+    class Collected {
+      deref(): undefined {
+        return undefined;
+      }
+    }
+    const query = vi.fn(() => null);
+    vi.stubGlobal('__QuerySelector', query);
+    vi.stubGlobal('WeakRef', Collected);
+    try {
+      labeled('gone');
+      processPendingLabels();
+      processPendingLabels();
+      expect(query).not.toHaveBeenCalledWith(expect.anything(), '#gone', {});
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

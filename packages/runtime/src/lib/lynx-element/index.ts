@@ -7,6 +7,7 @@ export {
   processPendingClasses,
   processPendingFlow,
   processPendingInvokes,
+  processPendingLabels,
   processPendingRemovals,
   processPendingTextNormalization,
   scheduleSettleFlush,

@@ -112,9 +112,12 @@ import {
   ARIA_ATTRIBUTES,
   ARIA_TARGETS,
   type AriaTarget,
+  LABELED_BY_TEXT,
   roleTraitsOf,
+  staticBlockText,
   traitsFromAriaStates,
 } from './aria';
+import { accessibilityWords } from './aria-words';
 import {
   addEventMethods,
   beginDispatch,
@@ -1326,7 +1329,8 @@ export class LynxElement implements BaseLynxElement {
   #addedTraits: string[] | null = null;
   /**
    * The ARIA attributes the app set, and an `<img>`'s `alt`, on iOS and
-   * Android (see aria.ts). Null until it sets one.
+   * Android (see aria.ts), with the text its `aria-labelledby` names
+   * (LABELED_BY_TEXT, see commitPendingLabels). Null until it sets one.
    */
   #aria: Map<string, string> | null = null;
   /** The Lynx attributes they gave, as last written (see #applyAria). */
@@ -2691,9 +2695,117 @@ export class LynxElement implements BaseLynxElement {
   #noteAria(name: string, value: unknown): void {
     if (value == null) {
       this.#aria?.delete(name);
+      // The text it named goes with it. commitPendingLabels drops the
+      // element at the end of the cycle.
+      if (name === 'aria-labelledby') this.#aria?.delete(LABELED_BY_TEXT);
     } else {
       (this.#aria ??= new Map()).set(name, String(value));
+      if (name === 'aria-labelledby') LynxElement.#noteLabeled(this);
     }
+  }
+
+  /**
+   * The elements with an `aria-labelledby`, whose label commitPendingLabels
+   * keeps to the text of the elements it names. Weakly, as an element
+   * Angular has dropped needs no label: its entry goes once it's collected,
+   * or once it has no `aria-labelledby`. One WeakRef for each element
+   * (#labeledRefs), so an attribute set again doesn't add it twice.
+   */
+  static #labeled = new Set<WeakRef<LynxElement>>();
+  static #labeledRefs = new WeakMap<LynxElement, WeakRef<LynxElement>>();
+
+  /**
+   * Adds `element` to #labeled.
+   */
+  static #noteLabeled(element: LynxElement): void {
+    let ref = LynxElement.#labeledRefs.get(element);
+    if (!ref) {
+      ref = new WeakRef(element);
+      LynxElement.#labeledRefs.set(element, ref);
+    }
+    LynxElement.#labeled.add(ref);
+  }
+
+  /**
+   * Labels each element with an `aria-labelledby` with the text of the
+   * elements it names (see #textOfIds), where that changed. Called at the
+   * end of every change detection and settle flush, after the cycle's
+   * inserts, removals and regrouping, and before its attribute removals and
+   * flush, so the label goes with the text it was read from. So it follows
+   * the named elements' text, an element with the id that appears later, an
+   * id that moves to another element, and the attribute itself. An app with
+   * no `aria-labelledby` pays the size check.
+   */
+  static commitPendingLabels(): void {
+    const labeled = LynxElement.#labeled;
+    if (labeled.size === 0) return;
+    for (const ref of labeled) {
+      const element = ref.deref();
+      // An element is noted once its attribute is in the map (#noteAria).
+      const aria = element && element.#aria!;
+      const ids = aria && aria.get('aria-labelledby');
+      if (!element || !aria || ids === undefined) {
+        labeled.delete(ref);
+        continue;
+      }
+      // Removed: its label is read again if it's put back.
+      if (element.#paintingDead) continue;
+      const text = LynxElement.#textOfIds(ids);
+      if (text !== aria.get(LABELED_BY_TEXT)) {
+        aria.set(LABELED_BY_TEXT, text);
+        element.#applyAria();
+      }
+    }
+  }
+
+  /**
+   * The text of the elements `ids` names, in its order, as a browser names
+   * an element from its `aria-labelledby`: each one's own `aria-label` (or
+   * an `<img>`'s `alt`), or else its text (see #textOf). An id that no
+   * element in the page has adds nothing.
+   *
+   * The page finds them by id as Lynx's `__QuerySelector` does, which reads
+   * `#id` up to the first `#`, `.`, `[`, `>`, `,` or space: an id with one of
+   * those can't be found, and adds nothing.
+   */
+  static #textOfIds(ids: string): string {
+    const page = LynxElement.#page;
+    const texts: string[] = [];
+    for (const id of ids.split(/\s+/)) {
+      if (!page || id === '' || /[#.[>,]/.test(id)) continue;
+      const found = __QuerySelector(page.element, `#${id}`, {});
+      const element =
+        found && LynxElement.#registered(__GetElementUniqueID(found));
+      if (!element) continue;
+      const text =
+        element.#aria?.get('aria-label') ??
+        element.#aria?.get('alt') ??
+        LynxElement.#textOf(element);
+      const collapsed = text.replace(/\s+/g, ' ').trim();
+      if (collapsed !== '') texts.push(collapsed);
+    }
+    return texts.join(' ');
+  }
+
+  /**
+   * The text in `element`, as a screen reader reads it: its runs, a
+   * `<text>`'s lone text (see #loneText) and a static block's texts (see
+   * #staticBlock), joined as they're drawn: the runs of one `<text>` run on,
+   * and the texts of separate elements are separate words.
+   */
+  static #textOf(element: LynxElement): string {
+    if (element.tagName === 'raw-text') return element.#rawText ?? '';
+    const lone = element.#loneText;
+    if (typeof lone === 'string') return lone;
+    const inText = element.tagName === 'text';
+    const texts: string[] = [];
+    if (element.#staticBlock) {
+      texts.push(staticBlockText(element.#staticBlock.block, inText));
+    }
+    for (const child of element.#children ?? NO_CHILDREN) {
+      texts.push(LynxElement.#textOf(child));
+    }
+    return texts.join(inText ? '' : ' ');
   }
 
   /**
@@ -2720,7 +2832,10 @@ export class LynxElement implements BaseLynxElement {
   #applyAria(): void {
     // Called once an ARIA source is noted, which makes the map.
     const aria = this.#aria!;
-    const next = accessibilityFromAria(aria);
+    const next = accessibilityFromAria(aria, {
+      android: isAndroid(),
+      words: accessibilityWords(),
+    });
     for (const name of ARIA_TARGETS) {
       if (this.#ownAccessibility?.has(name)) continue;
       const now = next.get(name);
@@ -7235,6 +7350,16 @@ export const processPendingFlow = (): void => {
   LynxElement.commitPendingFlow();
 };
 
+/**
+ * Labels the elements with an `aria-labelledby` with the text it names
+ * (see LynxElement.commitPendingLabels) — a free-function wrapper for
+ * `LynxRendererFactory2.end()`, after the cycle's regrouping and before its
+ * attribute removals and flush.
+ */
+export const processPendingLabels = (): void => {
+  LynxElement.commitPendingLabels();
+};
+
 export const processPendingTextNormalization = (): void => {
   LynxElement.commitPendingTextNormalization();
 };
@@ -7602,6 +7727,7 @@ const requestSettleFlush = (): void => {
     LynxElement.commitPendingClasses();
     LynxElement.commitPendingRemovals();
     LynxElement.commitPendingFlow();
+    LynxElement.commitPendingLabels();
     LynxElement.commitPendingAttributeRemovals();
     LynxElement.commitPendingTextNormalization();
     // After the commit passes, which write themselves (a regroup inserts):

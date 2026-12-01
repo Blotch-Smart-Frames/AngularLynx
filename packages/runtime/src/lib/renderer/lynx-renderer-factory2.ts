@@ -21,11 +21,17 @@ import {
   processPendingClasses,
   processPendingFlow,
   processPendingInvokes,
+  processPendingLabels,
   processPendingListUpdates,
   processPendingRemovals,
   processPendingTextNormalization,
 } from '../lynx-element';
+import {
+  ENGLISH_ACCESSIBILITY_WORDS,
+  setAccessibilityWords,
+} from '../lynx-element/aria-words';
 import { setDocumentLanguage } from '../lynx-element/quotes';
+import { ACCESSIBILITY_WORDS } from '../accessibility/accessibility-words';
 import {
   isBindingListItem,
   isFirstRenderPending,
@@ -51,6 +57,13 @@ export class LynxRendererFactory2 implements RendererFactory2 {
     // root injector always has it; an injector made without a parent (as
     // some tests make) doesn't, and English stands in.
     setDocumentLanguage(inject(LOCALE_ID, { optional: true }) ?? '');
+    // The words the elements' ARIA states and roles are said in (see
+    // aria-words.ts), before the first element is made. English where an
+    // injector made without a parent has no root to provide them.
+    setAccessibilityWords(
+      inject(ACCESSIBILITY_WORDS, { optional: true }) ??
+        ENGLISH_ACCESSIBILITY_WORDS,
+    );
   }
 
   /**
@@ -210,6 +223,9 @@ export class LynxRendererFactory2 implements RendererFactory2 {
       // moves and removals are in, so it's trimmed and drawn in this flush
       // (see LynxElement's #regroup).
       processPendingFlow();
+      // Then the labels that elements' aria-labelledby names, read from the
+      // text as it now stands (see LynxElement.commitPendingLabels).
+      processPendingLabels();
       // Then the attributes removed this cycle and not set again: Lynx would
       // apply a removal after a value set in the same flush (see
       // LynxElement's #removedAttributes), so they wait until now.

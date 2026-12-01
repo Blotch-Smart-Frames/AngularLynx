@@ -2,8 +2,10 @@ import type { ObserverFrameRateOptions } from './exposure/exposure.types';
 import {
   abortFetchForMainThread,
   fetchForMainThread,
+  streamFetchForMainThread,
   type RelayedRequest,
   type RelayedResponse,
+  type StreamMessage,
 } from './network/background-fetch';
 import { MAY_BE_TESTING, testingEnvironment } from './testing-environment';
 
@@ -31,6 +33,7 @@ const CALL_EVENT = 'AngularLynx.BackgroundCall';
 const RESULT_EVENT = 'AngularLynx.BackgroundCallResult';
 const SESSION_STORAGE_EVENT = 'AngularLynx.SessionStorageChange';
 const CALLBACK_EVENT = 'AngularLynx.Callback';
+const FETCH_STREAM_EVENT = 'AngularLynx.FetchStream';
 
 /**
  * `__MAIN_THREAD__` is a build-time define. Unit tests don't define it, and run
@@ -519,7 +522,66 @@ const handlers = {
   fetch: (id: number, request: RelayedRequest): Promise<RelayedResponse> =>
     fetchForMainThread(id, request),
 
+  /**
+   * A request of the main thread's `fetch` whose response streams: resolves
+   * with its head, and sends each chunk of the body after it
+   * (sendFetchStream()).
+   */
+  fetchStream: (
+    id: number,
+    request: RelayedRequest,
+  ): Promise<RelayedResponse> =>
+    streamFetchForMainThread(id, request, sendFetchStream),
+
   abortFetch: (id: number): void => abortFetchForMainThread(id),
+};
+
+/** The listener for each streamed response's messages, by request ID. */
+const fetchStreamListeners = new Map<
+  number,
+  (message: StreamMessage) => void
+>();
+
+/**
+ * Sends a streamed response's message to the thread that asked for it: the
+ * main thread, through the relay's channel, or this thread's own listener
+ * when the call ran in place (see callOnBackground()).
+ */
+const sendFetchStream = (message: StreamMessage): void => {
+  const local = fetchStreamListeners.get(message.id);
+  if (local) {
+    local(message);
+    return;
+  }
+  try {
+    (lynx as any).getCoreContext().dispatchEvent({
+      type: FETCH_STREAM_EVENT,
+      data: JSON.stringify(message),
+    });
+  } catch {
+    // No main thread to reach, as outside a Lynx host.
+  }
+};
+
+/**
+ * Listens for the messages of a response streamed for the request with this
+ * ID (a `fetchStream` call). Listen before making the call: the messages can
+ * arrive before the call resolves.
+ *
+ * @param id - The request's ID.
+ * @param listener - Gets each chunk, then the end or the error.
+ * @returns Stops listening.
+ */
+export const listenToFetchStream = (
+  id: number,
+  listener: (message: StreamMessage) => void,
+): (() => void) => {
+  fetchStreamListeners.set(id, listener);
+  return () => {
+    if (fetchStreamListeners.get(id) === listener) {
+      fetchStreamListeners.delete(id);
+    }
+  };
 };
 
 type Handlers = typeof handlers;
@@ -682,6 +744,10 @@ const listenOnMainThread = (context: any): void => {
   context.addEventListener(CALLBACK_EVENT, (event: { data: string }) => {
     const { id, args } = JSON.parse(event.data);
     relayedFunctions.get(id)?.call(...args);
+  });
+  context.addEventListener(FETCH_STREAM_EVENT, (event: { data: string }) => {
+    const message: StreamMessage = JSON.parse(event.data);
+    fetchStreamListeners.get(message.id)?.(message);
   });
 };
 

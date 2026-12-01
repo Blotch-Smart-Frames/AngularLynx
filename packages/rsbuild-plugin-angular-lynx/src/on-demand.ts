@@ -43,6 +43,7 @@ export const WEBGL2 = /\bwebgl2\b/;
  *   count (ANGULAR_UNUSED).
  * - `XMLHttpRequest` sends each request through `fetch`, and brings it too.
  *   `withXhr()` and `HttpXhrBackend` ask for it.
+ * - `EventSource` reads each stream through `fetch`, and brings it too.
  * - `IntersectionObserver` is also what Angular's `@defer (on viewport)`
  *   observes with, so the instructions a template compiles to for one ask for
  *   it: Angular core names the observer in every app (ANGULAR_UNUSED).
@@ -125,6 +126,7 @@ const GLOBALS: readonly {
     enable: 'ɵenableXMLHttpRequest',
     names: ['XMLHttpRequest', 'withXhr', 'HttpXhrBackend'],
   },
+  { enable: 'ɵenableEventSource', names: ['EventSource'] },
   {
     enable: 'ɵenableIntersectionObserver',
     names: [

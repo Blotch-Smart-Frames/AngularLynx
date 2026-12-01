@@ -503,10 +503,24 @@ describe('a response given a stream', () => {
     await expect(response.text()).rejects.toThrow(/already read/);
   });
 
-  it('can’t be cloned', () => {
-    expect(() => new LynxResponse(streamOf()).clone()).toThrow(
-      /stream can't be cloned/,
+  it('is cloned by teeing the stream, each copy reading every chunk', async () => {
+    const response = new LynxResponse(
+      streamOf(new TextEncoder().encode('ab'), new TextEncoder().encode('c')),
+      { status: 201, headers: { 'x-a': '1' } },
     );
+    const copy = response.clone();
+    expect(copy.status).toBe(201);
+    expect(copy.headers.get('x-a')).toBe('1');
+    expect(await Promise.all([response.text(), copy.text()])).toEqual([
+      'abc',
+      'abc',
+    ]);
+  });
+
+  it('can’t be cloned once read', async () => {
+    const response = new LynxResponse(streamOf());
+    await response.text();
+    expect(() => response.clone()).toThrow(/already read/);
   });
 
   it('still can’t be a request’s body', () => {

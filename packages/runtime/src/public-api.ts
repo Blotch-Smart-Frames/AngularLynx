@@ -222,11 +222,12 @@ export { ɵenableWebGL2 } from './lib/canvas/enable-webgl2';
 // Called by the build plugin in each module that asks for a 2D context.
 export { ɵenableCanvas2D } from './lib/canvas/enable-canvas-2d';
 // Called by the build plugin in each main-thread module that names fetch,
-// XMLHttpRequest, IntersectionObserver (or compiles `@defer (on viewport)`),
-// TextEncoder, TextDecoder, ReadableStream or Blob, so apps that use none of
-// them leave them out of their bundle.
+// XMLHttpRequest, EventSource, IntersectionObserver (or compiles
+// `@defer (on viewport)`), TextEncoder, TextDecoder, ReadableStream or Blob,
+// so apps that use none of them leave them out of their bundle.
 export {
   ɵenableBlob,
+  ɵenableEventSource,
   ɵenableFetch,
   ɵenableReadableStream,
   ɵenableTextDecoder,
@@ -290,6 +291,11 @@ export type {
 } from './lib/linking';
 export { LynxNativeModule } from './lib/native-module';
 export { LynxNetwork } from './lib/network-status';
+export {
+  setFetchStreaming,
+  type FetchStreaming,
+  type FetchStreamingRule,
+} from './lib/network/streaming';
 export { LynxPortal, PortalRef } from './lib/portal';
 export type { PortalConfig } from './lib/portal';
 export type { NativeModuleMap, NativeModuleProxy } from './lib/native-module';

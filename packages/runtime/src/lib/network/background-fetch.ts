@@ -1,4 +1,5 @@
 import { base64ToBytes, bytesToBase64 } from './base64';
+import { LynxTextDecoder, LynxTextEncoder } from './text-codec';
 
 /**
  * The background thread's half of the main thread's `fetch` (see fetch.ts).
@@ -187,4 +188,270 @@ export const fetchForMainThread = async (
  */
 export const abortFetchForMainThread = (id: number): void => {
   controllers.get(id)?.abort();
+  streams.get(id)?.();
+};
+
+/**
+ * What the background thread sends the main thread for a streamed response,
+ * after its head: each chunk of the body (text or base64, as a buffered body
+ * goes), then its end or the error that cut it short.
+ */
+export type StreamMessage =
+  | { id: number; text: string }
+  | { id: number; base64: string }
+  | { id: number; end: true }
+  | { id: number; error: string };
+
+/** Lynx's fetch module (`LynxFetchModule.java`, `LynxFetchModule.m`). */
+type NativeFetchModule = {
+  fetch(
+    request: {
+      method: string;
+      url: string;
+      origin: string;
+      headers: Record<string, string>;
+      body: ArrayBuffer;
+      lynxExtension: Record<string, unknown>;
+    },
+    resolve: (response: NativeResponse) => void,
+    reject: (error: { message?: string }) => void,
+  ): void;
+};
+
+/** What the fetch module resolves with: the head, for a streamed request. */
+type NativeResponse = {
+  url?: string;
+  status: number;
+  statusText?: string;
+  /** An empty string, not an object, when Android's service has none. */
+  headers?: Record<string, string> | string;
+  body?: ArrayBuffer;
+  lynxExtension?: { streamingId?: string };
+};
+
+/** One of the fetch module's events for a streamed body. */
+type StreamingEvent =
+  | { event: 'onData'; data: ArrayBuffer }
+  | { event: 'onEnd' }
+  | { event: 'onError'; error?: string };
+
+type Emitter = {
+  addListener(name: string, listener: (event: StreamingEvent) => void): void;
+  removeListener(name: string, listener: (event: StreamingEvent) => void): void;
+};
+
+/**
+ * The fetch module and the emitter its streamed chunks arrive on, or
+ * undefined where there are none: Lynx for Web's worker, the testing
+ * library's background thread, or a host that doesn't register them.
+ */
+const nativeStreaming = ():
+  | { module: NativeFetchModule; emitter: Emitter }
+  | undefined => {
+  try {
+    const module =
+      typeof NativeModules !== 'undefined' && NativeModules != null
+        ? (NativeModules as Record<string, unknown>)['LynxFetchModule']
+        : undefined;
+    const emitter =
+      typeof lynx !== 'undefined' &&
+      typeof (lynx as any).getJSModule === 'function'
+        ? (lynx as any).getJSModule('GlobalEventEmitter')
+        : undefined;
+    if (
+      typeof (module as NativeFetchModule | undefined)?.fetch !== 'function' ||
+      typeof emitter?.addListener !== 'function'
+    ) {
+      return undefined;
+    }
+    return { module: module as NativeFetchModule, emitter: emitter as Emitter };
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * The page's URL, which Lynx's own `fetch` sends the fetch module as the
+ * request's origin, for a host's HTTP service that reads it.
+ */
+const pageUrl = (): string => {
+  try {
+    return String((lynx as any).getNativeApp?.().__pageUrl ?? '');
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * A request body's bytes, in a buffer that holds only them.
+ */
+const bodyBytes = (body: RelayedBody): ArrayBuffer => {
+  if (body === null) return new ArrayBuffer(0);
+  const bytes =
+    'text' in body
+      ? new LynxTextEncoder().encode(body.text)
+      : base64ToBytes(body.base64);
+  return bytes.byteLength === bytes.buffer.byteLength
+    ? (bytes.buffer as ArrayBuffer)
+    : (bytes.buffer.slice(
+        bytes.byteOffset,
+        bytes.byteOffset + bytes.byteLength,
+      ) as ArrayBuffer);
+};
+
+/** Stops each streamed request in flight, by the main thread's ID. */
+const streams = new Map<number, () => void>();
+
+/**
+ * Runs a request for the main thread with its response streamed: resolves
+ * with the head (status and headers, `body` null), then hands `send` each
+ * chunk of the body as it arrives, and its end or error.
+ *
+ * Lynx's own `fetch` streams only when the page config turns on
+ * `enableFetchAPIStandardStreaming`, which it copies over whatever the
+ * request asks (lynx.ts), and then streams every request. So this calls
+ * Lynx's fetch module itself, with the flag set for this request alone, and
+ * listens for the chunks the module sends as global events under the
+ * response's `streamingId`, as Lynx's `fetch` does.
+ *
+ * Where there's no fetch module (Lynx for Web's worker, a test), the request
+ * goes through the thread's `fetch` and its body follows as one chunk.
+ *
+ * @param id - The main thread's ID for the request, to abort it by.
+ * @param request - The request.
+ * @param send - Sends a message to the main thread.
+ * @returns The response's head.
+ */
+export const streamFetchForMainThread = async (
+  id: number,
+  request: RelayedRequest,
+  send: (message: StreamMessage) => void,
+): Promise<RelayedResponse> => {
+  const native = nativeStreaming();
+  if (!native) {
+    const response = await fetchForMainThread(id, request);
+    const { body } = response;
+    if (body !== null) {
+      send(
+        'text' in body ? { id, text: body.text } : { id, base64: body.base64 },
+      );
+    }
+    send({ id, end: true });
+    return { ...response, body: null };
+  }
+  const { module, emitter } = native;
+  return new Promise((resolve, reject) => {
+    let stopped = false;
+    let streamingId: string | undefined;
+    let decoder: LynxTextDecoder | undefined;
+    let headSent = false;
+    const stop = () => {
+      stopped = true;
+      streams.delete(id);
+      if (streamingId !== undefined) {
+        emitter.removeListener(streamingId, listener);
+      }
+      // The main thread waits for a reply to every call, so one aborted
+      // before its head still gets one, which it ignores.
+      if (!headSent) {
+        headSent = true;
+        reject(new TypeError('The request was aborted'));
+      }
+    };
+    const listener = (event: StreamingEvent) => {
+      if (stopped) return;
+      if (event.event === 'onData') {
+        const bytes = new Uint8Array(event.data);
+        if (decoder) {
+          const text = decoder.decode(bytes, { stream: true });
+          if (text !== '') send({ id, text });
+        } else if (bytes.byteLength > 0) {
+          send({ id, base64: bytesToBase64(bytes) });
+        }
+      } else if (event.event === 'onEnd') {
+        const rest = decoder?.decode() ?? '';
+        if (rest !== '') send({ id, text: rest });
+        stop();
+        send({ id, end: true });
+      } else {
+        // iOS sends onEnd after onError; the stream has already ended.
+        stop();
+        send({ id, error: event.error || 'Network request failed' });
+      }
+    };
+    // Aborted before the head arrives: the promise is the main thread's to
+    // forget, and nothing more is sent. The fetch module has no way to
+    // cancel a request (neither platform's HTTP service has one), so the
+    // download carries on, unread.
+    streams.set(id, stop);
+    module.fetch(
+      {
+        method: request.method,
+        url: request.url,
+        origin: pageUrl(),
+        headers: Object.fromEntries(
+          request.headers.map(([name, value]) => [canonicalName(name), value]),
+        ),
+        body: bodyBytes(request.body),
+        lynxExtension: { enableFetchAPIStandardStreaming: true },
+      },
+      (response) => {
+        if (stopped) return;
+        const headers: [string, string][] =
+          typeof response.headers === 'object' && response.headers !== null
+            ? Object.entries(response.headers).map(([name, value]) => [
+                name,
+                String(value),
+              ])
+            : [];
+        if (response.status === LYNX_FAILURE_STATUS && headers.length === 0) {
+          headSent = true;
+          stop();
+          reject(
+            new TypeError(response.statusText || 'Network request failed'),
+          );
+          return;
+        }
+        const contentType =
+          headers.find(
+            ([name]) => name.toLowerCase() === 'content-type',
+          )?.[1] ?? null;
+        if (isUtf8Text(contentType)) {
+          // A chunk can end inside a character, which the decoder keeps
+          // for the next. A byte order mark stays, as it does in a
+          // buffered body's text: the main thread's decoder drops it.
+          decoder = new LynxTextDecoder('utf-8', { ignoreBOM: true });
+        }
+        headSent = true;
+        streamingId = response.lynxExtension?.streamingId;
+        if (streamingId === undefined) {
+          // A host's HTTP service that answers in one piece: the body is
+          // in the response.
+          const body = response.body;
+          if (body && body.byteLength > 0) {
+            listener({ event: 'onData', data: body });
+          }
+          listener({ event: 'onEnd' });
+        } else {
+          emitter.addListener(streamingId, listener);
+        }
+        resolve({
+          status: response.status,
+          statusText: response.statusText ?? '',
+          url: response.url || request.url,
+          // Lynx leaves out `redirected`, and its streamed responses carry
+          // the request's URL.
+          redirected: false,
+          headers,
+          body: null,
+        });
+      },
+      (error) => {
+        if (stopped) return;
+        headSent = true;
+        stop();
+        reject(new TypeError(error?.message || 'Network request failed'));
+      },
+    );
+  });
 };

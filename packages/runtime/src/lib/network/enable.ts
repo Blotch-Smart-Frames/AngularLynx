@@ -3,6 +3,7 @@ import { relayHttpRequest } from './http-relay';
 import { setHttpRelay } from './http-relay-hook';
 import {
   installBlob,
+  installEventSource,
   installFetch,
   installReadableStream,
   installTextDecoder,
@@ -47,6 +48,18 @@ export const ɵenableFetch = (): void => {
 export const ɵenableXMLHttpRequest = (): void => {
   if (__WEB__ || !isMainThread()) return;
   installXMLHttpRequest(globalThis as unknown as Record<string, unknown>);
+};
+
+/**
+ * Gives Lynx's main thread `EventSource`, and the `fetch` it reads each
+ * stream through (installEventSource()).
+ *
+ * Apps don't call this: the build plugin calls it at the top of every
+ * main-thread module that names `EventSource` (see ɵenableFetch()).
+ */
+export const ɵenableEventSource = (): void => {
+  if (__WEB__ || !isMainThread()) return;
+  installEventSource(globalThis as unknown as Record<string, unknown>);
 };
 
 /**

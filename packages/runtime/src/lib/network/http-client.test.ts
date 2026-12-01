@@ -30,11 +30,22 @@ import { callOnBackground } from '../background-call';
 import {
   abortFetchForMainThread,
   fetchForMainThread,
+  streamFetchForMainThread,
   type RelayedRequest,
 } from './background-fetch';
 import { installXMLHttpRequest } from './index';
 
-vi.mock('../background-call', () => ({ callOnBackground: vi.fn() }));
+const streamListeners = vi.hoisted(
+  () => new Map<number, (message: unknown) => void>(),
+);
+
+vi.mock('../background-call', () => ({
+  callOnBackground: vi.fn(),
+  listenToFetchStream: (id: number, listener: (message: unknown) => void) => {
+    streamListeners.set(id, listener);
+    return () => streamListeners.delete(id);
+  },
+}));
 
 /**
  * Angular's own HTTP stack on the network globals the runtime puts on Lynx's
@@ -114,6 +125,13 @@ describe('HttpClient on the main thread', () => {
       const relayFetch = globalThis.fetch;
       vi.stubGlobal('fetch', server);
       try {
+        // A streamed response, with no fetch module to stream it here, comes
+        // with its body as one chunk.
+        if (name === 'fetchStream') {
+          return streamFetchForMainThread(id, copy(request), (message) =>
+            streamListeners.get(message.id)?.(copy(message)),
+          ).then(copy);
+        }
         return fetchForMainThread(id, copy(request)).then(copy);
       } finally {
         vi.stubGlobal('fetch', relayFetch);
@@ -226,16 +244,19 @@ describe('HttpClient on the main thread', () => {
         );
       });
 
-      it('reports progress once, when the body has arrived', async () => {
+      it('reports progress for a body that arrives in one chunk', async () => {
         const events = await lastValueFrom(
           http(...features)
             .get(`${API}/data`, { observe: 'events', reportProgress: true })
             .pipe(toArray()),
         );
+        // XHR fires progress for the chunk, and again as the body ends, as
+        // a browser's does.
         expect(events.map((event: HttpEvent<unknown>) => event.type)).toEqual([
           HttpEventType.Sent,
           HttpEventType.ResponseHeader,
           HttpEventType.DownloadProgress,
+          ...(features.length > 0 ? [HttpEventType.DownloadProgress] : []),
           HttpEventType.Response,
         ]);
       });

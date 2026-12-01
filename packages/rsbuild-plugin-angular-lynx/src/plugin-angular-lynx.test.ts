@@ -2,6 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as OptionsModule from './utils/options.js';
 
 vi.mock('./angular.js', () => ({ applyAngularRules: vi.fn() }));
+vi.mock('./angular-cli-context.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getAngularCliContext: vi.fn(() => undefined),
+}));
+vi.mock('./attribute-selectors.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  applyAttributeSelectors: vi.fn(),
+}));
 vi.mock('./background-entry.js', () => ({
   createBackgroundEntries: vi.fn(() => ({ _backgroundEntries: true })),
 }));
@@ -43,6 +51,8 @@ vi.mock('./utils/options.js', async (importOriginal) => ({
 }));
 
 import { applyAngularRules } from './angular.js';
+import { getAngularCliContext } from './angular-cli-context.js';
+import { applyAttributeSelectors } from './attribute-selectors.js';
 import { createBackgroundEntries } from './background-entry.js';
 import { applyBackgroundMinify } from './background-minify.js';
 import { applyColorScheme } from './color-scheme.js';
@@ -168,6 +178,27 @@ describe('pluginAngularLynx', () => {
       plugin.setup(mockApi);
 
       expect(applyColorScheme).toHaveBeenCalledWith(mockApi);
+    });
+
+    it('rewrites attribute selectors unless the plugin or angular.json turns it off', () => {
+      pluginAngularLynx().setup(mockApi);
+      expect(applyAttributeSelectors).toHaveBeenLastCalledWith(mockApi, true);
+
+      pluginAngularLynx({ attributeSelectors: false }).setup(mockApi);
+      expect(applyAttributeSelectors).toHaveBeenLastCalledWith(mockApi, false);
+
+      vi.mocked(getAngularCliContext).mockReturnValueOnce({
+        buildOptions: { attributeSelectors: false },
+      } as never);
+      pluginAngularLynx().setup(mockApi);
+      expect(applyAttributeSelectors).toHaveBeenLastCalledWith(mockApi, false);
+
+      // The plugin's own option wins over angular.json's.
+      vi.mocked(getAngularCliContext).mockReturnValueOnce({
+        buildOptions: { attributeSelectors: false },
+      } as never);
+      pluginAngularLynx({ attributeSelectors: true }).setup(mockApi);
+      expect(applyAttributeSelectors).toHaveBeenLastCalledWith(mockApi, true);
     });
 
     it('calls applyTypeSelectors with api', () => {

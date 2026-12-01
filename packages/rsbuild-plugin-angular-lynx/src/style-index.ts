@@ -1,6 +1,11 @@
 import postcss, { type AtRule, type Container, type Rule } from 'postcss';
 import selectorParser from 'postcss-selector-parser';
 import {
+  ATTRIBUTE_CLASS_PREFIX,
+  conditionOfClass,
+  type AttributeOperator,
+} from './attribute-selectors.js';
+import {
   INHERITED_TEXT_PROPERTIES,
   inheritanceVariable,
   isRelativeFontSize,
@@ -166,6 +171,17 @@ export type QuotesRule = [
 ];
 
 /**
+ * A condition of an attribute selector the build turned into a class (see
+ * attribute-selectors.ts): the class, and for a selector with a value its
+ * operator and value, and 1 with the `i` flag. The runtime gives an element
+ * the class while its attribute meets the condition.
+ */
+export type AttributeSelectorEntry =
+  | [className: string]
+  | [className: string, operator: AttributeOperator, value: string]
+  | [className: string, operator: AttributeOperator, value: string, i: 1];
+
+/**
  * What the runtime needs to know about the app's CSS (see the runtime's
  * lynx-element/text-flow.ts): for each rule that sets an inheritable text
  * property or a `vertical-align`, or changes layout, the tokens the last
@@ -175,12 +191,47 @@ export type QuotesRule = [
  * runtime can't read the stylesheet, which Lynx compiles into the bundle.
  * Each rule that sets a `vertical-align` is in `verticalAligns` too, with
  * its distance, and each that sets `quotes` is in `quotes`, with its value,
- * each left out when there are none.
+ * each left out when there are none. `attributes` lists, by attribute name,
+ * the conditions of the attribute selectors the build turned into classes,
+ * left out when there are none, as in an app with no attribute selectors or
+ * with the rewrite turned off.
  */
 export type StyleIndex = {
   rules: StyleIndexRule[];
   verticalAligns?: VerticalAlignRule[];
   quotes?: QuotesRule[];
+  attributes?: Record<string, AttributeSelectorEntry[]>;
+};
+
+/** The classes attributeClassOf makes, in a selector. */
+const ATTRIBUTE_CLASS = new RegExp(
+  `\\.(${ATTRIBUTE_CLASS_PREFIX}[A-Za-z0-9_-]+)`,
+  'g',
+);
+
+/**
+ * Each attribute selector's class in `selector`, with its condition, into
+ * `entries`, by class.
+ */
+const collectAttributeClasses = (
+  selector: string,
+  entries: Map<string, [name: string, entry: AttributeSelectorEntry]>,
+): void => {
+  if (!selector.includes(ATTRIBUTE_CLASS_PREFIX)) return;
+  for (const [, className] of selector.matchAll(ATTRIBUTE_CLASS)) {
+    if (entries.has(className!)) continue;
+    const condition = conditionOfClass(className!);
+    if (!condition) continue;
+    const { name, operator, value, insensitive } = condition;
+    entries.set(className!, [
+      name,
+      operator === undefined
+        ? [className!]
+        : insensitive
+          ? [className!, operator, value!, 1]
+          : [className!, operator, value!],
+    ]);
+  }
 };
 
 /**
@@ -389,6 +440,10 @@ export const styleIndexOf = (stylesheets: readonly string[]): StyleIndex => {
   const rulesBySelector = new Map<string, StyleIndexRule>();
   const verticalAligns: VerticalAlignRule[] = [];
   const quotes: QuotesRule[] = [];
+  const attributeClasses = new Map<
+    string,
+    [name: string, entry: AttributeSelectorEntry]
+  >();
   for (const [sheet, css] of stylesheets.entries()) {
     let root;
     try {
@@ -398,6 +453,7 @@ export const styleIndexOf = (stylesheets: readonly string[]): StyleIndex => {
     }
     root.walkRules((rule) => {
       if (inNonSelectorAtRule(rule)) return;
+      collectAttributeClasses(rule.selector, attributeClasses);
       const quotesDeclaration = quotesOf(rule);
       if (quotesDeclaration) {
         for (const subject of subjectsOf(rule.selector)) {
@@ -461,6 +517,17 @@ export const styleIndexOf = (stylesheets: readonly string[]): StyleIndex => {
   const index: StyleIndex = { rules: [...rulesBySelector.values()] };
   if (verticalAligns.length) index.verticalAligns = verticalAligns;
   if (quotes.length) index.quotes = quotes;
+  if (attributeClasses.size) {
+    // By name, then class, so the index doesn't change with the order the
+    // stylesheets come in.
+    const attributes: Record<string, AttributeSelectorEntry[]> = {};
+    for (const [name, entry] of [...attributeClasses.values()].sort(
+      ([a, x], [b, y]) => (a + ' ' + x[0] < b + ' ' + y[0] ? -1 : 1),
+    )) {
+      (attributes[name] ??= []).push(entry);
+    }
+    index.attributes = attributes;
+  }
   return index;
 };
 

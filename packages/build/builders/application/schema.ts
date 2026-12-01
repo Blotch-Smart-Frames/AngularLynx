@@ -36,6 +36,12 @@ export type ApplicationBuilderOptions = NativeAppOptions & {
    */
   readonly eagerImports?: boolean;
   /**
+   * Whether the build turns CSS attribute selectors into classes the runtime
+   * gives elements, which @blotch/rsbuild-plugin-angular-lynx reads from the
+   * build options it's passed.
+   */
+  readonly attributeSelectors?: boolean;
+  /**
    * The Angular compiler options `ng new` puts in the build target (browser,
    * tsConfig, polyfills, styles, optimization, ...).
    * @blotch/rsbuild-plugin-angular-lynx and `ng test` read them;

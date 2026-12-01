@@ -1,6 +1,9 @@
+// cspell:ignoreRegExp /_ngattr_[A-Za-z0-9_-]+/g
 import fs from 'node:fs';
 import path from 'node:path';
+import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
+import { attributeSelectorsForLynx } from './attribute-selectors';
 import {
   IMPORTANT_RANK,
   LAYOUT_FLAG,
@@ -13,6 +16,12 @@ import {
 } from './style-index';
 
 const COLOR = 1;
+
+/**
+ * `css` with its attribute selectors turned into classes, as the build does.
+ */
+const rewrite = (css: string): string =>
+  postcss([attributeSelectorsForLynx()]).process(css, { from: undefined }).css;
 const FONT_SIZE = 1 << 2;
 
 describe('styleIndexOf', () => {
@@ -522,5 +531,50 @@ describe('quotes (issue #821)', () => {
     );
     expect(runtime).toContain('export const IMPORTANT_RANK = 1e9;');
     expect(IMPORTANT_RANK).toBe(1e9);
+  });
+});
+
+describe('attributes', () => {
+  it('is left out where no rule has an attribute selector’s class', () => {
+    expect(styleIndexOf(['.a { color: red; }']).attributes).toBeUndefined();
+  });
+
+  it('lists the condition of each class, by attribute, once', () => {
+    const css = rewrite(`.btn[disabled] { opacity: 0.5; }
+:root[data-theme='dark'] .card { color: white; }
+[data-theme=light] .card, .x[disabled] { color: black; }
+[aria-expanded="true" i] > .icon { transform: rotate(90deg); }
+.a:not([data-theme^=hi]) { color: red; }
+@media (min-width: 1px) { [lang|=en] { color: blue; } }`);
+    expect(styleIndexOf([css]).attributes).toEqual({
+      'aria-expanded': [['_ngattr_aria-expanded_Etrue_I', '=', 'true', 1]],
+      'data-theme': [
+        ['_ngattr_data-theme_Edark', '=', 'dark'],
+        ['_ngattr_data-theme_Elight', '=', 'light'],
+        ['_ngattr_data-theme_Phi', '^=', 'hi'],
+      ],
+      disabled: [['_ngattr_disabled']],
+      lang: [['_ngattr_lang_Den', '|=', 'en']],
+    });
+  });
+
+  it('reads the classes the same in whatever order the stylesheets come', () => {
+    const a = rewrite('[data-x=a] { color: red; }');
+    const b = rewrite('[data-x=b] { color: red; } [data-y] { color: red; }');
+    expect(JSON.stringify(styleIndexOf([a, b]).attributes)).toBe(
+      JSON.stringify(styleIndexOf([b, a]).attributes),
+    );
+  });
+
+  it('counts an attribute selector’s class for the text styles, as any class', () => {
+    expect(
+      styleIndexOf([rewrite('[data-tone=muted] { color: gray; }')]).rules,
+    ).toEqual([[['_ngattr_data-tone_Emuted'], COLOR]]);
+  });
+
+  it('adds nothing to the statement of an app without attribute selectors', () => {
+    expect(styleIndexStatement(styleIndexOf(['.a { color: red; }']))).toBe(
+      'globalThis["__angularLynxStyleIndex"]={"rules":[[["a"],1]]};',
+    );
   });
 });

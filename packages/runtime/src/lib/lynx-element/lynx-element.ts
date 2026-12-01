@@ -20,6 +20,10 @@ import {
 import { getPageId } from '../lynx-document/page-ref';
 import { tagClassOf } from '../lynx-document/element-tags';
 import {
+  attributeSelectorsOf,
+  matchesAttributeSelector,
+} from './attribute-selectors';
+import {
   ATTRIBUTE_STYLED_TAGS,
   attributeClassOf,
 } from '../lynx-document/web-tags';
@@ -248,8 +252,8 @@ type AttributeKind =
  * element: each has a check in it, and a name a new check reads goes here
  * too, or the check never sees it (the tests of each name's check fail
  * without it here). The names of ATTRIBUTE_STYLED_TAGS, LIST_ITEM_LAYOUT and
- * BLUR_MATERIAL_ATTRIBUTES, and every `data-*`, are special as well (see
- * attributeKind).
+ * BLUR_MATERIAL_ATTRIBUTES, every `data-*`, and every name an attribute
+ * selector of the app's CSS names, are special as well (see attributeKind).
  */
 const SPECIAL_ATTRIBUTE_NAMES: ReadonlySet<string> = new Set([
   ...ARIA_ATTRIBUTES,
@@ -291,6 +295,10 @@ const MAX_ATTRIBUTE_KINDS = 1024;
 const attributeKind = (name: string): AttributeKind => {
   const kind: AttributeKind =
     SPECIAL_ATTRIBUTE_NAMES.has(name) ||
+    // An attribute the app's CSS selects on gives the element classes (see
+    // attribute-selectors.ts); every other one stays plain, with no check
+    // of its own on each write.
+    attributeSelectorsOf(name) !== undefined ||
     ATTRIBUTE_STYLED_TAGS.has(name) ||
     BLUR_MATERIAL_ATTRIBUTES.has(name) ||
     name in LIST_ITEM_LAYOUT ||
@@ -2429,6 +2437,18 @@ export class LynxElement implements BaseLynxElement {
     if (name === 'text' && this.tagName === 'raw-text') {
       this.#setRawText(value);
       return;
+    }
+    // An attribute an attribute selector of the app's CSS names, such as
+    // `.btn[disabled]` or `[data-state='open']`: Lynx matches no attribute
+    // selector, so the build turned each into a class, which the element
+    // has while its attribute matches (see attribute-selectors.ts). The
+    // attribute itself still goes on below. Before `hidden`'s, which
+    // returns, as `[hidden]` is a selector too.
+    const selectors = attributeSelectorsOf(name);
+    if (selectors !== undefined) {
+      for (const entry of selectors) {
+        this.setRuntimeClass(entry[0], matchesAttributeSelector(entry, value));
+      }
     }
     // HTML's `hidden`, as `[hidden]="!open()"` or a bare `hidden` sets it.
     // Like any boolean attribute, it hides whenever it's there, whatever its

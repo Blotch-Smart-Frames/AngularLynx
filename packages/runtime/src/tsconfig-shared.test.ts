@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 // `@blotch/angular-lynx/tsconfig.shared.json` is for a library of stores and
 // services that a web app and an AngularLynx app both import. It types that
@@ -150,40 +150,97 @@ const DISALLOWED: Record<string, { code: string; error: string }> = {
     code: `new TextDecoder('utf-16le');`,
     error: `'"utf-16le"' is not assignable`,
   },
+  'a Map for URLSearchParams': {
+    code: `new URLSearchParams(new Map([['a', '1']]));`,
+    error: `is not assignable to parameter of type`,
+  },
+  'a Map for Headers': {
+    code: `new Headers(new Map([['Accept', 'text/plain']]));`,
+    error: `is not assignable to parameter of type`,
+  },
+  'ReadableStream.from': {
+    code: `ReadableStream.from([1]);`,
+    error: `Property 'from' does not exist`,
+  },
+  'cancelAnimationFrame(null)': {
+    code: `cancelAnimationFrame(null);`,
+    error: `is not assignable to parameter of type 'number'`,
+  },
   'a stream request body': {
     code: `fetch('https://example.com', { body: {} as ReadableStream });`,
     error: `is not assignable to type 'BodyInit | null | undefined'`,
   },
 };
 
-describe('tsconfig.shared.json', () => {
-  it('type-checks a store that uses HttpClient, httpResource and the globals Lynx has', () => {
-    const { configErrors, byFile } = typeCheck({});
+/**
+ * The lib list the preset sets, read from it, for the web check below.
+ */
+const presetLib = (): string[] =>
+  JSON.parse(readFileSync(join(runtime, 'tsconfig.shared.json'), 'utf8'))
+    .compilerOptions.lib;
 
-    expect(configErrors).toEqual([]);
-    expect(Object.fromEntries(byFile)).toEqual({});
+/**
+ * The snippets' file names, one file each in the fixture's `src` folder.
+ */
+const snippetFile = (name: string): string =>
+  `${name.replaceAll(/\W/g, '-')}.ts`;
+
+describe('tsconfig.shared.json', () => {
+  // Each program loads Angular's and TypeScript's declarations, which takes
+  // seconds on CI, so each configuration is checked once, with every snippet
+  // in its own file, and the tests read the results.
+  let preset: ReturnType<typeof typeCheck>;
+  let web: ReturnType<typeof typeCheck>;
+
+  beforeAll(() => {
+    preset = typeCheck(
+      Object.fromEntries(
+        Object.entries(DISALLOWED).map(([name, { code }]) => [
+          snippetFile(name),
+          `export {};\n${code}\n`,
+        ]),
+      ),
+    );
+    // A web app's compile: the DOM's own declarations, as `ng new`'s target
+    // brings them in, with the same ECMAScript libraries.
+    // It's also the way back to typing a library against the DOM: `types`
+    // and `lib` in its own tsconfig.json replace the preset's.
+    web = typeCheck(
+      { 'dom.ts': `export const view = document.querySelector('view');\n` },
+      {
+        lib: [...presetLib(), 'DOM', 'DOM.Iterable', 'DOM.AsyncIterable'],
+        types: [],
+      },
+    );
+  }, 120_000);
+
+  it('type-checks a store that uses HttpClient, httpResource and every global it declares', () => {
+    expect(preset.configErrors).toEqual([]);
+    const snippets = new Set(
+      Object.keys(DISALLOWED).map((name) => `src/${snippetFile(name)}`),
+    );
+    const others = [...preset.byFile].filter(([file]) => !snippets.has(file));
+
+    expect(Object.fromEntries(others)).toEqual({});
+  });
+
+  it('accepts only what a web app compiling the same library accepts', () => {
+    // surface.ts uses every global the preset declares, in each of its forms.
+    expect(web.configErrors).toEqual([]);
+    expect(Object.fromEntries(web.byFile)).toEqual({});
   });
 
   it.each(Object.entries(DISALLOWED))(
     'makes %s a type error',
-    (name, { code, error }) => {
-      const file = `${name.replaceAll(/\W/g, '-')}.ts`;
-      const { byFile } = typeCheck({ [file]: `export {};\n${code}\n` });
-
-      expect(byFile.get(`src/${file}`)?.join('\n')).toContain(error);
+    (name, { error }) => {
+      expect(
+        preset.byFile.get(`src/${snippetFile(name)}`)?.join('\n'),
+      ).toContain(error);
     },
   );
 
   it('leaves the DOM to a library that sets its own lib and types', () => {
-    // The way back to typing a library against the DOM: `types` and `lib`
-    // in its own tsconfig.json replace the preset's.
-    const { configErrors, byFile } = typeCheck(
-      { 'dom.ts': `export const view = document.querySelector('view');\n` },
-      { lib: ['ES2025', 'DOM'], types: [] },
-    );
-
-    expect(configErrors).toEqual([]);
-    expect(Object.fromEntries(byFile)).toEqual({});
+    expect(web.byFile.get('src/dom.ts')).toBeUndefined();
   });
 
   it('declares the globals checked on the main thread and nothing else', () => {

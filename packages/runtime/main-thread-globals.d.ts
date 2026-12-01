@@ -7,8 +7,11 @@
  * puts it in place of TypeScript's `dom` library, so a DOM-only API
  * (`document.querySelector`, `localStorage`, `structuredClone`, `FormData`,
  * `WebSocket`) is a type error in that library instead of a crash on a
- * phone. Everything declared here exists in a browser too, so code that
- * type-checks against it runs on both.
+ * phone. Everything declared here exists in a browser too, and is declared
+ * no wider than TypeScript's own DOM types declare it, so code that
+ * type-checks against it also compiles in the web app and runs on both. Where
+ * Lynx takes more than the DOM's types allow (a `Map` for `Headers`,
+ * `ReadableStream.from()`), this file allows only what both do.
  *
  * Where Lynx's version does less than the web's, the type here does less
  * too: `setTimeout` passes no extra arguments to its callback, `crypto` has
@@ -73,10 +76,10 @@ declare var console: Console;
  */
 declare function setTimeout(handler: () => void, timeout?: number): number;
 declare function setInterval(handler: () => void, timeout?: number): number;
-/** Does nothing for `undefined` or `null`, as on the web. */
-declare function clearTimeout(id: number | null | undefined): void;
-/** Does nothing for `undefined` or `null`, as on the web. */
-declare function clearInterval(id: number | null | undefined): void;
+/** Does nothing for `undefined`, as on the web. */
+declare function clearTimeout(id: number | undefined): void;
+/** Does nothing for `undefined`, as on the web. */
+declare function clearInterval(id: number | undefined): void;
 
 /**
  * The frame's time may be missing, as in `@lynx-js/types`, which types
@@ -85,8 +88,7 @@ declare function clearInterval(id: number | null | undefined): void;
 declare function requestAnimationFrame(
   callback: (timeStamp?: number) => void,
 ): number;
-/** Does nothing for anything but a number, as on the web. */
-declare function cancelAnimationFrame(handle?: number | null): void;
+declare function cancelAnimationFrame(handle: number): void;
 
 interface IdleDeadline {
   readonly didTimeout: boolean;
@@ -208,11 +210,7 @@ interface URLSearchParams {
 declare var URLSearchParams: {
   prototype: URLSearchParams;
   new (
-    init?:
-      | string
-      | URLSearchParams
-      | Record<string, string>
-      | Iterable<readonly [string, string]>,
+    init?: string | URLSearchParams | Record<string, string> | string[][],
   ): URLSearchParams;
 };
 
@@ -360,15 +358,11 @@ declare var ReadableStream: {
     underlyingSource?: UnderlyingDefaultSource<R>,
     strategy?: QueuingStrategy<R>,
   ): ReadableStream<R>;
-  from<R>(asyncIterable: Iterable<R> | AsyncIterable<R>): ReadableStream<R>;
 };
 
 // --- fetch ---------------------------------------------------------------
 
-type HeadersInit =
-  | Headers
-  | Record<string, string>
-  | Iterable<readonly [string, string]>;
+type HeadersInit = Headers | Record<string, string> | [string, string][];
 
 interface Headers {
   append(name: string, value: string): void;

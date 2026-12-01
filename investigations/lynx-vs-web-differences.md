@@ -8109,3 +8109,19 @@ Measured on a Pixel 9 Pro Fold emulator (Android 17, Lynx 4.1.0, 2026-11-29) wit
 ### The fix
 
 The shells send all three in that order whenever the window changes size: Android from the container's `onMeasure` (`MainActivity.updateSizes`), which comes before the LynxView's own and follows split screen too, iOS from `layoutLynxView()`. The runtime's `LynxViewport` reads the global props as signals, and falls back to the window's `resize` event, which the runtime fires from Lynx's page `resize` event, for a host that doesn't send them. With the shells' change, the same `375rpx` box went to 540 px folded and back to 1,038 px unfolded.
+
+## Angular's `animate.enter` and `animate.leave` need computed styles, a document and DOM event classes the main thread doesn't have
+
+### What you'd expect (web)
+
+`animate.enter="fade-in"` adds the class as the element is inserted and takes it off when its longest animation or transition ends; `animate.leave="fade-out"` keeps a removed element until its animation ends. Angular works out which animation is the longest from `getComputedStyle()`, and tells an animation's events from a transition's with `instanceof AnimationEvent`.
+
+### What Lynx does
+
+Before the fix, both did nothing on iOS and Android, with no warning. `@angular/core` turns them on only if `document.documentElement.getAnimations` is a function when it loads (`areAnimationSupported`), and the build's stand-in for `document` had no `documentElement`. Past that gate, Lynx's main thread has no `getComputedStyle()` values, no `AnimationEvent` or `TransitionEvent`, and its animation events put the name in `params.animation_name` with a `target` that's a plain object, not the element. A Lynx element had no `nodeType` either, which Angular's development build checks (NG0650 in the web preview, whose `document` is a browser's).
+
+Angular also runs a view's leave animations twice when the renderer has `destroyNode()`, as AngularLynx's does and Angular's DOM renderer doesn't: once when the view is detached and again when it's destroyed (`destroyLView` in `@angular/core`). So a `(animate.leave)` function runs twice per removal.
+
+### The fix
+
+`polyfills.js` gives the stand-in `documentElement.getAnimations`; the runtime gives its elements `nodeType`, `classList` and an empty `getAnimations()`, installs `AnimationEvent` and `TransitionEvent` (a subclass of the browser's in the web preview), gives each animation and transition event `animationName`/`propertyName` and a `composedPath()` naming the element it ran on, and answers `getComputedStyle()`'s `animation-*`/`transition-*` from the build's index of the app's rules (the style index's `animations`). A timing the index can't follow (`var()`, `@media`, a selector it can't check) reads as no animation, and the build warns about the `animate.enter`/`animate.leave` classes it affects. Verified on the iOS Simulator and a Pixel 9 Pro Fold (2026-11-30). The double leave call is Angular's; the guide tells apps to keep the function free of one-time side effects.

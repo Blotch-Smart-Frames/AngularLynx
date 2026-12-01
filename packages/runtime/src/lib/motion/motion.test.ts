@@ -48,10 +48,14 @@ const stubShell = (
   );
   const watches = new Map<number, { sensor: string; interval: number }>();
   const module = {
-    addWatch: vi.fn((id: number, sensor: string, interval: number) =>
-      watches.set(id, { sensor, interval }),
-    ),
-    removeWatch: vi.fn((id: number) => watches.delete(id)),
+    // Returning nothing, as the shells do, so a test's own implementation
+    // can return what it likes.
+    addWatch: vi.fn((id: number, sensor: string, interval: number): void => {
+      watches.set(id, { sensor, interval });
+    }),
+    removeWatch: vi.fn((id: number): void => {
+      watches.delete(id);
+    }),
     availability: vi.fn((done: (result: object) => void) => done(availability)),
   };
   vi.stubGlobal('NativeModules', { AngularLynxMotion: module });

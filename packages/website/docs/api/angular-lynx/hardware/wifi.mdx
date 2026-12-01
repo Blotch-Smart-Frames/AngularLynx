@@ -129,7 +129,7 @@ Resolves the network the phone is on, `{ ssid, bssid? }`, or `null` when it isn'
 
 - **iOS:** `NEHotspotNetwork.fetchCurrent`. The first call asks for the person's location, with `permissions.location`'s reason. iOS gives the network only with Precise Location on. It rejects with `denied` when the person says no.
 - **Android:** `WifiManager`, once the app has `ACCESS_FINE_LOCATION` and Location is on. A call without the permission asks for the person's location first. Android 12 and later offer precise and approximate, and only precise gives the network's name.
-- **`denied` on Android:** when the person refuses or picks approximate, and when Location is off. Android stops asking after the second refusal, and then only Settings can grant it. So let the person type the network's name when it's `denied`.
+- **`denied` on Android:** when the person refuses or picks approximate, and when Location is off. Android stops asking after the second refusal, and then only Settings can grant it ([`openAppSettings()`](/api/angular-lynx/sharing/linking#lynxlinkingopenappsettings) opens the app's page there). So let the person type the network's name when it's `denied`.
 
 ### `join(options)`
 

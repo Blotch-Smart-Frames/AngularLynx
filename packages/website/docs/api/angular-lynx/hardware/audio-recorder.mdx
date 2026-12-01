@@ -180,12 +180,12 @@ A phone records AAC in mono at 44.1 kHz, asking the encoder for 64,000 bits a se
 
 `start()` and `stop()` reject with an `AudioRecorderError`, whose `code` is one of:
 
-| Code          | When                                                                                   |
-| ------------- | -------------------------------------------------------------------------------------- |
-| `unavailable` | The host can't record: Lynx Explorer, or an app built without `permissions.microphone` |
-| `denied`      | The person refused the microphone. Only Settings can change it now                     |
-| `busy`        | Another recording is open, or another app or a call has the microphone                 |
-| `failed`      | Anything else; the message has the platform's reason                                   |
+| Code          | When                                                                                                                                                                               |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unavailable` | The host can't record: Lynx Explorer, or an app built without `permissions.microphone`                                                                                             |
+| `denied`      | The person refused the microphone. Only Settings can change it now: [`openAppSettings()`](/api/angular-lynx/sharing/linking#lynxlinkingopenappsettings) opens the app's page there |
+| `busy`        | Another recording is open, or another app or a call has the microphone                                                                                                             |
+| `failed`      | Anything else; the message has the platform's reason                                                                                                                               |
 
 ## Platform support
 

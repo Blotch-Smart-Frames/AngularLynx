@@ -102,16 +102,16 @@ type BluetoothState =
   | 'poweredOn';
 ```
 
-Where Bluetooth stands, kept up to date as the person turns it on or off or answers the permission prompt. Reading it never asks for permission.
+Where Bluetooth stands, kept up to date as the person turns it on or off or answers the permission prompt, and read again each time the app comes back to the front, since the person can allow it in Settings meanwhile. Reading it never asks for permission.
 
-| State          | Meaning                                                                      |
-| -------------- | ---------------------------------------------------------------------------- |
-| `unknown`      | Not known yet, including when the person hasn't been asked for permission.   |
-| `resetting`    | The system's Bluetooth service is restarting.                                |
-| `unsupported`  | No Bluetooth LE here: the iOS Simulator, or a host without the module.       |
-| `unauthorized` | The person refused, or a policy forbids it. Only Settings can change it now. |
-| `poweredOff`   | Bluetooth is off.                                                            |
-| `poweredOn`    | Ready to scan and connect.                                                   |
+| State          | Meaning                                                                                                                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unknown`      | Not known yet, including when the person hasn't been asked for permission.                                                                                                                   |
+| `resetting`    | The system's Bluetooth service is restarting.                                                                                                                                                |
+| `unsupported`  | No Bluetooth LE here: the iOS Simulator, or a host without the module.                                                                                                                       |
+| `unauthorized` | The person refused, or a policy forbids it. Only Settings can change it now: [`openAppSettings()`](/api/angular-lynx/sharing/linking#lynxlinkingopenappsettings) opens the app's page there. |
+| `poweredOff`   | Bluetooth is off.                                                                                                                                                                            |
+| `poweredOn`    | Ready to scan and connect.                                                                                                                                                                   |
 
 ### `requestPermission()`
 

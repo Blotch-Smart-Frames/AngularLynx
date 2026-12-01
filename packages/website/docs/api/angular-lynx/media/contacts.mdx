@@ -130,13 +130,13 @@ readonly permission: Signal<'granted' | 'limited' | 'denied' | 'undetermined' | 
 
 Whether the app may read the address book. Reading it never asks. It's read when the service starts and each time the app comes back to the foreground, since the person can change it in Settings meanwhile.
 
-| Value          | Means                                                                                                                                      |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `granted`      | The person allowed the whole address book                                                                                                  |
-| `limited`      | The person shared some contacts (iOS 18 and later): `getAll()` reads those                                                                 |
-| `denied`       | The person refused. iOS doesn't ask again, and Android (from Android 11) stops asking after a second refusal: only Settings changes it     |
-| `undetermined` | Not asked yet: the next `getAll()` or `requestPermission()` asks. Android can't tell an app whether it asked before, so an app starts here |
-| `unsupported`  | The app can't read the address book: no `permissions.contacts`, Lynx Explorer or the web preview                                           |
+| Value          | Means                                                                                                                                                                                                                                                      |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `granted`      | The person allowed the whole address book                                                                                                                                                                                                                  |
+| `limited`      | The person shared some contacts (iOS 18 and later): `getAll()` reads those                                                                                                                                                                                 |
+| `denied`       | The person refused. iOS doesn't ask again, and Android (from Android 11) stops asking after a second refusal: only Settings changes it, and [`openAppSettings()`](/api/angular-lynx/sharing/linking#lynxlinkingopenappsettings) opens the app's page there |
+| `undetermined` | Not asked yet: the next `getAll()` or `requestPermission()` asks. Android can't tell an app whether it asked before, so an app starts here                                                                                                                 |
+| `unsupported`  | The app can't read the address book: no `permissions.contacts`, Lynx Explorer or the web preview                                                                                                                                                           |
 
 ### `requestPermission()`
 

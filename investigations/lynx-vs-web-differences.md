@@ -3788,6 +3788,8 @@ Three things FormatJS leaves to the host are filled in:
 - **The default time zone** is the device's: FormatJS's default is UTC and it knows no zone without its 800 kB of zone data. The setup reads the offsets from 1900 to 2100 from the engine's `Date` (weekly samples, each change found to the second; 1 to 4 ms) and adds them as a zone under the IANA name the generated apps send as `appTimeZone` (Explorer sends none, so it's `Etc/Unknown`).
 - **`Intl.Collator` and `localeCompare`**: the build asks Node's ICU how each locale orders the characters of the scripts most apps show and writes the answer down as three weights per character, plus two-letter contractions and letters that sort as two (`intl/collation-data.ts`). The runtime compares with them as the Unicode Collation Algorithm does. On 120 words in 10 locales and 8 option sets, it orders every pair as ICU does.
 
+The build warns about code in the Lynx bundle that needs an API the option doesn't list (`intlChecks`, `packages/rsbuild-plugin-angular-lynx/src/intl/checks.ts`): `Intl.X` for the seven APIs, which throws `ReferenceError: Intl is not defined`, and the locale methods given what the engine ignores (`toLocaleDateString()`/`toLocaleTimeString()`/`localeCompare()` with a locale or options; `toLocaleString()` with options the number fallback doesn't format, or a non-English locale literal). Re-measured on Lynx 4.1 on a Pixel (Android 17, generated app), 2026-11-30, both threads: no `Intl`; each constructor throws that error; `d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })` is `01/15/2026`; `(1234.5).toLocaleString('en-US', { style: 'currency', currency: 'EUR' })` is `1,234.5`; `'file10'.localeCompare('file2', undefined, { numeric: true })` is `-1`; Angular's `formatDate`, `formatNumber`, `formatCurrency`, `formatPercent` and their pipes are right. With `intl: ['DateTimeFormat', 'RelativeTimeFormat', 'Collator']` all of those come out as in a browser.
+
 FormatJS's polyfills ran without a fix on PrimJS: an app compared 58 cases (each API, compact and currency numbers, date styles and ranges, plural categories, region names, sorting) on both threads with FormatJS's own output in Node, and all matched on iOS and Android. They differ from Node's ICU only where FormatJS's CLDR data does (`"… 2026, 1:05 PM"` against ICU's `"… 2026 at 1:05 PM"`, and which spaces they use). The bundle grows by about 1.07 MB per thread for all seven APIs with one locale, and about 0.43 MB per thread for each locale after that; the website's Internationalization guide has the numbers per API. FormatJS's `intl-getcanonicallocales/polyfill.js` is a bundle with its own copy of CLDR's likely subtags, which `intl-locale` imports again from the package's index, so the build installs `Intl.getCanonicalLocales` from the index itself and saves 120 kB per thread.
 
 ---
@@ -8139,3 +8141,24 @@ Angular also runs a view's leave animations twice when the renderer has `destroy
 ### The fix
 
 `polyfills.js` gives the stand-in `documentElement.getAnimations`; the runtime gives its elements `nodeType`, `classList` and an empty `getAnimations()`, installs `AnimationEvent` and `TransitionEvent` (a subclass of the browser's in the web preview), gives each animation and transition event `animationName`/`propertyName` and a `composedPath()` naming the element it ran on, and answers `getComputedStyle()`'s `animation-*`/`transition-*` from the build's index of the app's rules (the style index's `animations`). A timing the index can't follow (`var()`, `@media`, a selector it can't check) reads as no animation, and the build warns about the `animate.enter`/`animate.leave` classes it affects. Verified on the iOS Simulator and a Pixel 9 Pro Fold (2026-11-30). The double leave call is Angular's; the guide tells apps to keep the function free of one-time side effects.
+
+---
+
+## No secure random source on either thread
+
+### What you'd expect (web)
+
+Every browser realm, windows and workers alike, has `crypto.getRandomValues()`, which fills an integer typed array from the operating system's secure random generator. `uuid`, `nanoid` and the PKCE helpers of OAuth libraries call it, and throw where it's missing.
+
+### What Lynx does
+
+Probed on a Pixel 9 Pro Fold (Android, Lynx 4.1) and the iOS 27 Simulator (2026-11-30), reading each name through a string built at runtime, so the build added nothing:
+
+- **Main thread (PrimJS), both platforms:** `crypto` is only the runtime's `{ randomUUID }`, built on `Math.random()`. No `getRandomValues`, no `subtle`, and no global whose name mentions random, crypto, secure or entropy.
+- **Background thread, both platforms:** no `crypto` at all.
+
+Lynx's own source (`lynx-family/lynx`'s `core`, `js_libraries`, `platform` and `base`) has no secure random source exposed to JavaScript, and ReactLynx (`lynx-stack`) adds none, so a ReactLynx app that needs one brings its own native module. The background thread's relay (`callOnBackground()`) is asynchronous, and the method is synchronous, so the only source the main thread can reach is a native module it calls synchronously.
+
+### The fix
+
+The shells have an `AngularLynxCrypto` module (`CryptoModule.swift`, `CryptoModule.kt`): `getRandomValues(byteLength)` answers from `SecRandomCopyBytes` and `SecureRandom` as 32-bit words, which the main thread calls through main-thread modules. The runtime's `crypto.getRandomValues()` (`web-globals/random-values.ts`) asks it for 512 bytes at a time for small requests, and comes only into apps whose code names it (`ɵenableGetRandomValues()`, the plugin's `on-demand.ts`); the module comes only into those apps' shells (`secureRandom` in the plugin's `native-features.ts`). Where the host has no module (Lynx Explorer), it installs nothing and warns once, rather than answer from `Math.random()`.

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { LynxDOMException } from './dom-exception';
+import { describe, expect, it, vi } from 'vitest';
+import { createDOMException, LynxDOMException } from './dom-exception';
 
 describe('LynxDOMException', () => {
   it('carries the name and its legacy code, like the DOM one Angular creates on a timeout', () => {
@@ -22,5 +22,24 @@ describe('LynxDOMException', () => {
     expect(error.message).toBe('');
     expect(error.name).toBe('Error');
     expect(error.code).toBe(0);
+  });
+});
+
+describe('createDOMException', () => {
+  it("makes the realm's DOMException", () => {
+    const error = createDOMException('too many', 'QuotaExceededError');
+    expect(error).toBeInstanceOf(DOMException);
+    expect(error).toMatchObject({ name: 'QuotaExceededError', code: 22 });
+  });
+
+  it('makes a LynxDOMException where the realm has none', () => {
+    vi.stubGlobal('DOMException', undefined);
+    try {
+      const error = createDOMException('wrong kind', 'TypeMismatchError');
+      expect(error).toBeInstanceOf(LynxDOMException);
+      expect(error).toMatchObject({ name: 'TypeMismatchError', code: 17 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

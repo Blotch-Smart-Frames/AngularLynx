@@ -132,7 +132,8 @@ export const slowWebKitLaunch = (appLog: string): string | undefined => {
  * simulator rather than the app. Each starts in under a second on GitHub's
  * macOS runners: the photo picker in 0.2 to 0.6s on the passing runs of
  * 2026-11-26, the document picker and the event editor in 0.1 to 0.5s, and
- * the rating prompt in 0.2s, on those of 2026-11-28.
+ * the rating prompt in 0.2s, on those of 2026-11-28, and the contact picker
+ * in 0.4s on one of 2026-12-01.
  */
 const SLOW_SYSTEM_UI_LAUNCH_SECONDS = 30;
 
@@ -225,6 +226,21 @@ const RATING_PROMPT: SystemUi = {
 };
 
 /**
+ * CNContactPickerViewController runs in
+ * com.apple.ContactsUI.ContactsViewService, which PlugInKit starts for the
+ * app, as it does the photo picker's. Until it starts, the app shows no
+ * picker at all, and ContactsUI logs "Contact picker delayed appearance timed
+ * out" every 10 seconds.
+ */
+const CONTACTS_PICKER: SystemUi = {
+  name: 'the contact picker',
+  asked:
+    /\[com\.apple\.ContactsUI\.ContactsViewService\([^)]*\)\] activating plugin/,
+  started:
+    /\[com\.apple\.ContactsUI\.ContactsViewService\([^)]*\)\] got pid from ready request/,
+};
+
+/**
  * A {@link Flow.deviceFault} that says so when the simulator took over
  * {@link SLOW_SYSTEM_UI_LAUNCH_SECONDS} to start `ui`'s process in `appLog`,
  * or hadn't started it that long after the app asked; otherwise undefined.
@@ -232,8 +248,9 @@ const RATING_PROMPT: SystemUi = {
  * On GitHub's macOS runners the simulator sometimes stalls starting these
  * processes, as it does WebKit's: the photo picker's for 132s on a PR's run
  * of 2026-11-26 (issue #672), the document picker's for 22s and the event
- * editor's for 15s on runs of 2026-11-28 (issue #987), each starting in under
- * a second on the job's other attempts. The app shows the sheet empty or not
+ * editor's for 15s on runs of 2026-11-28 (issue #987), and the contact
+ * picker's for 35s on a PR's run of 2026-12-01 (issue #1115), each starting
+ * in under a second on other runs. The app shows the sheet empty or not
  * at all until then, and the flows waiting on it failed. Closing and reopening
  * it doesn't help: the app asks for the process once, and every sheet it opens
  * waits for that one.
@@ -297,6 +314,7 @@ export const slowPhotosPickerLaunch = slowSystemUiLaunch(PHOTOS_PICKER);
 export const slowDocumentPickerLaunch = slowSystemUiLaunch(DOCUMENT_PICKER);
 export const slowEventEditorLaunch = slowSystemUiLaunch(EVENT_EDITOR);
 export const slowRatingPromptLaunch = slowSystemUiLaunch(RATING_PROMPT);
+export const slowContactsPickerLaunch = slowSystemUiLaunch(CONTACTS_PICKER);
 
 /**
  * A Metal compiler the simulator hadn't started this long after the app
@@ -776,6 +794,7 @@ export const FLOWS: readonly Flow[] = [
     // Only the app's own builds: Lynx Explorer has no contacts modules. The
     // harness adds a contact to the Android emulator's empty address book.
     only: { host: 'shell' },
+    deviceFault: slowContactsPickerLaunch,
   },
   {
     file: 'calendar.yaml',

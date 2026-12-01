@@ -303,6 +303,20 @@ describe('LynxBluetooth', () => {
       },
     );
 
+    it('keeps the state it knows when a read on return fails', async () => {
+      const module = stubModule({ getState: { state: 'unauthorized' } });
+      const bluetooth = await createBluetooth();
+      module.getState.mockImplementation(() => {
+        throw new Error('the call did not go through');
+      });
+
+      leaveAndComeBack();
+      await settle();
+
+      expect(module.getState).toHaveBeenCalledTimes(2);
+      expect(bluetooth.state()).toBe('unauthorized');
+    });
+
     it('reads a state it does not know as unknown', async () => {
       stubModule({ getState: { state: 'sleeping' } });
       expect((await createBluetooth()).state()).toBe('unknown');

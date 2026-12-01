@@ -210,6 +210,24 @@ describe('LynxPhotoLibrary', () => {
       expect(library.addPermission()).toBe('granted');
     });
 
+    it('keeps the permission it knows when a read on return fails', async () => {
+      const { permission } = stubModule('denied');
+      const library = createLibrary();
+      await vi.waitFor(() => expect(library.addPermission()).toBe('denied'));
+      permission.mockImplementation(() => {
+        throw new Error('the call did not go through');
+      });
+
+      active.set(false);
+      TestBed.tick();
+      active.set(true);
+      TestBed.tick();
+      await vi.waitFor(() => expect(permission).toHaveBeenCalledTimes(2));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(library.addPermission()).toBe('denied');
+    });
+
     it('sends the file as base64 with its name and type, and resolves its ID', async () => {
       const { save, request, finish } = stubModule();
       const library = createLibrary();

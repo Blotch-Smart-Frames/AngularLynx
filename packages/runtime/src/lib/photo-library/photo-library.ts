@@ -273,7 +273,7 @@ export class LynxPhotoLibrary {
       this.#permission.set('granted');
       return;
     }
-    void this.#read();
+    void this.#read(true);
     // The person can allow the library in Settings, where an app sends them
     // with LynxLinking.openAppSettings(), and the phone doesn't say so, so
     // it's read again when the app comes back.
@@ -289,7 +289,7 @@ export class LynxPhotoLibrary {
   /**
    * Reads the permission from the phone, without asking.
    */
-  async #read(): Promise<void> {
+  async #read(first = false): Promise<void> {
     const saves = this.#saves;
     const read = ++this.#reads;
     let result: NativeResult | undefined;
@@ -300,10 +300,12 @@ export class LynxPhotoLibrary {
       missing = true;
     }
     if (read !== this.#reads || saves !== this.#saves) return;
-    // No module is `unsupported`; an answer without a permission it knows
-    // leaves the signal as it was, and save() reports what's wrong.
-    if (missing) this.#permission.set('unsupported');
-    else this.#update(result);
+    // No module is `unsupported`, which only the first read can find: one
+    // that fails as the app comes back leaves what the app knows. An answer
+    // without a permission it knows leaves the signal as it was, and save()
+    // reports what's wrong.
+    if (!missing) this.#update(result);
+    else if (first) this.#permission.set('unsupported');
   }
 
   /**

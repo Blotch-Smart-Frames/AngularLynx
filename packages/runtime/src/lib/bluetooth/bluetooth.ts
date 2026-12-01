@@ -685,7 +685,7 @@ export class LynxBluetooth {
       .catch(() => {
         // Without a background thread there are no global events to hear.
       })
-      .then(() => this.#readState());
+      .then(() => this.#readState(true));
     // The shells send `state` events only for the adapter turning on and
     // off. A permission granted in Settings, which an app sends the person
     // to with LynxLinking.openAppSettings(), sends nothing on Android, so the
@@ -701,8 +701,10 @@ export class LynxBluetooth {
 
   /**
    * Asks the shell where Bluetooth stands, without asking for anything.
+   * Only the `first` read can find there's no module: one that fails later,
+   * as the app comes back, leaves the state the app knows.
    */
-  async #readState(): Promise<void> {
+  async #readState(first = false): Promise<void> {
     const version = this.#stateVersion;
     const read = ++this.#reads;
     let state: BluetoothState;
@@ -711,6 +713,7 @@ export class LynxBluetooth {
         (await callModule<{ state: string }>('getState', [])).state,
       );
     } catch {
+      if (!first) return;
       state = 'unsupported';
     }
     if (read === this.#reads && version === this.#stateVersion) {

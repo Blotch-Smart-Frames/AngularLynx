@@ -6393,6 +6393,7 @@ Nothing matches (see above). Measured with the shells' Lynx 4.1.0 on a Pixel 9 P
 ### The fix
 
 The build plugin rewrites each attribute selector it fully understands to a class that encodes it (`attribute-selectors.ts`: `[disabled]` → `._ngattr_disabled`, `[data-state='open']` → `._ngattr_data-state_Eopen`), and `:root`/`html` in its compound to `page`. The style index lists each class's condition by attribute name (`style-index.ts`'s `attributes`, left out when there are none, so an app without attribute selectors builds the same CSS and index as before). `LynxElement.setAttribute` gives the element the class while the attribute meets the condition (`lynx-element/attribute-selectors.ts`, through `setRuntimeClass`, so Angular's whole-class writes keep it), and a static block's elements get theirs when built. A name the index doesn't list stays on setAttribute's fast path. A selector it can't rewrite (inside `:is()`/`:where()`/`:has()`, namespaced, `[class]`, `[style]`, `[id]`) stays as written, with a build warning. The `attributeSelectors` build option turns the rewrite off. Measured on the same devices: all of the above matched, and a theme switch through `data-theme` on the root component's host, `.btn[disabled]` and `[aria-expanded='true'] > .chev` followed each change live.
+
 ---
 
 ## A type selector naming a component's host or a web tag matches nothing, because the element is a `<view>`

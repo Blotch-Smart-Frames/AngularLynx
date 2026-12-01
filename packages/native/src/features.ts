@@ -24,16 +24,22 @@ export const NATIVE_FEATURES_FILE = '.angular-lynx-native.json';
  * image editor) keeps the canvas without it, since the 2D context draws with
  * Core Graphics and `android.graphics.Canvas` (issue #847). It's never true
  * without `canvas`.
+ *
+ * `secureRandom` is the `AngularLynxCrypto` module, which answers the
+ * runtime's `crypto.getRandomValues()`: an app that never calls it is built
+ * without it.
  */
 export type NativeFeatures = {
   readonly canvas: boolean;
   readonly webgl: boolean;
+  readonly secureRandom: boolean;
 };
 
 /** Everything: what an app gets when nothing says what it needs. */
 export const ALL_NATIVE_FEATURES: NativeFeatures = {
   canvas: true,
   webgl: true,
+  secureRandom: true,
 };
 
 /**
@@ -45,7 +51,9 @@ export const ALL_NATIVE_FEATURES: NativeFeatures = {
  * can't read (a bundle from an older plugin or another build): leaving out
  * code the app uses would leave it a blank canvas, while keeping what it
  * doesn't use only costs size. For the same reason a file with
- * `"canvas": true` and no `webgl`, from a plugin before #847, keeps WebGL.
+ * `"canvas": true` and no `webgl`, from a plugin before #847, keeps WebGL,
+ * and one with no `secureRandom`, from a plugin before it, keeps the crypto
+ * module.
  *
  * @param bundleDir - The rspeedy output folder, or undefined for the
  *   development app.
@@ -59,14 +67,17 @@ export const readNativeFeatures = (
   try {
     const features: unknown = JSON.parse(readFileSync(file, 'utf8'));
     if (typeof features === 'object' && features !== null) {
-      const { canvas, webgl } = features as {
+      const { canvas, webgl, secureRandom } = features as {
         canvas?: unknown;
         webgl?: unknown;
+        secureRandom?: unknown;
       };
-      if (canvas === false) return { canvas: false, webgl: false };
+      const kept = { secureRandom: secureRandom !== false };
+      if (canvas === false) return { canvas: false, webgl: false, ...kept };
       if (canvas === true && webgl === false) {
-        return { canvas: true, webgl: false };
+        return { canvas: true, webgl: false, ...kept };
       }
+      return { canvas: true, webgl: true, ...kept };
     }
   } catch {
     // An unreadable file says nothing, so the app gets everything.

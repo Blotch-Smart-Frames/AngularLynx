@@ -30,6 +30,7 @@ import {
   ANDROID_WIFI_SOURCE,
   ANDROID_GEOLOCATION_SOURCE,
   ANDROID_MOTION_SOURCE,
+  ANDROID_CRYPTO_SOURCE,
   ANDROID_WEBGL_SOURCES,
   androidGenerator,
   biometricsStringsXml,
@@ -237,7 +238,11 @@ describe('androidGenerator and the photo library', () => {
   it('keeps the module and its registration for an app with savePhotos', () => {
     const withSave = app({ permissions: { savePhotos: 'Save your edits' } });
     androidGenerator.configure(dir, withSave, dir);
-    androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, withSave);
+    androidGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: true, secureRandom: true },
+      withSave,
+    );
     for (const file of ANDROID_PHOTO_LIBRARY_SOURCES) {
       expect(existsSync(path.join(dir, shell, file))).toBe(true);
     }
@@ -248,7 +253,11 @@ describe('androidGenerator and the photo library', () => {
 
   it('takes them out of an app without savePhotos', () => {
     androidGenerator.configure(dir, app(), dir);
-    androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, app());
+    androidGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: true, secureRandom: true },
+      app(),
+    );
     for (const file of ANDROID_PHOTO_LIBRARY_SOURCES) {
       expect(existsSync(path.join(dir, shell, file))).toBe(false);
     }
@@ -291,7 +300,7 @@ describe('androidGenerator and biometrics', () => {
     androidGenerator.configure(dir, withBiometrics, dir);
     androidGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true },
+      { canvas: true, webgl: true, secureRandom: true },
       withBiometrics,
     );
     for (const file of ANDROID_BIOMETRICS_SOURCES) {
@@ -309,7 +318,11 @@ describe('androidGenerator and biometrics', () => {
 
   it('takes them all out of an app without biometrics', () => {
     androidGenerator.configure(dir, app(), dir);
-    androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, app());
+    androidGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: true, secureRandom: true },
+      app(),
+    );
     for (const file of ANDROID_BIOMETRICS_SOURCES) {
       expect(existsSync(path.join(dir, shell, file))).toBe(false);
     }
@@ -349,7 +362,11 @@ describe('androidGenerator and the file picker', () => {
   it('keeps the module, its launcher and its registration in an app with filePicker', () => {
     const withFiles = app({ filePicker: true });
     androidGenerator.configure(dir, withFiles, dir);
-    androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, withFiles);
+    androidGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: true, secureRandom: true },
+      withFiles,
+    );
     for (const file of ANDROID_FILE_PICKER_SOURCES) {
       expect(existsSync(path.join(dir, shell, file))).toBe(true);
     }
@@ -360,7 +377,11 @@ describe('androidGenerator and the file picker', () => {
 
   it('takes them all out of an app without filePicker', () => {
     androidGenerator.configure(dir, app(), dir);
-    androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, app());
+    androidGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: true, secureRandom: true },
+      app(),
+    );
     for (const file of ANDROID_FILE_PICKER_SOURCES) {
       expect(existsSync(path.join(dir, shell, file))).toBe(false);
     }
@@ -582,6 +603,44 @@ describe('androidGenerator', () => {
     expect(() => androidGenerator.configure(dir, app(), dir)).not.toThrow();
   });
 
+  it('keeps the crypto module and its registration only in an app that calls getRandomValues', () => {
+    const module = path.join(dir, ANDROID_CRYPTO_SOURCE);
+    const activity = path.join(
+      dir,
+      'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+    );
+    /**
+     * Generates from a fresh copy of the template, as prepareProject does.
+     */
+    const generate = (secureRandom: boolean) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app();
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom },
+        resolved,
+      );
+    };
+
+    generate(true);
+    expect(existsSync(module)).toBe(true);
+    expect(readFileSync(module, 'utf8')).toContain('SecureRandom()');
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'registerModule(CryptoModule.NAME',
+    );
+
+    generate(false);
+    expect(existsSync(module)).toBe(false);
+    const kept = readFileSync(activity, 'utf8');
+    expect(kept).not.toContain('CryptoModule');
+    expect(kept).not.toContain('angular-lynx:secure-random');
+    // The modules around it stay.
+    expect(kept).toContain('registerModule(AssetsModule.NAME');
+    expect(kept).toContain('setEnableMTSModule(true)');
+  });
+
   it('keeps the motion module and its registration only in an app with motion', () => {
     const module = path.join(dir, ANDROID_MOTION_SOURCE);
     const activity = path.join(
@@ -596,7 +655,11 @@ describe('androidGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
       const resolved = app(options);
       androidGenerator.configure(dir, resolved, dir);
-      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
     };
 
     generate({ motion: true });
@@ -657,7 +720,11 @@ describe('androidGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
       const resolved = app(options);
       androidGenerator.configure(dir, resolved, dir);
-      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
     };
 
     generate({ storeReview: true });
@@ -690,7 +757,11 @@ describe('androidGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
       const resolved = app(options);
       androidGenerator.configure(dir, resolved, dir);
-      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
     };
 
     generate({ permissions: { tracking: 'Shows you ads' } });
@@ -724,7 +795,11 @@ describe('androidGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
       const resolved = app(options);
       androidGenerator.configure(dir, resolved, dir);
-      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
     };
 
     generate({
@@ -806,7 +881,11 @@ describe('androidGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
       const resolved = app(options);
       androidGenerator.configure(dir, resolved, dir);
-      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
     };
 
     generate({ calendar: true });
@@ -836,7 +915,11 @@ describe('androidGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
       const resolved = app(options);
       androidGenerator.configure(dir, resolved, dir);
-      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
     };
 
     generate({ shareTarget: { mimeTypes: ['image/*', 'text/uri-list'] } });
@@ -874,7 +957,11 @@ describe('androidGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
       const resolved = app(options);
       androidGenerator.configure(dir, resolved, dir);
-      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
     };
 
     generate({ permissions: { nfc: 'Reads cards' } });
@@ -900,7 +987,11 @@ describe('androidGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
       const resolved = app(options);
       androidGenerator.configure(dir, resolved, dir);
-      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
     };
 
     generate({ permissions: { camera: 'Takes a photo of the receipt' } });
@@ -940,7 +1031,11 @@ describe('androidGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
       const resolved = app(options);
       androidGenerator.configure(dir, resolved, dir);
-      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
     };
 
     generate({ permissions: { location: 'Shows shops near you' } });
@@ -973,7 +1068,11 @@ describe('androidGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
       const resolved = app(options);
       androidGenerator.configure(dir, resolved, dir);
-      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
     };
 
     generate({ permissions: { microphone: 'Records voice notes' } });
@@ -1371,7 +1470,7 @@ describe('androidGenerator.leaveOut', () => {
     const before = mainActivity();
     androidGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true },
+      { canvas: true, webgl: true, secureRandom: true },
       withEveryModule,
     );
     expect(mainActivity()).toBe(before);
@@ -1383,7 +1482,7 @@ describe('androidGenerator.leaveOut', () => {
   it('takes out the canvas sources and the lines that register them', () => {
     androidGenerator.leaveOut(
       dir,
-      { canvas: false, webgl: false },
+      { canvas: false, webgl: false, secureRandom: true },
       withEveryModule,
     );
     for (const file of ANDROID_CANVAS_SOURCES) {
@@ -1415,7 +1514,7 @@ describe('androidGenerator.leaveOut', () => {
     expect(declared).toContain('CanvasRegistry');
     androidGenerator.leaveOut(
       dir,
-      { canvas: false, webgl: false },
+      { canvas: false, webgl: false, secureRandom: true },
       withEveryModule,
     );
     const names = new RegExp(`\\b(${[...declared].join('|')})\\b`);
@@ -1438,7 +1537,7 @@ describe('androidGenerator.leaveOut', () => {
       const before = mainActivity();
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: false },
+        { canvas: true, webgl: false, secureRandom: true },
         withEveryModule,
       );
       for (const file of ANDROID_WEBGL_SOURCES) {
@@ -1455,7 +1554,7 @@ describe('androidGenerator.leaveOut', () => {
     it("takes the module's WebGL2 methods out, and keeps its 2D and image methods", () => {
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: false },
+        { canvas: true, webgl: false, secureRandom: true },
         withEveryModule,
       );
       const source = module();
@@ -1487,7 +1586,7 @@ describe('androidGenerator.leaveOut', () => {
       declared.add('DrawingBufferPixels');
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: false },
+        { canvas: true, webgl: false, secureRandom: true },
         withEveryModule,
       );
       const names = new RegExp(`\\b(${[...declared].join('|')})\\b`);

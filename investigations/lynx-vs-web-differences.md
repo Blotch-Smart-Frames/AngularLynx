@@ -8108,3 +8108,24 @@ Measured on a Pixel 9 Pro Fold emulator (Android 17, Lynx 4.1.0, 2026-11-29) wit
 ### The fix
 
 The shells send all three in that order whenever the window changes size: Android from the container's `onMeasure` (`MainActivity.updateSizes`), which comes before the LynxView's own and follows split screen too, iOS from `layoutLynxView()`. The runtime's `LynxViewport` reads the global props as signals, and falls back to the window's `resize` event, which the runtime fires from Lynx's page `resize` event, for a host that doesn't send them. With the shells' change, the same `375rpx` box went to 540 px folded and back to 1,038 px unfolded.
+
+---
+
+## No secure random source on either thread
+
+### What you'd expect (web)
+
+Every browser realm, windows and workers alike, has `crypto.getRandomValues()`, which fills an integer typed array from the operating system's secure random generator. `uuid`, `nanoid` and the PKCE helpers of OAuth libraries call it, and throw where it's missing.
+
+### What Lynx does
+
+Probed on a Pixel 9 Pro Fold (Android, Lynx 4.1) and the iOS 27 Simulator (2026-11-30), reading each name through a string built at runtime, so the build added nothing:
+
+- **Main thread (PrimJS), both platforms:** `crypto` is only the runtime's `{ randomUUID }`, built on `Math.random()`. No `getRandomValues`, no `subtle`, and no global whose name mentions random, crypto, secure or entropy.
+- **Background thread, both platforms:** no `crypto` at all.
+
+Lynx's own source (`lynx-family/lynx`'s `core`, `js_libraries`, `platform` and `base`) has no secure random source exposed to JavaScript, and ReactLynx (`lynx-stack`) adds none, so a ReactLynx app that needs one brings its own native module. The background thread's relay (`callOnBackground()`) is asynchronous, and the method is synchronous, so the only source the main thread can reach is a native module it calls synchronously.
+
+### The fix
+
+The shells have an `AngularLynxCrypto` module (`CryptoModule.swift`, `CryptoModule.kt`): `getRandomValues(byteLength)` answers from `SecRandomCopyBytes` and `SecureRandom` as 32-bit words, which the main thread calls through main-thread modules. The runtime's `crypto.getRandomValues()` (`web-globals/random-values.ts`) asks it for 512 bytes at a time for small requests, and comes only into apps whose code names it (`ɵenableGetRandomValues()`, the plugin's `on-demand.ts`); the module comes only into those apps' shells (`secureRandom` in the plugin's `native-features.ts`). Where the host has no module (Lynx Explorer), it installs nothing and warns once, rather than answer from `Math.random()`.

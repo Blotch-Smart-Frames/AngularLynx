@@ -151,9 +151,13 @@ const DISALLOWED: Record<string, { code: string; error: string }> = {
     error: `Cannot find name 'Float16Array'`,
   },
   Atomics: { code: `Atomics.notify;`, error: `Cannot find name 'Atomics'` },
-  getRandomValues: {
-    code: `crypto.getRandomValues(new Uint8Array(4));`,
-    error: `Property 'getRandomValues' does not exist on type 'Crypto'`,
+  'crypto.subtle': {
+    code: `crypto.subtle;`,
+    error: `Property 'subtle' does not exist on type 'Crypto'`,
+  },
+  'getRandomValues on a float array': {
+    code: `crypto.getRandomValues(new Float32Array(4));`,
+    error: `is not assignable to parameter of type`,
   },
   'AbortSignal.timeout': {
     code: `AbortSignal.timeout(1000);`,

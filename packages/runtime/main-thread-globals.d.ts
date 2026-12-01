@@ -15,15 +15,15 @@
  *
  * Where Lynx's version does less than the web's, the type here does less
  * too: `setTimeout` passes no extra arguments to its callback, `crypto` has
- * only `randomUUID()`, `TextDecoder` decodes only UTF-8, a request body
- * can't be `FormData` or a stream, and `AbortSignal` has no `timeout()` or
- * `any()`.
+ * no `subtle`, `TextDecoder` decodes only UTF-8, a request body can't be
+ * `FormData` or a stream, and `AbortSignal` has no `timeout()` or `any()`.
  *
  * Some exist only because AngularLynx adds them before the app starts (`URL`,
  * the timers, `queueMicrotask`, `AbortController`, `atob`). `fetch`,
- * `Headers`, `Request`, `Response`, `ReadableStream`, `Blob`, `TextEncoder`
- * and `TextDecoder` come into an app's bundle when a file of the app or its
- * libraries names them, which code typed by this file does.
+ * `Headers`, `Request`, `Response`, `ReadableStream`, `Blob`, `TextEncoder`,
+ * `TextDecoder` and `crypto.getRandomValues()` come into an app's bundle
+ * when a file of the app or its libraries names them, which code typed by
+ * this file does.
  *
  * Left out on purpose:
  *
@@ -279,8 +279,30 @@ declare var TextDecoder: {
   ): TextDecoder;
 };
 
-/** Not secure on Lynx: it comes from `Math.random()`. Not for secrets. */
 interface Crypto {
+  /**
+   * Fills the array from the phone's secure random generator, through the
+   * `AngularLynxCrypto` module of the apps `ng build --platform` makes. A
+   * host without that module (Lynx Explorer) has no `getRandomValues`, and
+   * says so on the console. It takes only integer arrays, as the Web Crypto
+   * spec does: a float array or a `DataView` is a type error here, where the
+   * DOM's types let it through to throw at runtime.
+   */
+  getRandomValues<
+    T extends
+      | Int8Array
+      | Uint8Array
+      | Uint8ClampedArray
+      | Int16Array
+      | Uint16Array
+      | Int32Array
+      | Uint32Array
+      | BigInt64Array
+      | BigUint64Array,
+  >(
+    array: T,
+  ): T;
+  /** Not secure on Lynx: it comes from `Math.random()`. Not for secrets. */
   randomUUID(): `${string}-${string}-${string}-${string}-${string}`;
 }
 

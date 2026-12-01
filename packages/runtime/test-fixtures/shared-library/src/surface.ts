@@ -95,6 +95,8 @@ export const surface = async (signal: AbortSignal): Promise<unknown[]> => {
   encoding = new TextDecoder().encoding.toUpperCase();
   parts.push(encoding);
   const id: string = crypto.randomUUID();
+  const random: Uint8Array = crypto.getRandomValues(new Uint8Array(16));
+  const words: BigUint64Array = crypto.getRandomValues(new BigUint64Array(2));
 
   const blob = new Blob(['a', bytes, new ArrayBuffer(1)], {
     type: 'text/plain',
@@ -198,6 +200,8 @@ export const surface = async (signal: AbortSignal): Promise<unknown[]> => {
     progress,
     text,
     id,
+    random,
+    words,
     blobText,
     chunk,
     cookies,

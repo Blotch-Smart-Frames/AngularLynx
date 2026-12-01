@@ -12,7 +12,10 @@ A phone has no browser console to open. This page shows where your logs go, how 
 | [Lynx Explorer](/guide/glossary#lynx-explorer)              | The **Console** panel of [Lynx DevTool](#inspect-the-app-with-lynx-devtool) |
 | The apps `--platform` builds, with `ng build` or `ng serve` | Nowhere you can easily read. These apps don't include Lynx DevTool          |
 
-On a device, `console.*` goes to Lynx's native logging, not to a panel on screen. To read logs without Lynx DevTool, use `LynxLogger`.
+On a device, `console.*` goes to Lynx's native logging, not to a panel on screen. On Android, `adb logcat` shows it under the tag `lynx`. To read logs without Lynx DevTool, use `LynxLogger`.
+
+- **Lynx's `console` has fewer methods.** `log`, `info`, `warn`, `error`, `debug`, `time`, `timeEnd`, `group`, `groupEnd`, `table` and `count` work. There's no `trace`, `assert` or `dir`, so calling one throws.
+- **`console.error()` also reports an error.** Lynx passes each call to the app as an error, as it does an uncaught one.
 
 ## Stream logs to your computer
 

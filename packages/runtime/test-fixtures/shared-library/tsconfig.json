@@ -1,0 +1,12 @@
+{
+  "extends": "@blotch/angular-lynx/tsconfig.shared.json",
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "verbatimModuleSyntax": true
+  },
+  "include": ["src/**/*.ts"]
+}

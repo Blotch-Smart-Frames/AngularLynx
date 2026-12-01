@@ -24,7 +24,11 @@
     "./tailwind.css": {
       "style": "./tailwind.css",
       "default": "./tailwind.css"
-    }
+    },
+    "./main-thread-globals": {
+      "types": "./main-thread-globals.d.ts"
+    },
+    "./tsconfig.shared.json": "./tsconfig.shared.json"
   },
   "scripts": {
     "build:schematics": "tsc -p tsconfig.schematics.json",

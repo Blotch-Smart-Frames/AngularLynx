@@ -11,6 +11,8 @@
       "output": "./schematics",
       "ignore": ["**/*.ts", "!**/*.d.ts", "**/.gitignore"]
     },
-    { "glob": "tailwind.css", "input": ".", "output": "." }
+    { "glob": "tailwind.css", "input": ".", "output": "." },
+    { "glob": "main-thread-globals.d.ts", "input": ".", "output": "." },
+    { "glob": "tsconfig.shared.json", "input": ".", "output": "." }
   ]
 }

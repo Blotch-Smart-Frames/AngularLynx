@@ -1383,7 +1383,7 @@ Modern browsers support ES2023+ (optional chaining `?.`, nullish coalescing `??`
 - **Main thread (PrimJS):** ES2019 (ES10) — supports `Array.flat()`, `Object.fromEntries()`, optional catch binding; no optional chaining or nullish coalescing.
 - **Background thread:** ES2015 (ES6) — `let`/`const`, arrow functions, classes, template literals, `Promise`, destructuring; nothing newer.
 
-Transpilation via the Rsbuild/RSpeedy build pipeline handles the syntax, and the build's preEntry adds the newer built-in methods up to ES2026 (see "The main thread lacks newer built-ins" below). What only the engine can provide, such as the RegExp `d` and `v` flags, is still missing, and so is `structuredClone`.
+Transpilation via the Rsbuild/RSpeedy build pipeline handles the syntax, and the build's preEntry adds the newer built-in methods up to ES2026 (see "The main thread lacks newer built-ins" below). What only the engine can provide, such as the RegExp `d` and `v` flags, is still missing. `structuredClone` comes from the runtime (see "No `structuredClone` or `EventTarget` on either thread" below).
 
 ---
 
@@ -3023,7 +3023,7 @@ The only supported pseudo-classes are **`:not()`**, **`:root`**, and **`:active`
 
 - `:nth-child()`, `:nth-of-type()`, `:first-child`, `:last-child`, `:nth-last-child()` — not supported
 - `:empty`, `:only-child`, `:only-of-type` — not supported
-- Attribute selectors (`[attr]`, `[attr=value]`, `[attr^=value]`, etc.) — not supported
+- Attribute selectors (`[attr]`, `[attr=value]`, `[attr^=value]`, etc.) — not supported. Lynx drops each such selector from its rule's list without a word, and keeps the rest (`.a, .b[x]` still styles `.a`). The build plugin now rewrites them to classes the runtime sets (see "Attribute selectors become classes the runtime sets" below)
 - `:is()`, `:where()`, `:has()` — not supported
 
 Standard combinators **do** work: descendant (` `), child (`>`), adjacent sibling (`+`), and general sibling (`~`). Universal selector (`*`), type selectors, class selectors, ID selectors, and multiple class selectors (`.a.b`) all work.
@@ -4447,6 +4447,20 @@ text-shadow: 2px 2px 0.1px red;
 - Logs can be viewed via Lynx DevTool's remote debugging or native platform log viewers (adb logcat, Xcode console)
 - In development, a remote dev logger can intercept `console.*` calls and forward them to the rspeedy dev server via `fetch()` (background thread only)
 - For on-device error visibility, the AngularLynx renderer captures unhandled errors to `globalThis.__lynxLastError` for rendering in the UI
+- The main thread's `console` has `log`, `info`, `warn`, `error`, `debug`, `time`, `timeEnd`, `group`, `groupEnd`, `table` and `count`, but no `trace`, `assert` or `dir`: calling one throws "not a function". Checked with `typeof` on Lynx 4.1, on the iOS Simulator and a Pixel 9 Pro Fold, in apps built with `ng build --platform`.
+- Each `console.error()` on the main thread is also reported to the host as a Lynx error (`JSErrorReporter::reportException`, error code 1101, sub-code 110100), as an uncaught error is: the iOS log shows `LynxTemplateRender onErrorOccurred`, and Android's `AngularLynxShell: Lynx error`. `console.log()` reaches `adb logcat` under the tag `lynx`, as `[main-thread.js] …`; in the iOS Simulator's release build it didn't reach the system log.
+
+---
+
+## Lynx's timers don't pass extra arguments to the callback
+
+### What you'd expect (web)
+
+`setTimeout(callback, delay, ...args)` calls `callback(...args)`.
+
+### What Lynx does
+
+The main thread's `setTimeout` (Lynx's own, which AngularLynx puts on `globalThis`) calls the callback with one argument of its own, whatever the call passed after the delay: `setTimeout((a) => …, 0, 'passed')` got `[object Object]` on Android and a value that printed as `[unsupported type]` on iOS (Lynx 4.1, apps built with `ng build --platform`). The handle it returns is a number. Pass values through a closure instead. `@blotch/angular-lynx/tsconfig.shared.json`'s types give the callback no parameters, so a library shared with a web app can't rely on the web's behavior.
 
 ---
 
@@ -6382,6 +6396,22 @@ The plugin lets Angular's compiler scope each component's styles as on the web, 
 
 ---
 
+## Attribute selectors become classes the runtime sets
+
+### What you'd expect (web)
+
+`.btn[disabled]`, `[data-state='open']`, `:root[data-theme='dark'] .card` and Tailwind's `data-*`/`aria-*` variants style an element while it has the attribute, and restyle as it changes.
+
+### What Lynx does
+
+Nothing matches (see above). Measured with the shells' Lynx 4.1.0 on a Pixel 9 Pro Fold and the iOS 27.1 Simulator (iPhone 18 Pro), November 2026: `.p[x]`, `.p[x='y']`, `[data-kind~=beta]`, a component's `.box[data-on]` and Tailwind's `data-[state=open]:`/`aria-expanded:` styled nothing, static or bound. Lynx drops the selector silently: `.p5, .zz[x]` still styled `.p5`, and `.p4:not([x])` matched an element without `x` (an unmatched attribute inside `:not()` reads as true, so it would match an element with `x` too). `:root .p3` matched, as `:root` is the page.
+
+### The fix
+
+The build plugin rewrites each attribute selector it fully understands to a class that encodes it (`attribute-selectors.ts`: `[disabled]` → `._ngattr_disabled`, `[data-state='open']` → `._ngattr_data-state_Eopen`), and `:root`/`html` in its compound to `page`. The style index lists each class's condition by attribute name (`style-index.ts`'s `attributes`, left out when there are none, so an app without attribute selectors builds the same CSS and index as before). `LynxElement.setAttribute` gives the element the class while the attribute meets the condition (`lynx-element/attribute-selectors.ts`, through `setRuntimeClass`, so Angular's whole-class writes keep it), and a static block's elements get theirs when built. A name the index doesn't list stays on setAttribute's fast path. A selector it can't rewrite (inside `:is()`/`:where()`/`:has()`, namespaced, `[class]`, `[style]`, `[id]`) stays as written, with a build warning. Measured on the same devices: all of the above matched, and a theme switch through `data-theme` on the root component's host, `.btn[disabled]` and `[aria-expanded='true'] > .chev` followed each change live.
+
+---
+
 ## A type selector naming a component's host or a web tag matches nothing, because the element is a `<view>`
 
 ### What you'd expect (web)
@@ -8127,3 +8157,46 @@ Angular also runs a view's leave animations twice when the renderer has `destroy
 ### The fix
 
 `polyfills.js` gives the stand-in `documentElement.getAnimations`; the runtime gives its elements `nodeType`, `classList` and an empty `getAnimations()`, installs `AnimationEvent` and `TransitionEvent` (a subclass of the browser's in the web preview), gives each animation and transition event `animationName`/`propertyName` and a `composedPath()` naming the element it ran on, and answers `getComputedStyle()`'s `animation-*`/`transition-*` from the build's index of the app's rules (the style index's `animations`). A timing the index can't follow (`var()`, `@media`, a selector it can't check) reads as no animation, and the build warns about the `animate.enter`/`animate.leave` classes it affects. Verified on the iOS Simulator and a Pixel 9 Pro Fold (2026-11-30). The double leave call is Angular's; the guide tells apps to keep the function free of one-time side effects.
+
+---
+
+## No secure random source on either thread
+
+### What you'd expect (web)
+
+Every browser realm, windows and workers alike, has `crypto.getRandomValues()`, which fills an integer typed array from the operating system's secure random generator. `uuid`, `nanoid` and the PKCE helpers of OAuth libraries call it, and throw where it's missing.
+
+### What Lynx does
+
+Probed on a Pixel 9 Pro Fold (Android, Lynx 4.1) and the iOS 27 Simulator (2026-11-30), reading each name through a string built at runtime, so the build added nothing:
+
+- **Main thread (PrimJS), both platforms:** `crypto` is only the runtime's `{ randomUUID }`, built on `Math.random()`. No `getRandomValues`, no `subtle`, and no global whose name mentions random, crypto, secure or entropy.
+- **Background thread, both platforms:** no `crypto` at all.
+
+Lynx's own source (`lynx-family/lynx`'s `core`, `js_libraries`, `platform` and `base`) has no secure random source exposed to JavaScript, and ReactLynx (`lynx-stack`) adds none, so a ReactLynx app that needs one brings its own native module. The background thread's relay (`callOnBackground()`) is asynchronous, and the method is synchronous, so the only source the main thread can reach is a native module it calls synchronously.
+
+### The fix
+
+The shells have an `AngularLynxCrypto` module (`CryptoModule.swift`, `CryptoModule.kt`): `getRandomValues(byteLength)` answers from `SecRandomCopyBytes` and `SecureRandom` as 32-bit words, which the main thread calls through main-thread modules. The runtime's `crypto.getRandomValues()` (`web-globals/random-values.ts`) asks it for 512 bytes at a time for small requests, and comes only into apps whose code names it (`ɵenableGetRandomValues()`, the plugin's `on-demand.ts`); the module comes only into those apps' shells (`secureRandom` in the plugin's `native-features.ts`). Where the host has no module (Lynx Explorer), it installs nothing and warns once, rather than answer from `Math.random()`.
+
+---
+
+## No `structuredClone` or `EventTarget` on either thread
+
+### What you'd expect (web)
+
+Every browser realm, windows and workers alike, has `structuredClone()` and a constructable `EventTarget` (`new EventTarget()`, `class Store extends EventTarget`). ReactLynx doesn't add either (`lynx-stack`'s `packages/react` has neither, checked 2026-11-30).
+
+### What Lynx does
+
+Probed on a Pixel 9 Pro Fold (Android, Lynx 4.1) and the iOS 27 Simulator (2026-11-30), reading each name through a string built at runtime, so the build added nothing:
+
+- **Main thread (PrimJS), both platforms:** no `structuredClone`, and no `EventTarget`: `new EventTarget()` throws "not a function" (`Event` and `CustomEvent` are the runtime's). `ArrayBuffer.prototype.transfer` and resizable buffers are missing; `SharedArrayBuffer`, `BigInt64Array`, `WeakRef` and `FinalizationRegistry` are there.
+- **Background thread:** no `structuredClone`, `EventTarget` or `Event` on either platform. On iOS it has `ArrayBuffer.prototype.transfer`; on Android it doesn't.
+
+### The fix
+
+The runtime installs both on the main thread, each only where a module names it (`ɵenableStructuredClone()`, `ɵenableEventTarget()`, `web-globals/enable.ts`, called by the build plugin's `on-demand.ts`), and never over one the realm already has, so the web preview keeps the browser's.
+
+- `structuredClone()` (`web-globals/structured-clone.ts`) follows the HTML algorithm for the types PrimJS has, checked against V8's in its tests. PrimJS can't detach a buffer, so `{ transfer }` copies it and leaves the original as it was.
+- `EventTarget` (`global-events/lynx-event-target.ts`) is the `document` and `window` stand-ins' listener registry behind a private field, so a subclass has only the DOM's three methods.

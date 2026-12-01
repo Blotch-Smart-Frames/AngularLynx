@@ -83,6 +83,16 @@ describe.each(IMPLEMENTATIONS)(
       expect(listener).toHaveBeenCalledTimes(1);
     });
 
+    it('runs a listener added with and without capture once for each', () => {
+      const target = new Target();
+      const listener = vi.fn();
+      target.addEventListener('x', listener);
+      target.addEventListener('x', listener, { capture: true });
+      target.addEventListener('x', listener, true);
+      target.dispatchEvent(new EventClass('x'));
+      expect(listener).toHaveBeenCalledTimes(2);
+    });
+
     it('removes a once listener after it runs', () => {
       const target = new Target();
       const listener = vi.fn();

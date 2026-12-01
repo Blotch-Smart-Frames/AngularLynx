@@ -325,7 +325,7 @@ export const androidGenerator: PlatformGenerator = {
     // As on iOS, an app whose code never calls crypto.getRandomValues()
     // leaves its module out, with the lines in MainActivity that register it
     // (`// angular-lynx:secure-random`).
-    if (features.secureRandom === false) {
+    if (!features.secureRandom) {
       removeTemplateFiles(dir, [ANDROID_CRYPTO_SOURCE]);
       removeMarkedLines(
         path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),

@@ -613,16 +613,14 @@ describe('androidGenerator', () => {
     /**
      * Generates from a fresh copy of the template, as prepareProject does.
      */
-    const generate = (secureRandom?: boolean) => {
+    const generate = (secureRandom: boolean) => {
       rmSync(dir, { recursive: true, force: true });
       cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
       const resolved = app();
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
-        secureRandom === undefined
-          ? { canvas: true, webgl: true }
-          : { canvas: true, webgl: true, secureRandom },
+        { canvas: true, webgl: true, secureRandom },
         resolved,
       );
     };
@@ -630,14 +628,6 @@ describe('androidGenerator', () => {
     generate(true);
     expect(existsSync(module)).toBe(true);
     expect(readFileSync(module, 'utf8')).toContain('SecureRandom()');
-    expect(readFileSync(activity, 'utf8')).toContain(
-      'registerModule(CryptoModule.NAME',
-    );
-
-    // Features without secureRandom, as a caller from before it passes,
-    // keep the module.
-    generate();
-    expect(existsSync(module)).toBe(true);
     expect(readFileSync(activity, 'utf8')).toContain(
       'registerModule(CryptoModule.NAME',
     );
@@ -1119,7 +1109,11 @@ describe('androidGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
       const resolved = app(options);
       androidGenerator.configure(dir, resolved, dir);
-      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
     };
 
     generate({ permissions: { contacts: 'Finds your friends' } });

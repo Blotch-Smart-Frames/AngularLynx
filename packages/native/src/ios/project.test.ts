@@ -587,14 +587,6 @@ describe('iosGenerator', () => {
     );
     expect(existsSync(module)).toBe(true);
 
-    // Features without secureRandom, as a caller from before it passes,
-    // keep the module.
-    rmSync(dir, { recursive: true, force: true });
-    cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
-    iosGenerator.configure(dir, app(), dir);
-    iosGenerator.leaveOut(dir, { canvas: false, webgl: false }, app());
-    expect(existsSync(module)).toBe(true);
-
     // A fresh copy of the template, as prepareProject generates from.
     rmSync(dir, { recursive: true, force: true });
     cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
@@ -919,7 +911,11 @@ describe('iosGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
       const resolved = app(options);
       iosGenerator.configure(dir, resolved, dir);
-      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
       return {
         module: existsSync(path.join(dir, IOS_CONTACTS_SOURCE)),
         picker: existsSync(path.join(dir, 'App/ContactPickerModule.swift')),
@@ -1808,7 +1804,11 @@ describe('the Share Extension', () => {
         cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
         const resolved = app(options);
         iosGenerator.configure(dir, resolved, dir);
-        iosGenerator.leaveOut(dir, { canvas: webgl, webgl }, resolved);
+        iosGenerator.leaveOut(
+          dir,
+          { canvas: webgl, webgl, secureRandom: true },
+          resolved,
+        );
       };
       const project = () =>
         readFileSync(path.join(dir, 'App.xcodeproj/project.pbxproj'), 'utf8');

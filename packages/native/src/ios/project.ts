@@ -281,7 +281,7 @@ export const iosGenerator: PlatformGenerator = {
     }
     // An app whose code never calls crypto.getRandomValues() ships no
     // module for it (see NativeFeatures). Registered by name, as above.
-    if (features.secureRandom === false) {
+    if (!features.secureRandom) {
       removeTemplateFiles(dir, [IOS_CRYPTO_SOURCE]);
     }
     if (features.webgl) return;

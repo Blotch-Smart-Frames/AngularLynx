@@ -11,6 +11,7 @@
 import {
   Component,
   ErrorHandler,
+  forwardRef,
   inject,
   InjectionToken,
   makeEnvironmentProviders,
@@ -178,6 +179,102 @@ describe('render() with a TestBed test environment', () => {
     expect(componentRef.injector.get(ErrorHandler)).toBeInstanceOf(
       LynxErrorHandler,
     );
+  });
+
+  it('leaves out a browser module imported through forwardRef()', async () => {
+    @NgModule({
+      imports: [forwardRef(() => BrowserTestingModule), TestModule],
+    })
+    class ForwardRefModule {}
+
+    getTestBed().initTestEnvironment(
+      ForwardRefModule,
+      platformBrowserTesting(),
+    );
+
+    const { container } = await render(Greeting);
+
+    expect(container.querySelector('test-greeting')).toBeNull();
+    expect(container.querySelector('view > text')?.textContent).toBe(
+      'from providersFile',
+    );
+  });
+
+  it('keeps a module that imports a browser module injectable', async () => {
+    @NgModule({
+      imports: [BrowserTestingModule],
+      providers: [
+        {
+          provide: GREETING,
+          useFactory: (module: GreetingModule) => module.greeting,
+          deps: [forwardRef(() => GreetingModule)],
+        },
+      ],
+    })
+    class GreetingModule {
+      readonly greeting = 'from the module';
+    }
+
+    getTestBed().initTestEnvironment(GreetingModule, platformBrowserTesting());
+
+    const { getByText } = await render(Greeting);
+
+    expect(getByText('from the module')).toBeTruthy();
+  });
+
+  it('collects a module imported by two of them once, as Angular does', async () => {
+    @NgModule({
+      providers: [
+        provideEnvironmentInitializer(() => {
+          environmentStarts.push('shared');
+        }),
+      ],
+    })
+    class SharedModule {}
+
+    @NgModule({ imports: [BrowserTestingModule, SharedModule] })
+    class FirstModule {}
+
+    @NgModule({ imports: [SharedModule] })
+    class SecondModule {}
+
+    getTestBed().initTestEnvironment(
+      [FirstModule, SecondModule],
+      platformBrowserTesting(),
+    );
+
+    await render(Greeting);
+
+    expect(environmentStarts).toEqual(['shared']);
+  });
+
+  it("puts a forRoot() import's providers after its siblings', as Angular does", async () => {
+    @NgModule({})
+    class ConfiguredModule {}
+
+    @NgModule({ providers: [{ provide: GREETING, useValue: 'default' }] })
+    class DefaultsModule {}
+
+    @NgModule({
+      imports: [
+        BrowserTestingModule,
+        {
+          ngModule: ConfiguredModule,
+          providers: [{ provide: GREETING, useValue: 'configured' }],
+        },
+        DefaultsModule,
+      ],
+    })
+    class AppTestingModule {}
+
+    getTestBed().initTestEnvironment(
+      AppTestingModule,
+      platformBrowserTesting(),
+    );
+
+    const { getByText } = await render(Greeting);
+
+    expect(getByText('configured')).toBeTruthy();
   });
 
   it("passes over an entry that isn't an NgModule, as importProvidersFrom() does", async () => {

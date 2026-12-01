@@ -49,11 +49,13 @@ export const API_URL = new InjectionToken<string>('API_URL');
 @Injectable({ providedIn: 'root' })
 export class TodoStore {
   readonly #http = inject(HttpClient);
-  readonly #api = inject(API_URL);
+  // One URL for reading and saving, with or without a slash at the end of
+  // API_URL, and keeping any path it has (https://example.com/api).
+  readonly #todosUrl = `${inject(API_URL).replace(/\/$/, '')}/todos`;
   readonly #query = signal('');
 
   readonly todos = httpResource<Todo[]>(() => {
-    const url = new URL('/todos', this.#api);
+    const url = new URL(this.#todosUrl);
     url.searchParams.set('q', this.#query());
     return url.href;
   });
@@ -68,7 +70,7 @@ export class TodoStore {
 
   add(title: string) {
     const todo: Todo = { id: crypto.randomUUID(), title, done: false };
-    return this.#http.post<Todo>(`${this.#api}/todos`, todo);
+    return this.#http.post<Todo>(this.#todosUrl, todo);
   }
 }
 ```

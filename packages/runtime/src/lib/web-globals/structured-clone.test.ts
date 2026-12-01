@@ -200,6 +200,15 @@ describe('lynxStructuredClone', () => {
       expect(copy.set.has(3)).toBe(true);
       expect(copy.date).toBeInstanceOf(Date);
       expect(copy.date.getTime()).toBe(4);
+
+      // Not even the tag of an error, which has no brand check.
+      const errorTagged = fn(
+        Object.defineProperty(new Map([[1, 2]]), Symbol.toStringTag, {
+          value: 'Error',
+        }),
+      );
+      expect(errorTagged).toBeInstanceOf(Map);
+      expect(errorTagged.get(1)).toBe(2);
     });
   });
 

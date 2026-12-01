@@ -281,8 +281,6 @@ class Cloner {
     // Neither check throws, unlike the brand checks below.
     if (ArrayBuffer.isView(value)) return this.#cloneView(value);
     const tag = toStringTag(value);
-    if (tag === 'Error')
-      return this.#remember(value, cloneError(value as Error));
 
     // The class the tag names is checked first, so a Date or a Map costs
     // one brand check rather than one for each class before it.
@@ -300,6 +298,11 @@ class Cloner {
     }
     if (branded((v) => setSize.call(v), value)) {
       return this.#cloneSet(value as Set<unknown>);
+    }
+    // An error has no brand check, so its tag is trusted only once the
+    // classes that have one are ruled out: a Map tagged 'Error' is a Map.
+    if (tag === 'Error') {
+      return this.#remember(value, cloneError(value as Error));
     }
     this.#refuseHidden(value);
     return this.#cloneProperties(value);

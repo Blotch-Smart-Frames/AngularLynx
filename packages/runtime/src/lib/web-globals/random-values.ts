@@ -1,5 +1,5 @@
 import { createDOMException } from '../network/dom-exception';
-import { fromWords } from '../network/words';
+import { fromWords, numbersFrom } from '../network/words';
 
 /**
  * `crypto.getRandomValues()` for Lynx's main thread, from the operating
@@ -89,16 +89,21 @@ export const cryptoModuleSource = (): RandomSource | null => {
   if (typeof module?.invoke !== 'function') return null;
   const crypto = module as MainThreadModule;
   return (byteLength) => {
-    const bytes = fromWords(crypto.invoke('getRandomValues', byteLength));
-    // Never fewer bytes than asked for, which would leave zeros where the
-    // caller expects randomness.
-    if (bytes.byteLength !== byteLength) {
+    const words = numbersFrom(crypto.invoke('getRandomValues', byteLength));
+    // Exactly the words that many bytes take, then their count: never fewer
+    // bytes than asked for, which would leave zeros where the caller expects
+    // randomness, and never the count word itself, which fromWords keeps in
+    // its buffer, read as entropy.
+    if (
+      words.at(-1) !== byteLength ||
+      words.length !== Math.ceil(byteLength / 4) + 1
+    ) {
       throw createDOMException(
         'The secure random source returned no bytes.',
         'OperationError',
       );
     }
-    return bytes;
+    return fromWords(words);
   };
 };
 

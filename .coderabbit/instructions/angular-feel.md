@@ -12,6 +12,7 @@ paths:
   - 'packages/rsbuild-plugin-angular-lynx/**'
   - 'packages/create-angular-lynx/**'
   - 'packages/ui/**'
+  - 'packages/dolan/**'
   - 'packages/website/docs/**'
   - 'examples/**'
   - 'skills/angular-lynx/**'

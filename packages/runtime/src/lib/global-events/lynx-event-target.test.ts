@@ -162,6 +162,38 @@ describe.each(IMPLEMENTATIONS)(
       );
     });
 
+    it('takes null options as no options', () => {
+      const target = new Target();
+      const listener = vi.fn();
+      target.addEventListener('x', listener, null as never);
+      target.dispatchEvent(new EventClass('x'));
+      target.removeEventListener('x', listener, null as never);
+      target.dispatchEvent(new EventClass('x'));
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets a passive listener not cancel the event, and a later one still cancel it', () => {
+      const target = new Target();
+      let preventedInPassive: boolean | undefined;
+      target.addEventListener(
+        'x',
+        (event) => {
+          event.preventDefault();
+          preventedInPassive = event.defaultPrevented;
+        },
+        { passive: true },
+      );
+      expect(
+        target.dispatchEvent(new EventClass('x', { cancelable: true })),
+      ).toBe(true);
+      expect(preventedInPassive).toBe(false);
+
+      target.addEventListener('x', (event) => event.preventDefault());
+      expect(
+        target.dispatchEvent(new EventClass('x', { cancelable: true })),
+      ).toBe(false);
+    });
+
     it('keeps its listeners apart from another target’s', () => {
       const one = new Target();
       const other = new Target();
@@ -191,6 +223,43 @@ describe('LynxEventTarget', () => {
     // Thrown again outside the dispatch, as an uncaught error.
     expect(reports).toHaveLength(1);
     expect(() => reports[0]?.()).toThrow(error);
+  });
+
+  it('refuses to dispatch an event already being dispatched, and dispatches it again after', () => {
+    const first = new LynxEventTarget();
+    const second = new LynxEventTarget();
+    const event = new LynxEvent('x');
+    let thrown: unknown;
+    let targetAfter: unknown;
+    first.addEventListener('x', () => {
+      try {
+        second.dispatchEvent(event);
+      } catch (error) {
+        thrown = error;
+      }
+      targetAfter = event.target;
+    });
+    first.dispatchEvent(event);
+    expect(thrown).toMatchObject({ name: 'InvalidStateError', code: 11 });
+    // The refused dispatch left the event's target alone.
+    expect(targetAfter).toBe(first);
+
+    const heard = vi.fn();
+    second.addEventListener('x', heard);
+    expect(second.dispatchEvent(event)).toBe(true);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(event.target).toBe(second);
+  });
+
+  it('ends a dispatch whose listener throws, so the event can be dispatched again', () => {
+    vi.stubGlobal('queueMicrotask', () => {});
+    const target = new LynxEventTarget();
+    const event = new LynxEvent('x');
+    target.addEventListener('x', () => {
+      throw new Error('listener failed');
+    });
+    target.dispatchEvent(event);
+    expect(() => target.dispatchEvent(event)).not.toThrow();
   });
 
   it('has only the three methods of the DOM’s, so a subclass’s names are its own', () => {

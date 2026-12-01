@@ -1,3 +1,4 @@
+import { createDOMException } from '../network/dom-exception';
 import {
   dispatchThrough,
   type EventListenerLike,
@@ -5,6 +6,21 @@ import {
   type ListenerOptionsLike,
   setEventProperty,
 } from './event-target';
+
+/**
+ * The events a LynxEventTarget is dispatching, which it refuses to dispatch
+ * again until they're done. Each leaves it as its dispatch ends, so it never
+ * holds an event after that.
+ */
+const DISPATCHING = new Set<object>();
+
+/**
+ * Options as Web IDL reads them: `null` is an empty options dictionary,
+ * which the registry would otherwise read `signal` from.
+ */
+const withoutNull = (
+  options: ListenerOptionsLike | null | undefined,
+): ListenerOptionsLike | undefined => options ?? undefined;
 
 /**
  * `EventTarget` for Lynx's main thread, which has none: `new EventTarget()`
@@ -26,22 +42,30 @@ import {
  * a DOM EventTarget has and its names are its own.
  */
 export class LynxEventTarget {
-  readonly #listeners = new GlobalEventTarget(this);
+  readonly #listeners = new GlobalEventTarget(this, { honorsPassive: true });
 
   addEventListener(
     type: string,
     callback: EventListenerLike | null | undefined,
-    options?: ListenerOptionsLike,
+    options?: ListenerOptionsLike | null,
   ): void {
-    this.#listeners.addEventListener(String(type), callback, options);
+    this.#listeners.addEventListener(
+      String(type),
+      callback,
+      withoutNull(options),
+    );
   }
 
   removeEventListener(
     type: string,
     callback: EventListenerLike | null | undefined,
-    options?: ListenerOptionsLike,
+    options?: ListenerOptionsLike | null,
   ): void {
-    this.#listeners.removeEventListener(String(type), callback, options);
+    this.#listeners.removeEventListener(
+      String(type),
+      callback,
+      withoutNull(options),
+    );
   }
 
   /**
@@ -54,7 +78,21 @@ export class LynxEventTarget {
         "Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.",
       );
     }
-    setEventProperty(event, 'target', this);
-    return dispatchThrough(event, this, [this.#listeners]);
+    // As the DOM's dispatch flag: an event a listener dispatches again,
+    // here or on another target, would have its target changed under the
+    // listeners still to run.
+    if (DISPATCHING.has(event)) {
+      throw createDOMException(
+        "Failed to execute 'dispatchEvent' on 'EventTarget': The event is already being dispatched.",
+        'InvalidStateError',
+      );
+    }
+    DISPATCHING.add(event);
+    try {
+      setEventProperty(event, 'target', this);
+      return dispatchThrough(event, this, [this.#listeners]);
+    } finally {
+      DISPATCHING.delete(event);
+    }
   }
 }

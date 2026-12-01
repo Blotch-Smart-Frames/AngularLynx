@@ -27,6 +27,7 @@ import {
   ANDROID_NFC_SOURCE,
   ANDROID_IMAGE_PICKER_CAMERA_MARKED,
   ANDROID_AUDIO_RECORDER_SOURCE,
+  ANDROID_CONTACTS_SOURCE,
   ANDROID_WIFI_SOURCE,
   ANDROID_GEOLOCATION_SOURCE,
   ANDROID_MOTION_SOURCE,
@@ -994,6 +995,47 @@ describe('androidGenerator', () => {
     expect(kept).toContain('// angular-lynx:canvas');
   });
 
+  it('keeps the contacts reading module and its registration only in an app with permissions.contacts, and the picker in every app', () => {
+    const module = path.join(dir, ANDROID_CONTACTS_SOURCE);
+    const picker = path.join(
+      dir,
+      'app/src/main/java/dev/angularlynx/shell/ContactPickerModule.kt',
+    );
+    const activity = path.join(
+      dir,
+      'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+    );
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+    };
+
+    generate({ permissions: { contacts: 'Finds your friends' } });
+    expect(existsSync(module)).toBe(true);
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'registerModule(ContactsModule.NAME, ContactsModule::class.java, permissionHost)',
+    );
+    expect(
+      readFileSync(path.join(dir, 'app/src/main/AndroidManifest.xml'), 'utf8'),
+    ).toContain('android.permission.READ_CONTACTS');
+
+    generate({});
+    expect(existsSync(module)).toBe(false);
+    expect(existsSync(picker)).toBe(true);
+    const kept = readFileSync(activity, 'utf8');
+    expect(kept).not.toContain('ContactsModule');
+    expect(kept).not.toContain('angular-lynx:contacts');
+    expect(kept).toContain(
+      'registerModule(ContactPickerModule.NAME, ContactPickerModule::class.java, contactPickerHost)',
+    );
+    expect(
+      readFileSync(path.join(dir, 'app/src/main/AndroidManifest.xml'), 'utf8'),
+    ).not.toContain('READ_CONTACTS');
+  });
+
   it("writes the shortcuts' resources, which the launcher activity points Android to", () => {
     const xml = path.join(dir, 'app/src/main/res/xml/shortcuts.xml');
     const strings = path.join(dir, 'app/src/main/res/values/shortcuts.xml');
@@ -1421,6 +1463,7 @@ describe('androidGenerator.leaveOut', () => {
       nfc: 'Reads cards',
       savePhotos: 'Save',
       microphone: 'Records voice notes',
+      contacts: 'Finds your friends',
       location: 'Shows shops near you',
     },
     filePicker: true,

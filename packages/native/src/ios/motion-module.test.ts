@@ -94,6 +94,13 @@ describe("the shells' MotionModule (issue #1021)", () => {
     expect(module).toContain(
       'since: self.clock.milliseconds(ProcessInfo.processInfo.systemUptime)',
     );
+    // An id that isn't a whole Int is refused rather than trapping.
+    expect(swiftFunction('addWatch')).toContain(
+      'guard let id = Int(exactly: id) else { return }',
+    );
+    expect(swiftFunction('removeWatch')).toContain(
+      'guard let id = Int(exactly: id) else { return }',
+    );
     expect(androidModule).toContain(
       'since = milliseconds(SystemClock.elapsedRealtimeNanos())',
     );

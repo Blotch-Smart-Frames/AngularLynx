@@ -119,22 +119,26 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
   /// Adds a watch, or a shake handler (whose interval is ignored), with a
   /// gate of its own, and runs its sensor at the shortest interval wanted.
   @objc func addWatch(_ id: Double, sensor: String, interval: Double) {
+    // The runtime's ids are whole numbers; Int() would end the app on one
+    // that isn't, from anything else that calls the module.
+    guard let id = Int(exactly: id) else { return }
     queue.async {
-      // At least 5 ms, as the runtime asks: Core Motion's rates top out
-      // near 100 Hz on most iPhones anyway.
-      // From now, on the samples' clock: a reading measured before, still
-      // on its way here (a heading stamped on the main thread, a Core Motion
-      // sample queued behind this), isn't the new watch's.
       self.gates.add(
-        Int(id), sensor, interval: sensor == "shake" ? 0 : max(interval, 5),
+        // At least 5 ms, as the runtime asks: Core Motion's rates top out
+        // near 100 Hz on most iPhones anyway.
+        id, sensor, interval: sensor == "shake" ? 0 : max(interval, 5),
+        // From now, on the samples' clock: a reading measured before, still
+        // on its way here (a heading stamped on the main thread, a Core
+        // Motion sample queued behind this), isn't the new watch's.
         since: self.clock.milliseconds(ProcessInfo.processInfo.systemUptime))
       self.apply()
     }
   }
 
   @objc func removeWatch(_ id: Double) {
+    guard let id = Int(exactly: id) else { return }
     queue.async {
-      guard let sensor = self.gates.remove(Int(id)) else { return }
+      guard let sensor = self.gates.remove(id) else { return }
       if !self.gates.watches(sensor) {
         // Samples still waiting for the next event were for the watches
         // that just stopped.

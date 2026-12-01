@@ -1182,9 +1182,9 @@ describe('androidGenerator', () => {
     // The frame's coordinates are the element's own, but Lynx sends the
     // event's as pageX and pageY, and takes the target's place on the page
     // away from them for x and y: pageX was measured from the element, and x
-    // was off by the element's place. The frame moves the event by its own
-    // place as Lynx measures it, and the element hit-tests from the frame's
-    // top left meanwhile, so the touch still reaches the right child.
+    // was off by the element's place. The frame maps the event onto the page
+    // as Lynx measures it, and the element hit-tests with the touch mapped
+    // back to the frame meanwhile, so the touch still reaches the right child.
     const kotlin = readFileSync(
       path.join(
         dir,
@@ -1196,22 +1196,33 @@ describe('androidGenerator', () => {
       kotlin.indexOf('private inline fun <T> dispatchOnPage('),
     );
     const body = onPage.slice(0, onPage.indexOf('\n        }\n'));
-    // Measured through the views, as Lynx measures a target's place for x
-    // and y, so taking a child's away leaves the touch's place in the child.
-    // The frame's place, not the element's: Lynx puts an element's transform
-    // on its view, which moves it inside the frame, and the element's place
-    // counted that twice.
-    expect(body).toContain(
-      'ViewHelper.convertPointFromViewToAnother(this, page, PointF(0f, 0f))',
-    );
-    expect(body).not.toContain('convertRectFromUIToRootUI');
-    expect(body).toContain('host.touchOrigin = origin');
-    expect(body).toContain('ev.offsetLocation(origin.x, origin.y)');
-    // Moved back, even if the dispatch throws: the views in the frame get
+    expect(body).toContain('if (!toPage.invert(toFrame)) return block()');
+    expect(body).toContain('host.pageToFrame = toFrame');
+    expect(body).toContain('ev.transform(toPage)');
+    // Mapped back, even if the dispatch throws: the views in the frame get
     // the event next, in the frame's coordinates.
     expect(body).toMatch(
-      /\} finally \{\s*ev\.offsetLocation\(-origin\.x, -origin\.y\)\s*host\.touchOrigin = null/,
+      /\} finally \{\s*ev\.transform\(toFrame\)\s*host\.pageToFrame = null/,
     );
+    // Measured through the views, as Lynx measures a target's place for x
+    // and y, so taking a child's away leaves the touch's place in the child.
+    // From the frame, not the element: Lynx puts an element's transform on
+    // its view, which moves it inside the frame, and the element's place
+    // counted that twice. The whole matrix, not just the frame's place: in a
+    // container that scales the frame, the child's place is in the page's
+    // units.
+    const toPage = kotlin.slice(kotlin.indexOf('private fun frameToPage()'));
+    for (const point of [
+      'PointF(0f, 0f)',
+      'PointF(1f, 0f)',
+      'PointF(0f, 1f)',
+    ]) {
+      expect(toPage).toContain(
+        `ViewHelper.convertPointFromViewToAnother(this, page, ${point})`,
+      );
+    }
+    expect(kotlin).not.toContain('convertRectFromUIToRootUI');
+    expect(kotlin).not.toContain('ev.offsetLocation(');
     expect(kotlin).toContain(
       'dispatchOnPage(ev) { dispatcher.blockNativeEvent(ev) }',
     );
@@ -1225,11 +1236,9 @@ describe('androidGenerator', () => {
       'override fun hitTest(x: Float, y: Float, ignoreUserInteraction: Boolean): EventTarget',
     );
     expect(kotlin).toContain(
-      'val origin = touchOrigin ?: return super.hitTest(x, y, ignoreUserInteraction)',
+      'val toFrame = pageToFrame ?: return super.hitTest(x, y, ignoreUserInteraction)',
     );
-    expect(kotlin).toContain(
-      'return super.hitTest(x - origin.x, y - origin.y, ignoreUserInteraction)',
-    );
+    expect(kotlin).toContain('toFrame.mapPoints(point)');
   });
 
   it("leaves Lynx's INFO lines out of a release build's Android log", () => {

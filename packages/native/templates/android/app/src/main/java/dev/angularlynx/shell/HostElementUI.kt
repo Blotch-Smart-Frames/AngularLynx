@@ -2,6 +2,7 @@ package dev.angularlynx.shell
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Matrix
 import android.graphics.PointF
 import android.view.MotionEvent
 import android.view.View
@@ -42,10 +43,10 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
     private var frame: HostedFrame? = null
 
     /**
-     * The frame's top left on the page while the frame dispatches a touch to Lynx, which then has
-     * the touch at its place on the page: see [HostedFrame.dispatchOnPage].
+     * From the page to the frame, while the frame dispatches a touch to Lynx, which then has the
+     * touch at its place on the page: see [HostedFrame.dispatchOnPage].
      */
-    private var touchOrigin: PointF? = null
+    private var pageToFrame: Matrix? = null
 
     /** Whether the element's view is in a container of the element's, rather than the LynxView. */
     val isShowingChildrenElsewhere: Boolean
@@ -145,15 +146,17 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
 
     /**
      * The frame's dispatcher hit-tests from this element, and gets the touch at its place on the
-     * page ([HostedFrame.dispatchOnPage]), where the element's children aren't: it hit-tests from
-     * the frame's top left, where the element's view is, with the touch's place in the frame, as it
-     * did before the touch was moved. Only while the frame dispatches,
+     * page ([HostedFrame.dispatchOnPage]), where the element's children aren't: it hit-tests with
+     * the touch's place in the frame, where the element's view is at the top left, as it did before
+     * the touch was moved. Only while the frame dispatches,
      * since otherwise the page's dispatcher hit-tests the element from its parent, with the touch
      * already in the element's own coordinates.
      */
     override fun hitTest(x: Float, y: Float, ignoreUserInteraction: Boolean): EventTarget {
-        val origin = touchOrigin ?: return super.hitTest(x, y, ignoreUserInteraction)
-        return super.hitTest(x - origin.x, y - origin.y, ignoreUserInteraction)
+        val toFrame = pageToFrame ?: return super.hitTest(x, y, ignoreUserInteraction)
+        val point = floatArrayOf(x, y)
+        toFrame.mapPoints(point)
+        return super.hitTest(point[0], point[1], ignoreUserInteraction)
     }
 
     override fun handleLayout() {
@@ -231,10 +234,12 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
          * as `pageX` and `pageY`, and gets a touch's `x` and `y` by taking away the target's
          * place on the page, which it measures through the views, from the target's in the frame's
          * window to the LynxView's in its own (`ViewHelper.convertRectFromViewToAnother`). So the
-         * touch moves by the frame's place, measured the same way, and taking away a child's place
-         * then leaves the touch's place in the child. The frame's, not the element's: Lynx sets an
-         * element's `transform` on its view, which moves the element inside the frame, and the
-         * element's place would count that twice.
+         * touch goes from the frame to the page the same way, and taking away a child's place
+         * then leaves the touch's place in the child. From the frame, not the element: Lynx sets
+         * an element's `transform` on its view, which moves the element inside the frame, and
+         * going from the element would count that twice. The whole way, not just by the frame's
+         * place: Lynx maps through each view's matrix, so in a container that scales the frame a
+         * moved touch would be in the frame's units and the child's place in the page's.
          *
          * In a window that fills the screen, as a `BottomSheetDialog`'s does, the touch is then
          * where the finger is from the LynxView's top left, as on iOS, and moves with the finger
@@ -249,22 +254,40 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
          * recycled one can come back as another touch's.
          */
         private inline fun <T> dispatchOnPage(ev: MotionEvent, block: () -> T): T {
-            // Without a page there's nothing to measure from, and Lynx's own measuring gives
-            // back what it's given: the frame's coordinates, as before.
-            val page = host.lynxContext.uiBody?.view
-            val origin = if (page == null) {
-                PointF(0f, 0f)
-            } else {
-                ViewHelper.convertPointFromViewToAnother(this, page, PointF(0f, 0f))
-            }
-            host.touchOrigin = origin
-            ev.offsetLocation(origin.x, origin.y)
+            val toPage = frameToPage()
+            val toFrame = Matrix()
+            // A frame scaled to nothing has no touches to move, and none land on it.
+            if (!toPage.invert(toFrame)) return block()
+            host.pageToFrame = toFrame
+            ev.transform(toPage)
             try {
                 return block()
             } finally {
-                ev.offsetLocation(-origin.x, -origin.y)
-                host.touchOrigin = null
+                ev.transform(toFrame)
+                host.pageToFrame = null
             }
+        }
+
+        /**
+         * From the frame to the page, as Lynx measures it: through the views, from where Lynx's
+         * `ViewHelper` puts the frame's top left and a step right and down from it. Without a page
+         * there's nothing to measure from, and Lynx's own measuring gives back what it's given:
+         * the frame's coordinates, as before.
+         */
+        private fun frameToPage(): Matrix {
+            val toPage = Matrix()
+            val page = host.lynxContext.uiBody?.view ?: return toPage
+            val origin = ViewHelper.convertPointFromViewToAnother(this, page, PointF(0f, 0f))
+            val right = ViewHelper.convertPointFromViewToAnother(this, page, PointF(1f, 0f))
+            val down = ViewHelper.convertPointFromViewToAnother(this, page, PointF(0f, 1f))
+            toPage.setValues(
+                floatArrayOf(
+                    right.x - origin.x, down.x - origin.x, origin.x,
+                    right.y - origin.y, down.y - origin.y, origin.y,
+                    0f, 0f, 1f,
+                ),
+            )
+            return toPage
         }
 
         // As LynxView's: Lynx first, then the views inside (a native control, an input) unless an

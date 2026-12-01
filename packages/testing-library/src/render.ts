@@ -39,6 +39,7 @@ import {
   ɵenableBlob,
   ɵenableCanvas,
   ɵenableCanvas2D,
+  ɵenableEventSource,
   ɵenableFetch,
   ɵenableIntersectionObserver,
   ɵenableReadableStream,
@@ -49,7 +50,7 @@ import {
 } from '@blotch/angular-lynx';
 import { type BoundLynxQueries, type LynxQueries, queries } from './queries.js';
 
-// An app's build gives its main thread fetch, XMLHttpRequest,
+// An app's build gives its main thread fetch, XMLHttpRequest, EventSource,
 // IntersectionObserver, TextEncoder, TextDecoder, ReadableStream, Blob, the
 // canvas and its 2D context only where a module names them (the build
 // plugin's on-demand.ts). Tests
@@ -60,6 +61,7 @@ import { type BoundLynxQueries, type LynxQueries, queries } from './queries.js';
 // and Blob).
 ɵenableFetch();
 ɵenableXMLHttpRequest();
+ɵenableEventSource();
 ɵenableIntersectionObserver();
 ɵenableTextEncoder();
 ɵenableTextDecoder();

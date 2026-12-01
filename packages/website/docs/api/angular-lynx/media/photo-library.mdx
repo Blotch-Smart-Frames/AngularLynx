@@ -27,6 +27,9 @@ See [Turn on device features](/guide/native-apps/device-features) for every sett
 
 ```typescript
 const photos = inject(LynxPhotoLibrary);
+// Shows an "Open Settings" button (LynxLinking.openAppSettings()). Computed
+// from addPermission, so it goes once the person allows the library there.
+const askForSettings = computed(() => photos.addPermission() === 'denied');
 
 canvas.toBlob(
   async (blob) => {
@@ -39,9 +42,8 @@ canvas.toBlob(
         error instanceof PhotoLibraryError &&
         error.code === 'permission-denied'
       ) {
-        // Only Settings can change a "denied". On Android 7 to 9 a refusal
+        // A "denied" shows askForSettings' button. On Android 7 to 9 a refusal
         // without "Don't ask again" stays "undetermined": the next save asks.
-        if (photos.addPermission() === 'denied') this.askForSettings.set(true);
         return;
       }
       throw error;
@@ -111,17 +113,17 @@ readonly addPermission: Signal<PhotoLibraryPermission>;
 type PhotoLibraryPermission = 'granted' | 'limited' | 'denied' | 'undetermined' | 'unsupported';
 ```
 
-Whether the app may add to the photo library, read from the phone when the service is first injected and again after each `save()`.
+Whether the app may add to the photo library, read from the phone when the service is first injected, after each `save()`, and each time the app comes back to the front, since the person can change it in Settings meanwhile.
 
 Use it to show a "Turn on in Settings" hint once the person has said no. You don't need to check it before saving: `save()` asks when it's `undetermined`.
 
-| Value          | Meaning                                                                                             |
-| -------------- | --------------------------------------------------------------------------------------------------- |
-| `granted`      | The app may add. Always so on Android 10 and later, and in the web preview                          |
-| `limited`      | iOS's limited library access. Adding still works                                                    |
-| `denied`       | The person said no, or a restriction such as Screen Time blocks it. Only Settings can change it     |
-| `undetermined` | The app hasn't asked yet; the first `save()` asks. Also what it holds until the phone first answers |
-| `unsupported`  | The host has no photo library module: no `permissions.savePhotos`, Lynx Explorer                    |
+| Value          | Meaning                                                                                                                                                                                                         |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `granted`      | The app may add. Always so on Android 10 and later, and in the web preview                                                                                                                                      |
+| `limited`      | iOS's limited library access. Adding still works                                                                                                                                                                |
+| `denied`       | The person said no, or a restriction such as Screen Time blocks it. Only Settings can change it: [`openAppSettings()`](/api/angular-lynx/sharing/linking#lynxlinkingopenappsettings) opens the app's page there |
+| `undetermined` | The app hasn't asked yet; the first `save()` asks. Also what it holds until the phone first answers                                                                                                             |
+| `unsupported`  | The host has no photo library module: no `permissions.savePhotos`, Lynx Explorer                                                                                                                                |
 
 On Android 7 to 9, a person who refused the storage prompt without ticking "Don't ask again" can still be asked. So `addPermission` stays `undetermined`, and the next `save()` asks again. It's `denied` once only Settings can change it.
 

@@ -91,7 +91,7 @@ constructor() {
 - Android 11 and later stop asking after a second refusal.
 - Earlier Android versions stop once the person ticks "Don't ask again".
 
-A person the system no longer asks has to allow it in Settings. `getCurrentPosition()` and `watchPosition()` ask by themselves. Call `requestPermission()` to ask at a moment of your choosing.
+A person the system no longer asks has to allow it in Settings, where [`openAppSettings()`](/api/angular-lynx/sharing/linking#lynxlinkingopenappsettings) takes them. `getCurrentPosition()` and `watchPosition()` ask by themselves. Call `requestPermission()` to ask at a moment of your choosing.
 
 **Only while the app is in use.** iOS stops a watch while the app is in the background, and Android slows it to a few positions an hour. Stop a watch the app doesn't need there ([`LynxAppState`](/api/angular-lynx/device/app-state) says when).
 

@@ -273,8 +273,11 @@ const inputHash = ({
     ...app,
     nativePlugins: app.nativePlugins.map((plugin) => plugin.path),
   };
+  // A missing secureRandom keeps the module, so it's the same project as
+  // `true`, and hashes the same.
+  const kept = { ...features, secureRandom: features.secureRandom !== false };
   hash.update(
-    `${packageVersion}\n${platform}\n${JSON.stringify(options)}\n${JSON.stringify(features)}\n`,
+    `${packageVersion}\n${platform}\n${JSON.stringify(options)}\n${JSON.stringify(kept)}\n`,
   );
   for (const file of listFiles(path.join(TEMPLATES_DIR, platform))) {
     hash.update(file.relative);

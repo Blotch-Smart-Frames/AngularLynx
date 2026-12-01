@@ -362,7 +362,7 @@ describe('prepareProject', () => {
         app: app(),
         bundleDir: dist,
         packageVersion: '1.0.0',
-        features: { canvas, webgl: canvas, secureRandom: true },
+        features: { canvas, webgl: canvas },
       });
     const webGL = path.join(workDir, 'ios/App/AngularLynxWebGL.m');
     const withCanvas = generate(true);
@@ -389,7 +389,7 @@ describe('prepareProject', () => {
         app: app(),
         bundleDir: dist,
         packageVersion: '1.0.0',
-        features: { canvas: true, webgl, secureRandom: true },
+        features: { canvas: true, webgl },
       });
     const module = path.join(workDir, 'ios/App/AngularLynxWebGL.m');
     const context = path.join(workDir, 'ios/App/AngularLynxWebGLContext.m');

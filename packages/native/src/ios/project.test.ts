@@ -587,6 +587,14 @@ describe('iosGenerator', () => {
     );
     expect(existsSync(module)).toBe(true);
 
+    // Features without secureRandom, as a caller from before it passes,
+    // keep the module.
+    rmSync(dir, { recursive: true, force: true });
+    cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+    iosGenerator.configure(dir, app(), dir);
+    iosGenerator.leaveOut(dir, { canvas: false, webgl: false }, app());
+    expect(existsSync(module)).toBe(true);
+
     // A fresh copy of the template, as prepareProject generates from.
     rmSync(dir, { recursive: true, force: true });
     cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });

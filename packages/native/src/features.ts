@@ -27,12 +27,13 @@ export const NATIVE_FEATURES_FILE = '.angular-lynx-native.json';
  *
  * `secureRandom` is the `AngularLynxCrypto` module, which answers the
  * runtime's `crypto.getRandomValues()`: an app that never calls it is built
- * without it.
+ * without it. It's left out only when `false`: a caller that doesn't set it,
+ * like a features file from a plugin before it, keeps the module.
  */
 export type NativeFeatures = {
   readonly canvas: boolean;
   readonly webgl: boolean;
-  readonly secureRandom: boolean;
+  readonly secureRandom?: boolean;
 };
 
 /** Everything: what an app gets when nothing says what it needs. */

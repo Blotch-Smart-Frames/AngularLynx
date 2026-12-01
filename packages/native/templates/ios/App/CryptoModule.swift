@@ -12,9 +12,9 @@ import Security
 /// (the most `getRandomValues()` fills at once), from the system's secure
 /// random generator (`SecRandomCopyBytes`), as 32-bit words with the byte
 /// count last: Lynx's bridge carries no binary (see toWords in the runtime's
-/// network/words.ts). It returns an empty array if the generator fails,
-/// which the runtime turns into an error rather than hand out fewer bytes
-/// than asked for.
+/// network/words.ts). It returns an empty array if the generator fails, or
+/// for a count that isn't a whole number from 0 to 65,536, which the runtime
+/// turns into an error rather than hand out fewer bytes than asked for.
 ///
 /// Only an app whose code calls `getRandomValues()` has it: the generator
 /// deletes this file from the others (`secureRandom` in
@@ -47,7 +47,13 @@ final class CryptoModule: NSObject, LynxModule {
   // On the calling thread, Lynx's engine thread: SecRandomCopyBytes is
   // thread-safe, and the runtime waits for the answer.
   @objc func getRandomValues(_ byteLength: Double) -> [NSNumber] {
-    let count = max(0, min(Int(byteLength), CryptoModule.maxBytes))
+    // The bridge hands over any number: Int() would trap on NaN, an infinity
+    // or one past Int's range, so a count that isn't a whole number from 0 to
+    // maxBytes gets the empty array, as a failure does.
+    guard byteLength.isFinite, byteLength >= 0,
+      byteLength <= Double(CryptoModule.maxBytes),
+      let count = Int(exactly: byteLength)
+    else { return [] }
     var bytes = [UInt8](repeating: 0, count: count)
     guard SecRandomCopyBytes(kSecRandomDefault, count, &bytes) == errSecSuccess else { return [] }
     var words = [NSNumber]()

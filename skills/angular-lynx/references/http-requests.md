@@ -236,16 +236,17 @@ Lynx has no photo library API. `LynxPhotoLibrary.save()` adds an image or a vide
 import { LynxPhotoLibrary, PhotoLibraryError } from '@blotch/angular-lynx';
 
 readonly photos = inject(LynxPhotoLibrary);
+// Shows an "Open Settings" button (LynxLinking.openAppSettings()). Computed from
+// addPermission, so it goes once the person allows the library in Settings.
+readonly askForSettings = computed(() => this.photos.addPermission() === 'denied');
 
 async saveEdit(blob: Blob): Promise<void> {
   try {
     await this.photos.save({ blob, name: 'edit.jpg' });
   } catch (error) {
     if (error instanceof PhotoLibraryError && error.code === 'permission-denied') {
-      // Only Settings can change a 'denied'; on Android 7 to 9 a refusal without
-      // "Don't ask again" stays 'undetermined', and the next save asks again.
-      // askForSettings shows a button that calls LynxLinking.openAppSettings().
-      if (this.photos.addPermission() === 'denied') this.askForSettings.set(true);
+      // A 'denied' shows askForSettings' button; on Android 7 to 9 a refusal
+      // without "Don't ask again" stays 'undetermined', and the next save asks again.
       return;
     }
     throw error;

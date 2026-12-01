@@ -27,6 +27,9 @@ See [Turn on device features](/guide/native-apps/device-features) for every sett
 
 ```typescript
 const photos = inject(LynxPhotoLibrary);
+// Shows an "Open Settings" button (LynxLinking.openAppSettings()). Computed
+// from addPermission, so it goes once the person allows the library there.
+const askForSettings = computed(() => photos.addPermission() === 'denied');
 
 canvas.toBlob(
   async (blob) => {
@@ -39,9 +42,8 @@ canvas.toBlob(
         error instanceof PhotoLibraryError &&
         error.code === 'permission-denied'
       ) {
-        // Only Settings can change a "denied". On Android 7 to 9 a refusal
+        // A "denied" shows askForSettings' button. On Android 7 to 9 a refusal
         // without "Don't ask again" stays "undetermined": the next save asks.
-        if (photos.addPermission() === 'denied') this.askForSettings.set(true);
         return;
       }
       throw error;

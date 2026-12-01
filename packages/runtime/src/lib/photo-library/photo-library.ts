@@ -222,6 +222,9 @@ const UNAVAILABLE =
  *
  * ```typescript
  * const photos = inject(LynxPhotoLibrary);
+ * // Shows an "Open Settings" button (LynxLinking.openAppSettings()). Computed
+ * // from addPermission, so it goes once the person allows the library there.
+ * const askForSettings = computed(() => photos.addPermission() === 'denied');
  *
  * canvas.toBlob(async (blob) => {
  *   if (!blob) return;
@@ -230,8 +233,7 @@ const UNAVAILABLE =
  *     this.saved.set(true);
  *   } catch (error) {
  *     if (error instanceof PhotoLibraryError && error.code === 'permission-denied') {
- *       // Only Settings can change a 'denied'; an 'undetermined' asks again.
- *       if (photos.addPermission() === 'denied') this.askForSettings.set(true);
+ *       // A 'denied' shows askForSettings' button; an 'undetermined' asks again.
  *       return;
  *     }
  *     throw error;

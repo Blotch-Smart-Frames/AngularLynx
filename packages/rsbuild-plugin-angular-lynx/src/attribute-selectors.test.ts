@@ -11,7 +11,6 @@ import {
   attributeClassOf,
   attributeSelectorsForLynx,
   conditionOfClass,
-  resolveAttributeSelectors,
   rewriteAttributeSelectors,
   type AttributeCondition,
 } from './attribute-selectors';
@@ -288,7 +287,7 @@ describe('attributeSelectorsForLynx', () => {
 });
 
 describe('applyAttributeSelectors', () => {
-  const postcssPluginsOf = (enabled: boolean) => {
+  const postcssPluginsOf = () => {
     let tools: unknown;
     const api = {
       modifyRsbuildConfig: vi.fn((fn) => {
@@ -302,8 +301,7 @@ describe('applyAttributeSelectors', () => {
         );
       }),
     };
-    applyAttributeSelectors(api as never, enabled);
-    if (!tools) return null;
+    applyAttributeSelectors(api as never);
     const plugins: { postcssPlugin: string }[] = [];
     (
       tools as {
@@ -317,35 +315,6 @@ describe('applyAttributeSelectors', () => {
   };
 
   it("adds the plugin to every environment's PostCSS plugins", () => {
-    expect(postcssPluginsOf(true)).toEqual([
-      'angular-lynx-attribute-selectors',
-    ]);
-  });
-
-  it('adds nothing when turned off', () => {
-    expect(postcssPluginsOf(false)).toBeNull();
-  });
-});
-
-describe('resolveAttributeSelectors', () => {
-  it('is on without either option', () => {
-    expect(resolveAttributeSelectors(undefined, undefined)).toBe(true);
-    expect(resolveAttributeSelectors(undefined, {})).toBe(true);
-  });
-
-  it("takes angular.json's build option", () => {
-    expect(
-      resolveAttributeSelectors(undefined, { attributeSelectors: false }),
-    ).toBe(false);
-    expect(
-      resolveAttributeSelectors(undefined, { attributeSelectors: true }),
-    ).toBe(true);
-  });
-
-  it("lets the plugin's option win", () => {
-    expect(resolveAttributeSelectors(true, { attributeSelectors: false })).toBe(
-      true,
-    );
-    expect(resolveAttributeSelectors(false, undefined)).toBe(false);
+    expect(postcssPluginsOf()).toEqual(['angular-lynx-attribute-selectors']);
   });
 });

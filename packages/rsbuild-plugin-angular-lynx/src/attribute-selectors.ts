@@ -369,32 +369,11 @@ export const attributeSelectorsForLynx: PluginCreator<void> = () => ({
 attributeSelectorsForLynx.postcss = true;
 
 /**
- * Whether a build rewrites attribute selectors: the plugin's own option wins,
- * as `multiTouch`'s does, since a plain rspeedy app has no Angular CLI build
- * options to set it in. Otherwise angular.json's `attributeSelectors` build
- * option, and on without either.
- *
- * @param option - The plugin's `attributeSelectors` option.
- * @param buildOptions - The Angular CLI's build options, under `ng build` or
- *   `ng serve`.
- * @returns Whether to rewrite them.
+ * Adds `attributeSelectorsForLynx` to every environment's PostCSS plugins.
+ * The runtime gives elements the classes on native and on the web alike, so
+ * the web preview matches as the phone does.
  */
-export const resolveAttributeSelectors = (
-  option: boolean | undefined,
-  buildOptions: Readonly<Record<string, unknown>> | undefined,
-): boolean => option ?? buildOptions?.['attributeSelectors'] !== false;
-
-/**
- * Adds `attributeSelectorsForLynx` to every environment's PostCSS plugins,
- * unless `enabled` is false. The runtime gives elements the classes on
- * native and on the web alike, so the web preview matches as the phone
- * does.
- */
-export const applyAttributeSelectors = (
-  api: RsbuildPluginAPI,
-  enabled: boolean,
-): void => {
-  if (!enabled) return;
+export const applyAttributeSelectors = (api: RsbuildPluginAPI): void => {
   api.modifyRsbuildConfig((config, { mergeRsbuildConfig }) =>
     mergeRsbuildConfig(config, {
       tools: {

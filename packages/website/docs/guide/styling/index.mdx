@@ -219,8 +219,6 @@ Lynx's CSS engine matches no attribute selector, so the build turns each into a 
 - **A property binding of `false`** (`[disabled]="false"`) counts as no attribute, as a browser's boolean properties do.
 - **Some stay as written,** with a build warning naming the selector and the file: one inside `:is()`, `:where()` or `:has()`, one inside a `:not()` with a combinator in it (`:not(.list [hidden])`), one with a namespace, and `[class]`, `[style]` and `[id]`. Use a class there.
 
-To leave the CSS as written, set the `attributeSelectors` build option to `false` in `angular.json` (or the plugin's `attributeSelectors` option). Attribute selectors then match nothing on iOS and Android.
-
 ### Pressed states
 
 **`:active` rules don't apply** in AngularLynx builds, and neither does Tailwind's `active:` variant. Set a signal, such as `pressing = signal(false)`, from touch events instead, and bind a class to it:

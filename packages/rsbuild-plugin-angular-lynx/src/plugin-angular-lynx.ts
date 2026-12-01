@@ -1,13 +1,7 @@
 import type { RsbuildPlugin } from '@lynx-js/rspeedy';
-import {
-  ANGULAR_CLI_CONTEXT_PLUGIN_NAME,
-  getAngularCliContext,
-} from './angular-cli-context.js';
+import { ANGULAR_CLI_CONTEXT_PLUGIN_NAME } from './angular-cli-context.js';
 import { applyAngularRules } from './angular.js';
-import {
-  applyAttributeSelectors,
-  resolveAttributeSelectors,
-} from './attribute-selectors.js';
+import { applyAttributeSelectors } from './attribute-selectors.js';
 import { createBackgroundEntries } from './background-entry.js';
 import { applyBackgroundMinify } from './background-minify.js';
 import { applyColorScheme } from './color-scheme.js';
@@ -72,13 +66,7 @@ export const pluginAngularLynx = (
       // rules of Tailwind's data-* and aria-* variants as Tailwind 4's
       // lowering leaves them, and before applyTypeSelectors, which leaves
       // alone the `page` it makes of `:root` and `html`.
-      applyAttributeSelectors(
-        api,
-        resolveAttributeSelectors(
-          options?.attributeSelectors,
-          getAngularCliContext(api)?.buildOptions,
-        ),
-      );
+      applyAttributeSelectors(api);
       // After Tailwind, so it also sees the rules Tailwind writes.
       applyTypeSelectors(api);
       // Its PostCSS plugin visits declarations, which PostCSS does after

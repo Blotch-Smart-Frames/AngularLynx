@@ -8,17 +8,6 @@ export type PreferredFps = 'high' | 'auto' | 'low';
 
 export type PluginAngularLynxOptions = {
   /**
-   * Whether attribute selectors such as `.btn[disabled]`,
-   * `[data-state='open']` and `:root[data-theme='dark'] .card` match, as on
-   * the web. Lynx's CSS engine matches none, so the build rewrites each to a
-   * class the runtime gives an element while its attribute matches. On by
-   * default. With `false`, the CSS reaches Lynx as written, where an
-   * attribute selector matches nothing, as before the rewrite. The same as
-   * the `attributeSelectors` build option in angular.json, which this
-   * replaces when set.
-   */
-  attributeSelectors?: boolean | undefined;
-  /**
    * How much of the app's own code the background thread's script keeps.
    * `'safe'`, the default, runs every top-level statement of the files the
    * background thread loads (those that define a `backgroundFn()` or a
@@ -245,10 +234,6 @@ export const normalizeOptions = (
   options?: Partial<PluginAngularLynxOptions>,
 ): NormalizedPluginAngularLynxOptions => {
   const defaultOptions: NormalizedPluginAngularLynxOptions = {
-    // Undefined so angular.json's `attributeSelectors` build option decides
-    // (see attribute-selectors.ts); on unless one of them turns it off.
-    //@ts-expect-error
-    attributeSelectors: undefined,
     // Undefined so angular.json's `backgroundTreeShaking` build option
     // decides (see background-tree-shaking.ts); 'safe' unless one of them
     // says otherwise.

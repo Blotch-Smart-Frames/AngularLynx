@@ -81,11 +81,6 @@
       "default": "warning",
       "description": "How the build reports Angular's unknown-element and unknown-property errors (NG8001, NG8002), such as a component used in a template but left out of the component's imports, or a mistyped input. warning prints them with their code frames and the build passes; error fails the build, as ng test does; off leaves them out. Lynx's elements, and the attributes LYNX_ELEMENTS declares for them, are never reported, so a component needn't import LYNX_ELEMENTS."
     },
-    "attributeSelectors": {
-      "type": "boolean",
-      "default": true,
-      "description": "Whether CSS attribute selectors match on Lynx, as in a browser: .btn[disabled], [data-state='open'], :root[data-theme='dark'] .card and Tailwind's data-* and aria-* variants. Lynx's CSS engine matches no attribute selector, so the build rewrites each to a class the runtime gives an element while its attribute matches, and warns about one it can't rewrite, such as an attribute selector inside :is() or :has(). false leaves the CSS as written, where an attribute selector matches nothing on iOS and Android."
-    },
     "browser": {
       "type": "string",
       "description": "Angular: the app's entry point. Read by @blotch/rsbuild-plugin-angular-lynx and `ng test`, and rspeedy's `source.entry` unless lynx.config.ts sets one."

@@ -1348,7 +1348,6 @@ describe('unit-test builder', () => {
       'backgroundTreeShaking',
       'eagerImports',
       'elementChecks',
-      'attributeSelectors',
       'appName',
       'appId',
       'version',

@@ -42,10 +42,12 @@ import {
   ɵenableBlob,
   ɵenableCanvas,
   ɵenableCanvas2D,
+  ɵenableEventTarget,
   ɵenableFetch,
   ɵenableGetRandomValues,
   ɵenableIntersectionObserver,
   ɵenableReadableStream,
+  ɵenableStructuredClone,
   ɵenableTextDecoder,
   ɵenableTextEncoder,
   ɵenableXMLHttpRequest,
@@ -55,13 +57,14 @@ import { type BoundLynxQueries, type LynxQueries, queries } from './queries.js';
 
 // An app's build gives its main thread fetch, XMLHttpRequest,
 // IntersectionObserver, TextEncoder, TextDecoder, ReadableStream, Blob, the
-// canvas and its 2D context and crypto.getRandomValues only where a module
-// names them (the build plugin's on-demand.ts). Tests
+// canvas and its 2D context, crypto.getRandomValues, structuredClone and
+// EventTarget only where a module names them (the build plugin's
+// on-demand.ts). Tests
 // aren't built by the plugin, so they get them all, as the runtime gave every
 // app before: a component that observes its elements, or one with
 // `@defer (on viewport)`, renders as it does in the app. Each keeps the
 // environment's own where it has one (jsdom's XMLHttpRequest, Node's fetch,
-// Blob and crypto).
+// Blob, crypto, structuredClone and EventTarget).
 ɵenableFetch();
 ɵenableXMLHttpRequest();
 ɵenableIntersectionObserver();
@@ -72,6 +75,8 @@ import { type BoundLynxQueries, type LynxQueries, queries } from './queries.js';
 ɵenableCanvas();
 ɵenableCanvas2D();
 ɵenableGetRandomValues();
+ɵenableStructuredClone();
+ɵenableEventTarget();
 
 /**
  * The value an input takes from a test: what a signal input or model accepts

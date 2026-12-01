@@ -1383,7 +1383,7 @@ Modern browsers support ES2023+ (optional chaining `?.`, nullish coalescing `??`
 - **Main thread (PrimJS):** ES2019 (ES10) — supports `Array.flat()`, `Object.fromEntries()`, optional catch binding; no optional chaining or nullish coalescing.
 - **Background thread:** ES2015 (ES6) — `let`/`const`, arrow functions, classes, template literals, `Promise`, destructuring; nothing newer.
 
-Transpilation via the Rsbuild/RSpeedy build pipeline handles the syntax, and the build's preEntry adds the newer built-in methods up to ES2026 (see "The main thread lacks newer built-ins" below). What only the engine can provide, such as the RegExp `d` and `v` flags, is still missing, and so is `structuredClone`.
+Transpilation via the Rsbuild/RSpeedy build pipeline handles the syntax, and the build's preEntry adds the newer built-in methods up to ES2026 (see "The main thread lacks newer built-ins" below). What only the engine can provide, such as the RegExp `d` and `v` flags, is still missing. `structuredClone` comes from the runtime (see "No `structuredClone` or `EventTarget` on either thread" below).
 
 ---
 
@@ -8148,3 +8148,25 @@ Lynx's own source (`lynx-family/lynx`'s `core`, `js_libraries`, `platform` and `
 ### The fix
 
 The shells have an `AngularLynxCrypto` module (`CryptoModule.swift`, `CryptoModule.kt`): `getRandomValues(byteLength)` answers from `SecRandomCopyBytes` and `SecureRandom` as 32-bit words, which the main thread calls through main-thread modules. The runtime's `crypto.getRandomValues()` (`web-globals/random-values.ts`) asks it for 512 bytes at a time for small requests, and comes only into apps whose code names it (`ɵenableGetRandomValues()`, the plugin's `on-demand.ts`); the module comes only into those apps' shells (`secureRandom` in the plugin's `native-features.ts`). Where the host has no module (Lynx Explorer), it installs nothing and warns once, rather than answer from `Math.random()`.
+
+---
+
+## No `structuredClone` or `EventTarget` on either thread
+
+### What you'd expect (web)
+
+Every browser realm, windows and workers alike, has `structuredClone()` and a constructable `EventTarget` (`new EventTarget()`, `class Store extends EventTarget`). ReactLynx doesn't add either (`lynx-stack`'s `packages/react` has neither, checked 2026-11-30).
+
+### What Lynx does
+
+Probed on a Pixel 9 Pro Fold (Android, Lynx 4.1) and the iOS 27 Simulator (2026-11-30), reading each name through a string built at runtime, so the build added nothing:
+
+- **Main thread (PrimJS), both platforms:** no `structuredClone`, and no `EventTarget`: `new EventTarget()` throws "not a function" (`Event` and `CustomEvent` are the runtime's). `ArrayBuffer.prototype.transfer` and resizable buffers are missing; `SharedArrayBuffer`, `BigInt64Array`, `WeakRef` and `FinalizationRegistry` are there.
+- **Background thread:** no `structuredClone`, `EventTarget` or `Event` on either platform. On iOS it has `ArrayBuffer.prototype.transfer`; on Android it doesn't.
+
+### The fix
+
+The runtime installs both on the main thread, each only where a module names it (`ɵenableStructuredClone()`, `ɵenableEventTarget()`, `web-globals/enable.ts`, called by the build plugin's `on-demand.ts`), and never over one the realm already has, so the web preview keeps the browser's.
+
+- `structuredClone()` (`web-globals/structured-clone.ts`) follows the HTML algorithm for the types PrimJS has, checked against V8's in its tests. PrimJS can't detach a buffer, so `{ transfer }` copies it and leaves the original as it was.
+- `EventTarget` (`global-events/lynx-event-target.ts`) is the `document` and `window` stand-ins' listener registry behind a private field, so a subclass has only the DOM's three methods.

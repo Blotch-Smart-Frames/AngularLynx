@@ -135,14 +135,6 @@ const DISALLOWED: Record<string, { code: string; error: string }> = {
     code: `getComputedStyle({});`,
     error: `Cannot find name 'getComputedStyle'`,
   },
-  structuredClone: {
-    code: `structuredClone({ a: 1 });`,
-    error: `Cannot find name 'structuredClone'`,
-  },
-  EventTarget: {
-    code: `new EventTarget();`,
-    error: `Cannot find name 'EventTarget'`,
-  },
   FormData: { code: `new FormData();`, error: `Cannot find name 'FormData'` },
   WebSocket: {
     code: `new WebSocket('wss://example.com');`,
@@ -368,6 +360,10 @@ describe('tsconfig.shared.json', () => {
         'Request',
         'Response',
         'fetch',
+        'Event',
+        'CustomEvent',
+        'EventTarget',
+        'structuredClone',
       ]),
     );
   });

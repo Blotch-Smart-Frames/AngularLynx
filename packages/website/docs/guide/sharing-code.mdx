@@ -110,6 +110,8 @@ Everything below works on the phone and in a current browser. Where Lynx's versi
 | `AbortController`, `AbortSignal`                                                       | No `AbortSignal.timeout()`, `any()` or `abort()`, and no `onabort`                                                                                        |
 | `fetch`, `Headers`, `Request`, `Response`                                              | Absolute URLs. A body can't be `FormData` or a stream                                                                                                     |
 | `Blob`, `ReadableStream`, `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `DOMException` | `TextDecoder` decodes UTF-8 only. `ReadableStream` has default readers only                                                                               |
+| `EventTarget`, `Event`, `CustomEvent`                                                  | `new EventTarget()` and `extends EventTarget`, with the browser's listener options. A target has no parent to pass an event to                            |
+| `structuredClone()`                                                                    | A buffer in `transfer` is copied, and the original keeps its bytes. Only buffers can be transferred                                                       |
 | `performance.now()`                                                                    | Can jump when the phone's clock changes                                                                                                                   |
 | `crypto.getRandomValues()`, `crypto.randomUUID()`                                      | `getRandomValues()` fills integer arrays only, and is missing in Lynx Explorer. `randomUUID()` isn't cryptographically secure. There's no `crypto.subtle` |
 | JavaScript built-ins up to ES2025, and `Array.fromAsync()`, `Error.isError()`          | [JavaScript language level](/guide/concepts/javascript-environment#javascript-language-level)                                                             |
@@ -120,9 +122,7 @@ These are type errors under the preset. Keep them in the app that has them, or p
 
 - **The DOM:** `document`, `window`, `navigator`, elements. Lynx's `document` and `window` are stand-ins, not a DOM.
 - **Storage:** `localStorage` and `sessionStorage`. Declare an abstract class in the library, and provide it from each app, with `localStorage` on the web and [`LynxLocalStorage`](/guide/persistent-storage) on the phone.
-- **`structuredClone()`:** copy plain data with `JSON.parse(JSON.stringify(value))`.
 - **`FormData` and `WebSocket`:** Lynx has neither.
-- **`EventTarget`:** use a signal or an RxJS `Subject` for your own events.
 - **`XMLHttpRequest`:** it exists, but use `HttpClient` or `fetch`.
 - **Newer JavaScript the engine can't add:** `new Error(message, { cause })`, resizable `ArrayBuffer`s, `Float16Array` and `Atomics`.
 

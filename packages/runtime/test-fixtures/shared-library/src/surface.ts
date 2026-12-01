@@ -46,6 +46,57 @@ export const surface = async (signal: AbortSignal): Promise<unknown[]> => {
   const aborted: boolean = signal.aborted;
   const reason: unknown = signal.reason;
 
+  class Store extends EventTarget {
+    readonly items: string[] = [];
+    add(item: string): boolean {
+      this.items.push(item);
+      return this.dispatchEvent(
+        new CustomEvent<string>('added', { detail: item, cancelable: true }),
+      );
+    }
+  }
+  const store = new Store();
+  const onAdded: EventListener = (event) => {
+    if (event.cancelable && !event.defaultPrevented) event.preventDefault();
+    events.push(event.type, String(event.timeStamp), String(event.eventPhase));
+  };
+  const listener: EventListenerObject = {
+    handleEvent: (event) => {
+      if (event instanceof CustomEvent) events.push(String(event.detail));
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+    },
+  };
+  store.addEventListener('added', onAdded, { once: true, passive: false });
+  store.addEventListener('added', listener, { signal: controller.signal });
+  store.addEventListener('added', null, true);
+  const added: boolean = store.add('milk');
+  store.removeEventListener('added', onAdded, { capture: false });
+  store.removeEventListener('added', listener, false);
+  const plain = new EventTarget();
+  const event = new Event('ping', { bubbles: false, composed: false });
+  const dispatched: boolean = plain.dispatchEvent(event);
+  const eventParts = [
+    event.bubbles,
+    event.composed,
+    event.isTrusted,
+    event.target === plain,
+    event.currentTarget,
+    Event.NONE,
+    Event.CAPTURING_PHASE,
+    Event.AT_TARGET,
+    Event.BUBBLING_PHASE,
+  ];
+
+  const buffer = new ArrayBuffer(8);
+  const cloned: { at: Date; bytes: Uint8Array; tags: Set<string> } =
+    structuredClone({
+      at: new Date(),
+      bytes: new Uint8Array(buffer),
+      tags: new Set(['a']),
+    });
+  const moved: ArrayBuffer = structuredClone(buffer, { transfer: [buffer] });
+
   const url = new URL('/todos?q=1#top', 'https://example.com');
   url.hash = '';
   url.pathname = '/items';
@@ -195,6 +246,11 @@ export const surface = async (signal: AbortSignal): Promise<unknown[]> => {
     aborted,
     reason,
     events,
+    added,
+    dispatched,
+    eventParts,
+    cloned,
+    moved,
     parts,
     canParse,
     parsed,

@@ -42,6 +42,10 @@ const CHECKS: Readonly<Record<string, () => string>> = {
   Request: () => typeof Request,
   Response: () => typeof Response,
   fetch: () => typeof fetch,
+  Event: () => typeof Event,
+  CustomEvent: () => typeof CustomEvent,
+  EventTarget: () => typeof EventTarget,
+  structuredClone: () => typeof structuredClone,
   // The stand-ins.
   window: () => typeof window,
   self: () => typeof self,
@@ -49,8 +53,6 @@ const CHECKS: Readonly<Record<string, () => string>> = {
   navigator: () => typeof navigator,
   location: () => typeof location,
   history: () => typeof history,
-  Event: () => typeof Event,
-  CustomEvent: () => typeof CustomEvent,
   addEventListener: () => typeof addEventListener,
   removeEventListener: () => typeof removeEventListener,
   dispatchEvent: () => typeof dispatchEvent,
@@ -66,8 +68,6 @@ const CHECKS: Readonly<Record<string, () => string>> = {
   createImageBitmap: () => typeof createImageBitmap,
   OffscreenCanvas: () => typeof OffscreenCanvas,
   // Missing on Lynx's main thread.
-  structuredClone: () => typeof structuredClone,
-  EventTarget: () => typeof EventTarget,
   FormData: () => typeof FormData,
   File: () => typeof File,
   FileReader: () => typeof FileReader,

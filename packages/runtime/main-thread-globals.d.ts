@@ -5,11 +5,11 @@
  * This file is for code that also runs in a web app: a library of stores and
  * services both apps import. `@blotch/angular-lynx/tsconfig.shared.json`
  * puts it in place of TypeScript's `dom` library, so a DOM-only API
- * (`document.querySelector`, `localStorage`, `structuredClone`, `FormData`,
- * `WebSocket`) is a type error in that library instead of a crash on a
- * phone. Everything declared here exists in a browser too, and is declared
- * no wider than TypeScript's own DOM types declare it, so code that
- * type-checks against it also compiles in the web app and runs on both. Where
+ * (`document.querySelector`, `localStorage`, `FormData`, `WebSocket`) is a
+ * type error in that library instead of a crash on a phone. Everything
+ * declared here exists in a browser too, and is declared no wider than
+ * TypeScript's own DOM types declare it, so code that type-checks against it
+ * also compiles in the web app and runs on both. Where
  * Lynx takes more than the DOM's types allow (a `Map` for `Headers`,
  * `ReadableStream.from()`), this file allows only what both do.
  *
@@ -21,9 +21,9 @@
  * Some exist only because AngularLynx adds them before the app starts (`URL`,
  * the timers, `queueMicrotask`, `AbortController`, `atob`). `fetch`,
  * `Headers`, `Request`, `Response`, `ReadableStream`, `Blob`, `TextEncoder`,
- * `TextDecoder` and `crypto.getRandomValues()` come into an app's bundle
- * when a file of the app or its libraries names them, which code typed by
- * this file does.
+ * `TextDecoder`, `crypto.getRandomValues()`, `structuredClone` and
+ * `EventTarget` come into an app's bundle when a file of the app or its
+ * libraries names them, which code typed by this file does.
  *
  * Left out on purpose:
  *
@@ -32,8 +32,9 @@
  *   `ResizeObserver`, `IntersectionObserver`, `devicePixelRatio`). They exist,
  *   but they aren't a DOM: `document.querySelector()` always returns `null`.
  * - `XMLHttpRequest`: use `HttpClient` or `fetch`.
- * - `Event` and `CustomEvent`: they exist, but there's no `EventTarget` to
- *   dispatch them on.
+ * - `addEventListener()`, `removeEventListener()` and `dispatchEvent()` as
+ *   globals: they're the `window` stand-in's. Make an `EventTarget` of your
+ *   own to give an object events.
  *
  * Checked on Lynx 4.1's main thread, on iOS and Android, with `typeof` for
  * each name.
@@ -156,6 +157,128 @@ declare var AbortController: {
   prototype: AbortController;
   new (): AbortController;
 };
+
+// --- Events --------------------------------------------------------------
+
+interface EventInit {
+  bubbles?: boolean;
+  cancelable?: boolean;
+  composed?: boolean;
+}
+
+/**
+ * AngularLynx's, for events code makes and dispatches itself. Its
+ * `timeStamp` is milliseconds since the epoch, not since the page opened.
+ */
+interface Event {
+  readonly type: string;
+  readonly bubbles: boolean;
+  readonly cancelable: boolean;
+  readonly composed: boolean;
+  readonly defaultPrevented: boolean;
+  readonly eventPhase: number;
+  readonly isTrusted: boolean;
+  readonly target: EventTarget | null;
+  readonly currentTarget: EventTarget | null;
+  readonly timeStamp: number;
+  preventDefault(): void;
+  stopPropagation(): void;
+  stopImmediatePropagation(): void;
+}
+
+declare var Event: {
+  prototype: Event;
+  new (type: string, eventInitDict?: EventInit): Event;
+  readonly NONE: 0;
+  readonly CAPTURING_PHASE: 1;
+  readonly AT_TARGET: 2;
+  readonly BUBBLING_PHASE: 3;
+};
+
+interface CustomEventInit<T = any> extends EventInit {
+  detail?: T;
+}
+
+/** AngularLynx's. `detail` is `null` when the event was made without one. */
+interface CustomEvent<T = any> extends Event {
+  readonly detail: T;
+}
+
+declare var CustomEvent: {
+  prototype: CustomEvent;
+  new <T>(type: string, eventInitDict?: CustomEventInit<T>): CustomEvent<T>;
+};
+
+interface EventListener {
+  (evt: Event): void;
+}
+
+interface EventListenerObject {
+  handleEvent(object: Event): void;
+}
+
+type EventListenerOrEventListenerObject = EventListener | EventListenerObject;
+
+interface EventListenerOptions {
+  capture?: boolean;
+}
+
+interface AddEventListenerOptions extends EventListenerOptions {
+  once?: boolean;
+  passive?: boolean;
+  signal?: AbortSignal;
+}
+
+/**
+ * AngularLynx's, with the DOM's listener rules: a listener added twice runs
+ * once, `capture` is part of its identity, `once` and `signal` remove it, a
+ * passive listener can't cancel the event, and one that throws is reported
+ * without stopping the others. `new EventTarget()` and
+ * `class Store extends EventTarget` both work. A target has no parent, so
+ * an event runs the listeners of the target it's dispatched on, and
+ * `dispatchEvent()` returns `false` when one of them cancels it.
+ */
+interface EventTarget {
+  addEventListener(
+    type: string,
+    callback: EventListenerOrEventListenerObject | null,
+    options?: AddEventListenerOptions | boolean,
+  ): void;
+  dispatchEvent(event: Event): boolean;
+  removeEventListener(
+    type: string,
+    callback: EventListenerOrEventListenerObject | null,
+    options?: EventListenerOptions | boolean,
+  ): void;
+}
+
+declare var EventTarget: {
+  prototype: EventTarget;
+  new (): EventTarget;
+};
+
+// --- Structured clone ----------------------------------------------------
+
+interface StructuredSerializeOptions {
+  /**
+   * Only `ArrayBuffer`s: Lynx has none of the web's other transferable
+   * objects.
+   */
+  transfer?: ArrayBuffer[];
+}
+
+/**
+ * AngularLynx's, following the HTML standard for the types Lynx's engine
+ * has: primitives, the boxed primitives, `Date`, `RegExp`, buffers, typed
+ * arrays and `DataView`, `Map`, `Set`, errors, arrays and plain objects,
+ * with cycles kept. A function, a symbol, a `WeakMap`, a `Promise` or a
+ * `SharedArrayBuffer` throws a `DataCloneError`. A buffer in `transfer` is
+ * copied, but the engine can't detach it, so the original keeps its bytes.
+ */
+declare function structuredClone<T = any>(
+  value: T,
+  options?: StructuredSerializeOptions,
+): T;
 
 // --- URL -----------------------------------------------------------------
 

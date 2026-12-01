@@ -28,8 +28,6 @@ export const STAND_IN_GLOBALS: readonly string[] = [
   'navigator',
   'location',
   'history',
-  'Event',
-  'CustomEvent',
   'addEventListener',
   'removeEventListener',
   'dispatchEvent',

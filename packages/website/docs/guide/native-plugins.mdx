@@ -180,7 +180,7 @@ class GreeterModule(context: Context, param: Any?) : LynxModule(context, param) 
 
 ### Call it
 
-Describe the module in [`NativeModuleMap`](/api/angular-lynx/native-module#nativemodulemap), and [`getNativeModule()`](/api/angular-lynx/native-module) types it. From Angular's code, each call returns a promise:
+Describe the module in [`NativeModuleMap`](/api/angular-lynx/host/native-module#nativemodulemap), and [`getNativeModule()`](/api/angular-lynx/host/native-module) types it. From Angular's code, each call returns a promise:
 
 ```typescript title="src/app/greeter.ts"
 export {};
@@ -355,5 +355,5 @@ For any of those today, [eject](/guide/native-apps#eject-the-native-projects). A
 ## Related
 
 - [`nativePlugins`](/api/build/) and the other builder options
-- [`registerNativeElement()`](/api/angular-lynx/elements#registernativeelement) and [`LynxNativeModule`](/api/angular-lynx/native-module)
+- [`registerNativeElement()`](/api/angular-lynx/elements#registernativeelement) and [`LynxNativeModule`](/api/angular-lynx/host/native-module)
 - Lynx's [Native Modules](https://lynxjs.org/guide/use-native-modules) and [Custom Native Element](https://lynxjs.org/guide/custom-native-component) guides

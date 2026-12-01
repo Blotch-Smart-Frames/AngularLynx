@@ -12,7 +12,7 @@ Open a letter, then scroll up: older letters arrive a page at a time. Drag a let
 - **Native navigation** — [`<lynx-stack-outlet>`](/guide/routing/stack) slides a conversation in over the inbox, and Back, Android's back button or a drag from the edge slides it away. The conversation is a lazy route that reads its id with `withComponentInputBinding()`.
 - **Gestures** — a [pan gesture](/guide/gestures/) on each letter drags it left to reply, as Telegram does, which leaves a drag to the right to the stack outlet's swipe back; `consume-slide-event` keeps vertical scrolling for the list; `bindlongpress` opens the sheet of stamps.
 - **The keyboard** — the composer follows the on-screen keyboard with the field's `bindkeyboardheightchange`, and the thread keeps its newest letter in view.
-- **Photos** — the camera button picks a photo with [`LynxImagePicker`](/guide/image-picker) and sends it as a postcard; tap one to see it full screen. **Copy** puts a letter on the clipboard with [`LynxClipboard`](/api/angular-lynx/clipboard).
+- **Photos** — the camera button picks a photo with [`LynxImagePicker`](/guide/image-picker) and sends it as a postcard; tap one to see it full screen. **Copy** puts a letter on the clipboard with [`LynxClipboard`](/api/angular-lynx/device/clipboard).
 - **Storage** — what you write, the stamps you stick and what you've read persist with [`LynxLocalStorage`](/guide/persistent-storage).
 - **Custom fonts** — League Gothic for the post's labels and La Belle Aurore, a pen hand, for addresses, through [`@font-face`](/guide/custom-fonts/).
 

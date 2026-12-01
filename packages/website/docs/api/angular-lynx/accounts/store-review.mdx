@@ -2,7 +2,7 @@
 
 Asks the person to rate your app without leaving it, with the App Store's or Google Play's own rating prompt. `import { LynxStoreReview } from '@blotch/angular-lynx';`
 
-**Both stores require their own prompt** for this: Apple's guideline 5.6.1 forbids a custom one. Opening the store's page with [`LynxLinking`](/api/angular-lynx/linking) takes the person out of the app, and gets far fewer ratings.
+**Both stores require their own prompt** for this: Apple's guideline 5.6.1 forbids a custom one. Opening the store's page with [`LynxLinking`](/api/angular-lynx/sharing/linking) takes the person out of the app, and gets far fewer ratings.
 
 ## Turn it on
 
@@ -91,4 +91,4 @@ expect(reviewRequests()).toBe(1);
 ## Related
 
 - [Native apps](/guide/native-apps): the `storeReview` option and the other build options
-- [`LynxLinking`](/api/angular-lynx/linking): open the store's page instead
+- [`LynxLinking`](/api/angular-lynx/sharing/linking): open the store's page instead

@@ -121,7 +121,7 @@ export const appConfig: ApplicationConfig = {
 ```
 
 - **`light` and `dark`** take token values to override, if you changed your theme's colors.
-- **`colorScheme`** is `'system'` by default: the appearance the app is drawn in, [`LynxTheme.appearance`](/api/angular-lynx/theme). `'light'` or `'dark'` keeps to one table, and a function such as `() => (settings.dark() ? 'dark' : 'light')` follows a theme class of your own.
+- **`colorScheme`** is `'system'` by default: the appearance the app is drawn in, [`LynxTheme.appearance`](/api/angular-lynx/device/theme). `'light'` or `'dark'` keeps to one table, and a function such as `() => (settings.dark() ? 'dark' : 'light')` follows a theme class of your own.
 
 The same setting colors [Spinner](/dolan/spinner), [Pagination](/dolan/pagination)'s arrows and a loading [Button](/dolan/button)'s spinner, and picks [Glass](/dolan/glass)'s light or dark material. Charts have their own, [`provideChartTheme()`](/dolan/chart).
 

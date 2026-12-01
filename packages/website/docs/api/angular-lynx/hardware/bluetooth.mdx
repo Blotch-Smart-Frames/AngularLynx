@@ -68,7 +68,7 @@ class LynxBluetooth {}
 | [Web preview](/guide/glossary#web-preview)     | None: `state` is `unsupported` and every call rejects with `unavailable`                        |
 | [Lynx Explorer](/guide/glossary#lynx-explorer) | None: `state` is `unsupported` and every call rejects with `unavailable`                        |
 
-There's no background mode. In the background iOS pauses a scan until the app is back, while Android carries on scanning, which costs battery: stop a scan the app doesn't need there, which [`LynxAppState`](/api/angular-lynx/app-state) says when. A scan and its connections end when the app closes. There's no pairing call: when a device needs an encrypted link for a characteristic, the system pairs with it by itself, with its own prompt, the first time the app uses that characteristic. The app can't advertise as a device itself.
+There's no background mode. In the background iOS pauses a scan until the app is back, while Android carries on scanning, which costs battery: stop a scan the app doesn't need there, which [`LynxAppState`](/api/angular-lynx/device/app-state) says when. A scan and its connections end when the app closes. There's no pairing call: when a device needs an encrypted link for a characteristic, the system pairs with it by itself, with its own prompt, the first time the app uses that characteristic. The app can't advertise as a device itself.
 
 ### `state`
 
@@ -253,4 +253,4 @@ expect(await screen.findByText('online')).toBeInTheDocument();
 ## Related
 
 - [Permissions](/guide/native-apps#set-the-app-identity), where `bluetooth` is declared
-- [`LynxNativeModule`](/api/angular-lynx/native-module), for the host app's own native code
+- [`LynxNativeModule`](/api/angular-lynx/host/native-module), for the host app's own native code

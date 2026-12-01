@@ -57,14 +57,14 @@ The build also adds small `document`, `window` and `navigator` objects. They are
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | The DOM: `querySelector`, `createElement`, `innerHTML` | Use templates, `viewChild()` and signals. `createElement('canvas')` and `createElement('img')` work, for drawing |
 | `getComputedStyle()`                                   | [Call element methods](/guide/selector-query), or a [main-thread script](/guide/main-thread/)                    |
-| `matchMedia`                                           | [`LynxSystemInfo`](/api/angular-lynx/system-info) for screen size                                                |
-| `navigator.userAgent`, `navigator.language`            | [`LynxSystemInfo`](/api/angular-lynx/system-info), [`LynxLocale`](/api/angular-lynx/locale)                      |
+| `matchMedia`                                           | [`LynxSystemInfo`](/api/angular-lynx/device/system-info) for screen size                                                |
+| `navigator.userAgent`, `navigator.language`            | [`LynxSystemInfo`](/api/angular-lynx/device/system-info), [`LynxLocale`](/api/angular-lynx/device/locale)                      |
 | `localStorage`, `sessionStorage`                       | See [Storage](#storage)                                                                                          |
 | `WebSocket`                                            | See [Network requests](#network-requests)                                                                        |
 | `Intl`                                                 | See [Intl](#intl)                                                                                                |
-| `navigator.bluetooth`                                  | [`LynxBluetooth`](/api/angular-lynx/bluetooth)                                                                   |
-| `navigator.geolocation`                                | [`LynxGeolocation`](/api/angular-lynx/geolocation)                                                               |
-| `navigator.clipboard`                                  | [`LynxClipboard`](/api/angular-lynx/clipboard)                                                                   |
+| `navigator.bluetooth`                                  | [`LynxBluetooth`](/api/angular-lynx/hardware/bluetooth)                                                                   |
+| `navigator.geolocation`                                | [`LynxGeolocation`](/api/angular-lynx/hardware/geolocation)                                                               |
+| `navigator.clipboard`                                  | [`LynxClipboard`](/api/angular-lynx/device/clipboard)                                                                   |
 | Web Audio, Web Workers, drag and drop                  | Not available                                                                                                    |
 
 An element's `getBoundingClientRect()`, `clientWidth` and `clientHeight` answer from its last layout, so they're empty until the element has been laid out. Use `ResizeObserver` to hear when it has, or [element methods](/guide/selector-query) to ask native for the box.

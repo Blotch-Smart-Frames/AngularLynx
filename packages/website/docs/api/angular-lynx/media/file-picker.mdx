@@ -2,7 +2,7 @@
 
 Lets someone pick documents from their phone, such as a PDF, a spreadsheet or a CSV, and save a file your app made where they choose. `import { LynxFilePicker, FilePickerError, FILE_PICKER_MAX_BYTES, type FilePickerOptions, type FilePickerErrorCode, type PickedFile, type SaveFile } from '@blotch/angular-lynx';`
 
-Lynx has no `<input type="file">` and no downloads, and [`LynxImagePicker`](/api/angular-lynx/image-picker) only offers photos. Use this for an expense receipt, a CV or a contract to upload, or an invoice or report to export.
+Lynx has no `<input type="file">` and no downloads, and [`LynxImagePicker`](/api/angular-lynx/media/image-picker) only offers photos. Use this for an expense receipt, a CV or a contract to upload, or an invoice or report to export.
 
 ## Turn it on
 
@@ -195,5 +195,5 @@ expect(savedFiles()).toMatchObject([
 ## Related
 
 - [Native apps](/guide/native-apps): the `filePicker` and `fileSharing` options and the other build options
-- [`LynxImagePicker`](/api/angular-lynx/image-picker): pick a photo, scaled down
-- [`LynxShare`](/api/angular-lynx/share): send a file to another app, or save a photo
+- [`LynxImagePicker`](/api/angular-lynx/media/image-picker): pick a photo, scaled down
+- [`LynxShare`](/api/angular-lynx/sharing/share): send a file to another app, or save a photo

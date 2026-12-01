@@ -1,6 +1,6 @@
 # Connect native features
 
-Let AngularLynx's sign-in, storage, links, shortcuts, photo picker and share sheet work in your own app. Each service calls a [**native module**](/api/angular-lynx/native-module) in the host app: Swift or Kotlin code your app registers with Lynx, which the runtime calls by name.
+Let AngularLynx's sign-in, storage, links, shortcuts, photo picker and share sheet work in your own app. Each service calls a [**native module**](/api/angular-lynx/host/native-module) in the host app: Swift or Kotlin code your app registers with Lynx, which the runtime calls by name.
 
 The apps `ng build --platform` makes have every module below. In your own app, register the ones you use.
 
@@ -160,4 +160,4 @@ Without the module, `share()` rejects with `unavailable`.
 - [Embed in an existing native app](/guide/embedding/)
 - [Back button, memory and splash screen](/guide/embedding/shell-module)
 - [Pass data from your native app](/guide/embedding/host-data)
-- [`LynxNativeModule`](/api/angular-lynx/native-module)
+- [`LynxNativeModule`](/api/angular-lynx/host/native-module)

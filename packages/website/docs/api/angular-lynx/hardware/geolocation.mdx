@@ -80,7 +80,7 @@ constructor() {
 
 **Ask when the person can see why**, such as when they tap "Find shops near me", rather than as the app launches: iOS asks once. Android 11 and later stop asking after a second refusal, and earlier versions once the person ticks "Don't ask again". A person the system no longer asks has to allow it in Settings. Call `requestPermission()` to ask at a moment of your choosing; `getCurrentPosition()` and `watchPosition()` ask by themselves.
 
-**Only while the app is in use.** iOS stops a watch while the app is in the background, and Android slows it to a few positions an hour. Stop a watch the app doesn't need there ([`LynxAppState`](/api/angular-lynx/app-state) says when). Background location, and alerts as the phone enters or leaves an area, aren't supported yet.
+**Only while the app is in use.** iOS stops a watch while the app is in the background, and Android slows it to a few positions an hour. Stop a watch the app doesn't need there ([`LynxAppState`](/api/angular-lynx/device/app-state) says when). Background location, and alerts as the phone enters or leaves an area, aren't supported yet.
 
 ## API
 
@@ -201,4 +201,4 @@ await render(Nearby);
 ## Related
 
 - [Native apps](/guide/native-apps): the `permissions` option and the other build options
-- [`LynxAppState`](/api/angular-lynx/app-state): stop a watch while the app is in the background
+- [`LynxAppState`](/api/angular-lynx/device/app-state): stop a watch while the app is in the background

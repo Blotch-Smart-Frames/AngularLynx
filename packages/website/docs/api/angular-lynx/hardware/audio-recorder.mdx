@@ -2,7 +2,7 @@
 
 Records **audio from the microphone**: a voice note, a voice message, or a meeting to transcribe. `import { LynxAudioRecorder } from '@blotch/angular-lynx';`
 
-A recording follows how loud the person is as they speak, and stops into a clip: an `.m4a` file you can play back, share with [`LynxShare`](/api/angular-lynx/share) or upload.
+A recording follows how loud the person is as they speak, and stops into a clip: an `.m4a` file you can play back, share with [`LynxShare`](/api/angular-lynx/sharing/share) or upload.
 
 ## Turn it on
 
@@ -126,7 +126,7 @@ async shareNote(recording: AudioRecording) {
 }
 ```
 
-`clip.uri` is a `file://` URL in the app's temporary folder, which the system may clear once the app isn't running. `cancel()` deletes the file of a recording that's still open; there's no call yet that deletes a clip's file once it has stopped. Save `await clip.blob()` with [`LynxFilePicker`](/api/angular-lynx/file-picker) or upload it to keep it.
+`clip.uri` is a `file://` URL in the app's temporary folder, which the system may clear once the app isn't running. `cancel()` deletes the file of a recording that's still open; there's no call yet that deletes a clip's file once it has stopped. Save `await clip.blob()` with [`LynxFilePicker`](/api/angular-lynx/media/file-picker) or upload it to keep it.
 
 ## Methods
 
@@ -210,4 +210,4 @@ expect(screen.getByText('Sending 4 s')).toBeInTheDocument();
 ## Related
 
 - [Native apps](/guide/native-apps): `permissions` and the other build options
-- [`LynxShare`](/api/angular-lynx/share): share a clip
+- [`LynxShare`](/api/angular-lynx/sharing/share): share a clip

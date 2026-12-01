@@ -1,6 +1,6 @@
 # LynxShareTarget
 
-Receives what the person shares to the app from another app's share sheet: text, a link, or files such as photos. [`LynxShare`](/api/angular-lynx/share) is the other direction, sending from the app. `import { LynxShareTarget, type ReceivedShare, type ReceivedShareFile, type ShareTargetHandler } from '@blotch/angular-lynx';`
+Receives what the person shares to the app from another app's share sheet: text, a link, or files such as photos. [`LynxShare`](/api/angular-lynx/sharing/share) is the other direction, sending from the app. `import { LynxShareTarget, type ReceivedShare, type ReceivedShareFile, type ShareTargetHandler } from '@blotch/angular-lynx';`
 
 ## Usage
 
@@ -34,7 +34,7 @@ export class App {
 }
 ```
 
-A file arrives as a `Blob` with its name, the shape [`LynxFilePicker`](/api/angular-lynx/file-picker) picks files as, so it can be sent as a request's body (`http.post(url, file.blob)`, which sends its `type` as the `Content-Type`) or shared on with `LynxShare` as it is.
+A file arrives as a `Blob` with its name, the shape [`LynxFilePicker`](/api/angular-lynx/media/file-picker) picks files as, so it can be sent as a request's body (`http.post(url, file.blob)`, which sends its `type` as the `Content-Type`) or shared on with `LynxShare` as it is.
 
 ## API
 
@@ -90,7 +90,7 @@ type ReceivedShareFile = {
 type ShareTargetHandler = (share: ReceivedShare) => void | Promise<unknown>;
 ```
 
-It's a [`ShareData`](/api/angular-lynx/share#sharedata), with what the sharing app gave of it:
+It's a [`ShareData`](/api/angular-lynx/sharing/share#sharedata), with what the sharing app gave of it:
 
 | Field   | Description                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -115,5 +115,5 @@ Leave the option out, or set it to `false`, and the app is in no share sheet: th
 
 ## Related
 
-- [`LynxShare`](/api/angular-lynx/share)
+- [`LynxShare`](/api/angular-lynx/sharing/share)
 - [Build options](/api/build/#native-app-options)

@@ -87,7 +87,7 @@ get screenHeight(): number;
 
 The screen's size in CSS pixels: the physical size divided by `pixelRatio`.
 
-- **It's the size when the page started.** It doesn't follow a phone folding or unfolding, a rotation or split screen. For a size that does, as signals, use [`LynxViewport`](/api/angular-lynx/viewport).
+- **It's the size when the page started.** It doesn't follow a phone folding or unfolding, a rotation or split screen. For a size that does, as signals, use [`LynxViewport`](/api/angular-lynx/device/viewport).
 
 ### `LynxSystemInfo.runtimeType`
 
@@ -103,7 +103,7 @@ The JavaScript engine that runs the [background thread](/guide/glossary#backgrou
 get theme(): object | undefined;
 ```
 
-A theme object, if the [host app](/guide/glossary#host-app) provides one. For light or dark mode, use [`LynxTheme`](/api/angular-lynx/theme).
+A theme object, if the [host app](/guide/glossary#host-app) provides one. For light or dark mode, use [`LynxTheme`](/api/angular-lynx/device/theme).
 
 ## Types
 
@@ -123,7 +123,7 @@ The platform, spelled exactly as Lynx reports it. Compare with the strings as wr
 
 ## Related
 
-- [Safe area](/api/angular-lynx/safe-area)
-- [Viewport](/api/angular-lynx/viewport)
-- [Theme](/api/angular-lynx/theme)
+- [Safe area](/api/angular-lynx/device/safe-area)
+- [Viewport](/api/angular-lynx/device/viewport)
+- [Theme](/api/angular-lynx/device/theme)
 - [The JavaScript environment](/guide/concepts/javascript-environment)

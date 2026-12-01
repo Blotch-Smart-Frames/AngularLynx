@@ -69,6 +69,23 @@ const { getByText } = await render(Greeting, {
 
 [Testing patterns](./patterns#fake-native-apis) uses this to fake native APIs.
 
+Providers every spec needs, such as the app's `provideIcons()`, go in the file the test target names as `providersFile`. `ng test` gives them to every `render()`, as to every `TestBed` test, and a spec's own `providers` override them:
+
+```json title="angular.json"
+"test": {
+  "builder": "@blotch/angular-lynx-build:unit-test",
+  "options": {
+    "providersFile": "src/test-providers.ts"
+  }
+}
+```
+
+```typescript title="src/test-providers.ts"
+import { provideAppIcons } from './app/icons';
+
+export default [provideAppIcons()];
+```
+
 ## Query what rendered
 
 Use `getBy*` when the element must exist, and `queryBy*` when it may be absent:

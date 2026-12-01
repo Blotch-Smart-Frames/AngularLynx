@@ -75,7 +75,13 @@ export class Settings {}
 
 To draw any icon by a name you can't list, such as names from a server, register the whole set with `provideAllIcons()`. It brings every icon back into your app's scripts.
 
-A spec that renders a component without the app's config needs the component's icons registered too: add `provideIcons()` to the providers it renders with.
+Specs render components without the app's config, so they need the icons registered too. Export the same `provideIcons()` from the file your `test` target names as `providersFile` in `angular.json`, and `ng test` gives it to every spec, `render()` and `TestBed` alike:
+
+```typescript title="src/test-providers.ts"
+import { heartIcon, provideIcons } from './components/ui/icon';
+
+export default [provideIcons({ heartIcon })];
+```
 
 ### From a copy that had every icon
 

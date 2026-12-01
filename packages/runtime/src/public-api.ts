@@ -241,6 +241,9 @@ export {
   ɵenableEventTarget,
   ɵenableStructuredClone,
 } from './lib/web-globals/enable';
+// Called by the build plugin in each main-thread module that names
+// getRandomValues.
+export { ɵenableGetRandomValues } from './lib/web-globals/enable-random-values';
 export type { LynxPointerEvent } from './lib/lynx-element/pointer-events';
 export type { LynxDOMRect } from './lib/lynx-element/layout';
 // The type of `$event` on element events. Angular infers it in templates;

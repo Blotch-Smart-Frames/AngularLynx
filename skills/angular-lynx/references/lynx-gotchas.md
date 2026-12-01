@@ -416,6 +416,7 @@ List the APIs the code uses in the build target's options, and install the Forma
 - `Collator` (and `localeCompare` with a locale) is AngularLynx's own, from ICU's order of each locale's letters at build time. Han ideographs and Hangul sort by code point, `usage: 'search'` sorts as `'sort'`, and the `collation` option is ignored.
 - Each API costs a few hundred kB of bundle per thread, and more per locale: add only what the code calls.
 - Angular's pipes (`DatePipe`, `CurrencyPipe`, ...) don't use `Intl`: they need `registerLocaleData()`, not this option.
+- The build warns when the Lynx bundle uses an `Intl` API the option doesn't list (`new Intl.PluralRules()`, `d.toLocaleDateString('de-DE')`, `a.localeCompare(b, undefined, { numeric: true })`), naming the API, the files and the entry to add. Add the entry; `"intlChecks": "error"` fails the build instead, `"off"` silences it (see [build-configuration.md](build-configuration.md)).
 
 ### `URL` and `URLSearchParams` come from the runtime
 

@@ -109,6 +109,14 @@ describe("the shells' MotionModule (issue #1021)", () => {
     expect(swiftFunction('locationManager')).toContain(
       'Date().timeIntervalSince(newHeading.timestamp)',
     );
+    // An interval is kept to the longest a held sample's timer can wait, as
+    // the runtime keeps it.
+    expect(swiftFunction('addWatch')).toContain(
+      'min(max(interval, 5), 2_147_483_647)',
+    );
+    expect(androidModule).toContain(
+      'interval.coerceIn(5.0, Int.MAX_VALUE.toDouble())',
+    );
     // An id that isn't a whole Int is refused rather than trapping.
     expect(swiftFunction('addWatch')).toContain(
       'guard let id = Int(exactly: id) else { return }',

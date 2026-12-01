@@ -1011,6 +1011,31 @@ describe('LynxMotion', () => {
       expect(headings).toHaveLength(3);
     });
 
+    // A timer can't wait longer than 2³¹−1 ms: a browser fires a longer one
+    // at once, and the held reading's timer would wait again, and again.
+    it('keeps an interval to the longest a timer can wait', () => {
+      vi.useFakeTimers({ now: 0 });
+      const page = stubPage();
+      const { motion } = createMotion();
+      const samples: number[] = [];
+      motion.watchAcceleration({ interval: 1e12 }, ({ timestamp }) =>
+        samples.push(timestamp),
+      );
+      const sample = () =>
+        page.fire('devicemotion', {
+          accelerationIncludingGravity: { x: 0, y: 0, z: 9.8 },
+        });
+      sample();
+      vi.advanceTimersByTime(50);
+      sample();
+      const timeouts = vi.spyOn(globalThis, 'setTimeout');
+      vi.advanceTimersByTime(1000);
+      expect(timeouts).not.toHaveBeenCalled();
+      // It arrives once the longest wait has passed with nothing newer.
+      vi.advanceTimersByTime(2 ** 31 - 1);
+      expect(samples).toEqual([0, 50]);
+    });
+
     it('hands over a due reading in place of the one held, and nothing after it', () => {
       vi.useFakeTimers({ now: 0 });
       const page = stubPage();

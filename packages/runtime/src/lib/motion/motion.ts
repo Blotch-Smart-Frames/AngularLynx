@@ -106,7 +106,8 @@ export type LynxMotionAvailability = {
 export type LynxMotionOptions = {
   /**
    * The time between samples, in milliseconds: 16 (about 60 a second) unless
-   * it's given, and at least 5. A target, not a guarantee: a sample up to a
+   * it's given, at least 5, and at most 2,147,483,647 (about 24 days), the
+   * longest a timer waits. A target, not a guarantee: a sample up to a
    * quarter of it early (4 ms at most) still counts, for the sensor's jitter,
    * and the shells send samples in batches, so a handler can run a few times
    * in a row.
@@ -135,6 +136,13 @@ const DEFAULT_INTERVAL = 16;
  * don't declare.
  */
 const MIN_INTERVAL = 5;
+/**
+ * The longest time between samples, 2³¹−1 ms (about 24 days): the longest a
+ * timer waits. A held sample waits an interval on one, and a browser fires a
+ * longer timeout at once, which would wait again, and again. The shells keep
+ * to it too.
+ */
+const MAX_INTERVAL = 2 ** 31 - 1;
 
 /**
  * What the shells' `angularLynxMotion` event carries: for each sensor that
@@ -546,11 +554,14 @@ export class LynxMotion {
     options: LynxMotionOptions,
     handler: (sample: Samples[S]) => void,
   ): () => void {
-    const interval = Math.max(
-      MIN_INTERVAL,
-      Number.isFinite(options.interval)
-        ? (options.interval as number)
-        : DEFAULT_INTERVAL,
+    const interval = Math.min(
+      MAX_INTERVAL,
+      Math.max(
+        MIN_INTERVAL,
+        Number.isFinite(options.interval)
+          ? (options.interval as number)
+          : DEFAULT_INTERVAL,
+      ),
     );
     const watcher: Watcher<Samples[S]> = {
       id: nextId++,

@@ -128,8 +128,9 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
     queue.async {
       self.gates.add(
         // At least 5 ms, as the runtime asks: Core Motion's rates top out
-        // near 100 Hz on most iPhones anyway.
-        id, sensor, interval: sensor == "shake" ? 0 : max(interval, 5),
+        // near 100 Hz on most iPhones anyway. At most the runtime's longest,
+        // 2³¹−1 ms, for anything else that calls the module.
+        id, sensor, interval: sensor == "shake" ? 0 : min(max(interval, 5), 2_147_483_647),
         // From now, on the samples' clock: a reading measured before, still
         // on its way here (a heading stamped on the main thread, a Core
         // Motion sample queued behind this), isn't the new watch's.

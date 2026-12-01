@@ -156,7 +156,10 @@ class MotionModule : LynxContextModule {
             gates.add(
                 id.toInt(),
                 sensor,
-                if (sensor == "shake") 0.0 else maxOf(interval, 5.0),
+                // At most the runtime's longest, 2³¹−1 ms, for anything else
+                // that calls the module: a held sample waits that long on
+                // postDelayed, whose deadline a longer one would overflow.
+                if (sensor == "shake") 0.0 else interval.coerceIn(5.0, Int.MAX_VALUE.toDouble()),
                 since = milliseconds(SystemClock.elapsedRealtimeNanos()),
             )
             apply()

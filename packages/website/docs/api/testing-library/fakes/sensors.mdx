@@ -125,13 +125,13 @@ Sends a compass heading to the app's `watchHeading()` watches: degrees from magn
 function shakeDevice(): void;
 ```
 
-Runs the app's `onShake()` handlers.
+Runs the app's `onShake()` handlers, the ones listening when it's called.
 
 ### Sample timestamps
 
-- **A sample without a `timestamp`** counts as a second after the latest one sent, of any sensor, or now, if that's later. So a watch whose `interval` is a second or less never skips it.
-- **A sample with one is stamped as given.** A watch may skip a sample stamped closer to the one before than its `interval`: `1000` and `1050` reach a 100 ms watch once.
-- **Stamp samples at least a watch's `interval` apart.** For a watch slower than a second, stamp every sample that way.
+- **A sample without a `timestamp`** counts as a second after the latest one sent, of any sensor, or now, if that's later. So a watch whose `interval` is a second or less gets it at once.
+- **A sample with one is stamped as given.** Each watch is spaced by its own `interval`, as on a phone: a sample stamped closer to the last one the watch got than its `interval` is held back.
+- **A held sample arrives an `interval` later,** by the timers, unless a newer sample comes first. With `1000` and then `1050`, a 100 ms watch gets the first at once and the second 100 ms later. Advance fake timers to see it, or stamp samples at least a watch's `interval` apart.
 
 ## Biometrics
 

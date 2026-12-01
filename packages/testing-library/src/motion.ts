@@ -4,16 +4,33 @@ const EVENT = 'angularLynxMotion';
 
 type Sensor = 'acceleration' | 'rotation' | 'orientation' | 'heading' | 'shake';
 
+/**
+ * One watch's gate, or a shake handler's, as the shells' `MotionGates` keep
+ * it: a watch gets a sample once its own interval has passed since the last
+ * it got, and one that comes too soon is held, and sent an interval later
+ * unless another comes first.
+ */
+type Gate = {
+  readonly sensor: Sensor;
+  /** Milliseconds between samples; 0 for a shake handler. */
+  readonly interval: number;
+  /** The time of the last sample sent. */
+  last?: number;
+  /** The latest sample held back as too soon, its time first. */
+  held?: readonly number[];
+  timer?: ReturnType<typeof setTimeout>;
+};
+
 type FakeMotionModule = {
-  /** The sensors the app has started, as the shells run them. */
-  readonly running: Set<Sensor>;
+  /** Each watch's gate and each shake handler's, by the id the app gave. */
+  readonly gates: Map<number, Gate>;
   /**
    * The time of the latest sample sent, so a sample without a timestamp
    * comes after it. A spec's own timestamp can go back; this doesn't.
    */
   last: number;
-  start(sensor: Sensor, interval: number): void;
-  stop(sensor: Sensor): void;
+  addWatch(id: number, sensor: Sensor, interval: number): void;
+  removeWatch(id: number): void;
   availability(done: (result: Record<string, boolean>) => void): void;
 };
 
@@ -55,8 +72,11 @@ export type EmittedMotion = {
   /**
    * When it was measured, in milliseconds since the epoch. A second after
    * the last sample unless it's given (or `Date.now()`, if that's later), so
-   * a watch whose `interval` is a second or less never skips it. A slower
-   * watch needs samples given timestamps at least its interval apart.
+   * a watch whose `interval` is a second or less takes it at once. As on a
+   * phone, a watch holds a sample stamped sooner than its interval after the
+   * last it got, and gets it `interval` milliseconds later, by the timers,
+   * unless another sample comes first: give a slower watch timestamps at
+   * least its interval apart, or advance the timers.
    */
   readonly timestamp?: number;
 };
@@ -74,7 +94,9 @@ export type EmittedHeading = {
  * as the apps `ng build --platform` makes with angular.json's `motion` have:
  * a phone with every sensor, which samples only what {@link emitMotion},
  * {@link setHeading} and {@link shakeDevice} send, and only while the app
- * runs the sensor, as a phone sends nothing for a sensor nobody watches.
+ * watches the sensor, as a phone sends nothing for a sensor nobody watches.
+ * Like the shells, it spaces each watch's samples by the watch's own
+ * interval, and tags each sample with the watch it's for.
  *
  * It runs each time the environment injects the background thread's
  * globals: when it's created, and on the reset after each test.
@@ -82,12 +104,20 @@ export type EmittedHeading = {
 export const installMotionModule = (threadGlobals: {
   NativeModules?: Record<string, unknown>;
 }): void => {
-  const running = new Set<Sensor>();
+  const gates = new Map<number, Gate>();
   const module: FakeMotionModule = {
-    running,
+    gates,
     last: -Infinity,
-    start: (sensor) => void running.add(sensor),
-    stop: (sensor) => void running.delete(sensor),
+    addWatch: (id, sensor, interval) =>
+      void gates.set(id, {
+        sensor,
+        interval: sensor === 'shake' ? 0 : interval,
+      }),
+    removeWatch: (id) => {
+      const gate = gates.get(id);
+      if (gate) clearTimeout(gate.timer);
+      gates.delete(id);
+    },
     availability: (done) =>
       done({
         acceleration: true,
@@ -122,6 +152,73 @@ const environment = (
 };
 
 /**
+ * Whether the app watches a sensor, so it runs.
+ */
+const running = (module: FakeMotionModule, sensor: Sensor): boolean =>
+  [...module.gates.values()].some((gate) => gate.sensor === sensor);
+
+/**
+ * Offers a sample, its time first, to each of the sensor's gates, as the
+ * shells' `MotionGates` do: it goes into the batch, tagged with the id, for
+ * each it's due for, and each other holds it.
+ */
+const offer = (
+  module: FakeMotionModule,
+  batch: Record<string, number[]>,
+  sensor: Sensor,
+  sample: readonly number[],
+): void => {
+  for (const [id, gate] of module.gates) {
+    if (gate.sensor !== sensor) continue;
+    const t = sample[0]!;
+    if (
+      gate.last !== undefined &&
+      t - gate.last < gate.interval - Math.min(4, gate.interval / 4)
+    ) {
+      hold(module, id, gate, sample);
+      continue;
+    }
+    clearTimeout(gate.timer);
+    gate.timer = undefined;
+    gate.held = undefined;
+    gate.last = t;
+    (batch[sensor] ??= []).push(id, ...sample);
+  }
+};
+
+/**
+ * Holds a sample that came too soon for a gate, and sends it once an
+ * interval has passed with nothing newer, which would have replaced it or
+ * taken its place. Its time counts as the gate's last.
+ */
+const hold = (
+  module: FakeMotionModule,
+  id: number,
+  gate: Gate,
+  sample: readonly number[],
+): void => {
+  gate.held = sample;
+  clearTimeout(gate.timer);
+  gate.timer = setTimeout(() => {
+    gate.timer = undefined;
+    // Held still, and the gate still the app's: what clears either, a due
+    // sample or the watch stopping, stops the timer too.
+    const held = gate.held!;
+    gate.held = undefined;
+    // The test ended, and the environment's reset installed another module
+    // for the next one, which never had this watch.
+    const env = (globalThis as any).lynxTestingEnv as
+      | TestingEnvironment
+      | undefined;
+    if (env?.backgroundThread.globalThis.NativeModules?.[MODULE] !== module) {
+      return;
+    }
+    gate.last = held[0]!;
+    send(env, { [gate.sensor]: [id, ...held] });
+  }, gate.interval);
+};
+
+/**
  * The time of the next sample: as given, or after the last one.
  */
 const nextTime = (module: FakeMotionModule, timestamp?: number): number => {
@@ -140,6 +237,8 @@ const nextTime = (module: FakeMotionModule, timestamp?: number): number => {
  * which comes back afterwards.
  */
 const send = (env: TestingEnvironment, batch: object): void => {
+  // A phone sends nothing when no watch takes anything.
+  if (Object.keys(batch).length === 0) return;
   env.switchToBackgroundThread();
   try {
     env.backgroundThread.globalThis.lynx
@@ -175,7 +274,8 @@ const matrix = (alpha: number, beta: number, gamma: number): number[] => {
 /**
  * Sends a sample of the phone's motion sensors, as the shells do, to the
  * `LynxMotion` watches the app has: `watchAcceleration()`,
- * `watchRotation()` and `watchOrientation()`. A sensor nothing watches
+ * `watchRotation()` and `watchOrientation()`, each as its interval lets it
+ * through (see {@link EmittedMotion.timestamp}). A sensor nothing watches
  * isn't running, so its part reaches nobody, as on a phone. It arrives
  * through the background thread: wait for it with `waitForUpdate()`.
  *
@@ -191,24 +291,25 @@ export const emitMotion = (motion: EmittedMotion): void => {
   const { env, module } = environment('emitMotion');
   const t = nextTime(module, motion.timestamp);
   const batch: Record<string, number[]> = {};
-  if (motion.acceleration && module.running.has('acceleration')) {
+  if (motion.acceleration) {
     const { x, y, z } = motion.acceleration;
-    batch['acceleration'] = [t, x, y, z];
+    offer(module, batch, 'acceleration', [t, x, y, z]);
   }
-  if (motion.rotation && module.running.has('rotation')) {
+  if (motion.rotation) {
     const { x, y, z } = motion.rotation;
-    batch['rotation'] = [t, x, y, z];
+    offer(module, batch, 'rotation', [t, x, y, z]);
   }
-  if (motion.orientation && module.running.has('orientation')) {
+  if (motion.orientation) {
     const { alpha, beta, gamma } = motion.orientation;
-    batch['orientation'] = [t, ...matrix(alpha, beta, gamma)];
+    offer(module, batch, 'orientation', [t, ...matrix(alpha, beta, gamma)]);
   }
   send(env, batch);
 };
 
 /**
  * Sends a compass heading, as the shells do, to the app's
- * `LynxMotion.watchHeading()` watches: degrees clockwise from magnetic
+ * `LynxMotion.watchHeading()` watches, each as its interval lets it through
+ * (see {@link EmittedMotion.timestamp}): degrees clockwise from magnetic
  * north, or an object with the true heading and the accuracy too (each
  * `null` unless it's given). Nothing arrives while nothing watches.
  *
@@ -221,21 +322,21 @@ export const emitMotion = (motion: EmittedMotion): void => {
  */
 export const setHeading = (heading: number | EmittedHeading): void => {
   const { env, module } = environment('setHeading');
-  if (!module.running.has('heading')) return;
+  if (!running(module, 'heading')) return;
   const {
     magneticHeading,
     trueHeading = null,
     accuracy = null,
     timestamp,
   } = typeof heading === 'number' ? { magneticHeading: heading } : heading;
-  send(env, {
-    heading: [
-      nextTime(module, timestamp),
-      magneticHeading,
-      trueHeading ?? -1,
-      accuracy ?? -1,
-    ],
-  });
+  const batch: Record<string, number[]> = {};
+  offer(module, batch, 'heading', [
+    nextTime(module, timestamp),
+    magneticHeading,
+    trueHeading ?? -1,
+    accuracy ?? -1,
+  ]);
+  send(env, batch);
 };
 
 /**
@@ -252,6 +353,12 @@ export const setHeading = (heading: number | EmittedHeading): void => {
  */
 export const shakeDevice = (): void => {
   const { env, module } = environment('shakeDevice');
-  if (!module.running.has('shake')) return;
-  send(env, { shake: [nextTime(module)] });
+  if (!running(module, 'shake')) return;
+  const t = nextTime(module);
+  // For each handler listening now, as the shells tag a shake.
+  send(env, {
+    shake: [...module.gates]
+      .filter(([, gate]) => gate.sensor === 'shake')
+      .flatMap(([id]) => [id, t]),
+  });
 };

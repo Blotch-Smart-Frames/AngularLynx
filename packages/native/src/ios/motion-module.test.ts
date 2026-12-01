@@ -25,13 +25,15 @@ const swiftFunction = (name: string) => {
 };
 
 /**
- * `struct MotionClock`, from its first line to the brace that closes it.
+ * A top-level `struct <name>` of the Swift module, from its first line to the
+ * brace that closes it.
  */
-const clockSource = () => {
-  const start = module.indexOf('struct MotionClock {');
+const structSource = (name: string) => {
+  const start = module.indexOf(`struct ${name} {`);
   expect(start).toBeGreaterThan(-1);
   return module.slice(start, module.indexOf('\n}\n', start) + 3);
 };
+const clockSource = () => structSource('MotionClock');
 
 /**
  * swiftc runs only on a Mac: Linux's Swift has no Mach clocks. CI's unit
@@ -72,6 +74,39 @@ describe("the shells' MotionModule (issue #1021)", () => {
       androidModule.indexOf('fun onActivityCreated('),
     );
     expect(pause).toContain('shakes = ShakeDetector()');
+  });
+
+  // Issue #1021: each sensor had one gate, at the shortest interval watched,
+  // so a slower watch got what was left after the faster one's spacing, and
+  // a new watch could take a sample from before it started.
+  it('gates each watch on its own, on both platforms', () => {
+    for (const source of [module, androidModule]) {
+      expect(source).toMatch(/"addWatch"|fun addWatch\(/);
+      expect(source).toMatch(/"removeWatch"|fun removeWatch\(/);
+      // The old shared gate, and the start and stop it ran on.
+      expect(source).not.toMatch(/\bkeep\(|lastSample|requested\[/);
+      expect(source).toContain('MotionGates');
+    }
+    // Each shake goes to the handlers listening when it was heard.
+    expect(module).toContain('for id in gates.ids("shake")');
+    expect(androidModule).toContain('for (id in gates.ids("shake"))');
+  });
+
+  it('keeps the same gate rule as the runtime on both platforms', () => {
+    // The runtime's due(): a sample up to a quarter of the interval early, 4
+    // ms at most, counts. A held sample goes once its interval has passed.
+    expect(structSource('MotionGates')).toContain(
+      'sample[0] - last < gate.interval - min(4, gate.interval / 4)',
+    );
+    expect(androidModule).toContain(
+      'sample[0] - last < gate.interval - minOf(4.0, gate.interval / 4)',
+    );
+    expect(structSource('MotionGates')).toContain(
+      'let wait = held.at + gate.interval - now',
+    );
+    expect(androidModule).toContain(
+      'val wait = gate.heldAt + gate.interval - now',
+    );
   });
 
   it('stamps every sample through the clock that counts the sleep', () => {
@@ -126,6 +161,123 @@ print(clock.milliseconds(uptime) - before)
       // 2 s awake and 300 s asleep since the first sample: Date.now() moved
       // on 302 s, and the stamp does too. On the uptime alone it was 2 s.
       expect(asleep).toBeCloseTo(302_000, 6);
+    }, 60_000);
+
+    /**
+     * Compiles MotionGates with `main`, runs it, and returns the JSON it
+     * prints on each line.
+     */
+    const runGates = (main: string) => {
+      const source = path.join(dir, 'gates.swift');
+      writeFileSync(
+        source,
+        `import Foundation\n\n${structSource('MotionGates')}\n${main}`,
+      );
+      const binary = path.join(dir, 'gates');
+      execFileSync('xcrun', ['swiftc', source, '-o', binary], {
+        stdio: 'pipe',
+      });
+      return execFileSync(binary, { encoding: 'utf8' })
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as unknown);
+    };
+
+    it('gives a watch slower than another the samples it would get alone', () => {
+      // Samples every 10 ms, as Android may send them, to watches of 25 and
+      // 40 ms. One gate at 25 ms passed 0, 30, 60 and 90, and the 40 ms
+      // watch got 0 and 60 of them.
+      const [fast, slow] = runGates(`
+var gates = MotionGates()
+gates.add(1, "acceleration", interval: 25)
+gates.add(2, "acceleration", interval: 40)
+var got: [Int: [Double]] = [1: [], 2: []]
+for t in stride(from: 0.0, through: 120, by: 10) {
+  for id in gates.offer("acceleration", [t, 0, 0, 9.8], now: t).due { got[id]!.append(t) }
+}
+print(got[1]!)
+print(got[2]!)
+`);
+      expect(fast).toEqual([0, 30, 60, 90, 120]);
+      expect(slow).toEqual([0, 40, 80, 120]);
+    }, 60_000);
+
+    it("gives a new watch only samples offered after it started, and leaves other sensors' alone", () => {
+      const [before, after, other] = runGates(`
+var gates = MotionGates()
+gates.add(1, "rotation", interval: 16)
+let before = gates.offer("rotation", [0, 0, 0, 1], now: 0).due
+gates.add(2, "rotation", interval: 16)
+gates.add(3, "heading", interval: 16)
+let after = gates.offer("rotation", [5, 0, 0, 1], now: 5).due
+print(before)
+print(after)
+print([gates.interval("rotation")!, gates.watches("orientation") ? 1 : 0])
+`);
+      expect(before).toEqual([1]);
+      // Too soon for the first; the new one's first sample.
+      expect(after).toEqual([2]);
+      expect(other).toEqual([16, 0]);
+    }, 60_000);
+
+    it('sends a held reading once nothing newer comes within the interval', () => {
+      // iOS reports a heading only as it turns: 0° then 45° 200 ms later,
+      // then the phone stays still. The 45° reading used to be dropped.
+      const lines = runGates(`
+var gates = MotionGates()
+gates.add(7, "heading", interval: 1000)
+func show(_ s: MotionGates.Settled) -> String {
+  switch s {
+  case .none: return "\\"none\\""
+  case .wait(let ms): return "{\\"wait\\":\\(ms)}"
+  case .send(let sensor, let sample): return "{\\"\\(sensor)\\":\\(sample)}"
+  }
+}
+print(gates.offer("heading", [0, 0, -1, 5], now: 0).due)
+print(gates.offer("heading", [200, 45, -1, 5], now: 200).held)
+print(show(gates.settle(7, now: 1000)))
+// A newer reading replaces it, and the wait runs from that one.
+_ = gates.offer("heading", [300, 50, -1, 5], now: 300)
+print(show(gates.settle(7, now: 1200)))
+print(show(gates.settle(7, now: 1299.5)))
+print(show(gates.settle(7, now: 1300)))
+// Its own time counts as the last: the next reading is due as it comes.
+print(gates.offer("heading", [1300, 60, -1, 5], now: 1300).due)
+// Dropped when the app leaves, and with its gate.
+_ = gates.offer("heading", [1400, 70, -1, 5], now: 1400)
+gates.dropHeld()
+print(show(gates.settle(7, now: 3000)))
+_ = gates.offer("heading", [1500, 80, -1, 5], now: 1500)
+gates.remove(7)
+print(show(gates.settle(7, now: 3000)))
+`);
+      expect(lines).toEqual([
+        [7],
+        [7],
+        { wait: 200 },
+        { wait: 100 },
+        // Within a millisecond of its time, for a timer's rounding.
+        { heading: [300, 50, -1, 5] },
+        'none',
+        [7],
+        'none',
+        'none',
+      ]);
+    }, 60_000);
+
+    it('sends a due sample in place of the one held', () => {
+      const lines = runGates(`
+var gates = MotionGates()
+gates.add(1, "acceleration", interval: 100)
+_ = gates.offer("acceleration", [0, 1, 0, 0], now: 0)
+print(gates.offer("acceleration", [50, 2, 0, 0], now: 50).held)
+print(gates.offer("acceleration", [100, 3, 0, 0], now: 100).due)
+switch gates.settle(1, now: 1000) {
+case .none: print("\\"none\\"")
+default: print("\\"held\\"")
+}
+`);
+      expect(lines).toEqual([[1], [1], 'none']);
     }, 60_000);
 
     it("stamps a sample taken now with the time now, on the Mac's own clocks", () => {

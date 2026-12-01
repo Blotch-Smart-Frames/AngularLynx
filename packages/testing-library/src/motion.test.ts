@@ -25,6 +25,19 @@ const settle = async () => {
   for (let i = 0; i < 5; i++) await waitForUpdate();
 };
 
+/**
+ * `settle()` under fake timers: moves them on `ms` in all, running what
+ * comes due, and lets the relay and the view catch up.
+ */
+const settleFaked = async (ms: number) => {
+  await vi.advanceTimersByTimeAsync(ms);
+  for (let i = 0; i < 5; i++) {
+    const update = waitForUpdate();
+    await vi.advanceTimersByTimeAsync(0);
+    await update;
+  }
+};
+
 @Component({
   selector: 'motion-readout',
   imports: [LYNX_ELEMENTS],
@@ -133,14 +146,94 @@ describe('LynxMotion under the testing library', () => {
     expect(screen.getByText('Gravity 3.0')).toBeInTheDocument();
   });
 
-  it('takes a sample too soon for a watch as the phone does: it skips it', async () => {
+  it('holds a sample too soon for a watch as the phone does, and hands it over once nothing follows', async () => {
     await render(Readout);
     await settle();
-    emitMotion({ acceleration: { x: 0, y: 0, z: 1 }, timestamp: 1000 });
-    // 50 ms later, under the watch's interval of 100.
-    emitMotion({ acceleration: { x: 0, y: 0, z: 2 }, timestamp: 1050 });
+    vi.useFakeTimers();
+    try {
+      emitMotion({ acceleration: { x: 0, y: 0, z: 1 }, timestamp: 1000 });
+      // 50 ms later, under the watch's interval of 100.
+      emitMotion({ acceleration: { x: 0, y: 0, z: 2 }, timestamp: 1050 });
+      await settleFaked(50);
+      expect(screen.getByText('Gravity 1.0')).toBeInTheDocument();
+      // The phone sends nothing newer: an interval after it came, it arrives.
+      await settleFaked(60);
+      expect(screen.getByText('Gravity 2.0')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sends nothing it held once the environment has another module, as after the reset that ends a test', async () => {
+    await render(Readout);
     await settle();
-    expect(screen.getByText('Gravity 1.0')).toBeInTheDocument();
+    const globals = (globalThis as any).lynxTestingEnv.backgroundThread
+      .globalThis;
+    const kept = globals.NativeModules.AngularLynxMotion;
+    vi.useFakeTimers();
+    try {
+      emitMotion({ acceleration: { x: 0, y: 0, z: 1 }, timestamp: 1000 });
+      emitMotion({ acceleration: { x: 0, y: 0, z: 2 }, timestamp: 1050 });
+      installMotionModule(globals);
+      await settleFaked(200);
+      expect(screen.getByText('Gravity 1.0')).toBeInTheDocument();
+    } finally {
+      globals.NativeModules.AngularLynxMotion = kept;
+      vi.useRealTimers();
+    }
+  });
+
+  // Issue #1021: the shells spaced a sensor's samples by its fastest watch,
+  // so a slower watch beside it got fewer than the phone measured.
+  it('gives each watch the samples its own interval lets through, beside a faster one', async () => {
+    const fast: number[] = [];
+    const slow: number[] = [];
+    @Component({
+      selector: 'motion-pair',
+      imports: [LYNX_ELEMENTS],
+      template: `<text>Pair</text>`,
+    })
+    class Pair {
+      constructor() {
+        const motion = inject(LynxMotion);
+        motion.watchAcceleration({ interval: 25 }, ({ timestamp }) =>
+          fast.push(timestamp),
+        );
+        motion.watchAcceleration({ interval: 40 }, ({ timestamp }) =>
+          slow.push(timestamp),
+        );
+      }
+    }
+    await render(Pair);
+    await settle();
+    // Samples every 10 ms, as Android may send them.
+    for (let t = 1000; t <= 1120; t += 10) {
+      emitMotion({ acceleration: { x: 0, y: 0, z: 9.8 }, timestamp: t });
+    }
+    await settle();
+    expect(fast).toEqual([1000, 1030, 1060, 1090, 1120]);
+    expect(slow).toEqual([1000, 1040, 1080, 1120]);
+  });
+
+  // Issue #1021: a new watch took the next sample that arrived, even one
+  // measured before it started.
+  it('gives a new watch only the samples measured after it started', async () => {
+    const { componentRef } = await render(Readout);
+    await settle();
+    const late: number[] = [];
+    const stop = componentRef.injector
+      .get(LynxMotion)
+      .watchAcceleration(({ z }) => late.push(z));
+    // Sent before the shell has heard of the new watch, as a sample batched
+    // before it started would be: it isn't tagged for it.
+    emitMotion({ acceleration: { x: 0, y: 0, z: 5 } });
+    await settle();
+    expect(late).toEqual([]);
+    expect(screen.getByText('Gravity 5.0')).toBeInTheDocument();
+    emitMotion({ acceleration: { x: 0, y: 0, z: 6 } });
+    await settle();
+    expect(late).toEqual([6]);
+    stop();
   });
 
   it('keeps samples without a timestamp after a spec timestamp that went back', async () => {
@@ -193,6 +286,10 @@ describe('LynxMotion under the testing library', () => {
         .listeners['angularLynxMotion'] ?? [];
     expect(listeners()).toHaveLength(1);
     const [standIn] = listeners() as ((batch: unknown) => void)[];
+    /** The id the fake has for the shaker's handler. */
+    const [shakerId] = [
+      ...env.backgroundThread.globalThis.NativeModules.AngularLynxMotion.gates.keys(),
+    ] as number[];
     shakeDevice();
     await settle();
     expect(shaken).toHaveBeenCalledOnce();
@@ -210,7 +307,13 @@ describe('LynxMotion under the testing library', () => {
     // so this checks the listener let go of it too.
     env.switchToBackgroundThread();
     try {
-      standIn!({ shake: [Date.now() + 5000] });
+      // A shake for the handler, and for each id given since.
+      standIn!({
+        shake: Array.from({ length: 100 }, (_, i) => [
+          shakerId! + i,
+          Date.now() + 5000,
+        ]).flat(),
+      });
     } finally {
       env.switchToMainThread();
     }

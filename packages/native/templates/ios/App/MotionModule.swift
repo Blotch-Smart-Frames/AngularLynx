@@ -7,9 +7,13 @@ import UIKit
 /// `NativeModules.AngularLynxMotion` (from the background thread, where
 /// NativeModules lives).
 ///
-/// `start(sensor, interval)` runs a sensor, sampling every `interval`
-/// milliseconds, or changes how often; `stop(sensor)` stops it; and
-/// `availability` calls back with which sensors the phone has. The sensors
+/// `addWatch(id, sensor, interval)` adds a watch of a sensor that wants a
+/// sample every `interval` milliseconds, or a shake handler;
+/// `removeWatch(id)` removes it; and `availability` calls back with which
+/// sensors the phone has. Each sensor runs at the shortest interval any of
+/// its watches asks for, and each watch has a gate of its own
+/// (`MotionGates`), so a watch gets the samples it would alone, measured
+/// after it started. The sensors
 /// are `acceleration` (the accelerometer, in m/s² with gravity), `rotation`
 /// (Core Motion's device motion rotation rate, in rad/s), `orientation`
 /// (device motion's attitude, as a rotation matrix), `heading`
@@ -18,11 +22,11 @@ import UIKit
 /// shake costs the runtime one event rather than 50 samples a second.
 ///
 /// The samples go to the runtime in the `angularLynxMotion` global event,
-/// one object with a flat array of numbers for each sensor that sampled
-/// (see `MotionBatch` in the runtime's motion.ts), at most once every 16 ms:
-/// each event is work for Lynx's engine thread, where Angular runs. The
-/// sensors stop while the app is in the background, and start again when it
-/// comes back.
+/// one object with a flat array of numbers for each sensor that sampled,
+/// each sample tagged with the id of the watch it's for (see `MotionBatch`
+/// in the runtime's motion.ts), at most once every 16 ms: each event is work
+/// for Lynx's engine thread, where Angular runs. The sensors stop while the
+/// app is in the background, and start again when it comes back.
 ///
 /// The generator leaves this file out of an app whose angular.json doesn't
 /// set `motion`, and LynxViewController registers the module by its
@@ -33,8 +37,8 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
 
   static var methodLookup: [String: String] {
     [
-      "start": NSStringFromSelector(#selector(start(_:interval:))),
-      "stop": NSStringFromSelector(#selector(stop(_:))),
+      "addWatch": NSStringFromSelector(#selector(addWatch(_:sensor:interval:))),
+      "removeWatch": NSStringFromSelector(#selector(removeWatch(_:))),
       "availability": NSStringFromSelector(#selector(availability(_:))),
     ]
   }
@@ -60,14 +64,14 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
   /// Made, started and stopped on the main thread, which its delegate
   /// methods are called on.
   private var locationManager: CLLocationManager?
-  /// The interval each running sensor was started at, in seconds.
-  private var requested: [String: TimeInterval] = [:]
+  /// Each watch's gate, and each shake handler's.
+  private var gates = MotionGates()
+  /// The gates a timer will look at for a held sample.
+  private var awaiting = Set<Int>()
   /// The intervals the hardware runs at now, to restart it only on a change.
   private var accelerometerInterval: TimeInterval?
   private var deviceMotionInterval: TimeInterval?
   private var headingOn = false
-  /// When each sensor's last sample was kept, in milliseconds.
-  private var lastSample: [String: Double] = [:]
   private var batch: [String: [Double]] = [:]
   private var flushScheduled = false
   private var lastFlush: TimeInterval = 0
@@ -107,30 +111,32 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
   /// The LynxView is going: nothing should keep the sensors on for it.
   func destroy() {
     queue.async {
-      self.requested.removeAll()
+      self.gates = MotionGates()
       self.apply()
     }
   }
 
-  @objc func start(_ sensor: String, interval: Double) {
+  /// Adds a watch, or a shake handler (whose interval is ignored), with a
+  /// gate of its own, and runs its sensor at the shortest interval wanted.
+  @objc func addWatch(_ id: Double, sensor: String, interval: Double) {
     queue.async {
       // At least 5 ms, as the runtime asks: Core Motion's rates top out
       // near 100 Hz on most iPhones anyway.
-      self.requested[sensor] = max(interval, 5) / 1000
+      self.gates.add(Int(id), sensor, interval: sensor == "shake" ? 0 : max(interval, 5))
       self.apply()
     }
   }
 
-  @objc func stop(_ sensor: String) {
+  @objc func removeWatch(_ id: Double) {
     queue.async {
-      self.requested.removeValue(forKey: sensor)
-      self.lastSample.removeValue(forKey: sensor)
-      // Samples still waiting for the next event were for the watches that
-      // just stopped: a shake heard before a new listener came mustn't reach
-      // it.
-      self.batch.removeValue(forKey: sensor)
-      // A shake begun for the last listener can't be finished for the next.
-      if sensor == "shake" { self.shakes = ShakeDetector() }
+      guard let sensor = self.gates.remove(Int(id)) else { return }
+      if !self.gates.watches(sensor) {
+        // Samples still waiting for the next event were for the watches
+        // that just stopped.
+        self.batch.removeValue(forKey: sensor)
+        // A shake begun for the last listener can't be finished for the next.
+        if sensor == "shake" { self.shakes = ShakeDetector() }
+      }
       self.apply()
     }
   }
@@ -155,9 +161,10 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
       ) { [weak self] _ in
         self?.queue.async {
           self?.inBackground = true
-          // Samples from before the app left aren't sent after it, and
-          // aren't half of a shake with one after it either.
+          // Samples from before the app left aren't sent after it, held or
+          // not, and aren't half of a shake with one after it either.
           self?.batch.removeAll()
+          self?.gates.dropHeld()
           self?.shakes = ShakeDetector()
           self?.apply()
         }
@@ -176,11 +183,14 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
   /// Runs each piece of hardware at the shortest interval anything asks of
   /// it, or stops it. On the queue.
   private func apply() {
-    let wanted = inBackground ? [:] : requested
+    /// The interval a sensor's watches want, in seconds.
+    let wanted = { (sensor: String) -> TimeInterval? in
+      self.inBackground ? nil : self.gates.interval(sensor).map { $0 / 1000 }
+    }
 
     // The accelerometer serves the acceleration and the shakes.
-    var accelerometer = wanted["acceleration"]
-    if wanted["shake"] != nil {
+    var accelerometer = wanted("acceleration")
+    if !inBackground, gates.watches("shake") {
       accelerometer = min(accelerometer ?? Self.shakeInterval, Self.shakeInterval)
     }
     if accelerometer != accelerometerInterval {
@@ -198,7 +208,7 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
     // the rotation rate (without the gyroscope's drift) and the attitude.
     // Its yaw counts from where the phone faced when it started, without the
     // magnetometer, as Android's game rotation vector does.
-    let motion = [wanted["rotation"], wanted["orientation"]].compactMap { $0 }.min()
+    let motion = [wanted("rotation"), wanted("orientation")].compactMap { $0 }.min()
     if let interval = motion, deviceMotionInterval != nil, manager.isDeviceMotionActive {
       // Already running: only the rate changes. A restart would take the
       // phone's heading now as the new zero of .xArbitraryZVertical, and a
@@ -220,7 +230,7 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
       }
     }
 
-    let heading = wanted["heading"] != nil
+    let heading = wanted("heading") != nil
     if heading != headingOn {
       headingOn = heading
       DispatchQueue.main.async { self.setHeading(on: heading) }
@@ -234,7 +244,7 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
     if on {
       let manager = locationManager ?? CLLocationManager()
       manager.delegate = self
-      // A new heading for each degree it turns: the runtime throttles to the
+      // A new heading for each degree it turns: the gates space them by each
       // watch's interval, and a phone held still reports nothing.
       manager.headingFilter = 1
       locationManager = manager
@@ -257,8 +267,8 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
     queue.async {
       // One that came as the app went to the background, before the
       // heading stopped.
-      guard !self.inBackground, self.keep("heading", at: t) else { return }
-      self.add("heading", [t, magnetic, trueHeading, accuracy])
+      guard !self.inBackground else { return }
+      self.offer("heading", [t, magnetic, trueHeading, accuracy])
     }
   }
 
@@ -273,23 +283,23 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
     // both.
     let g = -9.80665
     let (x, y, z) = (data.acceleration.x * g, data.acceleration.y * g, data.acceleration.z * g)
-    if requested["acceleration"] != nil, keep("acceleration", at: t) {
-      add("acceleration", [t, x, y, z])
-    }
-    if requested["shake"] != nil, shakes.add(t, x, y, z) {
-      add("shake", [t])
+    if gates.watches("acceleration") { offer("acceleration", [t, x, y, z]) }
+    if gates.watches("shake"), shakes.add(t, x, y, z) {
+      // For the handlers listening now: one that starts later isn't sent a
+      // shake heard before it.
+      for id in gates.ids("shake") { add("shake", [Double(id), t]) }
     }
   }
 
   private func deviceMotion(_ data: CMDeviceMotion) {
     guard !inBackground else { return }
     let t = clock.milliseconds(data.timestamp)
-    if requested["rotation"] != nil, keep("rotation", at: t) {
+    if gates.watches("rotation") {
       let rate = data.rotationRate
-      add("rotation", [t, rate.x, rate.y, rate.z])
+      offer("rotation", [t, rate.x, rate.y, rate.z])
     }
-    if requested["orientation"] != nil, keep("orientation", at: t) {
-      add("orientation", [t] + Self.deviceToEarth(data))
+    if gates.watches("orientation") {
+      offer("orientation", [t] + Self.deviceToEarth(data))
     }
   }
 
@@ -310,18 +320,36 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
     return dot(transposed) >= dot(asIs) ? transposed : asIs
   }
 
-  /// Whether a sensor's sample at `t` is due, by the interval it was started
-  /// at, allowing a little early for the sensor's jitter. Marks it kept.
-  private func keep(_ sensor: String, at t: Double) -> Bool {
-    guard let interval = requested[sensor] else { return false }
-    // The runtime's own rule (`due()` in motion.ts): a sample up to a quarter
-    // of the interval early, 4 ms at most, counts. A wider one here would
-    // pass samples the runtime then skips, halving a watch's rate.
-    let ms = interval * 1000
-    if let last = lastSample[sensor], t - last < ms - min(4, ms / 4) { return false }
-    lastSample[sensor] = t
-    return true
+  /// Hands a sample, its time first, to each watch of the sensor it's due
+  /// for, and holds it for the others (see `MotionGates`).
+  private func offer(_ sensor: String, _ sample: [Double]) {
+    let (due, held) = gates.offer(sensor, sample, now: Self.now())
+    for id in due { add(sensor, [Double(id)] + sample) }
+    for id in held where !awaiting.contains(id) { settle(id) }
   }
+
+  /// Sends a gate's held sample if nothing newer has come for an interval,
+  /// or waits until then, and looks again: a newer one may have replaced it.
+  private func settle(_ id: Int) {
+    switch gates.settle(id, now: Self.now()) {
+    case .none: break
+    case .wait(let ms):
+      awaiting.insert(id)
+      queue.asyncAfter(deadline: .now() + ms / 1000) { [weak self] in
+        guard let self else { return }
+        self.awaiting.remove(id)
+        // The app left: the held sample was dropped with it.
+        guard !self.inBackground else { return }
+        self.settle(id)
+      }
+    case .send(let sensor, let sample):
+      add(sensor, [Double(id)] + sample)
+    }
+  }
+
+  /// Milliseconds on the uptime, the clock the timers wait on, for when a
+  /// held sample came.
+  private static func now() -> Double { ProcessInfo.processInfo.systemUptime * 1000 }
 
   /// Adds a sample to the next event, which goes at most every 16 ms.
   private func add(_ sensor: String, _ values: [Double]) {
@@ -339,6 +367,109 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
     let sent = batch
     batch = [:]
     context?.sendGlobalEvent(Self.event, withParams: [sent])
+  }
+}
+
+/// Each watch's gate and each shake handler's (issue #1021), so a watch's
+/// samples don't depend on what else watches its sensor:
+///
+/// - A watch gets a sample once its own interval has passed since the last
+///   it got, by the samples' times, with the runtime's rule (`due()` in
+///   motion.ts): up to a quarter of the interval early, 4 ms at most, counts.
+///   A watch slower than another beside it gets each sample it would alone,
+///   rather than what's left after the faster one's spacing.
+/// - A gate is made when its watch starts, so it never takes a sample
+///   measured before: one already in the next event isn't tagged for it.
+/// - A sample that comes too soon is held. If nothing newer comes within the
+///   watch's interval of it, it's sent then (`settle`), with its own time:
+///   iOS reports a heading only as it turns by a degree, and the watch would
+///   otherwise stay on the reading before until the phone moved again.
+///
+/// Kotlin's `MotionGates` in the Android shell is the same.
+struct MotionGates {
+  private struct Gate {
+    let sensor: String
+    /// Milliseconds between samples; 0 for a shake handler.
+    let interval: Double
+    /// The time of the last sample sent.
+    var last: Double?
+    /// The latest sample held back as too soon, its time first, and when it
+    /// came by `now`.
+    var held: (sample: [Double], at: Double)?
+  }
+
+  /// What `settle` finds for a gate.
+  enum Settled: Equatable {
+    /// Nothing held.
+    case none
+    /// Wait this many milliseconds and look again.
+    case wait(Double)
+    /// Send this sample of this sensor now.
+    case send(String, [Double])
+  }
+
+  private var gates: [Int: Gate] = [:]
+
+  mutating func add(_ id: Int, _ sensor: String, interval: Double) {
+    gates[id] = Gate(sensor: sensor, interval: interval)
+  }
+
+  /// Removes a gate, and says which sensor it was for.
+  @discardableResult
+  mutating func remove(_ id: Int) -> String? { gates.removeValue(forKey: id)?.sensor }
+
+  func watches(_ sensor: String) -> Bool { gates.values.contains { $0.sensor == sensor } }
+
+  /// The ids of the sensor's gates, oldest first.
+  func ids(_ sensor: String) -> [Int] {
+    gates.filter { $0.value.sensor == sensor }.keys.sorted()
+  }
+
+  /// The shortest interval the sensor's gates want, the rate to run it at.
+  func interval(_ sensor: String) -> Double? {
+    gates.values.filter { $0.sensor == sensor }.map(\.interval).min()
+  }
+
+  /// Offers a sample, its time first, that came at `now`, to each of the
+  /// sensor's gates: the ids it's due for, oldest first, which take it as
+  /// their last, and those that held it, whose `settle` sends it later.
+  mutating func offer(_ sensor: String, _ sample: [Double], now: Double) -> (
+    due: [Int], held: [Int]
+  ) {
+    var due: [Int] = []
+    var held: [Int] = []
+    for id in ids(sensor) {
+      let gate = gates[id]!
+      if let last = gate.last, sample[0] - last < gate.interval - min(4, gate.interval / 4) {
+        gates[id]!.held = (sample, now)
+        held.append(id)
+      } else {
+        gates[id]!.last = sample[0]
+        gates[id]!.held = nil
+        due.append(id)
+      }
+    }
+    return (due, held)
+  }
+
+  /// What's to do at `now` with a gate's held sample: it's sent once an
+  /// interval has passed since it came with nothing newer, which would have
+  /// replaced it or, being due, taken its place. Sent, its time is the
+  /// gate's last: the sensor was quiet for an interval after it, so the next
+  /// sample is due as it comes.
+  mutating func settle(_ id: Int, now: Double) -> Settled {
+    guard let gate = gates[id], let held = gate.held else { return .none }
+    let wait = held.at + gate.interval - now
+    // A timer can fire a hair early by this clock.
+    if wait > 1 { return .wait(wait) }
+    gates[id]!.held = nil
+    gates[id]!.last = held.sample[0]
+    return .send(gate.sensor, held.sample)
+  }
+
+  /// Drops every held sample: the app left, and none is sent after.
+  mutating func dropHeld() {
+    for id in gates.keys { gates[id]!.held = nil }
   }
 }
 

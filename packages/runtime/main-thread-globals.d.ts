@@ -623,8 +623,11 @@ interface ResponseInit {
 }
 
 /**
- * A request's or response's body. The whole body arrives at once, so
- * `body` yields one chunk. There's no `formData()`.
+ * A request's or response's body. A response's `body` yields its chunks as
+ * they arrive only when the request asked for them when it was sent: it
+ * accepts `text/event-stream`, say, or the app's `provideFetchStreaming()`
+ * picks it. Otherwise the whole body arrives at once, as one chunk. There's no
+ * `formData()`.
  */
 interface Body {
   readonly body: ReadableStream<Uint8Array<ArrayBuffer>> | null;

@@ -13,6 +13,7 @@ const CODES: Record<string, number> = {
   AbortError: 20,
   QuotaExceededError: 22,
   TimeoutError: 23,
+  DataCloneError: 25,
 };
 
 /**

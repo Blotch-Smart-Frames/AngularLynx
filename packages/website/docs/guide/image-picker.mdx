@@ -148,11 +148,11 @@ With `source: 'camera'`:
 
 Closing the picker isn't an error: `pick()` resolves with `null`. It rejects with an `ImagePickerError`, whose `code` says why:
 
-| `code`        | When                                                                                            |
-| ------------- | ----------------------------------------------------------------------------------------------- |
-| `unavailable` | The host has no photo picker, or the app or device has no camera. See below                     |
-| `denied`      | The person didn't let the app use the camera. They can change that in the app's settings        |
-| `failed`      | The picker couldn't open, one was already open, or the picked photo couldn't be read or decoded |
+| `code`        | When                                                                                                                                                                                      |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unavailable` | The host has no photo picker, or the app or device has no camera. See below                                                                                                               |
+| `denied`      | The person didn't let the app use the camera. They can change that in the app's settings, which [`openAppSettings()`](/api/angular-lynx/sharing/linking#lynxlinkingopenappsettings) opens |
+| `failed`      | The picker couldn't open, one was already open, or the picked photo couldn't be read or decoded                                                                                           |
 
 - **Only some hosts have a photo picker:** the apps `--platform` builds (`ng build` or `ng serve`), and the web preview.
 - **For the camera, `unavailable` also means** an app without `permissions.camera`, or a device without a camera, such as the iOS Simulator.

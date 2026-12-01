@@ -260,6 +260,19 @@ export const m = 'Not a Blob';`;
     expect(enableOnDemand(prose, '/app/src/m.ts')).toBe(prose);
   });
 
+  it('gives structuredClone and EventTarget to a module that names each', () => {
+    for (const [code, enable] of [
+      [
+        `export const copy = (v) => structuredClone(v);`,
+        'ɵenableStructuredClone',
+      ],
+      [`export class Store extends EventTarget {}`, 'ɵenableEventTarget'],
+      [`export const t = new EventTarget();`, 'ɵenableEventTarget'],
+    ] as const) {
+      expect(enableOnDemand(code, '/app/src/x.ts')).toBe(calls(enable) + code);
+    }
+  });
+
   it('gives getRandomValues to a module that names it', () => {
     for (const code of [
       `export const id = () => crypto.getRandomValues(new Uint8Array(16));`,
@@ -605,6 +618,8 @@ describe('the globals Angular’s packages name', () => {
         'ɵɵdeferPrefetchOnViewport',
       ],
       '@angular/localize/_localize-chunk.mjs': ['TextEncoder'],
+      // TestBed, which only tests load, and they run where there's one.
+      '@angular/core/testing.mjs': ['EventTarget'],
     });
   });
 

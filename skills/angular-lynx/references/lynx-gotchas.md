@@ -233,7 +233,7 @@ Or add ready-made controls with `npx @blotch/dolan add <name>`: `checkbox`, `rad
 
 ### No `window.open`, `location` or `<a href>`
 
-Open links with `LynxLinking`: `openURL()` for the browser, mail or another app, `openInApp()` for a browser sheet over the app, `canOpenURL()` to check first (declare other apps' schemes in `canOpenURLSchemes`). Only the `--platform` apps (`ng build` and `ng serve`) have its native module; Lynx Explorer rejects with `unavailable`. See [http-requests.md](http-requests.md).
+Open links with `LynxLinking`: `openURL()` for the browser, mail or another app, `openInApp()` for a browser sheet over the app, `canOpenURL()` to check first (declare other apps' schemes in `canOpenURLSchemes`), `openAppSettings()` for the app's own page in Settings once the system no longer asks for a permission. Only the `--platform` apps (`ng build` and `ng serve`) have its native module; Lynx Explorer rejects with `unavailable`. See [http-requests.md](http-requests.md).
 
 ### HTTP needs absolute URLs
 

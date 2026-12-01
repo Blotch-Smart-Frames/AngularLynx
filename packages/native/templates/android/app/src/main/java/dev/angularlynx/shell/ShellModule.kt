@@ -37,6 +37,12 @@ import com.lynx.tasm.LynxEnv
  * released about a screen's worth of elements and the app has settled
  * (`collect-garbage.ts` in `packages/runtime`).
  *
+ * `setColorScheme(scheme)` takes the app's own choice (the runtime's
+ * `LynxTheme.setColorScheme()`): `light` or `dark` has Lynx answer
+ * `prefers-color-scheme` in the media queries it evaluates itself with that
+ * whatever the phone says, and `system` with the phone's again (see
+ * MainActivity.colorScheme()).
+ *
  * `hideSplashScreen` lets the splash screen go, which MainActivity keeps up
  * until the app's first screen is ready. The runtime's LynxSplashScreen
  * calls it.
@@ -83,6 +89,7 @@ class ShellModule(context: Context, param: Any?) : LynxModule(context, param) {
 
     interface Host {
         fun setBackHandlerEnabled(enabled: Boolean)
+        fun setColorScheme(scheme: String)
         fun hideSplashScreen()
         fun markFullyDrawn()
     }
@@ -90,6 +97,12 @@ class ShellModule(context: Context, param: Any?) : LynxModule(context, param) {
     @LynxMethod
     fun setBackHandlerEnabled(enabled: Boolean) {
         main.post { host.setBackHandlerEnabled(enabled) }
+    }
+
+    // Lynx takes a new color scheme only on the UI thread.
+    @LynxMethod
+    fun setColorScheme(scheme: String) {
+        main.post { host.setColorScheme(scheme) }
     }
 
     @LynxMethod

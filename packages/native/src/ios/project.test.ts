@@ -565,6 +565,34 @@ describe('iosGenerator', () => {
     expect(controller).not.toContain('MotionModule.self');
   });
 
+  it("gives Lynx the color scheme, the app's own choice over the phone's", () => {
+    iosGenerator.configure(dir, app(), dir);
+    const controller = readFileSync(
+      path.join(dir, 'App/LynxViewController.swift'),
+      'utf8',
+    );
+    // From the first frame, for the media queries Lynx evaluates itself.
+    expect(controller).toContain('builder.colorScheme = self.builtColorScheme');
+    // On every switch, before and since iOS 17, and after a load, which gives
+    // the new engine the scheme the LynxView was built with.
+    expect(controller.match(/applyColorScheme\(\)\n/g)?.length).toBe(4);
+    expect(controller).toContain('appliedColorScheme = builtColorScheme');
+    // Lynx's updateColorScheme:, as Swift imports it.
+    expect(controller).toContain('lynxView?.update(scheme)');
+    // A reload starts from the phone's again, as the runtime does.
+    expect(controller).toContain('self?.colorSchemeOverride = nil');
+    // The module reaches the controller through its param.
+    expect(controller).toContain(
+      'config.register(ShellModule.self, param: AngularLynxPluginHost(self))',
+    );
+    const module = readFileSync(
+      path.join(dir, 'App/ShellModule.swift'),
+      'utf8',
+    );
+    expect(module).toContain('"setColorScheme": NSStringFromSelector');
+    expect(module).toContain('host?.setColorScheme(scheme)');
+  });
+
   it("keeps the barcode scanner's module only with the camera permission", () => {
     const module = path.join(dir, IOS_BARCODE_SCANNER_SOURCE);
     // In the template, so a renamed file can't stay in every app unnoticed.

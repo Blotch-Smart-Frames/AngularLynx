@@ -8,6 +8,14 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
   /// The font scale the LynxView was built with, which Lynx gives each engine
   /// it sets up (see lynxView(_:didLoadFinishedWithUrl:)).
   private var builtFontScale: CGFloat = 1
+  /// The color scheme Lynx answers `prefers-color-scheme` with, in the media
+  /// queries it evaluates itself: the phone's, unless the app chose light or
+  /// dark (ShellModule's setColorScheme). The one the LynxView was built
+  /// with, which Lynx gives each engine it sets up, as it does the font
+  /// scale, and the one last given to it.
+  private var colorSchemeOverride: LynxColorScheme?
+  private var builtColorScheme: LynxColorScheme = .light
+  private var appliedColorScheme: LynxColorScheme = .light
   private var lastViewport: CGRect = .zero
   /// The window's size, as Lynx last heard it: the screen's, which the
   /// LynxView is built with, until layoutLynxView finds the view in its window.
@@ -188,7 +196,8 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     config.register(AssetsModule.self)
     // The full collections the runtime asks for after screens go
     // (ShellModule).
-    config.register(ShellModule.self)
+    // Its param reaches this controller, for the app's color scheme.
+    config.register(ShellModule.self, param: AngularLynxPluginHost(self))
     // The shortcuts the person runs from Siri, Spotlight or the Shortcuts
     // app, which LynxShortcuts takes (ShortcutsModule).
     config.register(ShortcutsModule.self)
@@ -200,6 +209,8 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     // present a screen from.
     AngularLynxPlugins.register(in: config, host: self)
     builtFontScale = textScale()
+    builtColorScheme = colorScheme()
+    appliedColorScheme = builtColorScheme
     let lynxView = LynxView { builder in
       builder.config = config
       // Lynx's engine thread, which runs the main thread's JavaScript (the
@@ -221,6 +232,9 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
       // scale only `sp` lengths by it, which the page's root font size is
       // written in, so every rem grows with it and a px size doesn't.
       builder.fontScale = self.builtFontScale
+      // The phone's light or dark, from the first frame, for the media
+      // queries Lynx evaluates itself (see colorScheme()).
+      builder.colorScheme = self.builtColorScheme
       builder.enableGenericResourceFetcher = .true
       builder.genericResourceFetcher = fetcher
       builder.templateResourceFetcher = fetcher
@@ -247,6 +261,9 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     // over it.
     SplashScreen.shared.show(over: view)
     DevServer.shared.attach(to: view) { [weak self] in
+      // A new app starts from the phone's color scheme, as the runtime does,
+      // until it chooses one itself.
+      self?.colorSchemeOverride = nil
       self?.lynxView?.loadTemplate(fromURL: templateURL, initData: nil)
     }
 
@@ -255,6 +272,7 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if #available(iOS 17.0, *) {
       registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
         (controller: LynxViewController, _: UITraitCollection) in
+        controller.applyColorScheme()
         controller.lynxView?.updateGlobalProps(with: controller.globalProps())
       }
     }
@@ -329,12 +347,47 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
   /// A load sets up a new engine, as the development build's reload does, and
   /// Lynx gives it the font scale the LynxView was built with: updateFontScale
   /// doesn't change that. So a size chosen since then would be lost on reload
-  /// while `textScale` kept it; give the new page the current scale.
+  /// while `textScale` kept it; give the new page the current scale. The
+  /// same goes for the color scheme.
   func lynxView(_ view: LynxView!, didLoadFinishedWithUrl url: String!) {
     let scale = textScale()
     if scale != builtFontScale {
       view.updateFontScale(scale)
     }
+    appliedColorScheme = builtColorScheme
+    applyColorScheme()
+  }
+
+  /// The app's own choice, from ShellModule: `light` or `dark` whatever the
+  /// phone says, or `system` to follow it again. On the main thread.
+  func setColorScheme(_ scheme: String) {
+    switch scheme {
+    case "light": colorSchemeOverride = .light
+    case "dark": colorSchemeOverride = .dark
+    default: colorSchemeOverride = nil
+    }
+    applyColorScheme()
+  }
+
+  /// Lynx has no `prefers-color-scheme` of its own to read: it answers the
+  /// media queries it evaluates itself, those that combine the color scheme
+  /// with another condition (the build turns one on the color scheme alone
+  /// into `page.dark` rules), from the scheme the host gives it, which is
+  /// light unless the host says otherwise. The app's own choice wins over
+  /// the phone's, as it does for the `dark` class.
+  private func colorScheme() -> LynxColorScheme {
+    if let colorSchemeOverride { return colorSchemeOverride }
+    return traitCollection.userInterfaceStyle == .dark ? .dark : .light
+  }
+
+  /// Gives Lynx the color scheme, only when it changes: Lynx resolves the
+  /// page's styles again for each.
+  private func applyColorScheme() {
+    let scheme = colorScheme()
+    guard scheme != appliedColorScheme else { return }
+    appliedColorScheme = scheme
+    // Lynx's updateColorScheme:, which Swift imports as update(_:).
+    lynxView?.update(scheme)
   }
 
   /// How much larger than the default the user's Dynamic Type size draws body
@@ -361,6 +414,7 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if #unavailable(iOS 17.0),
       traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection)
     {
+      applyColorScheme()
       lynxView?.updateGlobalProps(with: globalProps())
     }
   }

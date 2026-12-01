@@ -4,8 +4,10 @@ import { type LynxElement, scheduleSettleFlush } from '../lynx-element';
 import {
   appearanceOf,
   colorSchemeChanges,
+  colorSchemePreference,
   watchBrowserColorScheme,
 } from '../theme/color-scheme';
+import { tellShellColorScheme } from '../theme/shell-color-scheme';
 
 /** The class the page has while the app is drawn dark. */
 export const DARK_CLASS = 'dark';
@@ -47,6 +49,10 @@ const windowOf = (page: LynxElement): Window | undefined => {
  * new theme when the phone switches, and the web preview follows the
  * browser's preference.
  *
+ * It also tells the shell the app's own choice (tellShellColorScheme), so the
+ * media queries Lynx evaluates itself follow the same appearance as the
+ * class.
+ *
  * A change arrives outside change detection, so nothing else would flush the
  * new class to the screen: scheduleSettleFlush() does.
  *
@@ -61,7 +67,9 @@ export const followColorScheme = (page: LynxElement): void => {
       typeof lynx !== 'undefined' ? lynx.__globalProps : undefined,
     ) === 'dark';
   page.setRuntimeClass(DARK_CLASS, dark());
+  tellShellColorScheme(colorSchemePreference());
   following = merge(globalDataUpdates, colorSchemeChanges).subscribe(() => {
+    tellShellColorScheme(colorSchemePreference());
     // Most global props updates leave the theme as it was, such as new
     // safe-area insets: only a change is worth a flush.
     if (page.setRuntimeClass(DARK_CLASS, dark())) scheduleSettleFlush();

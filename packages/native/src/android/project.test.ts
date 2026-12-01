@@ -1215,6 +1215,36 @@ describe('androidGenerator', () => {
     );
   });
 
+  it("gives Lynx the color scheme, the app's own choice over the phone's", () => {
+    androidGenerator.configure(dir, app(), dir);
+    const shell = (file: string) =>
+      readFileSync(
+        path.join(dir, 'app/src/main/java/dev/angularlynx/shell', file),
+        'utf8',
+      );
+    const activity = shell('MainActivity.kt');
+    // From the first frame, for the media queries Lynx evaluates itself.
+    expect(activity).toContain('setColorScheme(builtColorScheme)');
+    // On every switch, and after a load, which gives the new engine the
+    // scheme the LynxView was built with.
+    expect(activity).toMatch(
+      /override fun onConfigurationChanged[\s\S]*?applyColorScheme\(newConfig\)/,
+    );
+    expect(activity).toMatch(
+      /override fun onLoadSuccess\(\) \{[\s\S]*?appliedColorScheme = builtColorScheme\s+applyColorScheme\(/,
+    );
+    expect(activity).toContain('colorSchemeOverride?.let { return it }');
+    expect(activity).toContain('lynxView.updateColorScheme(scheme)');
+    // A reload starts from the phone's again, as the runtime does.
+    expect(activity).toMatch(
+      /DevServer\.register\(this\) \{\s+colorSchemeOverride = null/,
+    );
+    // Lynx takes it only on the UI thread.
+    expect(shell('ShellModule.kt')).toContain(
+      'main.post { host.setColorScheme(scheme) }',
+    );
+  });
+
   it("keeps Android's focus highlight off the page", () => {
     androidGenerator.configure(dir, app(), dir);
     const activity = readFileSync(

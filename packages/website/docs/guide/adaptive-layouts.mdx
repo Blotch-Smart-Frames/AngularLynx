@@ -81,7 +81,7 @@ Lynx 4 supports CSS media queries, and the build turns them on. A `@media (min-w
 }
 ```
 
-`@media (prefers-color-scheme: dark)` and Tailwind's `dark:` on their own are turned into rules the page's appearance switches, so they follow `LynxTheme`. A query that asks for a color scheme and something else, such as `(prefers-color-scheme: dark) and (min-width: 600px)`, is left to Lynx, which answers the color scheme with light: see [Dark mode](/guide/dark-mode).
+`@media (prefers-color-scheme: dark)` and Tailwind's `dark:` on their own are turned into rules the page's appearance switches, so they follow `LynxTheme`. A query that asks for a color scheme and something else, such as `(prefers-color-scheme: dark) and (min-width: 600px)`, is left to Lynx, which answers the color scheme from the app's appearance in the apps `ng build --platform` makes: see [Dark mode](/guide/dark-mode).
 
 ## What changes the size
 

@@ -1343,6 +1343,7 @@ describe('unit-test builder', () => {
       'config',
       'environment',
       'intl',
+      'intlChecks',
       'multiTouch',
       'backgroundTreeShaking',
       'eagerImports',

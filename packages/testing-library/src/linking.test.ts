@@ -58,7 +58,7 @@ class HelpLinks {
   selector: 'bluetooth-refused',
   imports: [LYNX_ELEMENTS],
   template: `
-    <view (bindtap)="openSettings()"><text>Open Settings</text></view>
+    <view (click)="openSettings()"><text>Open Settings</text></view>
     <text>{{ status() }}</text>
   `,
 })

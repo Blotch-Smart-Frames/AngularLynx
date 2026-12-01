@@ -1042,7 +1042,9 @@ describe('androidGenerator', () => {
     expect(kotlin).toContain('fun showChildren(container: ViewGroup)');
     expect(kotlin).toContain('fun returnChildren()');
     expect(kotlin).toContain('HostedTouchEventDispatcher(host.lynxContext)');
-    expect(kotlin).toContain('dispatcher.onTouchEvent(ev, host)');
+    expect(kotlin).toContain(
+      'dispatchOnPage(ev) { dispatcher.onTouchEvent(ev, host) }',
+    );
     expect(kotlin).toContain('host.layoutChildren()');
     expect(kotlin).toContain('override fun handleLayout()');
     const back = kotlin.slice(kotlin.indexOf('fun returnChildren()'));
@@ -1172,6 +1174,55 @@ describe('androidGenerator', () => {
     // UP or CANCEL, so it leaves then.
     expect(frame).toContain(
       'if (!handled && action == MotionEvent.ACTION_DOWN) dispatcher.endTouch()',
+    );
+  });
+
+  it("gives a hosted child's touches their places on the page and in the child", () => {
+    androidGenerator.configure(dir, app(), dir);
+    // The frame's coordinates are the element's own, but Lynx sends the
+    // event's as pageX and pageY, and takes the target's place on the page
+    // away from them for x and y: pageX was measured from the element, and x
+    // was off by the element's place. The frame moves the event by the
+    // element's place as Lynx measures it, and the element hit-tests from its
+    // own top left meanwhile, so the touch still reaches the right child.
+    const kotlin = readFileSync(
+      path.join(
+        dir,
+        'app/src/main/java/dev/angularlynx/shell/HostElementUI.kt',
+      ),
+      'utf8',
+    );
+    const onPage = kotlin.slice(
+      kotlin.indexOf('private inline fun <T> dispatchOnPage('),
+    );
+    const body = onPage.slice(0, onPage.indexOf('\n        }\n'));
+    // Measured as Lynx measures a target's place for x and y, so taking a
+    // child's away leaves the touch's place in the child.
+    expect(body).toContain('LynxUIHelper.convertRectFromUIToRootUI(');
+    expect(body).toContain('host.touchOrigin = PointF(place.left, place.top)');
+    expect(body).toContain('ev.offsetLocation(place.left, place.top)');
+    // Moved back, even if the dispatch throws: the views in the frame get
+    // the event next, in the frame's coordinates.
+    expect(body).toMatch(
+      /\} finally \{\s*ev\.offsetLocation\(-place\.left, -place\.top\)\s*host\.touchOrigin = null/,
+    );
+    expect(kotlin).toContain(
+      'dispatchOnPage(ev) { dispatcher.blockNativeEvent(ev) }',
+    );
+    // It measures the slide from where the DOWN it was given went down.
+    expect(kotlin).toContain(
+      'dispatchOnPage(ev) { dispatcher.consumeSlideEvent(ev) }',
+    );
+    // Only while the frame dispatches: the page's dispatcher hit-tests the
+    // element from its parent, in the element's own coordinates.
+    expect(kotlin).toContain(
+      'override fun hitTest(x: Float, y: Float, ignoreUserInteraction: Boolean): EventTarget',
+    );
+    expect(kotlin).toContain(
+      'val origin = touchOrigin ?: return super.hitTest(x, y, ignoreUserInteraction)',
+    );
+    expect(kotlin).toContain(
+      'return super.hitTest(x - origin.x, y - origin.y, ignoreUserInteraction)',
     );
   });
 

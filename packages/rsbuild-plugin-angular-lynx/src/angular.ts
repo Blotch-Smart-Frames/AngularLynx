@@ -1023,8 +1023,14 @@ export const applyAngularRules = async (
     }
     // What it uses of Intl, from the device bundle, on either thread: the
     // web bundle runs in a browser, which has Intl.
+    // Each thread's copy apart, as aggressive background tree shaking can
+    // drop a use the main thread's keeps.
     if (context.environment.name === 'lynx') {
-      intlUsage?.record(context.resourcePath, code);
+      intlUsage?.record(
+        context.resourcePath,
+        background ? LAYERS.BACKGROUND : LAYERS.MAIN_THREAD,
+        code,
+      );
     }
     return map ? { code, map: JSON.stringify(map) } : { code };
   };

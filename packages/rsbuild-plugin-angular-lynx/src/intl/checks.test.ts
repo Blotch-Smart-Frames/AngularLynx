@@ -350,13 +350,19 @@ describe('findIntlUses', () => {
 });
 
 describe('createIntlUsageCollector', () => {
-  it('gathers the uses of the files given, with the files that make each', () => {
+  const main = (file: string) => ({ file, layer: 'main' });
+
+  it('gathers the uses of the modules given, with the files that make each', () => {
     const collector = createIntlUsageCollector();
-    collector.record('/app/src/a.ts', `new Intl.PluralRules('en');`);
-    collector.record('/app/src/b.ts', `new Intl.PluralRules('fr');`);
-    collector.record('/app/src/c.ts', `new Intl.ListFormat('en');`);
+    collector.record('/app/src/a.ts', 'main', `new Intl.PluralRules('en');`);
+    collector.record('/app/src/b.ts', 'main', `new Intl.PluralRules('fr');`);
+    collector.record('/app/src/c.ts', 'main', `new Intl.ListFormat('en');`);
     expect(
-      collector.usesIn(['/app/src/a.ts', '/app/src/b.ts', '/app/src/d.ts']),
+      collector.usesIn([
+        main('/app/src/a.ts'),
+        main('/app/src/b.ts'),
+        main('/app/src/d.ts'),
+      ]),
     ).toEqual([
       {
         name: 'Intl.PluralRules',
@@ -366,11 +372,32 @@ describe('createIntlUsageCollector', () => {
     ]);
   });
 
-  it('replaces what a module said when it’s recorded again', () => {
+  it('replaces what a module said when it’s recorded again on its thread', () => {
     const collector = createIntlUsageCollector();
-    collector.record('/app/src/a.ts', `new Intl.PluralRules('en');`);
-    collector.record('/app/src/a.ts', `export const a = 1;`);
-    expect(collector.usesIn(['/app/src/a.ts'])).toEqual([]);
+    collector.record('/app/src/a.ts', 'main', `new Intl.PluralRules('en');`);
+    collector.record('/app/src/a.ts', 'main', `export const a = 1;`);
+    expect(collector.usesIn([main('/app/src/a.ts')])).toEqual([]);
+  });
+
+  it('keeps what each thread’s copy of a module uses, whichever comes last', () => {
+    // With backgroundTreeShaking: 'aggressive', the background copy can drop
+    // a module-level use the main thread's copy keeps.
+    const collector = createIntlUsageCollector();
+    const file = '/app/src/a.ts';
+    collector.record(file, 'main', `new Intl.PluralRules('en');`);
+    collector.record(file, 'background', `export const a = 1;`);
+    const both = [main(file), { file, layer: 'background' }];
+    expect(collector.usesIn(both)).toEqual([
+      { name: 'Intl.PluralRules', apis: ['PluralRules'], files: [file] },
+    ]);
+    // A use both copies make names the file once.
+    collector.record(file, 'background', `new Intl.PluralRules('fr');`);
+    expect(collector.usesIn(both)).toEqual([
+      { name: 'Intl.PluralRules', apis: ['PluralRules'], files: [file] },
+    ]);
+    // Only the copies the bundle has count.
+    collector.record(file, 'main', `export const a = 1;`);
+    expect(collector.usesIn([main(file)])).toEqual([]);
   });
 
   it('leaves out the polyfills and AngularLynx’s own packages', () => {
@@ -382,16 +409,16 @@ describe('createIntlUsageCollector', () => {
       path.join(PACKAGES_DIR, 'runtime/dist/index.mjs'),
     ];
     for (const file of files) {
-      collector.record(file, `new Intl.PluralRules('en');`);
+      collector.record(file, 'main', `new Intl.PluralRules('en');`);
     }
-    expect(collector.usesIn(files)).toEqual([]);
+    expect(collector.usesIn(files.map(main))).toEqual([]);
   });
 
   it('counts other packages', () => {
     const collector = createIntlUsageCollector();
     const file = '/app/node_modules/i18next/dist/esm/i18next.js';
-    collector.record(file, `new Intl.PluralRules('en');`);
-    expect(collector.usesIn([file])).toHaveLength(1);
+    collector.record(file, 'main', `new Intl.PluralRules('en');`);
+    expect(collector.usesIn([main(file)])).toHaveLength(1);
   });
 });
 
@@ -520,7 +547,26 @@ const module = (file: string, layer = 'main'): Module => ({
 
 describe('IntlChecksPlugin', () => {
   const collector = createIntlUsageCollector();
-  collector.record('/app/src/plural.ts', `new Intl.PluralRules('en');`);
+  collector.record('/app/src/plural.ts', 'main', `new Intl.PluralRules('en');`);
+  collector.record(
+    '/app/src/plural.ts',
+    'background',
+    `new Intl.PluralRules('en');`,
+  );
+  collector.record('/app/src/shaken.ts', 'main', `new Intl.ListFormat('en');`);
+  collector.record('/app/src/shaken.ts', 'background', `export {};`);
+
+  it('warns about a use only the main thread’s copy of a module keeps', () => {
+    const { warnings } = runPlugin(
+      [
+        module('/app/src/shaken.ts'),
+        module('/app/src/shaken.ts', 'background'),
+      ],
+      { collector },
+    );
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toContain('Intl.ListFormat');
+  });
 
   it('warns about what the bundle’s modules use, on either thread', () => {
     const { warnings, errors } = runPlugin(

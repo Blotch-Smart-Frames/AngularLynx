@@ -471,40 +471,58 @@ const isExempt = (file: string): boolean =>
   /[\\/]node_modules[\\/]\.cache[\\/]angular-lynx[\\/]intl[\\/]/.test(file) ||
   isAngularLynxPackageModule(file);
 
+/** A module as the bundle has it: its file, and the thread's layer. */
+export type BundledFile = { file: string; layer: string };
+
 /**
- * Keeps, for each module of the `lynx` environment, what it uses of `Intl`,
- * as angular.ts's transform reports them.
+ * Keeps, for each module of the `lynx` environment and each thread's copy of
+ * it, what it uses of `Intl`, as angular.ts's transform reports them.
  */
 export type IntlUsageCollector = {
   /**
-   * Records one module's code, as it's bundled. A module transformed again
-   * (a watch rebuild, or its other thread's copy) replaces what it said.
+   * Records one thread's copy of a module, as it's bundled. The copy
+   * transformed again (a watch rebuild) replaces what it said; the other
+   * thread's copy, which can keep uses this one drops (as
+   * `backgroundTreeShaking: 'aggressive'` does), is kept.
    */
-  record(file: string, code: string): void;
-  /** What the modules among `files` use, each with the files that use it. */
-  usesIn(files: Iterable<string>): IntlUsage[];
+  record(file: string, layer: string, code: string): void;
+  /**
+   * What the modules among `modules` use, on either thread, each with the
+   * files that use it.
+   */
+  usesIn(modules: Iterable<BundledFile>): IntlUsage[];
 };
 
 export const createIntlUsageCollector = (): IntlUsageCollector => {
-  const used = new Map<string, readonly IntlUse[]>();
+  // By layer, then file.
+  const used = new Map<string, Map<string, readonly IntlUse[]>>();
   return {
-    record(file, code) {
+    record(file, layer, code) {
       const key = path.normalize(file);
       if (isExempt(key)) return;
       const uses = findIntlUses(code, file);
-      if (uses.length > 0) used.set(key, uses);
-      else used.delete(key);
+      let layerUses = used.get(layer);
+      if (uses.length > 0) {
+        if (!layerUses) used.set(layer, (layerUses = new Map()));
+        layerUses.set(key, uses);
+      } else {
+        layerUses?.delete(key);
+      }
     },
-    usesIn(files) {
-      const usage = new Map<string, { use: IntlUse; files: string[] }>();
-      for (const file of new Set([...files].map((f) => path.normalize(f)))) {
-        for (const use of used.get(file) ?? []) {
-          const entry = usage.get(use.name) ?? { use, files: [] };
-          entry.files.push(file);
+    usesIn(modules) {
+      const usage = new Map<string, { use: IntlUse; files: Set<string> }>();
+      for (const { file, layer } of modules) {
+        const key = path.normalize(file);
+        for (const use of used.get(layer)?.get(key) ?? []) {
+          const entry = usage.get(use.name) ?? { use, files: new Set() };
+          entry.files.add(key);
           usage.set(use.name, entry);
         }
       }
-      return [...usage.values()].map(({ use, files }) => ({ ...use, files }));
+      return [...usage.values()].map(({ use, files }) => ({
+        ...use,
+        files: [...files],
+      }));
     },
   };
 };
@@ -615,7 +633,7 @@ export class IntlChecksPlugin {
     const { collector, level, apis, rootPath } = this.#options;
     compiler.hooks.thisCompilation.tap(PLUGIN_NAME, (compilation) => {
       compilation.hooks.finishModules.tap(PLUGIN_NAME, (modules) => {
-        const files: string[] = [];
+        const files: BundledFile[] = [];
         for (const module of modules as Iterable<BundledModule>) {
           const file = module.nameForCondition();
           if (
@@ -623,7 +641,7 @@ export class IntlChecksPlugin {
             (module.layer === LAYERS.MAIN_THREAD ||
               module.layer === LAYERS.BACKGROUND)
           ) {
-            files.push(file);
+            files.push({ file, layer: module.layer });
           }
         }
         const reports =

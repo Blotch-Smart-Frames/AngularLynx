@@ -39,8 +39,8 @@ Fail if any of these is true:
    animations, the CDK) does, where making Angular's work on Lynx would do.
 2. A new or changed public API differs from its Angular counterpart without a good reason: in its
    name, its naming pattern (`provideX()`/`withX()`/`injectX()`, `SCREAMING_CASE` tokens, no `on`
-   prefix on outputs), its shape (an NgModule instead of a provider function, a callback where
-   Angular uses a signal, an `Observable` or a `Promise`, cleanup that doesn't follow
+   prefix on outputs), its shape (an NgModule of ours instead of a provider function, a callback
+   where Angular uses a signal, an `Observable` or a `Promise`, cleanup that doesn't follow
    `DestroyRef`), or its option names and defaults. A `Lynx` prefix on our implementation of an
    Angular abstraction is fine when apps inject Angular's token.
 3. Its behavior departs from the counterpart's documented contract without a good reason:
@@ -52,9 +52,11 @@ Fail if any of these is true:
    explain: what Angular does, what AngularLynx does instead, why, and what to write. That belongs
    on the API's page under `packages/website/docs/api`, and in
    `packages/website/docs/guide/coming-from-web.mdx` when ported web code would hit it.
-6. A doc, example, spec or the public skill teaches code angular.dev no longer does (NgModules,
-   constructor injection, `*ngIf`/`*ngFor`, `@Input()`/`@Output()`, zone-based change detection),
-   or a Lynx-only way where an Angular way works, such as `(bindtap)` where `(click)` does.
+6. A doc, example, spec or the public skill teaches code angular.dev no longer does (declaring an
+   NgModule, constructor injection, `*ngIf`/`*ngFor`, `@Input()`/`@Output()`, zone-based change
+   detection), or a Lynx-only way where an Angular way works, such as `(bindtap)` where `(click)`
+   does. Importing one of Angular's own modules (`ReactiveFormsModule`) into a standalone
+   component's `imports` is fine.
 
 A good reason is one of: Lynx lacks what Angular's contract needs (a DOM, `document`, a URL bar,
 HTML parsing, a CSS feature); following Angular would make the API promise what iOS or Android

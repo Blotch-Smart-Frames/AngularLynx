@@ -107,6 +107,10 @@ export const PUBLISHABLE_PACKAGES: readonly PublishablePackage[] = [
       // provide any `ng add` actions". Every factory in collection.json is
       // also checked separately, in packages/e2e/src/check-packages.ts.
       'schematics/package.json',
+      // The preset a library shared with a web app extends, and the types of
+      // Lynx's main thread it names, both through the package's exports.
+      'tsconfig.shared.json',
+      'main-thread-globals.d.ts',
     ],
   },
   {

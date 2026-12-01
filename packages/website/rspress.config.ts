@@ -258,6 +258,7 @@ export default defineConfig({
           ],
         },
         { text: 'HTTP Requests', link: '/guide/http' },
+        { text: 'Share Code with a Web App', link: '/guide/sharing-code' },
         { text: 'Sign In with a Web Page', link: '/guide/web-sign-in' },
         { text: 'Open Links Outside the App', link: '/guide/open-links' },
         { text: 'Open the App from a Link', link: '/guide/deep-links' },

@@ -104,6 +104,8 @@ Lynx has its own CSS engine. It supports most layout CSS, but its defaults diffe
 
 Your code doesn't run in a browser. There's no DOM, so `document.querySelector` and `localStorage` don't exist, and `document.createElement` makes only canvases and images that aren't shown. AngularLynx fills in what Angular itself needs, such as `setTimeout` and `URL`, and `document:` and `window:` listeners hear touches anywhere on screen.
 
+To share stores and services with a web app, keep them in a library that TypeScript checks against what Lynx has: see [Share code with an Angular web app](/guide/sharing-code).
+
 Libraries that touch the DOM, or depend on browser APIs, won't work. That includes Angular Material and most of the CDK. Libraries that draw on a [`<canvas>`](/api/elements/canvas) work: chart and image libraries with its 2D context, and 3D libraries that draw with WebGL2, such as three.js and angular-three. [The JavaScript environment](/guide/concepts/javascript-environment) lists what's available.
 
 ## Angular feature compatibility
@@ -130,7 +132,7 @@ Libraries that touch the DOM, or depend on browser APIs, won't work. That includ
 | `@boundary` error boundaries (Angular 22.2)                         |   ✅   | [Handling errors](/guide/error-handling)                                                                                                                                          |
 | `i18n` attributes and `$localize`                                   |   ⚠️   | Translations load at runtime, not at build time. [Internationalization](/guide/i18n/)                                                                                             |
 | `@angular/animations`                                               |   ❌   | Use CSS transitions or `LynxTransition`. [Animations](/guide/animations/)                                                                                                         |
-| `HttpClient`, `httpResource`, `fetch`                               |   ⚠️   | Absolute URLs only, and no `Blob` or `FormData` bodies. [HTTP requests](/guide/http)                                                                                              |
+| `HttpClient`, `httpResource`, `fetch`                               |   ⚠️   | Absolute URLs only, and no `FormData` or stream bodies. [HTTP requests](/guide/http)                                                                                              |
 | Zone.js, `NgZone`                                                   |   ❌   |                                                                                                                                                                                   |
 | ARIA attributes                                                     |   ⚠️   | `aria-label`, `aria-hidden`, `aria-valuetext` and the common roles. Not `aria-checked` or `aria-expanded`. [Accessibility](/guide/accessibility#use-aria-attributes)              |
 | Angular Material, CDK overlays                                      |   ❌   | They render HTML. Use the [UI components](/dolan/)                                                                                                                                |

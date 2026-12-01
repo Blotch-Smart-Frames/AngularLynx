@@ -1,0 +1,169 @@
+# Share code with an Angular web app
+
+Keep your stores and services in one library that both your Angular web app and your AngularLynx app import. Extend `@blotch/angular-lynx/tsconfig.shared.json` in that library, and TypeScript flags a browser-only API before it crashes on a phone.
+
+## Set up the library
+
+Give the shared library a `tsconfig.json` of its own that extends the preset:
+
+```json title="libs/shared/tsconfig.json"
+{
+  "extends": "@blotch/angular-lynx/tsconfig.shared.json",
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "module": "ES2022",
+    "moduleResolution": "bundler"
+  },
+  "include": ["src/**/*.ts"]
+}
+```
+
+Check it with `npx tsc -p libs/shared`, and in CI.
+
+- **It only checks the library.** Each app still compiles the library's files with its own configuration, as before.
+- **The preset sets `lib` and `types`.** They hold only what Lynx's [main thread](/guide/glossary#main-thread), where Angular runs, has. TypeScript's `dom` library isn't in them, so `document`, `window` and `localStorage` are type errors.
+- **It needs `moduleResolution` set to `bundler`** (what `ng new` sets) or `node16`, so TypeScript finds the preset's types through the package's exports.
+- **`@blotch/angular-lynx` must resolve from the library's folder.** In a workspace, the AngularLynx app's dependency is enough.
+
+## Write a store
+
+A store written against the preset runs in both apps:
+
+```typescript title="libs/shared/src/todo-store.ts"
+import { HttpClient, httpResource } from '@angular/common/http';
+import {
+  computed,
+  inject,
+  Injectable,
+  InjectionToken,
+  signal,
+} from '@angular/core';
+
+export type Todo = { id: string; title: string; done: boolean };
+
+/** The server's address. Each app provides it. */
+export const API_URL = new InjectionToken<string>('API_URL');
+
+@Injectable({ providedIn: 'root' })
+export class TodoStore {
+  readonly #http = inject(HttpClient);
+  readonly #api = inject(API_URL);
+  readonly #query = signal('');
+
+  readonly todos = httpResource<Todo[]>(() => {
+    const url = new URL('/todos', this.#api);
+    url.searchParams.set('q', this.#query());
+    return url.href;
+  });
+
+  readonly remaining = computed(
+    () => this.todos.value()?.filter((todo) => !todo.done).length ?? 0,
+  );
+
+  search(query: string): void {
+    this.#query.set(query);
+  }
+
+  add(title: string) {
+    const todo: Todo = { id: crypto.randomUUID(), title, done: false };
+    return this.#http.post<Todo>(`${this.#api}/todos`, todo);
+  }
+}
+```
+
+## Use HttpClient and httpResource
+
+Each app adds `provideHttpClient()` to its own config. The library only injects `HttpClient` or calls `httpResource`, which work the same in both apps. See [HTTP requests](/guide/http).
+
+**Give every request an absolute URL.** A Lynx app has no page URL to resolve `/api/todos` against. Provide the server's address from each app, as `API_URL` above:
+
+```typescript title="src/app/app.config.ts"
+import { provideHttpClient } from '@angular/common/http';
+import { API_URL } from 'shared';
+
+export const appConfig = {
+  providers: [
+    provideHttpClient(),
+    { provide: API_URL, useValue: 'https://api.example.com' },
+  ],
+};
+```
+
+## What the library can use
+
+Everything below works on the phone and in a current browser. Where Lynx's version does less, the preset's types do less too.
+
+| API                                                                                    | On Lynx                                                                                                                             |
+| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Angular: DI, signals, `resource`, `httpResource`, `HttpClient`, RxJS                   | As on the web                                                                                                                       |
+| `console`                                                                              | `log`, `info`, `warn`, `error`, `debug`, `time`, `timeEnd`, `group`, `groupEnd`, `table` and `count`. No `trace`, `assert` or `dir` |
+| `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`                           | Return numbers. Arguments after the delay aren't passed to the callback                                                             |
+| `requestAnimationFrame`, `requestIdleCallback`, `queueMicrotask`                       | `requestIdleCallback` takes no options                                                                                              |
+| `URL`, `URLSearchParams`                                                               | As on the web, with `URL.createObjectURL()` for a `Blob`                                                                            |
+| `AbortController`, `AbortSignal`                                                       | No `AbortSignal.timeout()`, `any()` or `abort()`, and no `onabort`                                                                  |
+| `fetch`, `Headers`, `Request`, `Response`                                              | Absolute URLs. A body can't be `FormData` or a stream                                                                               |
+| `Blob`, `ReadableStream`, `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `DOMException` | `TextDecoder` decodes UTF-8 only. `ReadableStream` has default readers only                                                         |
+| `performance.now()`                                                                    | Can jump when the phone's clock changes                                                                                             |
+| `crypto.randomUUID()`                                                                  | Not cryptographically secure. There's no `crypto.getRandomValues()` or `crypto.subtle`                                              |
+| JavaScript built-ins up to ES2025, and `Array.fromAsync()`, `Error.isError()`          | [JavaScript language level](/guide/concepts/javascript-environment#javascript-language-level)                                       |
+
+## What to keep out of it
+
+These are type errors under the preset. Keep them in the app that has them, or put them behind a service each app provides.
+
+- **The DOM:** `document`, `window`, `navigator`, elements. Lynx's `document` and `window` are stand-ins, not a DOM.
+- **Storage:** `localStorage` and `sessionStorage`. Declare an abstract class in the library, and provide it from each app, with `localStorage` on the web and [`LynxLocalStorage`](/guide/persistent-storage) on the phone.
+- **`structuredClone()`:** copy plain data with `JSON.parse(JSON.stringify(value))`.
+- **`FormData` and `WebSocket`:** Lynx has neither.
+- **`EventTarget`:** use a signal or an RxJS `Subject` for your own events.
+- **`XMLHttpRequest`:** it exists, but use `HttpClient` or `fetch`.
+- **Newer JavaScript the engine can't add:** `new Error(message, { cause })`, resizable `ArrayBuffer`s, `Float16Array` and `Atomics`.
+
+### Storage behind a service
+
+```typescript title="libs/shared/src/key-value-store.ts"
+export abstract class KeyValueStore {
+  abstract getItem<T>(key: string): Promise<T | null>;
+  abstract setItem(key: string, value: unknown): Promise<void>;
+}
+```
+
+```typescript title="src/app/app.config.ts (AngularLynx app)"
+import { LynxLocalStorage } from '@blotch/angular-lynx';
+import { KeyValueStore } from 'shared';
+
+export const appConfig = {
+  providers: [{ provide: KeyValueStore, useExisting: LynxLocalStorage }],
+};
+```
+
+The web app provides its own class, which reads and writes `localStorage`.
+
+## What the types can't catch
+
+- **`Intl`.** TypeScript's base library declares it, so the preset can't leave it out, but Lynx has it only when you add it with the [`intl` build option](/guide/i18n/intl). Without it, `toLocaleString()` ignores the locale.
+- **The `d` and `v` regular expression flags.** TypeScript checks them against your `target`, not `lib`.
+- **A global reached by a name built at runtime,** such as `globalThis['fe' + 'tch']`. See [Added only when used](/guide/concepts/javascript-environment#added-only-when-used).
+
+## Use a DOM API on purpose
+
+To type a library against the DOM again, set `lib` and `types` in its own `tsconfig.json`. They replace the preset's:
+
+```json title="libs/shared/tsconfig.json"
+{
+  "extends": "@blotch/angular-lynx/tsconfig.shared.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM"],
+    "types": []
+  }
+}
+```
+
+For one API, keep the preset and leave that code in the app that has it, behind a service the library declares, as with storage above.
+
+## Related
+
+- [The JavaScript environment](/guide/concepts/javascript-environment): everything the main thread has, and what's missing
+- [HTTP requests](/guide/http)
+- [Coming from web Angular](/guide/coming-from-web)

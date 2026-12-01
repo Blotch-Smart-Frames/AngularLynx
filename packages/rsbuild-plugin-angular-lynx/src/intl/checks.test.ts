@@ -137,6 +137,73 @@ describe('findIntlUses', () => {
     expect(usesIn(code)).toEqual([]);
   });
 
+  it.each([
+    [
+      'in parentheses',
+      `if (typeof (Intl) === 'undefined') {} new (Intl).PluralRules('en');`,
+    ],
+    ['negated', `if (!globalThis.Intl) {} new Intl.PluralRules('en');`],
+    [
+      'in a loop’s condition',
+      `while (globalThis.Intl) {} new Intl.PluralRules('en');`,
+    ],
+    [
+      'in a do loop’s condition',
+      `do {} while (globalThis.Intl); new Intl.PluralRules('en');`,
+    ],
+    [
+      'as a default',
+      `const I = globalThis.Intl || {}; new Intl.PluralRules('en');`,
+    ],
+    [
+      'compared',
+      `if (globalThis.Intl === undefined) {} new Intl.PluralRules('en');`,
+    ],
+  ])('counts a check for Intl %s', (_, code) => {
+    expect(usesIn(code)).toEqual([]);
+  });
+
+  it.each([
+    ['negated', `if (!Intl.PluralRules) {}`],
+    ['compared', `if (Intl.PluralRules !== undefined) {}`],
+    ['compared loosely', `if (Intl.PluralRules == null) {}`],
+    ['compared loosely the other way', `if (Intl.PluralRules != null) {}`],
+    ['called with optional chaining', `Intl.PluralRules?.('en');`],
+  ])('counts a check for the API %s', (_, code) => {
+    expect(usesIn(`${code} new Intl.PluralRules('en');`)).toEqual([]);
+  });
+
+  it('counts the API as a fallback on the right of || as a use', () => {
+    expect(usesIn(`const Rules = custom || Intl.PluralRules;`)).toEqual([
+      'Intl.PluralRules',
+    ]);
+  });
+
+  it('counts a value tested only on the right of && as a use', () => {
+    expect(usesIn(`const ok = ready && new Intl.PluralRules('en');`)).toEqual([
+      'Intl.PluralRules',
+    ]);
+  });
+
+  it('leaves out names that aren’t a check or a use of the seven APIs', () => {
+    expect(
+      usesIn(`
+        const key = 'x'; if (key in Intl) {}
+        const { Segmenter, getCanonicalLocales } = Intl;
+        const I = Intl;
+      `),
+    ).toEqual([]);
+  });
+
+  it('reads the keys of options written with a spread or a computed name', () => {
+    expect(
+      usesIn(`n.toLocaleString('en', { ...defaults, [key]: 1 });`),
+    ).toEqual([]);
+    expect(
+      usesIn(`n.toLocaleString('en', { ...defaults, 'currency': 'EUR' });`),
+    ).toEqual(['toLocaleString() with number options']);
+  });
+
   it('counts a check for one API as no check for another', () => {
     expect(
       usesIn(`
@@ -162,6 +229,20 @@ describe('findIntlUses', () => {
     expect(
       usesIn(`d.toLocaleDateString(); d.toLocaleTimeString(undefined);`),
     ).toEqual([]);
+  });
+
+  it('leaves out date methods given values it can’t read, which may be undefined', () => {
+    expect(
+      usesIn(
+        `d.toLocaleDateString(locale, options); d.toLocaleTimeString(undefined, {});`,
+      ),
+    ).toEqual([]);
+  });
+
+  it('finds date methods given a list of locales', () => {
+    expect(usesIn(`d.toLocaleDateString(['de-DE']);`)).toEqual([
+      'toLocaleDateString() with a locale or options',
+    ]);
   });
 
   it('finds toLocaleString() given options a date formats with', () => {
@@ -233,6 +314,10 @@ describe('findIntlUses', () => {
     expect(
       usesIn(`a.localeCompare(b); a.localeCompare(b, undefined);`),
     ).toEqual([]);
+  });
+
+  it('leaves out localeCompare() given values it can’t read, which may be undefined', () => {
+    expect(usesIn(`a.localeCompare(b, locale, options);`)).toEqual([]);
   });
 
   it('leaves out the methods in a module that checks for Intl', () => {
@@ -338,6 +423,22 @@ describe('intlCheckMessages', () => {
     expect(intlCheckMessages(uses, ['DateTimeFormat'], '/app')).toEqual([]);
     expect(intlCheckMessages(uses, ['Collator'], '/app')).toHaveLength(2);
   });
+
+  it.each([
+    ['Collator', 'compares UTF-16 code units'],
+    ['NumberFormat', 'a currency, percent or compact number'],
+    ['DateTimeFormat', 'every date reads 01/15/2026'],
+  ] as const)(
+    'says what a call needing %s does on the device',
+    (api, effect) => {
+      const [message] = intlCheckMessages(
+        [{ name: 'a call', apis: [api], files: ['/app/src/a.ts'] }],
+        [],
+        '/app',
+      );
+      expect(message).toContain(effect);
+    },
+  );
 
   it('names the first few files and counts the rest', () => {
     const [message] = intlCheckMessages(

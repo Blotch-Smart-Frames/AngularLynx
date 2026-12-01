@@ -110,11 +110,15 @@ const FALLBACK_NUMBER_OPTIONS: ReadonlySet<string> = new Set([
 const HINT = /\bIntl\b|toLocale(?:Date|Time)?String|localeCompare/;
 
 /**
- * Whether `node` is `undefined` or `void 0`, which asks for nothing.
+ * Whether an argument is known, from the code alone, to ask for a locale or
+ * options: a string (`'de-DE'`), a list (`['de-DE']`) or an object with a
+ * property (`{ numeric: true }`). A variable or a call may hold `undefined`,
+ * which asks for nothing, so it isn't counted, nor is `undefined` or `{}`.
  */
-const isUndefined = (node: ts.Expression): boolean =>
-  (ts.isIdentifier(node) && node.text === 'undefined') ||
-  ts.isVoidExpression(node);
+const asksForLocale = (node: ts.Expression): boolean =>
+  ts.isStringLiteralLike(node) ||
+  (ts.isArrayLiteralExpression(node) && node.elements.length > 0) ||
+  (ts.isObjectLiteralExpression(node) && node.properties.length > 0);
 
 /**
  * The name of a property written as `a.b` or `a['b']`, if it's one.
@@ -283,7 +287,7 @@ const methodUse = (
   method: string,
   args: readonly ts.Expression[],
 ): IntlUse | undefined => {
-  const given = args.filter((arg) => !isUndefined(arg));
+  const given = args.filter(asksForLocale);
   switch (method) {
     case 'toLocaleDateString':
     case 'toLocaleTimeString':
@@ -295,7 +299,7 @@ const methodUse = (
         : undefined;
     case 'localeCompare':
       // The first argument is the other string.
-      return args.slice(1).some((arg) => !isUndefined(arg))
+      return args.slice(1).some(asksForLocale)
         ? {
             name: 'localeCompare() with a locale or options',
             apis: ['Collator'],

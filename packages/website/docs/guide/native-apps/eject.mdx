@@ -19,6 +19,7 @@ Ejecting is one-way, and it costs you:
 - **The identity options stop applying.** Name, ID, version, icon, permissions and the rest now live in the native projects. The signing options still apply.
 - **Device features stay as they were.** A project keeps the features that were on when you ejected it, with their permissions, until you take them out of the native projects. A project ejected without the `bluetooth` permission has no Bluetooth module, so adding Bluetooth later is a native change. See [Ejected apps](/guide/native-apps/device-features#ejected-apps).
 - **Upkeep becomes your job.** New Lynx versions, new Xcode versions and Google Play's yearly requirements no longer arrive with AngularLynx updates.
+- **The native modules AngularLynx calls can change with an update.** An ejected project keeps the ones it was ejected with. When the release notes say a module changed, copy the new one from `@blotch/angular-lynx-native`'s `templates` folder into the native project, with any changes you made to it. For example, `LynxMotion`'s watches get nothing from an older `MotionModule`, which has `start` and `stop` rather than `addWatch` and `removeWatch`.
 - **You need native knowledge** to change the projects.
 
 ## Things to know

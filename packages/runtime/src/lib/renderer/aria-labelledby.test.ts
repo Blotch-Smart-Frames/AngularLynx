@@ -78,8 +78,6 @@ const installNativeFakes = (): void => {
   g.__CreateRawText = (text: string) => makeEl('raw-text', text);
   g.__CreateElement = (tag: string) => makeEl(tag);
   g.__CreateWrapperElement = () => makeEl('wrapper');
-  g.__CreateList = () => makeEl('list');
-  g.__UpdateListCallbacks = () => {};
 
   g.__GetElementUniqueID = (n: FakeEl) => n.id;
   g.__GetTag = (n: FakeEl) => n.tag;

@@ -60,8 +60,11 @@ export class TodoStore {
     return url.href;
   });
 
-  readonly remaining = computed(
-    () => this.todos.value()?.filter((todo) => !todo.done).length ?? 0,
+  // A failed request leaves no value: reading value() then throws.
+  readonly remaining = computed(() =>
+    this.todos.hasValue()
+      ? this.todos.value().filter((todo) => !todo.done).length
+      : 0,
   );
 
   search(query: string): void {

@@ -895,11 +895,13 @@ describe('LynxMotion', () => {
       vi.spyOn(Date, 'now').mockImplementation(() => now);
       const { motion } = createMotion();
       let stopWatch: () => void = () => undefined;
-      motion.watchAcceleration(() => stopWatch());
+      const firstWatch = vi.fn(() => stopWatch());
+      motion.watchAcceleration(firstWatch);
       const laterWatch = vi.fn();
       stopWatch = motion.watchAcceleration(laterWatch);
       let stopShake: () => void = () => undefined;
-      motion.onShake(() => stopShake());
+      const firstShake = vi.fn(() => stopShake());
+      motion.onShake(firstShake);
       const laterShake = vi.fn();
       stopShake = motion.onShake(laterShake);
       for (; now <= 400; now += 20) {
@@ -907,6 +909,9 @@ describe('LynxMotion', () => {
           accelerationIncludingGravity: { x: now % 40 ? 20 : -20, y: 0, z: 9 },
         });
       }
+      // The first ones ran, and stopped the later ones before their turn.
+      expect(firstWatch).toHaveBeenCalled();
+      expect(firstShake).toHaveBeenCalledOnce();
       expect(laterWatch).not.toHaveBeenCalled();
       expect(laterShake).not.toHaveBeenCalled();
     });

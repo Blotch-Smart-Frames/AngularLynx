@@ -235,10 +235,9 @@ export {
 } from './lib/network/enable';
 export { ɵenableIntersectionObserver } from './lib/lynx-element/intersection-observer';
 // Called by the build plugin in each main-thread module that names
-// structuredClone, EventTarget or getRandomValues.
+// structuredClone or EventTarget.
 export {
   ɵenableEventTarget,
-  ɵenableGetRandomValues,
   ɵenableStructuredClone,
 } from './lib/web-globals/enable';
 export type { LynxPointerEvent } from './lib/lynx-element/pointer-events';

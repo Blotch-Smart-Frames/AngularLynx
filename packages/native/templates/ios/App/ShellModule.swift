@@ -1,5 +1,4 @@
 import Lynx
-import Security
 import UIKit
 import os
 
@@ -39,13 +38,6 @@ import os
 /// Every call marks, not only the first. The benchmark apps mark
 /// `MountStart` as their mount screen starts building (`benchmarks/SPEC.md`),
 /// so the harness can time the screen apart from the launch before it.
-///
-/// `getRandomValues(byteLength)` returns that many bytes from the system's
-/// secure random generator (`SecRandomCopyBytes`), as 32-bit words with the
-/// byte count last (see toWords in the runtime's network/words.ts). It's
-/// what `crypto.getRandomValues()` fills arrays from on Lynx's main thread,
-/// which has no secure source of its own, so the runtime calls it
-/// synchronously there, through main-thread modules (random-values.ts).
 final class ShellModule: NSObject, LynxModule {
   static var name: String { "AngularLynxShell" }
 
@@ -56,7 +48,6 @@ final class ShellModule: NSObject, LynxModule {
       "setColorScheme": NSStringFromSelector(#selector(setColorScheme(_:))),
       "reportFullyDrawn": NSStringFromSelector(#selector(reportFullyDrawn)),
       "markEvent": NSStringFromSelector(#selector(markEvent(_:))),
-      "getRandomValues": NSStringFromSelector(#selector(getRandomValues(_:))),
     ]
   }
 
@@ -123,32 +114,5 @@ final class ShellModule: NSObject, LynxModule {
   // Instruments shows beside the name.
   @objc func markEvent(_ name: String) {
     os_signpost(.event, log: ShellModule.pointsOfInterest, name: "Mark", "%{public}s", name)
-  }
-
-  /// The most bytes one call returns: the most `crypto.getRandomValues()`
-  /// fills at once.
-  private static let maxRandomBytes = 65536
-
-  // On the calling thread, Lynx's engine thread: SecRandomCopyBytes is
-  // thread-safe, and the runtime waits for the answer. An empty array when
-  // the generator fails, which the runtime turns into an error rather than
-  // hand out fewer bytes than asked for.
-  @objc func getRandomValues(_ byteLength: Double) -> [NSNumber] {
-    let count = max(0, min(Int(byteLength), ShellModule.maxRandomBytes))
-    var bytes = [UInt8](repeating: 0, count: count)
-    guard SecRandomCopyBytes(kSecRandomDefault, count, &bytes) == errSecSuccess else { return [] }
-    var words = [NSNumber]()
-    words.reserveCapacity(count / 4 + 2)
-    var index = 0
-    while index < count {
-      var word: UInt32 = 0
-      for offset in 0..<min(4, count - index) {
-        word |= UInt32(bytes[index + offset]) << (8 * UInt32(offset))
-      }
-      words.append(NSNumber(value: word))
-      index += 4
-    }
-    words.append(NSNumber(value: count))
-    return words
   }
 }

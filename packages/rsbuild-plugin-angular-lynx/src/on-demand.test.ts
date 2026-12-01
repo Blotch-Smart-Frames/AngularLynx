@@ -253,7 +253,7 @@ export const m = 'Not a Blob';`;
     expect(enableOnDemand(prose, '/app/src/m.ts')).toBe(prose);
   });
 
-  it('gives structuredClone, EventTarget and getRandomValues to a module that names each', () => {
+  it('gives structuredClone and EventTarget to a module that names each', () => {
     for (const [code, enable] of [
       [
         `export const copy = (v) => structuredClone(v);`,
@@ -261,21 +261,9 @@ export const m = 'Not a Blob';`;
       ],
       [`export class Store extends EventTarget {}`, 'ɵenableEventTarget'],
       [`export const t = new EventTarget();`, 'ɵenableEventTarget'],
-      [
-        `export const id = () => crypto.getRandomValues(new Uint8Array(16));`,
-        'ɵenableGetRandomValues',
-      ],
-      // A library's own reference, as nanoid and uuid keep one.
-      [
-        `export const random = globalThis.crypto && crypto.getRandomValues.bind(crypto);`,
-        'ɵenableGetRandomValues',
-      ],
     ] as const) {
       expect(enableOnDemand(code, '/app/src/x.ts')).toBe(calls(enable) + code);
     }
-    // crypto alone, or randomUUID, isn't getRandomValues.
-    const uuid = `export const id = () => crypto.randomUUID();`;
-    expect(enableOnDemand(uuid, '/app/src/id.ts')).toBe(uuid);
   });
 
   it('gives the 2D context to a module that asks for it by its quoted name', () => {

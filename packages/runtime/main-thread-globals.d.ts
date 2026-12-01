@@ -235,7 +235,7 @@ interface TextEncoderEncodeIntoResult {
 }
 
 interface TextEncoder {
-  readonly encoding: 'utf-8';
+  readonly encoding: string;
   encode(input?: string): Uint8Array;
   encodeInto(
     source: string,
@@ -248,23 +248,13 @@ declare var TextEncoder: {
   new (): TextEncoder;
 };
 
-/** The labels Lynx's `TextDecoder` takes: UTF-8's. Any other throws. */
-type TextDecoderLabel =
-  | 'utf-8'
-  | 'UTF-8'
-  | 'utf8'
-  | 'unicode-1-1-utf-8'
-  | 'unicode11utf8'
-  | 'unicode20utf8'
-  | 'x-unicode20utf8';
-
 interface TextDecoderOptions {
   fatal?: boolean;
   ignoreBOM?: boolean;
 }
 
 interface TextDecoder {
-  readonly encoding: 'utf-8';
+  readonly encoding: string;
   readonly fatal: boolean;
   readonly ignoreBOM: boolean;
   decode(
@@ -275,7 +265,18 @@ interface TextDecoder {
 
 declare var TextDecoder: {
   prototype: TextDecoder;
-  new (label?: TextDecoderLabel, options?: TextDecoderOptions): TextDecoder;
+  /** Takes UTF-8's labels only: any other throws on Lynx. */
+  new (
+    label?:
+      | 'utf-8'
+      | 'UTF-8'
+      | 'utf8'
+      | 'unicode-1-1-utf-8'
+      | 'unicode11utf8'
+      | 'unicode20utf8'
+      | 'x-unicode20utf8',
+    options?: TextDecoderOptions,
+  ): TextDecoder;
 };
 
 /** Not secure on Lynx: it comes from `Math.random()`. Not for secrets. */
@@ -310,7 +311,7 @@ declare var Blob: {
 
 type ReadableStreamReadResult<T> =
   | { done: false; value: T }
-  | { done: true; value: undefined };
+  | { done: true; value: T | undefined };
 
 interface ReadableStreamDefaultController<R = any> {
   readonly desiredSize: number | null;
@@ -458,10 +459,33 @@ interface Body {
   text(): Promise<string>;
 }
 
+type RequestDestination =
+  | ''
+  | 'audio'
+  | 'audioworklet'
+  | 'document'
+  | 'embed'
+  | 'font'
+  | 'frame'
+  | 'iframe'
+  | 'image'
+  | 'manifest'
+  | 'object'
+  | 'paintworklet'
+  | 'report'
+  | 'script'
+  | 'sharedworker'
+  | 'style'
+  | 'track'
+  | 'video'
+  | 'worker'
+  | 'xslt';
+
 interface Request extends Body {
   readonly cache: RequestCache;
   readonly credentials: RequestCredentials;
-  readonly destination: '';
+  /** The DOM's type: on Lynx it's always `''`. */
+  readonly destination: RequestDestination;
   readonly headers: Headers;
   readonly integrity: string;
   readonly keepalive: boolean;

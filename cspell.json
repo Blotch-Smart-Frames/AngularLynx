@@ -411,6 +411,7 @@
     "livelocked",
     "livelocking",
     "lmdb",
+    "logcat",
     "longpress",
     "longtap",
     "lostpointercapture",

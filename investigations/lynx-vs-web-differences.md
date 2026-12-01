@@ -3023,7 +3023,7 @@ The only supported pseudo-classes are **`:not()`**, **`:root`**, and **`:active`
 
 - `:nth-child()`, `:nth-of-type()`, `:first-child`, `:last-child`, `:nth-last-child()` — not supported
 - `:empty`, `:only-child`, `:only-of-type` — not supported
-- Attribute selectors (`[attr]`, `[attr=value]`, `[attr^=value]`, etc.) — not supported
+- Attribute selectors (`[attr]`, `[attr=value]`, `[attr^=value]`, etc.) — not supported. Lynx drops each such selector from its rule's list without a word, and keeps the rest (`.a, .b[x]` still styles `.a`). The build plugin now rewrites them to classes the runtime sets (see "Attribute selectors become classes the runtime sets" below)
 - `:is()`, `:where()`, `:has()` — not supported
 
 Standard combinators **do** work: descendant (` `), child (`>`), adjacent sibling (`+`), and general sibling (`~`). Universal selector (`*`), type selectors, class selectors, ID selectors, and multiple class selectors (`.a.b`) all work.
@@ -4457,6 +4457,20 @@ text-shadow: 2px 2px 0.1px red;
 - Logs can be viewed via Lynx DevTool's remote debugging or native platform log viewers (adb logcat, Xcode console)
 - In development, a remote dev logger can intercept `console.*` calls and forward them to the rspeedy dev server via `fetch()` (background thread only)
 - For on-device error visibility, the AngularLynx renderer captures unhandled errors to `globalThis.__lynxLastError` for rendering in the UI
+- The main thread's `console` has `log`, `info`, `warn`, `error`, `debug`, `time`, `timeEnd`, `group`, `groupEnd`, `table` and `count`, but no `trace`, `assert` or `dir`: calling one throws "not a function". Checked with `typeof` on Lynx 4.1, on the iOS Simulator and a Pixel 9 Pro Fold, in apps built with `ng build --platform`.
+- Each `console.error()` on the main thread is also reported to the host as a Lynx error (`JSErrorReporter::reportException`, error code 1101, sub-code 110100), as an uncaught error is: the iOS log shows `LynxTemplateRender onErrorOccurred`, and Android's `AngularLynxShell: Lynx error`. `console.log()` reaches `adb logcat` under the tag `lynx`, as `[main-thread.js] …`; in the iOS Simulator's release build it didn't reach the system log.
+
+---
+
+## Lynx's timers don't pass extra arguments to the callback
+
+### What you'd expect (web)
+
+`setTimeout(callback, delay, ...args)` calls `callback(...args)`.
+
+### What Lynx does
+
+The main thread's `setTimeout` (Lynx's own, which AngularLynx puts on `globalThis`) calls the callback with one argument of its own, whatever the call passed after the delay: `setTimeout((a) => …, 0, 'passed')` got `[object Object]` on Android and a value that printed as `[unsupported type]` on iOS (Lynx 4.1, apps built with `ng build --platform`). The handle it returns is a number. Pass values through a closure instead. `@blotch/angular-lynx/tsconfig.shared.json`'s types give the callback no parameters, so a library shared with a web app can't rely on the web's behavior.
 
 ---
 
@@ -6389,6 +6403,22 @@ Lynx's newer CSS engine parses attribute selectors (`css_selector_parser.cc` in 
 ### The fix
 
 The plugin lets Angular's compiler scope each component's styles as on the web, then lifts them out of the compiled component definition (`extractComponentStyles` in `packages/rsbuild-plugin-angular-lynx/src/component-styles.ts`) and turns `[_ngcontent-%COMP%]` and `[_nghost-%COMP%]` into classes (`._ngcontent-<id>`, `._nghost-<id>`). `EmulatedLynxRenderer` adds the same classes to the elements, and `LynxElement` keeps them when Angular replaces the whole class list. The compiler also marks CSS variables with a `%NS%` namespace placeholder (`var(--%NS%primary)`), which Angular's renderer fills with `CSS_VAR_NAMESPACE`, empty by default; the plugin fills it with the default at build time.
+
+---
+
+## Attribute selectors become classes the runtime sets
+
+### What you'd expect (web)
+
+`.btn[disabled]`, `[data-state='open']`, `:root[data-theme='dark'] .card` and Tailwind's `data-*`/`aria-*` variants style an element while it has the attribute, and restyle as it changes.
+
+### What Lynx does
+
+Nothing matches (see above). Measured with the shells' Lynx 4.1.0 on a Pixel 9 Pro Fold and the iOS 27.1 Simulator (iPhone 18 Pro), November 2026: `.p[x]`, `.p[x='y']`, `[data-kind~=beta]`, a component's `.box[data-on]` and Tailwind's `data-[state=open]:`/`aria-expanded:` styled nothing, static or bound. Lynx drops the selector silently: `.p5, .zz[x]` still styled `.p5`, and `.p4:not([x])` matched an element without `x` (an unmatched attribute inside `:not()` reads as true, so it would match an element with `x` too). `:root .p3` matched, as `:root` is the page.
+
+### The fix
+
+The build plugin rewrites each attribute selector it fully understands to a class that encodes it (`attribute-selectors.ts`: `[disabled]` → `._ngattr_disabled`, `[data-state='open']` → `._ngattr_data-state_Eopen`), and `:root`/`html` in its compound to `page`. The style index lists each class's condition by attribute name (`style-index.ts`'s `attributes`, left out when there are none, so an app without attribute selectors builds the same CSS and index as before). `LynxElement.setAttribute` gives the element the class while the attribute meets the condition (`lynx-element/attribute-selectors.ts`, through `setRuntimeClass`, so Angular's whole-class writes keep it), and a static block's elements get theirs when built. A name the index doesn't list stays on setAttribute's fast path. A selector it can't rewrite (inside `:is()`/`:where()`/`:has()`, namespaced, `[class]`, `[style]`, `[id]`) stays as written, with a build warning. Measured on the same devices: all of the above matched, and a theme switch through `data-theme` on the root component's host, `.btn[disabled]` and `[aria-expanded='true'] > .chev` followed each change live.
 
 ---
 

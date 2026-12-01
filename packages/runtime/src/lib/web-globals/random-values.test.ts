@@ -186,6 +186,23 @@ describe('cryptoModuleSource', () => {
     });
   });
 
+  it.each([
+    ['only the count word', [4]],
+    ['a count past the words it sent', [0x04030201, 8]],
+    ['a count past every word', [1, 2, 64]],
+  ])(
+    'throws rather than take the count word as entropy, for a reply with %s',
+    (_name, reply) => {
+      withLynx({ module: () => ({ invoke: () => reply }) }, () => {
+        const source = cryptoModuleSource();
+        const byteLength = reply[reply.length - 1] ?? 0;
+        expect(() => source?.(byteLength)).toThrow(
+          expect.objectContaining({ name: 'OperationError' }),
+        );
+      });
+    },
+  );
+
   it('is null in a host without main-thread modules or the crypto module', () => {
     withLynx({}, () => expect(cryptoModuleSource()).toBeNull());
     withLynx({ module: () => undefined }, () =>

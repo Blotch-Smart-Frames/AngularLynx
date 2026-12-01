@@ -82,13 +82,15 @@ Read [list-virtualization.md](references/list-virtualization.md)
 
 ## Debugging
 
-No browser console on device. `LynxLogger` sends logs to the dev server. `globalThis.__lynxLastError` captures uncaught errors. Render errors on screen with `<text>` elements.
+No console panel on the phone: `console.*` works but goes to Lynx's log (Lynx DevTool, `adb logcat`). `LynxLogger` sends logs to the dev server. `globalThis.__lynxLastError` captures uncaught errors. Render errors on screen with `<text>` elements.
 
 Read [debugging.md](references/debugging.md)
 
 ## Threading Model
 
 Lynx runs on two threads: main thread (native UI rendering, PrimJS ES2019) and background thread (background-only APIs). The Angular app runs on the main thread only; the background thread loads only the files that define `backgroundFn()`s or `MainThreadRef`s at top level. `__MAIN_THREAD__` global flag for branching. `NativeModules` only available on background thread: use `LynxNativeModule`, which relays, or a `backgroundFn()`. In the apps `ng build --platform` makes, the main thread isn't the phone's UI thread, so a busy app doesn't freeze native scrolling; Lynx Explorer runs it on the UI thread.
+
+A library shared with a web app extends `@blotch/angular-lynx/tsconfig.shared.json`, which types it against the main thread's globals instead of the DOM.
 
 Read [threading-model.md](references/threading-model.md)
 

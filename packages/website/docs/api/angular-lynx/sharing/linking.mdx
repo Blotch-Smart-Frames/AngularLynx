@@ -115,7 +115,7 @@ So list the schemes you ask about in [`canOpenURLSchemes`](#set-it-up-in-angular
 openAppSettings(): Promise<void>;
 ```
 
-Opens the app's own page in the phone's Settings, where the person can allow a permission they refused: Bluetooth, the camera, the photo library, notifications, their location. Once the system stops asking for a permission, only Settings can change it, so an app's usual answer is a button that opens this page. iOS stops after one refusal, and Android 11 and later after two. It's React Native's `Linking.openSettings()`.
+Opens the app's own page in the phone's Settings, where the person can allow a permission they refused: Bluetooth, the camera, the photo library, notifications, their location. Once the system stops asking for a permission, only Settings can change it, so an app's usual answer is a button that opens this page. iOS stops after one refusal, and Android 11 and later after two. A service's `denied` or `unauthorized` reads the same after Android's first refusal, while the system still asks once more, so ask again with its `requestPermission()` before offering Settings. It's React Native's `Linking.openSettings()`.
 
 - **iOS:** the app's page in Settings, which lists the permissions it asked for.
 - **Android:** the app's App info page, whose Permissions entry lists them.

@@ -104,6 +104,11 @@ describe("the shells' MotionModule (issue #1021)", () => {
     );
     expect(module.match(/cancelAwaiting\(\)/g)).toHaveLength(3);
     expect(androidModule.match(/cancelAwaiting\(\)/g)).toHaveLength(3);
+    // A heading is stamped with when iOS determined it, not when the main
+    // thread got round to the delegate.
+    expect(swiftFunction('locationManager')).toContain(
+      'Date().timeIntervalSince(newHeading.timestamp)',
+    );
     // An id that isn't a whole Int is refused rather than trapping.
     expect(swiftFunction('addWatch')).toContain(
       'guard let id = Int(exactly: id) else { return }',

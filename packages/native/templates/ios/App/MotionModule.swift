@@ -272,7 +272,13 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
     // A negative accuracy means iOS has no heading at all, not one of
     // unknown accuracy.
     guard newHeading.headingAccuracy >= 0 else { return }
-    let t = clock.milliseconds(ProcessInfo.processInfo.systemUptime)
+    // When iOS determined the heading, not when this delegate ran: the main
+    // thread can be busy, and a heading from before a watch started mustn't
+    // pass its gate's `since`. The timestamp is a wall-clock Date, so it's
+    // taken as an age against the wall clock read now, and counted back on
+    // the uptime: a change of the system's time doesn't move the stamp.
+    let age = max(0, Date().timeIntervalSince(newHeading.timestamp))
+    let t = clock.milliseconds(ProcessInfo.processInfo.systemUptime - age)
     let magnetic = newHeading.magneticHeading
     // Negative when iOS doesn't know: true north needs the location, which
     // the app may not have access to.

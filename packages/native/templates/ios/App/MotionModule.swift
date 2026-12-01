@@ -412,8 +412,9 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
 ///   A watch slower than another beside it is spaced over every sample the
 ///   sensor sends, not over what the faster one's spacing left. The sensor
 ///   sends at the faster rate, so where the intervals don't divide, it gets
-///   the first sample after its interval: a 40 ms watch beside a 25 ms one
-///   gets one every 50 ms.
+///   the first sample its interval lets through, by the rule above: a 40 ms
+///   watch beside a 25 ms one gets one every 50 ms, and a 27 ms one takes
+///   the sample at 25.
 /// - A gate is made when its watch starts, and takes no sample measured
 ///   before then (`since`): one already in the next event isn't tagged for
 ///   it, and neither is one still on its way to the module.

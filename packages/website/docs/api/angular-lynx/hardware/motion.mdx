@@ -96,7 +96,7 @@ Each `watch` method calls `handler` with a sample about every `interval` millise
 
 - **`interval`** is 16 unless it's given, at least 5, and at most 2,147,483,647 (about 24 days), the longest a timer waits.
 - **`interval` is a target, not a guarantee.** A sample up to a quarter of the interval early (4 ms at most) still counts, to allow for the sensor's jitter.
-- **Each watch is spaced by its own `interval`.** The sensor runs at the shortest interval any watch asks for, and a slower watch beside a faster one is spaced over every sample it sends. Where the intervals don't divide, the slower watch gets the first sample after its interval: a 40 ms watch beside a 25 ms one gets one every 50 ms.
+- **Each watch is spaced by its own `interval`.** The sensor runs at the shortest interval any watch asks for, and a slower watch beside a faster one is spaced over every sample it sends. Where the intervals don't divide, the slower watch gets the first sample its interval lets through, a little early included: a 40 ms watch beside a 25 ms one gets one every 50 ms, and a 27 ms watch takes the sample at 25.
 - **A sample that comes too soon isn't lost if it's the last.** When nothing newer follows it within the interval, such as a compass held still, it arrives then, with its own `timestamp`.
 - **A new watch only gets samples measured after it started,** never one already on its way to the app.
 - **Samples arrive in batches,** up to one batch every 16 ms. So a fast watch's handler can run a few times in a row.

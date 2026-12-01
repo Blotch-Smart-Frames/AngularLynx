@@ -109,6 +109,11 @@ describe("the shells' MotionModule (issue #1021)", () => {
     expect(swiftFunction('locationManager')).toContain(
       'Date().timeIntervalSince(newHeading.timestamp)',
     );
+    // Unless the system's time changed between the two, which would give an
+    // age no delivery takes.
+    expect(swiftFunction('locationManager')).toContain(
+      '(0..<Self.maxHeadingAge).contains(age) ? age : 0',
+    );
     // An interval is kept to the longest a held sample's timer can wait, as
     // the runtime keeps it.
     expect(swiftFunction('addWatch')).toContain(

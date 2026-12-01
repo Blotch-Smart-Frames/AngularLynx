@@ -49,6 +49,9 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
   /// How often the accelerometer samples for shakes: the runtime's
   /// `SHAKE.intervalMs`.
   private static let shakeInterval = 0.02
+  /// The longest a heading takes to reach the delegate, in seconds, past
+  /// which its age is taken to come from a change of the system's time.
+  private static let maxHeadingAge: TimeInterval = 1
 
   private weak var context: LynxContext?
   /// Everything below belongs to this queue, and the sensors' handlers run
@@ -277,9 +280,13 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
     // thread can be busy, and a heading from before a watch started mustn't
     // pass its gate's `since`. The timestamp is a wall-clock Date, so it's
     // taken as an age against the wall clock read now, and counted back on
-    // the uptime: a change of the system's time doesn't move the stamp.
-    let age = max(0, Date().timeIntervalSince(newHeading.timestamp))
-    let t = clock.milliseconds(ProcessInfo.processInfo.systemUptime - age)
+    // the uptime. An age that isn't one a delivery takes, under a second,
+    // means the system's time changed in between: a jump forward would stamp
+    // a new heading before every watch and drop it, so the delegate's own
+    // time stands in, as for one stamped in the future.
+    let age = Date().timeIntervalSince(newHeading.timestamp)
+    let late = (0..<Self.maxHeadingAge).contains(age) ? age : 0
+    let t = clock.milliseconds(ProcessInfo.processInfo.systemUptime - late)
     let magnetic = newHeading.magneticHeading
     // Negative when iOS doesn't know: true north needs the location, which
     // the app may not have access to.

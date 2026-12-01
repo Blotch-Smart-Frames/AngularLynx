@@ -17,7 +17,6 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { By } from '@angular/platform-browser';
 import { LynxElementBase, templateAttributeValue } from './base';
 import { LynxList, LynxListItem } from './list';
-import { LynxScrollView } from './scroll-view';
 import { LynxText } from './text';
 
 describe('LynxElementBase', () => {
@@ -250,23 +249,15 @@ describe('templateAttributeValue', () => {
 
   // A static attribute (`scroll-event-throttle="50"`) is a string, which a
   // number input without a transform would reject in a strict template.
-  it('reads scroll-event-throttle as a scroll-view and a list declare it, a numeric string as a number', () => {
-    for (const directive of [LynxScrollView, LynxList]) {
-      const inputs = getDirectiveDef(directive)!.inputs as Record<
-        string,
-        [string, number, ((value: unknown) => unknown) | null]
-      >;
-      const transform = inputs['scroll-event-throttle']![2]!;
-      for (const value of samples) {
-        expect(templateAttributeValue('scroll-event-throttle', value)).toBe(
-          transform(value),
-        );
-      }
-    }
+  // scroll-event-throttle.test.ts renders both elements.
+  it('reads scroll-event-throttle as a number, a numeric string included', () => {
     expect(templateAttributeValue('scroll-event-throttle', '50')).toBe(50);
     expect(templateAttributeValue('scroll-event-throttle', 16)).toBe(16);
     expect(
       templateAttributeValue('scroll-event-throttle', 'x'),
+    ).toBeUndefined();
+    expect(
+      templateAttributeValue('scroll-event-throttle', undefined),
     ).toBeUndefined();
   });
 

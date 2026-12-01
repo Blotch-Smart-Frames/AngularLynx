@@ -199,6 +199,14 @@ const reasonToKeep = (attribute: selectorParser.Attribute): string | null => {
 };
 
 /**
+ * A node's namespace prefix, or `undefined` without one. The parser's types
+ * leave `namespace` off `Universal`, though its universal nodes carry one
+ * (`*|*`, `svg|*`), so it is read by name.
+ */
+const namespaceOf = (node: selectorParser.Node): unknown =>
+  Reflect.get(node, 'namespace');
+
+/**
  * Whether a node of a compound stands for the document's root: `:root`, or
  * the `html` type selector. On Lynx the root is the `page` element.
  */
@@ -265,7 +273,7 @@ const rewriteSelector = (selector: selectorParser.Selector): void => {
       const universals = compound.filter((node) => node.type === 'universal');
       if (
         roots.length &&
-        universals.every((universal) => universal.namespace === undefined)
+        universals.every((universal) => namespaceOf(universal) === undefined)
       ) {
         const replaced = [...roots, ...universals];
         const page = selectorParser.tag({ value: 'page' });

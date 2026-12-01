@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { LynxEventSource } from './event-source';
 import {
   installBase64Globals,
   installBlob,
+  installEventSource,
   installFetch,
   installReadableStream,
   installTextDecoder,
@@ -127,5 +129,30 @@ describe('installXMLHttpRequest', () => {
     const target: Record<string, unknown> = { fetch: own, XMLHttpRequest: own };
     installXMLHttpRequest(target);
     expect(target).toEqual({ fetch: own, XMLHttpRequest: own });
+  });
+});
+
+describe('installEventSource', () => {
+  it('installs EventSource, and the fetch it reads streams through', () => {
+    const target: Record<string, unknown> = {};
+    installEventSource(target);
+    expect(target).toEqual({
+      TextEncoder: LynxTextEncoder,
+      TextDecoder: LynxTextDecoder,
+      ReadableStream: LynxReadableStream,
+      Blob: LynxBlob,
+      fetch: relayFetch,
+      Headers: LynxHeaders,
+      Request: LynxRequest,
+      Response: LynxResponse,
+      EventSource: LynxEventSource,
+    });
+  });
+
+  it("keeps the runtime's own", () => {
+    const own = () => {};
+    const target: Record<string, unknown> = { fetch: own, EventSource: own };
+    installEventSource(target);
+    expect(target).toEqual({ fetch: own, EventSource: own });
   });
 });

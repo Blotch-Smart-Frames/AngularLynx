@@ -678,12 +678,11 @@ const streamFetch = (
   const { signal } = request;
   const id = nextRelayId();
   let controller!: LynxReadableStreamController<Uint8Array>;
-  /** Whether the body's stream can still take chunks. */
-  let open = true;
   let settled = false;
   let encoder: LynxTextEncoder | undefined;
+  // finish() stops this listener, so it hears nothing once the body has
+  // ended or won't be read.
   const stopListening = listenToFetchStream(id, (message: StreamMessage) => {
-    if (!open) return;
     if ('text' in message) {
       encoder ??= new LynxTextEncoder();
       controller.enqueue(encoder.encode(message.text));
@@ -708,18 +707,21 @@ const streamFetch = (
    * Stops taking chunks, once the body has ended or won't be read.
    */
   const finish = () => {
-    open = false;
     stopListening();
     signal.removeEventListener('abort', onAbort);
   };
+  /**
+   * Stops the request: rejects before the head, errors the body after it.
+   * finish() removes this listener, so it never runs once the body has
+   * ended or been canceled.
+   */
   const onAbort = () => {
-    const wasOpen = open;
     finish();
     callOnBackground('abortFetch', id).catch(() => {});
     if (!settled) {
       settled = true;
       reject(signal.reason);
-    } else if (wasOpen) {
+    } else {
       controller.error(signal.reason);
     }
   };

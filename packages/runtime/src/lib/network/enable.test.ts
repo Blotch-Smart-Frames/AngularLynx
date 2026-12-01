@@ -1,8 +1,10 @@
 import '@angular/compiler';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LynxBlob } from './blob';
+import { LynxEventSource } from './event-source';
 import {
   ɵenableBlob,
+  ɵenableEventSource,
   ɵenableFetch,
   ɵenableReadableStream,
   ɵenableTextDecoder,
@@ -36,6 +38,7 @@ const mainThread = (): void => {
     vi.stubGlobal(name, undefined);
   }
   vi.stubGlobal('XMLHttpRequest', undefined);
+  vi.stubGlobal('EventSource', undefined);
   for (const name of BODY_APIS) vi.stubGlobal(name, undefined);
 };
 
@@ -86,6 +89,26 @@ describe('ɵenableXMLHttpRequest', () => {
     vi.stubGlobal('__WEB__', true);
     ɵenableXMLHttpRequest();
     expect(globalThis.XMLHttpRequest).toBeUndefined();
+  });
+});
+
+describe('ɵenableEventSource', () => {
+  it('gives the main thread EventSource and the fetch it reads streams through', () => {
+    mainThread();
+    ɵenableEventSource();
+    expect(globalThis.EventSource).toBe(LynxEventSource);
+    expect(globalThis.fetch).toBe(relayFetch);
+  });
+
+  it('leaves the background thread and the web preview their own', () => {
+    mainThread();
+    vi.stubGlobal('__MAIN_THREAD__', false);
+    ɵenableEventSource();
+    expect(globalThis.EventSource).toBeUndefined();
+    vi.stubGlobal('__MAIN_THREAD__', true);
+    vi.stubGlobal('__WEB__', true);
+    ɵenableEventSource();
+    expect(globalThis.EventSource).toBeUndefined();
   });
 });
 

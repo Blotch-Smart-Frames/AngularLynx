@@ -459,6 +459,92 @@ describe('LynxXMLHttpRequest', () => {
     ]);
   });
 
+  it('reports the Content-Length as the total of a response it loads in one piece', async () => {
+    stubFetch(
+      () =>
+        new LynxResponse('abc', {
+          headers: { 'content-length': '3' },
+        }) as unknown as Response,
+    );
+    const xhr = new LynxXMLHttpRequest();
+    const loads: string[] = [];
+    xhr.onload = (event) => loads.push(`${event.loaded}/${event.total}`);
+    xhr.open('GET', URL_);
+    xhr.send();
+    await flush();
+    expect(loads).toEqual(['3/3']);
+  });
+
+  it('gives a streamed json response that is empty or not JSON a null response', async () => {
+    for (const body of ['', '{not json']) {
+      stubFetch(() => new LynxResponse(body) as unknown as Response);
+      const xhr = new LynxXMLHttpRequest();
+      xhr.responseType = 'json';
+      xhr.onprogress = () => {};
+      xhr.open('GET', URL_);
+      xhr.send();
+      await flush();
+      expect(xhr.readyState).toBe(4);
+      expect(xhr.response).toBeNull();
+    }
+  });
+
+  it('streams a blob response into a Blob of its type, and gives a document, or a blob where there’s no Blob, a null response', async () => {
+    const load = async (
+      type: XMLHttpRequestResponseType,
+      headers: Record<string, string> = {},
+    ) => {
+      // Bytes, which give a response no type of their own.
+      stubFetch(
+        () =>
+          new LynxResponse(new TextEncoder().encode('abc'), {
+            headers,
+          }) as unknown as Response,
+      );
+      const xhr = new LynxXMLHttpRequest();
+      xhr.responseType = type;
+      xhr.onprogress = () => {};
+      xhr.open('GET', URL_);
+      xhr.send();
+      await flush();
+      return xhr.response;
+    };
+
+    const typed = (await load('blob', { 'content-type': 'image/png' })) as Blob;
+    expect(typed.type).toBe('image/png');
+    expect(await typed.text()).toBe('abc');
+    expect(((await load('blob')) as Blob).type).toBe('');
+    expect(await load('document')).toBeNull();
+    vi.stubGlobal('Blob', undefined);
+    expect(await load('blob')).toBeNull();
+  });
+
+  it('ends an aborted streamed response even when canceling its body fails', async () => {
+    let controller!: LynxReadableStreamController<Uint8Array>;
+    stubFetch(
+      () =>
+        new LynxResponse(
+          new LynxReadableStream<Uint8Array>({
+            start: (c) => {
+              controller = c;
+            },
+            cancel: () => Promise.reject(new TypeError('already failed')),
+          }),
+        ) as unknown as Response,
+    );
+    const xhr = new LynxXMLHttpRequest();
+    const events = record(xhr);
+    xhr.open('GET', URL_);
+    xhr.send();
+    await flush();
+    controller.enqueue(new TextEncoder().encode('a'));
+    await flush();
+    xhr.abort();
+    controller.enqueue(new TextEncoder().encode('b'));
+    await flush();
+    expect(events.slice(-2)).toEqual(['abort:0/0', 'loadend:0/0']);
+  });
+
   it('ends with error when the request fails', async () => {
     vi.stubGlobal(
       'fetch',

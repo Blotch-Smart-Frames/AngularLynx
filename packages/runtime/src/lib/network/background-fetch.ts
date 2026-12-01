@@ -283,7 +283,8 @@ const pageUrl = (): string => {
 };
 
 /**
- * A request body's bytes, in a buffer that holds only them.
+ * A request body's bytes, in a buffer that holds only them: LynxTextEncoder
+ * and base64ToBytes() both return bytes that fill their buffer.
  */
 const bodyBytes = (body: RelayedBody): ArrayBuffer => {
   if (body === null) return new ArrayBuffer(0);
@@ -291,12 +292,7 @@ const bodyBytes = (body: RelayedBody): ArrayBuffer => {
     'text' in body
       ? new LynxTextEncoder().encode(body.text)
       : base64ToBytes(body.base64);
-  return bytes.byteLength === bytes.buffer.byteLength
-    ? (bytes.buffer as ArrayBuffer)
-    : (bytes.buffer.slice(
-        bytes.byteOffset,
-        bytes.byteOffset + bytes.byteLength,
-      ) as ArrayBuffer);
+  return bytes.buffer as ArrayBuffer;
 };
 
 /** Stops each streamed request in flight, by the main thread's ID. */

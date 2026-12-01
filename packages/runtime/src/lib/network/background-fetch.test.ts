@@ -473,6 +473,174 @@ describe('streamFetchForMainThread', () => {
     ]);
   });
 
+  it('sends a base64 body, and an empty one, as bytes that fill their buffer', async () => {
+    const { calls } = stubFetchModule();
+    void streamFetchForMainThread(
+      1,
+      request({ method: 'POST', body: { base64: 'AP8=' } }),
+      vi.fn(),
+    );
+    void streamFetchForMainThread(2, request(), vi.fn());
+
+    expect([...new Uint8Array(calls[0]!.request.body)]).toEqual([0, 255]);
+    expect(calls[0]!.request.body.byteLength).toBe(2);
+    expect(calls[1]!.request.body.byteLength).toBe(0);
+  });
+
+  it('sends an empty origin where the page has no URL to give', async () => {
+    const { calls } = stubFetchModule();
+    for (const getNativeApp of [
+      undefined,
+      () => ({}),
+      () => {
+        throw new Error('no native app');
+      },
+    ]) {
+      vi.stubGlobal('lynx', {
+        ...(globalThis as any).lynx,
+        getNativeApp,
+      });
+      void streamFetchForMainThread(1, request(), vi.fn());
+    }
+    expect(calls.map(({ request }) => request.origin)).toEqual(['', '', '']);
+  });
+
+  it('falls back to the thread’s fetch when looking for the fetch module throws', async () => {
+    vi.stubGlobal(
+      'NativeModules',
+      new Proxy(
+        {},
+        {
+          get: () => {
+            throw new Error('no native modules');
+          },
+        },
+      ),
+    );
+    stubFetch({
+      headers: new Headers({ 'content-type': 'text/plain' }),
+      text: async () => 'buffered',
+    });
+    const send = vi.fn();
+    await streamFetchForMainThread(1, request(), send);
+    expect(send).toHaveBeenLastCalledWith({ id: 1, end: true });
+  });
+
+  it('falls back with a base64 body as one chunk, and with no chunk for a response that has no body', async () => {
+    stubFetch({ headers: new Headers({ 'content-type': 'image/png' }) });
+    const send = vi.fn();
+    await streamFetchForMainThread(1, request(), send);
+    stubFetch({ status: 204 });
+    await streamFetchForMainThread(2, request(), send);
+
+    expect(send.mock.calls.map(([message]) => message)).toEqual([
+      { id: 1, base64: Buffer.from([1, 2, 3]).toString('base64') },
+      { id: 1, end: true },
+      { id: 2, end: true },
+    ]);
+  });
+
+  it('sends nothing for an empty chunk, or one that ends inside a character, and ends a cut character as a replacement', async () => {
+    const { calls, emit } = stubFetchModule();
+    const send = vi.fn();
+    const pending = streamFetchForMainThread(1, request(), send);
+    calls[0]!.resolve({
+      status: 200,
+      headers: { 'X-Request-Id': '7', 'Content-Type': 'text/plain' },
+      lynxExtension: { streamingId: 's' },
+    });
+    await pending;
+    emit('s', { event: 'onData', data: new ArrayBuffer(0) });
+    emit('s', {
+      event: 'onData',
+      data: new TextEncoder().encode('é').slice(0, 1).buffer,
+    });
+    emit('s', { event: 'onEnd' });
+
+    expect(send.mock.calls.map(([message]) => message)).toEqual([
+      { id: 1, text: '\uFFFD' },
+      { id: 1, end: true },
+    ]);
+  });
+
+  it('sends nothing for an empty chunk of a body that isn’t text, nor for its end', async () => {
+    const { calls, emit } = stubFetchModule();
+    const send = vi.fn();
+    const pending = streamFetchForMainThread(1, request(), send);
+    calls[0]!.resolve({
+      status: 200,
+      headers: {},
+      lynxExtension: { streamingId: 's' },
+    });
+    await pending;
+    emit('s', { event: 'onData', data: new ArrayBuffer(0) });
+    emit('s', { event: 'onEnd' });
+
+    expect(send.mock.calls.map(([message]) => message)).toEqual([
+      { id: 1, end: true },
+    ]);
+  });
+
+  it('ignores what the emitter delivers once the stream has stopped', async () => {
+    const { calls, emitter, emit } = stubFetchModule();
+    // An emitter that still delivers to a listener it was asked to remove.
+    emitter.removeListener.mockImplementation(() => {});
+    const send = vi.fn();
+    const pending = streamFetchForMainThread(1, request(), send);
+    calls[0]!.resolve({
+      status: 200,
+      headers: { 'content-type': 'text/plain' },
+      lynxExtension: { streamingId: 's' },
+    });
+    await pending;
+    emit('s', { event: 'onError', error: '' });
+    emit('s', { event: 'onData', data: bytes('late') });
+
+    expect(send.mock.calls.map(([message]) => message)).toEqual([
+      { id: 1, error: 'Network request failed' },
+    ]);
+  });
+
+  it('fails a request with a generic message when the HTTP service or the fetch module gives none', async () => {
+    const { calls } = stubFetchModule();
+    const failed = streamFetchForMainThread(1, request(), vi.fn());
+    calls[0]!.resolve({ status: 499, headers: null });
+    await expect(failed).rejects.toThrow(
+      new TypeError('Network request failed'),
+    );
+
+    const rejected = streamFetchForMainThread(2, request(), vi.fn());
+    calls[1]!.reject(undefined);
+    await expect(rejected).rejects.toThrow(
+      new TypeError('Network request failed'),
+    );
+  });
+
+  it('ignores the fetch module’s failure after the main thread aborts', async () => {
+    const { calls } = stubFetchModule();
+    const pending = streamFetchForMainThread(1, request(), vi.fn());
+    abortFetchForMainThread(1);
+    calls[0]!.reject({ message: 'too late' });
+    await expect(pending).rejects.toThrow(
+      new TypeError('The request was aborted'),
+    );
+  });
+
+  it('ends at once the response of an HTTP service that answers in one piece with no body', async () => {
+    const { calls } = stubFetchModule();
+    const send = vi.fn();
+    const pending = streamFetchForMainThread(1, request(), send);
+    calls[0]!.resolve({ status: 200, headers: {} });
+    expect(await pending).toMatchObject({
+      status: 200,
+      statusText: '',
+      url: 'https://example.com/data',
+    });
+    expect(send.mock.calls.map(([message]) => message)).toEqual([
+      { id: 1, end: true },
+    ]);
+  });
+
   it('falls back to the thread’s fetch, with the body as one chunk, where there’s no fetch module', async () => {
     stubFetch({
       headers: new Headers({ 'content-type': 'text/plain' }),

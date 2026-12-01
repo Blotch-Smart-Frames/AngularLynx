@@ -17,7 +17,7 @@ type Connection = {
 
 let connections: Connection[];
 /** What the next connection's response is, before its body. */
-let nextResponse: { status: number; contentType: string; url?: string };
+let nextResponse: { status: number; contentType?: string; url?: string };
 
 const flush = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve();
@@ -56,7 +56,11 @@ const fakeFetch = vi.fn(async (url: string, init: RequestInit) => {
   return {
     status: nextResponse.status,
     url: nextResponse.url ?? url,
-    headers: new Headers({ 'content-type': nextResponse.contentType }),
+    headers: new Headers(
+      nextResponse.contentType === undefined
+        ? {}
+        : { 'content-type': nextResponse.contentType },
+    ),
     body,
   } as unknown as Response;
 });
@@ -72,6 +76,34 @@ const record = (source: LynxEventSource, ...types: string[]) => {
     );
   }
   return seen;
+};
+
+/**
+ * A response whose body a test reads chunk by chunk, and whose `cancel()`
+ * rejects, as a stream that has already failed can.
+ */
+const scriptedResponse = (
+  status: number,
+  chunks: string[],
+): { response: Response; cancel: ReturnType<typeof vi.fn> } => {
+  const cancel = vi.fn(() => Promise.reject(new TypeError('already failed')));
+  const reads = chunks.map((text) => ({
+    done: false,
+    value: new TextEncoder().encode(text),
+  }));
+  const response = {
+    status,
+    url: URL_,
+    headers: new Headers({ 'content-type': 'text/event-stream' }),
+    body: {
+      cancel,
+      getReader: () => ({
+        read: async () => reads.shift() ?? { done: true, value: undefined },
+        cancel,
+      }),
+    },
+  } as unknown as Response;
+  return { response, cancel };
 };
 
 describe('LynxEventSource', () => {
@@ -315,6 +347,161 @@ describe('LynxEventSource', () => {
     );
     await flush();
     expect(targets).toEqual([source, source]);
+    source.close();
+  });
+
+  it('sends the ID of an event with no data as Last-Event-ID, and dispatches nothing for it', async () => {
+    vi.useFakeTimers();
+    const source = new LynxEventSource(URL_);
+    const seen = record(source);
+    await vi.advanceTimersByTimeAsync(0);
+    connections[0]!.write('id: 5\n\n');
+    connections[0]!.end();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(seen).toEqual(['open', 'error', 'open']);
+    expect(connections[1]!.init.headers).toEqual({
+      accept: 'text/event-stream',
+      'last-event-id': '5',
+    });
+    source.close();
+  });
+
+  it('dispatches nothing more once a listener closes it, even of the same chunk', async () => {
+    const source = new LynxEventSource(URL_);
+    const seen = record(source);
+    source.onmessage = () => source.close();
+    await flush();
+    connections[0]!.write('data: a\n\ndata: b\n\n');
+    await flush();
+    expect(seen).toEqual(['open', 'message: a']);
+  });
+
+  it('stops reading, and lets go of the body, once closed between chunks', async () => {
+    const { response, cancel } = scriptedResponse(200, [
+      'data: a\n\n',
+      'data: b\n\n',
+    ]);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response),
+    );
+    const source = new LynxEventSource(URL_);
+    const seen = record(source);
+    source.onmessage = () => source.close();
+    await flush();
+    expect(seen).toEqual(['open', 'message: a']);
+    expect(cancel).toHaveBeenCalled();
+  });
+
+  it('lets go of the body of a response that isn’t a stream of events, even when canceling it fails', async () => {
+    const { response, cancel } = scriptedResponse(500, []);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response),
+    );
+    const source = new LynxEventSource(URL_);
+    const seen = record(source);
+    await flush();
+    expect(seen).toEqual(['error']);
+    expect(cancel).toHaveBeenCalled();
+  });
+
+  it('fails a response with no content type', async () => {
+    nextResponse = { status: 200 };
+    const source = new LynxEventSource(URL_);
+    const seen = record(source);
+    await flush();
+    expect(seen).toEqual(['error']);
+    expect(source.readyState).toBe(LynxEventSource.CLOSED);
+  });
+
+  it('ignores the response of a connection closed before it arrived', async () => {
+    const source = new LynxEventSource(URL_);
+    const seen = record(source);
+    source.close();
+    await flush();
+    expect(seen).toEqual([]);
+    expect(source.readyState).toBe(LynxEventSource.CLOSED);
+  });
+
+  it('does not reconnect when an open listener closes a response with no body', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          ({
+            status: 200,
+            url: URL_,
+            headers: new Headers({ 'content-type': 'text/event-stream' }),
+            body: null,
+          }) as unknown as Response,
+      ),
+    );
+    const source = new LynxEventSource(URL_);
+    const seen = record(source);
+    source.onopen = () => source.close();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(seen).toEqual(['open']);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes its origin from its own URL when the response has none, and is null for one it can’t parse', async () => {
+    const origins: string[] = [];
+    for (const url of ['', 'not a url']) {
+      nextResponse = { status: 200, contentType: 'text/event-stream', url };
+      connections = [];
+      const source = new LynxEventSource(URL_);
+      source.onmessage = (event) => origins.push(event.origin);
+      await flush();
+      connections[0]!.write('data: x\n\n');
+      await flush();
+      source.close();
+    }
+    expect(origins).toEqual(['https://example.com', 'null']);
+  });
+
+  it('stops calling a listener once it is removed', async () => {
+    const source = new LynxEventSource(URL_);
+    const listener = vi.fn();
+    source.addEventListener('open', listener);
+    source.removeEventListener('open', listener);
+    await flush();
+    expect(source.readyState).toBe(LynxEventSource.OPEN);
+    expect(listener).not.toHaveBeenCalled();
+    source.close();
+  });
+
+  it('reports an on<type> handler’s error, and still calls the listeners', async () => {
+    const thrown: (() => void)[] = [];
+    vi.stubGlobal('queueMicrotask', (callback: () => void) =>
+      thrown.push(callback),
+    );
+    const source = new LynxEventSource(URL_);
+    const failure = new Error('handler failed');
+    source.onopen = () => {
+      throw failure;
+    };
+    const listener = vi.fn();
+    source.addEventListener('open', listener);
+    await flush();
+    expect(listener).toHaveBeenCalled();
+    expect(thrown).toHaveLength(1);
+    expect(thrown[0]!).toThrow(failure);
+    source.close();
+  });
+
+  it('gives events the methods of an Event, which do nothing it can’t do', async () => {
+    const source = new LynxEventSource(URL_);
+    let event: any;
+    source.onopen = (opened) => (event = opened);
+    await flush();
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    expect(event.defaultPrevented).toBe(false);
+    expect(event.composedPath()).toEqual([source]);
+    expect(new event.constructor('open').composedPath()).toEqual([]);
     source.close();
   });
 

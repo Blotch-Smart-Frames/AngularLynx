@@ -241,6 +241,53 @@ describe('the main thread’s fetch, streaming', () => {
     expect(listeners.size).toBe(0);
   });
 
+  it('ignores the head, or the failure, that arrives after an abort', async () => {
+    for (const settle of ['resolve', 'reject'] as const) {
+      let answer!: {
+        resolve: (head: RelayedResponse) => void;
+        reject: (error: Error) => void;
+      };
+      answerWith(
+        new Promise<RelayedResponse>((resolve, reject) => {
+          answer = { resolve, reject };
+        }),
+      );
+      const controller = new AbortController();
+      const pending = relayFetch(URL_, {
+        headers: { accept: 'text/event-stream' },
+        signal: controller.signal,
+      });
+      controller.abort();
+      if (settle === 'resolve') answer.resolve(head());
+      else answer.reject(new Error('The request was aborted'));
+
+      await expect(pending).rejects.toBe(controller.signal.reason);
+    }
+  });
+
+  it('carries on when the background thread can’t be told to stop', async () => {
+    call.mockImplementation(((name: string) =>
+      name === 'fetchStream'
+        ? Promise.resolve(head())
+        : Promise.reject(
+            new Error('No background thread'),
+          )) as typeof callOnBackground);
+    const canceled = await relayFetch(URL_, {
+      headers: { accept: 'text/event-stream' },
+    });
+    await canceled.body!.cancel();
+
+    const controller = new AbortController();
+    const aborted = await relayFetch(URL_, {
+      headers: { accept: 'text/event-stream' },
+      signal: controller.signal,
+    });
+    const reader = aborted.body!.getReader();
+    controller.abort();
+    await expect(reader.read()).rejects.toBe(controller.signal.reason);
+    expect(listeners.size).toBe(0);
+  });
+
   it('gives a response with no body content (204, HEAD) a null body', async () => {
     answerWith(head({ status: 204, statusText: 'No Content' }));
     const noContent = await relayFetch(URL_, {

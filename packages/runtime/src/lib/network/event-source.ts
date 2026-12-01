@@ -268,9 +268,10 @@ export class LynxEventSource {
     this.dispatchEvent(new SourceEvent('error'));
     // A listener may have closed it.
     if (this.readyState !== CONNECTING) return;
+    // close() clears the timer, so it fires only while still connecting.
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
-      if (this.readyState === CONNECTING) this.#connect();
+      this.#connect();
     }, this.#reconnectionTime);
   }
 

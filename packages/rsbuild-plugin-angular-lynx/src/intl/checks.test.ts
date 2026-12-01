@@ -239,6 +239,21 @@ describe('findIntlUses', () => {
     ).toEqual([]);
   });
 
+  it('reads arguments through parentheses', () => {
+    expect(
+      usesIn(
+        `d.toLocaleDateString(('de-DE')); a.localeCompare(b, (undefined), ({ numeric: true })); n.toLocaleString(('de-DE'));`,
+      ),
+    ).toEqual([
+      'toLocaleDateString() with a locale or options',
+      'localeCompare() with a locale or options',
+      'toLocaleString() with a locale',
+    ]);
+    expect(
+      usesIn(`d.toLocaleDateString((locale)); a.localeCompare(b, (locale));`),
+    ).toEqual([]);
+  });
+
   it('finds date methods given a list of locales', () => {
     expect(usesIn(`d.toLocaleDateString(['de-DE']);`)).toEqual([
       'toLocaleDateString() with a locale or options',

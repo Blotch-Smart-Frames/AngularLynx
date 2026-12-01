@@ -110,6 +110,12 @@ const FALLBACK_NUMBER_OPTIONS: ReadonlySet<string> = new Set([
 const HINT = /\bIntl\b|toLocale(?:Date|Time)?String|localeCompare/;
 
 /**
+ * The expression inside any parentheses around `node`.
+ */
+const unwrap = (node: ts.Expression): ts.Expression =>
+  ts.isParenthesizedExpression(node) ? unwrap(node.expression) : node;
+
+/**
  * Whether an argument is known, from the code alone, to ask for a locale or
  * options: a string (`'de-DE'`), a list (`['de-DE']`) or an object with a
  * property (`{ numeric: true }`). A variable or a call may hold `undefined`,
@@ -285,8 +291,10 @@ const keysOf = (node: ts.Expression | undefined): string[] | undefined => {
  */
 const methodUse = (
   method: string,
-  args: readonly ts.Expression[],
+  written: readonly ts.Expression[],
 ): IntlUse | undefined => {
+  // `('de-DE')` asks for a locale as `'de-DE'` does.
+  const args = written.map(unwrap);
   const given = args.filter(asksForLocale);
   switch (method) {
     case 'toLocaleDateString':

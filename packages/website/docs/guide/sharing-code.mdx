@@ -23,7 +23,7 @@ Check it with `npx tsc -p libs/shared`, and in CI.
 
 - **It only checks the library.** Each app still compiles the library's files with its own configuration, as before.
 - **The preset sets `lib` and `types`.** They hold only what Lynx's [main thread](/guide/glossary#main-thread), where Angular runs, has. TypeScript's `dom` library isn't in them, so `document`, `window` and `localStorage` are type errors.
-- **It needs `moduleResolution` set to `bundler`** (what `ng new` sets) or `node16`, so TypeScript finds the preset's types through the package's exports.
+- **It needs `moduleResolution` set to `bundler`**, as above and as `ng new` sets it, so TypeScript finds the preset's types through the package's exports. `node16` works too, with `"module": "Node16"`, which it requires.
 - **`@blotch/angular-lynx` must resolve from the library's folder.** In a workspace, the AngularLynx app's dependency is enough.
 
 ## Write a store
@@ -154,7 +154,7 @@ To type a library against the DOM again, set `lib` and `types` in its own `tscon
 {
   "extends": "@blotch/angular-lynx/tsconfig.shared.json",
   "compilerOptions": {
-    "lib": ["ES2022", "DOM"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
     "types": []
   }
 }

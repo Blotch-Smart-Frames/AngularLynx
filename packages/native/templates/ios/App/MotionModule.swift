@@ -122,7 +122,12 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
     queue.async {
       // At least 5 ms, as the runtime asks: Core Motion's rates top out
       // near 100 Hz on most iPhones anyway.
-      self.gates.add(Int(id), sensor, interval: sensor == "shake" ? 0 : max(interval, 5))
+      // From now, on the samples' clock: a reading measured before, still
+      // on its way here (a heading stamped on the main thread, a Core Motion
+      // sample queued behind this), isn't the new watch's.
+      self.gates.add(
+        Int(id), sensor, interval: sensor == "shake" ? 0 : max(interval, 5),
+        since: self.clock.milliseconds(ProcessInfo.processInfo.systemUptime))
       self.apply()
     }
   }
@@ -287,7 +292,7 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
     if gates.watches("shake"), shakes.add(t, x, y, z) {
       // For the handlers listening now: one that starts later isn't sent a
       // shake heard before it.
-      for id in gates.ids("shake") { add("shake", [Double(id), t]) }
+      for id in gates.ids("shake", at: t) { add("shake", [Double(id), t]) }
     }
   }
 
@@ -378,8 +383,9 @@ final class MotionModule: NSObject, LynxContextModule, CLLocationManagerDelegate
 ///   motion.ts): up to a quarter of the interval early, 4 ms at most, counts.
 ///   A watch slower than another beside it gets each sample it would alone,
 ///   rather than what's left after the faster one's spacing.
-/// - A gate is made when its watch starts, so it never takes a sample
-///   measured before: one already in the next event isn't tagged for it.
+/// - A gate is made when its watch starts, and takes no sample measured
+///   before then (`since`): one already in the next event isn't tagged for
+///   it, and neither is one still on its way to the module.
 /// - A sample that comes too soon is held. If nothing newer comes within the
 ///   watch's interval of it, it's sent then (`settle`), with its own time:
 ///   iOS reports a heading only as it turns by a degree, and the watch would
@@ -391,6 +397,8 @@ struct MotionGates {
     let sensor: String
     /// Milliseconds between samples; 0 for a shake handler.
     let interval: Double
+    /// When it was made, on the samples' clock.
+    let since: Double
     /// The time of the last sample sent.
     var last: Double?
     /// The latest sample held back as too soon, its time first, and when it
@@ -410,8 +418,8 @@ struct MotionGates {
 
   private var gates: [Int: Gate] = [:]
 
-  mutating func add(_ id: Int, _ sensor: String, interval: Double) {
-    gates[id] = Gate(sensor: sensor, interval: interval)
+  mutating func add(_ id: Int, _ sensor: String, interval: Double, since: Double = -.infinity) {
+    gates[id] = Gate(sensor: sensor, interval: interval, since: since)
   }
 
   /// Removes a gate, and says which sensor it was for.
@@ -420,9 +428,10 @@ struct MotionGates {
 
   func watches(_ sensor: String) -> Bool { gates.values.contains { $0.sensor == sensor } }
 
-  /// The ids of the sensor's gates, oldest first.
-  func ids(_ sensor: String) -> [Int] {
-    gates.filter { $0.value.sensor == sensor }.keys.sorted()
+  /// The ids of the sensor's gates, oldest first: those made by `t`, the
+  /// time of a sample, when it's given.
+  func ids(_ sensor: String, at t: Double = .infinity) -> [Int] {
+    gates.filter { $0.value.sensor == sensor && $0.value.since <= t }.keys.sorted()
   }
 
   /// The shortest interval the sensor's gates want, the rate to run it at.
@@ -438,7 +447,7 @@ struct MotionGates {
   ) {
     var due: [Int] = []
     var held: [Int] = []
-    for id in ids(sensor) {
+    for id in ids(sensor, at: sample[0]) {
       let gate = gates[id]!
       if let last = gate.last, sample[0] - last < gate.interval - min(4, gate.interval / 4) {
         gates[id]!.held = (sample, now)

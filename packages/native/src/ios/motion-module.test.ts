@@ -88,8 +88,18 @@ describe("the shells' MotionModule (issue #1021)", () => {
       expect(source).toContain('MotionGates');
     }
     // Each shake goes to the handlers listening when it was heard.
-    expect(module).toContain('for id in gates.ids("shake")');
-    expect(androidModule).toContain('for (id in gates.ids("shake"))');
+    expect(module).toContain('for id in gates.ids("shake", at: t)');
+    expect(androidModule).toContain('for (id in gates.ids("shake", t))');
+    // A gate is made with the time it started, on the samples' clock.
+    expect(module).toContain(
+      'since: self.clock.milliseconds(ProcessInfo.processInfo.systemUptime)',
+    );
+    expect(androidModule).toContain(
+      'since = milliseconds(SystemClock.elapsedRealtimeNanos())',
+    );
+    expect(androidModule).toContain(
+      'if (gate.sensor != sensor || gate.since > sample[0]) continue',
+    );
   });
 
   it('keeps the same gate rule as the runtime on both platforms', () => {
@@ -218,6 +228,28 @@ print([gates.interval("rotation")!, gates.watches("orientation") ? 1 : 0])
       // Too soon for the first; the new one's first sample.
       expect(after).toEqual([2]);
       expect(other).toEqual([16, 0]);
+    }, 60_000);
+
+    // A heading is stamped on the main thread, then queued for the module's
+    // queue, and a Core Motion or Android sensor event can be queued behind
+    // addWatch: a reading measured before the watch started can come after
+    // its gate was made.
+    it("takes no reading measured before a gate was made, nor a shake heard before a handler's", () => {
+      const [early, late, shakes] = runGates(`
+var gates = MotionGates()
+gates.add(1, "heading", interval: 100, since: 1000)
+gates.add(2, "shake", interval: 0, since: 1000)
+gates.add(3, "shake", interval: 0, since: 1500)
+let early = gates.offer("heading", [990, 45, -1, 5], now: 1010)
+let late = gates.offer("heading", [1005, 50, -1, 5], now: 1010).due
+print([early.due, early.held])
+print(late)
+print(gates.ids("shake", at: 1200))
+`);
+      // Neither sent nor held, so it can't come later either.
+      expect(early).toEqual([[], []]);
+      expect(late).toEqual([1]);
+      expect(shakes).toEqual([2]);
     }, 60_000);
 
     it('sends a held reading once nothing newer comes within the interval', () => {

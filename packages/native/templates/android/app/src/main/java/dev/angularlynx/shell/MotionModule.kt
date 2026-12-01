@@ -146,7 +146,14 @@ class MotionModule : LynxContextModule {
     @LynxMethod
     fun addWatch(id: Double, sensor: String, interval: Double) {
         handler.post {
-            gates.add(id.toInt(), sensor, if (sensor == "shake") 0.0 else maxOf(interval, 5.0))
+            // From now, on the samples' clock: a sensor event measured before,
+            // still queued behind this post, isn't the new watch's.
+            gates.add(
+                id.toInt(),
+                sensor,
+                if (sensor == "shake") 0.0 else maxOf(interval, 5.0),
+                since = milliseconds(SystemClock.elapsedRealtimeNanos()),
+            )
             apply()
         }
     }
@@ -231,7 +238,7 @@ class MotionModule : LynxContextModule {
                 if (gates.watches("shake") && shakes.add(t, x, y, z)) {
                     // For the handlers listening now: one that starts later
                     // isn't sent a shake heard before it.
-                    for (id in gates.ids("shake")) add("shake", doubleArrayOf(id.toDouble(), t))
+                    for (id in gates.ids("shake", t)) add("shake", doubleArrayOf(id.toDouble(), t))
                 }
             }
             Sensor.TYPE_GYROSCOPE ->
@@ -343,8 +350,9 @@ class MotionModule : LynxContextModule {
  *   motion.ts): up to a quarter of the interval early, 4 ms at most, counts.
  *   A watch slower than another beside it gets each sample it would alone,
  *   rather than what's left after the faster one's spacing.
- * - A gate is made when its watch starts, so it never takes a sample
- *   measured before: one already in the next event isn't tagged for it.
+ * - A gate is made when its watch starts, and takes no sample measured
+ *   before then (`since`): one already in the next event isn't tagged for
+ *   it, and neither is one still queued for the module's thread.
  * - A sample that comes too soon is held. If nothing newer comes within the
  *   watch's interval of it, it's sent then (`settle`), with its own time, so
  *   a sensor that goes quiet doesn't leave the watch on the reading before.
@@ -352,7 +360,8 @@ class MotionModule : LynxContextModule {
  * Swift's `MotionGates` in the iOS shell is the same.
  */
 internal class MotionGates {
-    private class Gate(val sensor: String, val interval: Double) {
+    /** `since` is when it was made, on the samples' clock. */
+    private class Gate(val sensor: String, val interval: Double, val since: Double) {
         /** The time of the last sample sent. */
         var last: Double? = null
         /** The latest sample held back as too soon, its time first. */
@@ -373,8 +382,8 @@ internal class MotionGates {
     /** By id, so the oldest comes first. */
     private val gates = sortedMapOf<Int, Gate>()
 
-    fun add(id: Int, sensor: String, interval: Double) {
-        gates[id] = Gate(sensor, interval)
+    fun add(id: Int, sensor: String, interval: Double, since: Double = Double.NEGATIVE_INFINITY) {
+        gates[id] = Gate(sensor, interval, since)
     }
 
     /** Removes a gate, and says which sensor it was for. */
@@ -382,8 +391,9 @@ internal class MotionGates {
 
     fun watches(sensor: String): Boolean = gates.values.any { it.sensor == sensor }
 
-    /** The ids of the sensor's gates, oldest first. */
-    fun ids(sensor: String): List<Int> = gates.filterValues { it.sensor == sensor }.keys.toList()
+    /** The ids of the sensor's gates, oldest first: those made by `t`, the time of a sample, when it's given. */
+    fun ids(sensor: String, t: Double = Double.POSITIVE_INFINITY): List<Int> =
+        gates.filterValues { it.sensor == sensor && it.since <= t }.keys.toList()
 
     /** The shortest interval the sensor's gates want, the rate to run it at. */
     fun interval(sensor: String): Double? =
@@ -398,7 +408,7 @@ internal class MotionGates {
         val due = ArrayList<Int>()
         val held = ArrayList<Int>()
         for ((id, gate) in gates) {
-            if (gate.sensor != sensor) continue
+            if (gate.sensor != sensor || gate.since > sample[0]) continue
             val last = gate.last
             if (last != null && sample[0] - last < gate.interval - minOf(4.0, gate.interval / 4)) {
                 gate.held = sample

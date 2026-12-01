@@ -52,11 +52,13 @@ Fail if any of these is true:
    explain: what Angular does, what AngularLynx does instead, why, and what to write. That belongs
    on the API's page under `packages/website/docs/api`, and in
    `packages/website/docs/guide/coming-from-web.mdx` when ported web code would hit it.
-6. A doc, example, spec or the public skill teaches code angular.dev no longer does (declaring an
-   NgModule, constructor injection, `*ngIf`/`*ngFor`, `@Input()`/`@Output()`, zone-based change
-   detection), or a Lynx-only way where an Angular way works, such as `(bindtap)` where `(click)`
-   does. Importing one of Angular's own modules (`ReactiveFormsModule`) into a standalone
-   component's `imports` is fine.
+6. A doc, example, spec or the public skill teaches code that angular.dev recommends against for new
+   code, or that the root `CLAUDE.md` rules out (declaring an NgModule, constructor injection,
+   `*ngIf`/`*ngFor`, `@Input()`/`@Output()` and the other decorators that signal APIs replace,
+   zone-based change detection), or a Lynx-only way where an Angular way works, such as `(bindtap)`
+   where `(click)` does. Naming one of these to explain a migration or a difference is fine, and so
+   is importing one of Angular's own modules (`ReactiveFormsModule`) into a standalone component's
+   `imports`.
 
 A good reason is one of: Lynx lacks what Angular's contract needs (a DOM, `document`, a URL bar,
 HTML parsing, a CSS feature); following Angular would make the API promise what iOS or Android

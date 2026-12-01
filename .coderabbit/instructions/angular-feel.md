@@ -82,9 +82,11 @@ versions ago may not be now.
   `routerLink`, outlets, guards), ours does too, rather than through a component's methods an app
   calls by hand.
 - **Modern Angular everywhere.** Docs, examples, specs and the public skill use signals, `inject()`,
-  `@if`/`@for`, standalone components and zoneless change detection. Flag an NgModule the code
-  declares, constructor injection, `*ngIf`/`*ngFor`, `@Input()`/`@Output()` and anything else
-  angular.dev no longer teaches.
+  `@if`/`@for`, standalone components and zoneless change detection. Flag code a reader would copy
+  that angular.dev recommends against for new code, or that the root `CLAUDE.md` rules out: an
+  NgModule the code declares, constructor injection, `*ngIf`/`*ngFor`, and `@Input()`, `@Output()`
+  and the other decorators that signal APIs replace. Angular still supports these, so naming one to
+  explain a migration or a difference is fine.
 
 ## When differing is right
 

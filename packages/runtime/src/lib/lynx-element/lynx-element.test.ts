@@ -1010,6 +1010,22 @@ describe('LynxElement', () => {
       expect(native()['accessibility-value']).toBe('Own');
     });
 
+    it("gives back today's output where the app sets the Lynx attributes itself", () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('accessibility-value', '');
+      element.setAttribute('accessibility-exclusive-focus', false);
+      element.setAttribute('accessibility-role-description', 'Own');
+      element.setAttribute('role', 'tab');
+      element.setAttribute('aria-expanded', 'true');
+      element.setAttribute('aria-modal', 'true');
+
+      expect(native()).toMatchObject({
+        'accessibility-value': '',
+        'accessibility-exclusive-focus': false,
+        'accessibility-role-description': 'Own',
+      });
+    });
+
     it('makes a pressed toggle selected on iOS, and says it on both', () => {
       element = new LynxElement(fakeRef);
       element.setAttribute('role', 'button');

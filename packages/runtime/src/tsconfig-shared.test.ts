@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -9,72 +11,99 @@ import { beforeAll, describe, expect, it } from 'vitest';
 // library against what Lynx's main thread has (main-thread-globals.d.ts)
 // rather than the DOM, so a browser-only API is a type error there instead of
 // a crash on a phone. These tests type-check a small such library
-// (test-fixtures/shared-library) the way its own tsconfig.json would, through
-// the package's exports, as a library installed beside the runtime does.
+// (test-fixtures/shared-library) the way its own tsconfig.json would, with
+// `tsc -p`, through the package's exports, as a library installed beside the
+// runtime does.
+//
+// The scheduled TypeScript check (.github/workflows/typescript-check.yml)
+// runs them with another compiler and resolution: SHARED_TSC is the `tsc`
+// script to run, and SHARED_MODULE_RESOLUTION `bundler` (the default) or
+// `node16`.
 
 const runtime = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = join(runtime, 'test-fixtures/shared-library');
 
+const tsc =
+  process.env['SHARED_TSC'] ??
+  createRequire(import.meta.url).resolve('typescript/bin/tsc');
+
+/**
+ * The compiler options for SHARED_MODULE_RESOLUTION: `node16` needs a
+ * matching `module`.
+ */
+const resolution = (): Record<string, string> => {
+  const name = process.env['SHARED_MODULE_RESOLUTION'] ?? 'bundler';
+  if (name === 'bundler') return {};
+  if (name === 'node16')
+    return { module: 'Node16', moduleResolution: 'Node16' };
+  throw new Error(`SHARED_MODULE_RESOLUTION is bundler or node16, not ${name}`);
+};
+
 type CompilerOptionsJson = Record<string, unknown>;
 
 /**
- * Type-checks the fixture library with `files` added to its `src` folder, and
- * returns the configuration's errors and each file's diagnostics as text.
+ * Type-checks the fixture library with `tsc -p`, with `files` added beside
+ * its `src` folder, and returns the configuration's errors and each file's
+ * diagnostics as text, an added file's under `src/`.
  */
 const typeCheck = (
+  name: string,
   files: Record<string, string>,
   compilerOptions: CompilerOptionsJson = {},
 ) => {
-  const configPath = join(fixture, 'tsconfig.json');
-  const { config } = ts.readConfigFile(configPath, ts.sys.readFile);
-  const parsed = ts.parseJsonConfigFileContent(
-    {
-      ...config,
-      compilerOptions: { ...config.compilerOptions, ...compilerOptions },
-    },
-    ts.sys,
-    fixture,
-    undefined,
-    configPath,
-  );
-  const added = new Map(
-    Object.entries(files).map(([name, text]) => [
-      join(fixture, 'src', name),
-      text,
-    ]),
-  );
-  const host = ts.createCompilerHost(parsed.options);
-  const { fileExists, getSourceFile, readFile } = host;
-  host.fileExists = (name) => added.has(name) || fileExists(name);
-  host.readFile = (name) => added.get(name) ?? readFile(name);
-  host.getSourceFile = (name, language, ...rest) => {
-    const text = added.get(name);
-    return text === undefined
-      ? getSourceFile(name, language, ...rest)
-      : ts.createSourceFile(name, text, language);
-  };
-  const program = ts.createProgram(
-    [...parsed.fileNames, ...added.keys()],
-    parsed.options,
-    host,
-  );
-  const byFile = new Map<string, string[]>();
-  for (const diagnostic of ts.getPreEmitDiagnostics(program)) {
-    const file = diagnostic.file
-      ? diagnostic.file.fileName.slice(fixture.length + 1)
-      : '(global)';
-    const messages = byFile.get(file) ?? [];
-    messages.push(
-      ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'),
-    );
-    byFile.set(file, messages);
+  const added = `.check-${name}`;
+  const config = `tsconfig.check-${name}.json`;
+  rmSync(join(fixture, added), { recursive: true, force: true });
+  mkdirSync(join(fixture, added));
+  for (const [file, text] of Object.entries(files)) {
+    writeFileSync(join(fixture, added, file), text);
   }
-  return {
-    configErrors: parsed.errors.map((error) =>
-      ts.flattenDiagnosticMessageText(error.messageText, '\n'),
-    ),
-    byFile,
-  };
+  writeFileSync(
+    join(fixture, config),
+    JSON.stringify({
+      extends: './tsconfig.json',
+      compilerOptions: { ...resolution(), ...compilerOptions },
+      include: ['src/**/*.ts', `${added}/**/*.ts`],
+    }),
+  );
+  let output: string;
+  try {
+    output = execFileSync(
+      process.execPath,
+      [tsc, '-p', config, '--pretty', 'false'],
+      { cwd: fixture, encoding: 'utf8' },
+    );
+  } catch (error) {
+    // tsc exits with 2 when it reports errors; they're on stdout.
+    output = String((error as { stdout?: unknown }).stdout ?? error);
+  } finally {
+    rmSync(join(fixture, added), { recursive: true, force: true });
+    rmSync(join(fixture, config), { force: true });
+  }
+  const configErrors: string[] = [];
+  const byFile = new Map<string, string[]>();
+  let last: string[] | undefined;
+  for (const line of output.split('\n')) {
+    // A message's later lines are indented under its first.
+    if (line.startsWith('  ') && last) {
+      last.push(`${last.pop()}\n${line.trim()}`);
+      continue;
+    }
+    const match = /^(?:(.+?)\(\d+,\d+\): )?error TS\d+: (.*)$/.exec(line);
+    if (!match) continue;
+    const [, file = '(global)', message = ''] = match;
+    if (file.endsWith('.json')) {
+      last = configErrors;
+    } else {
+      const key = file.startsWith(`${added}/`)
+        ? `src/${file.slice(added.length + 1)}`
+        : file;
+      last = byFile.get(key) ?? [];
+      byFile.set(key, last);
+    }
+    last.push(message);
+  }
+  return { configErrors, byFile };
 };
 
 /**
@@ -198,6 +227,7 @@ describe('tsconfig.shared.json', () => {
 
   beforeAll(() => {
     preset = typeCheck(
+      'preset',
       Object.fromEntries(
         Object.entries(DISALLOWED).map(([name, { code }]) => [
           snippetFile(name),
@@ -210,6 +240,7 @@ describe('tsconfig.shared.json', () => {
     // It's also the way back to typing a library against the DOM: `types`
     // and `lib` in its own tsconfig.json replace the preset's.
     web = typeCheck(
+      'web',
       { 'dom.ts': `export const view = document.querySelector('view');\n` },
       {
         lib: [...presetLib(), 'DOM', 'DOM.Iterable', 'DOM.AsyncIterable'],
@@ -245,6 +276,21 @@ describe('tsconfig.shared.json', () => {
 
   it('leaves the DOM to a library that sets its own lib and types', () => {
     expect(web.byFile.get('src/dom.ts')).toBeUndefined();
+  });
+
+  it('finds its types under node10 resolution too, with no typesVersions', () => {
+    // node10 ignores the exports, but the file sits at the package's root,
+    // where `@blotch/angular-lynx/main-thread-globals` names it. TypeScript 6
+    // reports the option itself as deprecated, and TypeScript 7 removes it.
+    const { resolvedTypeReferenceDirective } = ts.resolveTypeReferenceDirective(
+      '@blotch/angular-lynx/main-thread-globals',
+      join(fixture, 'src/surface.ts'),
+      { moduleResolution: ts.ModuleResolutionKind.Node10 },
+      ts.sys,
+    );
+    expect(resolvedTypeReferenceDirective?.resolvedFileName).toBe(
+      join(runtime, 'main-thread-globals.d.ts'),
+    );
   });
 
   it('declares the globals checked on the main thread and nothing else', () => {

@@ -214,7 +214,7 @@ Lynx's CSS engine matches no attribute selector, so the build turns each into a 
 ```
 
 - **Every operator works:** `[a]`, `[a=v]`, `[a~=v]`, `[a|=v]`, `[a^=v]`, `[a$=v]`, `[a*=v]` and the `i` flag, in global and component styles, and inside a `:not()` of compounds, such as `:not([disabled])`.
-- **`:root` and `html` are the page.** Bind the attribute on the root component's host, which is the page: `host: { '[attr.data-theme]': 'theme()' }`.
+- **`:root` and `html` are the page.** Bind the attribute on the root component's host, which is the page: `host: { '[attr.data-theme]': 'theme()' }`. `:root[data-theme='dark']` becomes `page` with a class, which weighs one type selector and one class (0,1,1), where on the web it weighs two classes (0,2,0). `html[…]` keeps its weight. If a rule of the same weight competes with a `:root[…]` rule, make the `:root[…]` one more specific or put it later.
 - **A changing attribute restyles at once,** with the descendants a combinator matches.
 - **A property binding of `false`** (`[disabled]="false"`) counts as no attribute, as a browser's boolean properties do.
 - **Some stay as written,** with a build warning naming the selector and the file: one inside `:is()`, `:where()` or `:has()`, one inside a `:not()` with a combinator in it (`:not(.list [hidden])`), one with a namespace, and `[class]`, `[style]` and `[id]`. Use a class there.

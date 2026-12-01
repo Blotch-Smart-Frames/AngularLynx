@@ -2329,15 +2329,7 @@ export class LynxElement implements BaseLynxElement {
    */
   get classList(): LynxClassList {
     return {
-      // Native's list while the element doesn't know all of it (see
-      // #nativeClasses), as for an element a server render's snapshot made;
-      // nothing waits to reach native then.
-      contains: (name) =>
-        this.#nativeClasses === false
-          ? __GetClasses(this.element).includes(name)
-          : this.#classesListed
-            ? hasClassName(this.#classes, name)
-            : splitClasses(this.#classes).includes(name),
+      contains: (name) => this.#hasClass(name),
       add: (...names) => {
         for (const name of names) this.addClass(name);
       },
@@ -2351,6 +2343,20 @@ export class LynxElement implements BaseLynxElement {
         return on;
       },
     };
+  }
+
+  /**
+   * Whether the element has the class `name`: by native's list while the
+   * element doesn't know all of it (see #nativeClasses), as for an element a
+   * server render's snapshot made, when nothing waits to reach native.
+   */
+  #hasClass(name: string): boolean {
+    if (this.#nativeClasses === false) {
+      return __GetClasses(this.element).includes(name);
+    }
+    return this.#classesListed
+      ? hasClassName(this.#classes, name)
+      : splitClasses(this.#classes).includes(name);
   }
 
   /**
@@ -2560,14 +2566,15 @@ export class LynxElement implements BaseLynxElement {
     if (selectors !== undefined) {
       for (const entry of selectors) {
         const on = matchesAttributeSelector(entry, value);
-        // A wrapper made for an element it didn't build, as querySelector()
-        // makes for a static block's, doesn't know native's classes (see
-        // #nativeClasses), so a class it never gave may be there: it's taken
-        // off native's list itself.
+        // A class the element has but didn't give itself, as a static
+        // block's element has the classes it was built with before
+        // querySelector() makes its wrapper, is taken off too. Taking one
+        // off reads native's list (see #nativeClasses), so each entry asks
+        // again rather than trusting what the wrapper knew before.
         if (
           !this.setRuntimeClass(entry[0], on) &&
           !on &&
-          this.#nativeClasses === false
+          this.#hasClass(entry[0])
         ) {
           this.removeClass(entry[0]);
         }

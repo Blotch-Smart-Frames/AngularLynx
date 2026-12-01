@@ -274,6 +274,31 @@ describe('LynxElement.setAttribute', () => {
     expect(native.classes).toEqual(['box', '_ngattr_aria-expanded_Etrue']);
   });
 
+  it('takes every class of a removed attribute off such an element, and leaves its others', () => {
+    // Taking the first off reads native's list, after which the wrapper
+    // knows it: the second is in that list, not in its scope classes.
+    const native = makeEl();
+    native.classes = [
+      'box',
+      '_ngattr_data-state',
+      '_ngattr_data-state_Eopen',
+      'card',
+    ];
+    const el = new LynxElement(native as unknown as ElementRef);
+    el.tagName = 'view';
+    el.removeAttribute('data-state');
+    expect(native.classes).toEqual(['box', 'card']);
+  });
+
+  it('takes off a selector’s class the element has from elsewhere, once its attribute stops matching', () => {
+    const el = view();
+    el.markNew();
+    el.addClass('box');
+    el.addClass('_ngattr_data-state_Eopen');
+    el.setAttribute('data-state', 'closed');
+    expect(classesOf(el)).toEqual(['box', '_ngattr_data-state']);
+  });
+
   it('adds no class for an attribute no selector names', () => {
     const el = view();
     el.setAttribute('mode', 'aspectFill');

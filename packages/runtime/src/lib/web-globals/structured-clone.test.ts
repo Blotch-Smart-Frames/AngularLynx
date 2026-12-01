@@ -388,6 +388,27 @@ describe('lynxStructuredClone', () => {
     });
   });
 
+  it("reads a buffer's state from the buffer, not from its own properties", () => {
+    both((fn) => {
+      const claimsDetached = Object.defineProperties(new ArrayBuffer(2), {
+        detached: { value: true },
+        resizable: { value: true },
+        maxByteLength: { value: 8 },
+      });
+      const copy = fn(claimsDetached);
+      expect(copy.byteLength).toBe(2);
+      expect(copy.resizable).toBe(false);
+      fn(1, { transfer: [claimsDetached] });
+      expect(claimsDetached.byteLength).toBe(0);
+
+      const claimsAttached = new ArrayBuffer(1);
+      claimsAttached.transfer();
+      Object.defineProperty(claimsAttached, 'detached', { value: false });
+      dataCloneError(() => fn(claimsAttached));
+      dataCloneError(() => fn(1, { transfer: [claimsAttached] }));
+    });
+  });
+
   it('takes no options, or options without a transfer list', () => {
     both((fn) => {
       expect(fn(1, undefined)).toBe(1);

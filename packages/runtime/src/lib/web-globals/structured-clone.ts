@@ -101,6 +101,33 @@ const getter = (proto: object, name: string): ((this: unknown) => unknown) =>
   ) => unknown;
 
 const arrayBufferByteLength = getter(ArrayBuffer.prototype, 'byteLength');
+
+/**
+ * A getter of `ArrayBuffer.prototype` that an engine may lack, read once so a
+ * buffer's own property of the name can't stand in for its state. Where the
+ * engine has none, it answers `fallback`.
+ *
+ * @param name - The getter's name.
+ * @param fallback - The state of every buffer of an engine without it.
+ * @returns A function that reads the state of the buffer it's given.
+ */
+const arrayBufferState = <T>(
+  name: string,
+  fallback: T,
+): ((buffer: ArrayBuffer) => T) => {
+  const read = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, name)
+    ?.get as ((this: ArrayBuffer) => T) | undefined;
+  /* v8 ignore next 2 -- PrimJS has neither resizable buffers nor a way to
+     detach one; Node, where this runs, has both. */
+  return read ? (buffer) => read.call(buffer) : () => fallback;
+};
+
+/** Whether a buffer is detached: never, where the engine can't detach one. */
+const isDetached = arrayBufferState('detached', false);
+/** Whether a buffer is resizable: never, where the engine has no such buffer. */
+const isResizable = arrayBufferState('resizable', false);
+/** The size a resizable buffer can grow to. */
+const maxByteLengthOf = arrayBufferState('maxByteLength', 0);
 /* v8 ignore start -- a browser page that isn't cross-origin isolated has no
    SharedArrayBuffer; PrimJS and Node, where this runs, have one. */
 const sharedArrayBufferByteLength =
@@ -368,23 +395,18 @@ class Cloner {
   }
 
   #cloneBuffer(buffer: ArrayBuffer): ArrayBuffer {
-    const withExtras = buffer as ArrayBuffer & {
-      detached?: boolean;
-      resizable?: boolean;
-      maxByteLength?: number;
-    };
-    if (withExtras.detached)
+    if (isDetached(buffer))
       throw dataCloneError('A detached ArrayBuffer could not be cloned.');
     // A buffer of the transfer list is copied too, and detached at the end
     // (detachTransferred()).
     const bytes = ArrayBuffer.prototype.slice.call(buffer, 0);
-    if (!withExtras.resizable) return bytes;
+    if (!isResizable(buffer)) return bytes;
     // A resizable buffer's copy is resizable to the same limit.
     const resizable = new (ArrayBuffer as unknown as new (
       length: number,
       options: { maxByteLength: number },
     ) => ArrayBuffer)(bytes.byteLength, {
-      maxByteLength: withExtras.maxByteLength as number,
+      maxByteLength: maxByteLengthOf(buffer),
     });
     new Uint8Array(resizable).set(new Uint8Array(bytes));
     return resizable;
@@ -513,7 +535,7 @@ const transferList = (
     }
     // Checked here, before any is detached, so a throw leaves every buffer
     // of the list as it was.
-    if ((item as { detached?: boolean }).detached) {
+    if (isDetached(item as ArrayBuffer)) {
       throw dataCloneError('An ArrayBuffer in the transfer list is detached.');
     }
     buffers.add(item as ArrayBuffer);

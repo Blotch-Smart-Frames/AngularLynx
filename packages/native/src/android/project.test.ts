@@ -1182,9 +1182,9 @@ describe('androidGenerator', () => {
     // The frame's coordinates are the element's own, but Lynx sends the
     // event's as pageX and pageY, and takes the target's place on the page
     // away from them for x and y: pageX was measured from the element, and x
-    // was off by the element's place. The frame moves the event by the
-    // element's place as Lynx measures it, and the element hit-tests from its
-    // own top left meanwhile, so the touch still reaches the right child.
+    // was off by the element's place. The frame moves the event by its own
+    // place as Lynx measures it, and the element hit-tests from the frame's
+    // top left meanwhile, so the touch still reaches the right child.
     const kotlin = readFileSync(
       path.join(
         dir,
@@ -1196,15 +1196,21 @@ describe('androidGenerator', () => {
       kotlin.indexOf('private inline fun <T> dispatchOnPage('),
     );
     const body = onPage.slice(0, onPage.indexOf('\n        }\n'));
-    // Measured as Lynx measures a target's place for x and y, so taking a
-    // child's away leaves the touch's place in the child.
-    expect(body).toContain('LynxUIHelper.convertRectFromUIToRootUI(');
-    expect(body).toContain('host.touchOrigin = PointF(place.left, place.top)');
-    expect(body).toContain('ev.offsetLocation(place.left, place.top)');
+    // Measured through the views, as Lynx measures a target's place for x
+    // and y, so taking a child's away leaves the touch's place in the child.
+    // The frame's place, not the element's: Lynx puts an element's transform
+    // on its view, which moves it inside the frame, and the element's place
+    // counted that twice.
+    expect(body).toContain(
+      'ViewHelper.convertPointFromViewToAnother(this, page, PointF(0f, 0f))',
+    );
+    expect(body).not.toContain('convertRectFromUIToRootUI');
+    expect(body).toContain('host.touchOrigin = origin');
+    expect(body).toContain('ev.offsetLocation(origin.x, origin.y)');
     // Moved back, even if the dispatch throws: the views in the frame get
     // the event next, in the frame's coordinates.
     expect(body).toMatch(
-      /\} finally \{\s*ev\.offsetLocation\(-place\.left, -place\.top\)\s*host\.touchOrigin = null/,
+      /\} finally \{\s*ev\.offsetLocation\(-origin\.x, -origin\.y\)\s*host\.touchOrigin = null/,
     );
     expect(kotlin).toContain(
       'dispatchOnPage(ev) { dispatcher.blockNativeEvent(ev) }',

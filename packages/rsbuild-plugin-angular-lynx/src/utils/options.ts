@@ -1,5 +1,7 @@
 import type { BackgroundTreeShaking } from '../background-tree-shaking.js';
+import type { ElementChecks } from '../element-checks.js';
 import type { IntlApi } from '../intl/apis.js';
+import type { IntlChecks } from '../intl/checks.js';
 
 /** The frame rates Lynx's `preferredFps` page config takes. */
 export type PreferredFps = 'high' | 'auto' | 'low';
@@ -40,6 +42,18 @@ export type PluginAngularLynxOptions = {
    * in angular.json, which this replaces when set.
    */
   eagerImports?: boolean | undefined;
+  /**
+   * How the build reports Angular's unknown-element and unknown-property
+   * errors (NG8001, NG8002), such as a component used in a template but left
+   * out of the component's `imports`, or a mistyped input: `'warning'`, the
+   * default, prints them and the build passes; `'error'` fails the build, as
+   * `ng test` does; `'off'` leaves them out, as the build did before. A
+   * component needn't import LYNX_ELEMENTS: Lynx's elements, and the
+   * attributes their directives declare, are never reported. The same as
+   * the `elementChecks` build option in angular.json, which this replaces
+   * when set.
+   */
+  elementChecks?: ElementChecks | undefined;
   /**
    * Make `overflow: visible` the default for every element, as on the web.
    * With `false`, elements clip their children unless they set `overflow`,
@@ -90,6 +104,16 @@ export type PluginAngularLynxOptions = {
    * The FormatJS packages they use must be installed.
    */
   intl?: IntlApi[] | undefined;
+  /**
+   * How the build reports code that needs an `Intl` API Lynx lacks and
+   * `intl` doesn't add, such as `new Intl.PluralRules()` (which throws on
+   * the device) or `date.toLocaleDateString('de-DE')` (whose locale Lynx
+   * ignores): `'warning'`, the default, prints the API, the files and the
+   * fix and the build passes; `'error'` fails the build; `'off'` leaves
+   * them out. The same as the `intlChecks` build option in angular.json,
+   * which this replaces when set.
+   */
+  intlChecks?: IntlChecks | undefined;
   /**
    * Build multiple angular.json projects as separate Lynx pages.
    * Each project's `browser` field becomes a named entry producing its own .lynx.bundle.
@@ -223,6 +247,10 @@ export const normalizeOptions = (
     // eager-imports.ts); off unless one of them turns it on.
     //@ts-expect-error
     eagerImports: undefined,
+    // Undefined so angular.json's `elementChecks` build option decides (see
+    // element-checks.ts); 'warning' unless one of them says otherwise.
+    //@ts-expect-error
+    elementChecks: undefined,
     // True like React Lynx: on Android, Lynx uses real Views for accessibility
     // while TalkBack is on. The cost is that while it's off, Lynx draws the
     // page flat and UiAutomator-based test tools (Maestro, Appium) see no
@@ -260,6 +288,10 @@ export const normalizeOptions = (
     enableSSR: false,
     //@ts-expect-error
     intl: undefined,
+    // Undefined so angular.json's `intlChecks` build option decides (see
+    // intl/checks.ts); 'warning' unless one of them says otherwise.
+    //@ts-expect-error
+    intlChecks: undefined,
     //@ts-expect-error
     pages: undefined,
     // Lynx's default, 'auto', leaves an iPhone's animations at 60 fps while

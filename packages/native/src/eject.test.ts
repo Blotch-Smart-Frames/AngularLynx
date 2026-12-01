@@ -122,7 +122,7 @@ describe('renderEjectedProject', () => {
   // without this its shell carried the canvas and ANGLE that the AngularLynx
   // app's generated shell leaves out (issue #858).
   it('leaves out what `features` says the app never uses, as a generated project does', () => {
-    const none = { canvas: false, webgl: false };
+    const none = { canvas: false, webgl: false, secureRandom: true };
     const ios = render('ios', none);
     for (const file of IOS_CANVAS_SOURCES) {
       expect(ios.has(file), file).toBe(false);
@@ -267,6 +267,26 @@ describe('renderEjectedProject', () => {
       expect(
         render(platform, undefined, {
           permissions: { microphone: 'Records voice notes' },
+        }).has(module),
+      ).toBe(true);
+    }
+  });
+
+  it('has the contacts reading module only when the app sets permissions.contacts, and the picker always', () => {
+    for (const [platform, module, picker] of [
+      ['ios', 'App/ContactsModule.swift', 'App/ContactPickerModule.swift'],
+      [
+        'android',
+        `${ANDROID_SHELL_SOURCES}/ContactsModule.kt`,
+        `${ANDROID_SHELL_SOURCES}/ContactPickerModule.kt`,
+      ],
+    ] as const) {
+      const without = render(platform);
+      expect(without.has(module)).toBe(false);
+      expect(without.has(picker)).toBe(true);
+      expect(
+        render(platform, undefined, {
+          permissions: { contacts: 'Finds your friends' },
         }).has(module),
       ).toBe(true);
     }

@@ -13,6 +13,7 @@ export type {
 export { LynxAppState } from './lib/app-state';
 export type { LynxAppStateValue } from './lib/app-state';
 export { afterFrame } from './lib/animation/after-frame';
+export { provideAnimateEnterLeaveDisabled } from './lib/animation/animate-enter-leave';
 export { LynxAnimation } from './lib/animation/animation';
 export { AudioRecorderError, LynxAudioRecorder } from './lib/audio-recorder';
 export type {
@@ -235,6 +236,9 @@ export {
   ɵenableXMLHttpRequest,
 } from './lib/network/enable';
 export { ɵenableIntersectionObserver } from './lib/lynx-element/intersection-observer';
+// Called by the build plugin in each main-thread module that names
+// getRandomValues.
+export { ɵenableGetRandomValues } from './lib/web-globals/enable-random-values';
 export type { LynxPointerEvent } from './lib/lynx-element/pointer-events';
 export type { LynxDOMRect } from './lib/lynx-element/layout';
 // The type of `$event` on element events. Angular infers it in templates;
@@ -351,6 +355,16 @@ export type {
   CalendarEvent,
   CalendarSheetResult,
 } from './lib/calendar';
+export { ContactsError, LynxContacts } from './lib/contacts';
+export type {
+  Contact,
+  ContactField,
+  ContactSelection,
+  ContactsErrorCode,
+  ContactsPermission,
+  GetContactsOptions,
+  PickContactOptions,
+} from './lib/contacts';
 export { AppleSignInError, LynxAppleSignIn } from './lib/apple-sign-in';
 export { LynxNfc, NfcError } from './lib/nfc';
 // The NDEF codec LynxNfc uses, for the testing library's fake NFC module,

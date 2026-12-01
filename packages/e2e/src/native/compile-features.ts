@@ -36,15 +36,18 @@ import {
  * image picker's camera (#919) and the photo library's (#927) out. The E2E app asks for all three, so its own
  * build has the modules. Both are built
  * without `storeReview`, `calendar`, `motion`, `permissions.tracking`,
- * `permissions.nfc`, `permissions.microphone` and `permissions.location`,
- * which the E2E app sets and most apps don't (#931, #926, #920, #935, #921,
- * #922, #916), and without `signInWithApple`, which leaves the iOS shell's
+ * `permissions.nfc`, `permissions.microphone`, `permissions.contacts` and
+ * `permissions.location`, which the E2E app sets and most apps don't (#931,
+ * #926, #920, #935, #921, #922, #925, #916), and without `signInWithApple`, which leaves the iOS shell's
  * Sign in with Apple module and its entitlement out (#932), and without
  * `shareTarget`, which leaves the share target module out of both shells,
  * with the iOS Share Extension and its App Group (#936). `no-canvas` is
  * built without angular.json's `filePicker` too, which leaves the file picker
  * module and MainActivity's launcher for it out (#924), while the E2E app
- * sets it.
+ * sets it. It's also built as an app that never calls
+ * `crypto.getRandomValues()`, which leaves the `AngularLynxCrypto` module and
+ * MainActivity's lines for it out, and `canvas-2d` as one that does, which
+ * keeps them.
  *
  * The first also has a native plugin, examples/native-plugin's, so the
  * registration the builder writes for one is compiled too: unit tests read
@@ -70,7 +73,7 @@ export const VARIANTS: readonly {
 }[] = [
   {
     name: 'no-canvas',
-    features: { canvas: false, webgl: false },
+    features: { canvas: false, webgl: false, secureRandom: false },
     biometrics: false,
     filePicker: false,
     camera: false,
@@ -80,7 +83,7 @@ export const VARIANTS: readonly {
   },
   {
     name: 'canvas-2d',
-    features: { canvas: true, webgl: false },
+    features: { canvas: true, webgl: false, secureRandom: true },
     biometrics: true,
     filePicker: true,
     camera: true,
@@ -144,6 +147,7 @@ const PROBES: Record<
   {
     canvas: string;
     webgl: string;
+    secureRandom: string;
     biometrics: string;
     filePicker: string;
     camera: string;
@@ -153,6 +157,7 @@ const PROBES: Record<
   ios: {
     canvas: 'App/AngularLynxCanvas2DContext.m',
     webgl: 'App/AngularLynxWebGLContext.m',
+    secureRandom: 'App/CryptoModule.swift',
     biometrics: 'App/BiometricsModule.swift',
     filePicker: 'App/FilePickerModule.swift',
     camera: 'App/BarcodeScannerModule.swift',
@@ -161,6 +166,7 @@ const PROBES: Record<
   android: {
     canvas: 'app/src/main/java/dev/angularlynx/shell/Canvas2DContext.kt',
     webgl: 'app/src/main/java/dev/angularlynx/shell/WebGLContext.kt',
+    secureRandom: 'app/src/main/java/dev/angularlynx/shell/CryptoModule.kt',
     biometrics: 'app/src/main/java/dev/angularlynx/shell/BiometricsModule.kt',
     filePicker: 'app/src/main/java/dev/angularlynx/shell/FilePickerModule.kt',
     camera: 'app/src/main/java/dev/angularlynx/shell/BarcodeScannerModule.kt',
@@ -220,6 +226,16 @@ const TRACKING_PROBES: Record<Platform, string> = {
 const NFC_PROBES: Record<Platform, string> = {
   ios: 'App/NfcModule.swift',
   android: 'app/src/main/java/dev/angularlynx/shell/NfcModule.kt',
+};
+
+/**
+ * The module that reads the address book, which the variants build without,
+ * as most apps are: the E2E app sets angular.json's `permissions.contacts`
+ * (issue #925). The contact picker stays in every build.
+ */
+const CONTACTS_PROBES: Record<Platform, string> = {
+  ios: 'App/ContactsModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/ContactsModule.kt',
 };
 
 /**
@@ -351,7 +367,7 @@ export const compileFeatureVariants = async ({
           outputDir: path.join(variantDir, 'out'),
           log,
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
-          // microphone, motion and location, which the E2E app sets and most
+          // microphone, contacts, motion and location, which the E2E app sets and most
           // apps don't, and the app's permissions without the ones the variant
           // leaves out. The plugin is relative to the project's root, as
           // angular.json would list it.
@@ -368,6 +384,7 @@ export const compileFeatureVariants = async ({
                   permission !== 'tracking' &&
                   permission !== 'nfc' &&
                   permission !== 'microphone' &&
+                  permission !== 'contacts' &&
                   permission !== 'location' &&
                   (biometrics || permission !== 'biometrics') &&
                   (camera || permission !== 'camera') &&
@@ -470,6 +487,11 @@ export const compileFeatureVariants = async ({
         ) {
           failures.push(
             `${name}: the generated project still has ${AUDIO_RECORDER_PROBES[platform]}, though the variant builds without permissions.microphone.`,
+          );
+        }
+        if (existsSync(path.join(projectDir, CONTACTS_PROBES[platform]))) {
+          failures.push(
+            `${name}: the generated project still has ${CONTACTS_PROBES[platform]}, though the variant builds without permissions.contacts.`,
           );
         }
         const wifiModule = path.join(projectDir, WIFI_PROBES[platform]);

@@ -256,17 +256,25 @@ const rewriteSelector = (selector: selectorParser.Selector): void => {
     // The root's compound: `:root[data-theme='dark']` and
     // `html[data-theme='dark']` stand for the page, where the root
     // component's host binds its attributes. Both markers at once
-    // (`html:root`) are still one page.
+    // (`html:root`) are still one page, and `page` takes the place of a
+    // universal selector (`*:root`). A namespaced one (`*|*:root`) keeps
+    // the compound as written, as a namespaced `html` does.
     if (attribute.parent === selector) {
-      const roots = compoundOf(selector, attribute).filter(isDocumentRoot);
-      if (roots.length) {
+      const compound = compoundOf(selector, attribute);
+      const roots = compound.filter(isDocumentRoot);
+      const universals = compound.filter((node) => node.type === 'universal');
+      if (
+        roots.length &&
+        universals.every((universal) => universal.namespace === undefined)
+      ) {
+        const replaced = [...roots, ...universals];
         const page = selectorParser.tag({ value: 'page' });
-        page.spaces.before = roots[0]!.spaces.before;
-        for (const root of roots) root.remove();
+        page.spaces.before = compound[0]!.spaces.before;
+        for (const node of replaced) node.remove();
         // A type selector can only start a compound.
-        const compound = compoundOf(selector, attribute);
-        selector.insertBefore(compound[0]!, page);
-        compound[0]!.spaces.before = '';
+        const rest = compoundOf(selector, attribute);
+        selector.insertBefore(rest[0]!, page);
+        rest[0]!.spaces.before = '';
       }
     }
     const condition: AttributeCondition = {

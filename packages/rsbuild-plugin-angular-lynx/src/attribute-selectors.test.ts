@@ -121,6 +121,35 @@ describe('rewriteAttributeSelectors', () => {
     );
   });
 
+  it('drops a universal selector from the root, as the page stands for it', () => {
+    expect(rewriteAttributeSelectors('*:root[data-theme=dark] .card')).toBe(
+      'page._ngattr_data-theme_Edark .card',
+    );
+    expect(rewriteAttributeSelectors(':root*[data-x]')).toBe(
+      'page._ngattr_data-x',
+    );
+    // Not valid CSS, but parsed: still one page.
+    expect(rewriteAttributeSelectors('html*[data-x]')).toBe(
+      'page._ngattr_data-x',
+    );
+    expect(rewriteAttributeSelectors('*html[data-x]')).toBe(
+      'page._ngattr_data-x',
+    );
+    // The page keeps the space in front of the compound it replaces.
+    expect(rewriteAttributeSelectors('.a, [data-x]*:root')).toBe(
+      '.a, page._ngattr_data-x',
+    );
+  });
+
+  it('keeps the root of a namespaced universal selector as written', () => {
+    expect(rewriteAttributeSelectors('*|*:root[data-x] .a')).toBe(
+      '*|*:root._ngattr_data-x .a',
+    );
+    expect(rewriteAttributeSelectors('svg|*:root[data-x]')).toBe(
+      'svg|*:root._ngattr_data-x',
+    );
+  });
+
   it('leaves a root without an attribute selector to the other rewrites', () => {
     expect(rewriteAttributeSelectors(':root .a[data-x]')).toBe(
       ':root .a._ngattr_data-x',

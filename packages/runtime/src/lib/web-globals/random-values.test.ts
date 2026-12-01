@@ -39,22 +39,39 @@ const both = (run: (fn: Crypto['getRandomValues']) => void): void => {
 };
 
 describe('createGetRandomValues', () => {
+  /**
+   * One of each integer typed array, 8 bytes long, freshly made.
+   */
+  const integerArrays = (): ArrayBufferView[] => [
+    new Int8Array(8),
+    new Uint8Array(8),
+    new Uint8ClampedArray(8),
+    new Int16Array(4),
+    new Uint16Array(4),
+    new Int32Array(2),
+    new Uint32Array(2),
+    new BigInt64Array(1),
+    new BigUint64Array(1),
+  ];
+
   it('fills every integer typed array and returns it', () => {
     both((getRandomValues) => {
-      for (const array of [
-        new Int8Array(4),
-        new Uint8Array(4),
-        new Uint8ClampedArray(4),
-        new Int16Array(2),
-        new Uint16Array(2),
-        new Int32Array(1),
-        new Uint32Array(1),
-        new BigInt64Array(1),
-        new BigUint64Array(1),
-      ]) {
-        expect(getRandomValues(array)).toBe(array);
+      for (const array of integerArrays()) {
+        expect(getRandomValues(array as never)).toBe(array);
       }
     });
+  });
+
+  it("writes the source's bytes into every integer typed array", () => {
+    for (const array of integerArrays()) {
+      const source = countingSource();
+      createGetRandomValues(source)(array);
+      // The first 8 bytes of the pool the source filled: 1 to 8.
+      expect(
+        [...new Uint8Array(array.buffer, array.byteOffset, array.byteLength)],
+        array.constructor.name,
+      ).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    }
   });
 
   it("fills only the view's own bytes", () => {

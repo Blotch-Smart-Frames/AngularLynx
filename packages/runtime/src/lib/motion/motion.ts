@@ -757,21 +757,25 @@ export class LynxMotion {
    * The web preview: calls each watcher of `sensor` whose interval has
    * passed, by `m` on the monotonic clock, making the sample only if one
    * wants it. A watcher it comes too soon for holds it instead.
+   *
+   * `before` is the id the next watch was to get when the browser's event
+   * came. Its readings were measured before any handler ran, so a watch one
+   * of them starts, of this sensor or another the event carries, isn't
+   * offered them; nor, from a handler that stops its watch and starts
+   * another, is the new one, which would be due at once, and so on forever.
+   * A Set's iterator skips one stopped by an earlier handler.
    */
   #emit<S extends keyof Samples>(
     sensor: S,
     m: number,
+    before: number,
     make: () => Samples[S],
   ): void {
     let sample: Samples[S] | undefined;
     const once = () => (sample ??= make());
     const watchers = this.#watchers[sensor] as Set<Watcher<Samples[S]>>;
-    // The watches there are now: a handler that stops its watch and starts
-    // another would otherwise have a Set's iterator reach the new one, due
-    // at once, and so on forever. One stopped as an earlier handler runs is
-    // skipped.
-    for (const watcher of Array.from(watchers)) {
-      if (!watchers.has(watcher)) continue;
+    for (const watcher of watchers) {
+      if (watcher.id >= before) continue;
       if (!due(watcher, m)) {
         this.#hold(watcher, m, once);
         continue;
@@ -822,15 +826,15 @@ export class LynxMotion {
   }
 
   /**
-   * The web preview: calls the shake handlers listening now. The browser's
-   * events come one at a time on this thread, so the handlers listening as
-   * the detector hears a shake are the ones listening when it happened.
+   * The web preview: calls the shake handlers listening when the browser's
+   * event came, those with an id below `before`, as in #emit(). The events
+   * come one at a time on this thread, so those are the ones listening when
+   * the shake happened. A Map's iterator skips one stopped by an earlier
+   * handler.
    */
-  #shake(): void {
-    // As in #emit(): a handler that stops listening and listens again isn't
-    // called again for the same shake.
-    for (const [id, handler] of Array.from(this.#shakeHandlers)) {
-      if (this.#shakeHandlers.has(id)) this.#call(handler);
+  #shake(before: number): void {
+    for (const [id, handler] of this.#shakeHandlers) {
+      if (id < before) this.#call(handler);
     }
   }
 
@@ -846,9 +850,11 @@ export class LynxMotion {
       // samples until the clock caught up.
       const t = Date.now();
       const m = monotonic();
+      // Watches started by this event's handlers have ids from here on.
+      const before = nextId;
       const a = event?.accelerationIncludingGravity;
       if (numbers(a?.x, a?.y, a?.z)) {
-        this.#emit('acceleration', m, () => ({
+        this.#emit('acceleration', m, before, () => ({
           x: a.x,
           y: a.y,
           z: a.z,
@@ -858,14 +864,14 @@ export class LynxMotion {
           this.#shakeHandlers.size > 0 &&
           this.#shakes.add(m, a.x, a.y, a.z)
         ) {
-          this.#shake();
+          this.#shake(before);
         }
       }
       // The web gives degrees a second, as alpha around z, beta around x and
       // gamma around y.
       const r = event?.rotationRate;
       if (numbers(r?.alpha, r?.beta, r?.gamma)) {
-        this.#emit('rotation', m, () => ({
+        this.#emit('rotation', m, before, () => ({
           x: r.beta * RADIANS,
           y: r.gamma * RADIANS,
           z: r.alpha * RADIANS,
@@ -876,13 +882,15 @@ export class LynxMotion {
     const onOrientation = (event: any): void => {
       const t = Date.now();
       const m = monotonic();
+      // Watches started by this event's handlers have ids from here on.
+      const before = nextId;
       // Most browsers send this relative to where the phone faced at the
       // start, as the shells do, and absolute orientation as its own event.
       // A browser without the relative one sends the absolute one here
       // (absolute: true), whose alpha counts from north: still the phone's
       // orientation, which a watch gets rather than nothing.
       if (numbers(event?.alpha, event?.beta, event?.gamma)) {
-        this.#emit('orientation', m, () => ({
+        this.#emit('orientation', m, before, () => ({
           alpha: event.alpha,
           beta: event.beta,
           gamma: event.gamma,
@@ -895,7 +903,7 @@ export class LynxMotion {
         typeof event?.webkitCompassHeading === 'number' &&
         event.webkitCompassHeading >= 0
       ) {
-        this.#emit('heading', m, () => ({
+        this.#emit('heading', m, before, () => ({
           magneticHeading: event.webkitCompassHeading,
           trueHeading: null,
           accuracy:
@@ -910,7 +918,7 @@ export class LynxMotion {
       ) {
         // A browser that sends absolute orientation here, rather than as
         // deviceorientationabsolute, gives the compass the same way.
-        this.#emit('heading', m, () => ({
+        this.#emit('heading', m, before, () => ({
           magneticHeading: headingFromOrientation(
             event.alpha,
             event.beta,
@@ -933,7 +941,9 @@ export class LynxMotion {
       if (!numbers(event?.alpha, event?.beta, event?.gamma)) return;
       const t = Date.now();
       const m = monotonic();
-      this.#emit('heading', m, () => ({
+      // Watches started by this event's handlers have ids from here on.
+      const before = nextId;
+      this.#emit('heading', m, before, () => ({
         magneticHeading: headingFromOrientation(
           event.alpha,
           event.beta,

@@ -907,6 +907,47 @@ describe('LynxMotion', () => {
       expect(laterShake).not.toHaveBeenCalled();
     });
 
+    // An event's readings were measured before its first handler ran, so a
+    // watch or a shake handler one of them starts never takes them.
+    it('gives a watch or a shake handler started during an event none of its readings', () => {
+      const page = stubPage();
+      let now = 0;
+      vi.spyOn(Date, 'now').mockImplementation(() => now);
+      const { motion } = createMotion();
+      const rotation = vi.fn();
+      const heading = vi.fn();
+      const shaken = vi.fn();
+      let started = false;
+      motion.watchAcceleration(() => {
+        if (started) return;
+        started = true;
+        motion.watchRotation(rotation);
+      });
+      motion.watchOrientation(() => motion.watchHeading(heading));
+      // Keeps the detector listening from the first sample.
+      motion.onShake(() => undefined);
+      const fast = () =>
+        page.fire('devicemotion', {
+          accelerationIncludingGravity: { x: now % 40 ? 20 : -20, y: 0, z: 9 },
+          rotationRate: { alpha: 1, beta: 2, gamma: 3 },
+        });
+      // Up to the sample before the one that finishes a shake (at 260 ms).
+      for (; now < 260; now += 20) fast();
+      expect(rotation).toHaveBeenCalledTimes(12);
+      // A watch that starts a shake handler during the event that finishes it.
+      motion.watchAcceleration(() => motion.onShake(shaken));
+      fast();
+      page.fire('deviceorientation', {
+        alpha: 1,
+        beta: 2,
+        gamma: 3,
+        webkitCompassHeading: 90,
+      });
+      expect(rotation).toHaveBeenCalledTimes(13);
+      expect(shaken).not.toHaveBeenCalled();
+      expect(heading).not.toHaveBeenCalled();
+    });
+
     it("hears a shake in the page's motion", () => {
       const page = stubPage();
       let now = 0;

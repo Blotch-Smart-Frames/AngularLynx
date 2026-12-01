@@ -222,18 +222,18 @@ expect(savedFiles()[0]!.text).toContain('Total,42');
 
 ## Types
 
-| Type                         | Description                                                                 |
-| ---------------------------- | --------------------------------------------------------------------------- |
-| `FakeImage`                  | What `setPickedImage()` and `setTakenPhoto()` take                          |
-| `FakeImageSource`            | `'library'` or `'camera'`                                                   |
-| `ImagePickFailure`           | The codes `failImagePicker()` takes                                         |
-| `ImagePickerRequest`         | One of `imagePickerRequests()`                                              |
-| `QueuedBarcodeScan`          | What `queueBarcodeScan()` takes: a `BarcodeFormat` as `format`, and `value` |
-| `BarcodeScanFailure`         | The codes `failBarcodeScan()` takes                                         |
-| `SavedPhoto`                 | One of `savedPhotos()`                                                      |
-| `FakePhotoLibraryPermission` | What `setPhotoLibraryPermission()` takes                                    |
-| `FakePickedFile`             | What `setPickedFiles()` takes                                               |
-| `SavedFile`                  | One of `savedFiles()`                                                       |
+| Type                         | Description                                                         |
+| ---------------------------- | ------------------------------------------------------------------- |
+| `FakeImage`                  | What `setPickedImage()` and `setTakenPhoto()` take                  |
+| `FakeImageSource`            | `'library'` or `'camera'`                                           |
+| `ImagePickFailure`           | The codes `failImagePicker()` takes                                 |
+| `ImagePickerRequest`         | One of `imagePickerRequests()`                                      |
+| `QueuedBarcodeScan`          | What `queueBarcodeScan()` takes: `format` and `value`, both strings |
+| `BarcodeScanFailure`         | The codes `failBarcodeScan()` takes                                 |
+| `SavedPhoto`                 | One of `savedPhotos()`                                              |
+| `FakePhotoLibraryPermission` | What `setPhotoLibraryPermission()` takes                            |
+| `FakePickedFile`             | What `setPickedFiles()` takes                                       |
+| `SavedFile`                  | One of `savedFiles()`                                               |
 
 ## Related
 

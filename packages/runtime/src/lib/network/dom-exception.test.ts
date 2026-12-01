@@ -27,17 +27,23 @@ describe('LynxDOMException', () => {
 
 describe('createDOMException', () => {
   it("makes the realm's DOMException", () => {
-    const error = createDOMException('too many', 'QuotaExceededError');
+    const error = createDOMException('copy failed', 'DataCloneError');
     expect(error).toBeInstanceOf(DOMException);
-    expect(error).toMatchObject({ name: 'QuotaExceededError', code: 22 });
+    expect(error).toMatchObject({ name: 'DataCloneError', code: 25 });
+    const other = createDOMException('too many', 'QuotaExceededError');
+    expect(other).toBeInstanceOf(DOMException);
+    expect(other).toMatchObject({ name: 'QuotaExceededError', code: 22 });
   });
 
   it('makes a LynxDOMException where the realm has none', () => {
     vi.stubGlobal('DOMException', undefined);
     try {
-      const error = createDOMException('wrong kind', 'TypeMismatchError');
+      const error = createDOMException('copy failed', 'DataCloneError');
       expect(error).toBeInstanceOf(LynxDOMException);
-      expect(error).toMatchObject({ name: 'TypeMismatchError', code: 17 });
+      expect(error).toMatchObject({ name: 'DataCloneError', code: 25 });
+      const other = createDOMException('wrong kind', 'TypeMismatchError');
+      expect(other).toBeInstanceOf(LynxDOMException);
+      expect(other).toMatchObject({ name: 'TypeMismatchError', code: 17 });
     } finally {
       vi.unstubAllGlobals();
     }

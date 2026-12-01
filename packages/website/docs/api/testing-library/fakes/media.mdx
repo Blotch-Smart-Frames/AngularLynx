@@ -127,7 +127,7 @@ expect(savedPhotos()).toMatchObject([{ name: 'edit.jpg', type: 'image/jpeg' }]);
 ```
 
 - **Saves reach the app through the background thread**, so wait with `waitForUpdate()`.
-- **Set the permission before rendering.** The service reads it when it's created, and again after each save.
+- **Set the permission before rendering.** The service reads it when it's created, after each save, and when the app comes back to the front ([`setAppState()`](/api/testing-library/fakes/device#setappstate)).
 
 ### `savedPhotos()`
 

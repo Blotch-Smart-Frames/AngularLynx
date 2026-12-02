@@ -33,10 +33,29 @@ const CLOSED = 2;
 
 /**
  * The reconnection time before a stream sets one with `retry`. The HTML
- * Standard leaves it to the browser: Chrome and Firefox wait 3 s, Safari
- * 1 s.
+ * Standard leaves it to the browser: Chrome and Safari wait 3 s, Firefox
+ * 5 s.
  */
 const DEFAULT_RECONNECTION_TIME = 3000;
+
+/**
+ * The shortest reconnection time a `retry` field can set. The HTML Standard
+ * takes any number, but a server that sends `retry: 0` and ends each stream
+ * at once would have the main thread reconnecting in a loop, so a shorter
+ * one waits this long, as Firefox's does (`MIN_RECONNECTION_TIME_VALUE`).
+ */
+const MIN_RECONNECTION_TIME = 500;
+
+/**
+ * How long a connection waits for its response before it gives up and
+ * reconnects. A browser's network stack ends a request it gets no answer to
+ * (Firefox after 5 minutes, `network.http.response.timeout`), and the
+ * EventSource then reconnects; Lynx's can leave one pending for good (on
+ * iOS, a streamed request that can't connect never settles), which would
+ * leave the source connecting forever. Once the response has come, a
+ * stream may stay quiet as long as it likes, as in a browser.
+ */
+const RESPONSE_TIMEOUT = 300_000;
 
 /** A `retry` field's value: ASCII digits only. */
 const DIGITS = /^[0-9]+$/;
@@ -123,6 +142,8 @@ export class LynxEventSource {
   #lastEventId = '';
   #controller: AbortController | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  /** Gives up on the connection in progress if its response doesn't come. */
+  #responseTimer: ReturnType<typeof setTimeout> | undefined;
   #origin = '';
 
   // The parser's state, for the connection in progress.
@@ -202,6 +223,7 @@ export class LynxEventSource {
   #stop(): void {
     if (this.#timer !== undefined) clearTimeout(this.#timer);
     this.#timer = undefined;
+    this.#clearResponseTimer();
     this.#controller?.abort();
     this.#controller = undefined;
   }
@@ -213,6 +235,11 @@ export class LynxEventSource {
     if (this.#lastEventId !== '') headers['last-event-id'] = this.#lastEventId;
     const live = () =>
       this.#controller === controller && this.readyState !== CLOSED;
+    // Aborting makes the fetch reject, and the catch below reconnects.
+    this.#responseTimer = setTimeout(() => {
+      this.#responseTimer = undefined;
+      controller.abort();
+    }, RESPONSE_TIMEOUT);
     // From a task, as a browser fetches: the constructor returns first.
     Promise.resolve()
       .then(() =>
@@ -225,6 +252,7 @@ export class LynxEventSource {
       )
       .then(async (response) => {
         if (!live()) return;
+        this.#clearResponseTimer();
         if (
           response.status !== 200 ||
           essence(response.headers.get('content-type')) !== 'text/event-stream'
@@ -256,8 +284,15 @@ export class LynxEventSource {
         if (live()) this.#reconnect();
       })
       .catch(() => {
-        if (live()) this.#reconnect();
+        if (!live()) return;
+        this.#clearResponseTimer();
+        this.#reconnect();
       });
+  }
+
+  #clearResponseTimer(): void {
+    if (this.#responseTimer !== undefined) clearTimeout(this.#responseTimer);
+    this.#responseTimer = undefined;
   }
 
   /**
@@ -361,7 +396,12 @@ export class LynxEventSource {
         if (!value.includes('\0')) this.#idBuffer = value;
         break;
       case 'retry':
-        if (DIGITS.test(value)) this.#reconnectionTime = Number(value);
+        if (DIGITS.test(value)) {
+          this.#reconnectionTime = Math.max(
+            Number(value),
+            MIN_RECONNECTION_TIME,
+          );
+        }
         break;
       default:
       // Other fields are ignored.

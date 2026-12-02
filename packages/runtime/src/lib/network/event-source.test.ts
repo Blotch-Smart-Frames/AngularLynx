@@ -259,6 +259,75 @@ describe('LynxEventSource', () => {
     source.close();
   });
 
+  it('waits at least 500 ms to reconnect, however short a retry the stream sets, as Firefox does', async () => {
+    vi.useFakeTimers();
+    const source = new LynxEventSource(URL_);
+    await vi.advanceTimersByTimeAsync(0);
+    connections[0]!.write('retry: 0\n\n');
+    connections[0]!.end();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(499);
+    expect(connections).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(connections).toHaveLength(2);
+
+    connections[1]!.write('retry: 499\n\n');
+    connections[1]!.end();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(499);
+    expect(connections).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(connections).toHaveLength(3);
+    source.close();
+  });
+
+  it('gives up on a connection whose response hasn’t come in 5 minutes, as Firefox does, and reconnects', async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    fakeFetch.mockImplementationOnce(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          signal = init.signal ?? undefined;
+          signal?.addEventListener('abort', () => reject(signal!.reason));
+        }),
+    );
+    const source = new LynxEventSource(URL_);
+    const seen = record(source);
+    await vi.advanceTimersByTimeAsync(299_999);
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(signal?.aborted).toBe(true);
+    // The error's task, then the reconnection time.
+    await vi.advanceTimersByTimeAsync(1);
+    expect(seen).toEqual(['error']);
+    expect(source.readyState).toBe(LynxEventSource.CONNECTING);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(fakeFetch).toHaveBeenCalledTimes(2);
+    connections[0]!.write('data: a\n\n');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toEqual(['error', 'open', 'message: a']);
+    source.close();
+  });
+
+  it('keeps a connection whose response came, however long it stays quiet', async () => {
+    vi.useFakeTimers();
+    const source = new LynxEventSource(URL_);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(connections[0]!.aborted()).toBe(false);
+    expect(source.readyState).toBe(LynxEventSource.OPEN);
+    source.close();
+  });
+
+  it('stops waiting for the response when closed', async () => {
+    vi.useFakeTimers();
+    fakeFetch.mockImplementationOnce(() => new Promise<Response>(() => {}));
+    const source = new LynxEventSource(URL_);
+    await vi.advanceTimersByTimeAsync(0);
+    source.close();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('ignores a retry that isn’t digits, and an id with a NUL', async () => {
     vi.useFakeTimers();
     const source = new LynxEventSource(URL_);

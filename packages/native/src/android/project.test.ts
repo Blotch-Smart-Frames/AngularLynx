@@ -1022,6 +1022,13 @@ describe('androidGenerator', () => {
     expect(withCamera).toMatch(
       /val listed = cameraFolder\([^\n]*\.listFiles\(\)[\s\S]{0,200}\n\s*worker\.execute \{[\s\S]{0,200}listed\.filter/,
     );
+    // The cleanup leaves the file of whatever is kept, however long it has
+    // been kept: a recover() that asked in time may be waiting for it behind
+    // a read, and handOver(), not the cleanup, decides whether it's too old.
+    expect(withCamera).toContain(
+      'val kept = setOfNotNull(keep, lostKept?.photo)',
+    );
+    expect(withCamera).not.toMatch(/fun fresh\(|fresh\(\)/);
     // A photo taken with the camera while nothing went missing replaces what
     // an older request kept, as a pick does.
     expect(withCamera).toMatch(

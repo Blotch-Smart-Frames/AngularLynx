@@ -385,8 +385,15 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
   /// What the recorder reads: whether the player wants the session, playing
   /// or waiting for data to play.
   private func updatePlaying() {
+    // The flag is the app's: only the page whose track the lock screen
+    // shows (or any, while none does) sets it.
+    guard ownsLockScreen || Self.lockScreenOwner == 0 else { return }
     Self.setPlaying(wantsToPlay && player?.currentItem != nil)
   }
+
+  /// Whether the lock screen, Now Playing and the session are this page's
+  /// (see lockScreenOwner).
+  private var ownsLockScreen: Bool { ownLoad != 0 && Self.lockScreenOwner == ownLoad }
 
   // MARK: - Watching the player
 
@@ -669,9 +676,13 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
   }
 
   private func releaseCommands() {
+    // The commands are the app's too: a page that no longer owns the lock
+    // screen takes its own targets off them, and leaves them as the page
+    // that does set them.
+    let owns = ownsLockScreen
     for (command, target) in commandTargets {
       command.removeTarget(target)
-      command.isEnabled = false
+      if owns { command.isEnabled = false }
     }
     commandTargets = []
   }

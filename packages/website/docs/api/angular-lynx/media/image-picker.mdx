@@ -72,6 +72,30 @@ One picker can be open at a time. Picking again while one is open:
 - **On iOS and Android,** rejects with `failed`.
 - **In the web preview,** resolves the open pick with `null`.
 
+### `LynxImagePicker.recover()`
+
+```typescript
+recover(): Promise<PickedImage | null>;
+```
+
+Resolves with the photo the person picked or took while Android restarted the app, which no `pick()` was left to resolve with, or with `null` when there's none. Rejects with an [`ImagePickerError`](#imagepickererror) with `failed` when that photo couldn't be read.
+
+Android can end the app's screen while the picker or the camera is in front, when it needs the memory or with "Don't keep activities" on, and start it again when the person has chosen. The app starts again with it, so the `pick()` that opened the picker has gone. Call `recover()` as the app starts:
+
+```typescript
+const lost = await picker.recover();
+if (lost) this.attach(lost);
+```
+
+- **It resolves with the photo once,** prepared with the `maxDimension` and `quality` the lost `pick()` asked for.
+- **It waits** while Android still has to hand the restarted app the result.
+- **A photo nobody asks for** is dropped when the app ends.
+
+| Platform                                                                                                    | `recover()`                                                    |
+| ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Android                                                                                                     | The photo picked or taken while Android restarted the app      |
+| iOS, [web preview](/guide/glossary#web-preview), [Lynx Explorer](/guide/glossary#lynx-explorer), unit tests | `null`: iOS doesn't end an app's screen while a picker is open |
+
 ### `ImagePickerOptions`
 
 ```typescript

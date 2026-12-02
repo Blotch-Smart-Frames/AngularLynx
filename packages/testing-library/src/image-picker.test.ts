@@ -177,6 +177,19 @@ describe("LynxImagePicker with the testing library's fake module", () => {
     expect(screen.getByText('Error: failed')).toBeInTheDocument();
   });
 
+  it('recovers nothing: no activity is recreated in a spec', async () => {
+    const picker = Injector.create({ providers: [LynxImagePicker] }).get(
+      LynxImagePicker,
+    );
+    setPickedImage({ name: 'me.jpg', content: jpeg });
+
+    const recovered = picker.recover();
+    await settle();
+
+    await expect(recovered).resolves.toBeNull();
+    expect(imagePickerRequests()).toEqual([]);
+  });
+
   it('starts each test with nothing to pick and no requests', () => {
     expect(imagePickerRequests()).toEqual([]);
   });

@@ -6,7 +6,6 @@ import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -18,6 +17,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
@@ -29,6 +29,7 @@ import com.lynx.react.bridge.Callback
 import com.lynx.react.bridge.JavaOnlyMap
 import com.lynx.react.bridge.ReadableMap
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
 import kotlin.math.max
@@ -54,6 +55,13 @@ import kotlin.math.roundToInt
  * `permissions.camera`, as on iOS: the generator takes out the lines between
  * the `angular-lynx:image-picker-camera` markers in every other app, so the
  * runtime finds no `takePhoto` and rejects with `unavailable`.
+ *
+ * Android may end the activity while the picker or the camera is in front,
+ * when it needs the memory or with "Don't keep activities", and the LynxView
+ * and the JavaScript that called `pick` end with it. The activity keeps what
+ * was asked for in its saved state ([Request]), and the result that reaches
+ * the recreated activity waits here ([keepLost]) until the new runtime asks
+ * for it with `recover`, which only Android's module has.
  */
 class ImagePickerModule(context: Context, param: Any?) : LynxModule(context, param) {
     private val host = param as Host
@@ -63,18 +71,20 @@ class ImagePickerModule(context: Context, param: Any?) : LynxModule(context, par
         /**
          * Opens the Photo Picker and calls [done] once with the picked image,
          * or with null when the person closes it. Returns false, without
-         * opening it, when it's already open.
+         * opening it, when it's already open. The activity keeps [request]
+         * while it's open, for a result that reaches it after it's recreated.
          */
-        fun pickImage(done: (Uri?) -> Unit): Boolean
+        fun pickImage(request: Request, done: (Uri?) -> Unit): Boolean
 
         // angular-lynx:image-picker-camera
         /**
-         * Opens the phone's camera app to take a photo into [output], and
-         * calls [done] once with whether it took one. Returns false, without
-         * opening it, when the camera or the picker is already open. Throws
-         * ActivityNotFoundException on a phone without a camera app.
+         * Opens the phone's camera app to take a photo into [output], the
+         * content URI of [Request.photo], and calls [done] once with whether
+         * it took one. Returns false, without opening it, when the camera or
+         * the picker is already open. Throws ActivityNotFoundException on a
+         * phone without a camera app.
          */
-        fun takePicture(output: Uri, done: (Boolean) -> Unit): Boolean
+        fun takePicture(output: Uri, request: Request, done: (Boolean) -> Unit): Boolean
 
         /** Android's permission prompt, for the camera. */
         val permissions: PermissionHost
@@ -94,17 +104,29 @@ class ImagePickerModule(context: Context, param: Any?) : LynxModule(context, par
         // Lynx calls modules off the main thread, and the activity launches
         // the picker.
         main.post {
-            val opened = host.pickImage { uri ->
+            val opened = host.pickImage(Request(maxDimension, quality)) { uri ->
                 if (uri == null) {
-                    callback.invoke(JavaOnlyMap.from(mapOf("canceled" to true)))
+                    callback.invoke(canceled())
                 } else {
                     // Decoding a 12-megapixel photo takes a moment: off the
                     // main thread.
-                    worker.execute { callback.invoke(prepare(uri, maxDimension, quality)) }
+                    worker.execute { callback.invoke(prepare(mContext, uri, maxDimension, quality)) }
                 }
             }
             if (!opened) callback.invoke(failed("A picker is already open."))
         }
+    }
+
+    /**
+     * Calls back once with the image picked or taken for a `pick` whose
+     * runtime ended with the activity Android recreated ([keepLost]): the
+     * same answers as `pick`, or `{ canceled: true }` when there's none.
+     * When the recreated activity is still waiting for that result, it calls
+     * back once the result has come and been prepared.
+     */
+    @LynxMethod
+    fun recover(callback: Callback) {
+        takeLost { callback.invoke(it) }
     }
 
     // angular-lynx:image-picker-camera
@@ -151,7 +173,7 @@ class ImagePickerModule(context: Context, param: Any?) : LynxModule(context, par
         // The camera app writes the photo into a file of ours, which it
         // reaches through the FileProvider LynxShare's files go through
         // (res/xml/share_paths.xml), with a grant for this one URI.
-        val folder = File(mContext.cacheDir, CAMERA_FOLDER)
+        val folder = cameraFolder(mContext)
         val file = File(folder, "${System.currentTimeMillis()}.jpg")
         val uri = try {
             folder.mkdirs()
@@ -161,21 +183,8 @@ class ImagePickerModule(context: Context, param: Any?) : LynxModule(context, par
             return
         }
         val opened = try {
-            host.takePicture(uri) { taken ->
-                // A camera app that closes without a photo leaves the file
-                // empty, or doesn't make it.
-                if (!taken || file.length() == 0L) {
-                    file.delete()
-                    callback.invoke(JavaOnlyMap.from(mapOf("canceled" to true)))
-                } else {
-                    worker.execute {
-                        try {
-                            callback.invoke(prepareTaken(file, maxDimension, quality))
-                        } finally {
-                            file.delete()
-                        }
-                    }
-                }
+            host.takePicture(uri, Request(maxDimension, quality, file.path)) { taken ->
+                finishPhoto(file, taken, maxDimension, quality) { callback.invoke(it) }
             }
         } catch (_: ActivityNotFoundException) {
             callback.invoke(error("unavailable", "This device has no camera app."))
@@ -184,76 +193,127 @@ class ImagePickerModule(context: Context, param: Any?) : LynxModule(context, par
         if (!opened) callback.invoke(failed("A picker is already open."))
     }
 
-    /**
-     * The photo the camera app took, always re-encoded as a JPEG, as on iOS:
-     * upright (camera apps store it turned, with an orientation tag), scaled
-     * down to [maxDimension], and without the camera's metadata, such as
-     * where it was taken.
-     */
-    private fun prepareTaken(file: File, maxDimension: Int?, quality: Double?): JavaOnlyMap {
-        val bytes = try {
-            file.readBytes()
-        } catch (_: IOException) {
-            return failed("The photo couldn't be read.")
-        }
-        val jpeg = try {
-            toJpeg(bytes, maxDimension, quality ?: DEFAULT_QUALITY)
-        } catch (_: OutOfMemoryError) {
-            null
-        } ?: return failed("The photo couldn't be decoded.")
-        val name = "IMG_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(file.lastModified()))}.jpg"
-        return answer(jpeg, name, "image/jpeg")
-    }
-
-    private fun error(code: String, message: String) =
-        JavaOnlyMap.from(mapOf("error" to code, "message" to message))
     // /angular-lynx:image-picker-camera
 
     /**
-     * The callback's answer for the picked image: as it was picked, or
-     * re-encoded as a JPEG.
+     * What the app asked an open picker or camera for: how to prepare the
+     * image, and for the camera, the path of the file it writes the photo
+     * to. MainActivity keeps it in its saved state while the picker or the
+     * camera is open, so a result that reaches the activity after Android
+     * recreated it is still prepared as the app asked, and the camera's
+     * photo found.
      */
-    private fun prepare(uri: Uri, maxDimension: Int?, quality: Double?): JavaOnlyMap {
-        val resolver = mContext.contentResolver
-        val bytes = try {
-            resolver.openInputStream(uri)?.use { it.readBytes() }
-        } catch (_: IOException) {
-            null
-        } catch (_: SecurityException) {
-            null
-        } ?: return failed("The picked image couldn't be read.")
-        val type = resolver.getType(uri) ?: "application/octet-stream"
-        val name = displayName(uri) ?: "image"
-        if (maxDimension == null && quality == null && type in PORTABLE_TYPES) {
-            return answer(bytes, name, type)
+    class Request(val maxDimension: Int?, val quality: Double?, val photo: String? = null) {
+        /** Puts it in the activity's saved [state], for [restore]. */
+        fun save(state: Bundle) {
+            state.putBundle(
+                STATE_KEY,
+                Bundle().apply {
+                    maxDimension?.let { putInt(MAX_DIMENSION, it) }
+                    quality?.let { putDouble(QUALITY, it) }
+                    photo?.let { putString(PHOTO, it) }
+                },
+            )
         }
-        val jpeg = try {
-            toJpeg(bytes, maxDimension, quality ?: DEFAULT_QUALITY)
-        } catch (_: OutOfMemoryError) {
-            null
-        } ?: return failed("The picked image couldn't be decoded.")
-        return answer(jpeg, withExtension(name, "jpg"), "image/jpeg")
+
+        companion object {
+            private const val STATE_KEY = "angularLynxImagePicker"
+            private const val MAX_DIMENSION = "maxDimension"
+            private const val QUALITY = "quality"
+            private const val PHOTO = "photo"
+
+            /** The request [save] put in the activity's saved [state], if any. */
+            fun restore(state: Bundle?): Request? {
+                val saved = state?.getBundle(STATE_KEY) ?: return null
+                return Request(
+                    if (saved.containsKey(MAX_DIMENSION)) saved.getInt(MAX_DIMENSION) else null,
+                    if (saved.containsKey(QUALITY)) saved.getDouble(QUALITY) else null,
+                    saved.getString(PHOTO),
+                )
+            }
+        }
     }
-
-    /** The file name the picker gives the image, such as `PXL_20261106.jpg`. */
-    private fun displayName(uri: Uri): String? =
-        try {
-            mContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-        } catch (_: RuntimeException) {
-            null
-        }
-
-    private fun answer(bytes: ByteArray, name: String, type: String) =
-        JavaOnlyMap.from(
-            mapOf("base64" to Base64.encodeToString(bytes, Base64.NO_WRAP), "name" to name, "type" to type),
-        )
-
-    private fun failed(message: String) =
-        JavaOnlyMap.from(mapOf("error" to "failed", "message" to message))
 
     companion object {
         const val NAME = "AngularLynxImagePicker"
+
+        // The answer for a request an activity Android has since recreated
+        // opened, kept for the new runtime's `recover`. A module, like the
+        // LynxView, lasts only as long as its activity, so it's kept here.
+        // All three are guarded by `lost`.
+        private val lost = Any()
+
+        /**
+         * The recreated activity is waiting for its result, so `recover`
+         * waits for it too, rather than answer that there's none.
+         */
+        private var lostExpected = false
+        private var lostAnswer: JavaOnlyMap? = null
+        private val lostWaiting = mutableListOf<(JavaOnlyMap) -> Unit>()
+
+        /**
+         * Called by an activity that restored a [Request] from its saved
+         * state, before its LynxView starts: Android hands it the result
+         * soon, and `recover` waits for it until then.
+         */
+        fun expectLost() {
+            synchronized(lost) { lostExpected = true }
+        }
+
+        /**
+         * Keeps the image the Photo Picker gave for [request], which an
+         * earlier activity opened, until the runtime asks for it with
+         * `recover`. The image is read now, while the activity that holds
+         * the grant to read it is alive.
+         */
+        fun keepLost(context: Context, request: Request, picked: Uri?) {
+            if (picked == null) {
+                settleLost(canceled())
+                return
+            }
+            val app = context.applicationContext
+            worker.execute { settleLost(prepare(app, picked, request.maxDimension, request.quality)) }
+        }
+
+        /**
+         * Called by a recreated activity that became the top activity
+         * without the result of the [request] it restored: there's nothing
+         * to recover, and the camera's file, if any, is no use to anyone.
+         */
+        fun nothingLost(request: Request) {
+            request.photo?.let { path -> worker.execute { File(path).delete() } }
+            settleLost(canceled())
+        }
+
+        /**
+         * Hands [answer] to the `recover` waiting for it, or keeps it for
+         * the next one. A closed picker leaves nothing to keep.
+         */
+        private fun settleLost(answer: JavaOnlyMap) {
+            val waiting = synchronized(lost) {
+                lostExpected = false
+                val callbacks = lostWaiting.toList()
+                lostWaiting.clear()
+                if (callbacks.isEmpty() && !answer.hasKey("canceled")) lostAnswer = answer
+                callbacks
+            }
+            // Only one gets the image: as `pick`'s, it's answered once.
+            waiting.forEachIndexed { index, done -> done(if (index == 0) answer else canceled()) }
+        }
+
+        /** Calls [done] with what [settleLost] kept, or once it has come. */
+        private fun takeLost(done: (JavaOnlyMap) -> Unit) {
+            val answer = synchronized(lost) {
+                val kept = lostAnswer
+                lostAnswer = null
+                if (kept == null && lostExpected) {
+                    lostWaiting.add(done)
+                    return
+                }
+                kept ?: canceled()
+            }
+            done(answer)
+        }
 
         // angular-lynx:image-picker-camera
         /**
@@ -265,6 +325,83 @@ class ImagePickerModule(context: Context, param: Any?) : LynxModule(context, par
 
         /** The FileProvider's, in AndroidManifest.xml (as ShareModule's). */
         private const val AUTHORITY_SUFFIX = ".angularlynx.share"
+
+        private fun cameraFolder(context: Context) = File(context.cacheDir, CAMERA_FOLDER)
+
+        /**
+         * Keeps the photo the camera took for [request], which an earlier
+         * activity opened, until the runtime asks for it with `recover`.
+         */
+        fun keepLostPhoto(request: Request, taken: Boolean) {
+            val path = request.photo ?: return settleLost(canceled())
+            finishPhoto(File(path), taken, request.maxDimension, request.quality, ::settleLost)
+        }
+
+        /**
+         * Deletes the camera's photos that nothing will read, but [keep]'s:
+         * a photo is deleted once it's read, but one whose activity and
+         * process Android ended before the camera closed, and the person
+         * never went back to, stays until Android clears the cache. Runs on
+         * the worker, after any photo still being read there.
+         */
+        fun deleteUnusedPhotos(context: Context, keep: String?) {
+            val folder = cameraFolder(context.applicationContext)
+            worker.execute {
+                folder.listFiles()?.filter { it.path != keep }?.forEach { it.delete() }
+            }
+        }
+
+        /**
+         * Answers [done] for the camera's photo in [file]: a JPEG of it, or
+         * `{ canceled: true }` when the person took none. The file goes once
+         * it's read.
+         */
+        private fun finishPhoto(
+            file: File,
+            taken: Boolean,
+            maxDimension: Int?,
+            quality: Double?,
+            done: (JavaOnlyMap) -> Unit,
+        ) {
+            // A camera app that closes without a photo leaves the file
+            // empty, or doesn't make it.
+            if (!taken || file.length() == 0L) {
+                file.delete()
+                done(canceled())
+                return
+            }
+            worker.execute {
+                try {
+                    done(prepareTaken(file, maxDimension, quality))
+                } finally {
+                    file.delete()
+                }
+            }
+        }
+
+        /**
+         * The photo the camera app took, always re-encoded as a JPEG, as on iOS:
+         * upright (camera apps store it turned, with an orientation tag), scaled
+         * down to [maxDimension], and without the camera's metadata, such as
+         * where it was taken.
+         */
+        private fun prepareTaken(file: File, maxDimension: Int?, quality: Double?): JavaOnlyMap {
+            val bytes = try {
+                file.readBytes()
+            } catch (_: IOException) {
+                return failed("The photo couldn't be read.")
+            }
+            val jpeg = try {
+                toJpeg(bytes, maxDimension, quality ?: DEFAULT_QUALITY)
+            } catch (_: OutOfMemoryError) {
+                null
+            } ?: return failed("The photo couldn't be decoded.")
+            val name = "IMG_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(file.lastModified()))}.jpg"
+            return answer(jpeg, name, "image/jpeg")
+        }
+
+        private fun error(code: String, message: String) =
+            JavaOnlyMap.from(mapOf("error" to code, "message" to message))
         // /angular-lynx:image-picker-camera
 
         /** What a re-encoded image gets when the app doesn't choose a quality. */
@@ -279,6 +416,51 @@ class ImagePickerModule(context: Context, param: Any?) : LynxModule(context, par
 
         /** One thread for decoding, so two picks can't hold two photos at once. */
         private val worker = Executors.newSingleThreadExecutor()
+
+        /**
+         * The callback's answer for the picked image: as it was picked, or
+         * re-encoded as a JPEG.
+         */
+        private fun prepare(context: Context, uri: Uri, maxDimension: Int?, quality: Double?): JavaOnlyMap {
+            val resolver = context.contentResolver
+            val bytes = try {
+                resolver.openInputStream(uri)?.use { it.readBytes() }
+            } catch (_: IOException) {
+                null
+            } catch (_: SecurityException) {
+                null
+            } ?: return failed("The picked image couldn't be read.")
+            val type = resolver.getType(uri) ?: "application/octet-stream"
+            val name = displayName(context, uri) ?: "image"
+            if (maxDimension == null && quality == null && type in PORTABLE_TYPES) {
+                return answer(bytes, name, type)
+            }
+            val jpeg = try {
+                toJpeg(bytes, maxDimension, quality ?: DEFAULT_QUALITY)
+            } catch (_: OutOfMemoryError) {
+                null
+            } ?: return failed("The picked image couldn't be decoded.")
+            return answer(jpeg, withExtension(name, "jpg"), "image/jpeg")
+        }
+
+        /** The file name the picker gives the image, such as `PXL_20261106.jpg`. */
+        private fun displayName(context: Context, uri: Uri): String? =
+            try {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+            } catch (_: RuntimeException) {
+                null
+            }
+
+        private fun answer(bytes: ByteArray, name: String, type: String) =
+            JavaOnlyMap.from(
+                mapOf("base64" to Base64.encodeToString(bytes, Base64.NO_WRAP), "name" to name, "type" to type),
+            )
+
+        private fun failed(message: String) =
+            JavaOnlyMap.from(mapOf("error" to "failed", "message" to message))
+
+        private fun canceled() = JavaOnlyMap.from(mapOf("canceled" to true))
 
         /** `photo.heic` → `photo.jpg`. */
         private fun withExtension(name: String, extension: String): String {

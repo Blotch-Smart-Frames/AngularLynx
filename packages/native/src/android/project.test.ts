@@ -1000,9 +1000,18 @@ describe('androidGenerator', () => {
     expect(readFileSync(activity, 'utf8')).toContain(
       'ActivityResultContracts.TakePicture()',
     );
-    // The library picker waits for the camera too.
+    // One of the two at a time, including one an activity Android has since
+    // recreated opened.
     expect(readFileSync(activity, 'utf8')).toContain(
-      'if (photoTaken != null) return false',
+      'if (imageRequest != null || lostImageRequest != null) return false',
+    );
+    // A photo taken while Android recreated the activity is kept for
+    // recover(), and photos nothing will read are deleted.
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'ImagePickerModule.keepLostPhoto(lost, taken)',
+    );
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'ImagePickerModule.deleteUnusedPhotos(',
     );
     expect(readFileSync(paths, 'utf8')).toContain('angular-lynx-camera/');
 
@@ -1011,13 +1020,20 @@ describe('androidGenerator', () => {
     expect(kept).not.toMatch(
       /fun takePhoto|Manifest\.permission|FileProvider\.|\/\/ angular-lynx:image-picker-camera/,
     );
-    // The library picker stays.
+    // The library picker stays, with what keeps its result when Android
+    // recreates the activity.
     expect(kept).toContain('fun pick(');
+    expect(kept).toContain('fun recover(');
+    expect(kept).not.toMatch(/keepLostPhoto|deleteUnusedPhotos/);
     const activityKept = readFileSync(activity, 'utf8');
     expect(activityKept).not.toMatch(
-      /TakePicture|takePicture|\/\/ angular-lynx:image-picker-camera/,
+      /TakePicture|takePicture|keepLostPhoto|deleteUnusedPhotos|\/\/ angular-lynx:image-picker-camera/,
     );
     expect(activityKept).toContain('override fun pickImage(');
+    expect(activityKept).toContain(
+      'ImagePickerModule.keepLost(this, lost, uri)',
+    );
+    expect(activityKept).toContain('?.save(outState)');
     const pathsKept = readFileSync(paths, 'utf8');
     expect(pathsKept).not.toContain('angular-lynx-camera/');
     expect(pathsKept).toContain('angular-lynx-share/');

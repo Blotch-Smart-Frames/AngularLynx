@@ -17,7 +17,8 @@ import { environment } from '../environments/environment';
 /**
  * How long "Away" waits, once the app is back, for a status from the shell
  * that moves the position: a track that's paused sends none, so it reads
- * the position at this limit instead.
+ * the position at this limit instead, and a playing one that sent none
+ * reads `no status in 3s`.
  */
 const AWAY_LIMIT_MS = 3000;
 
@@ -86,6 +87,15 @@ export class AudioRoute {
               return;
             }
             clearInterval(check);
+            // A playing track sends four statuses a second: none in the
+            // limit is a failure of its own, not a position to report.
+            if (
+              this.#player.position() === back &&
+              this.#player.state() === 'playing'
+            ) {
+              this.away.set(`no status in ${AWAY_LIMIT_MS / 1000}s`);
+              return;
+            }
             const moved = Math.round(this.#player.position() - left);
             this.away.set(`${moved}s ${this.#player.state()}`);
           }, 100);

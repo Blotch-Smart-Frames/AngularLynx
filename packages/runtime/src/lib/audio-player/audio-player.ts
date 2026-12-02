@@ -557,6 +557,11 @@ export class LynxAudioPlayer {
         'Nothing is loaded to play: load() a track first.',
       );
     }
+    // A failed track doesn't play again until a new load(). The shells
+    // answer with its error themselves, but a browser rejects play() with
+    // a NotSupportedError of its own, which the code would be lost to.
+    const failure = this.#error();
+    if (failure) throw failure;
     await this.#host.play();
   }
 

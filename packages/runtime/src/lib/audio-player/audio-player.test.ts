@@ -293,6 +293,26 @@ describe('LynxAudioPlayer', () => {
     expect(module.stop).not.toHaveBeenCalled();
   });
 
+  it("rejects play() with a failed track's own error, without asking the module, until a new load", async () => {
+    const module = stubModule({
+      load: () => ({ error: 'unsupported-format', message: 'Not audio' }),
+    });
+    const player = await createPlayer();
+    await player.load(TRACK).catch(() => {});
+    await expect(player.play()).rejects.toMatchObject({
+      code: 'unsupported-format',
+      message: 'Not audio',
+    });
+    expect(module.play).not.toHaveBeenCalled();
+    module.load.mockImplementation((track: { track: number }, done: Done) => {
+      trackId = track.track;
+      done({ status: status('paused', 0, 60) });
+    });
+    await player.load(TRACK);
+    await player.play();
+    expect(module.play).toHaveBeenCalled();
+  });
+
   it("rejects play() with the module's error", async () => {
     stubModule({ play: () => ({ error: 'failed', message: 'No output' }) });
     const player = await createPlayer();

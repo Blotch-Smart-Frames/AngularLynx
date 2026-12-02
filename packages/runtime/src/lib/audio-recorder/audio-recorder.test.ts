@@ -78,6 +78,11 @@ const stubEmitter = (emitter?: object | null) => {
             addListener: (event: string, fn: Listener) => {
               if (event === 'angularLynxAudioRecorder') listener = fn;
             },
+            removeListener: (event: string, fn: Listener) => {
+              if (event === 'angularLynxAudioRecorder' && listener === fn) {
+                listener = undefined;
+              }
+            },
           })
         : undefined,
   });
@@ -439,6 +444,55 @@ describe('LynxAudioRecorder', () => {
     const recording = await recorder.start();
     send({ type: 'level', level: 0.5, durationMs: 1 });
     expect(recording.level()).toBe(0.5);
+  });
+
+  it('does nothing on an event that reaches its listener once its injector is destroyed', async () => {
+    stubModule();
+    const recorder = await createRecorder();
+    const recording = await recorder.start();
+    // An event that reaches the old listener before it's taken off.
+    const stale = listener!;
+    TestBed.resetTestingModule();
+
+    stale({ recording: recordingId, type: 'level', level: 0.5, durationMs: 1 });
+
+    expect(recording.level()).toBe(0);
+  });
+
+  it("takes its listener off the shell's event once its injector is destroyed", async () => {
+    stubModule();
+    await createRecorder();
+    expect(listener).toBeDefined();
+
+    TestBed.resetTestingModule();
+    await settle();
+
+    // The emitter, and the relay to it, no longer keep the old recorder.
+    expect(listener).toBeUndefined();
+  });
+
+  it('still takes off a listener whose addition failed once its injector is destroyed', async () => {
+    // On the main thread the relay counts a listener before it sends the
+    // addition, so one whose addition fails is still held there until it's
+    // taken off.
+    stubEmitter({
+      addListener: async (event: string, fn: Listener) => {
+        if (event === 'angularLynxAudioRecorder') listener = fn;
+        throw new Error('no background thread');
+      },
+      removeListener: (event: string, fn: Listener) => {
+        if (event === 'angularLynxAudioRecorder' && listener === fn)
+          listener = undefined;
+      },
+    });
+    stubModule();
+    await createRecorder();
+    expect(listener).toBeDefined();
+
+    TestBed.resetTestingModule();
+    await settle();
+
+    expect(listener).toBeUndefined();
   });
 
   it('records without global events', async () => {

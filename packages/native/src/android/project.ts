@@ -65,7 +65,8 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * only in one with `permissions.nfc`, the audio recorder's module only in one
  * with `permissions.microphone`, the geolocation module only in one with
  * `permissions.location`, the contacts reading module only in one with
- * `permissions.contacts`, the motion module only in one with `motion`, and
+ * `permissions.contacts`, the motion module only in one with `motion`, the
+ * audio player's background service only in one with `backgroundAudio`, and
  * the Wi-Fi module only in one with `wifi`, with only the parts it turns on.
  */
 export const androidGenerator: PlatformGenerator = {
@@ -81,6 +82,11 @@ export const androidGenerator: PlatformGenerator = {
     manifest = replaceMarker(manifest, 'deep-links', deepLinkEntries(app));
     manifest = replaceMarker(manifest, 'queries', queriesEntries(app));
     manifest = replaceMarker(manifest, 'share-target', shareTargetEntries(app));
+    manifest = replaceMarker(
+      manifest,
+      'background-audio',
+      backgroundAudioEntries(app),
+    );
     writeFileSync(manifestPath, manifest);
 
     // The template's shortcuts.xml is an empty list, which an app without
@@ -297,6 +303,14 @@ export const androidGenerator: PlatformGenerator = {
       );
     }
     leaveOutWifi(dir, app.wifi, ANDROID_WIFI_SOURCE);
+    // The audio player plays in every app, but only one with
+    // `backgroundAudio` plays on in the background: the service, which
+    // configure declares with its permissions only then. Play Console asks
+    // what a foreground service is for, so an app without it has none.
+    // AudioPlayerModule finds the service by name.
+    if (!app.backgroundAudio) {
+      removeTemplateFiles(dir, [ANDROID_AUDIO_PLAYBACK_SERVICE_SOURCE]);
+    }
     // As on iOS, an app that doesn't read the motion sensors leaves the
     // module out, with the lines in MainActivity that register it
     // (`// angular-lynx:motion`).
@@ -432,6 +446,24 @@ const ANDROID_STORE_REVIEW_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   'app/build.gradle.kts',
 ];
+
+/**
+ * The service that keeps `LynxAudioPlayer` playing in the background, which
+ * only `backgroundAudio` keeps.
+ */
+export const ANDROID_AUDIO_PLAYBACK_SERVICE_SOURCE = `${SHELL_SOURCES}/AudioPlaybackService.kt`;
+
+/**
+ * The permissions the background service needs, all granted at install:
+ * running in the foreground (API 28), as a media player (API 34, which
+ * older versions ignore), and keeping the CPU and Wi-Fi awake while it
+ * streams with the screen off (ExoPlayer's wake mode).
+ */
+const BACKGROUND_AUDIO_PERMISSIONS = [
+  'android.permission.FOREGROUND_SERVICE',
+  'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+  'android.permission.WAKE_LOCK',
+] as const;
 
 /** The module behind `LynxMotion`, which only `motion` keeps. */
 export const ANDROID_MOTION_SOURCE = `${SHELL_SOURCES}/MotionModule.kt`;
@@ -597,6 +629,7 @@ export const permissionEntries = (app: ResolvedApp): string => {
     ...usesPermissions([
       ...entries.flatMap((entry) => entry.android),
       ...wifiPermissions(app),
+      ...(app.backgroundAudio ? BACKGROUND_AUDIO_PERMISSIONS : []),
     ]),
     ...features.map(
       (name) =>
@@ -724,6 +757,24 @@ export const shareTargetEntries = (app: ResolvedApp): string => {
     ])
     .join('\n');
 };
+
+/**
+ * angular.json's `backgroundAudio`: the Media3 session service that keeps
+ * `LynxAudioPlayer` playing in the background (AudioPlaybackService.kt), of
+ * the `mediaPlayback` type Android 14 requires of a foreground service. It's
+ * not exported: the notification reaches it through its own pending
+ * intents, and the lock screen, headphones and cars through the session,
+ * so no other app needs to bind to it.
+ */
+export const backgroundAudioEntries = (app: ResolvedApp): string =>
+  app.backgroundAudio
+    ? [
+        '<service',
+        '    android:name=".AudioPlaybackService"',
+        '    android:exported="false"',
+        '    android:foregroundServiceType="mediaPlayback" />',
+      ].join('\n')
+    : '';
 
 /** res/values/share_target.xml: the types the app takes, for ShareTargetModule. */
 export const shareTargetStringsXml = (mimeTypes: readonly string[]): string =>

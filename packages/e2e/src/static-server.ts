@@ -15,6 +15,7 @@ const MIME_TYPES: Record<string, string> = {
   '.wasm': 'application/wasm',
   '.json': 'application/json',
   '.mp4': 'video/mp4',
+  '.m4a': 'audio/mp4',
 };
 
 /**
@@ -194,6 +195,12 @@ export const HTTP_DATA = {
     {
       path: '/e2e-video.mp4',
       file: path.join(import.meta.dirname, '../fixtures/video.mp4'),
+    },
+    // The photo page's track, which LynxAudioPlayer plays (fixtures/photo.ts,
+    // native/play-audio.yaml): a quiet 440 Hz tone, 20 seconds of AAC.
+    {
+      path: '/e2e-audio.m4a',
+      file: path.join(import.meta.dirname, '../fixtures/audio.m4a'),
     },
     { echo: '/e2e-echo' },
   ],

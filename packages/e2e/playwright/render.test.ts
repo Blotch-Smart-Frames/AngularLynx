@@ -94,6 +94,24 @@ test('the generated app loads lazy routes', async ({ page }) => {
   expect(errors, 'the app logged errors while running').toEqual([]);
 });
 
+// An @for in a <list recycle>, which the build compiles as a *lynxListFor
+// (issue #1081): the copy of the page compiles and its rows show, the @empty's
+// pipe included. Lynx for Web's list asks for every row, so all 500 are built
+// here; native/recycled-list.yaml checks that a phone builds only a screen's.
+test('an @for in a <list recycle> shows its rows', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await expect(page.getByText(appName, { exact: true })).toBeVisible();
+
+  await page.getByText('Open globals', { exact: true }).click();
+  await page.getByText('Open list', { exact: true }).click();
+  await expect(page.getByText('Row 1 of 500', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Recycled rows: \d+ of 500$/)).toBeVisible();
+  await expect(page.getByText('No rows')).toHaveCount(0);
+
+  expect(errors, 'the app logged errors while running').toEqual([]);
+});
+
 // "Open lazy page" and "Open gestures" are Angular's own routerLinks, which
 // listen for `click`, while Lynx elements fire `tap` (issue #113). The
 // renderer hands them the tap, and routerLinkActive marks the open one, adding

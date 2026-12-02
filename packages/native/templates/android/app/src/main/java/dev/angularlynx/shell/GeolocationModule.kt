@@ -453,14 +453,38 @@ class GeolocationModule : LynxContextModule {
     }
 
     /**
+     * Whether the manifest declares ACCESS_BACKGROUND_LOCATION, which only
+     * angular.json's `permissions.locationAlways` adds. Android 9 and older
+     * don't know the permission, so it's read from the manifest rather than
+     * asked of Android.
+     */
+    private val declaresAlways: Boolean by lazy {
+        val packages = appContext.packageManager
+        val info = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packages.getPackageInfo(
+                    appContext.packageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packages.getPackageInfo(appContext.packageName, PackageManager.GET_PERMISSIONS)
+            }
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        }
+        info?.requestedPermissions?.contains(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == true
+    }
+
+    /**
      * Whether the app may find the phone while it isn't in use: "Allow all
      * the time", which is ACCESS_BACKGROUND_LOCATION from Android 10. Before
-     * it, the location permission covered the background too. Never in an
-     * app without `permissions.locationAlways`, whose manifest doesn't
-     * declare it.
+     * it, the location permission covered the background too, but an app
+     * without `permissions.locationAlways` still reports false there, as it
+     * does on newer versions: it has no way to ask, and no areas.
      */
     private fun always(): Boolean {
-        if (manager == null || !enabled() || granted() == null) return false
+        if (!declaresAlways || manager == null || !enabled() || granted() == null) return false
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
             permitted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
     }

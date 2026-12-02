@@ -151,14 +151,15 @@ With `permissions.locationAlways` on, `watchRegion()` calls back with `enter` as
 ```typescript
 @Injectable({ providedIn: 'root' })
 export class ShopArrival {
-  readonly atShop = signal(false);
+  readonly #atShop = signal(false);
+  readonly atShop = this.#atShop.asReadonly();
 
   constructor() {
     // A root service's watch lasts as long as the app runs.
     inject(LynxGeolocation)
       .watchRegion(
         { latitude: 51.5007, longitude: -0.1246, radius: 200 },
-        (event) => this.atShop.set(event === 'enter'),
+        (event) => this.#atShop.set(event === 'enter'),
       )
       .catch((error: GeolocationError) => console.warn(error.code));
   }

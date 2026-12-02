@@ -103,7 +103,7 @@ export class VoiceNote {
 
 The first `start()` asks the person for the microphone. Call `requestPermission()` first to ask at a moment of your choosing, such as after a screen that says what the microphone is for.
 
-The note keeps its Send button once `maxDuration` stops it, and once the system pauses it. One recording is open at a time: a second `start()` rejects with `busy` until the first is stopped or canceled.
+The note keeps its Send button once `maxDuration` stops it, and once the system pauses it. One recording is open at a time: a second `start()` rejects with `busy` until the first is stopped or canceled. A recording is canceled when the app is destroyed, as when a host starts it again in the same LynxView, so the next app can record; a handle kept after that does nothing, and its `stop()` rejects.
 
 ## Pause, resume and the background
 

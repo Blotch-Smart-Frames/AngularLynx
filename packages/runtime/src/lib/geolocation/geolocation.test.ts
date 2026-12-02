@@ -5,6 +5,7 @@ import {
   DestroyRef,
   EnvironmentInjector,
   ErrorHandler,
+  Injector,
   provideZonelessChangeDetection,
   runInInjectionContext,
   signal,
@@ -676,6 +677,55 @@ describe('LynxGeolocation', () => {
       // Destroying it afterwards doesn't stop the watch twice.
       injector.destroy();
       expect(watch.watching()).toBe(false);
+    });
+
+    it("stops every watch once the service's injector is destroyed, even one whose owner outlives it", async () => {
+      const { module } = stubModule();
+      stubEmitter();
+      const { geolocation } = await create();
+      // An injector of its own, which the app going doesn't destroy.
+      const outliving = createEnvironmentInjector(
+        [],
+        Injector.create({ providers: [] }) as EnvironmentInjector,
+      );
+      const owned = await geolocation.watchPosition({}, () => undefined, {
+        injector: outliving,
+      });
+      const ownedId = lastWatchId(module);
+      const unowned = await geolocation.watchPosition({}, () => undefined);
+      const unownedId = lastWatchId(module);
+
+      TestBed.resetTestingModule();
+      await settle();
+
+      expect(owned.watching()).toBe(false);
+      expect(unowned.watching()).toBe(false);
+      expect(module['stopWatch']!.mock.calls.map(([id]) => id)).toEqual([
+        ownedId,
+        unownedId,
+      ]);
+      // A handle kept after the app went can't stop a watch of the next
+      // app's that has the same id.
+      await owned.stop();
+      outliving.destroy();
+      expect(module['stopWatch']).toHaveBeenCalledTimes(2);
+    });
+
+    it("stops a watch that was starting as the service's injector was destroyed, once it has started", async () => {
+      const { module, release } = stubModule({ startWatch: 'hold' });
+      stubEmitter();
+      const { geolocation } = await create();
+      const started = geolocation.watchPosition({}, () => undefined);
+      await settle();
+      expect(module['startWatch']).toHaveBeenCalledOnce();
+
+      TestBed.resetTestingModule();
+      expect(module['stopWatch']).not.toHaveBeenCalled();
+      release('startWatch', {});
+      const watch = await started;
+
+      expect(watch.watching()).toBe(false);
+      expect(module['stopWatch']).toHaveBeenCalledOnce();
     });
   });
 

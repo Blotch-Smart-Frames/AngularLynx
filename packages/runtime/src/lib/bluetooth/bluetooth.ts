@@ -571,10 +571,13 @@ class Scan implements BluetoothScan {
   }
 
   /**
-   * Ties it to a DestroyRef, which stops it.
+   * Ties it to its owners' DestroyRefs, the first of which to go stops it.
    */
-  stopOnDestroy(destroyRef: DestroyRef | null): void {
-    this.#unregister = destroyRef?.onDestroy(() => void this.stop());
+  stopOnDestroy(owners: readonly (DestroyRef | null)[]): void {
+    const leaves = owners.map((owner) =>
+      owner?.onDestroy(() => void this.stop()),
+    );
+    this.#unregister = () => leaves.forEach((leave) => leave?.());
   }
 
   async stop(): Promise<void> {
@@ -621,7 +624,8 @@ class Scan implements BluetoothScan {
  * There's no background mode. In the background iOS pauses a scan until the
  * app is back, while Android carries on scanning, which costs battery: stop
  * a scan the app doesn't need there (`LynxAppState` says when). A scan and
- * its connections end when the app closes.
+ * its connections end when the app closes, and when the app is destroyed
+ * without closing, as when a host starts it again in the same LynxView.
  *
  * An advertisement doesn't prove which device sent it: anything nearby can
  * advertise the same name and services. Before writing a secret such as a
@@ -670,6 +674,7 @@ export class LynxBluetooth {
   readonly #connecting = new Map<string, Promise<BluetoothConnection>>();
   #scan?: Scan;
   #scans = 0;
+  readonly #destroyRef = inject(DestroyRef);
   /**
    * Set once the injector that made the service is destroyed, such as when
    * the testing library renders another app, or a host starts the app again
@@ -695,8 +700,16 @@ export class LynxBluetooth {
         // Without a background thread there are no global events to hear.
       })
       .then(() => this.#readState(true));
-    inject(DestroyRef).onDestroy(() => {
+    this.#destroyRef.onDestroy(() => {
       this.#destroyed = true;
+      // The app is gone, so its connections end with it: a handle kept after
+      // it can't read, write or disconnect a link of the next app's in the
+      // same LynxView, which the shell finds by the device's id. Its scan
+      // stops with it too (see scan()).
+      // Each one leaves the map as it ends, which a Map's iteration allows.
+      for (const connection of this.#connections.values()) {
+        void connection.disconnect();
+      }
       /**
        * Takes the listener off, after an addition that failed too: the main
        * thread's relay counts the listener before it sends the addition, and
@@ -779,7 +792,8 @@ export class LynxBluetooth {
    * One scan runs at a time: starting another ends this one. Called from an
    * injection context, such as a constructor, the scan stops when the
    * component or service is destroyed; pass an `injector` to tie it to
-   * another one.
+   * another one. Either way it stops when the app is destroyed (this
+   * service's injector), and its handle then does nothing.
    *
    * Scanning drains the battery: stop the scan once the device is found.
    */
@@ -791,12 +805,19 @@ export class LynxBluetooth {
     // Read before anything waits: the injection context ends at the first
     // await.
     const destroyRef = config?.injector?.get(DestroyRef) ?? currentDestroyRef();
-    // The owner can go while the shell starts the scan, such as while the
+    // The service is an owner too, whatever owner the scan has: once its
+    // injector is destroyed, the app is gone, and a scan it started can't be
+    // left for a handle to stop later, when the shell's scan may be the next
+    // app's.
+    const owners = [destroyRef, this.#destroyRef];
+    // An owner can go while the shell starts the scan, such as while the
     // permission prompt is open. Angular then refuses a destroy hook, and a
     // stop sent at once could reach the shell before the start it undoes,
     // so the owner going is noted now and acted on once the start answers.
     let ownerGone = false;
-    const leave = destroyRef?.onDestroy(() => (ownerGone = true));
+    const leaves = owners.map((owner) =>
+      owner?.onDestroy(() => (ownerGone = true)),
+    );
     const scan = new Scan(
       ++this.#scans,
       {
@@ -820,19 +841,20 @@ export class LynxBluetooth {
       scan.end();
       throw error;
     } finally {
-      leave?.();
+      leaves.forEach((leave) => leave?.());
     }
     // A scan replaced or ended while it started is already done with:
     // stop() then leaves the shell alone.
     if (ownerGone) await scan.stop();
-    else scan.stopOnDestroy(destroyRef);
+    else scan.stopOnDestroy(owners);
     return scan;
   }
 
   /**
    * Connects to a device a scan saw, and discovers its services and
    * characteristics. Connecting to a device that's connected resolves with
-   * the connection it has.
+   * the connection it has. The connection ends when the app is destroyed
+   * (this service's injector): its calls then reject with `notConnected`.
    */
   connect(
     id: string,
@@ -857,6 +879,9 @@ export class LynxBluetooth {
             this.#connections.delete(id),
           );
           this.#connections.set(id, connection);
+          // Made after the app went, it ends at once, as the app's other
+          // connections did.
+          if (this.#destroyed) void connection.disconnect();
           return connection;
         })
         .finally(() => this.#connecting.delete(id));

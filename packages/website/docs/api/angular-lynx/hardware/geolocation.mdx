@@ -171,7 +171,7 @@ Calls `onPosition` with where the phone is, and again each time it moves. Severa
 
 - **It resolves** with a `GeolocationWatch` once the watch has started, after asking for permission if the person hasn't been asked.
 - **It rejects** as `getCurrentPosition()` does.
-- **Called in an injection context,** such as a constructor, the watch stops when the component or service is destroyed. Pass an `injector` to tie it to another one.
+- **Called in an injection context,** such as a constructor, the watch stops when the component or service is destroyed. Pass an `injector` to tie it to another one. Either way it stops when the app is destroyed, as when a host starts it again in the same LynxView, and its `stop()` then does nothing.
 
 | Option           | Default     | Means                                                                                                       |
 | ---------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |

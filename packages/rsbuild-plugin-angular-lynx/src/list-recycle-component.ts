@@ -44,7 +44,8 @@ export type CopyOptions = {
   readFile: (file: string) => string | undefined;
 };
 
-const TEMPLATE_URL = /templateUrl\s*:\s*['"`]([^'"`]+)['"`]/g;
+// The key in quotes too, as the metadata may write it.
+const TEMPLATE_URL = /['"]?templateUrl['"]?\s*:\s*['"`]([^'"`]+)['"`]/g;
 
 /**
  * Whether a component file might hold a `<list recycle>`, in its own

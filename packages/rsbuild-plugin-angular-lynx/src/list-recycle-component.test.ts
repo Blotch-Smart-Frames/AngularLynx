@@ -59,6 +59,7 @@ describe('mayRecycleIn', () => {
     const read = (name: string) => files[name as keyof typeof files];
     expect(mayRecycleIn(FILE, `template: '${LIST}'`, read)).toBe(true);
     expect(mayRecycleIn(FILE, `templateUrl: './list.html'`, read)).toBe(true);
+    expect(mayRecycleIn(FILE, `'templateUrl': './list.html'`, read)).toBe(true);
     expect(mayRecycleIn(FILE, `templateUrl: "./missing.html"`, read)).toBe(
       false,
     );

@@ -85,17 +85,17 @@ export class Contacts {
   - the `<list-item>` has a structural directive;
   - a layout attribute reads more than the item and `$index`, or is interpolated;
   - it's inside an `i18n` element;
-  - a component in its file names its `templateUrl` or `styleUrl`s with a constant rather than a string, which the build can't point at the file from the copy it compiles;
-  - the `@for` is in a child component's template, which `<list recycle>` can't see. Use `*lynxListFor` there.
+  - a component in its file names its `templateUrl` or `styleUrl`s with a constant rather than a string, which the build can't point at the file from the copy it compiles.
+- **The build sees a `<list recycle>`'s `@for` only in the same template,** written in the component or in a `templateUrl` given as a string. An `@for` in a child component's template, or in a template named by a constant, builds every item's view, with no warning. Use `*lynxListFor` there.
 - **Write `recycle` as an attribute.** The build reads it, so a bound `[recycle]` doesn't recycle. `recycle="false"` turns it off.
 
 ### Why recycling is opt-in
 
 Lynx's native list reuses item views by default. AngularLynx asks for `recycle` because of what a reused view keeps.
 
-- **In an `@for`, `track` ties each view to its item.** Angular moves a view with its item when the items change order, and destroys it with its item. See [why `track` is important](https://angular.dev/guide/templates/control-flow#why-is-track-in-for-blocks-important).
-- **Recycling gives a view to another item.** The view of an item scrolled away goes to the item scrolled to, its components' signals included. So a row that keeps state of its own, such as a toggle or a field's text, shows it on the next item it's given.
-- **An `@for` doesn't do that anywhere else in Angular.** Recycling by default would change what existing `@for` code does on a list. With `recycle`, you choose it where the rows are built for it.
+- **In an `@for`, `track` ties each view to a key.** With a key of the item's own, such as `contact.id`, Angular moves a view with its item when the items change order, and destroys it with its item. `track $index` ties a view to a place in the list instead, for a list that doesn't change. See [why `track` is important](https://angular.dev/guide/templates/control-flow#why-is-track-in-for-blocks-important).
+- **Recycling gives a view to another item, whatever its key.** The view of an item scrolled away goes to the item scrolled to, its components' signals included. So a row that keeps state of its own, such as a toggle or a field's text, shows it on the next item it's given.
+- **An `@for` tracked by its items' own keys doesn't do that anywhere else in Angular.** Recycling by default would change what existing `@for` code does on a list. With `recycle`, you choose it where the rows are built for it.
 
 ## `*lynxListFor`
 

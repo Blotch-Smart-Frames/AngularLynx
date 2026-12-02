@@ -272,6 +272,10 @@ export const applyAngularRules = async (
   // worker died, is owed by the next compile, as the copies it started for
   // are already recorded and won't report a change again.
   let restartOwed = false;
+  // The copies written for compiles that threw, such as when a worker died:
+  // the coordinator retries the edits it was given, and the copies made from
+  // them, already written, don't change again to say so.
+  const unreadCopies = new Set<string>();
   // Copies of the components with a <list recycle>, whose @for the copy
   // turns into *lynxListFor, compiled in their place (list-recycle-copies.ts).
   // Under .angular/cache, which `ng new` keeps out of git, and not under
@@ -474,8 +478,9 @@ export const applyAngularRules = async (
           ]
         : fileNames,
     );
+    for (const file of recycled.changed) unreadCopies.add(file);
     const modified =
-      changedFiles && new Set([...changedFiles, ...recycled.changed]);
+      changedFiles && new Set([...changedFiles, ...unreadCopies]);
     if ((recycled.replacementsChanged || restartOwed) && compiledOnce) {
       await restart();
     } else if (modified) {
@@ -489,6 +494,7 @@ export const applyAngularRules = async (
       compiledOnce ? modified : undefined,
     );
     compiledOnce = true;
+    unreadCopies.clear();
     // The files the compile found that the tsconfig doesn't list, such as
     // every component of an app whose tsconfig lists only src/main.ts.
     const found = await recyclingLists.update(

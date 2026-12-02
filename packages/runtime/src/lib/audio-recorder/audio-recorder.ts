@@ -476,11 +476,8 @@ export class LynxAudioRecorder {
   /** The recording that's open, which a second start() refuses. */
   #open?: Recording;
   #recordings = 0;
-  /** Set once the injector that made the recorder is destroyed. */
-  #destroyed = false;
 
   constructor() {
-    const destroyRef = inject(DestroyRef);
     const web: WebRecorderHost | undefined = webRecorderHost();
     this.#host =
       web ??
@@ -488,18 +485,8 @@ export class LynxAudioRecorder {
         inject(LynxNativeModule).getJSModule<GlobalEventEmitter>(
           'GlobalEventEmitter',
         ),
-        destroyRef,
+        inject(DestroyRef),
       );
-    // The app is gone, so its recording goes with it: no one is left for its
-    // clip, the microphone is let go of, and a handle kept after the app
-    // can't stop or cancel a recording of the next app's in the same
-    // LynxView, as the shells' commands name no recording. One whose start
-    // hasn't answered is canceled once it has (see start()), so the cancel
-    // can't reach the shell before the start it undoes.
-    destroyRef.onDestroy(() => {
-      this.#destroyed = true;
-      if (this.#open?.started) void this.#open.handle.cancel();
-    });
     const appState = inject(LynxAppState);
     effect(() => {
       if (appState.active()) untracked(() => void this.#refreshPermission());
@@ -553,10 +540,6 @@ export class LynxAudioRecorder {
    * Rejects with `denied` when the person refuses, and `unavailable` where
    * the host can't record.
    *
-   * The recording is canceled when the app is destroyed (this service's
-   * injector), as when a host starts it again in the same LynxView: its
-   * handle then does nothing, and its `stop()` rejects.
-   *
    * @throws RangeError - When `maxDuration` isn't a positive number of
    *   milliseconds.
    */
@@ -597,8 +580,6 @@ export class LynxAudioRecorder {
       throw error;
     }
     this.#decide('granted');
-    recording.started = true;
-    if (this.#destroyed) await recording.handle.cancel();
     return recording.handle;
   }
 }
@@ -618,8 +599,6 @@ class Recording {
   #canceled = false;
   /** The host call under way, so pause, resume and stop take turns. */
   #queue: Promise<unknown> = Promise.resolve();
-  /** Whether the host has answered its start. */
-  started = false;
 
   constructor(host: RecorderHost, closed: () => void) {
     this.#host = host;

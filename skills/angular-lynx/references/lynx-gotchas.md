@@ -260,7 +260,7 @@ Find and talk to Bluetooth LE devices with `LynxBluetooth`, after adding `"bluet
 ```typescript
 const bluetooth = inject(LynxBluetooth);
 
-// One scan at a time; it stops when the injection context it started in is destroyed, or the app is.
+// One scan at a time; it stops when the injection context it started in is destroyed.
 const scan = await bluetooth.scan({ services: [SETUP] }, (device) =>
   found.update((devices) => new Map(devices).set(device.id, device)),
 );
@@ -274,7 +274,7 @@ await frame.write(SETUP, CREDENTIALS, bytes); // with a response, up to 512 byte
 - **It's a scan, not Web Bluetooth's chooser.** `scan()` streams each device it sees, about once a second while in range, and the app lists them itself. `connect()` takes the `id` (iOS: a UUID iOS makes up for the app; Android: the address).
 - **UUIDs come back as 128-bit lowercase.** Every call takes `'180f'` too; compare with `canonicalBluetoothUUID()`.
 - **`state()` never prompts.** `scan()` and `connect()` ask for permission themselves; call `requestPermission()` to ask after a screen of your own. Android 12+ asks for "Nearby devices", earlier Android for location.
-- **A dropped connection stays dropped.** `connected()` turns `false` and its calls reject with `notConnected`; `connect()` again for a new one. Connections also end when the app is destroyed (a host starting it again in the same LynxView). There's no pairing call: a device that needs an encrypted link for a characteristic makes the system pair, with its own prompt, the first time the app uses it.
+- **A dropped connection stays dropped.** `connected()` turns `false` and its calls reject with `notConnected`; `connect()` again for a new one. There's no pairing call: a device that needs an encrypted link for a characteristic makes the system pair, with its own prompt, the first time the app uses it.
 - **No background mode.** iOS pauses a scan in the background, but Android keeps scanning: stop it when `LynxAppState`'s `active()` turns `false`.
 - **An advertisement proves nothing.** Anything nearby can advertise the same name and services: before writing a secret such as a Wi-Fi password, check the device holds a key only yours has, and encrypt the secret for it.
 - **Specs** add devices with `addBluetoothDevice()` and change the radio with `setBluetoothState()` (see [build-configuration.md](build-configuration.md)).
@@ -293,7 +293,7 @@ async findShops() {
 }
 
 constructor() {
-  // Stops when the injection context it started in is destroyed, or the app is.
+  // Stops when the injection context it started in is destroyed.
   this.#geolocation
     .watchPosition({ distanceFilter: 20 }, (position) => this.route.update((r) => [...r, position]))
     .catch((error: GeolocationError) => this.problem.set(error.code));
@@ -329,7 +329,7 @@ Lynx has no Web NFC. Set `"permissions": { "nfc": "<reason>" }` in the `build` t
 
 ### Record audio with `LynxAudioRecorder`
 
-Lynx has no `MediaRecorder` or `getUserMedia`. Set `"permissions": { "microphone": "<reason>" }` in the `build` target's options (without it the app has no recorder module, and `start()` rejects with `unavailable`), inject `LynxAudioRecorder` in a field and call `const recording = await this.#recorder.start({ maxDuration: 120_000 })`, which asks for the microphone the first time (`requestPermission()` asks earlier; `permission()` is `granted`, `denied`, `undetermined` or `unsupported`, read again each time the app comes back). The recording has `state()` (`recording`, `paused`, `stopped`), `level()` (0..1, -60 to 0 dBFS, about ten times a second, for a meter), `durationMs()` and `error()` signals, and `pause()`, `resume()`, `stop()` and `cancel()` (which deletes the file). `stop()` resolves `{ uri, name, durationMs, mimeType, size, blob() }`: AAC in an `.m4a` (`audio/mp4`) in the app's temporary folder on a phone, so keep `await clip.blob()` somewhere or upload it (`fetch(url, { method: 'PUT', body: await clip.blob() })`, since there's no `FormData`), or share it with `LynxShare.share({ files: [{ blob, name: clip.name }] })`. At `maxDuration` the recording stops by itself and `stop()` resolves with that clip. One recording is open at a time: another `start()` rejects with `AudioRecorderError` `busy` (destroying the app cancels its recording); the other codes are `denied`, `unavailable` and `failed`. It records in the foreground only: going to the background (and on iOS a call or Siri) turns it `paused`, so show a Resume button. The web preview records with the browser's `MediaRecorder` (`audio/webm` in Chrome). In specs, `setMicrophonePermission()`, `setRecordedAudio({ bytes, durationMs })` and `emitAudioLevel(level)` steer it.
+Lynx has no `MediaRecorder` or `getUserMedia`. Set `"permissions": { "microphone": "<reason>" }` in the `build` target's options (without it the app has no recorder module, and `start()` rejects with `unavailable`), inject `LynxAudioRecorder` in a field and call `const recording = await this.#recorder.start({ maxDuration: 120_000 })`, which asks for the microphone the first time (`requestPermission()` asks earlier; `permission()` is `granted`, `denied`, `undetermined` or `unsupported`, read again each time the app comes back). The recording has `state()` (`recording`, `paused`, `stopped`), `level()` (0..1, -60 to 0 dBFS, about ten times a second, for a meter), `durationMs()` and `error()` signals, and `pause()`, `resume()`, `stop()` and `cancel()` (which deletes the file). `stop()` resolves `{ uri, name, durationMs, mimeType, size, blob() }`: AAC in an `.m4a` (`audio/mp4`) in the app's temporary folder on a phone, so keep `await clip.blob()` somewhere or upload it (`fetch(url, { method: 'PUT', body: await clip.blob() })`, since there's no `FormData`), or share it with `LynxShare.share({ files: [{ blob, name: clip.name }] })`. At `maxDuration` the recording stops by itself and `stop()` resolves with that clip. One recording is open at a time: another `start()` rejects with `AudioRecorderError` `busy`; the other codes are `denied`, `unavailable` and `failed`. It records in the foreground only: going to the background (and on iOS a call or Siri) turns it `paused`, so show a Resume button. The web preview records with the browser's `MediaRecorder` (`audio/webm` in Chrome). In specs, `setMicrophonePermission()`, `setRecordedAudio({ bytes, durationMs })` and `emitAudioLevel(level)` steer it.
 
 ### Pick a contact or read the address book with `LynxContacts`
 

@@ -431,13 +431,10 @@ class Watch implements GeolocationWatch {
   }
 
   /**
-   * Ties it to its owners' DestroyRefs, the first of which to go stops it.
+   * Ties it to a DestroyRef, which stops it.
    */
-  stopOnDestroy(owners: readonly (DestroyRef | null)[]): void {
-    const leaves = owners.map((owner) =>
-      owner?.onDestroy(() => void this.stop()),
-    );
-    this.#unregister = () => leaves.forEach((leave) => leave?.());
+  stopOnDestroy(destroyRef: DestroyRef | null): void {
+    this.#unregister = destroyRef?.onDestroy(() => void this.stop());
   }
 
   async stop(): Promise<void> {
@@ -702,9 +699,7 @@ export class LynxGeolocation {
    *
    * Called from an injection context, such as a constructor, the watch
    * stops when the component or service is destroyed; pass an `injector` to
-   * tie it to another one. Either way it stops when the app is destroyed
-   * (this service's injector), and its handle then does nothing. Several
-   * watches can run at once.
+   * tie it to another one. Several watches can run at once.
    *
    * Watching drains the battery, `precise` most: stop the watch once the
    * app has what it needs.
@@ -744,28 +739,21 @@ export class LynxGeolocation {
       },
       () => this.#watches.delete(id),
     );
-    // The service is an owner too, whatever owner the watch has: once its
-    // injector is destroyed, the app is gone, and a watch it started can't be
-    // left running for a handle to stop later, when the shell may have given
-    // its id to a watch of the next app's in the same LynxView.
-    const owners = [destroyRef, this.#destroyRef];
-    // An owner can go while the watch starts, such as while the permission
+    // The owner can go while the watch starts, such as while the permission
     // prompt is open. Angular then refuses a destroy hook, so the watch ends
     // at once instead: no position reaches an owner that's gone. The
     // browser's watch is cleared at once too, since its start may never
     // answer; a shell's is stopped once its start answers, so the stop can't
     // overtake the start it undoes.
     let ownerGone = false;
-    const leaves = owners.map((owner) =>
-      owner?.onDestroy(() => {
-        ownerGone = true;
-        watch.end();
-        if (browserWatch) {
-          browser!.geolocation!.clearWatch(browserWatch.id);
-          browserWatch.abort();
-        }
-      }),
-    );
+    const leave = destroyRef?.onDestroy(() => {
+      ownerGone = true;
+      watch.end();
+      if (browserWatch) {
+        browser!.geolocation!.clearWatch(browserWatch.id);
+        browserWatch.abort();
+      }
+    });
     // Before the call, so positions that arrive before it answers are kept.
     this.#watches.set(id, watch);
     try {
@@ -790,11 +778,11 @@ export class LynxGeolocation {
       watch.end();
       throw error;
     } finally {
-      leaves.forEach((leave) => leave?.());
+      leave?.();
       if (browser) void this.#readBrowserState(browser);
       else void this.#read();
     }
-    if (!ownerGone) watch.stopOnDestroy(owners);
+    if (!ownerGone) watch.stopOnDestroy(destroyRef);
     else if (!browser) await callModule('stopWatch', [id]);
     return watch;
   }

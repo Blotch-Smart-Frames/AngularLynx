@@ -446,45 +446,6 @@ describe('LynxAudioRecorder', () => {
     expect(recording.level()).toBe(0.5);
   });
 
-  it('cancels its open recording once its injector is destroyed, after which the handle does nothing', async () => {
-    const module = stubModule();
-    const recorder = await createRecorder();
-    const recording = await recorder.start();
-
-    TestBed.resetTestingModule();
-    await settle();
-
-    expect(recording.state()).toBe('stopped');
-    expect(module.cancel).toHaveBeenCalledOnce();
-    // A handle kept after the app went can't reach a recording of the next
-    // app's: the shell's commands name no recording.
-    await recording.pause();
-    await recording.cancel();
-    await expect(recording.stop()).rejects.toMatchObject({ code: 'failed' });
-    expect(module.pause).not.toHaveBeenCalled();
-    expect(module.cancel).toHaveBeenCalledOnce();
-    expect(module.stop).not.toHaveBeenCalled();
-  });
-
-  it('cancels a recording that was starting as its injector was destroyed, once it has started', async () => {
-    const module = stubModule();
-    const recorder = await createRecorder();
-    let started: Done | undefined;
-    module.start.mockImplementationOnce((_options, done: Done) => {
-      started = done;
-    });
-    const starting = recorder.start();
-    await settle();
-
-    TestBed.resetTestingModule();
-    expect(module.cancel).not.toHaveBeenCalled();
-    started?.({});
-    const recording = await starting;
-
-    expect(recording.state()).toBe('stopped');
-    expect(module.cancel).toHaveBeenCalledOnce();
-  });
-
   it('does nothing on an event that reaches its listener once its injector is destroyed', async () => {
     stubModule();
     const recorder = await createRecorder();

@@ -84,7 +84,7 @@ class LynxBluetooth {}
 | [Lynx Explorer](/guide/glossary#lynx-explorer) | None: `state` is `unsupported` and every call rejects with `unavailable`                                          |
 
 - **No background mode.** In the background, iOS pauses a scan until the app is back. Android carries on scanning, which costs battery: stop a scan the app doesn't need there. [`LynxAppState`](/api/angular-lynx/device/app-state) says when.
-- **A scan and its connections end** when the app closes, and when the app is destroyed without closing, as when a host starts it again in the same LynxView. A handle kept after that does nothing: `stop()` and `disconnect()` return at once, and a connection's other calls reject with `notConnected`.
+- **A scan and its connections end** when the app closes.
 - **No pairing call.** When a device needs an encrypted link for a characteristic, the system pairs with it by itself, with its own prompt. It does so the first time the app uses that characteristic.
 - **No advertising.** The app can't advertise as a device itself.
 
@@ -147,7 +147,7 @@ Looks for devices advertising nearby. `onDevice` gets each one the first time it
 - **Give `services`.** Without them the scan sees every device advertising nearby, which on a busy street is a lot.
 - **One scan runs at a time.** Starting another ends the first. Keep one running rather than restarting it: Android quietly gives an app no results after it starts five scans in 30 seconds.
 - **Android 11 and earlier also need Location turned on** to scan, and the scan rejects with `failed` without it.
-- **Stop it once you've found the device:** scanning drains the battery. Called from an injection context, such as a constructor, the scan stops when the component or service is destroyed. Pass an `injector` to tie it to another one. Either way it stops when the app is destroyed.
+- **Stop it once you've found the device:** scanning drains the battery. Called from an injection context, such as a constructor, the scan stops when the component or service is destroyed. Pass an `injector` to tie it to another one.
 
 ```typescript
 type BluetoothDevice = {

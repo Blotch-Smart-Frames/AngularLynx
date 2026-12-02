@@ -66,6 +66,7 @@ describe('a main-thread script’s attributes', () => {
     new LynxElement(ref);
     const script = new MainThreadElement(ref);
     script.setStyleProperty('opacity', '0');
+    vi.mocked(__AddInlineStyle).mockClear();
 
     script.setAttribute('style', 'opacity: 1; color: red');
 
@@ -73,7 +74,17 @@ describe('a main-thread script’s attributes', () => {
       ref,
       'opacity: 1; color: red',
     );
-    expect(__AddInlineStyle).toHaveBeenLastCalledWith(ref, 'opacity', '0');
+    // Written again after the whole style, which it sits over.
+    expect(__AddInlineStyle).toHaveBeenCalledExactlyOnceWith(
+      ref,
+      'opacity',
+      '0',
+    );
+    expect(
+      vi.mocked(__AddInlineStyle).mock.invocationCallOrder[0],
+    ).toBeGreaterThan(
+      vi.mocked(__SetInlineStyles).mock.invocationCallOrder.at(-1)!,
+    );
   });
 
   it('go straight to native on an element no LynxElement drives', () => {

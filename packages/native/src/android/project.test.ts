@@ -1590,6 +1590,12 @@ describe('androidGenerator', () => {
     const shift = kotlin.slice(kotlin.indexOf('private fun windowShift()'));
     // In the LynxView's own window, Lynx measures right without it.
     expect(shift).toContain('if (root === pageRoot) return null');
+    // The frame's window less the LynxView's: Lynx took the frame's root for
+    // the LynxView's, so the frame's window's place is what it left out. The
+    // other way round would double the error rather than undo it.
+    expect(shift).toMatch(
+      /val here = windowOrigin\(root\)\s*val there = windowOrigin\(pageRoot\)\s*val shift = floatArrayOf\(here\.x - there\.x, here\.y - there\.y\)/,
+    );
     // Taken back through the views above the frame, in case one scales it.
     expect(shift).toContain('rootToParent.mapVectors(shift)');
     expect(shift).toContain(

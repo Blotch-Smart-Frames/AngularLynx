@@ -7,9 +7,14 @@
 // __QuerySelector for ids, so Angular's own creates, updates and removals
 // reach it as they do on a device.
 import '@angular/compiler';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import {
   Component,
   CUSTOM_ELEMENTS_SCHEMA,
+  Directive,
+  ElementRef,
+  inject,
   Injector,
   provideZonelessChangeDetection,
   RendererFactory2,
@@ -1220,6 +1225,89 @@ describe('aria-labelledby, with rows that @for adds', () => {
     fixture.detectChanges();
 
     expect(labelOf('dialog')).toBe('second');
+  });
+});
+
+/**
+ * WeakRefs to the elements `[probed]` was put on, to see whether the
+ * collector has let them go.
+ */
+const probes: WeakRef<object>[] = [];
+
+@Directive({ selector: '[probed]' })
+class Probed {
+  constructor() {
+    probes.push(new WeakRef(inject(ElementRef).nativeElement as object));
+  }
+}
+
+@Component({
+  selector: 'dialog-host',
+  imports: [Probed],
+  encapsulation: ViewEncapsulation.None,
+  schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  template: `
+    @if (open()) {
+      <view probed role="dialog" aria-labelledby="heading">
+        <text id="heading">Settings</text>
+      </view>
+    }
+  `,
+})
+class DialogHost {
+  readonly open = signal(true);
+}
+
+/**
+ * Collects garbage, as the engine would. A WeakRef's target stays alive
+ * until the task that made or read it ends, so it waits a task first.
+ */
+const collectGarbage = async (): Promise<void> => {
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void;
+  await flush();
+  gc();
+};
+
+// What a label was read from mustn't keep the elements it names alive, nor
+// through them the labeled element: a dialog named by a heading inside it
+// reaches itself through the heading's parent.
+describe('aria-labelledby, once Angular destroys the labeled element', () => {
+  beforeEach(() => {
+    vi.stubGlobal('__MAIN_THREAD__', true);
+    installNativeFakes();
+    markFirstRenderComplete();
+    const doc = new LynxDocument();
+    doc.createRootElement();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: LYNX_DOCUMENT, useValue: doc },
+        LynxRendererFactory2,
+        { provide: RendererFactory2, useExisting: LynxRendererFactory2 },
+      ],
+    });
+    probes.length = 0;
+  });
+
+  it('lets the collector have a dialog that a heading inside it names', async () => {
+    const fixture = TestBed.createComponent(DialogHost);
+    fixture.detectChanges();
+    expect(labelOf('dialog')).toBe('Settings');
+
+    for (const open of [false, true, false]) {
+      fixture.componentInstance.open.set(open);
+      fixture.detectChanges();
+      await flush();
+    }
+    await collectGarbage();
+
+    expect(probes).toHaveLength(2);
+    expect(probes.map((probe) => probe.deref())).toEqual([
+      undefined,
+      undefined,
+    ]);
   });
 });
 

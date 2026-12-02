@@ -2911,10 +2911,15 @@ export class LynxElement implements BaseLynxElement {
    * keeps to the text of the elements it names. Weakly, as an element
    * Angular has dropped needs no label: its entry goes once it's collected,
    * or once it has no `aria-labelledby`. One WeakRef for each element
-   * (#labeledRefs), so an attribute set again doesn't add it twice.
+   * (see #refOf), so an attribute set again doesn't add it twice.
    */
   static #labeled = new Set<WeakRef<LynxElement>>();
-  static #labeledRefs = new WeakMap<LynxElement, WeakRef<LynxElement>>();
+
+  /**
+   * The one WeakRef for each element that's labeled or that a label was
+   * read from (see #refOf).
+   */
+  static #refs = new WeakMap<LynxElement, WeakRef<LynxElement>>();
 
   /**
    * The elements of #labeled whose label commitPendingLabels reads again:
@@ -2938,18 +2943,32 @@ export class LynxElement implements BaseLynxElement {
    * What each label was last read from (see #readLabel), by the ref
    * #labeled holds for its element: a collected element's is still found
    * when its ref is dropped, and taken off its sources' #labelReaders.
+   *
+   * #labeled holds the ref, which keeps its source, so a source holds the
+   * elements it names weakly: a dialog a heading inside it names would
+   * otherwise keep itself, through the heading's parent, once Angular has
+   * destroyed it.
    */
   static #labelSources = new WeakMap<WeakRef<LynxElement>, LabelSource>();
+
+  /**
+   * The one WeakRef for `element` (see #refs), made the first time it's
+   * asked for, so a label's reads make none once they've been read before.
+   */
+  static #refOf(element: LynxElement): WeakRef<LynxElement> {
+    let ref = LynxElement.#refs.get(element);
+    if (!ref) {
+      ref = new WeakRef(element);
+      LynxElement.#refs.set(element, ref);
+    }
+    return ref;
+  }
 
   /**
    * Adds `element` to #labeled, with its label to be read again.
    */
   static #noteLabeled(element: LynxElement): void {
-    let ref = LynxElement.#labeledRefs.get(element);
-    if (!ref) {
-      ref = new WeakRef(element);
-      LynxElement.#labeledRefs.set(element, ref);
-    }
+    const ref = LynxElement.#refOf(element);
     LynxElement.#labeled.add(ref);
     LynxElement.#staleLabels.add(ref);
     labelsInUse = true;
@@ -3005,7 +3024,8 @@ export class LynxElement implements BaseLynxElement {
           !source ||
           !ref.deref() ||
           source.targets.some(
-            (target, i) => LynxElement.#find(source.ids[i]!) !== target,
+            (target, i) =>
+              LynxElement.#find(source.ids[i]!) !== target?.deref(),
           )
         ) {
           stale.add(ref);
@@ -3064,25 +3084,27 @@ export class LynxElement implements BaseLynxElement {
    */
   static #readLabel(ref: WeakRef<LynxElement>, ids: string): string {
     const source: LabelSource = { ids: [], targets: [], reads: [] };
+    const reads: LynxElement[] = [];
     const texts: string[] = [];
     for (const id of ids.split(/\s+/)) {
       if (id === '' || /[#.[>,]/.test(id)) continue;
       const found = LynxElement.#find(id);
       source.ids.push(id);
-      source.targets.push(found);
+      source.targets.push(found && LynxElement.#refOf(found));
       if (!found) continue;
       const hidden = found.#aria?.get('aria-hidden') === 'true';
-      const text = LynxElement.#alternativeOf(found, hidden, source.reads);
+      const text = LynxElement.#alternativeOf(found, hidden, reads);
       const collapsed = text.replace(/\s+/g, ' ').trim();
       if (collapsed !== '') texts.push(collapsed);
     }
     LynxElement.#forgetLabelSource(ref);
     LynxElement.#labelSources.set(ref, source);
     const readers = LynxElement.#labelReaders;
-    for (const read of source.reads) {
+    for (const read of reads) {
       let set = readers.get(read);
       if (!set) readers.set(read, (set = new Set()));
       set.add(ref);
+      source.reads.push(LynxElement.#refOf(read));
     }
     return texts.join(' ');
   }
@@ -3110,7 +3132,9 @@ export class LynxElement implements BaseLynxElement {
     if (!source) return;
     LynxElement.#labelSources.delete(ref);
     for (const read of source.reads) {
-      LynxElement.#labelReaders.get(read)?.delete(ref);
+      // A collected one's readers went with it.
+      const element = read.deref();
+      if (element) LynxElement.#labelReaders.get(element)?.delete(ref);
     }
   }
 
@@ -7766,12 +7790,13 @@ export type LabelFailure = { readonly error: unknown } | null;
 /**
  * What a label was read from (see LynxElement's #readLabel): each id of its
  * `aria-labelledby` that Lynx can look up, the element each one found then
- * (undefined for none), and every element whose text was read.
+ * (undefined for none), and every element whose text was read. It holds
+ * them weakly (see LynxElement's #labelSources).
  */
 type LabelSource = {
   readonly ids: string[];
-  readonly targets: (LynxElement | undefined)[];
-  readonly reads: LynxElement[];
+  readonly targets: (WeakRef<LynxElement> | undefined)[];
+  readonly reads: WeakRef<LynxElement>[];
 };
 
 /**

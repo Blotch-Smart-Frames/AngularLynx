@@ -268,6 +268,10 @@ export const applyAngularRules = async (
   // recyclingLists below), which a compilation reads only when it starts.
   let compilation = await createAngularCompilation(false, aot);
   let compiledOnce = false;
+  // Set until a restart has a new compilation: one that failed, say as a
+  // worker died, is owed by the next compile, as the copies it started for
+  // are already recorded and won't report a change again.
+  let restartOwed = false;
   // Copies of the components with a <list recycle>, whose @for the copy
   // turns into *lynxListFor, compiled in their place (list-recycle-copies.ts).
   // Under .angular/cache, which `ng new` keeps out of git, and not under
@@ -447,9 +451,11 @@ export const applyAngularRules = async (
      * imports it resolved for the files that didn't change.
      */
     const restart = async (): Promise<void> => {
+      restartOwed = true;
       await compilation.close?.();
       compilation = await createAngularCompilation(false, aot);
       compiledOnce = false;
+      restartOwed = false;
     };
 
     // The copies of the files that changed, and of the components whose
@@ -470,7 +476,7 @@ export const applyAngularRules = async (
     );
     const modified =
       changedFiles && new Set([...changedFiles, ...recycled.changed]);
-    if (recycled.replacementsChanged && compiledOnce) {
+    if ((recycled.replacementsChanged || restartOwed) && compiledOnce) {
       await restart();
     } else if (modified) {
       // Evicts Angular's cached copies of the changed files. For the default

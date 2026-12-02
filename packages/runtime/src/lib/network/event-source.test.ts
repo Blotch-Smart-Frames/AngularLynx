@@ -322,6 +322,30 @@ describe('LynxEventSource', () => {
     source.close();
   });
 
+  it('stops a live stream’s response deadline once its response comes', async () => {
+    vi.useFakeTimers();
+    const open = fakeFetch.getMockImplementation()!;
+    let respond!: () => void;
+    fakeFetch.mockImplementationOnce(async (url: string, init: RequestInit) => {
+      announceLiveStream(init.signal!);
+      await new Promise<void>((resolve) => (respond = resolve));
+      return open(url, init);
+    });
+    const source = new LynxEventSource(URL_);
+    const seen = record(source);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(299_000);
+    respond();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(connections[0]!.aborted()).toBe(false);
+    expect(source.readyState).toBe(LynxEventSource.OPEN);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(seen).toEqual(['open']);
+    source.close();
+  });
+
   it('sets no response deadline on a request that isn’t a live stream, whose response comes only once the stream ends', async () => {
     // Lynx for Web's background thread, which has no fetch module, and
     // provideFetchStreaming('never') both answer with the whole body.

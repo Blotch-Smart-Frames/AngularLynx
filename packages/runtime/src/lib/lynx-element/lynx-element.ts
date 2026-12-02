@@ -2606,7 +2606,8 @@ export class LynxElement implements BaseLynxElement {
     // An `<image>` is an accessibility element already, so it's read.
     //
     // Natively it's one of the ARIA attributes' sources (see #applyAria),
-    // which an `aria-label` comes before, as on the web.
+    // which an `aria-labelledby` and an `aria-label` come before, as on the
+    // web.
     if (name === 'alt' && this.tagName === 'image') {
       if (!__WEB__) {
         this.#setAria('alt', value);

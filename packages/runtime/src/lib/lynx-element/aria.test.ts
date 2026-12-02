@@ -249,12 +249,12 @@ describe('accessibilityFromAria', () => {
       ).toBe('Shipping address');
     });
 
-    it('gives way to aria-label, and comes before an image’s alt', () => {
+    it('comes before aria-label and an image’s alt, as on the web', () => {
       expect(
         lynxOf({ 'aria-label': 'Own', [LABELED_BY_TEXT]: 'Referenced' })[
           'accessibility-label'
         ],
-      ).toBe('Own');
+      ).toBe('Referenced');
       expect(
         lynxOf({ alt: 'Alt', [LABELED_BY_TEXT]: 'Referenced' })[
           'accessibility-label'
@@ -262,7 +262,10 @@ describe('accessibilityFromAria', () => {
       ).toBe('Referenced');
     });
 
-    it('labels nothing with text that is empty, leaving the alt', () => {
+    it('labels nothing with text that is empty, leaving the aria-label or the alt', () => {
+      expect(
+        lynxOf({ 'aria-label': 'Own', alt: 'Alt', [LABELED_BY_TEXT]: '' }),
+      ).toEqual({ 'accessibility-label': 'Own' });
       expect(lynxOf({ alt: 'Alt', [LABELED_BY_TEXT]: '' })).toEqual({
         'accessibility-label': 'Alt',
       });

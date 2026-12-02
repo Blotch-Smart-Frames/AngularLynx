@@ -206,6 +206,7 @@ const labelOf = (role: string): unknown =>
     }
     <view role="dialog" [attr.aria-labelledby]="ids()"></view>
     <view role="button" aria-label="Close" aria-labelledby="title"></view>
+    <view role="link" aria-label="Back" aria-labelledby="missing"></view>
     @if (showLabeled()) {
       <view role="group" aria-labelledby="title"></view>
     }
@@ -294,8 +295,9 @@ describe('aria-labelledby', () => {
     expect(labelOf('dialog')).toBeUndefined();
   });
 
-  it('keeps an aria-label the element has, as it had before', () => {
-    expect(labelOf('button')).toBe('Close');
+  it('comes before an aria-label, as on the web, which it leaves when it names no text', () => {
+    expect(labelOf('button')).toBe('Settings');
+    expect(labelOf('link')).toBe('Back');
   });
 
   it('reads nothing for a removed element, and again when one is put back', async () => {

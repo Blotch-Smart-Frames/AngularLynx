@@ -284,11 +284,9 @@ const valueOf = (
 
 /**
  * The Lynx attributes the element's ARIA attributes give, by name: only
- * those they set. The label is the `aria-label`, or else the text the
- * `aria-labelledby` names (LABELED_BY_TEXT, unless it's empty), or else an
- * `<img>`'s `alt`. An `aria-label` comes before the `aria-labelledby` here,
- * where a browser takes the `aria-labelledby` first, so an element that had
- * both keeps the label it had before `aria-labelledby` was mapped.
+ * those they set. The label is the text the `aria-labelledby` names
+ * (LABELED_BY_TEXT, unless it's empty), or else the `aria-label`, or else an
+ * `<img>`'s `alt`, in the order a browser computes an accessible name.
  */
 export const accessibilityFromAria = (
   aria: ReadonlyMap<string, string>,
@@ -296,7 +294,7 @@ export const accessibilityFromAria = (
 ): Map<AriaTarget, unknown> => {
   const lynx = new Map<AriaTarget, unknown>();
   const labeledBy = aria.get(LABELED_BY_TEXT) || undefined;
-  const label = aria.get('aria-label') ?? labeledBy ?? aria.get('alt');
+  const label = labeledBy ?? aria.get('aria-label') ?? aria.get('alt');
   if (label !== undefined) lynx.set('accessibility-label', label);
   if (isTrue(aria.get('aria-hidden'))) {
     lynx.set('accessibility-elements-hidden', true);

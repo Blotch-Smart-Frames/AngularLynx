@@ -236,9 +236,29 @@ export const createRecyclingListCopies = ({
     /** Whether update() has read the file. */
     hasSeen: (file: string): boolean => seen.has(path.normalize(file)),
 
-    /** The copies, as `fileReplacements`: each original, and its copy. */
-    fileReplacements: (): Record<string, string> =>
-      Object.fromEntries([...copies].map(([file, copy]) => [file, copy.file])),
+    /**
+     * The `fileReplacements` the compile takes: each copy in its original's
+     * place, and angular.json's own. Those win over a copy of the file they
+     * replace, and take the copy of the file they put in its place: rspack
+     * resolves the file to theirs, and its copy's code is served as that
+     * file's.
+     */
+    fileReplacements: (
+      configured: Readonly<Record<string, string>> = {},
+    ): Record<string, string> => {
+      const own = Object.fromEntries(
+        [...copies].map(([file, copy]) => [file, copy.file]),
+      );
+      return {
+        ...own,
+        ...Object.fromEntries(
+          Object.entries(configured).map(([replace, by]) => [
+            replace,
+            own[path.normalize(by)] ?? by,
+          ]),
+        ),
+      };
+    },
 
     /** Whether the file has a copy, which the build compiles in its place. */
     hasCopy: (file: string): boolean => copies.has(path.normalize(file)),

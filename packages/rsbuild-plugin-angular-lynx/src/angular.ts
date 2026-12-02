@@ -383,10 +383,9 @@ export const applyAngularRules = async (
             // them, each component with a <list recycle> to its copy, which
             // the bundler isn't redirected to: the copy's code is served
             // as the original's.
-            fileReplacements: {
-              ...buildOptions.fileReplacements,
-              ...recyclingLists.fileReplacements(),
-            },
+            fileReplacements: recyclingLists.fileReplacements(
+              buildOptions.fileReplacements,
+            ),
             // Angular reads this to find changed templates and stylesheets.
             modifiedFiles: modified && new Set(modified),
           },

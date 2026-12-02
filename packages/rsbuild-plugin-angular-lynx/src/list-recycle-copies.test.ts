@@ -138,6 +138,24 @@ describe('createRecyclingListCopies', () => {
     expect(fs.existsSync(path.join(cache, 'src/b.ts'))).toBe(false);
   });
 
+  it("lets angular.json's fileReplacements win over a copy, and take the copy of their own file", async () => {
+    write('src/a.ts', component(LIST));
+    write('src/a.prod.ts', component(LIST));
+    write('src/env.ts', 'export const prod = false;\n');
+    const copies = create();
+    await copies.update([at('src/a.ts'), at('src/a.prod.ts')]);
+    expect(
+      copies.fileReplacements({
+        [at('src/a.ts')]: at('src/a.prod.ts'),
+        [at('src/env.ts')]: at('src/env.prod.ts'),
+      }),
+    ).toEqual({
+      [at('src/a.ts')]: path.join(cache, 'src/a.prod.ts'),
+      [at('src/a.prod.ts')]: path.join(cache, 'src/a.prod.ts'),
+      [at('src/env.ts')]: at('src/env.prod.ts'),
+    });
+  });
+
   it('keeps the copy of a template another component still reads', async () => {
     const reading = (name: string, template: string) =>
       `@Component({ templateUrl: './${template}', imports: [] })\nexport class ${name} {}\n`;

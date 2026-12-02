@@ -792,10 +792,13 @@ export class LynxGeolocation {
    * once: in the first prompt, if that's this one, or in a second prompt
    * after "while using the app". Android 10 asks in a prompt, and Android
    * 11 and later open the app's location settings, where the person picks
-   * "Allow all the time", and resolve as they come back. It rejects with
-   * `unavailable` in an app built without angular.json's
-   * `permissions.locationAlways`. The web preview asks only for the
-   * location.
+   * "Allow all the time", and resolve as they come back. iOS doesn't say
+   * when the person keeps "While Using" in its second prompt, nor that it
+   * showed none (it shows none after "Allow Once"): it resolves as the
+   * prompt closes, or after 20 seconds without a sign of one, and
+   * {@link always} follows a later answer. It rejects with `unavailable` in
+   * an app built without angular.json's `permissions.locationAlways`. The
+   * web preview asks only for the location.
    *
    * {@link getCurrentPosition}, {@link watchPosition} and
    * {@link watchRegion} ask by themselves. Call this first to ask at a
@@ -942,7 +945,8 @@ export class LynxGeolocation {
    * alerts), so the app hears about one a little after the phone crosses
    * it, and areas smaller than about 150 meters across late or not at all.
    * iOS watches up to 20 areas for an app at once and ends the watches past
-   * that with `failed`.
+   * that with `failed`. The iOS Simulator can't watch areas at all, and
+   * rejects with `failed`: try them on a phone, or on an Android emulator.
    *
    * The app hears about the areas while it runs, in the foreground or the
    * background. An app the person or the phone has closed isn't started

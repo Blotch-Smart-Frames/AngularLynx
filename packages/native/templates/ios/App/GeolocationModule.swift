@@ -156,6 +156,17 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
   /// Always, and what hears the prompt come and go (see `promptForAlways`).
   private var alwaysWaiters: [() -> Void] = []
   private var alwaysObservers: [NSObjectProtocol] = []
+
+  /// Counts the prompts to change to Always, so a prompt's time limit
+  /// answers only its own calls.
+  private var alwaysPrompts = 0
+
+  /// How long the calls wait for the prompt to change to Always when the app
+  /// hasn't left the active state: long enough to read it and answer in the
+  /// iOS 27 Simulator, where it doesn't leave until the prompt closes, and
+  /// short enough for an app whose prompt never comes (see
+  /// `promptForAlways`).
+  private static let alwaysPromptLimit: TimeInterval = 20
   // /angular-lynx:location-always
 
   override init() {
@@ -265,10 +276,16 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
     let longitude = (options?["longitude"] as? NSNumber)?.doubleValue ?? 0
     let radius = (options?["radius"] as? NSNumber)?.doubleValue ?? 0
     whenAlways(callback) {
+      // The iOS Simulator can't: isMonitoringAvailable is false there with
+      // Always and the precise location, and CLMonitor reports the same area
+      // `unmonitored`, its condition unsupported (iOS 27 Simulator).
       guard let manager = self.authorization,
         CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self)
       else {
-        callback(["error": "failed", "message": "This phone can't watch areas."])
+        callback([
+          "error": "failed",
+          "message": "This device can't watch areas, as the iOS Simulator can't.",
+        ])
         return
       }
       // Core Location watches no larger area than this, and refuses one
@@ -653,33 +670,44 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
 
   /// Shows iOS's prompt to change "while using the app" to Always, and
   /// answers the calls waiting for it. Choosing Always changes the
-  /// authorization, but keeping "While Using" changes nothing, and iOS
-  /// doesn't say so: the prompt takes the app out of the active state while
-  /// it shows, so the answer is the app becoming active again. iOS shows it
-  /// only to an active app, and only once, so an app that isn't active
-  /// answers at once without using the one ask up, and one whose prompt
-  /// doesn't come (iOS showed it before the app's data was last cleared)
-  /// answers after a moment.
+  /// authorization, which answers them, but keeping "While Using" changes
+  /// nothing, and iOS doesn't say so. The app leaves the active state for a
+  /// moment around the prompt (while it shows, as system alerts have; in the
+  /// iOS 27 Simulator, only as it closes, for either answer), so the answer
+  /// is the app becoming active again after it left.
+  ///
+  /// iOS shows the prompt only to an active app, so an app that isn't
+  /// active answers at once without using up the one ask. iOS shows none
+  /// after "Allow Once", nor to an app it asked before its data was
+  /// cleared, and nothing says so: the calls are answered after
+  /// `alwaysPromptLimit` without the app leaving the active state. A person
+  /// who answers later still reaches the runtime, through the authorization
+  /// change's `state` event.
   private func promptForAlways(_ manager: CLLocationManager) {
     guard UIApplication.shared.applicationState == .active else {
       answerAlways()
       return
     }
     UserDefaults.standard.set(true, forKey: Self.askedAlwaysKey)
-    var shown = false
+    alwaysPrompts += 1
+    let prompt = alwaysPrompts
+    var left = false
     let center = NotificationCenter.default
     alwaysObservers = [
       center.addObserver(
         forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
-      ) { _ in shown = true },
+      ) { _ in left = true },
       center.addObserver(
         forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
       ) { [weak self] _ in
-        if shown { self?.answerAlways() }
+        if left { self?.answerAlways() }
       },
     ]
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-      if !shown { self?.answerAlways() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.alwaysPromptLimit) { [weak self] in
+      // Not once the app has left the active state: the prompt is showing,
+      // and its close answers.
+      guard let self, !left, self.alwaysPrompts == prompt else { return }
+      self.answerAlways()
     }
     manager.requestAlwaysAuthorization()
   }

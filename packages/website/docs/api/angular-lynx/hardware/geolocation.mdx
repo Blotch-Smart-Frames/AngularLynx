@@ -170,10 +170,11 @@ export class ShopArrival {
 - **It's a little late.** The app hears about an area some seconds or minutes after the phone crosses it, and about areas under about 150 meters across late or not at all.
 - **Only while the app runs.** An app the person or the phone has closed isn't started again for an area, and its areas stop with it.
 - **iOS watches up to 20 areas** for an app at once, and ends those past it with `failed`.
+- **The iOS [Simulator](/guide/glossary#simulator) can't watch areas.** `watchRegion()` rejects with `failed` there, even with the location allowed all the time. Try areas on a phone, or an Android [emulator](/guide/glossary#emulator), which can.
 
 **Ask for the location all the time when the person can see why.** Google Play requires the app to say what it's for, on a screen of its own, before it asks. Then call `requestPermission({ always: true })`:
 
-- **iOS** asks once. If the person hasn't been asked for the location at all, it's one prompt: "Allow While Using App" grants Always for now, and iOS asks the person whether to keep it the first time it would tell the app about an area in the background. Otherwise it's a second prompt, to change to Always.
+- **iOS** asks once. If the person hasn't been asked for the location at all, it's one prompt: "Allow While Using App" grants Always for now, and iOS asks the person whether to keep it the first time it would tell the app about an area in the background. Otherwise it's a second prompt, to change to Always. iOS doesn't say when the person keeps "While Using" there, nor that it showed no prompt (as after "Allow Once"), so it resolves as the prompt closes, or after 20 seconds without one. `always()` follows a later answer.
 - **Android 10** asks in a prompt. **Android 11 and later** open the app's location settings, where the person picks "Allow all the time", and resolve as they come back.
 
 ## API

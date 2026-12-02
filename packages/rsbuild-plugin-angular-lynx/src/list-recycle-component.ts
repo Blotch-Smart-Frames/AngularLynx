@@ -284,7 +284,11 @@ export const copyRecyclingComponents = (
         text: ` imports: [${names.join(', ')}],`,
       });
     } else if (ts.isArrayLiteralExpression(imports)) {
-      const end = imports.elements.end;
+      // After the last element, before a trailing comma, which the list's
+      // end includes.
+      const end =
+        imports.elements[imports.elements.length - 1]?.end ??
+        imports.elements.end;
       edits.push({
         start: end,
         end,

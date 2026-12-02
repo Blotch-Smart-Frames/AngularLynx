@@ -188,6 +188,15 @@ export class Other {}
     );
   });
 
+  it("adds LynxListFor before an imports array's trailing comma", () => {
+    const { copy } = copyOf(
+      `@Component({ template: '${LIST}', imports: [Row,\n  ] })\nclass A {}`,
+    );
+    expect(copy!.source).toContain(
+      'imports: [Row, ɵLynxRecycleListFor,\n  ] })',
+    );
+  });
+
   it('imports the lynxListItems pipe for an @empty, into a component without imports', () => {
     const { copy } = copyOf(
       `@Component({ template: \`${LIST.replace('}</list>', '} @empty {<list-item></list-item>}</list>')}\` })\nclass A {}`,

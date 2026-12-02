@@ -748,6 +748,10 @@ declare function fetch(
 interface MessageEvent<T = any> extends Event {
   readonly data: T;
   readonly lastEventId: string;
+  /**
+   * The origin of the response's URL. Where Lynx doesn't report that URL, as
+   * on Android, it's the requested URL's origin, even after a redirect.
+   */
   readonly origin: string;
 }
 
@@ -758,6 +762,11 @@ interface EventSourceEventMap {
 }
 
 interface EventSourceInit {
+  /**
+   * Sends the request with `credentials: 'include'`, which only the web
+   * preview's browser applies: on iOS and Android the platform's own HTTP
+   * stack keeps and sends cookies whatever it says.
+   */
   withCredentials?: boolean;
 }
 
@@ -774,7 +783,14 @@ interface EventSource {
   onopen: ((this: EventSource, ev: Event) => any) | null;
   readonly readyState: number;
   readonly url: string;
+  /** What it was made with. It doesn't change the request on iOS or Android. */
   readonly withCredentials: boolean;
+  /**
+   * Closes it for good: no more events, and no reconnection. Lynx's HTTP
+   * service can't cancel a request, so a response that's still arriving
+   * carries on downloading in the background, unread, until the server ends
+   * it.
+   */
   close(): void;
   readonly CONNECTING: 0;
   readonly OPEN: 1;

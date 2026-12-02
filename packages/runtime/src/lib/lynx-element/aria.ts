@@ -30,8 +30,9 @@
  * Lynx 4.1 has no checked, pressed, expanded or range state on either
  * platform, no toggle-button trait, and on Android no selected or disabled
  * state either, so those are text, in the words of aria-words.ts, which an
- * app can translate. `aria-valuetext` comes before them all, and the app's
- * own Lynx attribute before ARIA (see LynxElement's #applyAria).
+ * app can translate, joined with ", ". An `aria-valuetext` replaces them
+ * all, and the app's own Lynx attribute wins over ARIA (see LynxElement's
+ * #applyAria).
  *
  * The rest of ARIA has no equivalent in Lynx 4.1, and does nothing:
  * `aria-live`, `aria-describedby`, `aria-current`, `aria-controls` and the
@@ -261,9 +262,10 @@ const stateTexts = (
 };
 
 /**
- * The element's `accessibility-value`: its `aria-valuetext`, or the words of
- * its states (see stateTexts). On Android, which drops the `selected` and
- * `disabled` traits, an element with neither says those states instead.
+ * The element's `accessibility-value`: its `aria-valuetext`, which replaces
+ * everything else, or the words of its states (see stateTexts). On Android,
+ * which drops the `selected` and `disabled` traits, those states are words
+ * too, after the others: a disabled checked checkbox is "Checked, Disabled".
  */
 const valueOf = (
   aria: ReadonlyMap<string, string>,
@@ -273,7 +275,7 @@ const valueOf = (
   const valueText = aria.get('aria-valuetext');
   if (valueText !== undefined) return valueText;
   const texts = stateTexts(aria, role, words);
-  if (texts.length === 0 && android) {
+  if (android) {
     if (isTrue(aria.get('aria-selected'))) texts.push(words.selected);
     if (isTrue(aria.get('aria-disabled'))) texts.push(words.disabled);
   }

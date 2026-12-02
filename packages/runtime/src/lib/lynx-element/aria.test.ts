@@ -186,7 +186,7 @@ describe('accessibilityFromAria', () => {
   });
 
   describe('aria-selected and aria-disabled on Android', () => {
-    it('say the states Android has no trait for, where nothing else gives a value', () => {
+    it('say the states Android has no trait for', () => {
       expect(valueOf({ 'aria-selected': 'true' }, ANDROID)).toBe('Selected');
       expect(valueOf({ 'aria-disabled': 'true' }, ANDROID)).toBe('Disabled');
       expect(
@@ -200,10 +200,20 @@ describe('accessibilityFromAria', () => {
       ).toBeUndefined();
     });
 
-    it('leave a value from another state, or aria-valuetext, as it is', () => {
+    it("follow the other states' words, and give way to aria-valuetext", () => {
       expect(
         valueOf({ 'aria-expanded': 'true', 'aria-selected': 'true' }, ANDROID),
-      ).toBe('Expanded');
+      ).toBe('Expanded, Selected');
+      expect(
+        valueOf(
+          {
+            role: 'checkbox',
+            'aria-checked': 'true',
+            'aria-disabled': 'true',
+          },
+          ANDROID,
+        ),
+      ).toBe('Checked, Disabled');
       expect(
         valueOf(
           { 'aria-valuetext': '3 of 5', 'aria-disabled': 'true' },

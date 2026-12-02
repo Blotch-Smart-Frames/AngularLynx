@@ -1,4 +1,8 @@
-import { LynxListElement, settleAfterListItems } from '../../lynx-element';
+import {
+  LynxListElement,
+  markLabelTargetsMoved,
+  settleAfterListItems,
+} from '../../lynx-element';
 import { noteFlush } from '../../lynx-element/flushes';
 import type { ListSlot } from '../../lynx-element/lynx-list-element';
 import type { ElementRef, ListElementRef } from '../../types/lynx';
@@ -53,6 +57,8 @@ export const createListElement = (pageId: number): LynxListElement => {
     if (!listEl.isAppendedToNativeList(sign)) {
       __AppendElement(listRef, item.element);
       listEl.markAppendedToNativeList(sign);
+      // In the page now, where an aria-labelledby's id may find it.
+      markLabelTargetsMoved();
     }
     return { element: item.element, reused: item.reused, sign };
   };

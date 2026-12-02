@@ -35,9 +35,11 @@ import { LynxDocument } from '../lynx-document';
 import { setPageElementRef } from '../lynx-document/page-ref';
 import {
   type LynxElement,
+  markLabelTargetsMoved,
   markTreeFlushed,
   needsTreeFlush,
   processPendingLabels,
+  processPendingRemovals,
   setBoundListItem,
   settleAfterListItems,
 } from '../lynx-element';
@@ -772,6 +774,278 @@ describe('aria-labelledby, element by element', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+// A label is read again only when a cycle may have changed it: something it
+// was read from, or which elements its ids find (see LynxElement's
+// #staleLabels). The rest keep the label they have, without a lookup.
+describe('aria-labelledby, reading only the labels that may have changed', () => {
+  let doc: LynxDocument;
+  let page: LynxElement;
+  let lookups: string[];
+
+  /**
+   * The fake native element a wrapper drives.
+   */
+  const native = (el: LynxElement): FakeEl => el.element as unknown as FakeEl;
+
+  /**
+   * The label a screen reader reads for `el`.
+   */
+  const labelOf = (el: LynxElement): unknown =>
+    native(el).attrs.get('accessibility-label') ?? null;
+
+  /**
+   * A `<view role="dialog">` on the page, labeled by `ids`.
+   */
+  const labeled = (ids: string): LynxElement => {
+    const dialog = doc.createElement('view');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-labelledby', ids);
+    page.appendChild(dialog);
+    return dialog;
+  };
+
+  /**
+   * A `<text>` in `parent` with a run of `value`, and the run.
+   */
+  const textIn = (parent: LynxElement, value: string): LynxElement => {
+    const text = doc.createElement('text');
+    const run = doc.createText(value);
+    text.appendChild(run);
+    parent.appendChild(text);
+    return run;
+  };
+
+  /**
+   * A `<view>` on the page with `id`.
+   */
+  const viewWithId = (id: string): LynxElement => {
+    const view = doc.createElement('view');
+    view.setAttribute('id', id);
+    page.appendChild(view);
+    return view;
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal('__MAIN_THREAD__', true);
+    installNativeFakes();
+    doc = new LynxDocument();
+    page = doc.createRootElement();
+    lookups = [];
+    const g = globalThis as unknown as { __QuerySelector: Function };
+    const query = g.__QuerySelector;
+    g.__QuerySelector = (root: FakeEl, selector: string) => {
+      lookups.push(selector);
+      return query(root, selector);
+    };
+  });
+
+  it('reads no label again when nothing it was read from changed', () => {
+    const title = viewWithId('title');
+    textIn(title, 'Settings');
+    const row = textIn(page, 'Row 1');
+    const dialog = labeled('title');
+    processPendingLabels();
+    expect(labelOf(dialog)).toBe('Settings');
+    lookups = [];
+
+    row.setAttribute('text', 'Row 2');
+    processPendingLabels();
+    processPendingLabels();
+
+    expect(lookups).toEqual([]);
+    expect(labelOf(dialog)).toBe('Settings');
+  });
+
+  it('reads it again when text deep in an element it names changes', () => {
+    const title = viewWithId('title');
+    const inner = doc.createElement('view');
+    title.appendChild(inner);
+    const run = textIn(inner, 'Settings');
+    const dialog = labeled('title');
+    processPendingLabels();
+
+    run.setAttribute('text', 'Privacy');
+    processPendingLabels();
+
+    expect(labelOf(dialog)).toBe('Privacy');
+  });
+
+  it('reads it again when an element goes in or out of one it names', () => {
+    const title = viewWithId('title');
+    textIn(title, 'Settings');
+    const dialog = labeled('title');
+    processPendingLabels();
+
+    const more = doc.createElement('text');
+    more.appendChild(doc.createText('page'));
+    title.appendChild(more);
+    processPendingLabels();
+    expect(labelOf(dialog)).toBe('Settings page');
+
+    more.remove();
+    processPendingRemovals();
+    processPendingLabels();
+    expect(labelOf(dialog)).toBe('Settings');
+  });
+
+  it('reads it again when an element moves out of one it names', () => {
+    const title = viewWithId('title');
+    textIn(title, 'Settings');
+    const more = doc.createElement('view');
+    textIn(more, 'page');
+    title.appendChild(more);
+    const elsewhere = doc.createElement('view');
+    page.appendChild(elsewhere);
+    const dialog = labeled('title');
+    processPendingLabels();
+    expect(labelOf(dialog)).toBe('Settings page');
+
+    elsewhere.appendChild(more);
+    processPendingLabels();
+
+    expect(labelOf(dialog)).toBe('Settings');
+  });
+
+  it('reads it again when a lone text or a static block changes', () => {
+    const lone = doc.createElement('text');
+    lone.setAttribute('id', 'lone');
+    page.appendChild(lone);
+    lone.setLoneText('Old');
+    const block = viewWithId('block');
+    const dialog = labeled('lone block');
+    processPendingLabels();
+    expect(labelOf(dialog)).toBe('Old');
+
+    lone.setLoneText('New');
+    block.setStaticBlock(['Static'], '', false);
+    processPendingLabels();
+
+    expect(labelOf(dialog)).toBe('New Static');
+  });
+
+  it('reads it again when a descendant is shown or given an aria-label', () => {
+    const title = viewWithId('title');
+    textIn(title, 'Settings');
+    const hidden = doc.createElement('text');
+    hidden.setAttribute('aria-hidden', 'true');
+    hidden.appendChild(doc.createText('Debug'));
+    title.appendChild(hidden);
+    const dialog = labeled('title');
+    processPendingLabels();
+    expect(labelOf(dialog)).toBe('Settings');
+
+    hidden.setAttribute('aria-hidden', null);
+    processPendingLabels();
+    expect(labelOf(dialog)).toBe('Settings Debug');
+
+    title.setAttribute('aria-label', 'Preferences');
+    processPendingLabels();
+    expect(labelOf(dialog)).toBe('Preferences');
+  });
+
+  it('follows an id that moves to another element', () => {
+    const first = viewWithId('title');
+    textIn(first, 'First');
+    const second = doc.createElement('view');
+    page.appendChild(second);
+    textIn(second, 'Second');
+    const dialog = labeled('title');
+    processPendingLabels();
+    expect(labelOf(dialog)).toBe('First');
+
+    first.setAttribute('id', 'other');
+    second.setAttribute('id', 'title');
+    processPendingLabels();
+
+    expect(labelOf(dialog)).toBe('Second');
+  });
+
+  it('reads a removed element’s label when it’s put back, if its text changed meanwhile', () => {
+    const title = viewWithId('title');
+    const run = textIn(title, 'Settings');
+    const dialog = labeled('title');
+    processPendingLabels();
+
+    dialog.remove();
+    processPendingRemovals();
+    run.setAttribute('text', 'Privacy');
+    processPendingLabels();
+    page.appendChild(dialog);
+    processPendingLabels();
+
+    expect(labelOf(dialog)).toBe('Privacy');
+  });
+
+  it('looks the ids up again once a list’s items may have changed', () => {
+    const title = doc.createElement('text');
+    title.setAttribute('id', 'title');
+    title.setLoneText('Item');
+    const dialog = labeled('title');
+    processPendingLabels();
+    expect(labelOf(dialog)).toBeNull();
+
+    // A list puts an item's element in the native list itself, not through
+    // its wrapper (see create-list-element.ts).
+    pageRoot.children.push(native(title));
+    native(title).parent = pageRoot;
+    processPendingLabels();
+    expect(labelOf(dialog)).toBeNull();
+
+    markLabelTargetsMoved();
+    processPendingLabels();
+    expect(labelOf(dialog)).toBe('Item');
+  });
+});
+
+@Component({
+  selector: 'rows-host',
+  encapsulation: ViewEncapsulation.None,
+  schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  template: `
+    <view role="dialog" aria-labelledby="second"></view>
+    <view>
+      @for (row of rows(); track row) {
+        <view [attr.id]="row" [attr.aria-label]="row"></view>
+      }
+    </view>
+  `,
+})
+class RowsHost {
+  readonly rows = signal(['first']);
+}
+
+describe('aria-labelledby, with rows that @for adds', () => {
+  beforeEach(() => {
+    vi.stubGlobal('__MAIN_THREAD__', true);
+    installNativeFakes();
+    markFirstRenderComplete();
+    const doc = new LynxDocument();
+    doc.createRootElement();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: LYNX_DOCUMENT, useValue: doc },
+        LynxRendererFactory2,
+        { provide: RendererFactory2, useExisting: LynxRendererFactory2 },
+      ],
+    });
+  });
+
+  it('finds the element a row added, which an id names', () => {
+    const fixture = TestBed.createComponent(RowsHost);
+    fixture.detectChanges();
+    expect(labelOf('dialog')).toBeUndefined();
+
+    // The second row is appended natively before the @for's anchor, which
+    // goes back after it (see LynxElement's #appendRow).
+    fixture.componentInstance.rows.set(['first', 'next', 'second']);
+    fixture.detectChanges();
+
+    expect(labelOf('dialog')).toBe('second');
   });
 });
 

@@ -1800,6 +1800,8 @@ export class LynxElement implements BaseLynxElement {
    */
   #register(): void {
     LynxElement.#byNativeId.set(this.#uniqueId, this);
+    // An id may find it now (see LynxElement.#find).
+    labelTargetsMoved = true;
     LynxElement.#unsettled.push(this);
   }
 
@@ -1994,6 +1996,7 @@ export class LynxElement implements BaseLynxElement {
     // constructor queued it last.
     LynxElement.#unsettled.pop();
     LynxElement.#byNativeId.set(id, new WeakRef(made));
+    labelTargetsMoved = true;
     return made;
   }
 
@@ -2178,6 +2181,7 @@ export class LynxElement implements BaseLynxElement {
     ) {
       // Noted as setAttribute notes every write (see nativeWriteEpoch).
       this.#wrote();
+      if (labelsInUse) LynxElement.#readChanged(this);
       this.#loneText = value;
       // Trimmed and written at the end of the cycle, as a folded run's is
       // (see #pendingFoldedText): alone in its <text>, it's the whole line.
@@ -2511,6 +2515,7 @@ export class LynxElement implements BaseLynxElement {
    */
   setStaticBlock(block: StaticBlock, scope: string, build = true): void {
     this.#staticBlock = { block, scope };
+    if (labelsInUse) LynxElement.#readChanged(this);
     // The root's own creation asked for the flush that sends them (see
     // LynxDocument.createElement).
     if (build) {
@@ -2548,6 +2553,8 @@ export class LynxElement implements BaseLynxElement {
     // element mounted is one too many (issue #1031).
     nativeWriteEpoch++;
     if (isBindingListItem()) LynxElement.#noteBindingWrite(this);
+    // Its text or an attribute a label was read from (see #labelReaders).
+    if (labelsInUse) LynxElement.#readChanged(this);
     // Each element Angular makes with a static class has it written here,
     // so it's asked for first: none of the checks below takes `class`, and
     // they were a dozen steps more for each element (see #setClassAttribute).
@@ -2671,6 +2678,8 @@ export class LynxElement implements BaseLynxElement {
       this.setInlineStyles(value);
     } else if (name === 'id') {
       __SetID(this.element, value);
+      // The element an `aria-labelledby` names may be another now.
+      labelTargetsMoved = true;
       const before = this.#id;
       this.#id = value ?? null;
       this.#rulesChanged(
@@ -2893,8 +2902,8 @@ export class LynxElement implements BaseLynxElement {
       if (name === 'aria-labelledby') this.#aria?.delete(LABELED_BY_TEXT);
     } else {
       (this.#aria ??= new Map()).set(name, String(value));
-      if (name === 'aria-labelledby') LynxElement.#noteLabeled(this);
     }
+    if (name === 'aria-labelledby') LynxElement.#noteLabeled(this);
   }
 
   /**
@@ -2908,7 +2917,30 @@ export class LynxElement implements BaseLynxElement {
   static #labeledRefs = new WeakMap<LynxElement, WeakRef<LynxElement>>();
 
   /**
-   * Adds `element` to #labeled.
+   * The elements of #labeled whose label commitPendingLabels reads again:
+   * one whose attribute was set or taken away, or that an element it was
+   * read from has changed since (see #labelReaders), or whose ids find other
+   * elements now (see labelTargetsMoved). The rest keep the label they have,
+   * so a cycle reads only the labels it may have changed.
+   */
+  static #staleLabels = new Set<WeakRef<LynxElement>>();
+
+  /**
+   * For an element a label was read from (each element an
+   * `aria-labelledby` named, and each one under it that was read, see
+   * #alternativeOf), the labeled elements that read it: a change to its
+   * text, its children or its attributes makes their labels stale (see
+   * #readChanged).
+   */
+  static #labelReaders = new WeakMap<LynxElement, Set<WeakRef<LynxElement>>>();
+
+  /**
+   * What each labeled element's label was last read from (see #readLabel).
+   */
+  static #labelSources = new WeakMap<LynxElement, LabelSource>();
+
+  /**
+   * Adds `element` to #labeled, with its label to be read again.
    */
   static #noteLabeled(element: LynxElement): void {
     let ref = LynxElement.#labeledRefs.get(element);
@@ -2917,6 +2949,20 @@ export class LynxElement implements BaseLynxElement {
       LynxElement.#labeledRefs.set(element, ref);
     }
     LynxElement.#labeled.add(ref);
+    LynxElement.#staleLabels.add(ref);
+    labelsInUse = true;
+  }
+
+  /**
+   * Makes the labels read from `element` stale (see #staleLabels): its
+   * text, its children or one of its attributes changed. Called only once
+   * a label exists (labelsInUse), so an app without one pays a read of that.
+   */
+  static #readChanged(element: LynxElement): void {
+    const readers = LynxElement.#labelReaders.get(element);
+    if (readers) {
+      for (const ref of readers) LynxElement.#staleLabels.add(ref);
+    }
   }
 
   /**
@@ -2927,7 +2973,12 @@ export class LynxElement implements BaseLynxElement {
    * flush, so the label goes with the text it was read from. So it follows
    * the named elements' text, an element with the id that appears later, an
    * id that moves to another element, and the attribute itself. An app with
-   * no `aria-labelledby` pays the size check.
+   * no `aria-labelledby` pays the size check, and a read of labelsInUse for
+   * each write and insert.
+   *
+   * Only the labels that may have changed are read (see #staleLabels): a
+   * cycle that changed none of the elements a label was read from, nor
+   * which elements its ids find, leaves it alone.
    *
    * A label's other ARIA is written with it, the app's percentage formatter
    * included (see provideAccessibilityWords). One that throws keeps that
@@ -2939,19 +2990,39 @@ export class LynxElement implements BaseLynxElement {
   static commitPendingLabels(): LabelFailure {
     const labeled = LynxElement.#labeled;
     if (labeled.size === 0) return null;
+    const stale = LynxElement.#staleLabels;
+    if (labelTargetsMoved) {
+      labelTargetsMoved = false;
+      for (const ref of labeled) {
+        const element = ref.deref();
+        const source = element && LynxElement.#labelSources.get(element);
+        if (
+          !source ||
+          source.targets.some(
+            (target, i) => LynxElement.#find(source.ids[i]!) !== target,
+          )
+        ) {
+          stale.add(ref);
+        }
+      }
+    }
     let failure: LabelFailure = null;
-    for (const ref of labeled) {
+    for (const ref of stale) {
       const element = ref.deref();
-      // An element is noted once its attribute is in the map (#noteAria).
+      // An element is noted when its attribute is set, or taken away
+      // (#noteAria), so it has the map.
       const aria = element && element.#aria!;
       const ids = aria && aria.get('aria-labelledby');
       if (!element || !aria || ids === undefined) {
         labeled.delete(ref);
+        stale.delete(ref);
+        if (element) LynxElement.#forgetLabelSource(element, ref);
         continue;
       }
-      // Removed: its label is read again if it's put back.
+      // Removed: its label stays stale, and is read if it's put back.
       if (element.#paintingDead) continue;
-      const text = LynxElement.#textOfIds(ids);
+      stale.delete(ref);
+      const text = LynxElement.#readLabel(element, ref, ids);
       if (text !== aria.get(LABELED_BY_TEXT)) {
         // Noted as setAttribute notes a write: a list item's binding can
         // change the text of a label outside the item, whose flush doesn't
@@ -2976,27 +3047,71 @@ export class LynxElement implements BaseLynxElement {
    * included, as the W3C's name computation reads a hidden element an id
    * names.
    *
+   * What it was read from is kept for `element`, the labeled element `ref`
+   * holds (see #labelSources and #labelReaders), in place of what it was
+   * read from before, so a change to any of it makes the label stale.
+   *
    * The page finds them by id as Lynx's `__QuerySelector` does, which reads
    * `#id` up to the first `#`, `.`, `[`, `>`, `,` or space: an id with one of
    * those can't be found, and adds nothing.
    */
-  static #textOfIds(ids: string): string {
-    // The page's native element, which both documents note: a server
-    // render's hydrated page is the snapshot's (see LynxHydrateDocument).
-    const page = __pageElementRef;
+  static #readLabel(
+    element: LynxElement,
+    ref: WeakRef<LynxElement>,
+    ids: string,
+  ): string {
+    const source: LabelSource = { ids: [], targets: [], reads: [] };
     const texts: string[] = [];
     for (const id of ids.split(/\s+/)) {
-      if (!page || id === '' || /[#.[>,]/.test(id)) continue;
-      const found = __QuerySelector(page, `#${id}`, {});
-      const element =
-        found && LynxElement.#registered(__GetElementUniqueID(found));
-      if (!element) continue;
-      const hidden = element.#aria?.get('aria-hidden') === 'true';
-      const text = LynxElement.#alternativeOf(element, hidden);
+      if (id === '' || /[#.[>,]/.test(id)) continue;
+      const found = LynxElement.#find(id);
+      source.ids.push(id);
+      source.targets.push(found);
+      if (!found) continue;
+      const hidden = found.#aria?.get('aria-hidden') === 'true';
+      const text = LynxElement.#alternativeOf(found, hidden, source.reads);
       const collapsed = text.replace(/\s+/g, ' ').trim();
       if (collapsed !== '') texts.push(collapsed);
     }
+    LynxElement.#forgetLabelSource(element, ref);
+    LynxElement.#labelSources.set(element, source);
+    const readers = LynxElement.#labelReaders;
+    for (const read of source.reads) {
+      let set = readers.get(read);
+      if (!set) readers.set(read, (set = new Set()));
+      set.add(ref);
+    }
     return texts.join(' ');
+  }
+
+  /**
+   * The element with `id` in the page, as Lynx's `__QuerySelector` finds it,
+   * if it has a wrapper.
+   */
+  static #find(id: string): LynxElement | undefined {
+    // The page's native element, which both documents note: a server
+    // render's hydrated page is the snapshot's (see LynxHydrateDocument).
+    const page = __pageElementRef;
+    const found = page && __QuerySelector(page, `#${id}`, {});
+    return found
+      ? LynxElement.#registered(__GetElementUniqueID(found))
+      : undefined;
+  }
+
+  /**
+   * Takes `element`'s label, which `ref` holds, off the readers of the
+   * elements it was last read from (see #readLabel).
+   */
+  static #forgetLabelSource(
+    element: LynxElement,
+    ref: WeakRef<LynxElement>,
+  ): void {
+    const source = LynxElement.#labelSources.get(element);
+    if (!source) return;
+    LynxElement.#labelSources.delete(element);
+    for (const read of source.reads) {
+      LynxElement.#labelReaders.get(read)?.delete(ref);
+    }
   }
 
   /**
@@ -3006,14 +3121,20 @@ export class LynxElement implements BaseLynxElement {
    * #textOf). An `aria-labelledby` of its own isn't followed. A blank
    * `aria-label` gives way to the rest, as in a browser, while an `alt=""`
    * is a decorative image's empty text. `inHidden` says the element an id
-   * named was itself hidden (see #textOf).
+   * named was itself hidden (see #textOf). Each element read is added to
+   * `reads`.
    */
-  static #alternativeOf(element: LynxElement, inHidden: boolean): string {
+  static #alternativeOf(
+    element: LynxElement,
+    inHidden: boolean,
+    reads: LynxElement[],
+  ): string {
+    reads.push(element);
     const label = element.#aria?.get('aria-label');
     return (
       (label?.trim() ? label : undefined) ??
       element.#aria?.get('alt') ??
-      LynxElement.#textOf(element, inHidden)
+      LynxElement.#textOf(element, inHidden, reads)
     );
   }
 
@@ -3027,9 +3148,14 @@ export class LynxElement implements BaseLynxElement {
    * and one with `aria-hidden="true"` adds nothing, as in a browser, which
    * reads a hidden element only when an id names it, unless `inHidden`: the
    * element the id named was itself hidden, and then its whole subtree is
-   * read (the W3C's name computation, step 2A).
+   * read (the W3C's name computation, step 2A). A hidden element is still
+   * added to `reads`, as taking its `aria-hidden` away changes the text.
    */
-  static #textOf(element: LynxElement, inHidden: boolean): string {
+  static #textOf(
+    element: LynxElement,
+    inHidden: boolean,
+    reads: LynxElement[],
+  ): string {
     if (element.tagName === 'raw-text') return element.#rawText ?? '';
     const lone = element.#loneText;
     if (typeof lone === 'string') return lone;
@@ -3042,8 +3168,11 @@ export class LynxElement implements BaseLynxElement {
       texts.push(staticBlockText(element.#staticBlock.block, inText));
     }
     for (const child of element.#children ?? NO_CHILDREN) {
-      if (!inHidden && child.#aria?.get('aria-hidden') === 'true') continue;
-      texts.push(LynxElement.#alternativeOf(child, inHidden));
+      if (!inHidden && child.#aria?.get('aria-hidden') === 'true') {
+        reads.push(child);
+        continue;
+      }
+      texts.push(LynxElement.#alternativeOf(child, inHidden, reads));
     }
     return texts.join(inText ? '' : ' ');
   }
@@ -4666,6 +4795,11 @@ export class LynxElement implements BaseLynxElement {
     // `element`), so the getter's check is skipped.
     __AppendElement(this.#nativeRef!, newChild.#nativeRef!);
     newChild.#jsParent = this;
+    // Written out rather than a call, as #adoptChild's is: the text a label
+    // was read from, and which element an id finds, may change (see
+    // #readChanged and labelTargetsMoved).
+    labelTargetsMoved = true;
+    if (labelsInUse) LynxElement.#readChanged(this);
     // In before the tail, which moves up one: a step for each of its few
     // children, where splice() makes an array of what it removes (and the
     // build's Array.prototype.splice, which clears the slots an array
@@ -5070,6 +5204,11 @@ export class LynxElement implements BaseLynxElement {
    */
   #adoptChild(newChild: LynxElement, refChild?: LynxElement): void {
     const prev = newChild.#jsParent;
+    labelTargetsMoved = true;
+    if (labelsInUse) {
+      LynxElement.#readChanged(this);
+      if (prev) LynxElement.#readChanged(prev);
+    }
     if (prev) {
       const i = prev.#children!.indexOf(newChild);
       // Defensive: if newChild is tracked as a child of `prev`, indexOf always
@@ -6510,9 +6649,14 @@ export class LynxElement implements BaseLynxElement {
 
   /**
    * After this element left `jsParent`'s children (see #doRemove and
-   * #leaveJsParent): settles the text around where it was.
+   * #leaveJsParent): settles the text around where it was, and the labels
+   * read from it.
    */
   #leftParent(jsParent: LynxElement): void {
+    // The text a label was read from, and which element an id finds, may
+    // change (see #readChanged and labelTargetsMoved).
+    labelTargetsMoved = true;
+    if (labelsInUse) LynxElement.#readChanged(jsParent);
     // What's left of loose text around it may need regrouping (see #regroup):
     // an emptied anonymous <text> goes, and runs it split may join.
     if (!LynxElement.#regrouping) {
@@ -7613,6 +7757,42 @@ export const processPendingFlow = (): void => {
  * (see LynxElement.commitPendingLabels), or null.
  */
 export type LabelFailure = { readonly error: unknown } | null;
+
+/**
+ * What a label was read from (see LynxElement's #readLabel): each id of its
+ * `aria-labelledby` that Lynx can look up, the element each one found then
+ * (undefined for none), and every element whose text was read.
+ */
+type LabelSource = {
+  readonly ids: string[];
+  readonly targets: (LynxElement | undefined)[];
+  readonly reads: LynxElement[];
+};
+
+/**
+ * Whether an element has had an `aria-labelledby`. Until one has, a write
+ * can't change a label, and the checks that make labels stale (see
+ * LynxElement's #readChanged) are skipped.
+ */
+let labelsInUse = false;
+
+/**
+ * Set when an id may find another element than it did: an element went in
+ * or out of a parent, got an id or a wrapper, or a list's items changed.
+ * commitPendingLabels then looks each label's ids up again, and reads the
+ * labels whose ids find other elements.
+ */
+let labelTargetsMoved = false;
+
+/**
+ * @internal Notes that a `<list>`'s native items may have changed (see
+ * labelTargetsMoved): the list's update-list-info, or an item it appends
+ * when native asks for it, puts elements in the page or takes them out
+ * without an insert through a LynxElement.
+ */
+export const markLabelTargetsMoved = (): void => {
+  labelTargetsMoved = true;
+};
 
 /**
  * Labels the elements with an `aria-labelledby` with the text it names

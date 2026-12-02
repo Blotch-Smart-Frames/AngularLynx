@@ -25,6 +25,10 @@ Ejecting is one-way, and it costs you:
 ## Things to know
 
 - **Android's release build runs [R8](/guide/glossary#r8),** which removes and renames Java and Kotlin it can't see used. Code you add that's only reached by name, through reflection or from native code, needs keep rules in `android/app/proguard-rules.pro`. A native module that extends `LynxModule` is kept already.
+- **A project ejected before the build wrote the privacy manifest has none.** Add `ios/App/PrivacyInfo.xcprivacy` yourself, or App Store Connect can refuse the upload (ITMS-91053). To get one, move `ios/` aside, eject again, and copy the new `ios/App/PrivacyInfo.xcprivacy` into yours. Then put your `ios/` back. The copy has the reasons for every module, so take out those for modules your `ios/App/` doesn't have:
+  - `LocalStorageModule.swift` and `DevServer.swift`: `NSPrivacyAccessedAPICategoryUserDefaults`, `CA92.1`
+  - `BluetoothModule.swift` and `AudioRecorderModule.swift`: `NSPrivacyAccessedAPICategorySystemBootTime`, `35F9.1`
+  - `MotionModule.swift`: `NSPrivacyAccessedAPICategorySystemBootTime`, `35F9.1` and `8FFB.1`
 - **`ng serve --platform` builds the ejected project too.** On a real iPhone, add `NSLocalNetworkUsageDescription` to its Info.plist, so iOS can say why the app reaches your Mac. See [On a real iPhone](/guide/native-apps/devices#on-a-real-iphone).
 
 ## Go back

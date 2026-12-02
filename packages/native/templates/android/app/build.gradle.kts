@@ -184,7 +184,7 @@ dependencies {
     // Android 7 up, with the fingerprint dialog on versions before Android 9's
     // own. Only an app with permissions.biometrics keeps it, with the module.
     // angular-lynx:biometrics
-    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.biometric:biometric:1.4.0")
     // /angular-lynx:biometrics
     // Google's code scanner, which BarcodeScannerModule opens: it runs in
     // Google Play services, which shows the camera, so the app needs no

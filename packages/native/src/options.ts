@@ -124,6 +124,15 @@ export type NativeAppOptions = {
    */
   readonly canOpenURLSchemes?: readonly string[];
   /**
+   * The internet domains the app tracks the person with, e.g.
+   * `["ads.example.com"]`: its privacy manifest's `NSPrivacyTrackingDomains`,
+   * which the App Store lists in the app's privacy report, and which iOS 17
+   * and later fail every request to until the person allows tracking. Needs
+   * `permissions.tracking`, which writes `NSPrivacyTracking`. A tracking SDK
+   * with a privacy manifest of its own lists its own domains. iOS only.
+   */
+  readonly trackingDomains?: readonly string[];
+  /**
    * Things the app does that the phone offers outside it (see
    * {@link AppShortcut}): on iOS through Siri, Spotlight and the Shortcuts
    * app, and on Android in the menu a long press on the app's icon opens.
@@ -488,6 +497,8 @@ export type ResolvedApp = {
    * {@link ALWAYS_QUERIED_SCHEMES}, in lowercase, each once.
    */
   readonly canOpenURLSchemes: readonly string[];
+  /** {@link NativeAppOptions.trackingDomains} in lowercase, each once. */
+  readonly trackingDomains: readonly string[];
   readonly shortcuts: readonly ResolvedShortcut[];
   readonly icon?: string;
   readonly splash: ResolvedSplash;
@@ -524,6 +535,12 @@ const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*$/;
  */
 const APP_LINK_DOMAIN =
   /^(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$/;
+/**
+ * A host name of two labels or more, as a privacy manifest's
+ * `NSPrivacyTrackingDomains` lists them. Apple documents no wildcard there.
+ */
+const TRACKING_DOMAIN =
+  /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$/;
 /**
  * The colors both CSS and Android resources read the same way. Android also
  * takes `#ARGB` and `#AARRGGBB`, but CSS reads 4 and 8 digits with the alpha
@@ -741,6 +758,28 @@ export const resolveAppOptions = (
     );
   }
 
+  // Host names are case-insensitive, as for appLinkDomains.
+  const trackingDomains = [
+    ...new Set(
+      (options.trackingDomains ?? []).map((domain) => domain.toLowerCase()),
+    ),
+  ];
+  for (const domain of trackingDomains) {
+    if (!TRACKING_DOMAIN.test(domain)) {
+      throw new NativeConfigError(
+        `trackingDomains entry "${domain}" is not a domain. Give the host name alone, without https:// or a path, e.g. "ads.example.com".`,
+      );
+    }
+  }
+  // iOS reads NSPrivacyTrackingDomains only beside NSPrivacyTracking, which
+  // permissions.tracking writes (see privacyManifest in ios/project.ts), so
+  // domains without it would do nothing.
+  if (trackingDomains.length > 0 && !permissions.tracking) {
+    throw new NativeConfigError(
+      'trackingDomains needs permissions.tracking: iOS reads the domains only from an app that tracks, which asks with App Tracking Transparency\'s prompt and its reason, e.g. "permissions": { "tracking": "Shows you ads that match your interests" }.',
+    );
+  }
+
   const textScaling = resolveTextScaling(options.textScaling);
   const shortcuts = resolveShortcuts(options.shortcuts ?? []);
   const splash = resolveSplash(options.splash ?? {});
@@ -840,6 +879,7 @@ export const resolveAppOptions = (
     deepLinkSchemes,
     appLinkDomains,
     canOpenURLSchemes,
+    trackingDomains,
     shortcuts,
     icon: options.icon,
     splash,

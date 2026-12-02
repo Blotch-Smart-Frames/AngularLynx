@@ -192,11 +192,14 @@ export const abortFetchForMainThread = (id: number): void => {
 };
 
 /**
- * What the background thread sends the main thread for a streamed response,
- * after its head: each chunk of the body (text or base64, as a buffered body
- * goes), then its end or the error that cut it short.
+ * What the background thread sends the main thread for a streamed response:
+ * that it's live, when the request goes to Lynx's fetch module, whose head
+ * comes before the body has ended; then each chunk of the body (text or
+ * base64, as a buffered body goes), then its end or the error that cut it
+ * short.
  */
 export type StreamMessage =
+  | { id: number; live: true }
   | { id: number; text: string }
   | { id: number; base64: string }
   | { id: number; end: true }
@@ -313,8 +316,11 @@ const streams = new Map<number, () => void>();
  * (`cache`, `credentials`, `redirect` and the rest): Lynx's `Request` keeps
  * none of them, so a buffered request's reach the module no more than these.
  *
- * Where there's no fetch module (Lynx for Web's worker, a test), the request
- * goes through the thread's `fetch` and its body follows as one chunk.
+ * It first tells the main thread the stream is live: its head comes as soon
+ * as the server answers. Where there's no fetch module (Lynx for Web's
+ * worker, a test), the request goes through the thread's `fetch`, which
+ * answers only once the whole body has come, so the stream isn't live: its
+ * body follows as one chunk.
  *
  * @param id - The main thread's ID for the request, to abort it by.
  * @param request - The request.
@@ -383,6 +389,7 @@ export const streamFetchForMainThread = async (
     // cancel a request (neither platform's HTTP service has one), so the
     // download carries on, unread.
     streams.set(id, stop);
+    send({ id, live: true });
     module.fetch(
       {
         method: request.method,

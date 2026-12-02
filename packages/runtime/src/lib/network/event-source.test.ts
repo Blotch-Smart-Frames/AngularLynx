@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LynxEventSource } from './event-source';
 import { LynxReadableStream } from './readable-stream';
-import { registerFetchStreaming } from './streaming';
+import { announceLiveStream } from './streaming';
 import { LynxTextDecoder } from './text-codec';
 
 const URL_ = 'https://example.com/events';
@@ -282,7 +282,7 @@ describe('LynxEventSource', () => {
     source.close();
   });
 
-  it('gives up on a connection whose response hasn’t come in 5 minutes, as Firefox does, and reconnects', async () => {
+  it('gives up on a live stream whose response hasn’t come in 5 minutes, as Firefox does, and reconnects', async () => {
     vi.useFakeTimers();
     let signal: AbortSignal | undefined;
     fakeFetch.mockImplementationOnce(
@@ -290,6 +290,8 @@ describe('LynxEventSource', () => {
         new Promise<Response>((_resolve, reject) => {
           signal = init.signal ?? undefined;
           signal?.addEventListener('abort', () => reject(signal!.reason));
+          // Sent through Lynx's fetch module, streaming.
+          announceLiveStream(signal!);
         }),
     );
     const source = new LynxEventSource(URL_);
@@ -320,9 +322,10 @@ describe('LynxEventSource', () => {
     source.close();
   });
 
-  it("sets no response deadline when provideFetchStreaming('never') holds the response until the stream ends", async () => {
+  it('sets no response deadline on a request that isn’t a live stream, whose response comes only once the stream ends', async () => {
+    // Lynx for Web's background thread, which has no fetch module, and
+    // provideFetchStreaming('never') both answer with the whole body.
     vi.useFakeTimers();
-    const unregister = registerFetchStreaming('never');
     let signal: AbortSignal | undefined;
     let respond!: (response: Response) => void;
     fakeFetch.mockImplementationOnce(
@@ -342,16 +345,33 @@ describe('LynxEventSource', () => {
     respond(response);
     await vi.advanceTimersByTimeAsync(2);
     expect(seen).toEqual(['open', 'message: a', 'error']);
-    unregister();
     source.close();
   });
 
   it('stops waiting for the response when closed', async () => {
     vi.useFakeTimers();
-    fakeFetch.mockImplementationOnce(() => new Promise<Response>(() => {}));
+    fakeFetch.mockImplementationOnce((_url: string, init: RequestInit) => {
+      announceLiveStream(init.signal!);
+      return new Promise<Response>(() => {});
+    });
+    const source = new LynxEventSource(URL_);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(1);
+    source.close();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('sets no deadline when it hears the stream is live after closing', async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    fakeFetch.mockImplementationOnce((_url: string, init: RequestInit) => {
+      signal = init.signal!;
+      return new Promise<Response>(() => {});
+    });
     const source = new LynxEventSource(URL_);
     await vi.advanceTimersByTimeAsync(0);
     source.close();
+    announceLiveStream(signal!);
     expect(vi.getTimerCount()).toBe(0);
   });
 

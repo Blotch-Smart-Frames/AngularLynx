@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { callOnBackground } from '../background-call';
 import type { RelayedResponse, StreamMessage } from './background-fetch';
 import { relayFetch } from './fetch';
-import { setFetchStreaming, streamingScope } from './streaming';
+import { onLiveStream, setFetchStreaming, streamingScope } from './streaming';
 
 const listeners = vi.hoisted(
   () => new Map<number, (message: StreamMessage) => void>(),
@@ -103,6 +103,40 @@ describe('the main thread’s fetch, streaming', () => {
     expect(decode((await reader.read()).value)).toBe('data: two\n\n');
     push({ end: true });
     expect(await reader.read()).toEqual({ done: true, value: undefined });
+  });
+
+  it('tells whoever watches the request’s signal when the background thread says the stream is live, before the head', async () => {
+    let resolveHead!: (value: RelayedResponse) => void;
+    answerWith(new Promise((resolve) => (resolveHead = resolve)));
+    const controller = new AbortController();
+    const onLive = vi.fn();
+    onLiveStream(controller.signal, onLive);
+    const pending = relayFetch(URL_, {
+      headers: { accept: 'text/event-stream' },
+      signal: controller.signal,
+    });
+    expect(onLive).not.toHaveBeenCalled();
+    push({ live: true });
+    expect(onLive).toHaveBeenCalledTimes(1);
+    // Once is enough.
+    push({ live: true });
+    expect(onLive).toHaveBeenCalledTimes(1);
+    resolveHead(head());
+    const reader = (await pending).body!.getReader();
+    push({ text: 'data: a\n\n' });
+    expect(decode((await reader.read()).value)).toBe('data: a\n\n');
+  });
+
+  it('tells no one the stream is live once the head has come', async () => {
+    const controller = new AbortController();
+    const onLive = vi.fn();
+    onLiveStream(controller.signal, onLive);
+    await relayFetch(URL_, {
+      headers: { accept: 'text/event-stream' },
+      signal: controller.signal,
+    });
+    push({ live: true });
+    expect(onLive).not.toHaveBeenCalled();
   });
 
   it('takes chunks that arrive before the head', async () => {

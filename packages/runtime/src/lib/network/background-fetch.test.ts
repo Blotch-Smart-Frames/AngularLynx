@@ -319,6 +319,19 @@ describe('streamFetchForMainThread', () => {
     expect(sent.body.byteLength).toBe(8);
   });
 
+  it('tells the main thread, before it calls the fetch module, that the head will come before the body ends', () => {
+    const { module } = stubFetchModule();
+    const send = vi.fn();
+    void streamFetchForMainThread(1, request(), send);
+
+    expect(send.mock.calls.map(([message]) => message)).toEqual([
+      { id: 1, live: true },
+    ]);
+    expect(send.mock.invocationCallOrder[0]).toBeLessThan(
+      module.fetch.mock.invocationCallOrder[0]!,
+    );
+  });
+
   it('resolves with the head, then sends each chunk as it arrives, and the end', async () => {
     const { calls, emit, listeners } = stubFetchModule();
     const send = vi.fn();
@@ -366,6 +379,7 @@ describe('streamFetchForMainThread', () => {
     emit('s', { event: 'onEnd' });
 
     expect(send.mock.calls.map(([message]) => message)).toEqual([
+      { id: 1, live: true },
       { id: 1, text: 'a' },
       { id: 1, text: 'é' },
       { id: 1, end: true },
@@ -402,6 +416,7 @@ describe('streamFetchForMainThread', () => {
     emit('s', { event: 'onEnd' });
 
     expect(send.mock.calls.map(([message]) => message)).toEqual([
+      { id: 1, live: true },
       { id: 1, error: 'The network connection was lost.' },
     ]);
   });
@@ -453,7 +468,11 @@ describe('streamFetchForMainThread', () => {
     abortFetchForMainThread(2);
     emit('b', { event: 'onData', data: bytes('x') });
     expect(listeners.get('b')!.size).toBe(0);
-    expect(send).not.toHaveBeenCalled();
+    // Only that each was live, sent before the fetch module was called.
+    expect(send.mock.calls.map(([message]) => message)).toEqual([
+      { id: 1, live: true },
+      { id: 2, live: true },
+    ]);
   });
 
   it('sends the body of an HTTP service that answers in one piece as one chunk', async () => {
@@ -468,6 +487,7 @@ describe('streamFetchForMainThread', () => {
     });
     await pending;
     expect(send.mock.calls.map(([message]) => message)).toEqual([
+      { id: 1, live: true },
       { id: 1, text: 'all at once' },
       { id: 1, end: true },
     ]);
@@ -558,6 +578,7 @@ describe('streamFetchForMainThread', () => {
     emit('s', { event: 'onEnd' });
 
     expect(send.mock.calls.map(([message]) => message)).toEqual([
+      { id: 1, live: true },
       { id: 1, text: '\uFFFD' },
       { id: 1, end: true },
     ]);
@@ -577,6 +598,7 @@ describe('streamFetchForMainThread', () => {
     emit('s', { event: 'onEnd' });
 
     expect(send.mock.calls.map(([message]) => message)).toEqual([
+      { id: 1, live: true },
       { id: 1, end: true },
     ]);
   });
@@ -597,6 +619,7 @@ describe('streamFetchForMainThread', () => {
     emit('s', { event: 'onData', data: bytes('late') });
 
     expect(send.mock.calls.map(([message]) => message)).toEqual([
+      { id: 1, live: true },
       { id: 1, error: 'Network request failed' },
     ]);
   });
@@ -637,6 +660,7 @@ describe('streamFetchForMainThread', () => {
       url: 'https://example.com/data',
     });
     expect(send.mock.calls.map(([message]) => message)).toEqual([
+      { id: 1, live: true },
       { id: 1, end: true },
     ]);
   });

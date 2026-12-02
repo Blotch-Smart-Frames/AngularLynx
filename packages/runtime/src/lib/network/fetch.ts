@@ -16,7 +16,7 @@ import {
   type LynxReadableStreamController,
 } from './readable-stream';
 import { isRelative, isSerializedHttpUrl, nextRelayId } from './relay';
-import { shouldStream } from './streaming';
+import { announceLiveStream, shouldStream } from './streaming';
 import { LynxTextDecoder, LynxTextEncoder } from './text-codec';
 
 /**
@@ -663,7 +663,9 @@ const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304]);
  * Sends a request whose response streams (see streaming.ts), and resolves
  * with the response once its head arrives. Its body is a stream that gets
  * each chunk as the background thread sends it, then closes, or errors with
- * a TypeError if the connection fails.
+ * a TypeError if the connection fails. When the background thread says,
+ * before the head, that the stream is live, it tells onLiveStream()'s
+ * watcher of the request's signal.
  *
  * Aborting the signal, or canceling the body, stops the chunks: an abort
  * before the head rejects, after it errors the body with the signal's
@@ -684,7 +686,10 @@ const streamFetch = (
   // finish() stops this listener, so it hears nothing once the body has
   // ended or won't be read.
   const stopListening = listenToFetchStream(id, (message: StreamMessage) => {
-    if ('text' in message) {
+    if ('live' in message) {
+      // Only before the head is it news.
+      if (!settled) announceLiveStream(signal);
+    } else if ('text' in message) {
       encoder ??= new LynxTextEncoder();
       controller.enqueue(encoder.encode(message.text));
     } else if ('base64' in message) {

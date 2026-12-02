@@ -3,7 +3,7 @@ import {
   setEventProperty,
 } from '../global-events/event-target';
 import { LynxDOMException } from './dom-exception';
-import { streamingDisabled } from './streaming';
+import { onLiveStream } from './streaming';
 
 /**
  * `EventSource` for Lynx's main thread, which has none, built on the main
@@ -54,10 +54,14 @@ const MIN_RECONNECTION_TIME = 500;
  * EventSource then reconnects; Lynx's can leave one pending for good (on
  * iOS, a streamed request that can't connect never settles), which would
  * leave the source connecting forever. Once the response has come, a
- * stream may stay quiet as long as it likes, as in a browser. Under
- * provideFetchStreaming('never') there's no deadline: the response comes
- * only when the stream ends, so a deadline would cut off every stream that
- * lasts longer.
+ * stream may stay quiet as long as it likes, as in a browser.
+ *
+ * The deadline applies only to a live stream, one that goes to Lynx's fetch
+ * module with streaming on, and it runs from when the background thread
+ * says so (onLiveStream()). Any other response comes only once the whole
+ * stream has ended, so a deadline would cut off every stream that lasts
+ * longer: under provideFetchStreaming('never'), and where the background
+ * thread has no fetch module to stream through, there's none.
  */
 const RESPONSE_TIMEOUT = 300_000;
 
@@ -242,16 +246,17 @@ export class LynxEventSource {
     // From a task, as a browser fetches: the constructor returns first.
     Promise.resolve()
       .then(() => {
-        // Under provideFetchStreaming('never') the response comes only once
-        // the whole stream has ended, however long that takes, so it has no
-        // deadline. Aborting makes the fetch reject, and the catch below
-        // reconnects.
-        if (live() && !streamingDisabled()) {
+        // Only a live stream's response comes as soon as the server
+        // answers; any other comes once the whole stream has ended, however
+        // long that takes, so it has no deadline. Aborting makes the fetch
+        // reject, and the catch below reconnects.
+        onLiveStream(controller.signal, () => {
+          if (!live()) return;
           this.#responseTimer = setTimeout(() => {
             this.#responseTimer = undefined;
             controller.abort();
           }, RESPONSE_TIMEOUT);
-        }
+        });
         return globalThis.fetch(this.url, {
           headers,
           cache: 'no-store',

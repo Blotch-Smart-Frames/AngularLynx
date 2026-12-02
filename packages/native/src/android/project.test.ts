@@ -1116,6 +1116,17 @@ describe('androidGenerator', () => {
     expect(activityKept).toMatch(
       /override fun onDestroy\(\) \{[\s\S]*?lostImageRequest\?\.let \{ ImagePickerModule\.lostLeft\(it, isFinishing\) \}[\s\S]*?super\.onDestroy\(\)/,
     );
+    // A result that came and that no runtime has taken goes only to the
+    // activity Android recreates in place of the one it reached: it's
+    // retired when that activity finishes, and when the app starts afresh,
+    // so a later launch in the same process can't recover() it.
+    expect(activityKept).toMatch(
+      /override fun onDestroy\(\) \{[\s\S]*?if \(isFinishing\) ImagePickerModule\.forgetLost\(\)[\s\S]*?super\.onDestroy\(\)/,
+    );
+    expect(activityKept).toMatch(
+      /if \(savedInstanceState == null\) ImagePickerModule\.forgetLost\(\)/,
+    );
+    expect(kept).not.toContain('private fun forgetLost');
     expect(kept).toMatch(
       /fun lostLeft\(request: Request, finishing: Boolean\) \{\s*if \(finishing\) request\.photo\?\.let \{ path -> worker\.execute \{ File\(path\)\.delete\(\) \} \}\s*settleLost\(null\)/,
     );

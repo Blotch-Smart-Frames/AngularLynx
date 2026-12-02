@@ -307,11 +307,13 @@ class ImagePickerModule(context: Context, param: Any?) : LynxModule(context, par
             }
 
         /**
-         * Called as `pick` or `takePhoto` opens the picker or the camera:
-         * what an older request left, which no runtime asked for, is
-         * dropped, so a later `recover` can't get the earlier photo.
+         * Drops what an older request left, which no runtime asked for, so a
+         * later `recover` can't get the earlier photo. Called as `pick` or
+         * `takePhoto` opens the picker or the camera, and by an activity
+         * that isn't the one Android recreated for that request: one that
+         * starts afresh, or one that's finishing, which nothing replaces.
          */
-        private fun forgetLost() = worker.execute { replaceLost(null) }
+        fun forgetLost() = worker.execute { replaceLost(null) }
 
         /**
          * Keeps the image the Photo Picker gave for [request], which an

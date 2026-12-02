@@ -781,6 +781,13 @@ export const infoPlistEntries = (
     );
   }
 
+  // LynxAudioPlayer playing on in the background and with the phone locked
+  // (AudioPlayerModule reads it, and pauses the track when the app leaves
+  // the screen without it). Only with `backgroundAudio`: App Review rejects
+  // an app with the mode that plays nothing in the background (guideline
+  // 2.5.4).
+  if (app.backgroundAudio) array('UIBackgroundModes', ['audio']);
+
   // The schemes LinkingModule's canOpenURL can ask about: iOS answers false
   // for any other. UIApplication.open needs none of them.
   array('LSApplicationQueriesSchemes', app.canOpenURLSchemes);

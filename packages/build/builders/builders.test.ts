@@ -1366,6 +1366,7 @@ describe('unit-test builder', () => {
       'shareTarget',
       'wifi',
       'motion',
+      'backgroundAudio',
       'deepLinkSchemes',
       'appLinkDomains',
       'canOpenURLSchemes',

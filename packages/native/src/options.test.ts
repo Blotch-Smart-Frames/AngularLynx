@@ -29,6 +29,7 @@ describe('resolveAppOptions', () => {
       shareTarget: undefined,
       wifi: { join: false, readCurrentNetwork: false },
       motion: false,
+      backgroundAudio: false,
       deepLinkSchemes: [],
       appLinkDomains: [],
       canOpenURLSchemes: ['http', 'https', 'mailto', 'tel', 'sms'],
@@ -672,6 +673,23 @@ describe('resolveAppOptions', () => {
     expect(() =>
       resolveAppOptions({ motion: value } as never, defaults),
     ).toThrow(/motion .* is not valid/);
+  });
+
+  it('plays in the background only when backgroundAudio is true', () => {
+    const backgroundAudio = (value: unknown) =>
+      resolveAppOptions({ backgroundAudio: value } as never, defaults)
+        .backgroundAudio;
+    expect(backgroundAudio(undefined)).toBe(false);
+    expect(backgroundAudio(false)).toBe(false);
+    expect(backgroundAudio(true)).toBe(true);
+  });
+
+  // The generators write the background mode and the service for anything
+  // truthy, so "false" would ship them.
+  it.each(['false', 'true', 1, {}])('rejects backgroundAudio %j', (value) => {
+    expect(() =>
+      resolveAppOptions({ backgroundAudio: value } as never, defaults),
+    ).toThrow(/backgroundAudio .* is not valid/);
   });
 
   it('accepts the two .ipa export methods and rejects any other', () => {

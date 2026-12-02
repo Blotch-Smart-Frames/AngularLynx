@@ -383,6 +383,20 @@ describe('LynxBluetooth under the testing library', () => {
     });
   });
 
+  it('leaves the state of an app it replaced as it was', async () => {
+    await render(SetUpFrame);
+    await settle();
+    const replaced = bluetooth;
+    await render(SetUpFrame);
+    await settle();
+
+    setBluetoothState('poweredOff');
+    await settle();
+
+    expect(replaced.state()).toBe('poweredOn');
+    expect(bluetooth.state()).toBe('poweredOff');
+  });
+
   describe('setBluetoothState', () => {
     it('shows the state, ends the scan, and drops every connection', async () => {
       const device = frame();

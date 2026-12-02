@@ -41,7 +41,9 @@ import {
  * #926, #920, #935, #921, #922, #925, #916), and without `signInWithApple`, which leaves the iOS shell's
  * Sign in with Apple module and its entitlement out (#932), and without
  * `shareTarget`, which leaves the share target module out of both shells,
- * with the iOS Share Extension and its App Group (#936). `no-canvas` is
+ * with the iOS Share Extension and its App Group (#936), and without
+ * `backgroundAudio`, which leaves Android's playback service and iOS's audio
+ * background mode out (#928). `no-canvas` is
  * built without angular.json's `filePicker` too, which leaves the file picker
  * module and MainActivity's launcher for it out (#924), while the E2E app
  * sets it. It's also built as an app that never calls
@@ -276,6 +278,22 @@ const MOTION_PROBES: Record<Platform, string> = {
 };
 
 /**
+ * What `backgroundAudio` adds, which the variants build without, as most
+ * apps are: the E2E app sets it (issue #928). The player itself is in every
+ * app, so on Android it's the playback service that goes, and on iOS the
+ * audio background mode in Info.plist.
+ */
+const BACKGROUND_AUDIO_PROBES: Record<
+  Platform,
+  { readonly file: string; readonly text?: string }
+> = {
+  ios: { file: 'App/Info.plist', text: '<key>UIBackgroundModes</key>' },
+  android: {
+    file: 'app/src/main/java/dev/angularlynx/shell/AudioPlaybackService.kt',
+  },
+};
+
+/**
  * Compiles the app's native project once per VARIANTS entry, without
  * running it, with the native builder in `nativeDir`.
  *
@@ -367,7 +385,7 @@ export const compileFeatureVariants = async ({
           outputDir: path.join(variantDir, 'out'),
           log,
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
-          // microphone, contacts, motion and location, which the E2E app sets and most
+          // microphone, contacts, motion, backgroundAudio and location, which the E2E app sets and most
           // apps don't, and the app's permissions without the ones the variant
           // leaves out. The plugin is relative to the project's root, as
           // angular.json would list it.
@@ -378,6 +396,7 @@ export const compileFeatureVariants = async ({
             shareTarget: false,
             wifi: wifiJoin ? { join: true } : {},
             motion: false,
+            backgroundAudio: false,
             permissions: Object.fromEntries(
               Object.entries(appPermissions).filter(
                 ([permission]) =>
@@ -518,6 +537,19 @@ export const compileFeatureVariants = async ({
         if (existsSync(path.join(projectDir, MOTION_PROBES[platform]))) {
           failures.push(
             `${name}: the generated project still has ${MOTION_PROBES[platform]}, though the variant builds without motion.`,
+          );
+        }
+        const backgroundAudio = BACKGROUND_AUDIO_PROBES[platform];
+        const backgroundAudioFile = path.join(projectDir, backgroundAudio.file);
+        if (
+          backgroundAudio.text === undefined
+            ? existsSync(backgroundAudioFile)
+            : readFileSync(backgroundAudioFile, 'utf8').includes(
+                backgroundAudio.text,
+              )
+        ) {
+          failures.push(
+            `${name}: the generated project still has ${backgroundAudio.text ?? backgroundAudio.file}${backgroundAudio.text ? ` in ${backgroundAudio.file}` : ''}, though the variant builds without backgroundAudio.`,
           );
         }
         check(

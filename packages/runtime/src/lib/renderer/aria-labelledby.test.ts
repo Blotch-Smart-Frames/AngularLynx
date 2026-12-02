@@ -38,6 +38,7 @@ import {
   markLabelTargetsMoved,
   markTreeFlushed,
   needsTreeFlush,
+  processPendingAttributeRemovals,
   processPendingLabels,
   processPendingRemovals,
   setBoundListItem,
@@ -995,6 +996,56 @@ describe('aria-labelledby, reading only the labels that may have changed', () =>
     expect(labelOf(dialog)).toBeNull();
 
     markLabelTargetsMoved();
+    processPendingLabels();
+    expect(labelOf(dialog)).toBe('Item');
+  });
+
+  it('looks the ids up again once native lets go of a list’s item, and shows it again', () => {
+    type Enqueue = (list: FakeEl, listId: number, sign: number) => void;
+    type Show = (
+      list: FakeEl,
+      listId: number,
+      index: number,
+      opId: number,
+    ) => number | undefined;
+    let show: Show | undefined;
+    let enqueue: Enqueue | undefined;
+    vi.stubGlobal(
+      '__CreateList',
+      (_page: number, atIndex: Show, letGo: Enqueue) => {
+        show = atIndex;
+        enqueue = letGo;
+        return makeEl('list');
+      },
+    );
+    vi.stubGlobal('__UpdateListCallbacks', () => {});
+    markFirstRenderComplete();
+    const list = doc.createElement('list');
+    page.appendChild(list);
+    const item = doc.createElement('list-item');
+    const title = doc.createElement('text');
+    title.setAttribute('id', 'title');
+    title.setLoneText('Item');
+    item.appendChild(title);
+    list.appendChild(item);
+    const dialog = labeled('title');
+    (list as unknown as { _processUpdate(): boolean })._processUpdate();
+    const sign = show!(native(list), 1, 0, 1);
+    processPendingLabels();
+    expect(labelOf(dialog)).toBe('Item');
+
+    // Native recycles the item that scrolled away, and its element leaves
+    // the page.
+    enqueue!(native(list), 1, sign!);
+    detach(native(item));
+    processPendingLabels();
+    processPendingAttributeRemovals();
+    expect(labelOf(dialog)).toBeNull();
+
+    // Native asks for it again, and puts the element it kept back itself.
+    native(list).children.push(native(item));
+    native(item).parent = native(list);
+    show!(native(list), 1, 0, 2);
     processPendingLabels();
     expect(labelOf(dialog)).toBe('Item');
   });

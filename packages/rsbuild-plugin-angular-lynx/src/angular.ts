@@ -167,7 +167,7 @@ export const applyAngularRules = async (
 
   // The primary project provides shared build config (tsconfig, polyfills,
   // styles, output path).
-  const { buildOptions } = await resolvePrimaryBuild({
+  const { projectName, buildOptions } = await resolvePrimaryBuild({
     workspace,
     basePath,
     pages: pluginOptions.pages,
@@ -271,7 +271,9 @@ export const applyAngularRules = async (
   // Copies of the components with a <list recycle>, whose @for the copy
   // turns into *lynxListFor, compiled in their place (list-recycle-copies.ts).
   // Under .angular/cache, which `ng new` keeps out of git, and not under
-  // node_modules, whose files TypeScript doesn't emit.
+  // node_modules, whose files TypeScript doesn't emit. A folder per project,
+  // as Angular's own cache has: builds of the workspace's other apps, which
+  // can run at the same time, keep copies and a tsconfig of their own.
   const recyclingLists = createRecyclingListCopies({
     basePath,
     cacheDir: path.join(
@@ -280,6 +282,7 @@ export const applyAngularRules = async (
       'cache',
       'angular-lynx',
       'recycled-lists',
+      projectName,
     ),
     loadCompiler: () => import('@angular/compiler'),
   });

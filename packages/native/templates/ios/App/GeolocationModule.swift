@@ -646,7 +646,8 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
   ///   the person whether to keep it. Its answer is the authorization
   ///   changing.
   /// - "While using the app", never asked for Always: iOS's prompt to change
-  ///   to Always, which it shows once per install (`promptForAlways`).
+  ///   to Always, which it shows once per install (`promptForAlways`). A
+  ///   call while it's open waits for the same answer.
   /// - Anything else answers at once: iOS wouldn't ask again.
   private func askAlways(_ body: @escaping () -> Void) {
     makeAuthorization()
@@ -660,7 +661,10 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
         UserDefaults.standard.set(true, forKey: Self.askedAlwaysKey)
         manager.requestAlwaysAuthorization()
       }
-    case .authorizedWhenInUse where !UserDefaults.standard.bool(forKey: Self.askedAlwaysKey):
+    case .authorizedWhenInUse
+    where !alwaysWaiters.isEmpty || !UserDefaults.standard.bool(forKey: Self.askedAlwaysKey):
+      // A prompt still open answers this call too: the key is set as it
+      // opens, so reading it alone would answer before the person has.
       alwaysWaiters.append(body)
       if alwaysWaiters.count == 1 { promptForAlways(manager) }
     default:

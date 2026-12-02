@@ -679,6 +679,7 @@ const streamFetch = (
   const id = nextRelayId();
   let controller!: LynxReadableStreamController<Uint8Array>;
   let settled = false;
+  let ended = false;
   let encoder: LynxTextEncoder | undefined;
   // finish() stops this listener, so it hears nothing once the body has
   // ended or won't be read.
@@ -689,7 +690,12 @@ const streamFetch = (
     } else if ('base64' in message) {
       controller.enqueue(base64ToBytes(message.base64));
     } else {
-      finish();
+      ended = true;
+      // A body can end before its head arrives: the background thread sends
+      // a body in one piece, and its end, before it answers with the head.
+      // Until the head comes, an abort still rejects the fetch.
+      if (settled) finish();
+      else stopListening();
       if ('end' in message) controller.close();
       else controller.error(new TypeError(message.error));
     }
@@ -712,8 +718,8 @@ const streamFetch = (
   };
   /**
    * Stops the request: rejects before the head, errors the body after it.
-   * finish() removes this listener, so it never runs once the body has
-   * ended or been canceled.
+   * finish() removes this listener, so it never runs once the head has come
+   * and the body has ended, or once the body has been canceled.
    */
   const onAbort = () => {
     finish();
@@ -732,7 +738,7 @@ const streamFetch = (
       settled = true;
       const hasBody =
         request.method !== 'HEAD' && !NULL_BODY_STATUSES.has(head.status);
-      if (!hasBody) finish();
+      if (!hasBody || ended) finish();
       resolve(streamedResponse(head, hasBody ? body : null));
     },
     (error: Error) => {

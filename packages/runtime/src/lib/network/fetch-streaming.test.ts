@@ -212,6 +212,37 @@ describe('the main thread’s fetch, streaming', () => {
     expect(listeners.size).toBe(0);
   });
 
+  it('rejects when aborted after the body’s end but before the head, as a body in one piece arrives', async () => {
+    let resolveHead!: (value: RelayedResponse) => void;
+    answerWith(new Promise((resolve) => (resolveHead = resolve)));
+    const controller = new AbortController();
+    const pending = relayFetch(URL_, {
+      headers: { accept: 'text/event-stream' },
+      signal: controller.signal,
+    });
+    // The background thread's fallback sends the whole body, and its end,
+    // before it answers with the head.
+    push({ text: 'whole' });
+    push({ end: true });
+    controller.abort();
+    resolveHead(head());
+
+    await expect(pending).rejects.toBe(controller.signal.reason);
+  });
+
+  it('ignores an abort once the head has come and the body has ended', async () => {
+    const controller = new AbortController();
+    const response = await relayFetch(URL_, {
+      headers: { accept: 'text/event-stream' },
+      signal: controller.signal,
+    });
+    push({ text: 'all' });
+    push({ end: true });
+    controller.abort();
+
+    expect(await response.text()).toBe('all');
+  });
+
   it('errors the body with the signal’s reason when aborted mid-stream, and stops the background thread', async () => {
     const controller = new AbortController();
     const response = await relayFetch(URL_, {

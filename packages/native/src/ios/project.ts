@@ -54,8 +54,9 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * tracking module only in one with `permissions.tracking`, the NFC module
  * only in one with `permissions.nfc`, the audio recorder's module only in one
  * with `permissions.microphone`, the geolocation module only in one with
- * `permissions.location`, the contacts reading module only in one with
- * `permissions.contacts`, the motion module only in one with `motion`,
+ * `permissions.location` (and its Always and area code only in one with
+ * `permissions.locationAlways`), the contacts reading module only in one
+ * with `permissions.contacts`, the motion module only in one with `motion`,
  * the Share Extension, its target and
  * its module only in one with `shareTarget`, and the Wi-Fi module only in
  * one with `wifi`, with only the parts it turns on.
@@ -248,6 +249,16 @@ export const iosGenerator: PlatformGenerator = {
     // (ITMS-90683), and iOS shows no prompt without it.
     if (!app.permissions.location) {
       removeTemplateFiles(dir, [IOS_GEOLOCATION_SOURCE]);
+    } else if (!app.permissions.locationAlways) {
+      // The same for asking for Always and watching areas, which go with
+      // NSLocationAlwaysAndWhenInUseUsageDescription: the module keeps only
+      // what "while using the app" allows, and the runtime answers
+      // requestPermission({ always: true }) and watchRegion() with
+      // `unavailable` (`// angular-lynx:location-always`).
+      removeMarkedLines(
+        path.join(dir, IOS_GEOLOCATION_SOURCE),
+        'location-always',
+      );
     }
     // Saving to the photo library is only for an app that says why, with
     // its own reason for the prompt. Every app has a reason for the share
@@ -786,7 +797,15 @@ export const infoPlistEntries = (
   // the screen without it). Only with `backgroundAudio`: App Review rejects
   // an app with the mode that plays nothing in the background (guideline
   // 2.5.4).
-  if (app.backgroundAudio) array('UIBackgroundModes', ['audio']);
+  // LynxGeolocation's background watches (GeolocationModule checks for it
+  // before it lets a watch go on in the background: iOS ends an app that
+  // asks for background updates without it). Only with
+  // `backgroundLocation`, for the same reason as `audio`.
+  const backgroundModes = [
+    ...(app.backgroundAudio ? ['audio'] : []),
+    ...(app.backgroundLocation ? ['location'] : []),
+  ];
+  if (backgroundModes.length > 0) array('UIBackgroundModes', backgroundModes);
 
   // The schemes LinkingModule's canOpenURL can ask about: iOS answers false
   // for any other. UIApplication.open needs none of them.

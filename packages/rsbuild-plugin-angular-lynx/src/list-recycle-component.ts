@@ -214,7 +214,7 @@ export const copyRecyclingComponents = (
           file,
           source,
           start,
-          "The build can't rewrite this template's <list recycle>, as it has escape sequences (such as \\n or \\`), so its @for builds every item's view. Write the characters themselves.",
+          "The build can't rewrite this template's <list recycle>, as it has escape sequences (such as \\n or \\`), so its @for builds every item's view. Write the characters themselves, or, for a backtick, move the template to a templateUrl file.",
         );
       }
     }

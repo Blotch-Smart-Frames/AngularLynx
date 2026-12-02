@@ -70,11 +70,11 @@ const stubModule = (answers: Record<string, object | 'hold'> = {}) => {
   };
 };
 
-const stubEmitter = () =>
+const stubEmitter = (emitter?: object) =>
   vi.stubGlobal('lynx', {
     getJSModule: (name: string) =>
       name === 'GlobalEventEmitter'
-        ? {
+        ? (emitter ?? {
             addListener: (event: string, fn: Listener) => {
               if (event === 'angularLynxGeolocation') listener = fn;
             },
@@ -83,7 +83,7 @@ const stubEmitter = () =>
                 listener = undefined;
               }
             },
-          }
+          })
         : undefined,
   });
 
@@ -195,6 +195,30 @@ describe('LynxGeolocation', () => {
       stale({ type: 'state', state: 'off' });
 
       expect(geolocation.state()).toBe('precise');
+    });
+
+    it('still takes off a listener whose addition failed once its injector is destroyed', async () => {
+      // On the main thread the relay counts a listener before it sends the
+      // addition, so one whose addition fails is still held there until it's
+      // taken off.
+      stubModule();
+      stubEmitter({
+        addListener: async (event: string, fn: Listener) => {
+          if (event === 'angularLynxGeolocation') listener = fn;
+          throw new Error('no background thread');
+        },
+        removeListener: (event: string, fn: Listener) => {
+          if (event === 'angularLynxGeolocation' && listener === fn)
+            listener = undefined;
+        },
+      });
+      await create();
+      expect(listener).toBeDefined();
+
+      TestBed.resetTestingModule();
+      await settle();
+
+      expect(listener).toBeUndefined();
     });
 
     it("takes its listener off the shell's event once its injector is destroyed", async () => {

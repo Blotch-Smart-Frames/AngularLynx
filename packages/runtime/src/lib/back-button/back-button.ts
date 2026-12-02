@@ -167,6 +167,9 @@ export class LynxBackButton {
      * call returns a promise of its own, so a removal waits for its
      * listener's addition to land, and a call that fails is caught there
      * rather than left unhandled, without holding up the other listener.
+     * The removal follows an addition that failed too: the main thread's
+     * relay counts the listener before it sends the addition, and keeps it
+     * until it's taken off.
      */
     const listen = (name: string, listener: (...args: any[]) => void) => {
       const added = Promise.resolve().then(() =>
@@ -175,12 +178,11 @@ export class LynxBackButton {
       void added.catch(() => {
         // Without a background thread there are no global events to hear.
       });
+      const remove = () => emitter?.removeListener(name, listener);
       return () =>
-        void added
-          .then(() => emitter?.removeListener(name, listener))
-          .catch(() => {
-            // Without a background thread nothing was added.
-          });
+        void added.then(remove, remove).catch(() => {
+          // Without a background thread nothing was added.
+        });
     };
     const unlisten = [
       listen(BACK_EVENT, () => this.#press()),

@@ -491,6 +491,42 @@ describe('LynxBackButton', () => {
       }
     });
 
+    it('still takes off a listener whose addition failed', async () => {
+      // On the main thread the relay counts a listener before it sends the
+      // addition, so one whose addition fails is still held there until it's
+      // taken off.
+      const unhandled = vi.fn();
+      process.on('unhandledRejection', unhandled);
+      try {
+        stubHost({
+          emitter: {
+            addListener: async (
+              event: string,
+              fn: (...args: any[]) => void,
+            ) => {
+              listeners[event] = fn;
+              throw new Error('no background thread');
+            },
+            removeListener: async (event: string) => {
+              delete listeners[event];
+            },
+          },
+        });
+        start();
+        await settle();
+
+        TestBed.resetTestingModule();
+        await settle();
+        await settle();
+
+        expect(unhandled).not.toHaveBeenCalled();
+        expect(listeners['angularLynxBack']).toBeUndefined();
+        expect(listeners['angularLynxBackGesture']).toBeUndefined();
+      } finally {
+        process.off('unhandledRejection', unhandled);
+      }
+    });
+
     it('ignores an addition that fails, and still takes the other listener off', async () => {
       const unhandled = vi.fn();
       process.on('unhandledRejection', unhandled);

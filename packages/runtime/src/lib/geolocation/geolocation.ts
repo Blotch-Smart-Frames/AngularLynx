@@ -585,15 +585,20 @@ export class LynxGeolocation {
       void this.#listening.then(() => this.#read());
       this.#destroyRef.onDestroy(() => {
         this.#destroyed = true;
+        /**
+         * Takes the listener off, after an addition that failed too: the main
+         * thread's relay counts the listener before it sends the addition, and
+         * keeps it until it's taken off.
+         */
+        const remove = () =>
+          emitter?.removeListener(GEOLOCATION_EVENT, listener);
         // Taken off too, so the emitter, and the relay that keeps the
         // listener for it, let go of this service. The same function reaches
         // the one that was added. An event sent before it's gone finds the
         // service destroyed, and does nothing.
-        void added
-          .then(() => emitter?.removeListener(GEOLOCATION_EVENT, listener))
-          .catch(() => {
-            // Without a background thread nothing was added.
-          });
+        void added.then(remove, remove).catch(() => {
+          // Without a background thread nothing was added.
+        });
       });
     }
     // The person can change the permission in Settings while the app is

@@ -268,6 +268,30 @@ describe('LynxBluetooth', () => {
       expect(listener).toBeUndefined();
     });
 
+    it('still takes off a listener whose addition failed once its injector is destroyed', async () => {
+      // On the main thread the relay counts a listener before it sends the
+      // addition, so one whose addition fails is still held there until it's
+      // taken off.
+      stubEmitter({
+        addListener: async (event: string, fn: Listener) => {
+          if (event === 'angularLynxBluetooth') listener = fn;
+          throw new Error('no background thread');
+        },
+        removeListener: (event: string, fn: Listener) => {
+          if (event === 'angularLynxBluetooth' && listener === fn)
+            listener = undefined;
+        },
+      });
+      stubModule();
+      await createBluetooth();
+      expect(listener).toBeDefined();
+
+      TestBed.resetTestingModule();
+      await settle();
+
+      expect(listener).toBeUndefined();
+    });
+
     it('reads the state again when the app comes back to the front, as a grant in Settings sends nothing', async () => {
       const module = stubModule({ getState: { state: 'unauthorized' } });
       const bluetooth = await createBluetooth();

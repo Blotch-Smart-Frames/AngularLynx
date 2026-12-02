@@ -663,7 +663,7 @@ describe('aria-labelledby, element by element', () => {
     );
   });
 
-  it('reads a hidden element an id names, but not hidden ones inside it', () => {
+  it('reads a hidden element an id names, and the hidden ones inside it', () => {
     const title = withId('view', 'title');
     title.setAttribute('aria-hidden', 'true');
     const text = doc.createElement('text');
@@ -676,7 +676,9 @@ describe('aria-labelledby, element by element', () => {
     const dialog = labeled('title');
     processPendingLabels();
 
-    expect(native(dialog).attrs.get('accessibility-label')).toBe('Settings');
+    expect(native(dialog).attrs.get('accessibility-label')).toBe(
+      'Settings Debug',
+    );
   });
 
   it("reads a descendant's own text, not the ids its aria-labelledby names", () => {

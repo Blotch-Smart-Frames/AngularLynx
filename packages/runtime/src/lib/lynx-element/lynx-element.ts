@@ -2923,6 +2923,9 @@ export class LynxElement implements BaseLynxElement {
    * The text of the elements `ids` names, in its order, as a browser names
    * an element from its `aria-labelledby`: each one's text alternative (see
    * #alternativeOf). An id that no element in the page has adds nothing.
+   * One with `aria-hidden="true"` is read whole, hidden elements inside it
+   * included, as the W3C's name computation reads a hidden element an id
+   * names.
    *
    * The page finds them by id as Lynx's `__QuerySelector` does, which reads
    * `#id` up to the first `#`, `.`, `[`, `>`, `,` or space: an id with one of
@@ -2939,7 +2942,8 @@ export class LynxElement implements BaseLynxElement {
       const element =
         found && LynxElement.#registered(__GetElementUniqueID(found));
       if (!element) continue;
-      const text = LynxElement.#alternativeOf(element);
+      const hidden = element.#aria?.get('aria-hidden') === 'true';
+      const text = LynxElement.#alternativeOf(element, hidden);
       const collapsed = text.replace(/\s+/g, ' ').trim();
       if (collapsed !== '') texts.push(collapsed);
     }
@@ -2952,14 +2956,15 @@ export class LynxElement implements BaseLynxElement {
    * its own `aria-label` (or an `<img>`'s `alt`), or else its text (see
    * #textOf). An `aria-labelledby` of its own isn't followed. A blank
    * `aria-label` gives way to the rest, as in a browser, while an `alt=""`
-   * is a decorative image's empty text.
+   * is a decorative image's empty text. `inHidden` says the element an id
+   * named was itself hidden (see #textOf).
    */
-  static #alternativeOf(element: LynxElement): string {
+  static #alternativeOf(element: LynxElement, inHidden: boolean): string {
     const label = element.#aria?.get('aria-label');
     return (
       (label?.trim() ? label : undefined) ??
       element.#aria?.get('alt') ??
-      LynxElement.#textOf(element)
+      LynxElement.#textOf(element, inHidden)
     );
   }
 
@@ -2971,9 +2976,11 @@ export class LynxElement implements BaseLynxElement {
    * none of those draws its own `text` attribute (`<text text="…">`). An
    * element under it is read by its text alternative (see #alternativeOf),
    * and one with `aria-hidden="true"` adds nothing, as in a browser, which
-   * reads a hidden element only when an id names it.
+   * reads a hidden element only when an id names it, unless `inHidden`: the
+   * element the id named was itself hidden, and then its whole subtree is
+   * read (the W3C's name computation, step 2A).
    */
-  static #textOf(element: LynxElement): string {
+  static #textOf(element: LynxElement, inHidden: boolean): string {
     if (element.tagName === 'raw-text') return element.#rawText ?? '';
     const lone = element.#loneText;
     if (typeof lone === 'string') return lone;
@@ -2986,8 +2993,8 @@ export class LynxElement implements BaseLynxElement {
       texts.push(staticBlockText(element.#staticBlock.block, inText));
     }
     for (const child of element.#children ?? NO_CHILDREN) {
-      if (child.#aria?.get('aria-hidden') === 'true') continue;
-      texts.push(LynxElement.#alternativeOf(child));
+      if (!inHidden && child.#aria?.get('aria-hidden') === 'true') continue;
+      texts.push(LynxElement.#alternativeOf(child, inHidden));
     }
     return texts.join(inText ? '' : ' ');
   }

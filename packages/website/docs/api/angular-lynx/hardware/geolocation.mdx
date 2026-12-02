@@ -302,9 +302,9 @@ Calls `onChange` with `enter` when the phone comes into `region`, and with `exit
 | ---------- | --------------------------------------------------------------------------------------------------------------- |
 | `watching` | A signal: whether it's still running                                                                            |
 | `error`    | A signal: why it ended on its own, such as Location being turned off (`off`) or the permission taken (`denied`) |
+| `stop()`   | Ends it. Ending one that has ended does nothing                                                                 |
 
 `watchPosition()` and `watchRegion()` both resolve with one.
-| `stop()` | Ends it. Ending one that has ended does nothing |
 
 ### `GeolocationPosition`
 

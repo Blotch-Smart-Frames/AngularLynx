@@ -82,6 +82,7 @@ The build leaves the feature's native code out of both apps. Your code still com
 - **Status signals read `unsupported`:** `state()` for Bluetooth and geolocation, `permission()` for contacts, `addPermission()` for the photo library and `status()` for tracking.
 - **Availability checks find nothing.** `LynxBiometrics.availability()` reports `none`, and `LynxMotion.availability()` lists no sensors.
 - **Some do nothing.** `LynxStoreReview.request()` resolves without showing anything, and `LynxShareTarget` never receives a share.
+- **`backgroundAudio` leaves nothing out.** `LynxAudioPlayer` is in every app and plays while the app is on the screen; without the setting, it pauses when the app leaves.
 
 Some features bring a library too, which stays out with them. The barcode scanner brings Google Play services' code scanner, `storeReview` Google Play's review library, and `tracking` Google Play's advertising ID library.
 

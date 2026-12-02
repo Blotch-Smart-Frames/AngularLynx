@@ -546,8 +546,9 @@ export class LynxAudioPlayer {
    * Plays the loaded track, from where it paused, or from its start once it
    * ended. Resolves once the platform plays it, or, while it still loads,
    * once it will as soon as it can. Rejects with an
-   * {@link AudioPlayerError}: `failed` with nothing loaded, and whatever
-   * stopped it otherwise.
+   * {@link AudioPlayerError}: `failed` with nothing loaded, or with the app
+   * in the background without angular.json's `backgroundAudio`, and the
+   * track's own error once it failed (until a new {@link load}).
    */
   async play(): Promise<void> {
     if (this.#track() === undefined) {

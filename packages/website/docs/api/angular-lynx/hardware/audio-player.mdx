@@ -21,11 +21,11 @@ import { LYNX_ELEMENTS, LynxAudioPlayer } from '@blotch/angular-lynx';
       {{ player.duration() | number: '1.0-0' }} s</text
     >
     @if (player.state() === 'playing') {
-      <view (bindtap)="player.pause()"><text>Pause</text></view>
+      <view (click)="player.pause()"><text>Pause</text></view>
     } @else {
-      <view (bindtap)="player.play()"><text>Play</text></view>
+      <view (click)="player.play()"><text>Play</text></view>
     }
-    <view (bindtap)="player.seek(player.position() + 30)"
+    <view (click)="player.seek(player.position() + 30)"
       ><text>+30 s</text></view
     >
   `,
@@ -56,7 +56,7 @@ The phone plays any format it knows, such as MP3, AAC (`.m4a`) and WAV.
 
 ## Play in the background
 
-Every app plays while it's on the screen, and pauses when it leaves. To play on with the app in the background and the phone locked, add `backgroundAudio` to the `build` target's options in angular.json:
+Every app plays while it's on the screen, and pauses when it leaves: a `play()` while it's in the background rejects with `failed`, and the lock screen's Play does nothing. To play on with the app in the background and the phone locked, add `backgroundAudio` to the `build` target's options in angular.json:
 
 ```json title="angular.json"
 "options": {
@@ -83,9 +83,28 @@ While a track is loaded, the lock screen, Control Center, Android's notification
 Play, pause and the slider act on the player by themselves. **Next and previous** show only while the app takes them, with `onRemoteCommand()`:
 
 ```typescript
+import { Component, inject, signal } from '@angular/core';
+import {
+  type AudioTrack,
+  LYNX_ELEMENTS,
+  LynxAudioPlayer,
+} from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-playlist',
+  imports: [LYNX_ELEMENTS],
+  template: `<view (click)="open(0)"><text>Play all</text></view>`,
+})
 export class Playlist {
   readonly #player = inject(LynxAudioPlayer);
   readonly #index = signal(0);
+  readonly episodes: readonly AudioTrack[] = [
+    {
+      url: 'https://example.com/episodes/41.mp3',
+      title: 'Zoneless in practice',
+    },
+    { url: 'https://example.com/episodes/42.mp3', title: 'Signals in depth' },
+  ];
 
   constructor() {
     // Removed with the component.

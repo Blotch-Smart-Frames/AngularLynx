@@ -138,13 +138,22 @@ describe('createRecyclingListCopies', () => {
     expect(fs.existsSync(path.join(cache, 'src/b.ts'))).toBe(false);
   });
 
-  it('puts a copy of a file outside the workspace under a folder per ..', async () => {
+  it('gives every file a copy of its own, a file outside the workspace included', async () => {
     fs.mkdirSync(path.join(root, 'lib'), { recursive: true });
     fs.writeFileSync(path.join(root, 'lib/c.ts'), component(LIST));
+    // Folders whose names the escaping of `..` could otherwise give.
+    write('__/lib/c.ts', component(LIST));
+    write('%2E%2E/lib/c.ts', component(LIST));
     const copies = create();
-    await copies.update([path.join(root, 'lib/c.ts')]);
+    await copies.update([
+      path.join(root, 'lib/c.ts'),
+      at('__/lib/c.ts'),
+      at('%2E%2E/lib/c.ts'),
+    ]);
     expect(copies.fileReplacements()).toEqual({
-      [path.join(root, 'lib/c.ts')]: path.join(cache, '__/lib/c.ts'),
+      [path.join(root, 'lib/c.ts')]: path.join(cache, '%2E%2E/lib/c.ts'),
+      [at('__/lib/c.ts')]: path.join(cache, '__/lib/c.ts'),
+      [at('%2E%2E/lib/c.ts')]: path.join(cache, '%252E%252E/lib/c.ts'),
     });
   });
 

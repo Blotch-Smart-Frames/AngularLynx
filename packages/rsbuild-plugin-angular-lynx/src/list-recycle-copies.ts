@@ -105,9 +105,10 @@ export const createRecyclingListCopies = ({
   const seen = new Set<string>();
 
   /**
-   * Where a file's copy goes: where the file is under `basePath`, with a
-   * `__` folder for each `..` of a file outside it, and a drive's letter for
-   * a file on another drive (Windows), without its colon.
+   * Where a file's copy goes: where the file is under `basePath`, with each
+   * name escaped as a URL escapes it, so that no two files share a copy:
+   * `%` as `%25`, each `..` of a file outside it as `%2E%2E`, and the colon
+   * of another drive's letter (Windows) as `%3A`.
    */
   const copyPathOf = (file: string): string =>
     path.join(
@@ -115,7 +116,12 @@ export const createRecyclingListCopies = ({
       ...path
         .relative(basePath, file)
         .split(path.sep)
-        .map((part) => (part === '..' ? '__' : part.replace(':', ''))),
+        .map((part) =>
+          part
+            .replaceAll('%', '%25')
+            .replace(/^\.\.$/, '%2E%2E')
+            .replaceAll(':', '%3A'),
+        ),
     );
 
   /**

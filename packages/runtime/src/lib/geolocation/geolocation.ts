@@ -226,6 +226,7 @@ type NativeEvent =
 
 type GlobalEventEmitter = {
   addListener(name: string, listener: (event: NativeEvent) => void): unknown;
+  removeListener(name: string, listener: (event: NativeEvent) => void): unknown;
 };
 
 /** The part of the browser's Geolocation API the web preview uses. */
@@ -540,6 +541,14 @@ export class LynxGeolocation {
   readonly #destroyRef = inject(DestroyRef);
 
   /**
+   * Set once the injector that made the service is destroyed, such as when
+   * the testing library renders another app, or a host starts the app again
+   * in the same LynxView. An event after that is the next app's: this
+   * service's state and watches are gone with the app.
+   */
+  #destroyed = false;
+
+  /**
    * What the browser last answered the page's reading of the location, for
    * a browser whose Permissions API can't say: a position (`precise`), a
    * refusal (`denied`), or nothing yet (`unknown`). A missing fix says
@@ -562,20 +571,35 @@ export class LynxGeolocation {
         inject(LynxNativeModule).getJSModule<GlobalEventEmitter>(
           'GlobalEventEmitter',
         );
-      this.#listening = Promise.resolve()
-        .then(() =>
-          emitter?.addListener(GEOLOCATION_EVENT, (event) =>
-            this.#receive(event),
-          ),
-        )
-        .then(
-          () => undefined,
-          () => {
-            // Without a background thread there are no global events to
-            // hear.
-          },
-        );
+      const listener = (event: NativeEvent) => this.#receive(event);
+      const added = Promise.resolve().then(() =>
+        emitter?.addListener(GEOLOCATION_EVENT, listener),
+      );
+      this.#listening = added.then(
+        () => undefined,
+        () => {
+          // Without a background thread there are no global events to
+          // hear.
+        },
+      );
       void this.#listening.then(() => this.#read());
+      this.#destroyRef.onDestroy(() => {
+        this.#destroyed = true;
+        /**
+         * Takes the listener off, after an addition that failed too: the main
+         * thread's relay counts the listener before it sends the addition, and
+         * keeps it until it's taken off.
+         */
+        const remove = () =>
+          emitter?.removeListener(GEOLOCATION_EVENT, listener);
+        // Taken off too, so the emitter, and the relay that keeps the
+        // listener for it, let go of this service. The same function reaches
+        // the one that was added. An event sent before it's gone finds the
+        // service destroyed, and does nothing.
+        void added.then(remove, remove).catch(() => {
+          // Without a background thread nothing was added.
+        });
+      });
     }
     // The person can change the permission in Settings while the app is
     // away, and Android doesn't say so, so it's read again when the app comes
@@ -917,6 +941,7 @@ export class LynxGeolocation {
   }
 
   #receive(event: NativeEvent): void {
+    if (this.#destroyed) return;
     switch (event.type) {
       case 'state':
         this.#reads++;

@@ -625,6 +625,26 @@ describe('reportLynxDiagnostics', () => {
       '  src/row.ts:8:7: <text> sets text-maxline without text-overflow: ellipsis. Add the text-ellipsis class.',
     );
   });
+
+  it("groups each <list recycle> @for the build couldn't rewrite under a header", () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    reportLynxDiagnostics([
+      {
+        file: '/src/contacts.ts',
+        message:
+          "src/contacts.html:9:3: This @for in a <list recycle> builds every item's view, as @for does elsewhere: its body has 2 roots, and needs to be one <list-item>.",
+        category: 'list',
+      },
+    ]);
+
+    expect(warnSpy).toHaveBeenCalledWith(
+      '[Lynx] <list recycle> items that are built up front, as @for builds them, rather than recycled:',
+    );
+    expect(warnSpy).toHaveBeenCalledWith(
+      "  src/contacts.html:9:3: This @for in a <list recycle> builds every item's view, as @for does elsewhere: its body has 2 roots, and needs to be one <list-item>.",
+    );
+  });
 });
 
 describe('createLynxDiagnosticsReporter', () => {

@@ -1,4 +1,5 @@
 import {
+  DestroyRef,
   effect,
   inject,
   Injectable,
@@ -269,6 +270,7 @@ type NativeEvent =
 
 type GlobalEventEmitter = {
   addListener(name: string, listener: (event: NativeEvent) => void): unknown;
+  removeListener(name: string, listener: (event: NativeEvent) => void): unknown;
 };
 
 /**
@@ -298,34 +300,61 @@ const callModule = async (
 /**
  * The shells' module, with the recording its events are for. Events for a
  * recording the runtime has let go of, such as one a newer start replaced,
- * are dropped.
+ * are dropped, as are all of them once `destroyRef` is destroyed.
  */
-const nativeHost = (emitter: GlobalEventEmitter | undefined): RecorderHost => {
+const nativeHost = (
+  emitter: GlobalEventEmitter | undefined,
+  destroyRef: DestroyRef,
+): RecorderHost => {
   let current: { id: number; sink: RecordingSink } | undefined;
+  /**
+   * Set once the injector that made the recorder is destroyed, such as when
+   * the testing library renders another app, or a host starts the app again
+   * in the same LynxView. An event after that is the next app's: this
+   * recorder's recordings are gone with the app.
+   */
+  let destroyed = false;
+  const listener = (event: NativeEvent) => {
+    if (destroyed || !current || event?.recording !== current.id) return;
+    const { sink } = current;
+    if (event.type === 'level') {
+      sink.level(Number(event.level) || 0, Number(event.durationMs) || 0);
+    } else if (event.type === 'paused') {
+      sink.paused();
+    } else if (event.type === 'ended') {
+      current = undefined;
+      sink.ended(
+        event.clip
+          ? { clip: event.clip }
+          : { error: toError(event.error, event.message) },
+      );
+    }
+  };
   // Listening first means an event that comes while start() waits for its
   // answer still reaches the recording.
-  void Promise.resolve()
-    .then(() =>
-      emitter?.addListener(AUDIO_RECORDER_EVENT, (event) => {
-        if (!current || event?.recording !== current.id) return;
-        const { sink } = current;
-        if (event.type === 'level') {
-          sink.level(Number(event.level) || 0, Number(event.durationMs) || 0);
-        } else if (event.type === 'paused') {
-          sink.paused();
-        } else if (event.type === 'ended') {
-          current = undefined;
-          sink.ended(
-            event.clip
-              ? { clip: event.clip }
-              : { error: toError(event.error, event.message) },
-          );
-        }
-      }),
-    )
-    .catch(() => {
-      // Without a background thread there are no global events to hear.
+  const added = Promise.resolve().then(() =>
+    emitter?.addListener(AUDIO_RECORDER_EVENT, listener),
+  );
+  void added.catch(() => {
+    // Without a background thread there are no global events to hear.
+  });
+  destroyRef.onDestroy(() => {
+    destroyed = true;
+    /**
+     * Takes the listener off, after an addition that failed too: the main
+     * thread's relay counts the listener before it sends the addition, and
+     * keeps it until it's taken off.
+     */
+    const remove = () =>
+      emitter?.removeListener(AUDIO_RECORDER_EVENT, listener);
+    // Taken off too, so the emitter, and the relay that keeps the listener
+    // for it, let go of this recorder. The same function reaches the one
+    // that was added. An event sent before it's gone finds the recorder
+    // destroyed, and does nothing.
+    void added.then(remove, remove).catch(() => {
+      // Without a background thread nothing was added.
     });
+  });
   const clipOf = (answer: Answer): RawClip => {
     if (!answer.clip) {
       throw new AudioRecorderError('failed', DEFAULT_MESSAGES.failed);
@@ -456,6 +485,7 @@ export class LynxAudioRecorder {
         inject(LynxNativeModule).getJSModule<GlobalEventEmitter>(
           'GlobalEventEmitter',
         ),
+        inject(DestroyRef),
       );
     const appState = inject(LynxAppState);
     effect(() => {

@@ -29,6 +29,7 @@ In this table, `permissions.camera` means a `camera` key in `permissions`, with 
 | Feature                                                                                                                      | What to add to angular.json                                      | Paid Apple team? | Platforms        |
 | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ---------------- | ---------------- |
 | [Audio recorder](/api/angular-lynx/hardware/audio-recorder#turn-it-on) (`LynxAudioRecorder`)                                 | `permissions.microphone`                                         | No               | iOS, Android     |
+| [Background audio](/api/angular-lynx/hardware/audio-player#play-in-the-background) (`LynxAudioPlayer`)                       | `"backgroundAudio": true`                                        | No               | iOS, Android     |
 | [Barcode scanner](/api/angular-lynx/hardware/barcode-scanner#turn-it-on) (`LynxBarcodeScanner`)                              | `permissions.camera`                                             | No               | iOS, Android     |
 | [Biometrics](/api/angular-lynx/hardware/biometrics#turn-it-on) (`LynxBiometrics`, `LynxSecureStorage`'s `requireBiometrics`) | `permissions.biometrics`                                         | No               | iOS, Android     |
 | [Bluetooth LE](/api/angular-lynx/hardware/bluetooth#turn-it-on) (`LynxBluetooth`)                                            | `permissions.bluetooth`                                          | No               | iOS, Android     |
@@ -81,6 +82,7 @@ The build leaves the feature's native code out of both apps. Your code still com
 - **Status signals read `unsupported`:** `state()` for Bluetooth and geolocation, `permission()` for contacts, `addPermission()` for the photo library and `status()` for tracking.
 - **Availability checks find nothing.** `LynxBiometrics.availability()` reports `none`, and `LynxMotion.availability()` lists no sensors.
 - **Some do nothing.** `LynxStoreReview.request()` resolves without showing anything, and `LynxShareTarget` never receives a share.
+- **`backgroundAudio` leaves nothing out.** `LynxAudioPlayer` is in every app and plays while the app is on the screen; without the setting, it pauses when the app leaves.
 
 Some features bring a library too, which stays out with them. The barcode scanner brings Google Play services' code scanner, `storeReview` Google Play's review library, and `tracking` Google Play's advertising ID library.
 
@@ -117,6 +119,7 @@ These settings only change the apps `--platform` builds, with `ng build` or `ng 
 - `LynxGeolocation` uses `navigator.geolocation`.
 - `LynxMotion` uses the page's `devicemotion` and `deviceorientation` events.
 - `LynxAudioRecorder` uses the browser's `MediaRecorder`.
+- `LynxAudioPlayer` plays in an `<audio>` element, with `navigator.mediaSession`. It plays in every app, `backgroundAudio` or not.
 - `LynxImagePicker` and `LynxFilePicker` use an `<input type="file">`.
 - `LynxCalendar` downloads an `.ics` file, and `LynxPhotoLibrary` downloads the file it saves.
 - `LynxContacts.pick()` uses the Contact Picker API, which only Chrome on Android has.

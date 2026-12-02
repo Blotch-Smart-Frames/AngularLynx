@@ -1,6 +1,6 @@
-# Sensor and microphone fakes
+# Sensor and audio fakes
 
-Put the phone somewhere, tilt it, ask for Face ID or record audio in a unit test. `import { setLocation, emitMotion } from '@blotch/angular-lynx-testing-library';`
+Put the phone somewhere, tilt it, ask for Face ID, record audio or play it in a unit test. `import { setLocation, emitMotion } from '@blotch/angular-lynx-testing-library';`
 
 ## Location
 
@@ -255,6 +255,76 @@ function audioRecording(): FakeAudioRecordingInfo | undefined;
 
 Says what's open: its `state` (`recording` or `paused`) and `maxDuration`.
 
+## Audio player
+
+Fakes [`LynxAudioPlayer`](/api/angular-lynx/hardware/audio-player)'s native module. A track loads at once, a minute long unless the track or `setAudioFile()` says, and plays by the clock: its position moves with fake timers, and the module sends it four times a second, as a phone does, until it ends.
+
+Fake `Date` and the intervals, and leave the frames change detection waits for on the real clock:
+
+```typescript
+vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+setAudioFile('https://example.com/episodes/42.mp3', { duration: 1800 });
+await render(Episode);
+fireEvent.tap(screen.getByText('Play'));
+await waitForUpdate();
+vi.advanceTimersByTime(10_000);
+await waitForUpdate();
+
+expect(audioPlayback()?.position).toBe(10);
+pressRemoteCommand('next');
+await waitForUpdate();
+expect(audioPlayback()?.track.title).toBe('Episode 43');
+```
+
+### `setAudioFile()`
+
+```typescript
+function setAudioFile(url: string, file: FakeAudioFile): void;
+```
+
+Sets what the phone finds at `url`:
+
+- **`duration`**: how long it plays, in seconds.
+- **`error`**: why it won't load: `network`, `unsupported-format` or `failed`. `load()` rejects with it.
+
+### `audioPlayback()`
+
+```typescript
+function audioPlayback(): FakeAudioPlaybackInfo | undefined;
+```
+
+Says what's loaded, or `undefined` before `load()` and after `stop()`: its `state` (`playing`, `paused` or `ended`), `position` and `duration` in seconds, the `track` the lock screen shows, and the `remoteCommands` the app takes with `onRemoteCommand()`.
+
+### `pressRemoteCommand()`
+
+```typescript
+function pressRemoteCommand(
+  command: 'play' | 'pause' | 'next' | 'previous' | 'seek',
+  position?: number,
+): void;
+```
+
+Presses a lock-screen button, as a phone hears it: a command the app takes goes to its handler, and `play`, `pause` and `seek` act on the player otherwise. `position` is where the slider was moved to, for `seek`. It throws for `next` or `previous` while the app doesn't take them, since the lock screen doesn't show them then, and with nothing loaded.
+
+### `interruptAudioPlayback()`
+
+```typescript
+function interruptAudioPlayback(): void;
+```
+
+Pauses the track, as a phone call does.
+
+### `failAudioPlayback()`
+
+```typescript
+function failAudioPlayback(
+  code?: 'network' | 'unsupported-format' | 'failed',
+  message?: string,
+): void;
+```
+
+Stops the track with an error, as a dropped connection does: `state` turns `error`, and `error()` holds the `AudioPlayerError`. `network` by default.
+
 ## Types
 
 | Type                       | Description                                                                                |
@@ -270,6 +340,8 @@ Says what's open: its `state` (`recording` or `paused`) and `maxDuration`.
 | `FakeMicrophonePermission` | What `setMicrophonePermission()` takes                                                     |
 | `FakeRecordedAudio`        | What `setRecordedAudio()` takes: `bytes`, `mimeType` and `durationMs`                      |
 | `FakeAudioRecordingInfo`   | What `audioRecording()` returns: `state` and `maxDuration`                                 |
+| `FakeAudioFile`            | What `setAudioFile()` takes: `duration` and `error`                                        |
+| `FakeAudioPlaybackInfo`    | What `audioPlayback()` returns: `state`, `position`, `duration`, `track`, `remoteCommands` |
 
 ## Related
 
@@ -278,3 +350,4 @@ Says what's open: its `state` (`recording` or `paused`) and `maxDuration`.
 - [`LynxMotion`](/api/angular-lynx/hardware/motion)
 - [`LynxBiometrics`](/api/angular-lynx/hardware/biometrics)
 - [`LynxAudioRecorder`](/api/angular-lynx/hardware/audio-recorder)
+- [`LynxAudioPlayer`](/api/angular-lynx/hardware/audio-player)

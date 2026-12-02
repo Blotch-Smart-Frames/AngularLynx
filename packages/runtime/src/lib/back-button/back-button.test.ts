@@ -51,6 +51,9 @@ const stubHost = (opts: { shell?: object; emitter?: object } = {}) => {
         ? (opts.emitter ?? {
             addListener: (event: string, fn: (...args: any[]) => void) =>
               (listeners[event] = fn),
+            removeListener: (event: string, fn: (...args: any[]) => void) => {
+              if (listeners[event] === fn) delete listeners[event];
+            },
           })
         : undefined,
   });
@@ -358,6 +361,205 @@ describe('LynxBackButton', () => {
       await settle();
 
       expect(() => listeners['angularLynxBack']()).not.toThrow();
+    });
+  });
+
+  describe('once its injector is destroyed', () => {
+    it('gives a press that reaches its listener to nothing', async () => {
+      stubHost();
+      const handleError = vi.fn();
+      const router = start({
+        provide: ErrorHandler,
+        useValue: { handleError },
+      });
+      await router.navigateByUrl('/a');
+      await settle();
+      // Registered outside an injection context, so it stays registered.
+      const handler = vi.fn();
+      TestBed.inject(LynxBackButton).on(handler);
+      // An event that reaches the old listener before it's taken off.
+      const press = listeners['angularLynxBack']!;
+      TestBed.resetTestingModule();
+
+      press();
+      await settle();
+
+      expect(handler).not.toHaveBeenCalled();
+      expect(handleError).not.toHaveBeenCalled();
+    });
+
+    it('has nothing follow a gesture that reaches its listener', async () => {
+      stubHost();
+      const router = start();
+      await router.navigateByUrl('/a');
+      await settle();
+      const target = vi.fn();
+      TestBed.inject(BackGestures).register(target);
+      // An event that reaches the old listener before it's taken off.
+      const gesture = listeners['angularLynxBackGesture']!;
+      TestBed.resetTestingModule();
+
+      gesture({ phase: 'started', progress: 0.2 });
+
+      expect(target).not.toHaveBeenCalled();
+    });
+
+    it("takes its listeners off the shell's events", async () => {
+      stubHost();
+      start();
+      await settle();
+      expect(listeners['angularLynxBack']).toBeDefined();
+      expect(listeners['angularLynxBackGesture']).toBeDefined();
+
+      TestBed.resetTestingModule();
+      await settle();
+
+      // The emitter, and the relay to it, no longer keep the old service.
+      expect(listeners['angularLynxBack']).toBeUndefined();
+      expect(listeners['angularLynxBackGesture']).toBeUndefined();
+    });
+
+    it('takes each listener off only once its own addition has landed', async () => {
+      /**
+       * Lands the gesture listener's addition. On the main thread the
+       * emitter is a proxy whose calls return promises, and an addition can
+       * land after the app is destroyed.
+       */
+      let land: () => void = () => undefined;
+      stubHost({
+        emitter: {
+          addListener: (event: string, fn: (...args: any[]) => void) => {
+            if (event !== 'angularLynxBackGesture') {
+              listeners[event] = fn;
+              return Promise.resolve();
+            }
+            return new Promise<void>((resolve) => {
+              land = () => {
+                listeners[event] = fn;
+                resolve();
+              };
+            });
+          },
+          removeListener: async (event: string) => {
+            delete listeners[event];
+          },
+        },
+      });
+      start();
+      await settle();
+
+      TestBed.resetTestingModule();
+      await settle();
+      land();
+      await settle();
+
+      expect(listeners['angularLynxBack']).toBeUndefined();
+      expect(listeners['angularLynxBackGesture']).toBeUndefined();
+    });
+
+    it('ignores a removal that fails, and still takes the other listener off', async () => {
+      const unhandled = vi.fn();
+      process.on('unhandledRejection', unhandled);
+      try {
+        stubHost({
+          emitter: {
+            addListener: async (
+              event: string,
+              fn: (...args: any[]) => void,
+            ) => {
+              listeners[event] = fn;
+            },
+            removeListener: async (event: string) => {
+              if (event === 'angularLynxBack') {
+                throw new Error('no background thread');
+              }
+              delete listeners[event];
+            },
+          },
+        });
+        start();
+        await settle();
+
+        TestBed.resetTestingModule();
+        await settle();
+        await settle();
+
+        expect(unhandled).not.toHaveBeenCalled();
+        expect(listeners['angularLynxBackGesture']).toBeUndefined();
+      } finally {
+        process.off('unhandledRejection', unhandled);
+      }
+    });
+
+    it('still takes off a listener whose addition failed', async () => {
+      // On the main thread the relay counts a listener before it sends the
+      // addition, so one whose addition fails is still held there until it's
+      // taken off.
+      const unhandled = vi.fn();
+      process.on('unhandledRejection', unhandled);
+      try {
+        stubHost({
+          emitter: {
+            addListener: async (
+              event: string,
+              fn: (...args: any[]) => void,
+            ) => {
+              listeners[event] = fn;
+              throw new Error('no background thread');
+            },
+            removeListener: async (event: string) => {
+              delete listeners[event];
+            },
+          },
+        });
+        start();
+        await settle();
+
+        TestBed.resetTestingModule();
+        await settle();
+        await settle();
+
+        expect(unhandled).not.toHaveBeenCalled();
+        expect(listeners['angularLynxBack']).toBeUndefined();
+        expect(listeners['angularLynxBackGesture']).toBeUndefined();
+      } finally {
+        process.off('unhandledRejection', unhandled);
+      }
+    });
+
+    it('ignores an addition that fails, and still takes the other listener off', async () => {
+      const unhandled = vi.fn();
+      process.on('unhandledRejection', unhandled);
+      try {
+        stubHost({
+          emitter: {
+            addListener: async (
+              event: string,
+              fn: (...args: any[]) => void,
+            ) => {
+              if (event === 'angularLynxBack') {
+                throw new Error('no background thread');
+              }
+              listeners[event] = fn;
+            },
+            removeListener: async (event: string) => {
+              delete listeners[event];
+            },
+          },
+        });
+        start();
+        await settle();
+        expect(listeners['angularLynxBackGesture']).toBeDefined();
+
+        TestBed.resetTestingModule();
+        await settle();
+        await settle();
+
+        expect(unhandled).not.toHaveBeenCalled();
+        expect(listeners['angularLynxBackGesture']).toBeUndefined();
+      } finally {
+        process.off('unhandledRejection', unhandled);
+      }
     });
   });
 

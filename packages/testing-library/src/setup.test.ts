@@ -5,7 +5,7 @@
  * These tests verify that the globals it installs behave correctly.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
 describe('runWorklet', () => {
   it('calls the function with spread params', () => {
@@ -253,6 +253,64 @@ describe('thread switches keep their writes off the jsdom window', () => {
     const dom = (globalThis as any).jsdom;
     expect(typeof dom.window.close).toBe('function');
     expect(dom.window.document).toBe(document);
+  });
+});
+
+describe("a trip to the background thread leaves the main thread's globals", () => {
+  // The environment gives the main thread no SystemInfo of its own, so a
+  // switch back from the background thread left the background thread's
+  // there, over a test's stub, whenever the main thread called it: a relayed
+  // module call, such as LynxBackButton taking its listeners off as a
+  // replaced app is destroyed, then gave the next app the wrong platform.
+  const platform = { platform: 'iOS', osVersion: '26.0' };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps a global the background thread has and the main thread lacks', () => {
+    const env = (globalThis as any).lynxTestingEnv;
+    vi.stubGlobal('SystemInfo', platform);
+
+    env.switchToBackgroundThread();
+    expect((globalThis as any).SystemInfo).toBe(
+      env.backgroundThread.globalThis.SystemInfo,
+    );
+    env.switchToMainThread();
+
+    expect((globalThis as any).SystemInfo).toBe(platform);
+  });
+
+  it('keeps it through an event the main thread sends the background thread', () => {
+    const env = (globalThis as any).lynxTestingEnv;
+    vi.stubGlobal('SystemInfo', platform);
+    const seen: unknown[] = [];
+    const listener = () => seen.push((globalThis as any).SystemInfo);
+    env.backgroundThread.globalThis.lynx
+      .getCoreContext()
+      .addEventListener('test-trip', listener);
+
+    (globalThis as any).lynx
+      .getJSContext()
+      .dispatchEvent({ type: 'test-trip', data: '' });
+    env.backgroundThread.globalThis.lynx
+      .getCoreContext()
+      .removeEventListener('test-trip', listener);
+
+    expect(seen).toEqual([env.backgroundThread.globalThis.SystemInfo]);
+    expect((globalThis as any).SystemInfo).toBe(platform);
+  });
+
+  it("gives the main thread the background thread's new SystemInfo on a reset, as before", () => {
+    const env = (globalThis as any).lynxTestingEnv;
+    vi.stubGlobal('SystemInfo', platform);
+
+    env.reset();
+
+    expect((globalThis as any).__MAIN_THREAD__).toBe(true);
+    expect((globalThis as any).SystemInfo).toBe(
+      env.backgroundThread.globalThis.SystemInfo,
+    );
   });
 });
 

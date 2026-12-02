@@ -232,17 +232,67 @@ const keepWritesOffWindow = (keys: readonly string[]): void => {
   }
 };
 
+/**
+ * The testing environment, with each thread switch keeping its writes off the
+ * jsdom window, and each trip from the main thread to the background thread
+ * leaving the main thread's globals as it found them.
+ *
+ * A switch copies the thread's globals onto the global object, and the main
+ * thread has none of some of the background thread's, such as `SystemInfo`.
+ * So a switch back to the main thread left the background thread's there, in
+ * place of a test's `vi.stubGlobal()`. The main thread switches over whenever
+ * it sends the background thread something, such as a relayed module call, so
+ * a test's platform changed under it whenever that happened between its stub
+ * and the moment the app read it. Now the switch back puts those globals back
+ * as they were. A reset() still leaves the new background thread's on the
+ * main thread, as it always has.
+ */
+/**
+ * The main thread's values of the globals only the background thread has,
+ * kept while the background thread runs (see AngularLynxTestingEnv). Kept
+ * here rather than on the environment, because its base constructor already
+ * switches threads before a field of its own could be set. There's one
+ * environment.
+ */
+let mainThreadOnly: Map<string, unknown> | undefined;
+/** Whether reset() is running, which keeps nothing (see AngularLynxTestingEnv). */
+let resetting = false;
+
 class AngularLynxTestingEnv extends LynxTestingEnv {
   override switchToMainThread(): void {
     keepWritesOffWindow(Object.getOwnPropertyNames(this.mainThread.globalThis));
     super.switchToMainThread();
+    const kept = mainThreadOnly;
+    mainThreadOnly = undefined;
+    kept?.forEach((value, key) => {
+      (globalThis as any)[key] = value;
+    });
   }
 
   override switchToBackgroundThread(): void {
-    keepWritesOffWindow(
-      Object.getOwnPropertyNames(this.backgroundThread.globalThis),
-    );
+    const keys = Object.getOwnPropertyNames(this.backgroundThread.globalThis);
+    keepWritesOffWindow(keys);
+    if ((globalThis as any).__MAIN_THREAD__ === true && !resetting) {
+      const mainThreadKeys = new Set(
+        Object.getOwnPropertyNames(this.mainThread.globalThis),
+      );
+      mainThreadOnly = new Map(
+        keys
+          .filter((key) => !mainThreadKeys.has(key))
+          .map((key) => [key, (globalThis as any)[key]]),
+      );
+    }
     super.switchToBackgroundThread();
+  }
+
+  override reset(): void {
+    mainThreadOnly = undefined;
+    resetting = true;
+    try {
+      super.reset();
+    } finally {
+      resetting = false;
+    }
   }
 }
 

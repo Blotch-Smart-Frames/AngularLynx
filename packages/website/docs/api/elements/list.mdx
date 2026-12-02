@@ -85,9 +85,11 @@ export class Contacts {
   - the `<list-item>` has a structural directive;
   - a layout attribute reads more than the item and `$index`, or is interpolated;
   - it's inside an `i18n` element;
+  - its component isn't standalone, so the build can't add the `*lynxListFor` directive to its `imports`. Make the component standalone;
+  - its template is inline and has escape sequences, such as `\n` or `` \` ``, whose places the build can't map back to your file. Write the characters themselves;
   - a component in its file names its `templateUrl` or `styleUrl`s with a constant rather than a string, which the build can't point at the file from the copy it compiles.
 - **The build sees a `<list recycle>`'s `@for` only in the same template,** written in the component or in a `templateUrl` given as a string. An `@for` in a child component's template, or in a template named by a constant, builds every item's view, with no warning. Use `*lynxListFor` there.
-- **Write `recycle` as an attribute.** The build reads it, so a bound `[recycle]` doesn't recycle. `recycle="false"` turns it off.
+- **Write `recycle` as an attribute.** The build reads the template before Angular compiles it, so it sees only what's written: a bound `[recycle]` doesn't recycle, and the build warns. It reads the value as Angular's [`booleanAttribute`](https://angular.dev/api/core/booleanAttribute) does: `recycle` turns recycling on, and `recycle="false"` turns it off.
 
 ### Why recycling is opt-in
 

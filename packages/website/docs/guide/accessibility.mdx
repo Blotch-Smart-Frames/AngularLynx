@@ -81,23 +81,27 @@ Lynx doesn't read ARIA, so on iOS and Android AngularLynx gives each ARIA attrib
   (click)="open.set(!open())"
 ></view>
 
-<view role="dialog" aria-modal="true" aria-labelledby="dialog-title">
-  <text id="dialog-title">{{ title() }}</text>
+<text id="cart-total">{{ total() }}</text>
+<view role="button" aria-labelledby="cart-total" (click)="checkout()"></view>
+
+<view role="dialog" aria-modal="true">
+  <text>{{ message() }}</text>
+  <view role="button" aria-label="OK" (click)="close()"></view>
 </view>
 ```
 
-The first is a button whose value is "Collapsed" until it opens, and the dialog is labeled by its title, which the label follows as `title()` changes.
+The first is a button whose value is "Collapsed" until it opens. The second is a button labeled by the total, which its label follows as `total()` changes. The dialog keeps the screen reader inside it while it's shown: `aria-modal` gives that, and `role="dialog"` gives nothing (see below).
 
 - **A Lynx attribute you set yourself wins.** With `aria-label="Close"` and `accessibility-label="Close the dialog"`, the screen reader reads "Close the dialog", whichever you set first. Your own `accessibility-value` wins over a state's, and your own `accessibility-traits` replace the role's, and `aria-selected`, `aria-pressed` and `aria-disabled` add to whichever it has, as [`[lynxAccessibilityTraits]`](#mark-whats-selected) does.
-- **`aria-valuetext` comes before the states' words.** An element with several states says each, in turn: "Checked, Collapsed".
+- **`aria-valuetext` replaces the states' words.** Without it, an element with several states says each, in turn: "Checked, Collapsed".
 - **States are words, not the system's own states.** Lynx 4.1 has no checked, pressed, expanded or range state on either platform, so VoiceOver and TalkBack read the word as the element's value, after its label. TalkBack doesn't say "checked" or "not checked" in the phone's language for them, and Android 7 to 10 don't read a value at all. The words are English unless you [give your own](#say-states-in-your-apps-language).
-- **`aria-labelledby` takes the text of each element it names,** in its order, or that element's own `aria-label`. It keeps up when that text changes, or when an element with the id appears later. An element's `aria-label` comes before its `aria-labelledby`, where a browser takes `aria-labelledby` first. An id with `#`, `.`, `[`, `>` or `,` in it can't be found, as Lynx looks ids up with its own selector.
-- **An `<img>`'s `aria-label` comes before its `alt`,** as in a browser, and so does an `aria-labelledby`.
-- **TalkBack hears `aria-selected` and `aria-disabled` only as a value.** Lynx 4.1's Android reads one trait per element, and has no selected or disabled state (an open Lynx pull request, [lynx-family/lynx#11000](https://github.com/lynx-family/lynx/pull/11000), would add them). So on Android they're the element's value, "Selected" or "Disabled", unless something else gives it one. VoiceOver reads both as traits.
+- **`aria-labelledby` takes the text of each element it names,** in its order, or that element's own `aria-label`. It keeps up when that text changes, or when an element with the id appears later. It comes before the element's own `aria-label`, as in a browser, and the `aria-label` is the label while the ids name no text. An id with `#`, `.`, `[`, `>` or `,` in it can't be found, as Lynx looks ids up with its own selector.
+- **An `<img>`'s `aria-labelledby` and `aria-label` come before its `alt`,** as in a browser.
+- **TalkBack hears `aria-selected` and `aria-disabled` only as a value.** Lynx 4.1's Android reads one trait per element, and has no selected or disabled state (an open Lynx pull request, [lynx-family/lynx#11000](https://github.com/lynx-family/lynx/pull/11000), would add them). So on Android they're words in the element's value, "Selected" or "Disabled", after any other state's: a disabled checked checkbox is "Checked, Disabled". VoiceOver reads both as traits.
 - **There's no swipe to change a slider's value.** Lynx 4.1 gives VoiceOver no increment or decrement, so `role="slider"` doesn't get the `adjustable` trait. Give `accessibility-actions` for that, as [Dolan's slider](/dolan/slider) does.
 - **TalkBack still reaches what's inside an `aria-hidden` element,** as it does with `accessibility-elements-hidden`. See [Hide decoration](#hide-decoration).
 - **VoiceOver takes each view directly inside a `role="tablist"` for a tab.** Put it on the row whose children are the tabs.
-- **The rest of ARIA does nothing,** because Lynx has no equivalent: `aria-live`, `aria-describedby`, `aria-current`, `aria-controls` and the other relationship attributes, and the container roles such as `listbox`, `menu` and `dialog` (a dialog's `aria-modal` works). Announce a change with [`LynxAccessibility.announce()`](#announce-changes-and-move-focus-from-code).
+- **The rest of ARIA does nothing,** because Lynx has no equivalent: `aria-live`, `aria-describedby`, `aria-current`, `aria-controls` and the other relationship attributes, and the container roles such as `listbox`, `menu` and `dialog`. A `role="dialog"` isn't a stop of its own, so the screen reader doesn't read a label from its `aria-label` or `aria-labelledby`; its `aria-modal` works. Announce a change with [`LynxAccessibility.announce()`](#announce-changes-and-move-focus-from-code).
 - **In the [web preview](/guide/glossary#web-preview)**, the browser reads the ARIA attributes themselves.
 
 ### Say states in your app's language

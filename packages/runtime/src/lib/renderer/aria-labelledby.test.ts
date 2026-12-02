@@ -25,6 +25,7 @@ import { LynxDocument } from '../lynx-document';
 import { setPageElementRef } from '../lynx-document/page-ref';
 import { type LynxElement, processPendingLabels } from '../lynx-element';
 import { markFirstRenderComplete } from '../lynx-render-lifecycle';
+import { LynxHydrateDocument } from '../ssr/hydrate-document';
 import type { FakeNativeGlobal } from '../testing/fake-native-global';
 import { LynxRendererFactory2 } from './lynx-renderer-factory2';
 import { LYNX_DOCUMENT } from './token';
@@ -330,6 +331,105 @@ describe('aria-labelledby', () => {
     fixture.detectChanges();
 
     expect(calls).not.toHaveBeenCalled();
+  });
+});
+
+@Component({
+  selector: 'hydrated-host',
+  encapsulation: ViewEncapsulation.None,
+  schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  template: `
+    <text id="title">Settings</text>
+    <view role="button" aria-labelledby="title"></view>
+  `,
+})
+class HydratedHost {}
+
+// A server render's snapshot: the elements Angular asks for are the
+// snapshot's own, already in the tree (see LynxHydrateDocument).
+describe('aria-labelledby, hydrated from a server render', () => {
+  beforeAll(() => {
+    TestBed.resetTestEnvironment();
+    TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
+  });
+
+  it("labels the element with the snapshot's text", async () => {
+    vi.stubGlobal('__MAIN_THREAD__', true);
+    installNativeFakes();
+    markFirstRenderComplete();
+    // The server render, with the elements made in the order Angular asked.
+    const server = new LynxDocument();
+    server.createRootElement();
+    const made: FakeEl[] = [];
+    for (const name of [
+      'createElement',
+      'createText',
+      'createComment',
+    ] as const) {
+      const original = server[name].bind(server) as (
+        ...args: unknown[]
+      ) => LynxElement;
+      vi.spyOn(server, name).mockImplementation(((...args: unknown[]) => {
+        const el = original(...args);
+        made.push(el.element as unknown as FakeEl);
+        return el;
+      }) as never);
+    }
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: LYNX_DOCUMENT, useValue: server },
+        LynxRendererFactory2,
+        { provide: RendererFactory2, useExisting: LynxRendererFactory2 },
+      ],
+    });
+    TestBed.createComponent(HydratedHost).detectChanges();
+    const copies = new Map<FakeEl, FakeEl>();
+    const copy = (n: FakeEl): FakeEl => {
+      const c = makeEl(n.tag, n.text);
+      c.attrs = new Map(n.attrs);
+      c.classes = new Set(n.classes);
+      copies.set(n, c);
+      for (const child of n.children) {
+        const cc = copy(child);
+        cc.parent = c;
+        c.children.push(cc);
+      }
+      return c;
+    };
+    const page = copy(pageRoot);
+    /**
+     * Takes out the labels the server render wrote, so what's read after is
+     * what the hydrated app resolves.
+     */
+    const visit = (n: FakeEl): void => {
+      n.attrs.delete('accessibility-label');
+      n.children.forEach(visit);
+    };
+    visit(page);
+    const queue = made.map((n) => copies.get(n)!);
+    // The server render's tree is gone on the device.
+    pageRoot.children = [];
+    pageRoot = page;
+    setPageElementRef(page as never);
+
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        {
+          provide: LYNX_DOCUMENT,
+          useValue: new LynxHydrateDocument(page as never, queue as never),
+        },
+        LynxRendererFactory2,
+        { provide: RendererFactory2, useExisting: LynxRendererFactory2 },
+      ],
+    });
+    TestBed.createComponent(HydratedHost).detectChanges();
+    await flush();
+
+    expect(labelOf('button')).toBe('Settings');
   });
 });
 

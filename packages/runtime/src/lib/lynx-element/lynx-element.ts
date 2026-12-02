@@ -17,7 +17,7 @@ import {
   BLUR_MATERIAL_ATTRIBUTES,
   usesAndroidBlurMaterials,
 } from '../lynx-document/android-blur-material';
-import { getPageId } from '../lynx-document/page-ref';
+import { __pageElementRef, getPageId } from '../lynx-document/page-ref';
 import { tagClassOf } from '../lynx-document/element-tags';
 import {
   attributeSelectorsOf,
@@ -2930,11 +2930,13 @@ export class LynxElement implements BaseLynxElement {
    * those can't be found, and adds nothing.
    */
   static #textOfIds(ids: string): string {
-    const page = LynxElement.#page;
+    // The page's native element, which both documents note: a server
+    // render's hydrated page is the snapshot's (see LynxHydrateDocument).
+    const page = __pageElementRef;
     const texts: string[] = [];
     for (const id of ids.split(/\s+/)) {
       if (!page || id === '' || /[#.[>,]/.test(id)) continue;
-      const found = __QuerySelector(page.element, `#${id}`, {});
+      const found = __QuerySelector(page, `#${id}`, {});
       const element =
         found && LynxElement.#registered(__GetElementUniqueID(found));
       if (!element) continue;

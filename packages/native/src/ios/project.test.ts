@@ -1022,6 +1022,23 @@ describe('iosGenerator', () => {
       generate({ permissions: { location: 'Shows shops near you' } }),
     ).toEqual({ module: true, reason: true });
     expect(generate({})).toEqual({ module: false, reason: false });
+    const source = () =>
+      readFileSync(path.join(dir, IOS_GEOLOCATION_SOURCE), 'utf8');
+    // The Always and area code goes with the Always reason, which App Store
+    // Connect asks for in an app whose code asks for Always.
+    generate({ permissions: { location: 'Shows shops near you' } });
+    expect(source()).not.toContain('requestAlwaysAuthorization');
+    expect(source()).not.toContain('startMonitoring');
+    expect(source()).not.toMatch(/^\s*\/\/ \/?angular-lynx:location-always$/m);
+    expect(source()).toContain('"startWatch"');
+    generate({
+      permissions: {
+        location: 'Shows shops near you',
+        locationAlways: 'Tells you when you reach a shop',
+      },
+    });
+    expect(source()).toContain('requestAlwaysAuthorization()');
+    expect(source()).toContain('methods["startRegionWatch"]');
     expect(
       readFileSync(
         path.join(TEMPLATES_DIR, 'ios', IOS_GEOLOCATION_SOURCE),
@@ -1472,6 +1489,43 @@ describe('iosGenerator and the file picker', () => {
       '<key>UIBackgroundModes</key>\n<array>\n\t<string>audio</string>\n</array>',
     );
     expect(infoPlistEntries(app())).not.toContain('UIBackgroundModes');
+  });
+
+  it('follows the phone in the background only with backgroundLocation, in one list with audio', () => {
+    const location = { permissions: { location: 'Follows your run' } };
+    expect(
+      infoPlistEntries(app({ ...location, backgroundLocation: true })),
+    ).toContain(
+      '<key>UIBackgroundModes</key>\n<array>\n\t<string>location</string>\n</array>',
+    );
+    const both = infoPlistEntries(
+      app({ ...location, backgroundLocation: true, backgroundAudio: true }),
+    );
+    expect(both).toContain(
+      '<key>UIBackgroundModes</key>\n<array>\n\t<string>audio</string>\n\t<string>location</string>\n</array>',
+    );
+    expect(both.match(/UIBackgroundModes/g)).toHaveLength(1);
+    expect(infoPlistEntries(app(location))).not.toContain('UIBackgroundModes');
+  });
+
+  it("writes the Always reason with the location's for permissions.locationAlways", () => {
+    const entries = infoPlistEntries(
+      app({
+        permissions: {
+          location: 'Shows shops near you',
+          locationAlways: 'Tells you when you reach a shop',
+        },
+      }),
+    );
+    expect(entries).toContain(
+      '<key>NSLocationWhenInUseUsageDescription</key>\n<string>Shows shops near you</string>',
+    );
+    expect(entries).toContain(
+      '<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>\n<string>Tells you when you reach a shop</string>',
+    );
+    expect(
+      infoPlistEntries(app({ permissions: { location: 'Shows shops' } })),
+    ).not.toContain('NSLocationAlwaysAndWhenInUseUsageDescription');
   });
 });
 

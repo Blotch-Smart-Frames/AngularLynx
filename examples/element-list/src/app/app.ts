@@ -30,7 +30,7 @@ const ITEM_COUNT = 1000;
         <view
           class="flex-1 items-center rounded-md py-1.5"
           [class.bg-white]="mode() === 'recycle'"
-          (bindtap)="show('recycle')"
+          (click)="show('recycle')"
         >
           <text class="text-[13px] font-semibold text-zinc-900"
             >&lt;list recycle&gt;</text
@@ -39,7 +39,7 @@ const ITEM_COUNT = 1000;
         <view
           class="flex-1 items-center rounded-md py-1.5"
           [class.bg-white]="mode() === 'list-for'"
-          (bindtap)="show('list-for')"
+          (click)="show('list-for')"
         >
           <text class="text-[13px] font-semibold text-zinc-900"
             >*lynxListFor</text
@@ -48,7 +48,7 @@ const ITEM_COUNT = 1000;
         <view
           class="flex-1 items-center rounded-md py-1.5"
           [class.bg-white]="mode() === 'for'"
-          (bindtap)="show('for')"
+          (click)="show('for')"
         >
           <text class="text-[13px] font-semibold text-zinc-900">&#64;for</text>
         </view>
@@ -61,13 +61,13 @@ const ITEM_COUNT = 1000;
         <view class="flex-row flex">
           <view
             class="mr-2 rounded-lg bg-zinc-200 px-3 py-1.5"
-            (bindtap)="shuffle()"
+            (click)="shuffle()"
           >
             <text class="text-[13px] font-semibold text-zinc-900">Shuffle</text>
           </view>
           <view
             class="rounded-lg bg-indigo-500 px-3 py-1.5"
-            (bindtap)="addItem()"
+            (click)="addItem()"
           >
             <text class="text-[13px] font-semibold text-white">+ Add</text>
           </view>

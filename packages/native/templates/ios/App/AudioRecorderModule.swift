@@ -340,13 +340,18 @@ final class AudioRecorderModule: NSObject, LynxContextModule, AVAudioRecorderDel
 
   /// Puts the audio session back as the recording found it, and lets the
   /// app that was playing (music, a podcast) carry on. Called once the
-  /// recorder has stopped. Deactivating also stops what this app plays
-  /// through the session, but the shell plays nothing through it itself, and
-  /// another app's music resuming after a voice note matters more.
+  /// recorder has stopped. Deactivating would also stop this app's own
+  /// player (AudioPlayerModule), so while that plays, the session stays
+  /// active, in the player's `playback` category, whichever category the
+  /// recording found: the player may have started during the recording.
   private func restore(
     _ previous: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)
   ) {
     let session = AVAudioSession.sharedInstance()
+    if AudioPlayerModule.isPlaying {
+      try? session.setCategory(.playback, mode: .default, options: [])
+      return
+    }
     try? session.setActive(false, options: .notifyOthersOnDeactivation)
     try? session.setCategory(previous.0, mode: previous.1, options: previous.2)
   }

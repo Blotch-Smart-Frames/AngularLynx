@@ -831,6 +831,15 @@ export const FLOWS: readonly Flow[] = [
     deviceFault: stalledMetalCompiler,
   },
   {
+    file: 'play-audio.yaml',
+    seconds: 30,
+    description:
+      'plays a track with LynxAudioPlayer, and on through the home screen',
+    // Only the app's own builds have the player module. Lynx Explorer
+    // answers unavailable.
+    only: { host: 'shell' },
+  },
+  {
     file: 'save-photo.yaml',
     seconds: 34,
     description: 'saves a photo to the library with LynxPhotoLibrary',

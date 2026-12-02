@@ -27,6 +27,7 @@ import { installShellModule } from './back-button.js';
 import { installBiometricsModule } from './biometrics.js';
 import { installFilePickerModule } from './file-picker.js';
 import { installImagePickerModule } from './image-picker.js';
+import { installAudioPlayerModule } from './audio-player.js';
 import { installAudioRecorderModule } from './audio-recorder.js';
 import { installBarcodeScannerModule } from './barcode-scanner.js';
 import { installBluetoothModule } from './bluetooth.js';
@@ -160,6 +161,10 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // setRecordedAudio() steer and emitAudioLevel() meters (see
   // audio-recorder.ts).
   installAudioRecorderModule(threadGlobals);
+  // LynxAudioPlayer's tracks, which setAudioFile() describes, the clock
+  // plays, and pressRemoteCommand() presses the lock screen's buttons for
+  // (see audio-player.ts).
+  installAudioPlayerModule(threadGlobals);
   // LynxContacts' picker and address book, which answerContactPicker()
   // closes and addContact() and setContactsPermission() fill (see
   // contacts.ts).

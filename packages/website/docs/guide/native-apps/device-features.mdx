@@ -29,6 +29,7 @@ In this table, `permissions.camera` means a `camera` key in `permissions`, with 
 | Feature                                                                                                                      | What to add to angular.json                                      | Paid Apple team? | Platforms        |
 | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ---------------- | ---------------- |
 | [Audio recorder](/api/angular-lynx/hardware/audio-recorder#turn-it-on) (`LynxAudioRecorder`)                                 | `permissions.microphone`                                         | No               | iOS, Android     |
+| [Background audio](/api/angular-lynx/hardware/audio-player#play-in-the-background) (`LynxAudioPlayer`)                       | `"backgroundAudio": true`                                        | No               | iOS, Android     |
 | [Barcode scanner](/api/angular-lynx/hardware/barcode-scanner#turn-it-on) (`LynxBarcodeScanner`)                              | `permissions.camera`                                             | No               | iOS, Android     |
 | [Biometrics](/api/angular-lynx/hardware/biometrics#turn-it-on) (`LynxBiometrics`, `LynxSecureStorage`'s `requireBiometrics`) | `permissions.biometrics`                                         | No               | iOS, Android     |
 | [Bluetooth LE](/api/angular-lynx/hardware/bluetooth#turn-it-on) (`LynxBluetooth`)                                            | `permissions.bluetooth`                                          | No               | iOS, Android     |
@@ -117,6 +118,7 @@ These settings only change the apps `--platform` builds, with `ng build` or `ng 
 - `LynxGeolocation` uses `navigator.geolocation`.
 - `LynxMotion` uses the page's `devicemotion` and `deviceorientation` events.
 - `LynxAudioRecorder` uses the browser's `MediaRecorder`.
+- `LynxAudioPlayer` plays in an `<audio>` element, with `navigator.mediaSession`. It plays in every app, `backgroundAudio` or not.
 - `LynxImagePicker` and `LynxFilePicker` use an `<input type="file">`.
 - `LynxCalendar` downloads an `.ics` file, and `LynxPhotoLibrary` downloads the file it saves.
 - `LynxContacts.pick()` uses the Contact Picker API, which only Chrome on Android has.

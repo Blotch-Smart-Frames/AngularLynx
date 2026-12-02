@@ -253,6 +253,12 @@ dependencies {
     implementation("org.lynxsdk.lynx:xelement-video:$lynxVersion")
     implementation("androidx.media3:media3-ui:1.0.2")
     implementation("androidx.media3:media3-common:1.0.2")
+    // LynxAudioPlayer (AudioPlayerModule.kt) plays with the same ExoPlayer,
+    // and its MediaSession (and, with angular.json's backgroundAudio,
+    // AudioPlaybackService) is Media3's session module, at the same version:
+    // Media3's modules only work together at one version.
+    implementation("androidx.media3:media3-exoplayer:1.0.2")
+    implementation("androidx.media3:media3-session:1.0.2")
     // cspell:words servalsvg libserval
     // ServalSVG, the engine <svg> draws with. xelement-svg asks for 0.0.2,
     // whose AAR has libserval_svg.so for arm64-v8a, armeabi-v7a and x86 but

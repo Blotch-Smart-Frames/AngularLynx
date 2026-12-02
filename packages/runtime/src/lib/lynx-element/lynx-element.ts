@@ -3018,23 +3018,37 @@ export class LynxElement implements BaseLynxElement {
     const stale = LynxElement.#staleLabels;
     if (labelTargetsMoved) {
       for (const ref of labeled) {
-        const source = LynxElement.#labelSources.get(ref);
+        // Read below, or dropped: one whose attribute changed is stale.
+        if (stale.has(ref)) continue;
+        const element = ref.deref();
         // A collected element's is stale, to be dropped below.
+        if (!element) {
+          stale.add(ref);
+          continue;
+        }
+        // Removed: its ids are looked up again when it's put back, which
+        // sets labelTargetsMoved.
+        if (element.#paintingDead) continue;
+        // Read before, as it isn't stale.
+        const source = LynxElement.#labelSources.get(ref)!;
         if (
-          !source ||
-          !ref.deref() ||
-          source.targets.some(
-            (target, i) =>
-              LynxElement.#find(source.ids[i]!) !== target?.deref(),
-          )
+          source.targets.some((target, i) => {
+            const found = LynxElement.#find(source.ids[i]!);
+            // One that found an element finds none now once that element
+            // has gone, collected or not.
+            return target ? !found || found !== target.deref() : !!found;
+          })
         ) {
           stale.add(ref);
         }
       }
       labelTargetsMoved = false;
     }
+    if (stale.size === 0) return null;
     let failure: LabelFailure = null;
-    for (const ref of stale) {
+    // Each label once: one that the app's words (see #applyAria) make stale
+    // again, by changing what it was read from, is read at the next call.
+    for (const ref of Array.from(stale)) {
       const element = ref.deref();
       // An element is noted when its attribute is set, or taken away
       // (#noteAria), so it has the map.

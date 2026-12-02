@@ -1122,6 +1122,76 @@ describe('aria-labelledby, reading only the labels that may have changed', () =>
     expect(labelOf(dialog)).toBe('Second');
   });
 
+  it('reads a label again once the element its id found is gone and collected', () => {
+    /**
+     * A WeakRef whose element can be let go of, as a collector would.
+     */
+    class Collectable<T extends object> {
+      static made: Collectable<object>[] = [];
+      #target: T | undefined;
+      constructor(target: T) {
+        this.#target = target;
+        Collectable.made.push(this);
+      }
+      deref(): T | undefined {
+        return this.#target;
+      }
+      collect(): void {
+        this.#target = undefined;
+      }
+    }
+    vi.stubGlobal('WeakRef', Collectable);
+    try {
+      const title = viewWithId('title');
+      textIn(title, 'Settings');
+      const dialog = labeled('title');
+      processPendingLabels();
+      expect(labelOf(dialog)).toBe('Settings');
+
+      // Out of the page with no removal of the runtime's, as a list's item
+      // native lets go of, and then collected.
+      detach(native(title));
+      for (const made of Collectable.made) {
+        if (made.deref() === title) made.collect();
+      }
+      markLabelTargetsMoved();
+      processPendingLabels();
+      processPendingAttributeRemovals();
+
+      expect(labelOf(dialog)).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    [
+      'whose attribute was taken away',
+      (dialog: LynxElement) => dialog.removeAttribute('aria-labelledby'),
+    ],
+    [
+      'that was removed',
+      (dialog: LynxElement) => {
+        dialog.remove();
+        processPendingRemovals();
+      },
+    ],
+  ])('looks up no id for a label %s', (_, drop) => {
+    viewWithId('old');
+    const dialog = labeled('old');
+    processPendingLabels();
+    // Read again, so the removed one's label is stale no longer.
+    processPendingLabels();
+
+    drop(dialog);
+    markLabelTargetsMoved();
+    lookups = [];
+    failNextLookupOf('#old');
+
+    expect(() => processPendingLabels()).not.toThrow();
+    expect(lookups).not.toContain('#old');
+  });
+
   it.each([
     [
       'a change to what it read',
@@ -1452,5 +1522,28 @@ describe("aria-labelledby, when the app's words throw", () => {
     expect(thrown).toEqual([new Error('formatter')]);
     expect(labelOf(dialog)).toBe('New');
     expect(flushes).toBeGreaterThan(0);
+  });
+
+  it('reads each label once a cycle, even when the words change what it read', async () => {
+    const renderer = factory();
+    const { title, range } = await setUp();
+    let calls = 0;
+    setAccessibilityWords({
+      ...ENGLISH_ACCESSIBILITY_WORDS,
+      percent: (percent) => {
+        calls++;
+        if (calls < 100) title.setLoneText(`Text ${calls}`);
+        return `${percent}%`;
+      },
+    });
+    renderer.begin!();
+    title.setLoneText('New');
+    renderer.end!();
+
+    // As it was read, before the words changed it.
+    expect(labelOf(range)).toBe('New');
+    // Stale, and read at the next commit.
+    await flush();
+    expect(labelOf(range)).toMatch(/^Text \d+$/);
   });
 });

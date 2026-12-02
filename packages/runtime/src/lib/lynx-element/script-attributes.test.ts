@@ -23,6 +23,8 @@ describe('a main-thread script’s attributes', () => {
     );
     vi.stubGlobal('__SetAttribute', vi.fn());
     vi.stubGlobal('__SetDataset', vi.fn());
+    vi.stubGlobal('__SetInlineStyles', vi.fn());
+    vi.stubGlobal('__AddInlineStyle', vi.fn());
     vi.stubGlobal('__FlushElementTree', vi.fn());
   });
 
@@ -55,6 +57,23 @@ describe('a main-thread script’s attributes', () => {
 
     expect(__SetDataset).toHaveBeenCalledWith(ref, { state: 'open' });
     expect(__SetAttribute).not.toHaveBeenCalled();
+  });
+
+  // As a template's style="…" sits under its [style.x] bindings, and
+  // Renderer2's setAttribute('style') does: a style set one at a time is
+  // changed the same way.
+  it('put a whole style under the styles set one at a time', () => {
+    new LynxElement(ref);
+    const script = new MainThreadElement(ref);
+    script.setStyleProperty('opacity', '0');
+
+    script.setAttribute('style', 'opacity: 1; color: red');
+
+    expect(__SetInlineStyles).toHaveBeenLastCalledWith(
+      ref,
+      'opacity: 1; color: red',
+    );
+    expect(__AddInlineStyle).toHaveBeenLastCalledWith(ref, 'opacity', '0');
   });
 
   it('go straight to native on an element no LynxElement drives', () => {

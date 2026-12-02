@@ -53,8 +53,10 @@ export class MainThreadElement {
    * what it does in a template.
    */
   setAttribute(name: string, value: unknown): void {
-    // An element no LynxElement drives (one a script or the shell made) has
-    // nothing else that keeps its attributes: native gets it straight.
+    // An element no LynxElement drives (one a script or the shell made, or
+    // one of a static block's, see static-blocks/) has nothing else that
+    // keeps its attributes: native gets it straight, and a static block
+    // built again builds it from its description.
     if (!writeScriptAttribute(this.#element, name, value)) {
       __SetAttribute(this.#element, name, value);
     }

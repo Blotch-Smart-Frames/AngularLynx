@@ -1039,7 +1039,6 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     // page's visibility events from these.
     override fun onResume() {
         super.onResume()
-        if (topResumed) noImageLost()
         lynxView.onEnterForeground()
         resumed = true
         // After the timers resume, so what the app starts on its return runs.
@@ -1059,7 +1058,6 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
         super.onTopResumedActivityChanged(isTopResumedActivity)
         topResumed = isTopResumedActivity
-        if (isTopResumedActivity) noImageLost()
         if (resumed) sendAppState(if (isTopResumedActivity) "active" else "inactive")
     }
 
@@ -1070,19 +1068,6 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         lynxView.onEnterBackground()
         webAuthSession?.opened = true
         super.onPause()
-    }
-
-    // A recreated activity is handed the result of the picker or camera the
-    // one before it opened before it's the top resumed activity again: the
-    // Photo Picker is translucent, so the activity behind it is recreated
-    // and resumed while it's still open, but it's only on top once it has
-    // closed. A result that hasn't come by then won't, and the runtime's
-    // recover() stops waiting for it. (Before Android 10, an activity is
-    // resumed only on top, and topResumed stays true.)
-    private fun noImageLost() {
-        val request = lostImageRequest ?: return
-        lostImageRequest = null
-        ImagePickerModule.nothingLost(request)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1097,7 +1082,11 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
 
     override fun onDestroy() {
         // A recreated activity that ends before the result it restored came
-        // (see noImageLost) stops the runtime's recover() waiting for it.
+        // stops the runtime's recover() waiting for it. Until then it waits:
+        // Android hands an activity the result of what it opened whenever
+        // that closes or ends, a canceled one included, whether the activity
+        // is resumed behind the translucent Photo Picker or on top beside
+        // the camera in multi-window.
         lostImageRequest?.let { ImagePickerModule.lostLeft(it, isFinishing) }
         // angular-lynx:share-target
         // Only this activity's own: a recreated one has set its own already.

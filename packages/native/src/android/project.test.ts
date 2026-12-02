@@ -1079,13 +1079,19 @@ describe('androidGenerator', () => {
     const handOver = /private fun handOver\(\) \{[\s\S]*?\n {8}\}/.exec(
       kept,
     )?.[0];
-    expect(handOver).toContain('val found = fresh()');
     expect(handOver).toMatch(
-      /removeFirstOrNull\(\) \}\.any \{ it\.answer\(answer\) \}\s*if \(!taken\) return/,
+      /val taker = inTime\.firstOrNull \{ it\.answer\(answer\) \}[\s\S]*?lostWaiting\.remove\(taker\)\s*replaceLost\(null\)[\s\S]*?lostWaiting\.forEach \{ it\.answer\(canceled\(\)\) \}/,
     );
-    expect(handOver).toMatch(
-      /if \(!taken\) return\s*replaceLost\(null\)[\s\S]*?lostWaiting\.forEach \{ it\.answer\(canceled\(\)\) \}/,
+    // How long it's kept is measured to when each recover() asked, not to
+    // when the worker gets to it behind a photo being read, so one that
+    // asked in time gets the photo however long it waited its turn.
+    expect(kept).toMatch(
+      /class Waiter\([\s\S]{0,200}val asked = SystemClock\.elapsedRealtime\(\)/,
     );
+    expect(handOver).toContain(
+      'val inTime = lostWaiting.filter { it.asked - found.at < LOST_FOR_MS }',
+    );
+    expect(handOver).not.toContain('fresh()');
     const activityKept = readFileSync(activity, 'utf8');
     expect(activityKept).not.toMatch(
       /TakePicture|takePicture|keepLostPhoto|deleteUnusedPhotos|\/\/ angular-lynx:image-picker-camera/,
@@ -1095,14 +1101,23 @@ describe('androidGenerator', () => {
       'ImagePickerModule.keepLost(this, lost, uri)',
     );
     expect(activityKept).toContain('?.save(outState)');
-    // A recreated activity that ends before its result comes, or before it's
-    // on top again, stops recover() waiting for it; its camera file goes
-    // only when the activity won't be recreated to wait for it again.
+    // A recreated activity keeps waiting for its result until it comes or
+    // the activity ends: Android hands the result to the activity that
+    // asked for it whenever the picker or the camera closes, and being the
+    // top resumed activity is focus, which in multi-window it can have while
+    // the camera is still open in the other pane.
+    expect(activityKept).not.toMatch(/noImageLost|nothingLost/);
+    expect(activityKept).not.toMatch(
+      /onTopResumedActivityChanged[^}]*lostImageRequest/,
+    );
+    // A recreated activity that ends before its result comes stops
+    // recover() waiting for it; its camera file goes only when the activity
+    // won't be recreated to wait for it again.
     expect(activityKept).toMatch(
       /override fun onDestroy\(\) \{[\s\S]*?lostImageRequest\?\.let \{ ImagePickerModule\.lostLeft\(it, isFinishing\) \}[\s\S]*?super\.onDestroy\(\)/,
     );
     expect(kept).toMatch(
-      /fun lostLeft\(request: Request, finishing: Boolean\) \{\s*if \(finishing\) nothingLost\(request\) else settleLost\(null\)/,
+      /fun lostLeft\(request: Request, finishing: Boolean\) \{\s*if \(finishing\) request\.photo\?\.let \{ path -> worker\.execute \{ File\(path\)\.delete\(\) \} \}\s*settleLost\(null\)/,
     );
     const pathsKept = readFileSync(paths, 'utf8');
     expect(pathsKept).not.toContain('angular-lynx-camera/');

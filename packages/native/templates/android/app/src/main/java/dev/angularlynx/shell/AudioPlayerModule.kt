@@ -267,7 +267,11 @@ class AudioPlayerModule : LynxContextModule {
                 callback.invoke(
                     failure(
                         FAILED,
-                        "The app is in the background, where it plays only with angular.json's backgroundAudio.",
+                        if (hasFailed) {
+                            "The track failed: load it again to play it."
+                        } else {
+                            "The app is in the background, where it plays only with angular.json's backgroundAudio."
+                        },
                     ),
                 )
                 return@post
@@ -350,6 +354,9 @@ class AudioPlayerModule : LynxContextModule {
      */
     private fun startPlaying(): Boolean {
         val player = exo ?: return false
+        // A failed track doesn't play again until a new load, whichever asks:
+        // the session's Play would prepare it again under the runtime's error.
+        if (hasFailed) return false
         if (inBackground && serviceClass == null) return false
         if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
@@ -419,9 +426,10 @@ class AudioPlayerModule : LynxContextModule {
         session?.release()
         session = null
         Companion.session = null
-        serviceClass?.let {
-            if (serviceRunning) appContext.stopService(Intent(appContext, it))
-        }
+        // Always, not only while serviceRunning says so: an instance's
+        // onDestroy can clear the flag after a newer start, and stopping a
+        // service that isn't running does nothing.
+        serviceClass?.let { appContext.stopService(Intent(appContext, it)) }
         serviceRunning = false
     }
 

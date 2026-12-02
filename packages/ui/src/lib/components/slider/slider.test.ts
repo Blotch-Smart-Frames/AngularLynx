@@ -457,7 +457,7 @@ describe('UiSlider', () => {
     expect(host.value()).toBe(50);
   });
 
-  it("says the app's words for its value and actions, and takes them", async () => {
+  it("says the app's words for its value and actions, and takes only them", async () => {
     const { host, slider } = await renderSlider(undefined, [
       provideAccessibilityWords({
         percent: (percent) => `${percent} %`,
@@ -473,6 +473,7 @@ describe('UiSlider', () => {
     fireLynxEvent(slider, 'accessibilityaction', {
       detail: { name: 'Augmenter' },
     });
+    // The English name is no action of this slider's any more: it's ignored.
     fireLynxEvent(slider, 'accessibilityaction', {
       detail: { name: 'Increase' },
     });

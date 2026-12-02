@@ -308,7 +308,10 @@ const streams = new Map<number, () => void>();
  * request asks (lynx.ts), and then streams every request. So this calls
  * Lynx's fetch module itself, with the flag set for this request alone, and
  * listens for the chunks the module sends as global events under the
- * response's `streamingId`, as Lynx's `fetch` does.
+ * response's `streamingId`, as Lynx's `fetch` does. It sends the module
+ * what Lynx's `fetch` sends it, and so not the request's other options
+ * (`cache`, `credentials`, `redirect` and the rest): Lynx's `Request` keeps
+ * none of them, so a buffered request's reach the module no more than these.
  *
  * Where there's no fetch module (Lynx for Web's worker, a test), the request
  * goes through the thread's `fetch` and its body follows as one chunk.

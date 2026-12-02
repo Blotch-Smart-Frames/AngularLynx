@@ -641,6 +641,29 @@ describe('streamFetchForMainThread', () => {
     ]);
   });
 
+  it('gives the fetch module what Lynx’s own fetch gives it, and the thread’s fetch the request’s options', async () => {
+    // Lynx's own fetch drops a RequestInit's other options before it calls
+    // the fetch module (its Request keeps none), so they mean nothing to the
+    // module either way. Where there's no module, as in Lynx for Web's
+    // worker, the thread's fetch gets them, as a buffered request's does.
+    const options = { cache: 'no-store', credentials: 'include' };
+    const { calls } = stubFetchModule();
+    void streamFetchForMainThread(1, request({ options }), vi.fn());
+    expect(Object.keys(calls[0]!.request).sort()).toEqual([
+      'body',
+      'headers',
+      'lynxExtension',
+      'method',
+      'origin',
+      'url',
+    ]);
+
+    vi.unstubAllGlobals();
+    const fetch = stubFetch({});
+    await streamFetchForMainThread(2, request({ options }), vi.fn());
+    expect(fetch.mock.calls[0]![1]).toMatchObject(options);
+  });
+
   it('falls back to the thread’s fetch, with the body as one chunk, where there’s no fetch module', async () => {
     stubFetch({
       headers: new Headers({ 'content-type': 'text/plain' }),

@@ -2952,13 +2952,17 @@ export class LynxElement implements BaseLynxElement {
    * The text in `element`, as a screen reader reads it: its runs, a
    * `<text>`'s lone text (see #loneText) and a static block's texts (see
    * #staticBlock), joined as they're drawn: the runs of one `<text>` run on,
-   * and the texts of separate elements are separate words.
+   * and the texts of separate elements are separate words. A `<text>` with
+   * none of those draws its own `text` attribute (`<text text="…">`).
    */
   static #textOf(element: LynxElement): string {
     if (element.tagName === 'raw-text') return element.#rawText ?? '';
     const lone = element.#loneText;
     if (typeof lone === 'string') return lone;
     const inText = element.tagName === 'text';
+    if (inText && !element.#staticBlock && !element.#children?.length) {
+      return String(element.#attrs?.get('text') ?? '');
+    }
     const texts: string[] = [];
     if (element.#staticBlock) {
       texts.push(staticBlockText(element.#staticBlock.block, inText));

@@ -378,6 +378,32 @@ describe('aria-labelledby, element by element', () => {
     expect(native(dialog).attrs.get('accessibility-label')).toBe('Lone');
   });
 
+  it("reads a childless <text>'s text attribute", () => {
+    withId('text', 'title').setAttribute('text', 'Settings');
+    const dialog = labeled('title');
+    processPendingLabels();
+
+    expect(native(dialog).attrs.get('accessibility-label')).toBe('Settings');
+  });
+
+  it('reads an empty <text> as no text', () => {
+    withId('text', 'empty');
+    const dialog = labeled('empty');
+    processPendingLabels();
+
+    expect(native(dialog).attrs.get('accessibility-label') ?? null).toBeNull();
+  });
+
+  it("reads a <text>'s runs, not its text attribute, once it has them", () => {
+    const title = withId('text', 'title');
+    title.setAttribute('text', 'Attribute');
+    title.appendChild(doc.createText('Run'));
+    const dialog = labeled('title');
+    processPendingLabels();
+
+    expect(native(dialog).attrs.get('accessibility-label')).toBe('Run');
+  });
+
   it("reads a static block's texts, which have no wrappers", () => {
     withId('view', 'block').setStaticBlock(
       [

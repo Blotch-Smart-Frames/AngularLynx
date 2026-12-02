@@ -122,6 +122,8 @@ export const createRecyclingListCopies = ({
   const originals = new Map<string, string>();
   const warnings = new Map<string, LynxDiagnostic[]>();
   const seen = new Set<string>();
+  /** Whether the last update threw. */
+  let failed = false;
 
   /**
    * Where a file's copy goes: where the file is under `basePath`, with each
@@ -179,75 +181,81 @@ export const createRecyclingListCopies = ({
     async update(
       files: Iterable<string>,
     ): Promise<{ replacementsChanged: boolean; changed: string[] }> {
-      let replacementsChanged = false;
+      // After an update that threw, the compile may have missed copies it
+      // changed, its earlier files' as well as the one that failed: the next
+      // starts the compile afresh, which reads every copy again.
+      let replacementsChanged = failed;
+      failed = false;
       const changed: string[] = [];
-      for (const raw of files) {
-        const file = path.normalize(raw);
-        if (!isComponentSource(file) || originals.has(file)) continue;
-        seen.add(file);
-        const source = readFile(file);
-        if (source === undefined || !mayRecycleIn(file, source, readFile)) {
-          warnings.delete(file);
-          replacementsChanged = forget(file) || replacementsChanged;
-          continue;
-        }
-        const copyFile = copyPathOf(file);
-        const { copy, warnings: found } = copyRecyclingComponents(
-          await loadCompiler(),
-          {
+      try {
+        for (const raw of files) {
+          const file = path.normalize(raw);
+          if (!isComponentSource(file) || originals.has(file)) continue;
+          seen.add(file);
+          const source = readFile(file);
+          if (source === undefined || !mayRecycleIn(file, source, readFile)) {
+            warnings.delete(file);
+            replacementsChanged = forget(file) || replacementsChanged;
+            continue;
+          }
+          const copyFile = copyPathOf(file);
+          const { copy, warnings: found } = copyRecyclingComponents(
+            await loadCompiler(),
+            {
+              file,
+              source,
+              copyFile,
+              templateCopyOf: copyPathOf,
+              readFile,
+            },
+          );
+          warnings.set(
             file,
-            source,
-            copyFile,
-            templateCopyOf: copyPathOf,
-            readFile,
-          },
-        );
-        warnings.set(
-          file,
-          found.map((warning) => ({
-            // The component, even for a templateUrl: the report keeps the
-            // diagnostics of the files the bundle contains.
-            file,
-            message: `${path.relative(process.cwd(), warning.file)}:${warning.line}:${warning.column}: ${warning.message}`,
-            category: 'list',
-          })),
-        );
-        if (!copy) {
-          replacementsChanged = forget(file) || replacementsChanged;
-          continue;
-        }
-        try {
+            found.map((warning) => ({
+              // The component, even for a templateUrl: the report keeps the
+              // diagnostics of the files the bundle contains.
+              file,
+              message: `${path.relative(process.cwd(), warning.file)}:${warning.line}:${warning.column}: ${warning.message}`,
+              category: 'list',
+            })),
+          );
+          if (!copy) {
+            replacementsChanged = forget(file) || replacementsChanged;
+            continue;
+          }
+          // Written before they're recorded, so a failed write leaves the
+          // record as the compile last had it.
           for (const template of copy.templates) {
             if (writeFile(template.copy, template.text)) {
               changed.push(template.copy);
             }
           }
           if (writeFile(copyFile, copy.source)) changed.push(copyFile);
-        } catch (error) {
-          // Some of it written, and the compile told of none of it: dropped,
-          // so the next update makes the copy as a new one, which starts the
-          // compile afresh.
-          forget(file);
-          throw error;
+          const previous = copies.get(file);
+          if (!previous) replacementsChanged = true;
+          const templates = new Map(
+            copy.templates.map((template) => [
+              template.original,
+              template.copy,
+            ]),
+          );
+          copies.set(file, {
+            file: copyFile,
+            templates,
+            specifiers: copy.specifiers,
+          });
+          originals.set(copyFile, file);
+          for (const template of copy.templates) {
+            originals.set(template.copy, template.original);
+          }
+          // A template the copy no longer rewrites, which it reads as it is.
+          for (const [original, templateCopy] of previous?.templates ?? []) {
+            if (!templates.has(original)) release(templateCopy);
+          }
         }
-        const previous = copies.get(file);
-        if (!previous) replacementsChanged = true;
-        const templates = new Map(
-          copy.templates.map((template) => [template.original, template.copy]),
-        );
-        copies.set(file, {
-          file: copyFile,
-          templates,
-          specifiers: copy.specifiers,
-        });
-        originals.set(copyFile, file);
-        for (const template of copy.templates) {
-          originals.set(template.copy, template.original);
-        }
-        // A template the copy no longer rewrites, which it reads as it is.
-        for (const [original, templateCopy] of previous?.templates ?? []) {
-          if (!templates.has(original)) release(templateCopy);
-        }
+      } catch (error) {
+        failed = true;
+        throw error;
       }
       return { replacementsChanged, changed };
     },

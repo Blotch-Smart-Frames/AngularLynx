@@ -202,7 +202,8 @@ describe('createRecyclingListCopies', () => {
     expect(copies.originalOf(sharedCopy)).toBeUndefined();
   });
 
-  it('makes a copy afresh after a write of it failed', async () => {
+  it('starts the compile afresh after an update that failed', async () => {
+    write('src/a.ts', component(LIST));
     write(
       'src/b.ts',
       `@Component({ templateUrl: './b.html', imports: [] })\nexport class B {}\n`,
@@ -210,23 +211,33 @@ describe('createRecyclingListCopies', () => {
     write('src/b.html', LIST);
     write('src/c.html', LIST);
     const copies = create();
-    await copies.update([at('src/b.ts')]);
+    await copies.update([at('src/a.ts'), at('src/b.ts')]);
 
-    // The new template's copy can't be written: a folder is in its place.
+    // A's copy changes, then B's new template's copy can't be written, as a
+    // folder is in its place: the update throws, and tells of neither.
+    write('src/a.ts', component(LIST, '// edited\n'));
     const blocked = path.join(cache, 'src/c.html');
     fs.mkdirSync(blocked, { recursive: true });
     write(
       'src/b.ts',
       fs.readFileSync(at('src/b.ts'), 'utf-8').replace('b.html', 'c.html'),
     );
-    await expect(copies.update([at('src/b.ts')])).rejects.toThrow();
-    expect(copies.hasCopy(at('src/b.ts'))).toBe(false);
-    expect(fs.existsSync(path.join(cache, 'src/b.ts'))).toBe(false);
+    await expect(
+      copies.update([at('src/a.ts'), at('src/b.ts')]),
+    ).rejects.toThrow();
 
+    // B no longer needs a copy, and A's copy is already as it should be:
+    // only the failed update says the compile hasn't read it.
     fs.rmdirSync(blocked);
-    expect(await copies.update([at('src/b.ts')])).toEqual({
+    write('src/b.ts', component('<view></view>'));
+    expect(await copies.update([at('src/a.ts'), at('src/b.ts')])).toEqual({
       replacementsChanged: true,
-      changed: [blocked, path.join(cache, 'src/b.ts')],
+      changed: [],
+    });
+    // Once: the update after is as usual.
+    expect(await copies.update([at('src/a.ts')])).toEqual({
+      replacementsChanged: false,
+      changed: [],
     });
   });
 

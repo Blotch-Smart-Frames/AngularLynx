@@ -210,10 +210,12 @@ export type GeolocationWatchOptions = {
    * It needs angular.json's `backgroundLocation`, or the watch rejects with
    * `unavailable`, and only the usual "while using the app" permission, as
    * long as the watch starts while the app is on the screen (Android
-   * rejects one started from the background with `failed`). Meanwhile iOS
-   * shows its location indicator in the status bar, and Android a
-   * notification, which tapping brings the app back from. The web preview
-   * watches as it would without it.
+   * rejects one started from the background with `failed`, and ends it with
+   * `failed` should it refuse its service later). Meanwhile iOS shows its
+   * location indicator in the status bar, and Android a notification, which
+   * tapping brings the app back from: the newest background watch's, and
+   * the newest left's once that one stops. The web preview watches as it
+   * would without it.
    */
   readonly background?: boolean | GeolocationBackgroundOptions;
 };

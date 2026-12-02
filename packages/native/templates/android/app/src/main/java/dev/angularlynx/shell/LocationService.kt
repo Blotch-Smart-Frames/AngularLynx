@@ -28,8 +28,10 @@ import androidx.core.app.ServiceCompat
  *
  * The module keeps the watches and the location updates; this only holds
  * the app in the foreground. The module starts it as a background watch
- * starts (again for each, which shows the newest one's notification), and
- * stops it as the last one ends or the page closes.
+ * starts (again for each, which shows the newest one's notification, and
+ * again for the newest left when the one showing ends), and stops it as the
+ * last one ends or the page closes. When Android refuses it the foreground,
+ * it tells the module, which ends the background watches.
  */
 class LocationService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -76,9 +78,11 @@ class LocationService : Service() {
         } catch (error: RuntimeException) {
             // Android 14 refuses a location service to an app that has lost
             // the location meanwhile, and 12 one started from the background.
-            // The watch then runs while the app is on the screen, as one
-            // without `background` does, rather than ending the app.
+            // The background watches then end with `failed`, rather than
+            // stopping unnoticed as the app leaves the screen, or the
+            // exception ending the app.
             Log.w(TAG, "The location service couldn't go to the foreground", error)
+            GeolocationModule.foregroundRefused(error.message)
             stopSelf()
         }
         // Not restarted on its own: the page that ran the watches has gone

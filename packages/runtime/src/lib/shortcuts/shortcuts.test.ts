@@ -50,6 +50,9 @@ const stubHost = (opts: { module?: object; emitter?: object | null } = {}) => {
         ? (opts.emitter ?? {
             addListener: (event: string, fn: () => void) =>
               (listeners[event] = fn),
+            removeListener: (event: string, fn: () => void) => {
+              if (listeners[event] === fn) delete listeners[event];
+            },
           })
         : undefined,
   });
@@ -392,5 +395,40 @@ describe('LynxShortcuts', () => {
     await settle();
 
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the shortcuts in the shell once its injector is destroyed, for the next app to take', async () => {
+    stubHost();
+    const refresh = vi.fn();
+    start().on('refresh', refresh);
+    await settle();
+    // An event that reaches the old listener before it's taken off.
+    const stale = listeners['angularLynxShortcut']!;
+    TestBed.resetTestingModule();
+
+    waiting.push({ id: 'refresh' });
+    stale();
+    await settle();
+
+    expect(refresh).not.toHaveBeenCalled();
+    expect(take).toHaveBeenCalledTimes(1);
+    expect(waiting).toEqual([{ id: 'refresh' }]);
+    const next = vi.fn();
+    start().on('refresh', next);
+    await settle();
+    expect(next).toHaveBeenCalledWith({ id: 'refresh' });
+  });
+
+  it("takes its listener off the shell's event once its injector is destroyed", async () => {
+    stubHost();
+    start();
+    await settle();
+    expect(listeners['angularLynxShortcut']).toBeDefined();
+
+    TestBed.resetTestingModule();
+    await settle();
+
+    // The emitter, and the relay to it, no longer keep the old service.
+    expect(listeners['angularLynxShortcut']).toBeUndefined();
   });
 });

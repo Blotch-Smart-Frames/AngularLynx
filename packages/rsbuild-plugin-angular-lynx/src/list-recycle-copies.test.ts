@@ -138,6 +138,58 @@ describe('createRecyclingListCopies', () => {
     expect(fs.existsSync(path.join(cache, 'src/b.ts'))).toBe(false);
   });
 
+  it('keeps the copy of a template another component still reads', async () => {
+    const reading = (name: string, template: string) =>
+      `@Component({ templateUrl: './${template}', imports: [] })\nexport class ${name} {}\n`;
+    write('src/shared.html', LIST);
+    write('src/own.html', LIST);
+    write('src/a.ts', reading('A', 'shared.html'));
+    write('src/b.ts', reading('B', 'shared.html'));
+    const copies = create();
+    const sharedCopy = path.join(cache, 'src/shared.html');
+    await copies.update([at('src/a.ts'), at('src/b.ts')]);
+
+    // A gone: B still reads the copy.
+    fs.rmSync(at('src/a.ts'));
+    await copies.update([at('src/a.ts')]);
+    expect(fs.existsSync(sharedCopy)).toBe(true);
+    expect(copies.originalOf(sharedCopy)).toBe(at('src/shared.html'));
+
+    // B reads another template: nothing reads the copy.
+    write('src/b.ts', reading('B', 'own.html'));
+    await copies.update([at('src/b.ts')]);
+    expect(fs.existsSync(sharedCopy)).toBe(false);
+    expect(copies.originalOf(sharedCopy)).toBeUndefined();
+  });
+
+  it('makes a copy afresh after a write of it failed', async () => {
+    write(
+      'src/b.ts',
+      `@Component({ templateUrl: './b.html', imports: [] })\nexport class B {}\n`,
+    );
+    write('src/b.html', LIST);
+    write('src/c.html', LIST);
+    const copies = create();
+    await copies.update([at('src/b.ts')]);
+
+    // The new template's copy can't be written: a folder is in its place.
+    const blocked = path.join(cache, 'src/c.html');
+    fs.mkdirSync(blocked, { recursive: true });
+    write(
+      'src/b.ts',
+      fs.readFileSync(at('src/b.ts'), 'utf-8').replace('b.html', 'c.html'),
+    );
+    await expect(copies.update([at('src/b.ts')])).rejects.toThrow();
+    expect(copies.hasCopy(at('src/b.ts'))).toBe(false);
+    expect(fs.existsSync(path.join(cache, 'src/b.ts'))).toBe(false);
+
+    fs.rmdirSync(blocked);
+    expect(await copies.update([at('src/b.ts')])).toEqual({
+      replacementsChanged: true,
+      changed: [blocked, path.join(cache, 'src/b.ts')],
+    });
+  });
+
   it('gives every file a copy of its own, a file outside the workspace included', async () => {
     fs.mkdirSync(path.join(root, 'lib'), { recursive: true });
     fs.writeFileSync(path.join(root, 'lib/c.ts'), component(LIST));

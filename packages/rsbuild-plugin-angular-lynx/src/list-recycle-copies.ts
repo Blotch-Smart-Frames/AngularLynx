@@ -125,16 +125,27 @@ export const createRecyclingListCopies = ({
     );
 
   /**
+   * Drops an external template's copy once no copy reads it: components in
+   * different files can share a template, and so its copy.
+   */
+  const release = (templateCopy: string): void => {
+    for (const copy of copies.values()) {
+      if ([...copy.templates.values()].includes(templateCopy)) return;
+    }
+    originals.delete(templateCopy);
+    fs.rmSync(templateCopy, { force: true });
+  };
+
+  /**
    * Drops a file's copy, from disk too, so none is left to go stale.
    */
   const forget = (file: string): boolean => {
     const copy = copies.get(file);
     if (!copy) return false;
     copies.delete(file);
-    for (const copyFile of [copy.file, ...copy.templates.values()]) {
-      originals.delete(copyFile);
-      fs.rmSync(copyFile, { force: true });
-    }
+    originals.delete(copy.file);
+    fs.rmSync(copy.file, { force: true });
+    for (const templateCopy of copy.templates.values()) release(templateCopy);
     return true;
   };
 
@@ -186,29 +197,38 @@ export const createRecyclingListCopies = ({
           replacementsChanged = forget(file) || replacementsChanged;
           continue;
         }
+        try {
+          for (const template of copy.templates) {
+            if (writeFile(template.copy, template.text)) {
+              changed.push(template.copy);
+            }
+          }
+          if (writeFile(copyFile, copy.source)) changed.push(copyFile);
+        } catch (error) {
+          // Some of it written, and the compile told of none of it: dropped,
+          // so the next update makes the copy as a new one, which starts the
+          // compile afresh.
+          forget(file);
+          throw error;
+        }
         const previous = copies.get(file);
         if (!previous) replacementsChanged = true;
-        const templates = new Map<string, string>();
-        for (const template of copy.templates) {
-          templates.set(template.original, template.copy);
-          originals.set(template.copy, template.original);
-          if (writeFile(template.copy, template.text))
-            changed.push(template.copy);
-        }
-        // A template the copy no longer rewrites, which it reads as it is.
-        for (const [original, templateCopy] of previous?.templates ?? []) {
-          if (!templates.has(original)) {
-            originals.delete(templateCopy);
-            fs.rmSync(templateCopy, { force: true });
-          }
-        }
+        const templates = new Map(
+          copy.templates.map((template) => [template.original, template.copy]),
+        );
         copies.set(file, {
           file: copyFile,
           templates,
           specifiers: copy.specifiers,
         });
         originals.set(copyFile, file);
-        if (writeFile(copyFile, copy.source)) changed.push(copyFile);
+        for (const template of copy.templates) {
+          originals.set(template.copy, template.original);
+        }
+        // A template the copy no longer rewrites, which it reads as it is.
+        for (const [original, templateCopy] of previous?.templates ?? []) {
+          if (!templates.has(original)) release(templateCopy);
+        }
       }
       return { replacementsChanged, changed };
     },

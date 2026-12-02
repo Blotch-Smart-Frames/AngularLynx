@@ -360,9 +360,12 @@ export const applyAngularRules = async (
     const initializeCompilation = async (
       modified: ReadonlySet<string> | undefined,
     ) => {
+      // The app's tsconfig, or one that extends it for the copies (see
+      // recyclingLists.tsconfig).
+      const compiledTsconfig = recyclingLists.tsconfig(tsconfig);
       try {
         return await compilation.initialize(
-          tsconfig,
+          compiledTsconfig,
           {
             processWebWorker: (workerFile, _containingFile) => {
               return workerFile;
@@ -397,6 +400,9 @@ export const applyAngularRules = async (
           {
             sourcemap: !!sourcemap,
             preserveSymlinks: false,
+            // Angular takes its basePath from the tsconfig's folder: the
+            // app's, whichever tsconfig the compile reads.
+            basePath: path.dirname(tsconfig),
             // Do NOT set enableHmr here (it maps to _enableHmr). That flag is for Angular's
             // esbuild build path: it makes the AOT compiler emit AppComponent_HmrLoad()
             // functions that call ɵɵgetReplaceMetadataURL(), which constructs

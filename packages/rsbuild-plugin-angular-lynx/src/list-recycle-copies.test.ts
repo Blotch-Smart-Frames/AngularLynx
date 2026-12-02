@@ -156,6 +156,28 @@ describe('createRecyclingListCopies', () => {
     });
   });
 
+  it("compiles with a tsconfig whose rootDir holds the copies, when the app's doesn't", async () => {
+    const tsconfig = (rootDir?: string) => {
+      write('tsconfig.json', JSON.stringify({ compilerOptions: { rootDir } }));
+      return at('tsconfig.json');
+    };
+    write('src/a.ts', component(LIST));
+    const copies = create();
+    // No copies: the app's, whatever its rootDir.
+    expect(copies.tsconfig(tsconfig('src'))).toBe(at('tsconfig.json'));
+
+    await copies.update([at('src/a.ts')]);
+    expect(copies.tsconfig(tsconfig())).toBe(at('tsconfig.json'));
+    expect(copies.tsconfig(tsconfig('.'))).toBe(at('tsconfig.json'));
+
+    const extending = copies.tsconfig(tsconfig('src'));
+    expect(extending).toBe(path.join(cache, 'tsconfig.json'));
+    expect(JSON.parse(fs.readFileSync(extending, 'utf-8'))).toEqual({
+      extends: at('tsconfig.json'),
+      compilerOptions: { rootDir: app },
+    });
+  });
+
   it('keeps the copy of a template another component still reads', async () => {
     const reading = (name: string, template: string) =>
       `@Component({ templateUrl: './${template}', imports: [] })\nexport class ${name} {}\n`;

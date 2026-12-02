@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type * as AngularCompiler from '@angular/compiler';
+import * as ts from 'typescript';
 import type {
   AngularDiagnosticLocation,
   AngularDiagnosticMessage,
@@ -52,6 +53,24 @@ const isComponentSource = (file: string): boolean =>
   /\.[cm]?tsx?$/.test(file) &&
   !/\.d\.[cm]?tsx?$/.test(file) &&
   !/[/\\]node_modules[/\\]/.test(file);
+
+/**
+ * Whether `file` is `folder` or in it.
+ */
+const isIn = (folder: string, file: string): boolean => {
+  const relative = path.relative(folder, file);
+  return relative.split(path.sep)[0] !== '..' && !path.isAbsolute(relative);
+};
+
+/**
+ * A tsconfig's `rootDir`, as an absolute path, or undefined without one.
+ */
+const rootDirOf = (tsconfig: string): string | undefined =>
+  ts.parseJsonConfigFileContent(
+    ts.readConfigFile(tsconfig, ts.sys.readFile).config,
+    ts.sys,
+    path.dirname(tsconfig),
+  ).options.rootDir;
 
 /**
  * A path as a source map names it: with forward slashes.
@@ -231,6 +250,28 @@ export const createRecyclingListCopies = ({
         }
       }
       return { replacementsChanged, changed };
+    },
+
+    /**
+     * The tsconfig the compile takes: the app's, or with copies outside its
+     * `rootDir`, one that extends it with a `rootDir` that holds them too.
+     * TypeScript wants every file it compiles in `rootDir`, and stops on a
+     * copy outside it. The folder only says where TypeScript would write
+     * what it emits, and the build takes that in memory.
+     */
+    tsconfig(tsconfig: string): string {
+      const rootDir = copies.size ? rootDirOf(tsconfig) : undefined;
+      if (!rootDir || isIn(rootDir, cacheDir)) return tsconfig;
+      let root = rootDir;
+      while (!isIn(root, cacheDir) && path.dirname(root) !== root) {
+        root = path.dirname(root);
+      }
+      const extending = path.join(cacheDir, 'tsconfig.json');
+      writeFile(
+        extending,
+        `${JSON.stringify({ extends: tsconfig, compilerOptions: { rootDir: root } }, null, 2)}\n`,
+      );
+      return extending;
     },
 
     /** Whether update() has read the file. */

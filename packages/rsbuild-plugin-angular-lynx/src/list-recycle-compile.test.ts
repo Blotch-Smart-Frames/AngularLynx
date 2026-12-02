@@ -71,6 +71,9 @@ describe('<list recycle> copies compiled by Angular', () => {
           moduleResolution: 'bundler',
           skipLibCheck: true,
           types: [],
+          // Which the copies, under .angular, aren't in: the build gives the
+          // compile a tsconfig whose rootDir holds them.
+          rootDir: 'src',
         },
         angularCompilerOptions: { strictTemplates: true },
         // As `ng new`'s does: the originals are compiled too.
@@ -145,7 +148,7 @@ export const app = [Contacts, Gallery];
     const compilation = await createAngularCompilation(false, true);
     try {
       await compilation.initialize(
-        path.join(project, 'tsconfig.json'),
+        copies.tsconfig(path.join(project, 'tsconfig.json')),
         {
           fileReplacements: copies.fileReplacements(),
           transformStylesheet: async (

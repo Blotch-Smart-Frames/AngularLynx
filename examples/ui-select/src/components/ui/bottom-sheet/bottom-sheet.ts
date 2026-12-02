@@ -1552,11 +1552,9 @@ export class UiBottomSheet implements OnDestroy {
    * An opening that comes meanwhile takes over (see #doOpen).
    */
   #warmUp(): void {
-    // Another sheet has opened meanwhile (see #present), and drawn what this
-    // would.
-    if (warmedUp.has(this.#app)) return;
-    if (this.open() || this.overlayVisible()) {
-      // Open already: its opening was drawn.
+    // A sheet has opened meanwhile, this one or another (see #present), or
+    // this one is opening: its opening draws what this would.
+    if (warmedUp.has(this.#app) || this.open() || this.overlayVisible()) {
       this.#warmedUp();
       return;
     }

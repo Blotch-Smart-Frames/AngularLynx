@@ -320,8 +320,11 @@ describe('UiNavigationBar on iOS 26 and later', () => {
     expect(getAllByRole('heading', { name: 'Notes' })).toHaveLength(1);
     expect(style(titleBox(), 'opacity')).toBe('0');
     expect(style(titleBox(), 'transition')).toContain('opacity');
-    // Nor is it Android's heading meanwhile: hiding its box hides the box
-    // alone there, and TalkBack's headings navigation would stop on it.
+    /**
+     * The bar's own title, which isn't Android's heading meanwhile: hiding
+     * its box hides the box alone there, and TalkBack's headings navigation
+     * would stop on it.
+     */
     const inline = () => titleBox().querySelector('text')!;
     expect(inline().getAttribute('accessibility-heading')).toBe('false');
 

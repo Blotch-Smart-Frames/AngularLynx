@@ -231,6 +231,9 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
       }
       do {
         try self.startPlaying()
+      } catch is TrackFailed {
+        callback(Self.failure(item.error))
+        return
       } catch is InBackground {
         callback(
           Self.failure(
@@ -290,6 +293,9 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
   /// playback category.
   private func startPlaying() throws {
     guard let player else { return }
+    // A failed track doesn't play again until a new load, whichever asks:
+    // the app, the lock screen's Play, or a call's end.
+    if hasFailed { throw TrackFailed() }
     // iOS suspends an app without the audio background mode a moment after
     // it leaves the screen, so a track started there would be cut off: the
     // app's play() and the lock screen's Play wait for it to come back.
@@ -733,6 +739,9 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
 
   /// What startPlaying throws for a track it won't start in the background.
   private struct InBackground: Error {}
+
+  /// What startPlaying throws for a track that failed (see hasFailed).
+  private struct TrackFailed: Error {}
 
   private static func failure(_ code: String, _ message: String) -> [String: Any] {
     ["error": code, "message": message]

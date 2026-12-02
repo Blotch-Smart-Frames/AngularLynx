@@ -142,6 +142,7 @@ type BoundingClientRect = {
 ```
 
 - **`setStyleProperty()` and `setAttribute()`** batch their changes, and Lynx applies them together after your handler returns.
+- **On an element in a template, `setAttribute()` is a template attribute's equal:** a `data-*` goes into the element's dataset, an `id`, `class` or `style` does what it does in a template, an ARIA attribute gives VoiceOver and TalkBack theirs, and an attribute selector in your CSS matches it. The element keeps it when it's taken out and put back, as projected content in a toggled `@if` is. `null` removes it.
 - **`invoke()`** calls one of the element's [UI methods](/guide/glossary#ui-method), such as `scrollTo` on a `<scroll-view>`, and resolves with its result.
 - **`getBoundingClientRect()`** resolves with the element's position and size, measured from the top-left corner of the [LynxView](/guide/glossary#lynxview). Pass `relativeTo: 'screen'`, or another element's `id`, to measure from there instead. Unlike the DOM's, it returns a promise: Lynx gives a script the layout position only through the `boundingClientRect` [UI method](/guide/glossary#ui-method), which this calls. Measure once when a gesture starts rather than on every move.
 

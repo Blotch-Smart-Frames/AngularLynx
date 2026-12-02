@@ -108,6 +108,7 @@ import {
 import { POINTER_EVENT_NAMES, PointerEventSource } from './pointer-events';
 import { setPendingClassWriter } from './class-writes';
 import { setScriptStyleWriter } from './script-styles';
+import { setScriptAttributeWriter } from './script-attributes';
 import { setScriptFieldTextNoter } from './script-field-text';
 import { noteReleased, scheduleCollection } from './collect-garbage';
 import { removeNativeHandler } from './remove-native-handler';
@@ -1248,6 +1249,11 @@ export class LynxElement implements BaseLynxElement {
   // PrimJS keeps for each (see #children).
   #attrs: Map<string, unknown> | null = null;
   /**
+   * What onRebuilt was given, which #recreateSubtree calls with the new
+   * native element.
+   */
+  #rebuiltListeners: Set<(element: ElementRef) => void> | null = null;
+  /**
    * The static block built under this element, and its scope class, which
    * recreation builds again: its elements are native only (see
    * static-blocks/static-block.ts).
@@ -2043,6 +2049,14 @@ export class LynxElement implements BaseLynxElement {
         const target = LynxElement.#registered(__GetElementUniqueID(ref));
         if (target) target.#noteFieldText(text);
       });
+      // And its attributes, which the element keeps for a rebuilt native
+      // element as a template's (see script-attributes.ts).
+      setScriptAttributeWriter((ref, name, value) => {
+        const target = LynxElement.#registered(__GetElementUniqueID(ref));
+        if (!target) return false;
+        target.setAttribute(name, value);
+        return true;
+      });
     }
     // A raw-text made without its native element (see #folded) is
     // registered when it's given one (see #makeRawText): nothing can look up
@@ -2241,6 +2255,24 @@ export class LynxElement implements BaseLynxElement {
     LynxElement.#pendingFoldedText.delete(this);
     this.#uniqueId = __GetElementUniqueID(ref);
     this.#register();
+  }
+
+  /**
+   * @internal Calls `listener` with the element's new native element each
+   * time the element is rebuilt (see #recreateSubtree), until the function
+   * it returns is called.
+   *
+   * The new native element gets what this element keeps, and nothing else.
+   * What its owner put on the old one with a native call of its own has to
+   * be put on the new one again by that owner: LynxGestureDetector registers
+   * its gestures again (issue #1133).
+   */
+  onRebuilt(listener: (element: ElementRef) => void): () => void {
+    const listeners = (this.#rebuiltListeners ??= new Set());
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
   }
 
   /**
@@ -6704,6 +6736,10 @@ export class LynxElement implements BaseLynxElement {
     if (this.#regroupWhenRecreated) {
       this.#regroupWhenRecreated = false;
       LynxElement.#pendingFlow.add(this);
+    }
+    // What its owners put on the old element themselves (see onRebuilt).
+    if (this.#rebuiltListeners) {
+      for (const listener of this.#rebuiltListeners) listener(fresh);
     }
   }
   /* v8 ignore stop */

@@ -15,9 +15,11 @@ import {
 import { environment } from '../environments/environment';
 
 /**
- * How long "Away" waits once the app is back before it reads the position.
+ * How long "Away" waits, once the app is back, for a status from the shell
+ * that moves the position: a track that's paused sends none, so it reads
+ * the position at this limit instead.
  */
-const AWAY_SETTLE_MS = 1000;
+const AWAY_LIMIT_MS = 3000;
 
 /**
  * LynxAudioPlayer (issue #928), which native/play-audio.yaml checks. "Play"
@@ -71,12 +73,22 @@ export class AudioRoute {
           this.#left = this.#player.position();
         } else if (this.#left !== undefined) {
           const left = this.#left;
-          // A second for the shell's statuses to catch up: one sent while
-          // the app was away may come only once it's back.
-          setTimeout(() => {
+          const back = this.#player.position();
+          const since = Date.now();
+          // The position the app came back to can be from before it left,
+          // when a status sent while it was away arrives only now: wait for
+          // one that moves it, or the limit.
+          const check = setInterval(() => {
+            if (
+              this.#player.position() === back &&
+              Date.now() - since < AWAY_LIMIT_MS
+            ) {
+              return;
+            }
+            clearInterval(check);
             const moved = Math.round(this.#player.position() - left);
             this.away.set(`${moved}s ${this.#player.state()}`);
-          }, AWAY_SETTLE_MS);
+          }, 100);
         }
       });
     });

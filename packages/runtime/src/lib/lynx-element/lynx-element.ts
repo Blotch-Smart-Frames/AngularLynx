@@ -2950,11 +2950,14 @@ export class LynxElement implements BaseLynxElement {
    * The text that stands for `element` in a name, as a browser computes it
    * for an element an `aria-labelledby` names and for each element under it:
    * its own `aria-label` (or an `<img>`'s `alt`), or else its text (see
-   * #textOf). An `aria-labelledby` of its own isn't followed.
+   * #textOf). An `aria-labelledby` of its own isn't followed. A blank
+   * `aria-label` gives way to the rest, as in a browser, while an `alt=""`
+   * is a decorative image's empty text.
    */
   static #alternativeOf(element: LynxElement): string {
+    const label = element.#aria?.get('aria-label');
     return (
-      element.#aria?.get('aria-label') ??
+      (label?.trim() ? label : undefined) ??
       element.#aria?.get('alt') ??
       LynxElement.#textOf(element)
     );
@@ -2966,7 +2969,9 @@ export class LynxElement implements BaseLynxElement {
    * #staticBlock), joined as they're drawn: the runs of one `<text>` run on,
    * and the texts of separate elements are separate words. A `<text>` with
    * none of those draws its own `text` attribute (`<text text="…">`). An
-   * element under it is read by its text alternative (see #alternativeOf).
+   * element under it is read by its text alternative (see #alternativeOf),
+   * and one with `aria-hidden="true"` adds nothing, as in a browser, which
+   * reads a hidden element only when an id names it.
    */
   static #textOf(element: LynxElement): string {
     if (element.tagName === 'raw-text') return element.#rawText ?? '';
@@ -2981,6 +2986,7 @@ export class LynxElement implements BaseLynxElement {
       texts.push(staticBlockText(element.#staticBlock.block, inText));
     }
     for (const child of element.#children ?? NO_CHILDREN) {
+      if (child.#aria?.get('aria-hidden') === 'true') continue;
       texts.push(LynxElement.#alternativeOf(child));
     }
     return texts.join(inText ? '' : ' ');

@@ -612,6 +612,72 @@ describe('aria-labelledby, element by element', () => {
     );
   });
 
+  it('reads the text in place of a blank aria-label', () => {
+    const empty = withId('text', 'empty');
+    empty.setAttribute('aria-label', '');
+    empty.appendChild(doc.createText('Settings'));
+    const blank = withId('text', 'blank');
+    blank.setAttribute('aria-label', '  ');
+    blank.appendChild(doc.createText('page'));
+    const dialog = labeled('empty blank');
+    processPendingLabels();
+
+    expect(native(dialog).attrs.get('accessibility-label')).toBe(
+      'Settings page',
+    );
+  });
+
+  it("reads an image's empty alt as no text", () => {
+    const title = withId('view', 'title');
+    const icon = doc.createElement('image');
+    icon.setAttribute('alt', '');
+    title.appendChild(icon);
+    const text = doc.createElement('text');
+    text.appendChild(doc.createText('Settings'));
+    title.appendChild(text);
+    const dialog = labeled('title');
+    processPendingLabels();
+
+    expect(native(dialog).attrs.get('accessibility-label')).toBe('Settings');
+  });
+
+  it('skips each aria-hidden descendant on its own', () => {
+    const title = withId('view', 'title');
+    const shown = doc.createElement('text');
+    shown.appendChild(doc.createText('Settings'));
+    title.appendChild(shown);
+    const hidden = doc.createElement('text');
+    hidden.setAttribute('aria-hidden', 'true');
+    hidden.appendChild(doc.createText('Debug'));
+    title.appendChild(hidden);
+    const unhidden = doc.createElement('text');
+    unhidden.setAttribute('aria-hidden', 'false');
+    unhidden.appendChild(doc.createText('page'));
+    title.appendChild(unhidden);
+    const dialog = labeled('title');
+    processPendingLabels();
+
+    expect(native(dialog).attrs.get('accessibility-label')).toBe(
+      'Settings page',
+    );
+  });
+
+  it('reads a hidden element an id names, but not hidden ones inside it', () => {
+    const title = withId('view', 'title');
+    title.setAttribute('aria-hidden', 'true');
+    const text = doc.createElement('text');
+    text.appendChild(doc.createText('Settings'));
+    title.appendChild(text);
+    const inner = doc.createElement('text');
+    inner.setAttribute('aria-hidden', 'true');
+    inner.appendChild(doc.createText('Debug'));
+    title.appendChild(inner);
+    const dialog = labeled('title');
+    processPendingLabels();
+
+    expect(native(dialog).attrs.get('accessibility-label')).toBe('Settings');
+  });
+
   it("reads a descendant's own text, not the ids its aria-labelledby names", () => {
     withId('text', 'other').appendChild(doc.createText('Other'));
     const title = withId('view', 'title');

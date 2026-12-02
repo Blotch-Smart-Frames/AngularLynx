@@ -596,6 +596,49 @@ describe('HttpClient through the relay', () => {
     }
   });
 
+  it("emits nothing once the injector is destroyed, when a service's ngOnDestroy() throws and the destroy hooks don't run", async () => {
+    class Faulty {
+      ngOnDestroy(): void {
+        throw new Error('faulty');
+      }
+    }
+    // What the background thread answers after the destroy: the answer
+    // settles in a microtask, after destroy() has returned.
+    const answers: Answer[] = [
+      response({ body: { text: '{}' } }),
+      response({ body: null }),
+      new Error('Could not connect to the server.'),
+      'never',
+    ];
+    for (const relay of [false, true]) {
+      for (const current of answers) {
+        answer = current;
+        const env = injector(relay, [Faulty]);
+        env.get(Faulty);
+        const events: unknown[] = [];
+        let settled = false;
+        env
+          .get(HttpClient)
+          .get(`${API}/data`, {
+            observe: 'events',
+            timeout: current === 'never' ? 5 : undefined,
+          })
+          .subscribe({
+            next: (event) => events.push(event.type),
+            error: () => (settled = true),
+            complete: () => (settled = true),
+          });
+        // Angular marks the injector destroyed before it calls the services'
+        // ngOnDestroy(), and the throw skips the onDestroy() hooks after
+        // them, the relay's and FetchBackend's included.
+        expect(() => env.destroy()).toThrow('faulty');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(events).toEqual([HttpEventType.Sent]);
+        expect(settled).toBe(false);
+      }
+    }
+  });
+
   it("keeps a request's own Content-Type, and a response's missing URL and type", async () => {
     answer = response({
       url: '',

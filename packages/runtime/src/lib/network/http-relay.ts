@@ -346,14 +346,21 @@ const relay = (
     /**
      * What FetchBackend reports when `fetch` rejects.
      */
-    const fail = (error: unknown) =>
+    const fail = (error: unknown) => {
+      if (destroyRef.destroyed) return;
       observer.error(
         new HttpErrorResponse({ error, status: 0, url: request.urlWithParams }),
       );
+    };
     const abort = () => {
       callOnBackground('abortFetch', id).catch(() => {});
     };
     const respond = (response: RelayedResponse) => {
+      // FetchBackend checks too, as well as unsubscribing on destroy: Angular
+      // marks the injector destroyed before it calls the services'
+      // ngOnDestroy(), and one that throws skips every onDestroy() hook,
+      // the one below included.
+      if (destroyRef.destroyed) return;
       const fields = responseHeaders(response.headers);
       const headers = new HttpHeaders(fields);
       const { statusText } = response;

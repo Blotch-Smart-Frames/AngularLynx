@@ -557,6 +557,39 @@ describe('aria-labelledby, element by element', () => {
     expect(native(dialog).attrs.get('accessibility-label')).toBe('A harbor');
   });
 
+  it("reads a descendant's aria-label or alt in place of its content", () => {
+    const title = withId('view', 'title');
+    const icon = doc.createElement('image');
+    icon.setAttribute('alt', 'Gear');
+    title.appendChild(icon);
+    const named = doc.createElement('text');
+    named.setAttribute('aria-label', 'Settings');
+    named.appendChild(doc.createText('Ignored'));
+    title.appendChild(named);
+    const plain = doc.createElement('text');
+    plain.appendChild(doc.createText('page'));
+    title.appendChild(plain);
+    const dialog = labeled('title');
+    processPendingLabels();
+
+    expect(native(dialog).attrs.get('accessibility-label')).toBe(
+      'Gear Settings page',
+    );
+  });
+
+  it("reads a descendant's own text, not the ids its aria-labelledby names", () => {
+    withId('text', 'other').appendChild(doc.createText('Other'));
+    const title = withId('view', 'title');
+    const inner = doc.createElement('text');
+    inner.setAttribute('aria-labelledby', 'other');
+    inner.appendChild(doc.createText('Inner'));
+    title.appendChild(inner);
+    const dialog = labeled('title');
+    processPendingLabels();
+
+    expect(native(dialog).attrs.get('accessibility-label')).toBe('Inner');
+  });
+
   it('skips an id Lynx can’t find, and an element with no wrapper', () => {
     const bare = makeEl('text');
     // An id no wrapper was registered under, in this test or an earlier one.

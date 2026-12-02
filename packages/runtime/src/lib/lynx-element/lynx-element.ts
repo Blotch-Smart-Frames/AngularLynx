@@ -2921,9 +2921,8 @@ export class LynxElement implements BaseLynxElement {
 
   /**
    * The text of the elements `ids` names, in its order, as a browser names
-   * an element from its `aria-labelledby`: each one's own `aria-label` (or
-   * an `<img>`'s `alt`), or else its text (see #textOf). An id that no
-   * element in the page has adds nothing.
+   * an element from its `aria-labelledby`: each one's text alternative (see
+   * #alternativeOf). An id that no element in the page has adds nothing.
    *
    * The page finds them by id as Lynx's `__QuerySelector` does, which reads
    * `#id` up to the first `#`, `.`, `[`, `>`, `,` or space: an id with one of
@@ -2940,10 +2939,7 @@ export class LynxElement implements BaseLynxElement {
       const element =
         found && LynxElement.#registered(__GetElementUniqueID(found));
       if (!element) continue;
-      const text =
-        element.#aria?.get('aria-label') ??
-        element.#aria?.get('alt') ??
-        LynxElement.#textOf(element);
+      const text = LynxElement.#alternativeOf(element);
       const collapsed = text.replace(/\s+/g, ' ').trim();
       if (collapsed !== '') texts.push(collapsed);
     }
@@ -2951,11 +2947,26 @@ export class LynxElement implements BaseLynxElement {
   }
 
   /**
+   * The text that stands for `element` in a name, as a browser computes it
+   * for an element an `aria-labelledby` names and for each element under it:
+   * its own `aria-label` (or an `<img>`'s `alt`), or else its text (see
+   * #textOf). An `aria-labelledby` of its own isn't followed.
+   */
+  static #alternativeOf(element: LynxElement): string {
+    return (
+      element.#aria?.get('aria-label') ??
+      element.#aria?.get('alt') ??
+      LynxElement.#textOf(element)
+    );
+  }
+
+  /**
    * The text in `element`, as a screen reader reads it: its runs, a
    * `<text>`'s lone text (see #loneText) and a static block's texts (see
    * #staticBlock), joined as they're drawn: the runs of one `<text>` run on,
    * and the texts of separate elements are separate words. A `<text>` with
-   * none of those draws its own `text` attribute (`<text text="…">`).
+   * none of those draws its own `text` attribute (`<text text="…">`). An
+   * element under it is read by its text alternative (see #alternativeOf).
    */
   static #textOf(element: LynxElement): string {
     if (element.tagName === 'raw-text') return element.#rawText ?? '';
@@ -2970,7 +2981,7 @@ export class LynxElement implements BaseLynxElement {
       texts.push(staticBlockText(element.#staticBlock.block, inText));
     }
     for (const child of element.#children ?? NO_CHILDREN) {
-      texts.push(LynxElement.#textOf(child));
+      texts.push(LynxElement.#alternativeOf(child));
     }
     return texts.join(inText ? '' : ' ');
   }

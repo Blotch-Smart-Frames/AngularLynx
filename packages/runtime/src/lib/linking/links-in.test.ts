@@ -51,6 +51,9 @@ const stubHost = (
         ? (opts.emitter ?? {
             addListener: (event: string, fn: () => void) =>
               (listeners[event] = fn),
+            removeListener: (event: string, fn: () => void) => {
+              if (listeners[event] === fn) delete listeners[event];
+            },
           })
         : undefined,
   });
@@ -319,6 +322,54 @@ describe('LynxLinking, links to the app', () => {
       await settle();
 
       expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the links in the shell once its injector is destroyed, for the next app to take', async () => {
+      stubHost();
+      const handler = vi.fn();
+      start().onURL(handler);
+      await settle();
+      // An event that reaches the old listener before it's taken off.
+      const stale = listeners['angularLynxURL']!;
+      TestBed.resetTestingModule();
+
+      waiting.push('myapp://orders/1');
+      stale();
+      await settle();
+
+      expect(handler).not.toHaveBeenCalled();
+      expect(takeURLs).toHaveBeenCalledTimes(1);
+      expect(waiting).toEqual(['myapp://orders/1']);
+      const next = vi.fn();
+      start().onURL(next);
+      await settle();
+      expect(next).toHaveBeenCalledWith('myapp://orders/1');
+    });
+
+    it("takes its listener off the shell's event once its injector is destroyed", async () => {
+      stubHost();
+      start().onURL(vi.fn());
+      await settle();
+      expect(listeners['angularLynxURL']).toBeDefined();
+
+      TestBed.resetTestingModule();
+      await settle();
+
+      // The emitter, and the relay to it, no longer keep the old service.
+      expect(listeners['angularLynxURL']).toBeUndefined();
+    });
+
+    it('starts no listener once its injector is destroyed', async () => {
+      const addListener = vi.fn();
+      stubHost({ emitter: { addListener } });
+      const linking = start();
+      TestBed.resetTestingModule();
+
+      linking.onURL(vi.fn());
+      await settle();
+
+      expect(addListener).not.toHaveBeenCalled();
+      expect(takeURLs).not.toHaveBeenCalled();
     });
   });
 });

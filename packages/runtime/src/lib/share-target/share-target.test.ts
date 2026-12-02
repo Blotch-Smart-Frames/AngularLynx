@@ -47,6 +47,9 @@ const stubHost = (opts: { module?: object; emitter?: object | null } = {}) => {
         ? (opts.emitter ?? {
             addListener: (event: string, fn: () => void) =>
               (listeners[event] = fn),
+            removeListener: (event: string, fn: () => void) => {
+              if (listeners[event] === fn) delete listeners[event];
+            },
           })
         : undefined,
   });
@@ -357,6 +360,19 @@ describe('LynxShareTarget', () => {
     start().onShare(next);
     await settle();
     expect(next.mock.calls[0]![0].text).toBe('for the next app');
+  });
+
+  it("takes its listener off the shell's event once its injector is destroyed", async () => {
+    stubHost();
+    start();
+    await settle();
+    expect(listeners['angularLynxShare']).toBeDefined();
+
+    TestBed.resetTestingModule();
+    await settle();
+
+    // The emitter, and the relay to it, no longer keep the old service.
+    expect(listeners['angularLynxShare']).toBeUndefined();
   });
 
   it('takes again while the shell says more shares are left', async () => {

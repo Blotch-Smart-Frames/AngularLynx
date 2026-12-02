@@ -36,6 +36,7 @@ type TakeResult = { readonly shortcuts?: readonly LynxShortcut[] };
 
 type GlobalEventEmitter = {
   addListener(name: string, listener: () => void): unknown;
+  removeListener(name: string, listener: () => void): unknown;
 };
 
 /**
@@ -103,6 +104,14 @@ export class LynxShortcuts {
   readonly #unhandled = new Map<string, LynxShortcut[]>();
   readonly #navigate = inject(SHORTCUT_NAVIGATE, { optional: true });
   readonly #errorHandler = inject(ErrorHandler);
+  /**
+   * Set once the injector that made the service is destroyed, such as when
+   * the testing library renders another app, or a host starts the app again
+   * in the same LynxView. A take after that would hand the shell's shortcuts
+   * to this service, whose handlers are gone, rather than leave them for the
+   * next app's.
+   */
+  #destroyed = false;
 
   constructor() {
     // The shell keeps each shortcut until it's taken, and sends the event
@@ -117,12 +126,27 @@ export class LynxShortcuts {
       inject(LynxNativeModule).getJSModule<GlobalEventEmitter>(
         'GlobalEventEmitter',
       );
-    void Promise.resolve()
-      .then(() => emitter?.addListener(SHORTCUT_EVENT, () => void this.#take()))
+    const listener = () => void this.#take();
+    const added = Promise.resolve().then(() =>
+      emitter?.addListener(SHORTCUT_EVENT, listener),
+    );
+    void added
       .catch(() => {
         // Without a background thread there are no global events to hear.
       })
       .then(() => this.#take());
+    inject(DestroyRef).onDestroy(() => {
+      this.#destroyed = true;
+      // Taken off too, so the emitter, and the relay that keeps the listener
+      // for it, let go of this service. The same function reaches the one
+      // that was added. An event sent before it's gone finds the service
+      // destroyed, and takes nothing.
+      void added
+        .then(() => emitter?.removeListener(SHORTCUT_EVENT, listener))
+        .catch(() => {
+          // Without a background thread nothing was added.
+        });
+    });
   }
 
   /**
@@ -187,6 +211,7 @@ export class LynxShortcuts {
    * Asks the shell for the shortcuts that ran since the last time.
    */
   async #take(): Promise<void> {
+    if (this.#destroyed) return;
     let result: TakeResult | undefined;
     try {
       // The module answers through a callback on the background thread,

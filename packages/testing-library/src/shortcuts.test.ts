@@ -94,6 +94,18 @@ describe('LynxShortcuts under the testing library', () => {
     expect(screen.getByText('Photos')).toBeInTheDocument();
   });
 
+  it('gives a shortcut to the app rendered last, not to one it replaced', async () => {
+    await render(Feed);
+    await settle();
+    await render(Feed);
+    await settle();
+
+    runShortcut('refresh');
+    await settle();
+
+    expect(screen.getByText('Refreshed 1 times')).toBeInTheDocument();
+  });
+
   // Runs after the earlier tests' reset(), which gives the background thread
   // new globals, and with them a new module.
   it('starts each test with no shortcut waiting', async () => {

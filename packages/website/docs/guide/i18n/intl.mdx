@@ -65,6 +65,8 @@ It leaves out:
 - **Code behind a feature check:** in a file that tests for `Intl` (`typeof Intl !== 'undefined'`, `'Intl' in globalThis`), or for one of its APIs (`typeof Intl.PluralRules === 'function'`), it reports nothing for what the file checks.
 - **Calls whose arguments are variables,** such as `n.toLocaleString(locale, options)`, since the build can't tell what they hold.
 - **Angular's pipes,** which don't use `Intl` (see [Angular's pipes](#angulars-pipes)), and the web preview, whose browser has `Intl`.
+- **`toLocaleString()` with only a locale, once the build adds `NumberFormat` or `DateTimeFormat`.** The build can't tell whether it's called on a date or a number, so either counts for it, including a `NumberFormat` added for another entry: `RelativeTimeFormat` and `DateTimeFormat` add it (see [what each entry adds](#what-each-entry-adds)). With only `NumberFormat` or `RelativeTimeFormat` listed, `date.toLocaleString('de-DE')` isn't reported, and on the device it still formats the date the fixed way. If you format dates like that, add `DateTimeFormat` too.
+- **Everything, in a build with Rsbuild's persistent cache** (`performance.buildCache`). The build doesn't read a cached module again, so rather than report only the modules that changed, it reports nothing, even with `"intlChecks": "error"`. Turn the cache off for a build you rely on the check for, such as a release.
 
 A package's file counts when it's in the bundle, even if your app never calls the function in it that uses `Intl`. If the code never runs on a phone, turn the check off.
 
@@ -79,7 +81,7 @@ The `intlChecks` build option sets how the build reports them:
 ```
 
 - **`"warning"`**, the default: prints them, and the build passes.
-- **`"error"`**: fails the build.
+- **`"error"`**: fails the build. A build with Rsbuild's persistent cache isn't checked (see above).
 - **`"off"`**: prints nothing.
 
 Without the Angular CLI, pass `pluginAngularLynx({ intlChecks: 'error' })`.

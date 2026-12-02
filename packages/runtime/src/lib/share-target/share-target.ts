@@ -79,6 +79,7 @@ type TakeResult = {
 
 type GlobalEventEmitter = {
   addListener(name: string, listener: () => void): unknown;
+  removeListener(name: string, listener: () => void): unknown;
 };
 
 /**
@@ -145,9 +146,9 @@ export class LynxShareTarget {
   readonly #errorHandler = inject(ErrorHandler);
   /**
    * Set once the injector that made the service is destroyed, such as when
-   * the testing library renders another app. The global event's listener
-   * can't be taken off (the relay keeps its callback), so it stays, and this
-   * keeps it from taking shares from the shell that the new app's service
+   * the testing library renders another app. It keeps the global event's
+   * listener, which an event sent before the listener is taken off still
+   * reaches, from taking shares from the shell that the new app's service
    * should get.
    */
   #destroyed = false;
@@ -164,9 +165,6 @@ export class LynxShareTarget {
   #again = false;
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-    });
     // The shell keeps each share until it's taken, and sends the event when
     // one arrives. Listening before the first take means none is missed:
     // one that arrives in between is taken by whichever call comes next, and
@@ -179,12 +177,26 @@ export class LynxShareTarget {
       inject(LynxNativeModule).getJSModule<GlobalEventEmitter>(
         'GlobalEventEmitter',
       );
-    void Promise.resolve()
-      .then(() => emitter?.addListener(SHARE_EVENT, () => void this.#take()))
+    const listener = () => void this.#take();
+    const added = Promise.resolve().then(() =>
+      emitter?.addListener(SHARE_EVENT, listener),
+    );
+    void added
       .catch(() => {
         // Without a background thread there are no global events to hear.
       })
       .then(() => this.#take());
+    inject(DestroyRef).onDestroy(() => {
+      this.#destroyed = true;
+      // Taken off too, so the emitter, and the relay that keeps the listener
+      // for it, let go of this service. The same function reaches the one
+      // that was added.
+      void added
+        .then(() => emitter?.removeListener(SHARE_EVENT, listener))
+        .catch(() => {
+          // Without a background thread nothing was added.
+        });
+    });
   }
 
   /**

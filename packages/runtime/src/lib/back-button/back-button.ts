@@ -44,6 +44,7 @@ type ShellModule = {
 
 type GlobalEventEmitter = {
   addListener(name: string, listener: (...args: any[]) => void): unknown;
+  removeListener(name: string, listener: (...args: any[]) => void): unknown;
 };
 
 /** What a handler registered with {@link LynxBackButton.on} is. */
@@ -131,6 +132,13 @@ export class LynxBackButton {
   readonly #gestures = inject(BackGestures);
   /** What follows the back gesture in progress, if anything does. */
   #follower: BackGestureFollower | null = null;
+  /**
+   * Set once the injector that made the service is destroyed, such as when
+   * the testing library renders another app, or a host starts the app again
+   * in the same LynxView. A press after that is the next app's: this
+   * service's handlers and router are gone with the app.
+   */
+  #destroyed = false;
 
   constructor() {
     const modules = inject(LynxNativeModule);
@@ -153,16 +161,30 @@ export class LynxBackButton {
 
     const emitter =
       modules.getJSModule<GlobalEventEmitter>('GlobalEventEmitter');
-    Promise.resolve()
-      .then(() => {
-        emitter?.addListener(BACK_EVENT, () => this.#press());
-        emitter?.addListener(BACK_GESTURE_EVENT, (event?: BackGestureEvent) =>
-          this.#gesture(event),
-        );
-      })
-      .catch(() => {
-        // Without a background thread there are no global events to hear.
-      });
+    const press = () => this.#press();
+    const gesture = (event?: BackGestureEvent) => this.#gesture(event);
+    const added = Promise.resolve().then(() => {
+      emitter?.addListener(BACK_EVENT, press);
+      emitter?.addListener(BACK_GESTURE_EVENT, gesture);
+    });
+    void added.catch(() => {
+      // Without a background thread there are no global events to hear.
+    });
+    inject(DestroyRef).onDestroy(() => {
+      this.#destroyed = true;
+      // Taken off too, so the emitter, and the relay that keeps the listeners
+      // for it, let go of this service. The same functions reach the ones
+      // that were added. An event sent before they're gone finds the service
+      // destroyed, and does nothing.
+      void added
+        .then(() => {
+          emitter?.removeListener(BACK_EVENT, press);
+          emitter?.removeListener(BACK_GESTURE_EVENT, gesture);
+        })
+        .catch(() => {
+          // Without a background thread nothing was added.
+        });
+    });
   }
 
   /**
@@ -205,6 +227,7 @@ export class LynxBackButton {
   }
 
   #gesture(event: BackGestureEvent | undefined): void {
+    if (this.#destroyed) return;
     try {
       switch (event?.phase) {
         case 'started':
@@ -236,6 +259,7 @@ export class LynxBackButton {
   }
 
   #press(): void {
+    if (this.#destroyed) return;
     const handlers = this.#handlers();
     const follower = this.#follower;
     this.#follower = null;

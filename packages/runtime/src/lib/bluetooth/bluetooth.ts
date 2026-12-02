@@ -317,6 +317,7 @@ type NativeEvent =
 
 type GlobalEventEmitter = {
   addListener(name: string, listener: (event: NativeEvent) => void): unknown;
+  removeListener(name: string, listener: (event: NativeEvent) => void): unknown;
 };
 
 const toError = (code: string, message: string | undefined): BluetoothError =>
@@ -669,6 +670,13 @@ export class LynxBluetooth {
   readonly #connecting = new Map<string, Promise<BluetoothConnection>>();
   #scan?: Scan;
   #scans = 0;
+  /**
+   * Set once the injector that made the service is destroyed, such as when
+   * the testing library renders another app, or a host starts the app again
+   * in the same LynxView. An event after that is the next app's: this
+   * service's state, scans and connections are gone with the app.
+   */
+  #destroyed = false;
 
   constructor() {
     // On the main thread, where Angular runs, the emitter is a proxy whose
@@ -678,14 +686,27 @@ export class LynxBluetooth {
       inject(LynxNativeModule).getJSModule<GlobalEventEmitter>(
         'GlobalEventEmitter',
       );
-    void Promise.resolve()
-      .then(() =>
-        emitter?.addListener(BLUETOOTH_EVENT, (event) => this.#receive(event)),
-      )
+    const listener = (event: NativeEvent) => this.#receive(event);
+    const added = Promise.resolve().then(() =>
+      emitter?.addListener(BLUETOOTH_EVENT, listener),
+    );
+    void added
       .catch(() => {
         // Without a background thread there are no global events to hear.
       })
       .then(() => this.#readState(true));
+    inject(DestroyRef).onDestroy(() => {
+      this.#destroyed = true;
+      // Taken off too, so the emitter, and the relay that keeps the listener
+      // for it, let go of this service. The same function reaches the one
+      // that was added. An event sent before it's gone finds the service
+      // destroyed, and does nothing.
+      void added
+        .then(() => emitter?.removeListener(BLUETOOTH_EVENT, listener))
+        .catch(() => {
+          // Without a background thread nothing was added.
+        });
+    });
     // The shells send `state` events only for the adapter turning on and
     // off. A permission granted in Settings, which an app sends the person
     // to with LynxLinking.openAppSettings(), sends nothing on Android, so the
@@ -840,6 +861,7 @@ export class LynxBluetooth {
   }
 
   #receive(event: NativeEvent): void {
+    if (this.#destroyed) return;
     switch (event.type) {
       case 'state':
         this.#setState(toState(event.state));

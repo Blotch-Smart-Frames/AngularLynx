@@ -78,6 +78,11 @@ const stubEmitter = () =>
             addListener: (event: string, fn: Listener) => {
               if (event === 'angularLynxGeolocation') listener = fn;
             },
+            removeListener: (event: string, fn: Listener) => {
+              if (event === 'angularLynxGeolocation' && listener === fn) {
+                listener = undefined;
+              }
+            },
           }
         : undefined,
   });
@@ -177,6 +182,32 @@ describe('LynxGeolocation', () => {
       const { geolocation } = await create();
       send({ type: 'state', state: 'off' });
       expect(geolocation.state()).toBe('off');
+    });
+
+    it('does nothing on an event that reaches its listener once its injector is destroyed', async () => {
+      stubModule({ getState: { state: 'precise' } });
+      stubEmitter();
+      const { geolocation } = await create();
+      // An event that reaches the old listener before it's taken off.
+      const stale = listener!;
+      TestBed.resetTestingModule();
+
+      stale({ type: 'state', state: 'off' });
+
+      expect(geolocation.state()).toBe('precise');
+    });
+
+    it("takes its listener off the shell's event once its injector is destroyed", async () => {
+      stubModule();
+      stubEmitter();
+      await create();
+      expect(listener).toBeDefined();
+
+      TestBed.resetTestingModule();
+      await settle();
+
+      // The emitter, and the relay to it, no longer keep the old service.
+      expect(listener).toBeUndefined();
     });
 
     it('reads the state again when the app comes back to the foreground', async () => {
@@ -913,6 +944,32 @@ describe('LynxGeolocation', () => {
       answerFirst({ state: 'denied' });
       await settle();
       expect(geolocation.state()).toBe('precise');
+    });
+
+    it('does nothing on an event that reaches its listener once its injector is destroyed', async () => {
+      stubModule({ getState: { state: 'precise' } });
+      stubEmitter();
+      const { geolocation } = await create();
+      // An event that reaches the old listener before it's taken off.
+      const stale = listener!;
+      TestBed.resetTestingModule();
+
+      stale({ type: 'state', state: 'off' });
+
+      expect(geolocation.state()).toBe('precise');
+    });
+
+    it("takes its listener off the shell's event once its injector is destroyed", async () => {
+      stubModule();
+      stubEmitter();
+      await create();
+      expect(listener).toBeDefined();
+
+      TestBed.resetTestingModule();
+      await settle();
+
+      // The emitter, and the relay to it, no longer keep the old service.
+      expect(listener).toBeUndefined();
     });
 
     it('reads the state again when the app comes back to the foreground', async () => {

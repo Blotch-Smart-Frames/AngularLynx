@@ -234,7 +234,9 @@ const STATES: ReadonlySet<string> = new Set<PlaybackStatus['state']>([
   'ended',
 ]);
 
-/** A number of seconds the host sent, or 0 for anything else. */
+/**
+ * A number of seconds the host sent, or 0 for anything else.
+ */
 const seconds = (value: unknown): number => {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? number : 0;
@@ -387,7 +389,9 @@ const currentDestroyRef = (): DestroyRef | null => {
   }
 };
 
-/** Ignores a rejection nobody waits for, such as a pause() the host refused. */
+/**
+ * Ignores a rejection nobody waits for, such as a pause() the host refused.
+ */
 const ignore = (): void => {};
 
 /**
@@ -555,7 +559,9 @@ export class LynxAudioPlayer {
     await this.#host.play();
   }
 
-  /** Pauses playback. Does nothing with nothing loaded. */
+  /**
+   * Pauses playback. Does nothing with nothing loaded.
+   */
   pause(): void {
     if (this.#track() === undefined) return;
     this.#host.pause().catch(ignore);

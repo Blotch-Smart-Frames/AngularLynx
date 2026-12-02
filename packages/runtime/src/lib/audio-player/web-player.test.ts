@@ -20,7 +20,9 @@ import { browserHost, webPlayerHost } from './web-player';
 
 type Handler = ((details: { seekTime?: number }) => void) | null;
 
-/** Stands in for the page's `<audio>` element. */
+/**
+ * Stands in for the page's `<audio>` element.
+ */
 class FakeAudio {
   src = '';
   preload = '';
@@ -58,7 +60,9 @@ class FakeAudio {
   emit(type: string): void {
     for (const listener of this.listeners.get(type) ?? []) listener();
   }
-  /** What the browser does once it has the file's metadata. */
+  /**
+   * What the browser does once it has the file's metadata.
+   */
   ready(duration: number): void {
     this.duration = duration;
     this.readyState = 4;

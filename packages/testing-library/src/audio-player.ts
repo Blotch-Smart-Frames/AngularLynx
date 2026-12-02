@@ -121,7 +121,9 @@ const positionOf = (loaded: Loaded): number =>
 const stateOf = (loaded: Loaded): FakeAudioPlaybackInfo['state'] =>
   loaded.ended ? 'ended' : loaded.since === undefined ? 'paused' : 'playing';
 
-/** The loaded track's status, counted as the shells count each one. */
+/**
+ * The loaded track's status, counted as the shells count each one.
+ */
 const statusOf = (module: FakeAudioPlayerModule, loaded: Loaded) => {
   module.seq++;
   return {
@@ -133,7 +135,9 @@ const statusOf = (module: FakeAudioPlayerModule, loaded: Loaded) => {
   };
 };
 
-/** Sends the loaded track's status, as the shells do when it changes. */
+/**
+ * Sends the loaded track's status, as the shells do when it changes.
+ */
 const sendStatus = (module: FakeAudioPlayerModule, loaded: Loaded): void =>
   emit({ type: 'status', ...statusOf(module, loaded) });
 
@@ -157,7 +161,9 @@ export const installAudioPlayerModule = (threadGlobals: {
     clearInterval(module.timer);
     module.timer = undefined;
   };
-  /** Holds the track where it is, ended or paused. */
+  /**
+   * Holds the track where it is, ended or paused.
+   */
   const hold = (loaded: Loaded) => {
     loaded.position = positionOf(loaded);
     loaded.since = undefined;

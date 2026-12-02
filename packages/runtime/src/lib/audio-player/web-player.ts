@@ -117,7 +117,9 @@ export const webPlayerHost = (
   return web ? browserHost(web, remote) : undefined;
 };
 
-/** What an `<audio>` element's MediaError means for the app. */
+/**
+ * What an `<audio>` element's MediaError means for the app.
+ */
 const mediaError = (error: WebAudio['error']): AudioPlayerError => {
   const message = error?.message;
   switch (error?.code) {

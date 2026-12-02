@@ -297,7 +297,6 @@ export const iosGenerator: PlatformGenerator = {
     writeFileSync(
       path.join(dir, IOS_PRIVACY_MANIFEST),
       privacyManifest(
-        app,
         IOS_REQUIRED_REASONS.map(({ file }) => file).filter((file) =>
           existsSync(path.join(dir, file)),
         ),
@@ -412,17 +411,15 @@ const REQUIRED_REASON_CATEGORIES: readonly RequiredReasonCategory[] = [
 
 /**
  * App/PrivacyInfo.xcprivacy: the reasons for the required-reason APIs that
- * `sources` (the files of {@link IOS_REQUIRED_REASONS} the app keeps) call,
- * and whether the app tracks.
+ * `sources` (the files of {@link IOS_REQUIRED_REASONS} the app keeps) call.
  *
- * An app that asks to track (`permissions.tracking`) declares
- * `NSPrivacyTracking`. It declares no collected data: that's the app's own to
- * describe, in App Store Connect.
+ * It declares no tracking, even with `permissions.tracking`: Apple requires
+ * `NSPrivacyTrackingDomains` with `NSPrivacyTracking` true, and the build
+ * doesn't know the domains an app tracks with. Nor does it declare collected
+ * data. An app that tracks or collects data declares it in an ejected
+ * project's manifest, and in App Store Connect.
  */
-export const privacyManifest = (
-  app: ResolvedApp,
-  sources: readonly string[],
-): string => {
+export const privacyManifest = (sources: readonly string[]): string => {
   const kept = IOS_REQUIRED_REASONS.filter(({ file }) =>
     sources.includes(file),
   );
@@ -439,11 +436,9 @@ export const privacyManifest = (
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
-    "<!-- Written by @blotch/angular-lynx-native from angular.json on every build: the reasons for the required-reason APIs the shell's code calls, and permissions.tracking. -->",
+    "<!-- Written by @blotch/angular-lynx-native on every build: the reasons for the required-reason APIs the shell's code calls. Tracking and its domains, and the data the app collects, are the app's to declare, in an ejected project. -->",
     '<plist version="1.0">',
     '<dict>',
-    '\t<key>NSPrivacyTracking</key>',
-    app.permissions.tracking ? '\t<true/>' : '\t<false/>',
     '\t<key>NSPrivacyAccessedAPITypes</key>',
     '\t<array>',
     ...categories.flatMap(({ category, reasons }) => [

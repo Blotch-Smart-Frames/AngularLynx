@@ -45,7 +45,6 @@ import {
   iosGenerator,
   LOCAL_NETWORK_REASON,
   mergeEntitlements,
-  privacyManifest,
   shareActivationRule,
   shareExtensionEntitlementsPlist,
   shareExtensionPlistEntries,
@@ -1951,16 +1950,14 @@ describe('the privacy manifest', () => {
     ).not.toContain('PrivacyInfo');
   });
 
-  it("declares the shell's user defaults, and no tracking, for an app with every option left out", () => {
+  it("declares the shell's user defaults for an app with every option left out", () => {
     expect(generate()).toBe(
       [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
-        "<!-- Written by @blotch/angular-lynx-native from angular.json on every build: the reasons for the required-reason APIs the shell's code calls, and permissions.tracking. -->",
+        "<!-- Written by @blotch/angular-lynx-native on every build: the reasons for the required-reason APIs the shell's code calls. Tracking and its domains, and the data the app collects, are the app's to declare, in an ejected project. -->",
         '<plist version="1.0">',
         '<dict>',
-        '\t<key>NSPrivacyTracking</key>',
-        '\t<false/>',
         '\t<key>NSPrivacyAccessedAPITypes</key>',
         '\t<array>',
         '\t\t<dict>',
@@ -2002,17 +1999,15 @@ describe('the privacy manifest', () => {
     }
   });
 
-  it('declares tracking from permissions.tracking', () => {
+  it('leaves tracking out, even with permissions.tracking, as it has no domains to list', () => {
+    // Apple: with NSPrivacyTracking true "you need to provide a list of
+    // internet domains in NSPrivacyTrackingDomains", which the build can't
+    // know. A tracking app declares both in an ejected project.
     expect(
-      privacyManifest(
-        app({
-          permissions: { tracking: 'Shows you ads that match your interests' },
-        }),
-        IOS_REQUIRED_REASONS.map(({ file }) => file),
-      ),
-    ).toMatch(
-      /<key>NSPrivacyTracking<\/key>\n\t<true\/>\n\t<key>NSPrivacyAccessedAPITypes<\/key>/,
-    );
+      generate({
+        permissions: { tracking: 'Shows you ads that match your interests' },
+      }),
+    ).not.toContain('NSPrivacyTracking');
   });
 
   it('lists every shell source that calls a required-reason API, with its category', () => {

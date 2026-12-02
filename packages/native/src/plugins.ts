@@ -1214,7 +1214,7 @@ export const checkIosResources = (
         // Renaming it, as the message below says for other files, would
         // leave it unread: Apple reads only PrivacyInfo.xcprivacy.
         throw new NativeConfigError(
-          `The native plugin file ${file} is a privacy manifest, and the app has one already, which the build writes (App/PrivacyInfo.xcprivacy). A plugin's Swift is compiled into the app, so App Store Connect reads its required reasons from the app's manifest, which the build doesn't merge plugins' into: take the file out of the plugin, eject the iOS project (ng generate @blotch/angular-lynx:eject) and add its reasons to ios/App/PrivacyInfo.xcprivacy.`,
+          `The native plugin file ${file} is a privacy manifest, and the app has one already, which the build writes (App/PrivacyInfo.xcprivacy). A plugin's Swift is compiled into the app, so App Store Connect reads its privacy declarations from the app's manifest, which the build doesn't merge plugins' into: take the file out of the plugin, eject the iOS project (ng generate @blotch/angular-lynx:eject) and add everything the plugin's manifest declares (required reasons, tracking and its domains, collected data types) to ios/App/PrivacyInfo.xcprivacy.`,
         );
       } else if (root === undefined || other.root !== root) {
         throw new NativeConfigError(

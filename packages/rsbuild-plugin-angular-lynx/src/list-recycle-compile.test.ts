@@ -57,6 +57,18 @@ describe('<list recycle> copies compiled by Angular', () => {
   const file = (name: string) => path.join(project, 'src/app', name);
 
   beforeAll(() => {
+    // The copies are checked against LynxListFor's real types, from the
+    // runtime's build, which turbo runs before this package's tests (`test`
+    // depends on `^build`) and a bare `vitest` doesn't.
+    const runtimeTypes = path.join(
+      packageDir,
+      '../runtime/dist/types/blotch-angular-lynx.d.ts',
+    );
+    if (!fs.existsSync(runtimeTypes)) {
+      throw new Error(
+        'This test compiles against @blotch/angular-lynx as built. Build it first (npx turbo run build --filter=@blotch/angular-lynx), or run the tests through turbo, which does.',
+      );
+    }
     fs.mkdirSync(path.join(packageDir, '.angular'), { recursive: true });
     project = fs.mkdtempSync(
       path.join(packageDir, '.angular', 'list-recycle-'),
@@ -123,7 +135,7 @@ export const app = [Contacts, Gallery];
   });
 
   afterAll(() => {
-    fs.rmSync(project, { recursive: true, force: true });
+    if (project) fs.rmSync(project, { recursive: true, force: true });
   });
 
   it('compiles each copy, and puts what Angular says of it on its original', async () => {

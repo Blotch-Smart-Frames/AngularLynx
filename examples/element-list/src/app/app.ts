@@ -6,7 +6,7 @@ import {
 import { type Item, Row, rows } from './row';
 
 /** How the list builds its rows. */
-type Mode = 'list-for' | 'for';
+type Mode = 'recycle' | 'list-for' | 'for';
 
 const ITEM_COUNT = 1000;
 
@@ -20,16 +20,26 @@ const ITEM_COUNT = 1000;
         List Element
       </text>
       <text class="mb-4 text-[13px] text-zinc-500">
-        A virtualized list of {{ items().length }} items. *lynxListFor builds a
-        row only when the list asks for it and reuses the rows scrolled away;
-        &#64;for builds them all up front.
+        A virtualized list of {{ items().length }} items. In a &lt;list
+        recycle&gt;, &#64;for builds a row only when the list asks for it and
+        reuses the rows scrolled away, as *lynxListFor does; in a plain
+        &lt;list&gt;, &#64;for builds them all up front.
       </text>
 
       <view class="mb-3 flex-row rounded-lg bg-zinc-200 p-1 flex">
         <view
           class="flex-1 items-center rounded-md py-1.5"
+          [class.bg-white]="mode() === 'recycle'"
+          (click)="show('recycle')"
+        >
+          <text class="text-[13px] font-semibold text-zinc-900"
+            >&lt;list recycle&gt;</text
+          >
+        </view>
+        <view
+          class="flex-1 items-center rounded-md py-1.5"
           [class.bg-white]="mode() === 'list-for'"
-          (bindtap)="show('list-for')"
+          (click)="show('list-for')"
         >
           <text class="text-[13px] font-semibold text-zinc-900"
             >*lynxListFor</text
@@ -38,7 +48,7 @@ const ITEM_COUNT = 1000;
         <view
           class="flex-1 items-center rounded-md py-1.5"
           [class.bg-white]="mode() === 'for'"
-          (bindtap)="show('for')"
+          (click)="show('for')"
         >
           <text class="text-[13px] font-semibold text-zinc-900">&#64;for</text>
         </view>
@@ -51,13 +61,13 @@ const ITEM_COUNT = 1000;
         <view class="flex-row flex">
           <view
             class="mr-2 rounded-lg bg-zinc-200 px-3 py-1.5"
-            (bindtap)="shuffle()"
+            (click)="shuffle()"
           >
             <text class="text-[13px] font-semibold text-zinc-900">Shuffle</text>
           </view>
           <view
             class="rounded-lg bg-indigo-500 px-3 py-1.5"
-            (bindtap)="addItem()"
+            (click)="addItem()"
           >
             <text class="text-[13px] font-semibold text-white">+ Add</text>
           </view>
@@ -67,7 +77,22 @@ const ITEM_COUNT = 1000;
       <view
         class="flex-1 flex-col rounded-t-xl border border-zinc-200 bg-white px-4 flex overflow-hidden"
       >
-        @if (mode() === 'list-for') {
+        @if (mode() === 'recycle') {
+          <list
+            recycle
+            list-type="single"
+            scroll-orientation="vertical"
+            class="flex-1"
+            (bindlayoutcomplete)="laidOut()"
+            (bindscroll)="scrolled()"
+          >
+            @for (item of items(); track item.id) {
+              <list-item [estimated-main-axis-size-px]="57">
+                <app-row [item]="item" (remove)="remove(item.id)" />
+              </list-item>
+            }
+          </list>
+        } @else if (mode() === 'list-for') {
           <list
             list-type="single"
             scroll-orientation="vertical"
@@ -112,7 +137,7 @@ export class App {
       name: `Item ${i + 1}`,
     })),
   );
-  readonly mode = signal<Mode>('list-for');
+  readonly mode = signal<Mode>('recycle');
   readonly built = signal(0);
   readonly shownIn = signal('…');
 

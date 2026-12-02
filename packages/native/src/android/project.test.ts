@@ -30,6 +30,7 @@ import {
   ANDROID_CONTACTS_SOURCE,
   ANDROID_WIFI_SOURCE,
   ANDROID_GEOLOCATION_SOURCE,
+  ANDROID_AUDIO_PLAYBACK_SERVICE_SOURCE,
   ANDROID_MOTION_SOURCE,
   ANDROID_CRYPTO_SOURCE,
   ANDROID_WEBGL_SOURCES,
@@ -42,6 +43,7 @@ import {
   properties,
   queriesEntries,
   propertyValue,
+  backgroundAudioEntries,
   shareTargetEntries,
   shareTargetStringsXml,
   shortcutStringsXml,
@@ -640,6 +642,60 @@ describe('androidGenerator', () => {
     // The modules around it stay.
     expect(kept).toContain('registerModule(AssetsModule.NAME');
     expect(kept).toContain('setEnableMTSModule(true)');
+  });
+
+  it('keeps the background audio service, declared with its permissions, only in an app with backgroundAudio', () => {
+    const service = path.join(dir, ANDROID_AUDIO_PLAYBACK_SERVICE_SOURCE);
+    const manifestPath = path.join(dir, 'app/src/main/AndroidManifest.xml');
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
+    };
+
+    generate({ backgroundAudio: true });
+    expect(existsSync(service)).toBe(true);
+    const manifest = readFileSync(manifestPath, 'utf8');
+    for (const permission of [
+      'FOREGROUND_SERVICE',
+      'FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+      'WAKE_LOCK',
+    ]) {
+      expect(manifest).toContain(
+        `<uses-permission android:name="android.permission.${permission}" />`,
+      );
+    }
+    // The service belongs to <application>, and the permissions to
+    // <manifest>.
+    expect(
+      manifest.indexOf('android:name=".AudioPlaybackService"'),
+    ).toBeGreaterThan(manifest.indexOf('<application'));
+    expect(manifest.indexOf('FOREGROUND_SERVICE')).toBeLessThan(
+      manifest.indexOf('<application'),
+    );
+
+    generate({});
+    expect(existsSync(service)).toBe(false);
+    const without = readFileSync(manifestPath, 'utf8');
+    expect(without).not.toContain('android:name=".AudioPlaybackService"');
+    expect(without).not.toContain('FOREGROUND_SERVICE');
+    expect(without).not.toContain('WAKE_LOCK');
+    // The player itself is in every app.
+    expect(
+      readFileSync(
+        path.join(
+          dir,
+          'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+        ),
+        'utf8',
+      ),
+    ).toContain('registerModule(AudioPlayerModule.NAME');
   });
 
   it('keeps the motion module and its registration only in an app with motion', () => {
@@ -1694,6 +1750,7 @@ describe('androidGenerator.leaveOut', () => {
     shareTarget: { mimeTypes: ['text/plain'] },
     wifi: { join: true },
     motion: true,
+    backgroundAudio: true,
   });
   const mainActivity = () =>
     readFileSync(path.join(shell(), 'MainActivity.kt'), 'utf8');
@@ -1860,6 +1917,23 @@ describe('shareTargetEntries', () => {
           '</intent-filter>',
         ])
         .join('\n'),
+    );
+  });
+});
+
+describe('backgroundAudioEntries', () => {
+  it('writes nothing for an app without backgroundAudio', () => {
+    expect(backgroundAudioEntries(app())).toBe('');
+  });
+
+  it('declares the media playback service, not exported', () => {
+    expect(backgroundAudioEntries(app({ backgroundAudio: true }))).toBe(
+      [
+        '<service',
+        '    android:name=".AudioPlaybackService"',
+        '    android:exported="false"',
+        '    android:foregroundServiceType="mediaPlayback" />',
+      ].join('\n'),
     );
   });
 });

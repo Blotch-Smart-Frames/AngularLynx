@@ -495,6 +495,11 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // (ContactPickerModule.kt), which this activity opens. It needs no
             // permission, so every app has it.
             registerModule(ContactPickerModule.NAME, ContactPickerModule::class.java, contactPickerHost)
+            // The player behind LynxAudioPlayer (AudioPlayerModule.kt), which
+            // pauses when this activity leaves the screen, unless the app has
+            // angular.json's backgroundAudio and so AudioPlaybackService. It
+            // needs no permission, so every app has it.
+            registerModule(AudioPlayerModule.NAME, AudioPlayerModule::class.java, this@MainActivity)
             // The document picker behind LynxFilePicker (FilePickerModule.kt),
             // which this activity launches. Only an app with filePicker keeps
             // these lines and the module.

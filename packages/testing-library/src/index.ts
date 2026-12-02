@@ -102,6 +102,14 @@ export type {
   FakeContactsPermission,
 } from './contacts.js';
 export {
+  audioPlayback,
+  failAudioPlayback,
+  interruptAudioPlayback,
+  pressRemoteCommand,
+  setAudioFile,
+} from './audio-player.js';
+export type { FakeAudioFile, FakeAudioPlaybackInfo } from './audio-player.js';
+export {
   audioRecording,
   emitAudioLevel,
   failAudioRecording,

@@ -44,6 +44,7 @@ type ShellModule = {
 
 type GlobalEventEmitter = {
   addListener(name: string, listener: (...args: any[]) => void): unknown;
+  removeListener(name: string, listener: (...args: any[]) => void): unknown;
 };
 
 /** What a handler registered with {@link LynxBackButton.on} is. */
@@ -131,6 +132,13 @@ export class LynxBackButton {
   readonly #gestures = inject(BackGestures);
   /** What follows the back gesture in progress, if anything does. */
   #follower: BackGestureFollower | null = null;
+  /**
+   * Set once the injector that made the service is destroyed, such as when
+   * the testing library renders another app, or a host starts the app again
+   * in the same LynxView. A press after that is the next app's: this
+   * service's handlers and router are gone with the app.
+   */
+  #destroyed = false;
 
   constructor() {
     const modules = inject(LynxNativeModule);
@@ -153,16 +161,43 @@ export class LynxBackButton {
 
     const emitter =
       modules.getJSModule<GlobalEventEmitter>('GlobalEventEmitter');
-    Promise.resolve()
-      .then(() => {
-        emitter?.addListener(BACK_EVENT, () => this.#press());
-        emitter?.addListener(BACK_GESTURE_EVENT, (event?: BackGestureEvent) =>
-          this.#gesture(event),
-        );
-      })
-      .catch(() => {
+    /**
+     * Adds `listener` for `name`, and returns what takes it off. Each
+     * listener is added and taken off on its own: on the main thread each
+     * call returns a promise of its own, so a removal waits for its
+     * listener's addition to land, and a call that fails is caught there
+     * rather than left unhandled, without holding up the other listener.
+     * The removal follows an addition that failed too: the main thread's
+     * relay counts the listener before it sends the addition, and keeps it
+     * until it's taken off.
+     */
+    const listen = (name: string, listener: (...args: any[]) => void) => {
+      const added = Promise.resolve().then(() =>
+        emitter?.addListener(name, listener),
+      );
+      void added.catch(() => {
         // Without a background thread there are no global events to hear.
       });
+      const remove = () => emitter?.removeListener(name, listener);
+      return () =>
+        void added.then(remove, remove).catch(() => {
+          // Without a background thread nothing was added.
+        });
+    };
+    const unlisten = [
+      listen(BACK_EVENT, () => this.#press()),
+      listen(BACK_GESTURE_EVENT, (event?: BackGestureEvent) =>
+        this.#gesture(event),
+      ),
+    ];
+    inject(DestroyRef).onDestroy(() => {
+      this.#destroyed = true;
+      // Taken off too, so the emitter, and the relay that keeps the listeners
+      // for it, let go of this service. The same functions reach the ones
+      // that were added. An event sent before they're gone finds the service
+      // destroyed, and does nothing.
+      for (const off of unlisten) off();
+    });
   }
 
   /**
@@ -205,6 +240,7 @@ export class LynxBackButton {
   }
 
   #gesture(event: BackGestureEvent | undefined): void {
+    if (this.#destroyed) return;
     try {
       switch (event?.phase) {
         case 'started':
@@ -236,6 +272,7 @@ export class LynxBackButton {
   }
 
   #press(): void {
+    if (this.#destroyed) return;
     const handlers = this.#handlers();
     const follower = this.#follower;
     this.#follower = null;

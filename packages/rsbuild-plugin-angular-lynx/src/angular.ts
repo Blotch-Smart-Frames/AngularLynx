@@ -63,6 +63,7 @@ import {
 } from './cross-thread-transform.js';
 import { transformWorklets } from './worklet-transform.js';
 import { foldLoneTexts } from './lone-texts.js';
+import { createRecyclingListCopies } from './list-recycle-copies.js';
 import { foldStaticBlocks } from './static-blocks.js';
 import { createDependencyResolver } from './static-block-dependencies.js';
 import { getAngularCliContext } from './angular-cli-context.js';
@@ -166,7 +167,7 @@ export const applyAngularRules = async (
 
   // The primary project provides shared build config (tsconfig, polyfills,
   // styles, output path).
-  const { buildOptions } = await resolvePrimaryBuild({
+  const { projectName, buildOptions } = await resolvePrimaryBuild({
     workspace,
     basePath,
     pages: pluginOptions.pages,
@@ -263,7 +264,36 @@ export const applyAngularRules = async (
     undefined,
   );
   const tsconfig = buildOptions.tsconfig;
-  const compilation = await createAngularCompilation(false, aot);
+  // Started again when the files compiled in others' place change (see
+  // recyclingLists below), which a compilation reads only when it starts.
+  let compilation = await createAngularCompilation(false, aot);
+  let compiledOnce = false;
+  // Set until a restart has a new compilation: one that failed, say as a
+  // worker died, is owed by the next compile, as the copies it started for
+  // are already recorded and won't report a change again.
+  let restartOwed = false;
+  // The copies written for compiles that threw, such as when a worker died:
+  // the coordinator retries the edits it was given, and the copies made from
+  // them, already written, don't change again to say so.
+  const unreadCopies = new Set<string>();
+  // Copies of the components with a <list recycle>, whose @for the copy
+  // turns into *lynxListFor, compiled in their place (list-recycle-copies.ts).
+  // Under .angular/cache, which `ng new` keeps out of git, and not under
+  // node_modules, whose files TypeScript doesn't emit. A folder per project,
+  // as Angular's own cache has: builds of the workspace's other apps, which
+  // can run at the same time, keep copies and a tsconfig of their own.
+  const recyclingLists = createRecyclingListCopies({
+    basePath,
+    cacheDir: path.join(
+      basePath,
+      '.angular',
+      'cache',
+      'angular-lynx',
+      'recycled-lists',
+      projectName,
+    ),
+    loadCompiler: () => import('@angular/compiler'),
+  });
   // typeScriptFileCache holds the *already-compiled* JS for every TS source
   // emitted by Angular. The rspack loader (api.transform below) reads from here
   // instead of running tsc/esbuild itself — Angular has already done the work
@@ -334,72 +364,146 @@ export const applyAngularRules = async (
   ): Promise<AngularCompileResult> => {
     const fileNames = readProjectFileNames(tsconfig);
 
-    if (changedFiles) {
+    /**
+     * Starts or refreshes the compile. `modified` is what changed since the
+     * last one, for Angular to find the changed templates and stylesheets.
+     */
+    const initializeCompilation = async (
+      modified: ReadonlySet<string> | undefined,
+    ) => {
+      // The app's tsconfig, or one that extends it for the copies (see
+      // recyclingLists.tsconfig).
+      const compiledTsconfig = recyclingLists.tsconfig(tsconfig);
+      try {
+        return await compilation.initialize(
+          compiledTsconfig,
+          {
+            processWebWorker: (workerFile, _containingFile) => {
+              return workerFile;
+            },
+            // A copy's styles as its original's (see recyclingLists): a
+            // budget names the original, and a rebuild of the original
+            // clears their sizes.
+            transformStylesheet: (data, containingFile, ...rest) =>
+              transformStylesheet(
+                data,
+                recyclingLists.originalOf(containingFile) ?? containingFile,
+                ...rest,
+              ),
+            // angular.json's `fileReplacements`: the host resolves each import
+            // of a `replace` file to its `with` file, so the program compiles
+            // and type-checks that one. The bundler is redirected separately
+            // (applyFileReplacements), as in Angular's own builders. With
+            // them, each component with a <list recycle> to its copy, which
+            // the bundler isn't redirected to: the copy's code is served
+            // as the original's.
+            fileReplacements: recyclingLists.fileReplacements(
+              buildOptions.fileReplacements,
+            ),
+            // Angular reads this to find changed templates and stylesheets.
+            modifiedFiles: modified && new Set(modified),
+          },
+          // Angular 22.2 replaced the compiler-options transformer callback with
+          // declarative overrides. `transformCompilerOptions()` in @angular/build
+          // now applies what the callback used to set by hand: noEmitOnError=false,
+          // inlineSources/inlineSourceMap from `sourcemap`, and clearing
+          // sourceMap/mapRoot/sourceRoot so maps stay inline for rspack to consume.
+          {
+            sourcemap: !!sourcemap,
+            preserveSymlinks: false,
+            // Angular takes its basePath from the tsconfig's folder: the
+            // app's, whichever tsconfig the compile reads.
+            basePath: path.dirname(tsconfig),
+            // Do NOT set enableHmr here (it maps to _enableHmr). That flag is for Angular's
+            // esbuild build path: it makes the AOT compiler emit AppComponent_HmrLoad()
+            // functions that call ɵɵgetReplaceMetadataURL(), which constructs
+            // `new URL('...', 'file:///src/...')`. Lynx's URL implementation rejects file://
+            // as a base URL, crashing on startup. Additionally, _enableHmr requires the dev
+            // server to serve Angular's HMR update modules at /__angular_hmr/* endpoints —
+            // infrastructure we don't yet provide. Component-level Angular HMR would need a
+            // custom endpoint in the Lynx dev server and a runtime that applies
+            // templateUpdates from compilation.initialize(). Live reload works without
+            // this: webpack falls back to a full CDP Page.reload when no module calls
+            // module.hot.accept().
+          },
+        );
+      } catch (error) {
+        // Do NOT swallow initialization failures. `compilation.initialize()`
+        // drives Angular's worker pool (piscina), which can reject if a worker
+        // dies under CPU/memory pressure — a real risk in CI where many example
+        // builds run concurrently. When it was swallowed, `#state` was never set
+        // on the AotCompilation, so the later `diagnoseFiles()` call asserted
+        // "Angular compilation must be initialized prior to collecting
+        // diagnostics" — a cryptic message that hid the true cause. Re-throw with
+        // actionable context so the real failure surfaces and the misleading
+        // downstream assertion never runs (the code below depends on a
+        // successful init and is unreachable once we throw here).
+        throw new Error(
+          `Angular compilation failed to initialize for "${tsconfig}". ` +
+            `This often means a compiler worker crashed under resource pressure — ` +
+            `lower NG_BUILD_MAX_WORKERS or reduce parallel build concurrency. ` +
+            `Original error: ${
+              error instanceof Error
+                ? (error.stack ?? error.message)
+                : String(error)
+            }`,
+        );
+      }
+    };
+    /**
+     * A compilation reads `fileReplacements` when it starts, and keeps the
+     * imports it resolved for the files that didn't change.
+     */
+    const restart = async (): Promise<void> => {
+      restartOwed = true;
+      await compilation.close?.();
+      compilation = await createAngularCompilation(false, aot);
+      compiledOnce = false;
+      restartOwed = false;
+    };
+
+    // The copies of the files that changed, and of the components whose
+    // external templates did. The first time, of the tsconfig's own files,
+    // which in an `ng new` app are all of them: the rest are checked once
+    // the compile has found them (below).
+    const recycled = await recyclingLists.update(
+      changedFiles
+        ? [
+            ...changedFiles,
+            ...[...componentResourceDependencies]
+              .filter(([, dependencies]) =>
+                dependencies.some((dependency) => changedFiles.has(dependency)),
+              )
+              .map(([file]) => file),
+          ]
+        : fileNames,
+    );
+    for (const file of recycled.changed) unreadCopies.add(file);
+    const modified =
+      changedFiles && new Set([...changedFiles, ...unreadCopies]);
+    if ((recycled.replacementsChanged || restartOwed) && compiledOnce) {
+      await restart();
+    } else if (modified) {
       // Evicts Angular's cached copies of the changed files. For the default
       // ParallelCompilation this is also the only way to tell its worker what
       // changed; the worker ignores `hostOptions.modifiedFiles` below.
-      await compilation.update?.(new Set(changedFiles));
+      await compilation.update?.(modified);
     }
     writtenStylesheets.clear();
-    let result: Awaited<ReturnType<typeof compilation.initialize>>;
-    try {
-      result = await compilation.initialize(
-        tsconfig,
-        {
-          processWebWorker: (workerFile, _containingFile) => {
-            return workerFile;
-          },
-          transformStylesheet,
-          // angular.json's `fileReplacements`: the host resolves each import
-          // of a `replace` file to its `with` file, so the program compiles
-          // and type-checks that one. The bundler is redirected separately
-          // (applyFileReplacements), as in Angular's own builders.
-          fileReplacements: buildOptions.fileReplacements,
-          // Angular reads this to find changed templates and stylesheets.
-          modifiedFiles: changedFiles && new Set(changedFiles),
-        },
-        // Angular 22.2 replaced the compiler-options transformer callback with
-        // declarative overrides. `transformCompilerOptions()` in @angular/build
-        // now applies what the callback used to set by hand: noEmitOnError=false,
-        // inlineSources/inlineSourceMap from `sourcemap`, and clearing
-        // sourceMap/mapRoot/sourceRoot so maps stay inline for rspack to consume.
-        {
-          sourcemap: !!sourcemap,
-          preserveSymlinks: false,
-          // Do NOT set enableHmr here (it maps to _enableHmr). That flag is for Angular's
-          // esbuild build path: it makes the AOT compiler emit AppComponent_HmrLoad()
-          // functions that call ɵɵgetReplaceMetadataURL(), which constructs
-          // `new URL('...', 'file:///src/...')`. Lynx's URL implementation rejects file://
-          // as a base URL, crashing on startup. Additionally, _enableHmr requires the dev
-          // server to serve Angular's HMR update modules at /__angular_hmr/* endpoints —
-          // infrastructure we don't yet provide. Component-level Angular HMR would need a
-          // custom endpoint in the Lynx dev server and a runtime that applies
-          // templateUpdates from compilation.initialize(). Live reload works without
-          // this: webpack falls back to a full CDP Page.reload when no module calls
-          // module.hot.accept().
-        },
-      );
-    } catch (error) {
-      // Do NOT swallow initialization failures. `compilation.initialize()`
-      // drives Angular's worker pool (piscina), which can reject if a worker
-      // dies under CPU/memory pressure — a real risk in CI where many example
-      // builds run concurrently. When it was swallowed, `#state` was never set
-      // on the AotCompilation, so the later `diagnoseFiles()` call asserted
-      // "Angular compilation must be initialized prior to collecting
-      // diagnostics" — a cryptic message that hid the true cause. Re-throw with
-      // actionable context so the real failure surfaces and the misleading
-      // downstream assertion never runs (the code below depends on a
-      // successful init and is unreachable once we throw here).
-      throw new Error(
-        `Angular compilation failed to initialize for "${tsconfig}". ` +
-          `This often means a compiler worker crashed under resource pressure — ` +
-          `lower NG_BUILD_MAX_WORKERS or reduce parallel build concurrency. ` +
-          `Original error: ${
-            error instanceof Error
-              ? (error.stack ?? error.message)
-              : String(error)
-          }`,
-      );
+    let result = await initializeCompilation(
+      compiledOnce ? modified : undefined,
+    );
+    compiledOnce = true;
+    unreadCopies.clear();
+    // The files the compile found that the tsconfig doesn't list, such as
+    // every component of an app whose tsconfig lists only src/main.ts.
+    const found = await recyclingLists.update(
+      result.referencedFiles.filter((file) => !recyclingLists.hasSeen(file)),
+    );
+    if (found.replacementsChanged) {
+      await restart();
+      result = await initializeCompilation(undefined);
+      compiledOnce = true;
     }
     const { compilerOptions } = result;
     resolveDependencies = createDependencyResolver(
@@ -412,11 +516,16 @@ export const applyAngularRules = async (
       compilerOptions as ts.CompilerOptions,
       buildOptions.fileReplacements,
     );
+    /**
+     * A copy's, as its original's (see recyclingLists).
+     */
+    const originalOf = (file: string): string =>
+      path.normalize(recyclingLists.originalOf(file) ?? file);
     componentResourceDependencies = new Map(
       [...(result.componentResourcesDependencies ?? [])].map(
         ([file, dependencies]) => [
-          path.normalize(file),
-          dependencies.map((dependency) => path.normalize(dependency)),
+          originalOf(file),
+          dependencies.map(originalOf),
         ],
       ),
     );
@@ -432,18 +541,33 @@ export const applyAngularRules = async (
         // transitive template dependencies changed. The cache is therefore
         // additive and survives across builds, which is what makes dev-mode
         // rebuilds fast.
-        const file = path.normalize(filename);
+        //
+        // A file with a copy is compiled as the copy (see recyclingLists):
+        // the copy's code is the file's, and the file's own, when a tsconfig
+        // that includes it compiles it too, isn't used.
+        if (recyclingLists.hasCopy(filename)) continue;
+        const copyFile = recyclingLists.originalOf(filename) && filename;
+        const file = originalOf(filename);
         // Lynx can't add CSS at runtime, so each component's styles leave the
         // compiled code here and ship as CSS files the module imports. The
         // compiler's inline map moves with the edits (see
         // source-map-edits.ts), and goes back inline in the cached code,
         // where transformCompiledModule takes it out again.
-        const emitted = takeSourceMap(
+        let emitted = takeSourceMap(
           typeof contents === 'string'
             ? contents
             : Buffer.from(contents).toString(),
           file,
         );
+        if (copyFile) {
+          const restored = trackSourceMap(emitted.code, emitted.map, (input) =>
+            recyclingLists.restoreEmitted(input, copyFile),
+          );
+          emitted = {
+            code: restored.code,
+            map: recyclingLists.restoreSourceMap(restored.map, copyFile),
+          };
+        }
         let components: ReturnType<
           typeof extractComponentStyles
         >['components'] = [];
@@ -518,6 +642,8 @@ export const applyAngularRules = async (
       ...(await scanTemplatesForCappedTextWithoutEllipsis([
         ...typeScriptFileCache.keys(),
       ])),
+      // Each <list recycle> whose @for stays as Angular compiles it.
+      ...recyclingLists.warnings(),
     ]);
 
     // The classes each file's `animate.enter` and `animate.leave` name, which
@@ -531,18 +657,18 @@ export const applyAngularRules = async (
     // `elementChecks`, leaving out those Lynx's native elements cause in a
     // component that doesn't import LYNX_ELEMENTS (see element-checks.ts).
     angularDiagnostics = sortAngularDiagnostics(
-      await compilation.diagnoseFiles(
-        useTypeChecking
-          ? DiagnosticModes.All
-          : DiagnosticModes.All & ~DiagnosticModes.Semantic,
+      recyclingLists.restoreDiagnostics(
+        await compilation.diagnoseFiles(
+          useTypeChecking
+            ? DiagnosticModes.All
+            : DiagnosticModes.All & ~DiagnosticModes.Semantic,
+        ),
       ),
       elementChecks,
       lynxElementAttributes,
     );
 
-    const inputFiles = result.referencedFiles.map((file) =>
-      path.normalize(file),
-    );
+    const inputFiles = result.referencedFiles.map(originalOf);
     angularInputs = new Set([
       ...inputFiles,
       ...[...componentResourceDependencies.values()].flat(),

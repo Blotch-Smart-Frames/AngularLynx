@@ -385,7 +385,7 @@ describe('the web preview player', () => {
   it('stops: empties the element and the media session', async () => {
     const session = fakeSession();
     const host = browserHost(fakeWindow({ session }) as never, () => {});
-    const { sink: s, statuses } = sink();
+    const { sink: s, statuses, errors } = sink();
     const loaded = host.load(1, TRACK, s);
     const audio = audios[0]!;
     audio.ready(30);
@@ -402,6 +402,8 @@ describe('the web preview player', () => {
     // error after it.
     expect(statuses.length).toBe(reported);
     audio.fail(2);
+    expect(errors).toEqual([]);
+    expect(statuses.length).toBe(reported);
   });
 
   it('stops before anything loaded, without a media session', async () => {

@@ -6572,6 +6572,11 @@ export class LynxElement implements BaseLynxElement {
     }
     this.#markPaintingDead();
     if (jsParent) this.#leftParent(jsParent);
+    // One no insert of the runtime's put in its parent (a hydrated element,
+    // a query's hit) is in no element's #children, so no label read text
+    // through its parent, but an id may find another element now (see
+    // labelTargetsMoved).
+    else labelTargetsMoved = true;
     // Angular destroyed it (see markDestroyed): nothing will put it back.
     if (this.#destroyed) this.#release();
     // Out of the page, where whoever keeps it holds it (a view Angular

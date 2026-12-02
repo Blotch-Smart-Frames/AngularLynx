@@ -34,7 +34,7 @@ import {
 import { LynxDocument } from '../lynx-document';
 import { setPageElementRef } from '../lynx-document/page-ref';
 import {
-  type LynxElement,
+  LynxElement,
   markLabelTargetsMoved,
   markTreeFlushed,
   needsTreeFlush,
@@ -1048,6 +1048,27 @@ describe('aria-labelledby, reading only the labels that may have changed', () =>
     show!(native(list), 1, 0, 2);
     processPendingLabels();
     expect(labelOf(dialog)).toBe('Item');
+  });
+
+  it('looks the ids up again once an element with no JS parent is removed', () => {
+    // A wrapper for an element already in the tree, as LynxHydrateDocument
+    // makes for a server render's: no runtime insert put it in its parent.
+    const box = makeEl('view');
+    box.attrs.set('id', 'box');
+    pageRoot.children.push(box);
+    box.parent = pageRoot;
+    const hydrated = new LynxElement(box as never);
+    hydrated.setAttribute('aria-label', 'Box');
+    const dialog = labeled('box');
+    processPendingLabels();
+    expect(labelOf(dialog)).toBe('Box');
+
+    hydrated.remove();
+    processPendingRemovals();
+    processPendingLabels();
+    processPendingAttributeRemovals();
+
+    expect(labelOf(dialog)).toBeNull();
   });
 });
 

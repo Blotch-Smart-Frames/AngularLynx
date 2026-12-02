@@ -105,6 +105,13 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
   private var interrupted = false
   /// The state the last status said, so a change is sent at once.
   private var lastState = ""
+  /// Whether the lock screen shows a track and the session is this module's:
+  /// what release() lets go of. Not whether an item is loaded: a load that
+  /// fails has already taken the item out.
+  private var showsTrack = false
+  /// Whether the track failed, after which no status is sent: the runtime's
+  /// `error` state stays until a new load.
+  private var hasFailed = false
 
   private var itemObservations: [NSKeyValueObservation] = []
   private var playerObservation: NSKeyValueObservation?
@@ -142,16 +149,19 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
     let player = player
     let targets = commandTargets
     let timeObserver = timeObserver
-    let hadTrack = player?.currentItem != nil
+    let showsTrack = showsTrack
     for observer in observers { NotificationCenter.default.removeObserver(observer) }
     DispatchQueue.main.async {
       if let timeObserver { player?.removeTimeObserver(timeObserver) }
       player?.pause()
       player?.replaceCurrentItem(with: nil)
       for (command, target) in targets { command.removeTarget(target) }
-      if hadTrack {
+      if showsTrack {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         Self.setPlaying(false)
+        // As stop() does, so the music another app paused for the track
+        // carries on.
+        Self.deactivateSession()
       }
     }
   }
@@ -167,6 +177,9 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
       // the music another app paused for it start again.
       self.clearTrack()
       guard let text = options["url"] as? String, let url = Self.resolve(text) else {
+        // The runtime has moved on to this track, so the one before goes
+        // from the lock screen too, as a stop() takes it.
+        self.release()
         callback(Self.failure("failed", "The track's url isn't a URL."))
         return
       }
@@ -185,6 +198,7 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
       self.watch(item)
       player.replaceCurrentItem(with: item)
       self.showTrack()
+      self.showsTrack = true
       self.takeCommands()
     }
   }
@@ -201,22 +215,27 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
       }
       do {
         try self.startPlaying()
+      } catch is InBackground {
+        callback(
+          Self.failure(
+            "failed",
+            "The app is in the background, where it plays only with angular.json's backgroundAudio."
+          ))
+        return
       } catch {
         callback(
           Self.failure(
             "failed", "The audio session couldn't start: \(error.localizedDescription)"))
         return
       }
-      callback(["status": self.status()])
+      callback(self.answer())
     }
   }
 
   @objc func pause(_ callback: @escaping LynxCallbackBlock) {
     DispatchQueue.main.async {
-      self.wantsToPlay = false
-      self.player?.pause()
-      self.updatePlaying()
-      callback(self.player?.currentItem == nil ? [:] : ["status": self.status()])
+      self.pausePlayback()
+      callback(self.answer())
     }
   }
 
@@ -226,8 +245,8 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
         callback([:])
         return
       }
-      self.moveTo((options["position"] as? NSNumber)?.doubleValue ?? 0) {
-        callback(["status": self.status()])
+      self.moveTo((options["position"] as? NSNumber)?.doubleValue ?? 0) { current in
+        callback(current ? self.answer() : [:])
       }
     }
   }
@@ -255,6 +274,12 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
   /// playback category.
   private func startPlaying() throws {
     guard let player else { return }
+    // iOS suspends an app without the audio background mode a moment after
+    // it leaves the screen, so a track started there would be cut off: the
+    // app's play() and the lock screen's Play wait for it to come back.
+    if !Self.playsInBackground && UIApplication.shared.applicationState == .background {
+      throw InBackground()
+    }
     try activateSession()
     wantsToPlay = true
     if ended {
@@ -265,18 +290,22 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
     updatePlaying()
   }
 
-  private func moveTo(_ seconds: Double, then done: @escaping () -> Void) {
-    guard let player, let item = player.currentItem else { return done() }
+  /// Seeks, then calls `done` with whether the seek finished on the track
+  /// that's still loaded: a load that replaced it, or a newer seek, cancels
+  /// it, and its status would describe the next track.
+  private func moveTo(_ seconds: Double, then done: @escaping (Bool) -> Void) {
+    guard let player, let item = player.currentItem else { return done(false) }
     let duration = Self.seconds(item.duration)
     let target = max(0, duration > 0 ? min(seconds, duration) : seconds)
     ended = false
     player.seek(
       to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero,
       toleranceAfter: .zero
-    ) { [weak self] _ in
+    ) { [weak self] finished in
       DispatchQueue.main.async {
-        self?.showPosition()
-        done()
+        guard let self, finished, item === self.player?.currentItem else { return done(false) }
+        self.showPosition()
+        done(true)
       }
     }
   }
@@ -297,15 +326,29 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
   /// music another app paused for it can carry on. Not while the recorder
   /// records: deactivating would stop it.
   private func release() {
-    let hadTrack = player?.currentItem != nil
     clearTrack()
-    guard hadTrack else { return }
+    guard showsTrack else { return }
+    showsTrack = false
     MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     releaseCommands()
+    Self.deactivateSession()
+  }
+
+  /// Lets go of the session, except while the recorder records in it.
+  private static func deactivateSession() {
     let session = AVAudioSession.sharedInstance()
     if session.category != .playAndRecord {
       try? session.setActive(false, options: .notifyOthersOnDeactivation)
     }
+  }
+
+  /// Pauses as the app, the lock screen or the system asks: nothing resumes
+  /// it by itself afterwards, not even the end of a call that interrupted it.
+  private func pausePlayback() {
+    wantsToPlay = false
+    interrupted = false
+    player?.pause()
+    updatePlaying()
   }
 
   /// Lets go of the loaded track, if any, and of what watches it.
@@ -317,6 +360,7 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
     wantsToPlay = false
     interrupted = false
     ended = false
+    hasFailed = false
     updatePlaying()
   }
 
@@ -362,9 +406,7 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
         let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? NSNumber)
           .flatMap { AVAudioSession.RouteChangeReason(rawValue: $0.uintValue) }
         guard let self, reason == .oldDeviceUnavailable, self.wantsToPlay else { return }
-        self.wantsToPlay = false
-        self.player?.pause()
-        self.updatePlaying()
+        self.pausePlayback()
         self.sendStatus()
       },
       center.addObserver(
@@ -415,6 +457,7 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
   /// The track couldn't load, or play on.
   private func failed(_ error: Error?) {
     wantsToPlay = false
+    hasFailed = true
     updatePlaying()
     let failure = Self.failure(error)
     if let load = pendingLoad {
@@ -457,9 +500,7 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
       return
     }
     guard wantsToPlay else { return }
-    wantsToPlay = false
-    player?.pause()
-    updatePlaying()
+    pausePlayback()
     sendStatus()
   }
 
@@ -508,8 +549,14 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
     ]
   }
 
+  /// What play, pause and seek answer: the status, except once the track
+  /// failed (see hasFailed) or with nothing loaded.
+  private func answer() -> [String: Any] {
+    hasFailed || player?.currentItem == nil ? [:] : ["status": status()]
+  }
+
   private func sendStatus(onlyIfChanged: Bool = false) {
-    guard player?.currentItem != nil, pendingLoad == nil else { return }
+    guard player?.currentItem != nil, pendingLoad == nil, !hasFailed else { return }
     if onlyIfChanged && state == lastState { return }
     var event = status()
     event["type"] = "status"
@@ -623,11 +670,11 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
     case "play":
       guard (try? startPlaying()) != nil else { return .commandFailed }
     case "pause":
-      wantsToPlay = false
-      player.pause()
-      updatePlaying()
+      pausePlayback()
     case "seek":
-      moveTo(position) { [weak self] in self?.sendStatus() }
+      moveTo(position) { [weak self] current in
+        if current { self?.sendStatus() }
+      }
     default:
       return .commandFailed
     }
@@ -650,6 +697,9 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
     let value = CMTimeGetSeconds(time)
     return value.isFinite && value > 0 ? value : 0
   }
+
+  /// What startPlaying throws for a track it won't start in the background.
+  private struct InBackground: Error {}
 
   private static func failure(_ code: String, _ message: String) -> [String: Any] {
     ["error": code, "message": message]

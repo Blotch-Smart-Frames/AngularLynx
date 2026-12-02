@@ -216,6 +216,9 @@ export {
   LynxWebView,
 } from './lib/lynx-elements';
 export { LynxListForContext } from './lib/list-for';
+// What the build's rewrite of an @for in a <list recycle> imports
+// (list-recycle-component.ts in rsbuild-plugin-angular-lynx).
+export { LynxListItemsPipe as ɵLynxListItemsPipe } from './lib/list-for';
 export type { LynxListForOf, LynxListItemAttributes } from './lib/list-for';
 export type { BaseLynxElement } from './lib/lynx-element/types';
 // <canvas> and its 2D, WebGL2 and bitmaprenderer contexts, for typing a

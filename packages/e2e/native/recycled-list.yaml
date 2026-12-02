@@ -1,0 +1,15 @@
+# Layer 6: an @for in a <list recycle> (issue #1081). The build compiles it
+# as a *lynxListFor, so native asks for the rows near the screen and the
+# list builds only those: the page (fixtures/recycled-list.ts) counts the
+# rows built of its 500, and an @for the build left alone builds them all.
+# Its 200px list holds about five 40px rows, so fewer than 100 is a list
+# that recycles.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open globals
+- tapOn: Open list
+- extendedWaitUntil:
+    visible: 'Recycled rows: [1-9][0-9]? of 500'
+    timeout: 15000
+- takeScreenshot: recycled-list

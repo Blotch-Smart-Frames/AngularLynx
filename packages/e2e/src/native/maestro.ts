@@ -799,6 +799,12 @@ export const FLOWS: readonly Flow[] = [
       'has the globals main-thread-globals.d.ts declares and its stand-ins, and no others',
   },
   {
+    file: 'recycled-list.yaml',
+    seconds: 18,
+    description:
+      'builds a screen of rows, not all 500, for an @for in a <list recycle>',
+  },
+  {
     file: 'contacts.yaml',
     seconds: 55,
     description:

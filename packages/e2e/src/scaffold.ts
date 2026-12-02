@@ -1058,6 +1058,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'contacts.ts',
     'audio.ts',
     'globals.ts',
+    'recycled-list.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
@@ -1126,6 +1127,11 @@ export const routes: Routes = [
   {
     path: 'globals',
     loadComponent: () => import('./globals').then((m) => m.GlobalsRoute),
+  },
+  {
+    path: 'recycled-list',
+    loadComponent: () =>
+      import('./recycled-list').then((m) => m.RecycledListRoute),
   },
 ];
 `,

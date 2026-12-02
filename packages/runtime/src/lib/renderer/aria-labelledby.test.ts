@@ -521,6 +521,23 @@ describe('aria-labelledby, element by element', () => {
     );
   });
 
+  it("reads a static block's childless <text> by its text attribute", () => {
+    withId('view', 'block').setStaticBlock(
+      [
+        ['text', '', '', ['text', 'Settings'], []],
+        ['text', '', '', ['text', 'Ignored'], ['Run']],
+      ],
+      '',
+      false,
+    );
+    const dialog = labeled('block');
+    processPendingLabels();
+
+    expect(native(dialog).attrs.get('accessibility-label')).toBe(
+      'Settings Run',
+    );
+  });
+
   it('reads a run whose text was taken away as no text', () => {
     const title = withId('text', 'emptied');
     const run = doc.createText('Gone');

@@ -343,13 +343,19 @@ export const traitsFromAriaStates = (
 /**
  * The texts of a static block (see static-blocks/static-block.ts), for the
  * text an `aria-labelledby` names (see LynxElement's #textOf): those in a
- * `<text>` run on, and the others are separate words.
+ * `<text>` run on, and the others are separate words. A `<text>` with no
+ * children draws its own `text` attribute (`<text text="…">`).
  */
 export const staticBlockText = (block: StaticBlock, inText: boolean): string =>
   block
-    .map((node) =>
-      typeof node === 'string'
-        ? node
-        : staticBlockText(node[4], inText || node[0] === 'text'),
-    )
+    .map((node) => {
+      if (typeof node === 'string') return node;
+      const [tag, , , attributes, children] = node;
+      if (tag === 'text' && children.length === 0) {
+        // Name-value pairs: a name is at an even index.
+        const at = attributes.findIndex((a, i) => i % 2 === 0 && a === 'text');
+        return at === -1 ? '' : (attributes[at + 1] ?? '');
+      }
+      return staticBlockText(children, inText || tag === 'text');
+    })
     .join(inText ? '' : ' ');

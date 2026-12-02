@@ -122,6 +122,13 @@ class AudioPlayerModule : LynxContextModule {
     /** The commands the app takes itself. */
     private var taken: Set<String> = emptySet()
 
+    /**
+     * Whether the track failed, after which no status is sent: ExoPlayer
+     * goes idle after the error, which would read as `loading` and replace
+     * the runtime's `error` state. A new load clears it.
+     */
+    private var hasFailed = false
+
     private var inBackground = false
 
     /** The service that plays on in the background, or null without `backgroundAudio`. */
@@ -221,11 +228,15 @@ class AudioPlayerModule : LynxContextModule {
             pendingLoad = null
             val uri = options?.getString("url", null)?.let(::resolve)
             if (options == null || uri == null) {
+                // The runtime has moved on to this track, so the one before
+                // stops and leaves the notification, as a stop() does.
+                release()
                 callback.invoke(failure(FAILED, "The track's url isn't a URL."))
                 return@post
             }
             trackId = options.getDouble("track", 0.0).toInt()
             lastState = ""
+            hasFailed = false
             val player = player()
             pendingLoad = callback
             player.playWhenReady = false
@@ -252,8 +263,16 @@ class AudioPlayerModule : LynxContextModule {
                 callback.invoke(failureOf(it))
                 return@post
             }
-            startPlaying()
-            callback.invoke(JavaOnlyMap().apply { putMap("status", status()) })
+            if (!startPlaying()) {
+                callback.invoke(
+                    failure(
+                        FAILED,
+                        "The app is in the background, where it plays only with angular.json's backgroundAudio.",
+                    ),
+                )
+                return@post
+            }
+            callback.invoke(answer())
         }
     }
 
@@ -261,10 +280,7 @@ class AudioPlayerModule : LynxContextModule {
     fun pause(callback: Callback) {
         main.post {
             exo?.pause()
-            callback.invoke(
-                if (exo?.mediaItemCount ?: 0 == 0) JavaOnlyMap()
-                else JavaOnlyMap().apply { putMap("status", status()) },
-            )
+            callback.invoke(answer())
         }
     }
 
@@ -277,7 +293,7 @@ class AudioPlayerModule : LynxContextModule {
                 return@post
             }
             moveTo(options?.getDouble("position", 0.0) ?: 0.0)
-            callback.invoke(JavaOnlyMap().apply { putMap("status", status()) })
+            callback.invoke(answer())
         }
     }
 
@@ -325,13 +341,21 @@ class AudioPlayerModule : LynxContextModule {
             remote = RemotePlayer(it)
         }
 
-    /** Plays from where it is, or from the start once it ended. */
-    private fun startPlaying() {
-        val player = exo ?: return
+    /**
+     * Plays from where it is, or from the start once it ended, and says
+     * whether it did. Without the service, not while the app is in the
+     * background: the track paused as the app left (as iOS's does, which
+     * suspends the app), and the app's own play() or a headset's Play then
+     * would play from an app that isn't on the screen.
+     */
+    private fun startPlaying(): Boolean {
+        val player = exo ?: return false
+        if (inBackground && serviceClass == null) return false
         if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         startService()
         player.play()
+        return true
     }
 
     private fun moveTo(seconds: Double) {
@@ -388,6 +412,7 @@ class AudioPlayerModule : LynxContextModule {
 
     /** Lets go of the track, its notification and the service. */
     private fun release() {
+        hasFailed = false
         main.removeCallbacks(tick)
         exo?.stop()
         exo?.clearMediaItems()
@@ -414,6 +439,7 @@ class AudioPlayerModule : LynxContextModule {
 
     /** The track couldn't load, or play on. */
     private fun failed(error: PlaybackException) {
+        hasFailed = true
         val failure = failureOf(error)
         pendingLoad?.let {
             pendingLoad = null
@@ -453,8 +479,13 @@ class AudioPlayerModule : LynxContextModule {
         }
     }
 
+    /** What play, pause and seek answer: the status, except once the track failed or with nothing loaded. */
+    private fun answer(): JavaOnlyMap =
+        if (hasFailed || (exo?.mediaItemCount ?: 0) == 0) JavaOnlyMap()
+        else JavaOnlyMap().apply { putMap("status", status()) }
+
     private fun sendStatus() {
-        if (pendingLoad != null || (exo?.mediaItemCount ?: 0) == 0) return
+        if (hasFailed || pendingLoad != null || (exo?.mediaItemCount ?: 0) == 0) return
         send(status().apply { putString("type", "status") })
     }
 
@@ -571,7 +602,9 @@ class AudioPlayerModule : LynxContextModule {
      */
     private class ArtworkLoader(private val context: Context) : BitmapLoader {
         private val web = SimpleBitmapLoader()
-        private val executor = MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor())
+        // Every session's loader shares one thread (ARTWORK_EXECUTOR): one of
+        // its own would outlive the session it was made for.
+        private val executor = ARTWORK_EXECUTOR
 
         override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> = web.decodeBitmap(data)
 
@@ -638,6 +671,18 @@ class AudioPlayerModule : LynxContextModule {
         var serviceRunning = false
 
         private const val EVENT = "angularLynxAudioPlayer"
+
+        /**
+         * The thread bundled and recorded artwork is read on, for every
+         * session. A daemon, so it never keeps the process alive.
+         */
+        private val ARTWORK_EXECUTOR by lazy {
+            MoreExecutors.listeningDecorator(
+                Executors.newSingleThreadExecutor { task ->
+                    Thread(task, "AngularLynxArtwork").apply { isDaemon = true }
+                },
+            )
+        }
         private val NEXT_COMMANDS =
             intArrayOf(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
         private val PREVIOUS_COMMANDS =

@@ -255,6 +255,9 @@ export const createRecyclingListCopies = ({
         }
       } catch (error) {
         failed = true;
+        // The files the compile found are read once (hasSeen): every one is
+        // read again, the one that failed among them.
+        seen.clear();
         throw error;
       }
       return { replacementsChanged, changed };

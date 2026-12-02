@@ -241,6 +241,15 @@ describe('createRecyclingListCopies', () => {
     });
   });
 
+  it('reads a file again after an update that failed on it', async () => {
+    write('src/a.ts', component(LIST));
+    fs.mkdirSync(path.join(cache, 'src/a.ts'), { recursive: true });
+    const copies = create();
+    await expect(copies.update([at('src/a.ts')])).rejects.toThrow();
+    // The compile finds the file again, and asks for its copy.
+    expect(copies.hasSeen(at('src/a.ts'))).toBe(false);
+  });
+
   it('gives every file a copy of its own, a file outside the workspace included', async () => {
     fs.mkdirSync(path.join(root, 'lib'), { recursive: true });
     fs.writeFileSync(path.join(root, 'lib/c.ts'), component(LIST));

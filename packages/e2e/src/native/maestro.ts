@@ -557,8 +557,9 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'gestures.yaml',
-    seconds: 18,
-    description: 'measures a pan from the touch and ends a fling',
+    seconds: 30,
+    description:
+      'measures a pan from the touch and ends a fling, again once the swiped element is put back',
   },
   {
     file: 'http.yaml',

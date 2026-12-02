@@ -9,9 +9,12 @@ import { Injectable } from '@angular/core';
 /**
  * PlatformLocation implementation for Lynx.
  *
- * Angular's default BrowserPlatformLocation uses `new URL()`, which doesn't
- * exist in the Lynx JS runtime. This class avoids `URL` entirely by manually
- * parsing pathname, search, and hash from the URL string.
+ * Angular's default BrowserPlatformLocation reads the browser's
+ * `window.location` and `history`, which Lynx doesn't have. This class keeps
+ * its own history of the router's URLs instead. They're paths with no origin
+ * (`/notes/3?tab=info`), so it splits each into pathname, search and hash
+ * itself, rather than resolving it with `URL` against an origin it would have
+ * to make up.
  *
  * Registered via `provideRouter()` in `lynx-router.ts`.
  *
@@ -34,7 +37,8 @@ export class LynxPlatformLocation extends PlatformLocation {
   }
 
   /**
-   * Manual URL parsing — avoids `new URL()` which is unavailable in Lynx runtime.
+   * Splits the current URL, a path with no origin, into its pathname, search
+   * and hash.
    */
   #parseUrl(): { pathname: string; search: string; hash: string } {
     const url = this.#current.url;

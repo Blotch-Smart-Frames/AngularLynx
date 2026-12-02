@@ -9,7 +9,12 @@ import {
 } from './angular-rebuild-coordinator.js';
 import type { BackgroundEntries } from './background-entry.js';
 import type { NativeFeaturesCollector } from './native-features.js';
+import {
+  scanCompiledOutputForAnimateClasses,
+  unresolvedAnimateClassWarnings,
+} from './animate-classes.js';
 import { applyBudgets } from './budgets-plugin.js';
+import { styleIndexOf } from './style-index.js';
 import { applyFileReplacements } from './file-replacements.js';
 import { LAYERS } from './layers.js';
 import {
@@ -27,7 +32,6 @@ import {
 } from './component-styles.js';
 import {
   type AngularDiagnostics,
-  filterAngularDiagnostics,
   toAngularDiagnosticError,
 } from './angular-diagnostics.js';
 import {
@@ -43,6 +47,11 @@ import { importEagerly, resolveEagerImports } from './eager-imports.js';
 import { enableOnDemand, resolveRuntimeEntry } from './on-demand.js';
 import { markHostElementsPure } from './pure-host-elements.js';
 import { readProjectFileNames } from './project-file-names.js';
+import {
+  resolveElementChecks,
+  sortAngularDiagnostics,
+} from './element-checks.js';
+import { readLynxElementAttributes } from './lynx-element-attributes.js';
 import { addEntryHotAccept, hotUpdatesEnabled } from './hot-updates.js';
 import {
   buildTransformedCode,
@@ -63,6 +72,11 @@ import {
 } from './utils/angular/angular-config.js';
 import { parseIntlOption } from './intl/apis.js';
 import { applyIntl } from './intl/apply-intl.js';
+import {
+  applyIntlChecks,
+  createIntlUsageCollector,
+  resolveIntlChecks,
+} from './intl/checks.js';
 import {
   createAngularCompilation,
   DiagnosticModes,
@@ -102,9 +116,11 @@ const splitBackgroundPrivateChains = (code: string, file: string): string =>
  *   1. **Angular's compiler** (`@angular/build`) — runs `createAngularCompilation`
  *      to type-check templates, transform component metadata, and emit JS+CSS.
  *   2. **Lynx's native element model** — Angular's template type-checker has
- *      no knowledge of `<view>`, `<text>`, `<scroll-view>`, etc., so the
- *      unknown-element and unknown-property diagnostics it reports for them
- *      are dropped (see angular-diagnostics.ts).
+ *      no knowledge of `<view>`, `<text>`, `<scroll-view>`, etc. in a
+ *      component that doesn't import LYNX_ELEMENTS, so the unknown-element
+ *      and unknown-property diagnostics it would not report with the import
+ *      are left out, and the rest are reported at `elementChecks`' level
+ *      (see element-checks.ts).
  *   3. **rspack's loader pipeline** — Angular emits transformed output into a
  *      `typeScriptFileCache`; the `api.transform()` hook below intercepts every
  *      `.ts`/`.js` request and serves the precompiled content instead of
@@ -115,7 +131,7 @@ const splitBackgroundPrivateChains = (code: string, file: string): string =>
  *     → compilation.update (rebuilds only: invalidate the changed files)
  *     → compilation.initialize (Angular AOT walk + transformStylesheet callback)
  *     → emitAffectedFiles (refreshes typeScriptFileCache)
- *     → diagnoseFiles (filtered to suppress Lynx-element false positives, then
+ *     → diagnoseFiles (sorted by elementChecks, leaving out Lynx elements, then
  *       reported as rspack errors/warnings so type errors fail the build)
  *     → rspack rebuilds the changed files plus any whose compiled output changed
  *
@@ -170,16 +186,54 @@ export const applyAngularRules = async (
   const eagerImports =
     !pluginOptions.experimental_isLazyBundle &&
     resolveEagerImports(pluginOptions.eagerImports, cli?.buildOptions);
+  // How unknown elements and properties (NG8001, NG8002) are reported, and
+  // what a component may use without importing LYNX_ELEMENTS: the tags and
+  // attributes LYNX_ELEMENTS declares, read from the runtime the app builds
+  // with: the copy rsbuild's root resolves, as the bundle's does
+  // (resolveRuntimeEntry), not angular.json's directory, which in a
+  // workspace can hold another copy or none (see element-checks.ts).
+  const elementChecks = resolveElementChecks(
+    pluginOptions.elementChecks,
+    cli?.buildOptions,
+  );
+  const lynxElementAttributes =
+    elementChecks === 'off'
+      ? undefined
+      : readLynxElementAttributes(api.context.rootPath);
+  if (elementChecks !== 'off' && !lynxElementAttributes) {
+    // Without them every Lynx element in a component that doesn't import
+    // LYNX_ELEMENTS would be reported, so none are (as with 'off').
+    api.logger.warn(
+      `pluginAngularLynx(): couldn't read LYNX_ELEMENTS from @blotch/angular-lynx's type declarations, so unknown elements and properties (NG8001, NG8002) aren't reported.`,
+    );
+  }
   // The plugin's own `intl` option wins: plain rspeedy apps whose angular.json
   // targets Angular's builder can't add the option there.
+  const intlApis = pluginOptions.intl
+    ? parseIntlOption(pluginOptions.intl, 'pluginAngularLynx()')
+    : buildOptions.intl;
   applyIntl(api, {
-    apis: pluginOptions.intl
-      ? parseIntlOption(pluginOptions.intl, 'pluginAngularLynx()')
-      : buildOptions.intl,
+    apis: intlApis,
     sourceLocale: buildOptions.i18n.sourceLocale,
     locales: buildOptions.i18n.locales,
     polyfillsEntry: POLYFILLS_ENTRY,
   });
+  // Code that needs an Intl API the option doesn't add builds fine and
+  // throws, or formats wrongly, only on the device, so the build says so
+  // (see intl/checks.ts). The transform below records each module.
+  const intlChecks = resolveIntlChecks(
+    pluginOptions.intlChecks,
+    cli?.buildOptions,
+  );
+  const intlUsage =
+    intlChecks === 'off' ? undefined : createIntlUsageCollector();
+  if (intlUsage) {
+    applyIntlChecks(api, {
+      level: intlChecks,
+      apis: intlApis,
+      collector: intlUsage,
+    });
+  }
   applyFileReplacements(api, buildOptions.fileReplacements);
   // The compiled size of each component stylesheet, which `transformStylesheet`
   // records on every compile, for `anyComponentStyle` budgets.
@@ -255,6 +309,9 @@ export const applyAngularRules = async (
   // Lynx diagnostics (HTML elements, unsupported CSS, ...) wait here for
   // rspack's module graph, so only files that end up in the bundle report.
   const lynxDiagnostics = createLynxDiagnosticsReporter();
+  // The classes each compiled file's `animate.enter` and `animate.leave` name
+  // (see animate-classes.ts), from the latest Angular compile.
+  let animateClasses: Map<string, Set<string>> | undefined;
   /**
    * What the directives, components and pipes each template uses are, for
    * the static blocks (static-blocks.ts), from the latest compile's output.
@@ -463,16 +520,24 @@ export const applyAngularRules = async (
       ])),
     ]);
 
+    // The classes each file's `animate.enter` and `animate.leave` name, which
+    // the compiler hook below checks against the app's CSS once it's built
+    // (see animate-classes.ts).
+    animateClasses = scanCompiledOutputForAnimateClasses(typeScriptFileCache);
+
     // Kept rather than printed: the compiler hook below reports them through
     // rspack, so type and template errors fail the build like `ng build`.
-    // The "unknown element" and "unknown property" ones Lynx's native
-    // elements cause are left out (see is-lynx-unknown-element-message.ts).
-    angularDiagnostics = filterAngularDiagnostics(
+    // The "unknown element" and "unknown property" ones are sorted by
+    // `elementChecks`, leaving out those Lynx's native elements cause in a
+    // component that doesn't import LYNX_ELEMENTS (see element-checks.ts).
+    angularDiagnostics = sortAngularDiagnostics(
       await compilation.diagnoseFiles(
         useTypeChecking
           ? DiagnosticModes.All
           : DiagnosticModes.All & ~DiagnosticModes.Semantic,
       ),
+      elementChecks,
+      lynxElementAttributes,
     );
 
     const inputFiles = result.referencedFiles.map((file) =>
@@ -539,9 +604,57 @@ export const applyAngularRules = async (
         // modules are the files in the bundle. They come before module
         // concatenation, so each is still its own file. A watch rebuild passes
         // the whole graph too, not just the rebuilt modules.
+        let bundledFiles = new Set<string>();
         rspackCompilation.hooks.finishModules.tap(
           'lynx:angular:lynx-diagnostics',
-          (modules) => lynxDiagnostics.report(modules),
+          (modules) => {
+            lynxDiagnostics.report(modules);
+            bundledFiles = new Set(
+              [...modules].flatMap((module) => {
+                const file = module.nameForCondition();
+                return file ? [path.normalize(file)] : [];
+              }),
+            );
+          },
+        );
+        // The `animate.enter` and `animate.leave` classes whose timing the
+        // runtime can't tell (see animate-classes.ts), once the CSS is built,
+        // for the files the bundle contains. Only when a template names one:
+        // the index is built again here, from the same stylesheets.
+        rspackCompilation.hooks.processAssets.tap(
+          {
+            name: 'lynx:angular:animate-classes',
+            stage:
+              rspackCompilation.compiler.webpack.Compilation
+                .PROCESS_ASSETS_STAGE_REPORT,
+          },
+          () => {
+            // The scan stays until the next Angular compile replaces it: a
+            // rebuild for a stylesheet alone compiles nothing, and can give a
+            // class a timing the runtime can't tell.
+            const bundled = new Map(
+              [...(animateClasses ?? [])].filter(([file]) =>
+                bundledFiles.has(path.normalize(file)),
+              ),
+            );
+            if (bundled.size === 0) return;
+            const index = styleIndexOf(
+              Object.keys(rspackCompilation.assets)
+                .filter((name) => name.endsWith('.css'))
+                .map((name) =>
+                  // Each name is a key of the compilation's assets.
+                  rspackCompilation.getAsset(name)!.source.source().toString(),
+                ),
+            );
+            for (const message of unresolvedAnimateClassWarnings(
+              bundled,
+              index,
+            )) {
+              const warning = new Error(message);
+              warning.name = 'AngularLynxAnimateWarning';
+              rspackCompilation.warnings.push(warning);
+            }
+          },
         );
       },
     );
@@ -907,6 +1020,17 @@ export const applyAngularRules = async (
     // device bundle's main thread, where a canvas is drawn.
     if (!background && context.environment.name === 'lynx') {
       nativeFeatures.record(context.resourcePath, code);
+    }
+    // What it uses of Intl, from the device bundle, on either thread: the
+    // web bundle runs in a browser, which has Intl.
+    // Each thread's copy apart, as aggressive background tree shaking can
+    // drop a use the main thread's keeps.
+    if (context.environment.name === 'lynx') {
+      intlUsage?.record(
+        context.resourcePath,
+        background ? LAYERS.BACKGROUND : LAYERS.MAIN_THREAD,
+        code,
+      );
     }
     return map ? { code, map: JSON.stringify(map) } : { code };
   };

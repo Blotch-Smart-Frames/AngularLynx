@@ -5,8 +5,10 @@ import {
   HttpBackend,
   HttpClient,
   HttpErrorResponse,
+  HttpEventType,
   HttpParams,
   HttpResponse,
+  httpResource,
   provideHttpClient,
   withInterceptors,
   withXhr,
@@ -19,6 +21,7 @@ import {
   EnvironmentInjector,
   Injectable,
   provideZonelessChangeDetection,
+  runInInjectionContext,
   type Provider,
   type EnvironmentProviders,
 } from '@angular/core';
@@ -43,9 +46,20 @@ import { bytesToBase64 } from './base64';
 import { LynxResponse } from './fetch';
 import { relayHttpRequest } from './http-relay';
 import { httpRelayInterceptor, setHttpRelay } from './http-relay-hook';
+import { setFetchStreaming } from './streaming';
 import { installXMLHttpRequest } from './index';
 
-vi.mock('../background-call', () => ({ callOnBackground: vi.fn() }));
+const streamListeners = vi.hoisted(
+  () => new Map<number, (message: unknown) => void>(),
+);
+
+vi.mock('../background-call', () => ({
+  callOnBackground: vi.fn(),
+  listenToFetchStream: (id: number, listener: (message: unknown) => void) => {
+    streamListeners.set(id, listener);
+    return () => streamListeners.delete(id);
+  },
+}));
 
 /**
  * HttpClient's relay (http-relay.ts) against FetchBackend on the relayed
@@ -92,7 +106,7 @@ beforeEach(() => {
   vi.mocked(callOnBackground).mockReset();
   vi.mocked(callOnBackground).mockImplementation(((
     name: string,
-    _id: number,
+    id: number,
     request: RelayedRequest,
   ) => {
     if (name === 'abortFetch') return Promise.resolve();
@@ -101,6 +115,19 @@ beforeEach(() => {
     const current = answer;
     if (current === 'never') return new Promise(() => {});
     if (current instanceof Error) return Promise.reject(current);
+    if (name === 'fetchStream') {
+      // The body follows the head, in two chunks.
+      const { body } = current;
+      const text = body && 'text' in body ? body.text : '';
+      const half = Math.ceil(text.length / 2);
+      setTimeout(() => {
+        const listener = streamListeners.get(id);
+        listener?.({ id, text: text.slice(0, half) });
+        listener?.({ id, text: text.slice(half) });
+        listener?.({ id, end: true });
+      });
+      return Promise.resolve(copy({ ...current, body: null }));
+    }
     return Promise.resolve(copy(current));
   }) as never);
   TestBed.configureTestingModule({
@@ -573,10 +600,111 @@ describe('HttpClient through the relay', () => {
       return outcome;
     };
 
-    it('a request with progress events', async () => {
-      await throughFetch((http) =>
+    it('a request with progress events, whose response streams', async () => {
+      answer = response({ body: { text: '{"a":1}' } });
+      const names = () =>
+        vi.mocked(callOnBackground).mock.calls.map(([name]) => name);
+      const progress = (outcome: Outcome) =>
+        outcome.events.filter(
+          (event) =>
+            (event as { type?: number }).type ===
+            HttpEventType.DownloadProgress,
+        );
+      const relayedOutcome = await send(true, (http) =>
         http.get(`${API}/data`, { observe: 'events', reportProgress: true }),
       );
+      expect(names()).toEqual(['fetchStream']);
+      expect(progress(relayedOutcome)).toEqual([
+        {
+          type: HttpEventType.DownloadProgress,
+          loaded: 4,
+          total: undefined,
+          partialText: undefined,
+        },
+        {
+          type: HttpEventType.DownloadProgress,
+          loaded: 7,
+          total: undefined,
+          partialText: undefined,
+        },
+      ]);
+      expect(relayedOutcome.events.at(-1)).toMatchObject({ body: { a: 1 } });
+
+      // Through FetchBackend alone, as without the relay, the request isn't
+      // asked to stream.
+      vi.mocked(callOnBackground).mockClear();
+      await send(false, (http) =>
+        http.get(`${API}/data`, { observe: 'events', reportProgress: true }),
+      );
+      expect(names()).toEqual(['fetch']);
+    });
+
+    it('an httpResource with progress, whose response streams', async () => {
+      answer = response({ body: { text: '{"a":1}' } });
+      const resource = runInInjectionContext(injector(true), () =>
+        httpResource<{ a: number }>(() => ({
+          url: `${API}/data`,
+          reportProgress: true,
+        })),
+      );
+      TestBed.tick();
+      await vi.waitFor(() => expect(resource.hasValue()).toBe(true));
+      expect(resource.value()).toEqual({ a: 1 });
+      expect(
+        vi.mocked(callOnBackground).mock.calls.map(([name]) => name),
+      ).toEqual(['fetchStream']);
+      expect(resource.progress()).toMatchObject({ loaded: 7 });
+    });
+
+    it('an HttpXhrBackend request with progress, whose response streams', async () => {
+      answer = response({ body: { text: '{"a":1}' } });
+      const outcome = await send(
+        true,
+        (http) =>
+          http.get(`${API}/data`, { observe: 'events', reportProgress: true }),
+        [provideHttpClient(withXhr())],
+      );
+      expect(
+        vi.mocked(callOnBackground).mock.calls.map(([name]) => name),
+      ).toEqual(['fetchStream']);
+      expect(outcome.events.at(-1)).toMatchObject({ body: { a: 1 } });
+    });
+
+    it('a request with progress events, in one piece with setFetchStreaming("never")', async () => {
+      setFetchStreaming('never');
+      try {
+        await throughFetch((http) =>
+          http.get(`${API}/data`, { observe: 'events', reportProgress: true }),
+        );
+        expect(
+          vi.mocked(callOnBackground).mock.calls.map(([name]) => name),
+        ).toEqual(['fetch']);
+      } finally {
+        setFetchStreaming('auto');
+      }
+    });
+
+    it('streams the text of a text request with progress, as partialText', async () => {
+      answer = response({
+        headers: [['Content-Type', 'text/plain']],
+        body: { text: 'abcd' },
+      });
+      const outcome = await send(true, (http) =>
+        http.get(`${API}/data`, {
+          observe: 'events',
+          reportProgress: true,
+          responseType: 'text',
+        }),
+      );
+      expect(
+        outcome.events
+          .filter(
+            (event) =>
+              (event as { type?: number }).type ===
+              HttpEventType.DownloadProgress,
+          )
+          .map((event) => (event as { partialText: string }).partialText),
+      ).toEqual(['ab', 'abcd']);
     });
 
     it('a blob or arraybuffer response', async () => {

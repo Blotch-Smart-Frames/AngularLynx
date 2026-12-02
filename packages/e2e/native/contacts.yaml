@@ -1,0 +1,160 @@
+# Layer 6, the app's own builds only: LynxContacts (issue #925). The
+# contacts page's "Pick contact", "Pick phone" and "Pick email"
+# (fixtures/contacts.ts) open the system's picker (ContactsUI's on iOS, the
+# contacts app's ACTION_PICK on Android), which every app has and which runs
+# outside the app, so it needs no permission. The Simulator comes with sample
+# contacts, Kate Bell among them, and the harness adds her to the emulator's
+# empty address book (addSampleContact in src/native/android.ts). "Read
+# contacts" reads the address book with getAll(), which the harness keeps in
+# the app with angular.json's permissions.contacts (addContacts in
+# src/scaffold.ts): its prompt is what proves the module's permission code
+# ran. An earlier run on the same simulator may have answered it already; on
+# Android the harness revokes the permission before each run.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: Pick contact
+# On CI's iOS simulators, the picker sometimes doesn't appear at all for
+# over 30 seconds: the simulator stalls starting its process (35 seconds on
+# a PR's run of 2026-12-01, issue #1115). Reopening it doesn't help, as the
+# app asks for that process once and every picker waits for it, so when the
+# app's log shows it took over 30 seconds to start, the harness runs this
+# flow once more in a new session (slowContactsPickerLaunch in
+# src/native/maestro.ts).
+- extendedWaitUntil:
+    visible: Kate Bell
+    timeout: 30000
+- takeScreenshot: contacts-picker
+- tapOn: Kate Bell
+- extendedWaitUntil:
+    visible: 'Contacts: Kate Bell \d+p \d+e'
+    timeout: 15000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible:
+          text: 'Contacts: Kate Bell [1-9]\d*p [1-9]\d*e'
+          label: 'iOS hands over the whole contact, with its numbers and addresses'
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible:
+          text: 'Contacts: Kate Bell 0p 0e'
+          label: "Android's picker grants only the contact's own row, so without READ_CONTACTS the app gets the name alone"
+- tapOn: Pick phone
+# iOS lists the contacts, and the card lists only the contact's numbers, one
+# of which the person taps. It formats them for the simulator's region (`55
+# 5564 8583` in one), so only the last digits are matched; the app gets the
+# number as stored. Android lists the numbers themselves.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: Kate Bell
+          timeout: 30000
+      - tapOn: Kate Bell
+- extendedWaitUntil:
+    visible: '.*8583.*'
+    timeout: 30000
+- tapOn: '.*8583.*'
+- extendedWaitUntil:
+    visible: 'Contacts: Kate Bell .*8583'
+    timeout: 15000
+- tapOn: Pick email
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: Kate Bell
+          timeout: 30000
+      - tapOn: Kate Bell
+- extendedWaitUntil:
+    visible: '.*kate-bell@mac\.com.*'
+    timeout: 30000
+- tapOn: '.*kate-bell@mac\.com.*'
+- extendedWaitUntil:
+    visible: 'Contacts: Kate Bell kate-bell@mac\.com'
+    timeout: 15000
+- takeScreenshot: contacts-picked
+# Closing the picker without picking resolves null: Cancel on iOS, the back
+# button on Android.
+- tapOn: Pick contact
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: Cancel
+          timeout: 30000
+      - tapOn: Cancel
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: Kate Bell
+          timeout: 30000
+      - back
+- extendedWaitUntil:
+    visible: 'Contacts: canceled'
+    timeout: 15000
+- tapOn: Read contacts
+# The prompt, or, on a simulator where an earlier run already answered it,
+# the answer: iOS asks once per install. iOS 18 and later offer full or
+# limited access, and iOS 27 then asks how to share them in a sheet
+# ("Share All 6 Contacts" or "Select Contacts"). Android's dialog says Allow.
+- extendedWaitUntil:
+    visible: 'Share All \d+ Contacts|Allow Full Access|Allow|OK|Continue|Contacts: \d+ read.*|Contacts: (permission-denied|unavailable|failed)'
+    timeout: 15000
+- takeScreenshot: contacts-prompt
+# Answer each prompt until getAll() answers. iOS 27 puts its share sheet up
+# only after the alert has gone, more than 8 seconds later on a slow CI
+# runner (issue #1123), so each pass waits for the next prompt or the answer
+# rather than stopping the first time no button is on screen. The tap is
+# optional because a pass can find the alert's button as it fades out.
+- repeat:
+    while:
+      notVisible: 'Contacts: \d+ read.*|Contacts: (permission-denied|unavailable|failed)'
+    times: 4
+    commands:
+      - extendedWaitUntil:
+          visible: 'Share All \d+ Contacts|Allow Full Access|Allow|OK|Continue|Contacts: \d+ read.*|Contacts: (permission-denied|unavailable|failed)'
+          timeout: 20000
+          label: Wait for the next contacts prompt or getAll()'s answer
+      - runFlow:
+          when:
+            visible: 'Share All \d+ Contacts|Allow Full Access|Allow|OK|Continue'
+          commands:
+            - tapOn:
+                text: 'Share All \d+ Contacts|Allow Full Access|Allow|OK|Continue'
+                optional: true
+- extendedWaitUntil:
+    visible: 'Contacts: \d+ read.*|Contacts: (permission-denied|unavailable|failed)'
+    timeout: 20000
+    label: Wait for LynxContacts.getAll() to answer
+- assertVisible:
+    text: 'Contacts: [1-9]\d* read, (granted|limited)'
+    label: 'getAll() read the sample contacts (on failure the "Contacts:" line in the screenshot says why)'
+- takeScreenshot: contacts
+# With READ_CONTACTS granted, Android's picker reads the picked contact's
+# numbers and addresses too, through the module that reads the address book.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: Pick contact
+      - extendedWaitUntil:
+          visible: Kate Bell
+          timeout: 30000
+      - tapOn: Kate Bell
+      - extendedWaitUntil:
+          visible: 'Contacts: Kate Bell \d+p \d+e'
+          timeout: 15000
+      - assertVisible:
+          text: 'Contacts: Kate Bell 2p 1e'
+          label: 'With READ_CONTACTS, Android reads the whole contact'

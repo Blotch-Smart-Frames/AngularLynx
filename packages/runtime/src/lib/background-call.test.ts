@@ -167,6 +167,67 @@ describe('callOnBackground()', () => {
       expect(signal!.aborted).toBe(true);
       await expect(pending).rejects.toBeDefined();
     });
+    it("streams the main thread's fetch to this thread's listener when it runs in place", async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => ({
+          status: 200,
+          statusText: 'OK',
+          url: '',
+          redirected: false,
+          headers: new Headers({ 'content-type': 'text/plain' }),
+          text: async () => 'whole',
+        })),
+      );
+      const { callOnBackground, listenToFetchStream } = await load({
+        mainThread: false,
+        lynx: {},
+      });
+      const messages: unknown[] = [];
+      const stop = listenToFetchStream(5, (message) => messages.push(message));
+
+      const head = await callOnBackground('fetchStream', 5, {
+        url: 'https://example.com/',
+        method: 'GET',
+        headers: [],
+        body: null,
+        options: {},
+      });
+
+      expect(head.body).toBeNull();
+      expect(messages).toEqual([
+        { id: 5, text: 'whole' },
+        { id: 5, end: true },
+      ]);
+      stop();
+      // With no listener and no main thread to reach, the messages go nowhere.
+      await expect(
+        callOnBackground('fetchStream', 5, {
+          url: 'https://example.com/',
+          method: 'GET',
+          headers: [],
+          body: null,
+          options: {},
+        }),
+      ).resolves.toMatchObject({ status: 200 });
+      expect(messages).toHaveLength(2);
+    });
+
+    it('keeps a newer listener for the same request when an older one stops', async () => {
+      const { listenToFetchStream } = await load({
+        mainThread: false,
+        lynx: {},
+      });
+      const first = vi.fn();
+      const second = vi.fn();
+      const stopFirst = listenToFetchStream(6, first);
+      const stopSecond = listenToFetchStream(6, second);
+      stopFirst();
+      stopSecond();
+      stopSecond();
+      expect(first).not.toHaveBeenCalled();
+      expect(second).not.toHaveBeenCalled();
+    });
   });
 
   describe('the background thread relay', () => {
@@ -224,6 +285,53 @@ describe('callOnBackground()', () => {
 
       expect(await reply).toEqual([
         { type: 'AngularLynx.BackgroundCallResult', id: 1 },
+      ]);
+    });
+
+    it("sends a streamed fetch's messages to the main thread, after its head", async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => ({
+          status: 200,
+          statusText: 'OK',
+          url: '',
+          redirected: false,
+          headers: new Headers({ 'content-type': 'text/plain' }),
+          text: async () => 'whole',
+        })),
+      );
+      const core = await loadBackground();
+
+      const replies = await send(core, {
+        id: 2,
+        name: 'fetchStream',
+        args: [
+          9,
+          {
+            url: 'https://example.com/',
+            method: 'GET',
+            headers: [],
+            body: null,
+            options: {},
+          },
+        ],
+      });
+
+      expect(replies).toEqual([
+        { type: 'AngularLynx.FetchStream', id: 9, text: 'whole' },
+        { type: 'AngularLynx.FetchStream', id: 9, end: true },
+        {
+          type: 'AngularLynx.BackgroundCallResult',
+          id: 2,
+          value: {
+            status: 200,
+            statusText: 'OK',
+            url: 'https://example.com/',
+            redirected: false,
+            headers: [['content-type', 'text/plain']],
+            body: null,
+          },
+        },
       ]);
     });
 
@@ -366,6 +474,26 @@ describe('callOnBackground()', () => {
       reply({ id: sent()[0].id, error: 'bad font' });
 
       await expect(call).rejects.toThrow('bad font');
+    });
+
+    it("hands each streamed fetch's message to the listener for its request", async () => {
+      const { mod, js } = await loadMain();
+      const messages: unknown[] = [];
+      const stop = mod.listenToFetchStream(4, (message) =>
+        messages.push(message),
+      );
+      const stream = (message: unknown) =>
+        js.listeners['AngularLynx.FetchStream']!({
+          data: JSON.stringify(message),
+        });
+
+      stream({ id: 4, text: 'one' });
+      // Another request's, which nothing here listens for.
+      stream({ id: 8, text: 'other' });
+      stop();
+      stream({ id: 4, end: true });
+
+      expect(messages).toEqual([{ id: 4, text: 'one' }]);
     });
 
     it('ignores a reply to a call it is not waiting for', async () => {

@@ -418,6 +418,7 @@
     "livelocked",
     "livelocking",
     "lmdb",
+    "logcat",
     "longpress",
     "longtap",
     "lostpointercapture",
@@ -565,7 +566,8 @@
     "xcprivacy",
     "yalc",
     "zoneless",
-    "zoomable"
+    "zoomable",
+    "nosniff"
   ],
   "patterns": [
     {

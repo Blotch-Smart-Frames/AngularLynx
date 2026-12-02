@@ -1,6 +1,9 @@
+// cspell:ignoreRegExp /_ngattr_[A-Za-z0-9_-]+/g
 import fs from 'node:fs';
 import path from 'node:path';
+import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
+import { attributeSelectorsForLynx } from './attribute-selectors';
 import {
   IMPORTANT_RANK,
   LAYOUT_FLAG,
@@ -13,6 +16,12 @@ import {
 } from './style-index';
 
 const COLOR = 1;
+
+/**
+ * `css` with its attribute selectors turned into classes, as the build does.
+ */
+const rewrite = (css: string): string =>
+  postcss([attributeSelectorsForLynx()]).process(css, { from: undefined }).css;
 const FONT_SIZE = 1 << 2;
 
 describe('styleIndexOf', () => {
@@ -522,5 +531,106 @@ describe('quotes (issue #821)', () => {
     );
     expect(runtime).toContain('export const IMPORTANT_RANK = 1e9;');
     expect(IMPORTANT_RANK).toBe(1e9);
+  });
+});
+
+describe('animations (animate.enter and animate.leave)', () => {
+  const animations = (...stylesheets: string[]) =>
+    styleIndexOf(stylesheets).animations;
+
+  it('is left out where no rule sets an animation or transition', () => {
+    expect(animations('.a { color: red }')).toBeUndefined();
+  });
+
+  it("indexes each property a rule's subject sets, with its place in the cascade", () => {
+    expect(
+      animations(
+        '.a { color: red; animation: fade 300ms } .b.c, .d > .e { transition-duration: 200ms !important }',
+        '#x { animation-name: spin }',
+      ),
+    ).toEqual([
+      [['a'], [], 0, 'fade', 1000, 0, 0],
+      [['a'], [], 1, '300ms', 1000, 0, 1],
+      [['a'], [], 2, '0s', 1000, 0, 2],
+      [['a'], [], 3, '1', 1000, 0, 3],
+      [['b', 'c'], [], 5, '200ms', 2000 + IMPORTANT_RANK, 0, 4],
+      [['e'], [['>', ['d']]], 5, '200ms', 2000 + IMPORTANT_RANK, 0, 5],
+      [['#x'], [], 0, 'spin', 1000000, 1, 6],
+    ]);
+  });
+
+  it("indexes as unknown what the runtime can't place: @media, nesting, a selector it can't check", () => {
+    const values = (css: string) => animations(css)!.map((entry) => entry[3]);
+    expect(
+      values('@media (min-width: 1px) { .a { animation-duration: 1s } }'),
+    ).toEqual([null]);
+    expect(values('.p { .a { animation-duration: 1s } }')).toEqual([null]);
+    expect(values('.a:not(.b) { animation-duration: 1s }')).toEqual([null]);
+    expect(values('.a { animation-duration: var(--d) }')).toEqual([null]);
+  });
+
+  it('leaves out a state’s rule, a pseudo-element’s and a keyframe’s', () => {
+    expect(
+      animations(
+        '.a:active { animation-duration: 1s } .a::before { animation-duration: 1s } @keyframes k { from { transition-duration: 1s } }',
+      ),
+    ).toBeUndefined();
+  });
+});
+
+describe('attributes', () => {
+  it('is left out where no rule has an attribute selector’s class', () => {
+    expect(styleIndexOf(['.a { color: red; }']).attributes).toBeUndefined();
+  });
+
+  it('lists the condition of each class, by attribute, once', () => {
+    const css = rewrite(`.btn[disabled] { opacity: 0.5; }
+:root[data-theme='dark'] .card { color: white; }
+[data-theme=light] .card, .x[disabled] { color: black; }
+[aria-expanded="true" i] > .icon { transform: rotate(90deg); }
+.a:not([data-theme^=hi]) { color: red; }
+@media (min-width: 1px) { [lang|=en] { color: blue; } }`);
+    expect(styleIndexOf([css]).attributes).toEqual({
+      'aria-expanded': [['_ngattr_aria-expanded_Etrue_I', '=', 'true', 1]],
+      'data-theme': [
+        ['_ngattr_data-theme_Edark', '=', 'dark'],
+        ['_ngattr_data-theme_Elight', '=', 'light'],
+        ['_ngattr_data-theme_Phi', '^=', 'hi'],
+      ],
+      disabled: [['_ngattr_disabled']],
+      lang: [['_ngattr_lang_Den', '|=', 'en']],
+    });
+  });
+
+  it('lists an attribute named as an Object property, as any other', () => {
+    expect(
+      styleIndexOf([rewrite('[constructor] { color: red; }')]).attributes,
+    ).toEqual({ constructor: [['_ngattr_constructor']] });
+  });
+
+  it('leaves out a class it can’t read a condition from', () => {
+    expect(
+      styleIndexOf(['._ngattr_x_Zq { color: red; }']).attributes,
+    ).toBeUndefined();
+  });
+
+  it('reads the classes the same in whatever order the stylesheets come', () => {
+    const a = rewrite('[data-x=a] { color: red; }');
+    const b = rewrite('[data-x=b] { color: red; } [data-y] { color: red; }');
+    expect(JSON.stringify(styleIndexOf([a, b]).attributes)).toBe(
+      JSON.stringify(styleIndexOf([b, a]).attributes),
+    );
+  });
+
+  it('counts an attribute selector’s class for the text styles, as any class', () => {
+    expect(
+      styleIndexOf([rewrite('[data-tone=muted] { color: gray; }')]).rules,
+    ).toEqual([[['_ngattr_data-tone_Emuted'], COLOR]]);
+  });
+
+  it('adds nothing to the statement of an app without attribute selectors', () => {
+    expect(styleIndexStatement(styleIndexOf(['.a { color: red; }']))).toBe(
+      'globalThis["__angularLynxStyleIndex"]={"rules":[[["a"],1]]};',
+    );
   });
 });

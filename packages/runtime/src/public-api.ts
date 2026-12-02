@@ -16,6 +16,7 @@ export type {
 export { LynxAppState } from './lib/app-state';
 export type { LynxAppStateValue } from './lib/app-state';
 export { afterFrame } from './lib/animation/after-frame';
+export { provideAnimateEnterLeaveDisabled } from './lib/animation/animate-enter-leave';
 export { LynxAnimation } from './lib/animation/animation';
 export { AudioRecorderError, LynxAudioRecorder } from './lib/audio-recorder';
 export type {
@@ -225,11 +226,12 @@ export { ɵenableWebGL2 } from './lib/canvas/enable-webgl2';
 // Called by the build plugin in each module that asks for a 2D context.
 export { ɵenableCanvas2D } from './lib/canvas/enable-canvas-2d';
 // Called by the build plugin in each main-thread module that names fetch,
-// XMLHttpRequest, IntersectionObserver (or compiles `@defer (on viewport)`),
-// TextEncoder, TextDecoder, ReadableStream or Blob, so apps that use none of
-// them leave them out of their bundle.
+// XMLHttpRequest, EventSource, IntersectionObserver (or compiles
+// `@defer (on viewport)`), TextEncoder, TextDecoder, ReadableStream or Blob,
+// so apps that use none of them leave them out of their bundle.
 export {
   ɵenableBlob,
+  ɵenableEventSource,
   ɵenableFetch,
   ɵenableReadableStream,
   ɵenableTextDecoder,
@@ -237,6 +239,15 @@ export {
   ɵenableXMLHttpRequest,
 } from './lib/network/enable';
 export { ɵenableIntersectionObserver } from './lib/lynx-element/intersection-observer';
+// Called by the build plugin in each main-thread module that names
+// structuredClone or EventTarget.
+export {
+  ɵenableEventTarget,
+  ɵenableStructuredClone,
+} from './lib/web-globals/enable';
+// Called by the build plugin in each main-thread module that names
+// getRandomValues.
+export { ɵenableGetRandomValues } from './lib/web-globals/enable-random-values';
 export type { LynxPointerEvent } from './lib/lynx-element/pointer-events';
 export type { LynxDOMRect } from './lib/lynx-element/layout';
 // The type of `$event` on element events. Angular infers it in templates;
@@ -293,6 +304,11 @@ export type {
 } from './lib/linking';
 export { LynxNativeModule } from './lib/native-module';
 export { LynxNetwork } from './lib/network-status';
+export { provideFetchStreaming } from './lib/network/provide-fetch-streaming';
+export type {
+  FetchStreaming,
+  FetchStreamingRule,
+} from './lib/network/streaming';
 export { LynxPortal, PortalRef } from './lib/portal';
 export type { PortalConfig } from './lib/portal';
 export type { NativeModuleMap, NativeModuleProxy } from './lib/native-module';
@@ -348,6 +364,16 @@ export type {
   CalendarEvent,
   CalendarSheetResult,
 } from './lib/calendar';
+export { ContactsError, LynxContacts } from './lib/contacts';
+export type {
+  Contact,
+  ContactField,
+  ContactSelection,
+  ContactsErrorCode,
+  ContactsPermission,
+  GetContactsOptions,
+  PickContactOptions,
+} from './lib/contacts';
 export { AppleSignInError, LynxAppleSignIn } from './lib/apple-sign-in';
 export { LynxNfc, NfcError } from './lib/nfc';
 // The NDEF codec LynxNfc uses, for the testing library's fake NFC module,

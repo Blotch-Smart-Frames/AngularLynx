@@ -26,6 +26,7 @@ import {
   IOS_PHOTO_LIBRARY_SOURCES,
   IOS_BARCODE_SCANNER_SOURCE,
   IOS_MOTION_SOURCE,
+  IOS_CRYPTO_SOURCE,
   IOS_CANVAS_SOURCES,
   IOS_STORE_REVIEW_SOURCE,
   IOS_CALENDAR_SOURCE,
@@ -35,6 +36,7 @@ import {
   IOS_NFC_SOURCE,
   IOS_IMAGE_PICKER_SOURCE,
   IOS_AUDIO_RECORDER_SOURCE,
+  IOS_CONTACTS_SOURCE,
   IOS_WIFI_SOURCE,
   IOS_GEOLOCATION_SOURCE,
   IOS_WEBGL_SOURCES,
@@ -540,7 +542,11 @@ describe('iosGenerator', () => {
     expect(existsSync(module)).toBe(true);
     const withMotion = app({ motion: true });
     iosGenerator.configure(dir, withMotion, dir);
-    iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, withMotion);
+    iosGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: true, secureRandom: true },
+      withMotion,
+    );
     expect(existsSync(module)).toBe(true);
 
     // A fresh copy of the template, as prepareProject generates from.
@@ -548,7 +554,11 @@ describe('iosGenerator', () => {
     cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
     const without = app();
     iosGenerator.configure(dir, without, dir);
-    iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, without);
+    iosGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: true, secureRandom: true },
+      without,
+    );
     expect(existsSync(module)).toBe(false);
     // LynxViewController registers it by the name the module gives itself,
     // so the shell builds without it.
@@ -563,6 +573,47 @@ describe('iosGenerator', () => {
       'NSClassFromString("AngularLynxMotionModule")',
     );
     expect(controller).not.toContain('MotionModule.self');
+  });
+
+  it('keeps the crypto module only in an app that calls getRandomValues', () => {
+    const module = path.join(dir, IOS_CRYPTO_SOURCE);
+    // In the template, so a renamed file can't stay in every app unnoticed.
+    expect(existsSync(module)).toBe(true);
+    iosGenerator.configure(dir, app(), dir);
+    iosGenerator.leaveOut(
+      dir,
+      { canvas: false, webgl: false, secureRandom: true },
+      app(),
+    );
+    expect(existsSync(module)).toBe(true);
+
+    // A fresh copy of the template, as prepareProject generates from.
+    rmSync(dir, { recursive: true, force: true });
+    cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+    iosGenerator.configure(dir, app(), dir);
+    iosGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: true, secureRandom: false },
+      app(),
+    );
+    expect(existsSync(module)).toBe(false);
+    // LynxViewController registers it by the name the module gives itself,
+    // so the shell builds without it.
+    const source = readFileSync(
+      path.join(TEMPLATES_DIR, 'ios', IOS_CRYPTO_SOURCE),
+      'utf8',
+    );
+    expect(source).toContain('@objc(AngularLynxCryptoModule)');
+    expect(source).toContain('"AngularLynxCrypto"');
+    expect(source).toContain('SecRandomCopyBytes');
+    const controller = readFileSync(
+      path.join(dir, 'App/LynxViewController.swift'),
+      'utf8',
+    );
+    expect(controller).toContain(
+      'NSClassFromString("AngularLynxCryptoModule")',
+    );
+    expect(controller).not.toContain('CryptoModule.self');
   });
 
   it("gives Lynx the color scheme, the app's own choice over the phone's", () => {
@@ -624,7 +675,11 @@ describe('iosGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
       const resolved = app(options);
       iosGenerator.configure(dir, resolved, dir);
-      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
       return existsSync(path.join(dir, IOS_STORE_REVIEW_SOURCE));
     };
     expect(generate({ storeReview: true })).toBe(true);
@@ -647,7 +702,11 @@ describe('iosGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
       const resolved = app(options);
       iosGenerator.configure(dir, resolved, dir);
-      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
       return existsSync(path.join(dir, IOS_TRACKING_SOURCE));
     };
     expect(generate({ permissions: { tracking: 'Shows you ads' } })).toBe(true);
@@ -675,7 +734,11 @@ describe('iosGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
       const resolved = app(options);
       iosGenerator.configure(dir, resolved, dir);
-      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
       return existsSync(path.join(dir, IOS_CALENDAR_SOURCE));
     };
     expect(generate({ calendar: true })).toBe(true);
@@ -700,7 +763,11 @@ describe('iosGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
       const resolved = app(options);
       iosGenerator.configure(dir, resolved, dir);
-      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
       return {
         module: IOS_APPLE_SIGN_IN_SOURCES.every((file) =>
           existsSync(path.join(dir, file)),
@@ -744,7 +811,11 @@ describe('iosGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
       const resolved = app(options);
       iosGenerator.configure(dir, resolved, dir);
-      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
       return {
         module: existsSync(path.join(dir, IOS_NFC_SOURCE)),
         entitlements: existsSync(path.join(dir, 'Config/App.entitlements')),
@@ -778,7 +849,11 @@ describe('iosGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
       const resolved = app(options);
       iosGenerator.configure(dir, resolved, dir);
-      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
       return readFileSync(path.join(dir, IOS_IMAGE_PICKER_SOURCE), 'utf8');
     };
 
@@ -802,7 +877,11 @@ describe('iosGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
       const resolved = app(options);
       iosGenerator.configure(dir, resolved, dir);
-      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
       return {
         module: existsSync(path.join(dir, IOS_AUDIO_RECORDER_SOURCE)),
         reason:
@@ -826,6 +905,50 @@ describe('iosGenerator', () => {
     ).toContain('NSClassFromString("AngularLynxAudioRecorderModule")');
   });
 
+  it('keeps the contacts reading module and its usage description only in an app with permissions.contacts, and the picker in every app', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
+      return {
+        module: existsSync(path.join(dir, IOS_CONTACTS_SOURCE)),
+        picker: existsSync(path.join(dir, 'App/ContactPickerModule.swift')),
+        reason:
+          /<key>NSContactsUsageDescription<\/key>\s*<string>Finds your friends<\/string>/.test(
+            readFileSync(path.join(dir, 'App/Info.plist'), 'utf8'),
+          ),
+      };
+    };
+    expect(
+      generate({ permissions: { contacts: 'Finds your friends' } }),
+    ).toEqual({ module: true, picker: true, reason: true });
+    expect(generate({})).toEqual({
+      module: false,
+      picker: true,
+      reason: false,
+    });
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_CONTACTS_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxContactsModule)');
+    const controller = readFileSync(
+      path.join(dir, 'App/LynxViewController.swift'),
+      'utf8',
+    );
+    expect(controller).toContain(
+      'NSClassFromString("AngularLynxContactsModule")',
+    );
+    expect(controller).toContain('config.register(ContactPickerModule.self)');
+  });
+
   it('keeps the Wi-Fi module only in an app with wifi, with only the parts it turns on', () => {
     const permissions = { location: 'Find your Wi-Fi network' };
     const generate = (options: object) => {
@@ -833,7 +956,11 @@ describe('iosGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
       const resolved = app(options);
       iosGenerator.configure(dir, resolved, dir);
-      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
       const module = path.join(dir, IOS_WIFI_SOURCE);
       return existsSync(module) ? readFileSync(module, 'utf8') : undefined;
     };
@@ -878,7 +1005,11 @@ describe('iosGenerator', () => {
       cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
       const resolved = app(options);
       iosGenerator.configure(dir, resolved, dir);
-      iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, resolved);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true },
+        resolved,
+      );
       return {
         module: existsSync(path.join(dir, IOS_GEOLOCATION_SOURCE)),
         reason:
@@ -1242,7 +1373,11 @@ describe('iosGenerator and biometrics', () => {
       permissions: { biometrics: 'Unlock your notes' },
     });
     iosGenerator.configure(dir, withBiometrics, dir);
-    iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, withBiometrics);
+    iosGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: true, secureRandom: true },
+      withBiometrics,
+    );
     for (const file of IOS_BIOMETRICS_SOURCES) {
       expect(existsSync(path.join(dir, file))).toBe(true);
     }
@@ -1253,7 +1388,11 @@ describe('iosGenerator and biometrics', () => {
 
   it('takes the module out of an app without biometrics, which names it only by name', () => {
     iosGenerator.configure(dir, app(), dir);
-    iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, app());
+    iosGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: true, secureRandom: true },
+      app(),
+    );
     for (const file of IOS_BIOMETRICS_SOURCES) {
       expect(existsSync(path.join(dir, file))).toBe(false);
     }
@@ -1285,7 +1424,11 @@ describe('iosGenerator and the file picker', () => {
   it('keeps the module in an app with filePicker, registered by its own name', () => {
     const withFiles = app({ filePicker: true });
     iosGenerator.configure(dir, withFiles, dir);
-    iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, withFiles);
+    iosGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: true, secureRandom: true },
+      withFiles,
+    );
     for (const file of IOS_FILE_PICKER_SOURCES) {
       expect(readFileSync(path.join(dir, file), 'utf8')).toContain(
         '@objc(AngularLynxFilePickerModule)',
@@ -1298,7 +1441,11 @@ describe('iosGenerator and the file picker', () => {
 
   it('takes the module out of an app without filePicker, which names it only by name', () => {
     iosGenerator.configure(dir, app(), dir);
-    iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, app());
+    iosGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: true, secureRandom: true },
+      app(),
+    );
     for (const file of IOS_FILE_PICKER_SOURCES) {
       expect(existsSync(path.join(dir, file))).toBe(false);
     }
@@ -1334,7 +1481,11 @@ describe('iosGenerator.leaveOut', () => {
 
   it('keeps everything for an app that draws', () => {
     const before = project();
-    iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, app());
+    iosGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: true, secureRandom: true },
+      app(),
+    );
     expect(project()).toBe(before);
     for (const file of IOS_CANVAS_SOURCES) {
       expect(existsSync(path.join(dir, file))).toBe(true);
@@ -1343,7 +1494,11 @@ describe('iosGenerator.leaveOut', () => {
 
   it('takes out the canvas sources and ANGLE for an app that never draws', () => {
     expect(project()).toContain('libEGL.xcframework');
-    iosGenerator.leaveOut(dir, { canvas: false, webgl: false }, app());
+    iosGenerator.leaveOut(
+      dir,
+      { canvas: false, webgl: false, secureRandom: true },
+      app(),
+    );
     for (const file of IOS_CANVAS_SOURCES) {
       expect(existsSync(path.join(dir, file))).toBe(false);
     }
@@ -1355,7 +1510,11 @@ describe('iosGenerator.leaveOut', () => {
   it('leaves no file that needs what it took out', () => {
     // Swift reaches the canvas classes only by name (NSClassFromString), so
     // no file left may import their headers, or the shell wouldn't build.
-    iosGenerator.leaveOut(dir, { canvas: false, webgl: false }, app());
+    iosGenerator.leaveOut(
+      dir,
+      { canvas: false, webgl: false, secureRandom: true },
+      app(),
+    );
     const appDir = path.join(dir, 'App');
     for (const file of readdirSync(appDir).filter((f) =>
       /\.(swift|m|h)$/.test(f),
@@ -1374,7 +1533,11 @@ describe('iosGenerator.leaveOut for an app that draws only in 2D', () => {
   beforeEach(() => {
     dir = mkdtempSync(path.join(os.tmpdir(), 'angular-lynx-ios-'));
     cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
-    iosGenerator.leaveOut(dir, { canvas: true, webgl: false }, app());
+    iosGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: false, secureRandom: true },
+      app(),
+    );
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -1641,7 +1804,11 @@ describe('the Share Extension', () => {
         cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
         const resolved = app(options);
         iosGenerator.configure(dir, resolved, dir);
-        iosGenerator.leaveOut(dir, { canvas: webgl, webgl }, resolved);
+        iosGenerator.leaveOut(
+          dir,
+          { canvas: webgl, webgl, secureRandom: true },
+          resolved,
+        );
       };
       const project = () =>
         readFileSync(path.join(dir, 'App.xcodeproj/project.pbxproj'), 'utf8');
@@ -1698,7 +1865,11 @@ describe('iosGenerator and the photo library', () => {
   it('keeps the module for an app with savePhotos, with its reason', () => {
     const withSave = app({ permissions: { savePhotos: 'Save your edits' } });
     iosGenerator.configure(dir, withSave, dir);
-    iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, withSave);
+    iosGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: true, secureRandom: true },
+      withSave,
+    );
     for (const file of IOS_PHOTO_LIBRARY_SOURCES) {
       expect(existsSync(path.join(dir, file))).toBe(true);
     }
@@ -1709,7 +1880,11 @@ describe('iosGenerator and the photo library', () => {
 
   it('takes the module out of an app without savePhotos, which names it only by name', () => {
     iosGenerator.configure(dir, app(), dir);
-    iosGenerator.leaveOut(dir, { canvas: true, webgl: true }, app());
+    iosGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: true, secureRandom: true },
+      app(),
+    );
     for (const file of IOS_PHOTO_LIBRARY_SOURCES) {
       expect(existsSync(path.join(dir, file))).toBe(false);
     }

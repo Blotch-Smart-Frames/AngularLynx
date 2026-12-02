@@ -1,6 +1,7 @@
 import { LynxBlob } from './blob';
 import { LynxDOMException } from './dom-exception';
 import { LynxHeaders } from './headers';
+import { streamingDisabled, streamingScope } from './streaming';
 
 /**
  * `XMLHttpRequest` for Lynx, which has none on either thread, built on the
@@ -9,9 +10,13 @@ import { LynxHeaders } from './headers';
  * such as axios, which pick XHR whenever it exists.
  *
  * It's asynchronous only: a synchronous request would have to block the
- * thread until another thread answers. Like the relayed `fetch`, the body
- * arrives in one piece, so `progress` fires once, when it's done, and an
- * upload's `progress` fires once the response starts.
+ * thread until another thread answers. A request with a `progress` listener
+ * when it's sent streams its response (see streaming.ts): `progress` fires
+ * as the body arrives, at most every 50 ms as the XHR Standard has it, with
+ * `responseText` holding what's come so far. Any other request's body
+ * arrives in one piece, and `progress` fires once, when it's done. An
+ * upload's `progress` fires once the response starts, since Lynx reports
+ * nothing of an upload's progress.
  */
 
 type Listener = (event: XhrEvent) => void;
@@ -51,6 +56,16 @@ class XhrEventTarget {
 
   removeEventListener(type: string, listener: Listener | null): void {
     if (listener) this.#listeners.get(type)?.delete(listener);
+  }
+
+  /**
+   * Whether anything listens for `type`, by a listener or `on<type>`.
+   */
+  protected listens(type: string): boolean {
+    return (
+      typeof (this as any)[`on${type}`] === 'function' ||
+      (this.#listeners.get(type)?.size ?? 0) > 0
+    );
   }
 
   dispatchEvent(event: { type: string }): boolean {
@@ -99,6 +114,9 @@ const OPENED = 1;
 const HEADERS_RECEIVED = 2;
 const LOADING = 3;
 const DONE = 4;
+
+/** The XHR Standard's least time between two `progress` events. */
+const PROGRESS_INTERVAL = 50;
 
 /**
  * The size of a body for upload progress, as far as it can be known.
@@ -197,16 +215,20 @@ export class LynxXMLHttpRequest extends XhrEventTarget {
       }, this.timeout);
     }
     const current = () => generation === this.#generation;
+    // Only a request with a progress listener streams: it costs a message
+    // from the background thread for each chunk (streaming.ts). With
+    // provideFetchStreaming('never'), none does, and progress comes once.
+    const streams = this.listens('progress') && !streamingDisabled();
+    const send = () =>
+      globalThis.fetch(this.#url, {
+        method: this.#method,
+        headers: this.#requestHeaders as unknown as HeadersInit,
+        body: sendsBody ? (body as BodyInit) : undefined,
+        credentials: this.withCredentials ? 'include' : 'same-origin',
+        signal: controller.signal,
+      });
     Promise.resolve()
-      .then(() =>
-        globalThis.fetch(this.#url, {
-          method: this.#method,
-          headers: this.#requestHeaders as unknown as HeadersInit,
-          body: sendsBody ? (body as BodyInit) : undefined,
-          credentials: this.withCredentials ? 'include' : 'same-origin',
-          signal: controller.signal,
-        }),
-      )
+      .then(() => (streams ? streamingScope(send) : send()))
       .then(async (response) => {
         if (!current()) return;
         this.#uploadDone(uploadSize);
@@ -217,14 +239,22 @@ export class LynxXMLHttpRequest extends XhrEventTarget {
           response.headers as unknown as Iterable<[string, string]>,
         );
         this.#setReadyState(HEADERS_RECEIVED);
-        this.#setReadyState(LOADING);
-        const size = await this.#readResponse(response);
+        // A streamed body moves to LOADING with its first chunk, as the XHR
+        // Standard has it; one in one piece does as it starts arriving.
+        if (!streams) this.#setReadyState(LOADING);
+        let loaded: number;
+        let total: number;
+        if (streams) {
+          [loaded, total] = await this.#readStreamedResponse(response, current);
+        } else {
+          loaded = total = await this.#readResponse(response);
+        }
         if (!current()) return;
         this.#finish();
-        this.fire('progress', size, size);
+        this.fire('progress', loaded, total);
         this.#setReadyState(DONE);
-        this.fire('load', size, size);
-        this.fire('loadend', size, size);
+        this.fire('load', loaded, total);
+        this.fire('loadend', loaded, total);
       })
       .catch(() => {
         // An abort or a timeout has already ended the request.
@@ -300,6 +330,87 @@ export class LynxXMLHttpRequest extends XhrEventTarget {
     }
     const length = Number(this.#responseHeaders.get('content-length'));
     return Number.isFinite(length) && length > 0 ? length : text.length;
+  }
+
+  /**
+   * Reads a streamed body chunk by chunk into `response` for `responseType`,
+   * firing `readystatechange` and `progress` as it goes, at most every
+   * 50 ms, and returns the bytes it read and the `Content-Length` (0 when
+   * there's none) for the closing events, as the XHR Standard reports them.
+   * Text builds up in
+   * `responseText` as it arrives, as Angular's `HttpXhrBackend` reads it for
+   * a `text` request's `partialText`.
+   */
+  async #readStreamedResponse(
+    response: Response,
+    current: () => boolean,
+  ): Promise<[number, number]> {
+    const type = this.responseType;
+    const asText = type === '' || type === 'text' || type === 'json';
+    const length = Number(this.#responseHeaders.get('content-length'));
+    const total = Number.isFinite(length) && length > 0 ? length : 0;
+    const Decoder = (globalThis as any).TextDecoder as typeof TextDecoder;
+    const decoder = asText ? new Decoder() : undefined;
+    const chunks: Uint8Array[] = [];
+    let text = '';
+    let loaded = 0;
+    let lastProgress = 0;
+    const reader = response.body?.getReader();
+    while (reader) {
+      const { done, value } = await reader.read();
+      if (!current()) {
+        void reader.cancel().catch(() => {});
+        return [loaded, total];
+      }
+      if (done) break;
+      loaded += value.byteLength;
+      if (decoder) {
+        text += decoder.decode(value, { stream: true });
+      } else {
+        chunks.push(value);
+      }
+      if (type === '' || type === 'text') {
+        this.#responseText = text;
+        this.response = text;
+      }
+      const now = Date.now();
+      if (now - lastProgress >= PROGRESS_INTERVAL) {
+        lastProgress = now;
+        this.#setReadyState(LOADING);
+        this.fire('progress', loaded, total);
+      }
+    }
+    if (decoder) {
+      text += decoder.decode();
+      if (type === 'json') {
+        try {
+          this.response = text === '' ? null : JSON.parse(text);
+        } catch {
+          this.response = null;
+        }
+      } else {
+        this.#responseText = text;
+        this.response = text;
+      }
+      return [loaded, total];
+    }
+    const bytes = new Uint8Array(loaded);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const BlobType = (globalThis as any).Blob as typeof Blob | undefined;
+    this.response =
+      type === 'arraybuffer'
+        ? bytes.buffer
+        : type === 'blob' && typeof BlobType === 'function'
+          ? new BlobType([bytes.buffer], {
+              type: this.#responseHeaders.get('content-type') ?? '',
+            })
+          : // `document`, or a blob where Lynx has no Blob.
+            null;
+    return [loaded, total];
   }
 
   /**

@@ -64,7 +64,8 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * tracking module only in one with `permissions.tracking`, the NFC module
  * only in one with `permissions.nfc`, the audio recorder's module only in one
  * with `permissions.microphone`, the geolocation module only in one with
- * `permissions.location`, the motion module only in one with `motion`, and
+ * `permissions.location`, the contacts reading module only in one with
+ * `permissions.contacts`, the motion module only in one with `motion`, and
  * the Wi-Fi module only in one with `wifi`, with only the parts it turns on.
  */
 export const androidGenerator: PlatformGenerator = {
@@ -250,6 +251,17 @@ export const androidGenerator: PlatformGenerator = {
         'audio-recorder',
       );
     }
+    // As on iOS, reading the address book is only for an app that says why
+    // (`permissions.contacts`, which also declares READ_CONTACTS): the module
+    // and MainActivity's lines that register it (`// angular-lynx:contacts`).
+    // The contact picker stays, since picking needs no permission.
+    if (!app.permissions.contacts) {
+      removeTemplateFiles(dir, [ANDROID_CONTACTS_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'contacts',
+      );
+    }
     // As on iOS, the geolocation module is only for an app that says why it
     // finds the phone (`permissions.location`, which also declares the
     // location permissions): the module and MainActivity's lines that
@@ -310,6 +322,16 @@ export const androidGenerator: PlatformGenerator = {
         replaceMarker(readFileSync(paths, 'utf8'), 'image-picker-camera', ''),
       );
     }
+    // As on iOS, an app whose code never calls crypto.getRandomValues()
+    // leaves its module out, with the lines in MainActivity that register it
+    // (`// angular-lynx:secure-random`).
+    if (!features.secureRandom) {
+      removeTemplateFiles(dir, [ANDROID_CRYPTO_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'secure-random',
+      );
+    }
     leaveOutCanvas(dir, features);
   },
   bundleDir: (dir) => path.join(dir, 'app/src/main/assets'),
@@ -354,6 +376,12 @@ export const ANDROID_CALENDAR_SOURCE = `${SHELL_SOURCES}/CalendarModule.kt`;
  * keeps.
  */
 export const ANDROID_AUDIO_RECORDER_SOURCE = `${SHELL_SOURCES}/AudioRecorderModule.kt`;
+
+/**
+ * The module behind `LynxContacts.getAll()`, which only `permissions.contacts`
+ * keeps. `ContactPickerModule.kt`, behind `pick()`, is in every app.
+ */
+export const ANDROID_CONTACTS_SOURCE = `${SHELL_SOURCES}/ContactsModule.kt`;
 
 /** The module behind `LynxNfc`, which only `permissions.nfc` keeps. */
 export const ANDROID_NFC_SOURCE = `${SHELL_SOURCES}/NfcModule.kt`;
@@ -407,6 +435,12 @@ const ANDROID_STORE_REVIEW_MARKED = [
 
 /** The module behind `LynxMotion`, which only `motion` keeps. */
 export const ANDROID_MOTION_SOURCE = `${SHELL_SOURCES}/MotionModule.kt`;
+
+/**
+ * The module behind `crypto.getRandomValues()`, which only an app that calls
+ * it keeps (NativeFeatures' `secureRandom`).
+ */
+export const ANDROID_CRYPTO_SOURCE = `${SHELL_SOURCES}/CryptoModule.kt`;
 
 /**
  * The shell's biometrics module, `AngularLynxBiometrics` (LynxBiometrics, and

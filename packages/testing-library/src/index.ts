@@ -62,7 +62,7 @@ export type {
   FakePhotoLibraryPermission,
   SavedPhoto,
 } from './photo-library.js';
-export { openedURLs, openLink } from './linking.js';
+export { openedAppSettings, openedURLs, openLink } from './linking.js';
 export { setOnline } from './network.js';
 export { emitMotion, setHeading, shakeDevice } from './motion.js';
 export type { EmittedHeading, EmittedMotion, MotionVector } from './motion.js';
@@ -87,6 +87,20 @@ export type {
   CalendarSheetEvent,
   CalendarSheetFailure,
 } from './calendar.js';
+export {
+  addContact,
+  answerContactPicker,
+  contactPicker,
+  failContactPicker,
+  setContactsPermission,
+} from './contacts.js';
+export type {
+  AddContactOptions,
+  AnswerContactPickerOptions,
+  FakeContact,
+  FakeContactPickerInfo,
+  FakeContactsPermission,
+} from './contacts.js';
 export {
   audioRecording,
   emitAudioLevel,

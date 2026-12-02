@@ -1383,7 +1383,7 @@ Modern browsers support ES2023+ (optional chaining `?.`, nullish coalescing `??`
 - **Main thread (PrimJS):** ES2019 (ES10) — supports `Array.flat()`, `Object.fromEntries()`, optional catch binding; no optional chaining or nullish coalescing.
 - **Background thread:** ES2015 (ES6) — `let`/`const`, arrow functions, classes, template literals, `Promise`, destructuring; nothing newer.
 
-Transpilation via the Rsbuild/RSpeedy build pipeline handles the syntax, and the build's preEntry adds the newer built-in methods up to ES2026 (see "The main thread lacks newer built-ins" below). What only the engine can provide, such as the RegExp `d` and `v` flags, is still missing, and so is `structuredClone`.
+Transpilation via the Rsbuild/RSpeedy build pipeline handles the syntax, and the build's preEntry adds the newer built-in methods up to ES2026 (see "The main thread lacks newer built-ins" below). What only the engine can provide, such as the RegExp `d` and `v` flags, is still missing. `structuredClone` comes from the runtime (see "No `structuredClone` or `EventTarget` on either thread" below).
 
 ---
 
@@ -2689,8 +2689,8 @@ On the background thread (the only one that has it; see "Network APIs" above), L
 - **No `FormData`** — cannot send multipart form data.
 - **No `Blob`** — binary data handling is limited.
 - **No redirect or `keepalive` options** — redirect behavior may differ from web.
-- **Streaming needs a page config flag** — `response.body.getReader()` is experimental and needs `enableFetchAPIStandardStreaming` (next entry).
-- **Server-Sent Events** use `lynx.EventSource`, not a global `EventSource`.
+- **Streaming needs a flag** — `response.body` streams only with `enableFetchAPIStandardStreaming` (see "`fetch` streaming requires an explicit `enableFetchAPIStandardStreaming` flag").
+- **Server-Sent Events** — Lynx's `lynx.EventSource` doesn't work against an ordinary server (same entry). The main thread's `EventSource` is the runtime's own.
 
 ---
 
@@ -3023,7 +3023,7 @@ The only supported pseudo-classes are **`:not()`**, **`:root`**, and **`:active`
 
 - `:nth-child()`, `:nth-of-type()`, `:first-child`, `:last-child`, `:nth-last-child()` — not supported
 - `:empty`, `:only-child`, `:only-of-type` — not supported
-- Attribute selectors (`[attr]`, `[attr=value]`, `[attr^=value]`, etc.) — not supported
+- Attribute selectors (`[attr]`, `[attr=value]`, `[attr^=value]`, etc.) — not supported. Lynx drops each such selector from its rule's list without a word, and keeps the rest (`.a, .b[x]` still styles `.a`). The build plugin now rewrites them to classes the runtime sets (see "Attribute selectors become classes the runtime sets" below)
 - `:is()`, `:where()`, `:has()` — not supported
 
 Standard combinators **do** work: descendant (` `), child (`>`), adjacent sibling (`+`), and general sibling (`~`). Universal selector (`*`), type selectors, class selectors, ID selectors, and multiple class selectors (`.a.b`) all work.
@@ -3668,9 +3668,10 @@ None of these web APIs exist in Lynx:
 - **Clipboard** — no `navigator.clipboard`. Copy/paste must go through native bridge modules: `LynxClipboard` (issue #303) calls the shells' `AngularLynxClipboard` module. See [the web preview's clipboard needs the page's window](#the-web-previews-clipboard-needs-the-pages-window) for the web side.
 - **Vibration** — no `navigator.vibrate()`, and nothing for the haptic engine. `LynxHaptics` (issue #462) calls the shells' `AngularLynxHaptics` module (UIKit's feedback generators, Android's `View.performHapticFeedback()`), and in the web preview the `navigator.vibrate()` of the page around web-core's main-thread iframe, as the clipboard does. Lynx Explorer has no module, so it plays nothing.
 - **Bluetooth** — no `navigator.bluetooth`. `LynxBluetooth` calls the shells' `AngularLynxBluetooth` module (Core Bluetooth, `android.bluetooth`), which an app gets only when angular.json's `permissions` list `bluetooth`: App Store Connect rejects an app whose code uses Core Bluetooth without `NSBluetoothAlwaysUsageDescription`, so the generator leaves the module's source out of every other app. Its shape differs from Web Bluetooth's on purpose: a browser hands the page one device the person picked in its own chooser (`requestDevice()`), while a phone app scans and lists the devices itself, so `scan()` streams sightings and `connect()` takes a device id. Values cross the threads as base64, since the relay carries only JSON. The web preview has no module.
+- **Contacts** — no Contact Picker API (`navigator.contacts`). `LynxContacts` (issue #925) opens the system's picker through the shells' `AngularLynxContactPicker` module, which every app has since picking needs no permission, and reads the address book through `AngularLynxContacts`, which an app gets only with angular.json's `permissions.contacts` (App Store Connect flags `CNContactStore` code without `NSContactsUsageDescription`, ITMS-90683). Android's picker isn't the web's or iOS's: the contacts app grants the app only the one row it returns (`FLAG_GRANT_READ_URI_PERMISSION` on that exact URI, and ContactsProvider has no handling of its sub-paths), so a whole contact picked without `READ_CONTACTS` comes back with its name and lookup key alone, no numbers or addresses. That's why `pick()` takes `select: 'phone' | 'email'`, which picks from the Phone or Email table, whose row does carry the value, the same on both platforms. In the web preview `pick()` uses the page's `navigator.contacts`, which only Chrome on Android has.
 - **Geolocation** — no `navigator.geolocation`. `LynxGeolocation` (issue #916) calls the shells' `AngularLynxGeolocation` module (Core Location, Android's `LocationManager` without Play services), which an app gets only when angular.json's `permissions` list `location`: App Store Connect flags Core Location code without `NSLocationWhenInUseUsageDescription` (ITMS-90683). Its shape follows the web's, with a `state` signal that never prompts (the web needs `navigator.permissions.query()`) and an `approximate` state, since iOS's Precise Location switch and Android 12's approximate choice give an app a position kilometers off that the web has no word for. A watch's positions arrive as a global event tagged with the watch's id, and a start waits until the service hears those events, since a shell that knows the position can send it as soon as the start answers. In the web preview it uses the `navigator.geolocation` of the page around web-core's main-thread iframe, as the clipboard does, and filters a watch by distance itself, since the browser has no distance filter.
 - **File system** — no File API, no `<input type="file">`, no `showOpenFilePicker()`, no downloads. File access requires a native bridge: `LynxFilePicker` (issue #924) calls the shells' `AngularLynxFilePicker` module, which opens `UIDocumentPickerViewController` on iOS and `ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT` on Android, only in an app with angular.json's `filePicker`. Its bytes cross as base64 like a picked photo's (see [There's no `<input type="file">`](#theres-no-input-typefile-a-photo-comes-from-a-native-picker-and-reaches-the-main-thread-as-base64)), so a pick or a save is capped at 20 MiB (`FILE_PICKER_MAX_BYTES`), refused from the file's size before it's read. In the web preview it's an `<input type="file">` and a download through the page's window, as `LynxShare`'s download is.
-- **Motion sensors** — no `DeviceMotionEvent`, `DeviceOrientationEvent` or Generic Sensor API (`Accelerometer`, `Gyroscope`), and no compass. `LynxMotion` (issue #920) calls the shells' `AngularLynxMotion` module (Core Motion and `CLLocationManager`'s heading on iOS, `SensorManager` on Android), only in an app with angular.json's `motion`. Its samples reach Angular through a global event, which crosses the background thread, so each shell samples at the rate asked for, sends what it gathered at most every 16 ms, and hears shakes itself rather than sending every accelerometer sample. iOS's Core Motion measures in g with the opposite sign, so the shell converts it to the web's m/s² (face up: z = 9.81), and gives the attitude as the matrix Android's `getRotationMatrixFromVector()` makes, which the runtime turns into `DeviceOrientationEvent`'s `alpha`/`beta`/`gamma` with the W3C's own conversion. In the web preview it reads the page's `devicemotion` and `deviceorientation` events, as the clipboard reaches the page.
+- **Motion sensors** — no `DeviceMotionEvent`, `DeviceOrientationEvent` or Generic Sensor API (`Accelerometer`, `Gyroscope`), and no compass. `LynxMotion` (issue #920) calls the shells' `AngularLynxMotion` module (Core Motion and `CLLocationManager`'s heading on iOS, `SensorManager` on Android), only in an app with angular.json's `motion`. Its samples reach Angular through a global event, which crosses the background thread, so each shell samples at the rate asked for, keeps for each watch only the samples its own interval lets through (each tagged with the watch's id, so a slower watch beside a faster one is spaced over every sample the sensor sends, at the faster rate, and a new watch gets nothing measured before it started), sends what it gathered at most every 16 ms, and hears shakes itself rather than sending every accelerometer sample. A sample too soon for a watch is held, and sent once an interval passes with nothing newer: iOS reports a heading only as it turns by a degree, and the watch would otherwise stay on the reading before (issue #1021). iOS's Core Motion measures in g with the opposite sign, so the shell converts it to the web's m/s² (face up: z = 9.81), and gives the attitude as the matrix Android's `getRotationMatrixFromVector()` makes, which the runtime turns into `DeviceOrientationEvent`'s `alpha`/`beta`/`gamma` with the W3C's own conversion. In the web preview it reads the page's `devicemotion` and `deviceorientation` events, as the clipboard reaches the page.
 - **File system** — no File API, no `<input type="file">`, no `showOpenFilePicker()`. File access requires native bridge.
 - **Web Workers** — not supported. Lynx already has a dual-thread model (main + background), but you cannot spawn additional threads from JS. Use the built-in background thread instead.
 - **SharedWorker / ServiceWorker** — not supported. No offline caching, no background sync.
@@ -3787,6 +3788,8 @@ Three things FormatJS leaves to the host are filled in:
 - **The default time zone** is the device's: FormatJS's default is UTC and it knows no zone without its 800 kB of zone data. The setup reads the offsets from 1900 to 2100 from the engine's `Date` (weekly samples, each change found to the second; 1 to 4 ms) and adds them as a zone under the IANA name the generated apps send as `appTimeZone` (Explorer sends none, so it's `Etc/Unknown`).
 - **`Intl.Collator` and `localeCompare`**: the build asks Node's ICU how each locale orders the characters of the scripts most apps show and writes the answer down as three weights per character, plus two-letter contractions and letters that sort as two (`intl/collation-data.ts`). The runtime compares with them as the Unicode Collation Algorithm does. On 120 words in 10 locales and 8 option sets, it orders every pair as ICU does.
 
+The build warns about code in the Lynx bundle that needs an API the option doesn't list (`intlChecks`, `packages/rsbuild-plugin-angular-lynx/src/intl/checks.ts`): `Intl.X` for the seven APIs, which throws `ReferenceError: Intl is not defined`, and the locale methods given what the engine ignores (`toLocaleDateString()`/`toLocaleTimeString()`/`localeCompare()` with a locale or options; `toLocaleString()` with options the number fallback doesn't format, or a non-English locale literal). Re-measured on Lynx 4.1 on a Pixel (Android 17, generated app), 2026-11-30, both threads: no `Intl`; each constructor throws that error; `d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })` is `01/15/2026`; `(1234.5).toLocaleString('en-US', { style: 'currency', currency: 'EUR' })` is `1,234.5`; `'file10'.localeCompare('file2', undefined, { numeric: true })` is `-1`; Angular's `formatDate`, `formatNumber`, `formatCurrency`, `formatPercent` and their pipes are right. With `intl: ['DateTimeFormat', 'RelativeTimeFormat', 'Collator']` all of those come out as in a browser.
+
 FormatJS's polyfills ran without a fix on PrimJS: an app compared 58 cases (each API, compact and currency numbers, date styles and ranges, plural categories, region names, sorting) on both threads with FormatJS's own output in Node, and all matched on iOS and Android. They differ from Node's ICU only where FormatJS's CLDR data does (`"… 2026, 1:05 PM"` against ICU's `"… 2026 at 1:05 PM"`, and which spaces they use). The bundle grows by about 1.07 MB per thread for all seven APIs with one locale, and about 0.43 MB per thread for each locale after that; the website's Internationalization guide has the numbers per API. FormatJS's `intl-getcanonicallocales/polyfill.js` is a bundle with its own copy of CLDR's likely subtags, which `intl-locale` imports again from the package's index, so the build installs `Intl.getCanonicalLocales` from the index itself and saves 120 kB per thread.
 
 ---
@@ -3856,15 +3859,15 @@ Both only work in grid layout — they have no effect in flex or linear layouts.
 
 ---
 
-## Angular components must use `CUSTOM_ELEMENTS_SCHEMA` for Lynx elements
+## Angular doesn't know Lynx's elements without `LYNX_ELEMENTS`
 
 ### What you'd expect (Angular web)
 
-Angular validates element names against its schema of known HTML/SVG elements. Unknown elements cause template compilation errors.
+Angular validates element names against its schema of known HTML/SVG elements. An unknown element (NG8001) or a property binding no element or directive takes (NG8002) is a template error.
 
 ### What Lynx does
 
-Lynx elements (`x-view`, `x-text`, `x-image`, `x-scroll-view`, `x-list`, etc.) are not known to Angular's element schema. Every component that uses Lynx elements in its template must include `schemas: [CUSTOM_ELEMENTS_SCHEMA]` in its `@Component` decorator — otherwise Angular throws template errors during compilation.
+Lynx's elements (`view`, `text`, `image`, `scroll-view`, `list`, …) aren't in Angular's DOM schema. `LYNX_ELEMENTS` declares each as a directive, with the attributes Lynx reads as inputs, and `ng test` and the editor need it in a component's `imports`. `ng build` and `ng serve` don't: the build plugin reads `LYNX_ELEMENTS` from the runtime's type declarations and leaves out the NG8001 and NG8002 Angular reports for Lynx's elements and their declared attributes, and for those attributes on the HTML tags the runtime renders as Lynx elements (`<div [flatten]>`). It reports the rest, such as a component left out of `imports` (which renders as an empty `<view>`) or a mistyped input (a binding that goes nowhere), as warnings by default, or as errors or not at all with the `elementChecks` build option. `CUSTOM_ELEMENTS_SCHEMA` only accepts dashed tags (`scroll-view`, not `view`), and accepts every one, so it isn't the fix.
 
 ---
 
@@ -3905,11 +3908,21 @@ Background-thread code can still be split normally. This means main-thread bundl
 
 ### What you'd expect (web)
 
-`response.body.getReader()` for streaming fetch responses works out of the box.
+`response.body.getReader()` yields each chunk of a response as it arrives, `XMLHttpRequest` and Angular's `reportProgress` report a download's progress as it goes, and `EventSource` reads server-sent events from any server.
 
 ### What Lynx does
 
-**Streaming body reading** via `response.body.getReader()` is experimental, and Lynx's networking guide says it needs the page config `enableFetchAPIStandardStreaming: true`. Without it, Lynx keeps a non-standard streaming fallback (`lynx_config.yml`), so `response.body` may not support the Readable Streams API. `pluginAngularLynx()` has no option for this flag yet. Additionally, third-party HTTP libraries may need adjustments due to subtle differences in Lynx's fetch implementation compared to the web spec (no CORS, no FormData/Blob, no redirect support).
+Verified on Lynx 4.1.0 (the shells' version), on a Pixel 9 Pro Fold and the iOS Simulator, against a local Node server; source read at the 4.1.0 tag.
+
+- **Lynx's `fetch` buffers the whole body** unless the page config sets `enableFetchAPIStandardStreaming: true`. `lynx.fetch` copies that value into the request's `lynxExtension`, over anything the caller set (`js_libraries/lynx-core/src/lynx/lynx.ts`), so it can't be turned on for one request, and with it every request streams. The fetch module itself (`LynxFetchModule.java`, `LynxFetchModule.m`) reads the flag per request: called directly with `lynxExtension: { enableFetchAPIStandardStreaming: true }`, it resolves with the head and a `lynxExtension.streamingId`, then sends each chunk as a global event under that ID (`{ event: 'onData', data: ArrayBuffer }`, then `onEnd` or `onError`), which only the background thread's `GlobalEventEmitter` receives. Android reads the body 8 KB at a time.
+- **The other mode, `lynxExtension: { useStreaming: true }`, is ByteDance's own:** it expects the body to carry HTTP chunked framing after OkHttp or `URLSession` has already removed it, and fails with `errorStreamingMalformedResponse` on Android and delivers nothing on iOS for any ordinary body. It wins when both flags are set. `lynx.EventSource` always uses it, so it fails the same way, and it also reads each chunk as a whole event, with no reconnection, `retry`, `Last-Event-ID` or `readyState`.
+- **No cancel:** `lynx.fetch` rejects on abort without telling native, and neither platform's HTTP service has a way to cancel a request (Android's `LynxHttpService` has no cancel path; iOS makes a `URLSession` per streaming request and never invalidates it).
+- **Errors go missing.** On Android, an `IOException` while reading a streamed body (the connection drops) escapes OkHttp's `onResponse`, which logs "Callback failure" and sends no `onError` or `onEnd`. On iOS, a streamed request that fails before any response (a refused connection) never calls back: the service resolves only from `didReceiveResponse`, and the error goes to the `streamingId` the JS hasn't been given.
+- **iOS sniffs `text/plain`.** `URLSession` holds back the first 512 bytes of a `text/plain` response without `X-Content-Type-Options: nosniff` to work out its type, so a slow stream of short lines arrives in one piece. `nosniff`, `text/event-stream`, `application/octet-stream`, NDJSON, or 512 bytes up front stream from the first byte. Android has no such delay.
+
+### What AngularLynx does
+
+The main thread's `fetch` streams a response when the request asks for its chunks as it's sent (`network/streaming.ts`): `HttpClient` with download progress (the relay wraps `FetchBackend` in a streaming scope, since `FetchBackend` gives `fetch` nothing to tell it by), an `XMLHttpRequest` with a `progress` listener, a request that accepts `text/event-stream`, `lynxExtension: { enableFetchAPIStandardStreaming: true }`, or `provideFetchStreaming()`. The background thread calls the fetch module with the flag for that request alone, listens under its `streamingId`, and relays each chunk to the main thread as text (decoded across chunk boundaries, for a UTF-8 text type) or base64 (`network/background-fetch.ts`, `background-call.ts`'s `AngularLynx.FetchStream` event); `Response.body` is a `ReadableStream` fed by them. Every other request keeps the single message. `EventSource` is the runtime's own, on that stream (`network/event-source.ts`). Abort stops the relay and errors the body, but the download carries on natively; the two missing errors above aren't reported either. Each chunk cost the Pixel's engine thread about 0.9 ms in the debug shell (200 chunks of 27 bytes: 172–176 ms against 6–11 ms for the same body whole), and its background thread about 1.2 ms; 1 MB in 129 chunks cost what 1 MB whole did (320–344 ms against 283–330 ms), since decoding the base64 dominates both.
 
 ---
 
@@ -4444,6 +4457,20 @@ text-shadow: 2px 2px 0.1px red;
 - Logs can be viewed via Lynx DevTool's remote debugging or native platform log viewers (adb logcat, Xcode console)
 - In development, a remote dev logger can intercept `console.*` calls and forward them to the rspeedy dev server via `fetch()` (background thread only)
 - For on-device error visibility, the AngularLynx renderer captures unhandled errors to `globalThis.__lynxLastError` for rendering in the UI
+- The main thread's `console` has `log`, `info`, `warn`, `error`, `debug`, `time`, `timeEnd`, `group`, `groupEnd`, `table` and `count`, but no `trace`, `assert` or `dir`: calling one throws "not a function". Checked with `typeof` on Lynx 4.1, on the iOS Simulator and a Pixel 9 Pro Fold, in apps built with `ng build --platform`.
+- Each `console.error()` on the main thread is also reported to the host as a Lynx error (`JSErrorReporter::reportException`, error code 1101, sub-code 110100), as an uncaught error is: the iOS log shows `LynxTemplateRender onErrorOccurred`, and Android's `AngularLynxShell: Lynx error`. `console.log()` reaches `adb logcat` under the tag `lynx`, as `[main-thread.js] …`; in the iOS Simulator's release build it didn't reach the system log.
+
+---
+
+## Lynx's timers don't pass extra arguments to the callback
+
+### What you'd expect (web)
+
+`setTimeout(callback, delay, ...args)` calls `callback(...args)`.
+
+### What Lynx does
+
+The main thread's `setTimeout` (Lynx's own, which AngularLynx puts on `globalThis`) calls the callback with one argument of its own, whatever the call passed after the delay: `setTimeout((a) => …, 0, 'passed')` got `[object Object]` on Android and a value that printed as `[unsupported type]` on iOS (Lynx 4.1, apps built with `ng build --platform`). The handle it returns is a number. Pass values through a closure instead. `@blotch/angular-lynx/tsconfig.shared.json`'s types give the callback no parameters, so a library shared with a web app can't rely on the web's behavior.
 
 ---
 
@@ -6379,6 +6406,22 @@ The plugin lets Angular's compiler scope each component's styles as on the web, 
 
 ---
 
+## Attribute selectors become classes the runtime sets
+
+### What you'd expect (web)
+
+`.btn[disabled]`, `[data-state='open']`, `:root[data-theme='dark'] .card` and Tailwind's `data-*`/`aria-*` variants style an element while it has the attribute, and restyle as it changes.
+
+### What Lynx does
+
+Nothing matches (see above). Measured with the shells' Lynx 4.1.0 on a Pixel 9 Pro Fold and the iOS 27.1 Simulator (iPhone 18 Pro), November 2026: `.p[x]`, `.p[x='y']`, `[data-kind~=beta]`, a component's `.box[data-on]` and Tailwind's `data-[state=open]:`/`aria-expanded:` styled nothing, static or bound. Lynx drops the selector silently: `.p5, .zz[x]` still styled `.p5`, and `.p4:not([x])` matched an element without `x` (an unmatched attribute inside `:not()` reads as true, so it would match an element with `x` too). `:root .p3` matched, as `:root` is the page.
+
+### The fix
+
+The build plugin rewrites each attribute selector it fully understands to a class that encodes it (`attribute-selectors.ts`: `[disabled]` → `._ngattr_disabled`, `[data-state='open']` → `._ngattr_data-state_Eopen`), and `:root`/`html` in its compound to `page`. The style index lists each class's condition by attribute name (`style-index.ts`'s `attributes`, left out when there are none, so an app without attribute selectors builds the same CSS and index as before). `LynxElement.setAttribute` gives the element the class while the attribute meets the condition (`lynx-element/attribute-selectors.ts`, through `setRuntimeClass`, so Angular's whole-class writes keep it), and a static block's elements get theirs when built. A name the index doesn't list stays on setAttribute's fast path. A selector it can't rewrite (inside `:is()`/`:where()`/`:has()`, namespaced, `[class]`, `[style]`, `[id]`) stays as written, with a build warning. Measured on the same devices: all of the above matched, and a theme switch through `data-theme` on the root component's host, `.btn[disabled]` and `[aria-expanded='true'] > .chev` followed each change live.
+
+---
+
 ## A type selector naming a component's host or a web tag matches nothing, because the element is a `<view>`
 
 ### What you'd expect (web)
@@ -8108,3 +8151,62 @@ Measured on a Pixel 9 Pro Fold emulator (Android 17, Lynx 4.1.0, 2026-11-29) wit
 ### The fix
 
 The shells send all three in that order whenever the window changes size: Android from the container's `onMeasure` (`MainActivity.updateSizes`), which comes before the LynxView's own and follows split screen too, iOS from `layoutLynxView()`. The runtime's `LynxViewport` reads the global props as signals, and falls back to the window's `resize` event, which the runtime fires from Lynx's page `resize` event, for a host that doesn't send them. With the shells' change, the same `375rpx` box went to 540 px folded and back to 1,038 px unfolded.
+
+## Angular's `animate.enter` and `animate.leave` need computed styles, a document and DOM event classes the main thread doesn't have
+
+### What you'd expect (web)
+
+`animate.enter="fade-in"` adds the class as the element is inserted and takes it off when its longest animation or transition ends; `animate.leave="fade-out"` keeps a removed element until its animation ends. Angular works out which animation is the longest from `getComputedStyle()`, and tells an animation's events from a transition's with `instanceof AnimationEvent`.
+
+### What Lynx does
+
+Before the fix, both did nothing on iOS and Android, with no warning. `@angular/core` turns them on only if `document.documentElement.getAnimations` is a function when it loads (`areAnimationSupported`), and the build's stand-in for `document` had no `documentElement`. Past that gate, Lynx's main thread has no `getComputedStyle()` values, no `AnimationEvent` or `TransitionEvent`, and its animation events put the name in `params.animation_name` with a `target` that's a plain object, not the element. A Lynx element had no `nodeType` either, which Angular's development build checks (NG0650 in the web preview, whose `document` is a browser's).
+
+Angular also runs a view's leave animations twice when the renderer has `destroyNode()`, as AngularLynx's does and Angular's DOM renderer doesn't: once when the view is detached and again when it's destroyed (`destroyLView` in `@angular/core`). So a `(animate.leave)` function runs twice per removal.
+
+### The fix
+
+`polyfills.js` gives the stand-in `documentElement.getAnimations`; the runtime gives its elements `nodeType`, `classList` and an empty `getAnimations()`, installs `AnimationEvent` and `TransitionEvent` (a subclass of the browser's in the web preview), gives each animation and transition event `animationName`/`propertyName` and a `composedPath()` naming the element it ran on, and answers `getComputedStyle()`'s `animation-*`/`transition-*` from the build's index of the app's rules (the style index's `animations`). A timing the index can't follow (`var()`, `@media`, a selector it can't check) reads as no animation, and the build warns about the `animate.enter`/`animate.leave` classes it affects. Verified on the iOS Simulator and a Pixel 9 Pro Fold (2026-11-30). The double leave call is Angular's; the guide tells apps to keep the function free of one-time side effects.
+
+---
+
+## No secure random source on either thread
+
+### What you'd expect (web)
+
+Every browser realm, windows and workers alike, has `crypto.getRandomValues()`, which fills an integer typed array from the operating system's secure random generator. `uuid`, `nanoid` and the PKCE helpers of OAuth libraries call it, and throw where it's missing.
+
+### What Lynx does
+
+Probed on a Pixel 9 Pro Fold (Android, Lynx 4.1) and the iOS 27 Simulator (2026-11-30), reading each name through a string built at runtime, so the build added nothing:
+
+- **Main thread (PrimJS), both platforms:** `crypto` is only the runtime's `{ randomUUID }`, built on `Math.random()`. No `getRandomValues`, no `subtle`, and no global whose name mentions random, crypto, secure or entropy.
+- **Background thread, both platforms:** no `crypto` at all.
+
+Lynx's own source (`lynx-family/lynx`'s `core`, `js_libraries`, `platform` and `base`) has no secure random source exposed to JavaScript, and ReactLynx (`lynx-stack`) adds none, so a ReactLynx app that needs one brings its own native module. The background thread's relay (`callOnBackground()`) is asynchronous, and the method is synchronous, so the only source the main thread can reach is a native module it calls synchronously.
+
+### The fix
+
+The shells have an `AngularLynxCrypto` module (`CryptoModule.swift`, `CryptoModule.kt`): `getRandomValues(byteLength)` answers from `SecRandomCopyBytes` and `SecureRandom` as 32-bit words, which the main thread calls through main-thread modules. The runtime's `crypto.getRandomValues()` (`web-globals/random-values.ts`) asks it for 512 bytes at a time for small requests, and comes only into apps whose code names it (`ɵenableGetRandomValues()`, the plugin's `on-demand.ts`); the module comes only into those apps' shells (`secureRandom` in the plugin's `native-features.ts`). Where the host has no module (Lynx Explorer), it installs nothing and warns once, rather than answer from `Math.random()`.
+
+---
+
+## No `structuredClone` or `EventTarget` on either thread
+
+### What you'd expect (web)
+
+Every browser realm, windows and workers alike, has `structuredClone()` and a constructable `EventTarget` (`new EventTarget()`, `class Store extends EventTarget`). ReactLynx doesn't add either (`lynx-stack`'s `packages/react` has neither, checked 2026-11-30).
+
+### What Lynx does
+
+Probed on a Pixel 9 Pro Fold (Android, Lynx 4.1) and the iOS 27 Simulator (2026-11-30), reading each name through a string built at runtime, so the build added nothing:
+
+- **Main thread (PrimJS), both platforms:** no `structuredClone`, and no `EventTarget`: `new EventTarget()` throws "not a function" (`Event` and `CustomEvent` are the runtime's). `ArrayBuffer.prototype.transfer` and resizable buffers are missing; `SharedArrayBuffer`, `BigInt64Array`, `WeakRef` and `FinalizationRegistry` are there.
+- **Background thread:** no `structuredClone`, `EventTarget` or `Event` on either platform. On iOS it has `ArrayBuffer.prototype.transfer`; on Android it doesn't.
+
+### The fix
+
+The runtime installs both on the main thread, each only where a module names it (`ɵenableStructuredClone()`, `ɵenableEventTarget()`, `web-globals/enable.ts`, called by the build plugin's `on-demand.ts`), and never over one the realm already has, so the web preview keeps the browser's.
+
+- `structuredClone()` (`web-globals/structured-clone.ts`) follows the HTML algorithm for the types PrimJS has, checked against V8's in its tests. PrimJS can't detach a buffer, so `{ transfer }` copies it and leaves the original as it was.
+- `EventTarget` (`global-events/lynx-event-target.ts`) is the `document` and `window` stand-ins' listener registry behind a private field, so a subclass has only the DOM's three methods.

@@ -22,6 +22,7 @@ import { base64ToBytes } from './base64';
 import { relayedOptions, relayFetch } from './fetch';
 import { normalizeName, normalizeValue } from './headers';
 import { isSerializedHttpUrl, nextRelayId } from './relay';
+import { streamingDisabled, streamingScope } from './streaming';
 
 /**
  * HttpClient's requests, sent to the background thread without going
@@ -441,5 +442,31 @@ const relay = (
 export const relayHttpRequest: HttpInterceptorFn = (request, next) => {
   const destroyRef = inject(DestroyRef);
   const relayed = relayedRequest(request, destroyRef);
-  return relayed ? relay(request, relayed, destroyRef) : next(request);
+  if (relayed) return relay(request, relayed, destroyRef);
+  return wantsDownloadProgress(request)
+    ? streamed(next(request))
+    : next(request);
 };
+
+/**
+ * Whether a request asks for download progress from the relayed `fetch`,
+ * which then streams its response, so `FetchBackend` reports the progress
+ * as the body arrives rather than once at the end.
+ */
+const wantsDownloadProgress = (request: HttpRequest<unknown>): boolean =>
+  (request.reportProgress || request.reportDownloadProgress === true) &&
+  (globalThis as { fetch?: unknown }).fetch === relayFetch &&
+  !streamingDisabled();
+
+/**
+ * The backend's events, with the request it sends as they're subscribed to
+ * streamed (streamingScope()). `FetchBackend` calls `fetch` as it's
+ * subscribed to, before its first `await`, and gives `fetch` nothing else
+ * to tell a request with progress by.
+ */
+const streamed = (
+  events: Observable<HttpEvent<unknown>>,
+): Observable<HttpEvent<unknown>> =>
+  new Observable((observer) =>
+    streamingScope(() => events.subscribe(observer)),
+  );

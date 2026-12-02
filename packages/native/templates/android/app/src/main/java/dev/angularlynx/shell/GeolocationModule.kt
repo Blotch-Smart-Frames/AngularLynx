@@ -372,9 +372,19 @@ class GeolocationModule : LynxContextModule {
                     id,
                     PendingIntent.FLAG_UPDATE_CURRENT,
                 ) ?: return@whenAlwaysAsked reply.fail(FAILED, "Android couldn't make the area's alert.")
+                try {
+                    // No expiry: the area stops with the watch, or the page.
+                    manager.addProximityAlert(latitude, longitude, radius, -1L, alert)
+                } catch (error: RuntimeException) {
+                    // Refused, such as for a radius Android rounds to 0 or a
+                    // permission taken back meanwhile: the runtime drops the
+                    // watch without stopping it, so nothing is kept for it.
+                    alert.cancel()
+                    throw error
+                }
+                // Kept once added: an alert's first event posts to this
+                // thread, so it can't arrive before.
                 regions[id] = RegionWatch(alert)
-                // No expiry: the area stops with the watch, or the page.
-                manager.addProximityAlert(latitude, longitude, radius, -1L, alert)
                 reply.ok()
             }
         }

@@ -15,6 +15,11 @@ import {
 import { environment } from '../environments/environment';
 
 /**
+ * How long "Away" waits once the app is back before it reads the position.
+ */
+const AWAY_SETTLE_MS = 1000;
+
+/**
  * LynxAudioPlayer (issue #928), which native/play-audio.yaml checks. "Play"
  * loads the static server's 20-second tone (fixtures/audio.m4a, at
  * environment.audioUrl) and plays it, and its line follows the player: its
@@ -65,8 +70,13 @@ export class AudioRoute {
         if (!active) {
           this.#left = this.#player.position();
         } else if (this.#left !== undefined) {
-          const moved = Math.round(this.#player.position() - this.#left);
-          this.away.set(`${moved}s ${this.#player.state()}`);
+          const left = this.#left;
+          // A second for the shell's statuses to catch up: one sent while
+          // the app was away may come only once it's back.
+          setTimeout(() => {
+            const moved = Math.round(this.#player.position() - left);
+            this.away.set(`${moved}s ${this.#player.state()}`);
+          }, AWAY_SETTLE_MS);
         }
       });
     });

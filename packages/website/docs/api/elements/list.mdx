@@ -85,6 +85,7 @@ export class Contacts {
   - the `<list-item>` has a structural directive;
   - a layout attribute reads more than the item and `$index`, or is interpolated;
   - it's inside an `i18n` element;
+  - a component in its file names its `templateUrl` or `styleUrl`s with a constant rather than a string, which the build can't point at the file from the copy it compiles;
   - the `@for` is in a child component's template, which `<list recycle>` can't see. Use `*lynxListFor` there.
 - **Write `recycle` as an attribute.** The build reads it, so a bound `[recycle]` doesn't recycle. `recycle="false"` turns it off.
 

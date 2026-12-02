@@ -146,7 +146,7 @@ export class Contacts {}
 
 @Component({
   templateUrl: './other.html',
-  styleUrls: ['./a.css', "../b.css", STYLE],
+  styleUrls: ['./a.css', "../b.css"],
   template,
   [key]: 1,
 })
@@ -185,7 +185,7 @@ export class Other {}
       `templateUrl: '../../../src/app/other.html',`,
     );
     expect(copy!.source).toContain(
-      `styleUrls: ['../../../src/app/a.css', "../../../src/b.css", STYLE],`,
+      `styleUrls: ['../../../src/app/a.css', "../../../src/b.css"],`,
     );
   });
 
@@ -195,6 +195,56 @@ export class Other {}
     );
     expect(copy!.source).toContain(
       'imports: [Row, ɵLynxRecycleListFor,\n  ] })',
+    );
+  });
+
+  it("points a component's URLs at its files when it isn't standalone, beside one that is", () => {
+    const { copy, warnings } = copyOf(
+      `@Component({ template: \`${LIST}\` })
+class A {}
+
+@Component({
+  standalone: false,
+  templateUrl: './b.html',
+  styleUrl: './b.css',
+})
+class B {}
+`,
+      { files: { '/app/src/app/b.html': LIST } },
+    );
+    expect(warnings).toEqual([
+      expect.objectContaining({
+        line: 4,
+        message: expect.stringContaining("This component isn't standalone"),
+      }),
+    ]);
+    expect(copy!.templates).toEqual([]);
+    expect(copy!.source).toContain(
+      `templateUrl: '../../../src/app/b.html',\n  styleUrl: '../../../src/app/b.css',`,
+    );
+  });
+
+  it('leaves a file as it is when a component names a URL with something other than a string, and says why', () => {
+    const { copy, warnings } = copyOf(
+      `@Component({ template: \`${LIST}\`, styleUrls: STYLES })
+class A {}
+
+@Component({ templateUrl: URL, styleUrls: ['./b.css', ...MORE] })
+class B {}
+`,
+    );
+    expect(copy).toBeNull();
+    expect(warnings).toEqual(
+      [
+        { line: 1, column: 112 },
+        { line: 4, column: 27 },
+        { line: 4, column: 55 },
+      ].map(({ line, column }) => ({
+        file: FILE,
+        line,
+        column,
+        message: expect.stringContaining("as it isn't a string"),
+      })),
     );
   });
 

@@ -137,6 +137,9 @@ export const copyRecyclingComponents = (
   const templates: ComponentCopy['templates'] = [];
   let rewritten = false;
   const imported = new Set<string>();
+  // Resource URLs that aren't strings, such as a shared constant: Angular
+  // reads them relative to the copy, and the copy can't say where they were.
+  const unmovable: ts.Node[] = [];
 
   const warnAt = (
     warningFile: string,
@@ -240,25 +243,33 @@ export const copyRecyclingComponents = (
     }
 
     const standalone = properties.get('standalone')?.initializer;
-    if (usesListFor && standalone?.kind === ts.SyntaxKind.FalseKeyword) {
+    const refused =
+      usesListFor && standalone?.kind === ts.SyntaxKind.FalseKeyword;
+    if (refused) {
       warnAt(
         file,
         source,
         metadata.getStart(),
         "This component isn't standalone, so the build can't import LynxListFor into it, and its <list recycle>'s @for builds every item's view. Make it standalone.",
       );
-      return;
+      templateCopy = undefined;
+    } else {
+      edits.push(...templateEdits);
+      if (templateCopy) templates.push(templateCopy);
+      rewritten ||= templateEdits.length > 0 || templateCopy !== undefined;
     }
-    edits.push(...templateEdits);
-    if (templateCopy) templates.push(templateCopy);
-    rewritten ||= templateEdits.length > 0 || templateCopy !== undefined;
 
-    // Whatever the component reads relative to itself, read from the copy.
-    if (templateUrl && isStringLike(templateUrl)) {
-      replaceLiteral(
-        templateUrl,
-        fromCopy(templateCopy?.copy ?? templateFile!),
-      );
+    // Whatever each component of the file reads relative to itself, read
+    // from the copy, rewritten or not: the copy holds them all.
+    if (templateUrl) {
+      if (isStringLike(templateUrl)) {
+        replaceLiteral(
+          templateUrl,
+          fromCopy(templateCopy?.copy ?? templateFile!),
+        );
+      } else {
+        unmovable.push(templateUrl);
+      }
     }
     for (const name of ['styleUrl', 'styleUrls']) {
       const value = properties.get(name)?.initializer;
@@ -270,11 +281,13 @@ export const copyRecyclingComponents = (
       for (const url of urls) {
         if (isStringLike(url)) {
           replaceLiteral(url, fromCopy(path.resolve(directory, url.text)));
+        } else {
+          unmovable.push(url);
         }
       }
     }
 
-    if (!usesListFor) return;
+    if (!usesListFor || refused) return;
     const names = [LIST_FOR, ...(usesItemsPipe ? [ITEMS_PIPE] : [])];
     for (const name of names) imported.add(name);
     const imports = properties.get('imports')?.initializer;
@@ -319,6 +332,17 @@ export const copyRecyclingComponents = (
   };
   visit(sourceFile);
   if (!rewritten) return { copy: null, warnings };
+  if (unmovable.length) {
+    for (const url of unmovable) {
+      warnAt(
+        file,
+        source,
+        url.getStart(),
+        "The build compiles this file from a copy, and can't point this URL at its file from there, as it isn't a string, so the file's <list recycle>s build every item's view, as @for does. Write the URL as a string.",
+      );
+    }
+    return { copy: null, warnings };
+  }
 
   // What the file imports relative to itself, wherever the copy is.
   const specifiers = new Map<string, string>();

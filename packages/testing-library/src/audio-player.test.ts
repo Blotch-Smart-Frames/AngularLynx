@@ -275,6 +275,28 @@ describe('the fake audio player', () => {
     });
   });
 
+  it("keeps a failed track's error until a new load, as a phone does", async () => {
+    const { player } = (await render(PodcastPlayer)).componentRef.instance;
+    await player.load(EPISODES[0]!);
+    await player.play();
+    failAudioPlayback('network', 'Gone');
+    await settle();
+    await expect(player.play()).rejects.toMatchObject({
+      code: 'network',
+      message: 'Gone',
+    });
+    // A pause, a seek or the lock screen's Play report nothing over the
+    // error.
+    player.pause();
+    player.seek(5);
+    pressRemoteCommand('play');
+    await settle();
+    expect(player.state()).toBe('error');
+    await player.load(EPISODES[0]!);
+    await player.play();
+    expect(player.state()).toBe('playing');
+  });
+
   it('refuses play() with nothing loaded', async () => {
     await render(PodcastPlayer);
     const module = (globalThis as any).lynxTestingEnv.backgroundThread
@@ -283,14 +305,21 @@ describe('the fake audio player', () => {
     module.play((answer: object) => answers.push(answer));
     module.pause((answer: object) => answers.push(answer));
     module.seek({}, (answer: object) => answers.push(answer));
-    module.setRemoteCommands({}, (answer: object) => answers.push(answer));
     expect(answers).toEqual([
       { error: 'failed', message: 'Nothing is loaded to play.' },
       {},
       {},
-      {},
     ]);
-    expect(module.taken).toEqual([]);
+  });
+
+  it('takes no commands from an answer without a list', async () => {
+    const { player } = (await render(PodcastPlayer)).componentRef.instance;
+    await player.load(EPISODES[0]!);
+    expect(audioPlayback()?.remoteCommands).toEqual(['next']);
+    const module = (globalThis as any).lynxTestingEnv.backgroundThread
+      .globalThis.NativeModules.AngularLynxAudioPlayer;
+    module.setRemoteCommands({}, () => {});
+    expect(audioPlayback()?.remoteCommands).toEqual([]);
   });
 
   it('stops its clock once a later test has a module of its own', async () => {
@@ -298,13 +327,13 @@ describe('the fake audio player', () => {
     await render(PodcastPlayer);
     fireEvent.tap(screen.getByText('Play 1'));
     await settle();
-    const old = (globalThis as any).lynxTestingEnv.backgroundThread.globalThis
-      .NativeModules.AngularLynxAudioPlayer;
+    expect(vi.getTimerCount()).toBe(1);
     installAudioPlayerModule(
       (globalThis as any).lynxTestingEnv.backgroundThread.globalThis,
     );
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(old.timer).toBeUndefined();
+    // The old module's interval cleared itself at its next tick.
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('needs the environment', () => {

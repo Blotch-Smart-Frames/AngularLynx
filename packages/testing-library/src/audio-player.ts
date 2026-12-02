@@ -57,6 +57,11 @@ type Loaded = {
   /** When it last started playing, by the clock, or undefined while it isn't. */
   since: number | undefined;
   ended: boolean;
+  /**
+   * Why it stopped, after {@link failAudioPlayback}: as on a phone, it
+   * won't play again, and sends no status, until a new load.
+   */
+  failure?: { readonly error: string; readonly message: string };
 };
 
 type FakeAudioPlayerModule = {
@@ -138,8 +143,10 @@ const statusOf = (module: FakeAudioPlayerModule, loaded: Loaded) => {
 /**
  * Sends the loaded track's status, as the shells do when it changes.
  */
-const sendStatus = (module: FakeAudioPlayerModule, loaded: Loaded): void =>
+const sendStatus = (module: FakeAudioPlayerModule, loaded: Loaded): void => {
+  if (loaded.failure) return;
   emit({ type: 'status', ...statusOf(module, loaded) });
+};
 
 /**
  * Gives the environment's background thread an `AngularLynxAudioPlayer`
@@ -184,7 +191,7 @@ export const installAudioPlayerModule = (threadGlobals: {
   };
   const answer = (done: Done) => {
     const loaded = module.loaded;
-    done(loaded ? { status: statusOf(module, loaded) } : {});
+    done(loaded && !loaded.failure ? { status: statusOf(module, loaded) } : {});
   };
   const module: FakeAudioPlayerModule = {
     files: new Map(),
@@ -233,6 +240,10 @@ export const installAudioPlayerModule = (threadGlobals: {
       const loaded = module.loaded;
       if (!loaded) {
         done({ error: 'failed', message: 'Nothing is loaded to play.' });
+        return;
+      }
+      if (loaded.failure) {
+        done(loaded.failure);
         return;
       }
       if (loaded.since === undefined) {
@@ -379,8 +390,9 @@ export const interruptAudioPlayback = (): void => {
 /**
  * Stops the loaded track with an error, as the shells do when the network
  * drops mid-stream: the app's player turns `error`, and its `error()` holds
- * an `AudioPlayerError` with `code` and `message`. Does nothing while none
- * is loaded.
+ * an `AudioPlayerError` with `code` and `message`. Until a new `load()`, its
+ * `play()` rejects with the same error, as a phone's does. Does nothing while
+ * none is loaded.
  */
 export const failAudioPlayback = (
   code: Exclude<AudioPlayerErrorCode, 'unavailable' | 'aborted'> = 'network',
@@ -390,5 +402,6 @@ export const failAudioPlayback = (
   const loaded = module.loaded;
   if (!loaded) return;
   module.pause(() => {});
+  loaded.failure = { error: code, message };
   emit({ type: 'error', track: loaded.id, error: code, message });
 };

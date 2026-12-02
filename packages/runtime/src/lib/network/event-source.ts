@@ -3,6 +3,7 @@ import {
   setEventProperty,
 } from '../global-events/event-target';
 import { LynxDOMException } from './dom-exception';
+import { streamingDisabled } from './streaming';
 
 /**
  * `EventSource` for Lynx's main thread, which has none, built on the main
@@ -53,7 +54,10 @@ const MIN_RECONNECTION_TIME = 500;
  * EventSource then reconnects; Lynx's can leave one pending for good (on
  * iOS, a streamed request that can't connect never settles), which would
  * leave the source connecting forever. Once the response has come, a
- * stream may stay quiet as long as it likes, as in a browser.
+ * stream may stay quiet as long as it likes, as in a browser. Under
+ * provideFetchStreaming('never') there's no deadline: the response comes
+ * only when the stream ends, so a deadline would cut off every stream that
+ * lasts longer.
  */
 const RESPONSE_TIMEOUT = 300_000;
 
@@ -235,21 +239,26 @@ export class LynxEventSource {
     if (this.#lastEventId !== '') headers['last-event-id'] = this.#lastEventId;
     const live = () =>
       this.#controller === controller && this.readyState !== CLOSED;
-    // Aborting makes the fetch reject, and the catch below reconnects.
-    this.#responseTimer = setTimeout(() => {
-      this.#responseTimer = undefined;
-      controller.abort();
-    }, RESPONSE_TIMEOUT);
     // From a task, as a browser fetches: the constructor returns first.
     Promise.resolve()
-      .then(() =>
-        globalThis.fetch(this.url, {
+      .then(() => {
+        // Under provideFetchStreaming('never') the response comes only once
+        // the whole stream has ended, however long that takes, so it has no
+        // deadline. Aborting makes the fetch reject, and the catch below
+        // reconnects.
+        if (live() && !streamingDisabled()) {
+          this.#responseTimer = setTimeout(() => {
+            this.#responseTimer = undefined;
+            controller.abort();
+          }, RESPONSE_TIMEOUT);
+        }
+        return globalThis.fetch(this.url, {
           headers,
           cache: 'no-store',
           credentials: this.withCredentials ? 'include' : 'same-origin',
           signal: controller.signal,
-        }),
-      )
+        });
+      })
       .then(async (response) => {
         if (!live()) return;
         this.#clearResponseTimer();

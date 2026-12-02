@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LynxEventSource } from './event-source';
 import { LynxReadableStream } from './readable-stream';
+import { registerFetchStreaming } from './streaming';
 import { LynxTextDecoder } from './text-codec';
 
 const URL_ = 'https://example.com/events';
@@ -316,6 +317,32 @@ describe('LynxEventSource', () => {
     await vi.advanceTimersByTimeAsync(600_000);
     expect(connections[0]!.aborted()).toBe(false);
     expect(source.readyState).toBe(LynxEventSource.OPEN);
+    source.close();
+  });
+
+  it("sets no response deadline when provideFetchStreaming('never') holds the response until the stream ends", async () => {
+    vi.useFakeTimers();
+    const unregister = registerFetchStreaming('never');
+    let signal: AbortSignal | undefined;
+    let respond!: (response: Response) => void;
+    fakeFetch.mockImplementationOnce(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          signal = init.signal ?? undefined;
+          respond = resolve;
+          signal?.addEventListener('abort', () => reject(signal!.reason));
+        }),
+    );
+    const source = new LynxEventSource(URL_);
+    const seen = record(source);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(signal?.aborted).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    const { response } = scriptedResponse(200, ['data: a\n\n']);
+    respond(response);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(seen).toEqual(['open', 'message: a', 'error']);
+    unregister();
     source.close();
   });
 

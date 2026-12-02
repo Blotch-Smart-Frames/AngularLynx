@@ -241,31 +241,108 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
          * place: Lynx maps through each view's matrix, so in a container that scales the frame a
          * moved touch would be in the frame's units and the child's place in the page's.
          *
-         * In a window that fills the screen, as a `BottomSheetDialog`'s does, the touch is then
-         * where the finger is from the LynxView's top left, as on iOS, and moves with the finger
-         * rather than the sheet while a sheet is dragged. Lynx goes from one window's views to the
-         * other's without their places on the screen, so in a window that starts elsewhere (a
-         * `PopupWindow`, a dialog in the middle of the screen) `pageX` and `pageY` are off by the
-         * window's place. Moving the touch by that too would put `x` and `y` off instead, since
-         * Lynx measures the target the same way.
+         * The touch is then where the finger is from the LynxView's top left, as on iOS, and moves
+         * with the finger rather than the sheet while a sheet is dragged. Lynx goes from one
+         * window's views to the other's without their places on the screen, so while this runs the
+         * frame's matrix also carries its window's place ([windowShift]): Lynx measures the touch
+         * and the target through it alike, which puts `pageX` and `pageY` right in a window that
+         * starts elsewhere (a `PopupWindow`, a dialog in the middle of the screen), and leaves `x`
+         * and `y` right. Moving the touch alone would put `x` and `y` off instead.
          *
          * Moved and moved back, as Lynx's `<overlay>` does, rather than copied and recycled: the
          * touch Lynx sends keeps the event it was given (`LynxTouchEvent.setMotionEvent`), and a
          * recycled one can come back as another touch's.
          */
         private inline fun <T> dispatchOnPage(ev: MotionEvent, block: () -> T): T {
-            val toPage = frameToPage()
-            val toFrame = Matrix()
-            // A frame scaled to nothing has no touches to move, and none land on it.
-            if (!toPage.invert(toFrame)) return block()
-            host.pageToFrame = toFrame
-            ev.transform(toPage)
+            measuredMatrix = windowShift()
             try {
-                return block()
+                val toPage = frameToPage()
+                val toFrame = Matrix()
+                // A frame scaled to nothing has no touches to move, and none land on it.
+                if (!toPage.invert(toFrame)) return block()
+                host.pageToFrame = toFrame
+                ev.transform(toPage)
+                try {
+                    return block()
+                } finally {
+                    ev.transform(toFrame)
+                    host.pageToFrame = null
+                }
             } finally {
-                ev.transform(toFrame)
-                host.pageToFrame = null
+                measuredMatrix = null
             }
+        }
+
+        /**
+         * The frame's matrix with its window's place added, while the frame dispatches a touch in
+         * a window that isn't the LynxView's: see [windowShift].
+         */
+        private var measuredMatrix: Matrix? = null
+
+        /**
+         * Lynx's `ViewHelper` reads each view's matrix on its way through the views, and nothing
+         * else draws or dispatches with this one meanwhile: the views draw from their render
+         * nodes, and Android's own touch dispatch reads `getInverseMatrix()`. So only Lynx's
+         * measuring, for the touch and its target, sees the window's place.
+         */
+        override fun getMatrix(): Matrix = measuredMatrix ?: super.getMatrix()
+
+        /**
+         * The frame's matrix moved by how far its window is from the LynxView's on the screen, or
+         * null in the LynxView's own window, where Lynx measures through views that share a root.
+         *
+         * Between windows, Lynx's `ViewHelper.convertPointFromViewToAnother` and
+         * `convertRectFromViewToAnother` (Lynx 4.1.0, and master) go from a view up to its window's
+         * root view, then take that place as one in the other window's root, without the windows'
+         * places on the screen. That leaves the touch's `pageX` and `pageY` off by the frame
+         * window's place in a `PopupWindow` or a dialog that doesn't fill the screen, while `x` and
+         * `y`, the touch less its target, come out right (issue #1105). Every view Lynx measures
+         * for a touch in the frame is the frame or inside it, so moving the frame's matrix by the
+         * window's place puts it into the touch and the target alike. Once Lynx adds the places
+         * itself, this would count them twice: drop it then.
+         *
+         * The windows' places come from the root views' places on the screen less their places in
+         * their windows, which leaves out a root view's own transform, as Lynx's ancestor step
+         * does. The matrix moves the frame in its parent's units, so the distance is taken back
+         * through the views above, in case one scales the frame.
+         */
+        private fun windowShift(): Matrix? {
+            val page = host.lynxContext.uiBody?.view ?: return null
+            val root = rootView
+            val pageRoot = page.rootView
+            if (root === pageRoot) return null
+            val here = windowOrigin(root)
+            val there = windowOrigin(pageRoot)
+            val shift = floatArrayOf(here.x - there.x, here.y - there.y)
+            if (shift[0] == 0f && shift[1] == 0f) return null
+            val parentView = parent as? View ?: return null
+            val origin = ViewHelper.convertPointFromViewToAnother(parentView, root, PointF(0f, 0f))
+            val right = ViewHelper.convertPointFromViewToAnother(parentView, root, PointF(1f, 0f))
+            val down = ViewHelper.convertPointFromViewToAnother(parentView, root, PointF(0f, 1f))
+            val parentToRoot = Matrix()
+            parentToRoot.setValues(
+                floatArrayOf(
+                    right.x - origin.x, down.x - origin.x, 0f,
+                    right.y - origin.y, down.y - origin.y, 0f,
+                    0f, 0f, 1f,
+                ),
+            )
+            val rootToParent = Matrix()
+            if (!parentToRoot.invert(rootToParent)) return null
+            rootToParent.mapVectors(shift)
+            return Matrix(super.getMatrix()).apply { postTranslate(shift[0], shift[1]) }
+        }
+
+        /** Where [root]'s window starts on the screen. */
+        private fun windowOrigin(root: View): PointF {
+            val onScreen = IntArray(2)
+            val inWindow = IntArray(2)
+            root.getLocationOnScreen(onScreen)
+            root.getLocationInWindow(inWindow)
+            return PointF(
+                (onScreen[0] - inWindow[0]).toFloat(),
+                (onScreen[1] - inWindow[1]).toFloat(),
+            )
         }
 
         /**

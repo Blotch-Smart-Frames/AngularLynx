@@ -2,7 +2,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createRecyclingListCopies } from './list-recycle-copies.js';
+import {
+  copyPathIn,
+  createRecyclingListCopies,
+} from './list-recycle-copies.js';
 
 const LIST =
   '<list recycle>@for (c of cs; track c.id) {<list-item></list-item>}</list>';
@@ -482,5 +485,26 @@ describe('createRecyclingListCopies', () => {
         ],
       });
     });
+  });
+});
+
+describe('copyPathIn', () => {
+  it('gives a Windows UNC path and another drive copies of their own', () => {
+    const { win32 } = path;
+    const copyOf = (file: string) =>
+      copyPathIn('C:\\cache', 'C:\\repo\\app', file, win32);
+    expect(
+      [
+        '\\\\server\\share\\lib\\c.ts',
+        'C:\\repo\\app\\server\\share\\lib\\c.ts',
+        'D:\\lib\\c.ts',
+        'C:\\repo\\app\\D\\lib\\c.ts',
+      ].map(copyOf),
+    ).toEqual([
+      'C:\\cache\\%5C\\%5C\\server\\share\\lib\\c.ts',
+      'C:\\cache\\server\\share\\lib\\c.ts',
+      'C:\\cache\\D%3A\\lib\\c.ts',
+      'C:\\cache\\D\\lib\\c.ts',
+    ]);
   });
 });

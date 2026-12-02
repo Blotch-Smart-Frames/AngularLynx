@@ -73,6 +73,34 @@ const rootDirOf = (tsconfig: string): string | undefined =>
   ).options.rootDir;
 
 /**
+ * Where a file's copy goes in `cacheDir`: where the file is under `basePath`,
+ * with each name escaped as a URL escapes it, so that no two files share a
+ * copy: `%` as `%25`, each `..` of a file outside it as `%2E%2E`, the colon
+ * of another drive's letter as `%3A`, and each of the two `\` that start a
+ * UNC path (`\\server\share`), which split as empty names, as `%5C`. With
+ * `paths`, the path functions of a platform, for a test of Windows paths.
+ */
+export const copyPathIn = (
+  cacheDir: string,
+  basePath: string,
+  file: string,
+  paths: typeof path = path,
+): string =>
+  paths.join(
+    cacheDir,
+    ...paths
+      .relative(basePath, file)
+      .split(paths.sep)
+      .map((part) =>
+        part
+          .replaceAll('%', '%25')
+          .replace(/^\.\.$/, '%2E%2E')
+          .replaceAll(':', '%3A')
+          .replace(/^$/, '%5C'),
+      ),
+  );
+
+/**
  * A path as a source map names it: with forward slashes.
  */
 const posix = (file: string): string => file.split(path.sep).join('/');
@@ -125,25 +153,8 @@ export const createRecyclingListCopies = ({
   /** Whether the last update threw. */
   let failed = false;
 
-  /**
-   * Where a file's copy goes: where the file is under `basePath`, with each
-   * name escaped as a URL escapes it, so that no two files share a copy:
-   * `%` as `%25`, each `..` of a file outside it as `%2E%2E`, and the colon
-   * of another drive's letter (Windows) as `%3A`.
-   */
   const copyPathOf = (file: string): string =>
-    path.join(
-      cacheDir,
-      ...path
-        .relative(basePath, file)
-        .split(path.sep)
-        .map((part) =>
-          part
-            .replaceAll('%', '%25')
-            .replace(/^\.\.$/, '%2E%2E')
-            .replaceAll(':', '%3A'),
-        ),
-    );
+    copyPathIn(cacheDir, basePath, file);
 
   /**
    * Drops an external template's copy once no copy reads it: components in

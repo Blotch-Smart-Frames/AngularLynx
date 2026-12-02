@@ -406,13 +406,6 @@
       },
       "description": "Other apps' URL schemes LynxLinking.canOpenURL() can ask about, e.g. [\"whatsapp\"]. iOS and Android 11+ answer only for the schemes an app declares. http, https, mailto, tel and sms are always there."
     },
-    "trackingDomains": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "description": "The internet domains the app tracks the person with, e.g. [\"ads.example.com\"]: NSPrivacyTrackingDomains in the iOS app's privacy manifest, which iOS 17+ fails every request to until the person allows tracking. Needs permissions.tracking. iOS only."
-    },
     "nativePlugins": {
       "type": "array",
       "description": "The app's native plugins: folders of its own Swift and Kotlin, which the iOS and Android projects compile in, and the native modules and elements each registers from them, e.g. [{ \"path\": \"native/greeter\", \"ios\": { \"modules\": { \"Greeter\": \"GreeterModule\" } } }].",

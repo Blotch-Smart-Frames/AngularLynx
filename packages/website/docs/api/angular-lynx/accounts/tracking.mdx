@@ -21,19 +21,6 @@ Without it, the native code is left out of both apps, and the advertising ID lib
 
 See [Turn on device features](/guide/native-apps/device-features) for every setting.
 
-### Tracking domains
-
-If your app's own requests go to a server that tracks, such as an ad network's API called with `fetch()`, list its domains in `trackingDomains`. The iOS build writes them into the privacy manifest as `NSPrivacyTrackingDomains`:
-
-```json title="angular.json"
-"options": {
-  "permissions": { "tracking": "Shows you ads that match your interests" },
-  "trackingDomains": ["ads.example.com"]
-}
-```
-
-On iOS 17 and later, every request to these domains fails until the person allows tracking, and the App Store lists them in the app's privacy report. Give each host name alone, without `https://` or a path. `trackingDomains` needs `permissions.tracking`, and Android ignores it. A tracking SDK with a privacy manifest of its own lists its own domains.
-
 ## Usage
 
 ```typescript

@@ -1369,7 +1369,6 @@ describe('unit-test builder', () => {
       'deepLinkSchemes',
       'appLinkDomains',
       'canOpenURLSchemes',
-      'trackingDomains',
       'nativePlugins',
       'shortcuts',
       'ios',

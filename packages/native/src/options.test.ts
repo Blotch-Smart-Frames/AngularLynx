@@ -32,7 +32,6 @@ describe('resolveAppOptions', () => {
       deepLinkSchemes: [],
       appLinkDomains: [],
       canOpenURLSchemes: ['http', 'https', 'mailto', 'tel', 'sms'],
-      trackingDomains: [],
       shortcuts: [],
       icon: undefined,
       splash: { light: {}, dark: {} },
@@ -234,58 +233,6 @@ describe('resolveAppOptions', () => {
       resolveAppOptions({ appLinkDomains: [domain] }, defaults),
     ).toThrow(
       `appLinkDomains entry "${domain}" is not a domain. Give the host name alone, without https:// or a path, e.g. "example.com", or "*.example.com" for its subdomains.`,
-    );
-  });
-
-  it('keeps each tracking domain once, in lowercase, for an app that tracks', () => {
-    expect(
-      resolveAppOptions(
-        {
-          permissions: { tracking: 'Shows you ads that match your interests' },
-          trackingDomains: [
-            'Ads.example.com',
-            'ads.example.com',
-            'example.net',
-          ],
-        },
-        defaults,
-      ).trackingDomains,
-    ).toEqual(['ads.example.com', 'example.net']);
-  });
-
-  it('refuses tracking domains without permissions.tracking', () => {
-    // iOS reads NSPrivacyTrackingDomains only beside NSPrivacyTracking, which
-    // permissions.tracking turns on: the domains would do nothing.
-    expect(() =>
-      resolveAppOptions({ trackingDomains: ['ads.example.com'] }, defaults),
-    ).toThrow(
-      new NativeConfigError(
-        'trackingDomains needs permissions.tracking: iOS reads the domains only from an app that tracks, which asks with App Tracking Transparency\'s prompt and its reason, e.g. "permissions": { "tracking": "Shows you ads that match your interests" }.',
-      ),
-    );
-    // An empty list is no domains.
-    expect(
-      resolveAppOptions({ trackingDomains: [] }, defaults).trackingDomains,
-    ).toEqual([]);
-  });
-
-  it.each([
-    'https://ads.example.com',
-    'ads.example.com/collect',
-    'ads.example.com:443',
-    '*.example.com',
-    'localhost',
-  ])('rejects the tracking domain %s', (domain) => {
-    expect(() =>
-      resolveAppOptions(
-        {
-          permissions: { tracking: 'Shows you ads that match your interests' },
-          trackingDomains: [domain],
-        },
-        defaults,
-      ),
-    ).toThrow(
-      `trackingDomains entry "${domain}" is not a domain. Give the host name alone, without https:// or a path, e.g. "ads.example.com".`,
     );
   });
 

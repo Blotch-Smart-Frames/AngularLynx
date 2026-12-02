@@ -416,9 +416,8 @@ const REQUIRED_REASON_CATEGORIES: readonly RequiredReasonCategory[] = [
  * and whether the app tracks.
  *
  * An app that asks to track (`permissions.tracking`) declares
- * `NSPrivacyTracking`, with `trackingDomains` as `NSPrivacyTrackingDomains`,
- * whose requests iOS fails until the person allows tracking. It declares no
- * collected data: that's the app's own to describe, in App Store Connect.
+ * `NSPrivacyTracking`. It declares no collected data: that's the app's own to
+ * describe, in App Store Connect.
  */
 export const privacyManifest = (
   app: ResolvedApp,
@@ -437,25 +436,14 @@ export const privacyManifest = (
     ].sort();
     return reasons.length > 0 ? [{ category, reasons }] : [];
   });
-  const tracking = Boolean(app.permissions.tracking);
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
-    "<!-- Written by @blotch/angular-lynx-native from angular.json on every build: the reasons for the required-reason APIs the shell's code calls, and permissions.tracking and trackingDomains. -->",
+    "<!-- Written by @blotch/angular-lynx-native from angular.json on every build: the reasons for the required-reason APIs the shell's code calls, and permissions.tracking. -->",
     '<plist version="1.0">',
     '<dict>',
     '\t<key>NSPrivacyTracking</key>',
-    tracking ? '\t<true/>' : '\t<false/>',
-    ...(tracking && app.trackingDomains.length > 0
-      ? [
-          '\t<key>NSPrivacyTrackingDomains</key>',
-          '\t<array>',
-          ...app.trackingDomains.map(
-            (domain) => `\t\t<string>${escapeXml(domain)}</string>`,
-          ),
-          '\t</array>',
-        ]
-      : []),
+    app.permissions.tracking ? '\t<true/>' : '\t<false/>',
     '\t<key>NSPrivacyAccessedAPITypes</key>',
     '\t<array>',
     ...categories.flatMap(({ category, reasons }) => [

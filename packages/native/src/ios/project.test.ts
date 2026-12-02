@@ -1956,7 +1956,7 @@ describe('the privacy manifest', () => {
       [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
-        "<!-- Written by @blotch/angular-lynx-native from angular.json on every build: the reasons for the required-reason APIs the shell's code calls, and permissions.tracking and trackingDomains. -->",
+        "<!-- Written by @blotch/angular-lynx-native from angular.json on every build: the reasons for the required-reason APIs the shell's code calls, and permissions.tracking. -->",
         '<plist version="1.0">',
         '<dict>',
         '\t<key>NSPrivacyTracking</key>',
@@ -2002,26 +2002,12 @@ describe('the privacy manifest', () => {
     }
   });
 
-  it('declares tracking and its domains from permissions.tracking and trackingDomains', () => {
-    const manifest = generate({
-      permissions: { tracking: 'Shows you ads that match your interests' },
-      trackingDomains: ['ads.example.com', 'example.net'],
-    });
-    expect(manifest).toContain(
-      [
-        '\t<key>NSPrivacyTracking</key>',
-        '\t<true/>',
-        '\t<key>NSPrivacyTrackingDomains</key>',
-        '\t<array>',
-        '\t\t<string>ads.example.com</string>',
-        '\t\t<string>example.net</string>',
-        '\t</array>',
-      ].join('\n'),
-    );
-    // A tracking SDK with a manifest of its own lists its own domains.
+  it('declares tracking from permissions.tracking', () => {
     expect(
       privacyManifest(
-        app({ permissions: { tracking: 'Ads' } }),
+        app({
+          permissions: { tracking: 'Shows you ads that match your interests' },
+        }),
         IOS_REQUIRED_REASONS.map(({ file }) => file),
       ),
     ).toMatch(

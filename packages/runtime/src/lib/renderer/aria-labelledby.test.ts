@@ -1070,6 +1070,108 @@ describe('aria-labelledby, reading only the labels that may have changed', () =>
 
     expect(labelOf(dialog)).toBeNull();
   });
+
+  /**
+   * Makes the page's lookup of `selector` throw the next time it's asked.
+   */
+  const failNextLookupOf = (selector: string): void => {
+    const g = globalThis as unknown as { __QuerySelector: Function };
+    const query = g.__QuerySelector;
+    g.__QuerySelector = (root: FakeEl, asked: string) => {
+      if (asked !== selector) return query(root, asked);
+      g.__QuerySelector = query;
+      throw new Error('lookup');
+    };
+  };
+
+  it('reads a label again in a quiet cycle when its read threw', () => {
+    const heading = viewWithId('heading');
+    const run = textIn(heading, 'Settings');
+    const dialog = labeled('heading');
+    processPendingLabels();
+
+    run.setAttribute('text', 'Privacy');
+    failNextLookupOf('#heading');
+    expect(() => processPendingLabels()).toThrow('lookup');
+    processPendingLabels();
+
+    expect(labelOf(dialog)).toBe('Privacy');
+  });
+
+  it('looks the ids up again in a quiet cycle when a lookup threw', () => {
+    // Two elements with the id, the first of which the id finds, so taking
+    // it away changes nothing the label was read from.
+    const first = viewWithId('caption');
+    textIn(first, 'First');
+    textIn(viewWithId('caption'), 'Second');
+    const dialog = labeled('caption');
+    processPendingLabels();
+    expect(labelOf(dialog)).toBe('First');
+
+    first.remove();
+    processPendingRemovals();
+    failNextLookupOf('#caption');
+    expect(() => processPendingLabels()).toThrow('lookup');
+    processPendingLabels();
+
+    expect(labelOf(dialog)).toBe('Second');
+  });
+
+  it.each([
+    [
+      'a change to what it read',
+      (run: LynxElement) => run.setAttribute('text', 'Dropped'),
+    ],
+    ['a lookup of the ids', () => markLabelTargetsMoved()],
+  ])(
+    'stops visiting a collected label once %s drops it, however often what it read changes',
+    (_, drop) => {
+      /**
+       * A WeakRef whose element can be let go of, as a collector would, and
+       * that counts the times it's asked for it.
+       */
+      class Collectable<T extends object> {
+        static made: Collectable<object>[] = [];
+        asks = 0;
+        #target: T | undefined;
+        constructor(target: T) {
+          this.#target = target;
+          Collectable.made.push(this);
+        }
+        deref(): T | undefined {
+          this.asks++;
+          return this.#target;
+        }
+        collect(): void {
+          this.#target = undefined;
+        }
+      }
+      const original = globalThis.WeakRef;
+      globalThis.WeakRef = Collectable as unknown as WeakRefConstructor;
+      try {
+        const title = viewWithId('long-lived');
+        const run = textIn(title, 'Settings');
+        Collectable.made = [];
+        const dialog = labeled('long-lived');
+        processPendingLabels();
+        expect(labelOf(dialog)).toBe('Settings');
+        const ref = Collectable.made.find((made) => made.deref() === dialog)!;
+        ref.collect();
+        drop(run);
+        processPendingLabels();
+        ref.asks = 0;
+
+        for (const text of ['One', 'Two', 'Three']) {
+          run.setAttribute('text', text);
+          processPendingLabels();
+        }
+
+        expect(ref.asks).toBe(0);
+      } finally {
+        globalThis.WeakRef = original;
+      }
+    },
+  );
 });
 
 @Component({

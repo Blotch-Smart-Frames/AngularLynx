@@ -2935,9 +2935,11 @@ export class LynxElement implements BaseLynxElement {
   static #labelReaders = new WeakMap<LynxElement, Set<WeakRef<LynxElement>>>();
 
   /**
-   * What each labeled element's label was last read from (see #readLabel).
+   * What each label was last read from (see #readLabel), by the ref
+   * #labeled holds for its element: a collected element's is still found
+   * when its ref is dropped, and taken off its sources' #labelReaders.
    */
-  static #labelSources = new WeakMap<LynxElement, LabelSource>();
+  static #labelSources = new WeakMap<WeakRef<LynxElement>, LabelSource>();
 
   /**
    * Adds `element` to #labeled, with its label to be read again.
@@ -2967,7 +2969,7 @@ export class LynxElement implements BaseLynxElement {
 
   /**
    * Labels each element with an `aria-labelledby` with the text of the
-   * elements it names (see #textOfIds), where that changed. Called at the
+   * elements it names (see #readLabel), where that changed. Called at the
    * end of every change detection and settle flush, after the cycle's
    * inserts, removals and regrouping, and before its attribute removals and
    * flush, so the label goes with the text it was read from. So it follows
@@ -2986,18 +2988,22 @@ export class LynxElement implements BaseLynxElement {
    * stop the others: the first error is returned, for the caller to throw
    * once the cycle's other commit passes and its flush are done (see
    * throwLabelFailure).
+   *
+   * A lookup or a read that throws leaves what it hadn't done to the next
+   * call: the label stays stale, and labelTargetsMoved stays set until each
+   * label's ids have been looked up again.
    */
   static commitPendingLabels(): LabelFailure {
     const labeled = LynxElement.#labeled;
     if (labeled.size === 0) return null;
     const stale = LynxElement.#staleLabels;
     if (labelTargetsMoved) {
-      labelTargetsMoved = false;
       for (const ref of labeled) {
-        const element = ref.deref();
-        const source = element && LynxElement.#labelSources.get(element);
+        const source = LynxElement.#labelSources.get(ref);
+        // A collected element's is stale, to be dropped below.
         if (
           !source ||
+          !ref.deref() ||
           source.targets.some(
             (target, i) => LynxElement.#find(source.ids[i]!) !== target,
           )
@@ -3005,6 +3011,7 @@ export class LynxElement implements BaseLynxElement {
           stale.add(ref);
         }
       }
+      labelTargetsMoved = false;
     }
     let failure: LabelFailure = null;
     for (const ref of stale) {
@@ -3016,13 +3023,13 @@ export class LynxElement implements BaseLynxElement {
       if (!element || !aria || ids === undefined) {
         labeled.delete(ref);
         stale.delete(ref);
-        if (element) LynxElement.#forgetLabelSource(element, ref);
+        LynxElement.#forgetLabelSource(ref);
         continue;
       }
       // Removed: its label stays stale, and is read if it's put back.
       if (element.#paintingDead) continue;
+      const text = LynxElement.#readLabel(ref, ids);
       stale.delete(ref);
-      const text = LynxElement.#readLabel(element, ref, ids);
       if (text !== aria.get(LABELED_BY_TEXT)) {
         // Noted as setAttribute notes a write: a list item's binding can
         // change the text of a label outside the item, whose flush doesn't
@@ -3047,19 +3054,15 @@ export class LynxElement implements BaseLynxElement {
    * included, as the W3C's name computation reads a hidden element an id
    * names.
    *
-   * What it was read from is kept for `element`, the labeled element `ref`
-   * holds (see #labelSources and #labelReaders), in place of what it was
-   * read from before, so a change to any of it makes the label stale.
+   * What it was read from is kept for the label of the element `ref` holds
+   * (see #labelSources and #labelReaders), in place of what it was read
+   * from before, so a change to any of it makes the label stale.
    *
    * The page finds them by id as Lynx's `__QuerySelector` does, which reads
    * `#id` up to the first `#`, `.`, `[`, `>`, `,` or space: an id with one of
    * those can't be found, and adds nothing.
    */
-  static #readLabel(
-    element: LynxElement,
-    ref: WeakRef<LynxElement>,
-    ids: string,
-  ): string {
+  static #readLabel(ref: WeakRef<LynxElement>, ids: string): string {
     const source: LabelSource = { ids: [], targets: [], reads: [] };
     const texts: string[] = [];
     for (const id of ids.split(/\s+/)) {
@@ -3073,8 +3076,8 @@ export class LynxElement implements BaseLynxElement {
       const collapsed = text.replace(/\s+/g, ' ').trim();
       if (collapsed !== '') texts.push(collapsed);
     }
-    LynxElement.#forgetLabelSource(element, ref);
-    LynxElement.#labelSources.set(element, source);
+    LynxElement.#forgetLabelSource(ref);
+    LynxElement.#labelSources.set(ref, source);
     const readers = LynxElement.#labelReaders;
     for (const read of source.reads) {
       let set = readers.get(read);
@@ -3099,16 +3102,13 @@ export class LynxElement implements BaseLynxElement {
   }
 
   /**
-   * Takes `element`'s label, which `ref` holds, off the readers of the
+   * Takes the label of the element `ref` holds off the readers of the
    * elements it was last read from (see #readLabel).
    */
-  static #forgetLabelSource(
-    element: LynxElement,
-    ref: WeakRef<LynxElement>,
-  ): void {
-    const source = LynxElement.#labelSources.get(element);
+  static #forgetLabelSource(ref: WeakRef<LynxElement>): void {
+    const source = LynxElement.#labelSources.get(ref);
     if (!source) return;
-    LynxElement.#labelSources.delete(element);
+    LynxElement.#labelSources.delete(ref);
     for (const read of source.reads) {
       LynxElement.#labelReaders.get(read)?.delete(ref);
     }

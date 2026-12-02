@@ -2,7 +2,7 @@
 
 ## Overview
 
-`<list>` is Lynx's native virtualized list: it draws only the items near the screen. Use it for any list with more than a handful of items, with `@for` for a few dozen, and `*lynxListFor` for hundreds or more, which builds an item's Angular view only when the list asks for it and reuses the views of items scrolled away.
+`<list>` is Lynx's native virtualized list: it draws only the items near the screen. Use it for any list with more than a handful of items, with `@for` for a few dozen, and `<list recycle>` (an `@for`) or `*lynxListFor` for hundreds or more, which build an item's Angular view only when the list asks for it and reuse the views of items scrolled away.
 
 ## Basic Usage
 
@@ -41,7 +41,35 @@
 2. When an item scrolls into view, the list asks for it by index (`componentAtIndex`)
 3. When an item scrolls away, past `preload-buffer-count`, the list lets go of its element (`enqueueComponent`)
 
-With `@for`, Angular builds every item's view (and its elements) up front, the list only draws the ones near the screen, and every view stays. With `*lynxListFor`, step 2 builds the item's view, or gives it the view of an item from step 3: a list of 1,000 rows builds about as many views as fit on the screen (measured: 14 instead of 1,000, and a third of the memory).
+With `@for`, Angular builds every item's view (and its elements) up front, the list only draws the ones near the screen, and every view stays. With `<list recycle>` or `*lynxListFor`, step 2 builds the item's view, or gives it the view of an item from step 3: a list of 1,000 rows builds about as many views as fit on the screen (measured: 14 instead of 1,000, and a third of the memory).
+
+## `<list recycle>`: `@for` for Long Lists
+
+Add `recycle` to the `<list>`, and its `@for` builds an item's view only when the list asks for it, and reuses the views of items scrolled away. The build turns the `@for` into a `*lynxListFor` (below) before Angular compiles the template, so everything said of `*lynxListFor` holds, the state a reused view keeps included.
+
+```html
+<list recycle list-type="single" class="h-full">
+  @for (contact of contacts(); track contact.id; let i = $index) {
+  <list-item
+    [estimated-main-axis-size-px]="contact.pinned ? 96 : 64"
+    [reuse-identifier]="contact.pinned ? 'pinned' : 'row'"
+  >
+    <app-contact-row [contact]="contact" [position]="i" />
+  </list-item>
+  } @empty {
+  <list-item><text>No contacts</text></list-item>
+  }
+</list>
+```
+
+- **`track` gives the key**, in place of `item-key` (which the build drops). `track contact` keys by identity.
+- **Layout attributes** (`estimated-main-axis-size-px`, `full-span`, `sticky-top`, `sticky-bottom`, `recyclable`, `reuse-identifier`) become `itemAttributes`. Bind them to the item and `$index` only: the list reads an item's layout once. Under strict templates bind them (`[full-span]="true"`): a static `full-span` is a string to the typed input.
+- **`$index`, `$count`, `$first`, `$last`, `$even`, `$odd`**, their aliases and `@empty` work.
+- **Where it applies:** an `@for` directly in the `<list recycle>`, or in an `@if`/`@switch` there, whose body is one `<list-item>`. Otherwise (several roots, a structural directive on the `<list-item>`, a layout binding that reads component state or is interpolated, an `i18n` parent, a component that isn't standalone, an inline template with escape sequences such as `\n`, a component in the file whose `templateUrl` or `styleUrl`s is a constant rather than a string) the build warns (`[Lynx] <list recycle> items that are built up front…`, with the file, line and reason) and the `@for` builds every item as usual. A template named by a constant (`templateUrl: TEMPLATE`) isn't read at all: a `<list recycle>` only there stays an `@for`, with no warning.
+- **Write `recycle` as a static attribute.** The build reads it, so `[recycle]` doesn't recycle (it warns); `recycle="false"` turns it off.
+- **It's opt-in**, unlike Lynx's list and React Lynx: a reused Angular view keeps its components' state, where React Lynx keeps each item's state with the item. Use it where rows derive what they show from their item.
+- **A list a component projects into** (`<ui-list>`'s content) can't take it: the `<list>` is in the component's template. Use `*lynxListFor` there.
+- **The build compiles the component from a copy** under `.angular/cache/angular-lynx/recycled-lists`; errors, warnings and source maps point at your file. `ng test` compiles with Angular's own builder, without the rewrite, and a test doesn't see a list's items either way (below).
 
 ## `*lynxListFor` for Long Lists
 
@@ -147,8 +175,8 @@ A chat opens on its newest message and loads older ones as the person scrolls up
 
 ## Important Rules
 
-1. **Never use `<view>` for long lists** — it creates all elements upfront, exhausting the element pool. `@for` in a `<list>` does too, on the Angular side: use `*lynxListFor` for hundreds of items or more. Lynx places each element inserted before a sibling by walking the container's children, so 5,000 rows inserted that way take about 12.5 million steps. Angular puts every `@for` row before its anchor, but the runtime appends the rows when what follows the `@for` in its container is anchors and up to four elements, such as a footer, built in the same render. Under a footer already on the screen, it appends a cycle's rows past the first 32 when the footer holds only views, texts and images, and moves the footer back after them (a field or a native view in it would lose its focus or state as its view moved). Otherwise rows added later each cost more with each row already there: give a long `@for` that grows a container of its own
-2. **Give every `item-key`** — without it the item is keyed by its element, and a re-created item loses its cell. `*lynxListFor` sets it from `trackBy`
+1. **Never use `<view>` for long lists** — it creates all elements upfront, exhausting the element pool. `@for` in a `<list>` does too, on the Angular side: use `<list recycle>` or `*lynxListFor` for hundreds of items or more. Lynx places each element inserted before a sibling by walking the container's children, so 5,000 rows inserted that way take about 12.5 million steps. Angular puts every `@for` row before its anchor, but the runtime appends the rows when what follows the `@for` in its container is anchors and up to four elements, such as a footer, built in the same render. Under a footer already on the screen, it appends a cycle's rows past the first 32 when the footer holds only views, texts and images, and moves the footer back after them (a field or a native view in it would lose its focus or state as its view moved). Otherwise rows added later each cost more with each row already there: give a long `@for` that grows a container of its own
+2. **Give every `item-key`** — without it the item is keyed by its element, and a re-created item loses its cell. `*lynxListFor` sets it from `trackBy`, and `<list recycle>` from `track`
 3. **`<list-item>` must be a direct child of `<list>`** — wrapping it in other elements breaks recycling
 4. **Don't set `z-index` on `<list-item>`** — it interferes with the recycling mechanism. Set z-index on content inside the list item instead
 5. **Explicit height required** — same as `<scroll-view>`, the list needs a bounded height to scroll
@@ -156,9 +184,9 @@ A chat opens on its newest message and loads older ones as the person scrolls up
 
 ## List vs Scroll-View
 
-|                     | `<list>`                         | `<scroll-view>`                    |
-| ------------------- | -------------------------------- | ---------------------------------- |
-| Virtualization      | Yes — only visible items exist   | No — all items created upfront     |
-| Element pool impact | Minimal — recycles elements      | High — one element per item        |
-| Use for             | 10+ items, dynamic content       | Small fixed content, mixed layouts |
-| Recycling           | Views reused with `*lynxListFor` | None                               |
+|                     | `<list>`                                             | `<scroll-view>`                    |
+| ------------------- | ---------------------------------------------------- | ---------------------------------- |
+| Virtualization      | Yes — only visible items exist                       | No — all items created upfront     |
+| Element pool impact | Minimal — recycles elements                          | High — one element per item        |
+| Use for             | 10+ items, dynamic content                           | Small fixed content, mixed layouts |
+| Recycling           | Views reused with `<list recycle>` or `*lynxListFor` | None                               |

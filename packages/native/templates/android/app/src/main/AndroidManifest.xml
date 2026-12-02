@@ -130,6 +130,13 @@
             </intent-filter>
             <meta-data android:name="photopicker_activity:0:required" android:value="" />
         </service>
+
+        <!--
+          angular.json's backgroundAudio: the service that keeps
+          LynxAudioPlayer playing in the background, with its notification
+          (AudioPlaybackService.kt).
+        -->
+        <!-- angular-lynx:background-audio -->
     </application>
 
 </manifest>

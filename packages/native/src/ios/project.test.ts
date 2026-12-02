@@ -1468,6 +1468,13 @@ describe('iosGenerator and the file picker', () => {
     expect(infoPlistEntries(app({ fileSharing: true }))).toContain(keys);
     expect(infoPlistEntries(app())).not.toContain('UIFileSharingEnabled');
   });
+
+  it('plays audio in the background only with backgroundAudio', () => {
+    expect(infoPlistEntries(app({ backgroundAudio: true }))).toContain(
+      '<key>UIBackgroundModes</key>\n<array>\n\t<string>audio</string>\n</array>',
+    );
+    expect(infoPlistEntries(app())).not.toContain('UIBackgroundModes');
+  });
 });
 
 describe('iosGenerator.leaveOut', () => {

@@ -37,6 +37,9 @@ const settle = async () => {
   for (let i = 0; i < 5; i++) await waitForUpdate();
 };
 
+/** Each app's recorder, in the order the apps were rendered in. */
+const recorders: LynxAudioRecorder[] = [];
+
 @Component({
   selector: 'voice-note',
   imports: [LYNX_ELEMENTS],
@@ -55,6 +58,10 @@ const settle = async () => {
 })
 class VoiceNote {
   readonly recorder = inject(LynxAudioRecorder);
+
+  constructor() {
+    recorders.push(this.recorder);
+  }
   readonly recording = signal<AudioRecording | undefined>(undefined);
   readonly status = signal('Nothing yet');
   readonly bytes = signal('');
@@ -294,6 +301,19 @@ describe('LynxAudioRecorder under the testing library', () => {
     bytes[0] = 1;
     await tap('Read');
     expect(screen.getByText('Kept: 7,8,9')).toBeInTheDocument();
+  });
+
+  it('leaves the recording of an app it replaced as it was', async () => {
+    await render(VoiceNote);
+    await settle();
+    const recording = await recorders.at(-1)!.start();
+    await render(VoiceNote);
+    await settle();
+
+    emitAudioLevel(0.5);
+    await settle();
+
+    expect(recording.level()).toBe(0);
   });
 
   it('says what it needs outside the environment', () => {

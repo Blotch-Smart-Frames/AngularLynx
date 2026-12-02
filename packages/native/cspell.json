@@ -41,6 +41,7 @@
     "esac",
     "exif",
     "exifinterface",
+    "exoplayer",
     "fgetattrlist",
     "fileprivate",
     "frameworkhost",

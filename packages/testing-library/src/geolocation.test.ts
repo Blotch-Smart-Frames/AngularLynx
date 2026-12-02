@@ -34,6 +34,9 @@ const settle = async () => {
   for (let i = 0; i < 5; i++) await waitForUpdate();
 };
 
+/** Each app's service, in the order the apps were rendered in. */
+const services: LynxGeolocation[] = [];
+
 const WESTMINSTER = { latitude: 51.5007, longitude: -0.1246 };
 
 @Component({
@@ -48,6 +51,10 @@ const WESTMINSTER = { latitude: 51.5007, longitude: -0.1246 };
 })
 class NearbyShops {
   readonly geolocation = inject(LynxGeolocation);
+
+  constructor() {
+    services.push(this.geolocation);
+  }
   readonly here = signal('nowhere');
 
   async find() {
@@ -265,5 +272,20 @@ describe('LynxGeolocation under the testing library', () => {
       'Other',
       'AngularLynxGeolocation',
     ]);
+  });
+
+  it('leaves the state of an app it replaced as it was', async () => {
+    setLocationPermission('precise');
+    await render(NearbyShops);
+    await settle();
+    const replaced = services.at(-1)!;
+    await render(NearbyShops);
+    await settle();
+
+    setLocationPermission('approximate');
+    await settle();
+
+    expect(replaced.state()).toBe('precise');
+    expect(services.at(-1)!.state()).toBe('approximate');
   });
 });

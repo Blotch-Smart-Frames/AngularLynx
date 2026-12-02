@@ -1,4 +1,5 @@
 import { Component } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
 
 /**
@@ -90,15 +91,24 @@ const CHECKS: Readonly<Record<string, () => string>> = {
  * `undefined`, sorted, on the "Globals" line.
  *
  * A page of its own, opened from the counter page's "Open globals", like
- * the contacts page: the list is long.
+ * the contacts page: the list is long. "Open list", above it, opens
+ * recycled-list.ts, which has no room on the counter page.
  */
 @Component({
   selector: 'app-globals',
-  imports: [LYNX_ELEMENTS],
+  imports: [LYNX_ELEMENTS, RouterLink],
   template: `
-    <text flatten="false" style="margin-top: 16px;"
-      >Globals: {{ present }}</text
+    <view
+      [flatten]="false"
+      [accessibility-element]="true"
+      accessibility-label="Open list"
+      accessibility-traits="button"
+      style="margin-top: 16px; padding: 12px; background-color: #e0e0e0; align-self: flex-start;"
+      routerLink="/recycled-list"
     >
+      <text>Open list</text>
+    </view>
+    <text flatten="false" style="margin-top: 8px;">Globals: {{ present }}</text>
   `,
 })
 export class GlobalsRoute {

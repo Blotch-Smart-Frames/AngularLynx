@@ -3521,8 +3521,26 @@ WebAssembly support is **severely restricted**:
 None of these elements exist in Lynx:
 
 - **`<canvas>`** — Lynx has none. AngularLynx adds one, with a WebGL2 context and a 2D context (see the next two sections).
-- **`<video>` / `<audio>`** — not supported as built-in elements. Media playback requires native bridge integration via `lynx.requireModule()`.
+- **`<video>` / `<audio>`** — not built into Lynx's core. `<video>` comes from XElement, which the shells register. There's no `<audio>` and no `HTMLAudioElement`: `LynxAudioPlayer` (issue #928) plays a track through the shells' `AngularLynxAudioPlayer` module (`AVPlayer`, Media3's `ExoPlayer`), which every app has since playing needs no permission. See [audio plays only through `LynxAudioPlayer`](#audio-plays-only-through-lynxaudioplayer-and-in-the-background-only-with-backgroundaudio).
 - **`<iframe>`** — replaced by the Lynx-specific `<frame>` element (which embeds another Lynx page, not arbitrary web content). There is no way to embed web URLs.
+
+---
+
+## Audio plays only through `LynxAudioPlayer`, and in the background only with `backgroundAudio`
+
+### What you'd expect (web)
+
+`new Audio(url).play()` or an `<audio>` element plays a track, and `navigator.mediaSession` puts it on the lock screen and in the browser's media controls, with `setActionHandler()` for their buttons. A page on a phone stops when the browser leaves the screen; an installed app keeps playing only when its platform lets it.
+
+### What Lynx does
+
+Nothing plays audio: no `<audio>`, no `HTMLAudioElement`, no Web Audio, no `navigator.mediaSession`. `LynxAudioPlayer` (issue #928) is the player: `load(track)` and `play()`, with `state`, `position` and `duration` signals, and `onRemoteCommand()` in place of `setActionHandler()` (`next` and `previous` show only while the app takes them, as on the web). The shells' `AngularLynxAudioPlayer` module plays it with `AVPlayer` in the `playback` audio session, `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter` on iOS, and with Media3's `ExoPlayer` and a `MediaSession` on Android. Its statuses reach Angular through a global event, like the recorder's levels: about four times a second while it plays, once a second in the background.
+
+Every app has the module, and plays while it's on the screen: an iOS app without the `audio` background mode is suspended a moment after it leaves, so the shells pause the track as it leaves, on Android too. angular.json's `backgroundAudio` lets it play on: iOS's `UIBackgroundModes` `audio`, and on Android a `MediaSessionService` of the `mediaPlayback` foreground service type (`AudioPlaybackService.kt`, with `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` and `WAKE_LOCK`), whose notification holds the controls. It's off by default because App Review rejects the mode in an app that plays nothing in the background (guideline 2.5.4), and Play Console asks what a foreground service is for.
+
+The player and `LynxAudioRecorder` share iOS's one audio session: the player leaves the recorder's `playAndRecord` category while it records, and the recorder doesn't deactivate the session while the player plays, which would stop it. Android's Media3 is pinned to 1.0.2, the version Lynx's `<video>` (`xelement-video`) is built against, since Media3's modules only work together at one version.
+
+In the web preview it's an `<audio>` element of the page around web-core's iframe, with the page's `navigator.mediaSession`, so the browser's media keys reach it. Browsers play only after the person has interacted with the page.
 
 ---
 

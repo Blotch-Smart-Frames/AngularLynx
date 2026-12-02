@@ -105,6 +105,19 @@ export type NativeAppOptions = {
    * module out of both apps.
    */
   readonly motion?: boolean;
+  /**
+   * Whether `LynxAudioPlayer` plays on with the app in the background and the
+   * phone locked: iOS's `audio` background mode (Info.plist's
+   * `UIBackgroundModes`), and on Android a Media3 `MediaSessionService` of
+   * the `mediaPlayback` foreground service type, with `FOREGROUND_SERVICE`,
+   * `FOREGROUND_SERVICE_MEDIA_PLAYBACK` and `WAKE_LOCK`, whose notification
+   * holds the controls. Off by default: the player still plays while the
+   * app is on the screen, and pauses when it leaves. App Review rejects an
+   * app with the `audio` mode that plays nothing in the background
+   * (guideline 2.5.4), and Google Play asks what the foreground service is
+   * for, so it's only for an app that's listened to with the screen off.
+   */
+  readonly backgroundAudio?: boolean;
   /** Custom URL schemes that open the app, e.g. `["myapp"]`. */
   readonly deepLinkSchemes?: readonly string[];
   /**
@@ -480,6 +493,7 @@ export type ResolvedApp = {
   readonly shareTarget: ResolvedShareTarget | undefined;
   readonly wifi: ResolvedWifi;
   readonly motion: boolean;
+  readonly backgroundAudio: boolean;
   readonly deepLinkSchemes: readonly string[];
   /** {@link NativeAppOptions.appLinkDomains} in lowercase, each once. */
   readonly appLinkDomains: readonly string[];
@@ -694,6 +708,13 @@ export const resolveAppOptions = (
     rawOptions.motion,
     'to read the motion sensors and compass with LynxMotion',
   );
+  // As for calendar: a string such as "false" would otherwise turn on a
+  // background mode App Review asks about.
+  const backgroundAudio = resolveSwitch(
+    'backgroundAudio',
+    rawOptions.backgroundAudio,
+    "to play LynxAudioPlayer's tracks on in the background and with the phone locked",
+  );
 
   const deepLinkSchemes = options.deepLinkSchemes ?? [];
   for (const scheme of deepLinkSchemes) {
@@ -837,6 +858,7 @@ export const resolveAppOptions = (
     shareTarget: resolveShareTarget(options.shareTarget),
     wifi,
     motion,
+    backgroundAudio,
     deepLinkSchemes,
     appLinkDomains,
     canOpenURLSchemes,

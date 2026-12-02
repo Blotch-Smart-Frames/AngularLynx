@@ -1,0 +1,42 @@
+# Layer 6, the app's own builds only: LynxAudioPlayer (issue #928). The
+# audio page's "Play" (fixtures/audio.ts) loads the static server's
+# 20-second tone and plays it: its line follows the player's state and
+# position, which only the shell's module and its statuses move. The harness
+# sets angular.json's backgroundAudio (addBackgroundAudio in
+# src/scaffold.ts), so the track plays on with the app on the home screen:
+# iOS's audio background mode and Android's playback service. "Away" says how
+# far it moved meanwhile. Without them, the shells pause it as the app leaves,
+# and it reads "Away: 0s paused". Lynx Explorer has no module, and reads
+# `unavailable`.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: Open audio
+- tapOn: 'Play: tap'
+- extendedWaitUntil:
+    visible: 'Play: playing [1-9]s'
+    timeout: 20000
+    label: Wait for the track to load and play on (on failure the "Play:" line in the screenshot says why)
+- takeScreenshot: play-audio
+- pressKey: Home
+# Six seconds on the home screen: a wait for text that never shows.
+- extendedWaitUntil:
+    visible: 'Play: never shown'
+    timeout: 6000
+    optional: true
+- takeScreenshot: play-audio-home
+# Back to the same process, as app-state.yaml.
+- launchApp:
+    stopApp: false
+    permissions:
+      camera: allow
+- extendedWaitUntil:
+    visible: 'Away: \d+s \w+'
+    timeout: 15000
+- assertVisible:
+    text: 'Away: ([4-9]|1\d)s playing'
+    label: The track played on while the app was on the home screen
+- tapOn: Stop audio
+- assertVisible: 'Play: tap'
+- takeScreenshot: play-audio-back

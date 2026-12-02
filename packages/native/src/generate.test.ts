@@ -298,6 +298,22 @@ describe('prepareProject', () => {
     }
   });
 
+  it('brings the background audio service back once the app sets backgroundAudio, and drops it once it stops', () => {
+    const file = path.join(
+      workDir,
+      'android',
+      'app/src/main/java/dev/angularlynx/shell/AudioPlaybackService.kt',
+    );
+    expect(prepare('android').regenerated).toBe(true);
+    expect(existsSync(file)).toBe(false);
+    expect(prepare('android', { backgroundAudio: true }).regenerated).toBe(
+      true,
+    );
+    expect(existsSync(file)).toBe(true);
+    expect(prepare('android').regenerated).toBe(true);
+    expect(existsSync(file)).toBe(false);
+  });
+
   it('brings the contacts reading module back once the app sets permissions.contacts, and drops it once it stops', () => {
     for (const [platform, module] of [
       ['ios', 'App/ContactsModule.swift'],

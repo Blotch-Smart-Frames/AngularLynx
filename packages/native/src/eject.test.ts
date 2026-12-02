@@ -272,6 +272,18 @@ describe('renderEjectedProject', () => {
     }
   });
 
+  it('has the background audio service only when the app sets backgroundAudio, and the player always', () => {
+    const service = `${ANDROID_SHELL_SOURCES}/AudioPlaybackService.kt`;
+    const player = `${ANDROID_SHELL_SOURCES}/AudioPlayerModule.kt`;
+    const without = render('android');
+    expect(without.has(service)).toBe(false);
+    expect(without.has(player)).toBe(true);
+    expect(render('ios').has('App/AudioPlayerModule.swift')).toBe(true);
+    expect(
+      render('android', undefined, { backgroundAudio: true }).has(service),
+    ).toBe(true);
+  });
+
   it('has the contacts reading module only when the app sets permissions.contacts, and the picker always', () => {
     for (const [platform, module, picker] of [
       ['ios', 'App/ContactsModule.swift', 'App/ContactPickerModule.swift'],

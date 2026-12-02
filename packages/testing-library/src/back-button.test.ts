@@ -5,7 +5,7 @@
  * does with back.
  */
 
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, type OnInit, signal } from '@angular/core';
 import { Router, RouterOutlet } from '@angular/router';
 import {
   LYNX_ELEMENTS,
@@ -36,6 +36,26 @@ class Search {
       this.searching.set(false);
       remove();
     });
+  }
+}
+
+/** Which app each press reached, by the order the apps were rendered in. */
+const pressedIn: number[] = [];
+let apps = 0;
+
+@Component({
+  selector: 'kept-handler',
+  imports: [LYNX_ELEMENTS],
+  template: `<text>Kept</text>`,
+})
+class KeptHandler implements OnInit {
+  readonly #backButton = inject(LynxBackButton);
+  readonly #app = ++apps;
+
+  ngOnInit(): void {
+    // Outside an injection context, so the handler stays registered for as
+    // long as the service does.
+    this.#backButton.on(() => pressedIn.push(this.#app));
   }
 }
 
@@ -111,6 +131,18 @@ describe('LynxBackButton under the testing library', () => {
 
     expect(globals.NativeModules!['bridge']).toBe(bridge);
     expect(globals.NativeModules!['AngularLynxShell']).toBeDefined();
+  });
+
+  it('gives a press to the app rendered last, not to one it replaced', async () => {
+    await render(KeptHandler);
+    await settle();
+    await render(KeptHandler);
+    await settle();
+
+    pressBackButton();
+    await settle();
+
+    expect(pressedIn).toEqual([apps]);
   });
 
   it('says what it needs outside the environment', () => {

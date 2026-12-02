@@ -47,9 +47,9 @@ export const createTransformStylesheet = (params: {
 }): ((
   data: string,
   containingFile: string,
-  stylesheetFile: string | undefined,
-  order: number,
-  className: string | undefined,
+  stylesheetFile?: string,
+  order?: number,
+  className?: string,
 ) => Promise<string>) => {
   const { basePath, componentStyleSizes } = params;
 

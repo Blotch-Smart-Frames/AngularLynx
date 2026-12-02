@@ -1,4 +1,5 @@
 import {
+  AT_TARGET,
   GlobalEventTarget,
   setEventProperty,
 } from '../global-events/event-target';
@@ -51,6 +52,8 @@ class SourceEvent {
   readonly isTrusted = true;
   readonly timeStamp = Date.now();
   defaultPrevented = false;
+  /** `NONE` outside a dispatch. */
+  eventPhase = 0;
   target: unknown = undefined;
   currentTarget: unknown = undefined;
 
@@ -174,6 +177,7 @@ export class LynxEventSource {
     // target's, as the DOM sets it, even for an event dispatched before.
     setEventProperty(event, 'target', this);
     setEventProperty(event, 'currentTarget', this);
+    setEventProperty(event, 'eventPhase', AT_TARGET);
     const handler = (this as any)[`on${event.type}`];
     // `on<type>` runs among the listeners, in the order it was set; set
     // before any listener, as it nearly always is, it runs first.
@@ -188,6 +192,7 @@ export class LynxEventSource {
     }
     // The listeners' dispatch sets its own, and leaves none after it.
     delete (event as { currentTarget?: unknown }).currentTarget;
+    setEventProperty(event, 'eventPhase', 0);
     return this.#target.dispatchEvent(event);
   }
 

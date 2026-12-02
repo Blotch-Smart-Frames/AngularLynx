@@ -506,6 +506,23 @@ describe('LynxEventSource', () => {
     source.close();
   });
 
+  it('gives events the phase of the target, while it dispatches them, and none after', async () => {
+    const source = new LynxEventSource(URL_);
+    const phases: unknown[] = [];
+    let event: any;
+    source.onopen = (opened) => {
+      event = opened;
+      phases.push(opened.eventPhase);
+    };
+    source.addEventListener('open', (opened: any) =>
+      phases.push(opened.eventPhase),
+    );
+    await flush();
+    expect(phases).toEqual([2, 2]);
+    expect(event.eventPhase).toBe(0);
+    source.close();
+  });
+
   it('gives events the methods of an Event, which do nothing it can’t do', async () => {
     const source = new LynxEventSource(URL_);
     let event: any;

@@ -2913,6 +2913,10 @@ export class LynxElement implements BaseLynxElement {
       if (element.#paintingDead) continue;
       const text = LynxElement.#textOfIds(ids);
       if (text !== aria.get(LABELED_BY_TEXT)) {
+        // Noted as setAttribute notes a write: a list item's binding can
+        // change the text of a label outside the item, whose flush doesn't
+        // commit it (see #noteBindingWrite).
+        element.#wrote();
         aria.set(LABELED_BY_TEXT, text);
         element.#applyAria();
       }

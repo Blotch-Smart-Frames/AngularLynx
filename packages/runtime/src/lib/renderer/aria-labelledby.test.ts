@@ -31,8 +31,19 @@ import {
 } from 'vitest';
 import { LynxDocument } from '../lynx-document';
 import { setPageElementRef } from '../lynx-document/page-ref';
-import { type LynxElement, processPendingLabels } from '../lynx-element';
-import { markFirstRenderComplete } from '../lynx-render-lifecycle';
+import {
+  type LynxElement,
+  markTreeFlushed,
+  needsTreeFlush,
+  processPendingLabels,
+  setBoundListItem,
+  settleAfterListItems,
+} from '../lynx-element';
+import { bindListItemElement } from '../lynx-element/lynx-element';
+import {
+  markFirstRenderComplete,
+  setInsideChangeDetection,
+} from '../lynx-render-lifecycle';
 import { LynxHydrateDocument } from '../ssr/hydrate-document';
 import type { FakeNativeGlobal } from '../testing/fake-native-global';
 import { LynxRendererFactory2 } from './lynx-renderer-factory2';
@@ -692,6 +703,33 @@ describe('aria-labelledby, element by element', () => {
     processPendingLabels();
 
     expect(native(dialog).attrs.get('accessibility-label')).toBe('Inner');
+  });
+
+  it("leaves a flush for a label outside a list item that the item's binding changed", () => {
+    const item = doc.createElement('list-item');
+    page.appendChild(item);
+    const title = doc.createElement('text');
+    title.setAttribute('id', 'title');
+    title.setLoneText('Old');
+    item.appendChild(title);
+    const dialog = labeled('title');
+    processPendingLabels();
+    markTreeFlushed();
+
+    // componentAtIndex rebinding the item: its cycle changes the text, and
+    // its end() reads the label, which is on the page, outside the item.
+    bindListItemElement(() => {
+      setBoundListItem(item);
+      setInsideChangeDetection(true);
+      title.setLoneText('New');
+      processPendingLabels();
+      setInsideChangeDetection(false);
+    });
+    settleAfterListItems();
+
+    expect(native(dialog).attrs.get('accessibility-label')).toBe('New');
+    // The item's flush doesn't commit it: the next cycle or event flushes.
+    expect(needsTreeFlush()).toBe(true);
   });
 
   it('skips an id Lynx can’t find, and an element with no wrapper', () => {

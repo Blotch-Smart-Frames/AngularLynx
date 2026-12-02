@@ -175,24 +175,39 @@ export class LynxEventSource {
     // platform Event has them as getters, which only a definition shadows.
     // Nothing propagates to an EventSource, so each dispatch is its own
     // target's, as the DOM sets it, even for an event dispatched before.
+    // What a dispatch it's nested in set (the same event, dispatched again
+    // from a handler), put back once `on<type>` is done, as the listeners'
+    // dispatch puts back what it found (see GlobalEventTarget).
+    const currentTarget = Object.getOwnPropertyDescriptor(
+      event,
+      'currentTarget',
+    );
+    const phase = (event as { eventPhase?: number }).eventPhase ?? 0;
     setEventProperty(event, 'target', this);
     setEventProperty(event, 'currentTarget', this);
     setEventProperty(event, 'eventPhase', AT_TARGET);
-    const handler = (this as any)[`on${event.type}`];
-    // `on<type>` runs among the listeners, in the order it was set; set
-    // before any listener, as it nearly always is, it runs first.
-    if (typeof handler === 'function') {
-      try {
-        handler.call(this, event);
-      } catch (error) {
-        queueMicrotask(() => {
-          throw error;
-        });
+    try {
+      const handler = (this as any)[`on${event.type}`];
+      // `on<type>` runs among the listeners, in the order it was set; set
+      // before any listener, as it nearly always is, it runs first.
+      if (typeof handler === 'function') {
+        try {
+          handler.call(this, event);
+        } catch (error) {
+          queueMicrotask(() => {
+            throw error;
+          });
+        }
       }
+    } finally {
+      // The listeners' dispatch sets its own, and leaves what it found.
+      if (currentTarget) {
+        Object.defineProperty(event, 'currentTarget', currentTarget);
+      } else {
+        delete (event as { currentTarget?: unknown }).currentTarget;
+      }
+      setEventProperty(event, 'eventPhase', phase);
     }
-    // The listeners' dispatch sets its own, and leaves none after it.
-    delete (event as { currentTarget?: unknown }).currentTarget;
-    setEventProperty(event, 'eventPhase', 0);
     return this.#target.dispatchEvent(event);
   }
 

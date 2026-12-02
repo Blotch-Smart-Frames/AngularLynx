@@ -523,6 +523,38 @@ describe('LynxEventSource', () => {
     source.close();
   });
 
+  it('keeps the phase and current target of a dispatch through a nested one of the same event', () => {
+    const source = new LynxEventSource(URL_);
+    const event = { type: 'ping' } as any;
+    const seen: unknown[] = [];
+    let depth = 0;
+    (source as any)[`on${event.type}`] = (pinged: any) => {
+      if (depth++ > 0) return;
+      source.dispatchEvent(pinged);
+      seen.push(pinged.eventPhase, pinged.currentTarget === source);
+    };
+    source.addEventListener('ping', (pinged: any) =>
+      seen.push(pinged.eventPhase),
+    );
+    source.dispatchEvent(event);
+    expect(seen).toEqual([2, 2, true, 2]);
+    expect(event.eventPhase).toBe(0);
+    source.close();
+  });
+
+  it('gives an event no phase after looking up its handler throws', () => {
+    const source = new LynxEventSource(URL_);
+    const event = { type: 'ping' } as any;
+    Object.defineProperty(source, `on${event.type}`, {
+      get: () => {
+        throw new Error('lookup');
+      },
+    });
+    expect(() => source.dispatchEvent(event)).toThrow('lookup');
+    expect(event.eventPhase).toBe(0);
+    source.close();
+  });
+
   it('gives events the methods of an Event, which do nothing it can’t do', async () => {
     const source = new LynxEventSource(URL_);
     let event: any;

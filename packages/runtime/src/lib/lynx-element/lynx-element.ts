@@ -1369,8 +1369,14 @@ export class LynxElement implements BaseLynxElement {
   #ownAccessibility: Set<AriaTarget> | null = null;
   /** The traits the element's role gives when it has none of its own. */
   #roleTraits: string | null = null;
-  /** The traits its ARIA states add: `selected` and `disabled`. */
-  #ariaTraits: readonly string[] = [];
+  /**
+   * The traits its ARIA states add: `selected` and `disabled`. Null until
+   * an ARIA source is noted, rather than an empty array: a field that starts
+   * as an object is made for every element, and nearly no element has ARIA
+   * states (see "In PrimJS every own property costs each object about 45
+   * bytes" in investigations/lynx-vs-web-differences.md).
+   */
+  #ariaTraits: readonly string[] | null = null;
   /** Every listener Angular added, in the order it added them. */
   #listeners: Listener[] | null = null;
   /** Recognizes long presses on Lynx for Web (see #listenForWebLongPress). */
@@ -2674,7 +2680,7 @@ export class LynxElement implements BaseLynxElement {
         this.#ownTraits = value ?? null;
         value = withAddedTraits(this.#ownTraits ?? this.#roleTraits, [
           ...(this.#addedTraits ?? []),
-          ...this.#ariaTraits,
+          ...(this.#ariaTraits ?? []),
         ]);
       }
       // The app's own, set through this path: ARIA writes its own through
@@ -2896,7 +2902,7 @@ export class LynxElement implements BaseLynxElement {
     const ariaTraits = traitsFromAriaStates(aria);
     if (
       roleTraits !== this.#roleTraits ||
-      ariaTraits.join() !== this.#ariaTraits.join()
+      ariaTraits.join() !== (this.#ariaTraits ?? []).join()
     ) {
       this.#roleTraits = roleTraits;
       this.#ariaTraits = ariaTraits;

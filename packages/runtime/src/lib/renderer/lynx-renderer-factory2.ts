@@ -198,13 +198,17 @@ export class LynxRendererFactory2 implements RendererFactory2 {
       processPendingClasses();
       // During SSR hydration the native tree already exists from the snapshot
       // — flushing would be redundant and could cause visual glitches.
-      // `__ENABLE_SSR__` is a build-time `define` (false in the Vitest config)
-      // so this guard is dead from the test bundle's point of view.
-      /* v8 ignore start */
+      // The labels that elements' aria-labelledby names are read now all the
+      // same, from the snapshot's elements, and go with native's flush after
+      // renderPage as the classes do: hydration ends with the first render,
+      // and nothing after it commits them before the next cycle (see
+      // LynxElement.commitPendingLabels).
+      // `__ENABLE_SSR__` is a build-time `define` (false in the Vitest config,
+      // where a test stubs it to hydrate).
       if (__ENABLE_SSR__ && (globalThis as any).__LYNX_IS_HYDRATING__) {
+        processPendingLabels();
         return;
       }
-      /* v8 ignore stop */
 
       // Build-time `define` gate — false in the Vitest config, so this
       // profiling block is dead code from the test bundle's point of view.

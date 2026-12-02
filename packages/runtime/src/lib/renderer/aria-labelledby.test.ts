@@ -20,7 +20,15 @@ import {
   BrowserTestingModule,
   platformBrowserTesting,
 } from '@angular/platform-browser/testing';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { LynxDocument } from '../lynx-document';
 import { setPageElementRef } from '../lynx-document/page-ref';
 import { type LynxElement, processPendingLabels } from '../lynx-element';
@@ -353,7 +361,18 @@ describe('aria-labelledby, hydrated from a server render', () => {
     TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
   });
 
-  it("labels the element with the snapshot's text", async () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete (globalThis as { __LYNX_IS_HYDRATING__?: boolean })
+      .__LYNX_IS_HYDRATING__;
+  });
+
+  /**
+   * Renders HydratedHost on the server, then hydrates it from the server
+   * render's snapshot, with Angular asking for the snapshot's elements, and
+   * with the hydrating flag set when `hydrating` is, as ssrHydrate sets it.
+   */
+  const hydrate = (hydrating: boolean): void => {
     vi.stubGlobal('__MAIN_THREAD__', true);
     installNativeFakes();
     markFirstRenderComplete();
@@ -426,8 +445,24 @@ describe('aria-labelledby, hydrated from a server render', () => {
         { provide: RendererFactory2, useExisting: LynxRendererFactory2 },
       ],
     });
+    if (hydrating) {
+      vi.stubGlobal('__ENABLE_SSR__', true);
+      (
+        globalThis as { __LYNX_IS_HYDRATING__?: boolean }
+      ).__LYNX_IS_HYDRATING__ = true;
+    }
     TestBed.createComponent(HydratedHost).detectChanges();
+  };
+
+  it("labels the element with the snapshot's text", async () => {
+    hydrate(false);
     await flush();
+
+    expect(labelOf('button')).toBe('Settings');
+  });
+
+  it('labels the element in the cycle that hydrates it', () => {
+    hydrate(true);
 
     expect(labelOf('button')).toBe('Settings');
   });

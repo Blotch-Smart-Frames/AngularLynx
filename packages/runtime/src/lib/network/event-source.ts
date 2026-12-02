@@ -62,6 +62,18 @@ const MIN_RECONNECTION_TIME = 500;
  * stream has ended, so a deadline would cut off every stream that lasts
  * longer: under provideFetchStreaming('never'), and where the background
  * thread has no fetch module to stream through, there's none.
+ *
+ * Giving up stops only the main thread's wait: Lynx's HTTP service has no
+ * way to cancel a request. With Lynx's own services, nothing is still
+ * running by then. On iOS, the request that never settles is one that
+ * failed before its head: `URLSession` ends one that can't connect, or that
+ * gets nothing for 60 s, and Lynx sends the error under a streaming ID the
+ * background thread only learns from the head. On Android, OkHttp gives up
+ * after 10 s and Lynx reports it, so the fetch fails first. A host's own
+ * HTTP service that answers a streamed request with its head and body
+ * together still counts as live, so there a stream that ends after more
+ * than 5 minutes is abandoned; provideFetchStreaming('never') turns
+ * streaming, and the deadline, off.
  */
 const RESPONSE_TIMEOUT = 300_000;
 

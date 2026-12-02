@@ -749,8 +749,9 @@ interface MessageEvent<T = any> extends Event {
   readonly data: T;
   readonly lastEventId: string;
   /**
-   * The origin of the response's URL. Where Lynx doesn't report that URL, as
-   * on Android, it's the requested URL's origin, even after a redirect.
+   * The origin of the response's URL. On iOS and Android, Lynx reports the
+   * requested URL as the response's, so it's the requested URL's origin, even
+   * after a redirect.
    */
   readonly origin: string;
 }

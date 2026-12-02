@@ -94,6 +94,24 @@ test('the generated app loads lazy routes', async ({ page }) => {
   expect(errors, 'the app logged errors while running').toEqual([]);
 });
 
+// An @for in a <list recycle>, which the build compiles as a *lynxListFor
+// (issue #1081): the copy of the page compiles and its rows show, the @empty's
+// pipe included. Lynx for Web's list asks for every row, so all 500 are built
+// here; native/recycled-list.yaml checks that a phone builds only a screen's.
+test('an @for in a <list recycle> shows its rows', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await expect(page.getByText(appName, { exact: true })).toBeVisible();
+
+  await page.getByText('Open globals', { exact: true }).click();
+  await page.getByText('Open list', { exact: true }).click();
+  await expect(page.getByText('Row 1 of 500', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Recycled rows: \d+ of 500$/)).toBeVisible();
+  await expect(page.getByText('No rows')).toHaveCount(0);
+
+  expect(errors, 'the app logged errors while running').toEqual([]);
+});
+
 // "Open lazy page" and "Open gestures" are Angular's own routerLinks, which
 // listen for `click`, while Lynx elements fire `tap` (issue #113). The
 // renderer hands them the tap, and routerLinkActive marks the open one, adding
@@ -182,33 +200,44 @@ test('Angular runs once, and the background thread still answers', async ({
 // nothing in the web preview. The runtime now runs its port of Lynx's gesture
 // arena there on pointer events. The same swipe as native/gestures.yaml: the
 // pan reports the distance moved before it activated, and the fling that
-// follows the release runs its onEnd.
+// follows the release runs its onEnd. Then the swipe area is taken out and
+// put back, which gives it new DOM elements, and a second swipe must do the
+// same (issue #1133).
 test('a swipe runs a pan and the fling after it', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/');
   await page.getByText('Open gestures', { exact: true }).click();
   await expect(page.getByText('Pan from touch: no')).toBeVisible();
 
-  // getByText finds the words' own <raw-text>, which has no box; the <text>
-  // around them does.
-  const words = page.getByText('Swipe here', { exact: true });
-  const box = await page.locator('x-text', { has: words }).boundingBox();
-  const x = box!.x + box!.width / 2;
-  const y = box!.y + box!.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  // Quick enough to fling: 120px in about 100ms.
-  for (let step = 1; step <= 6; step++) {
-    await page.mouse.move(x + step * 20, y);
-    await page.waitForTimeout(16);
-  }
-  await page.mouse.up();
+  const swipe = async (): Promise<void> => {
+    // getByText finds the words' own <raw-text>, which has no box; the <text>
+    // around them does.
+    const words = page.getByText('Swipe here', { exact: true });
+    const box = await page.locator('x-text', { has: words }).boundingBox();
+    const x = box!.x + box!.width / 2;
+    const y = box!.y + box!.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    // Quick enough to fling: 120px in about 100ms.
+    for (let step = 1; step <= 6; step++) {
+      await page.mouse.move(x + step * 20, y);
+      await page.waitForTimeout(16);
+    }
+    await page.mouse.up();
 
-  await expect(page.getByText('Pan from touch: yes')).toBeVisible();
-  // The fling ends when its momentum runs out, a few seconds after the swipe.
-  await expect(page.getByText('Fling ended: yes')).toBeVisible({
-    timeout: 15_000,
-  });
+    await expect(page.getByText('Pan from touch: yes')).toBeVisible();
+    // The fling ends when its momentum runs out, a few seconds after the
+    // swipe.
+    await expect(page.getByText('Fling ended: yes')).toBeVisible({
+      timeout: 15_000,
+    });
+  };
+
+  await swipe();
+  // The results clear once the area is back.
+  await page.getByText('Remount', { exact: true }).click();
+  await expect(page.getByText('Fling ended: no')).toBeVisible();
+  await swipe();
 
   expect(errors, 'the app logged errors while running').toEqual([]);
 });

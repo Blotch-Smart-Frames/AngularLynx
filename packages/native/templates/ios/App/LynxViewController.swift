@@ -85,6 +85,10 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     // The contact picker behind LynxContacts.pick() (ContactPickerModule),
     // which needs no permission, so every app has it.
     config.register(ContactPickerModule.self)
+    // The player behind LynxAudioPlayer (AudioPlayerModule), which needs no
+    // permission, so every app has it. angular.json's backgroundAudio only
+    // adds the audio background mode it reads from Info.plist.
+    config.register(AudioPlayerModule.self)
     // Face ID and Touch ID behind LynxBiometrics (BiometricsModule), which
     // only an app with permissions.biometrics keeps: by name, so the shell
     // builds without it.

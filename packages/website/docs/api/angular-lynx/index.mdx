@@ -114,17 +114,18 @@ import {
 
 ## UI services
 
-| Export                                                                   | Kind               | Reference                                        |
-| ------------------------------------------------------------------------ | ------------------ | ------------------------------------------------ |
-| `LynxAccessibility`                                                      | Service            | [Accessibility](/api/angular-lynx/accessibility) |
-| `LynxAccessibilitySettings`                                              | Service            | [Accessibility](/api/angular-lynx/accessibility) |
-| `LynxFont`                                                               | Service            | [Fonts](/api/angular-lynx/fonts)                 |
-| `LynxFontFaceConfig`, `LynxFontStatus`, `LynxFontEntry`                  | Types              | [Fonts](/api/angular-lynx/fonts)                 |
-| `LynxPortal`, `PortalRef`                                                | Service, class     | [Portal](/api/angular-lynx/portal)               |
-| `PortalConfig`                                                           | Type               | [Portal](/api/angular-lynx/portal)               |
-| `LynxExposure`, `LynxGlobalExposure`                                     | Directive, service | [Exposure](/api/angular-lynx/exposure)           |
-| `ExposureEventDetail`, `GlobalExposureEvent`, `ObserverFrameRateOptions` | Types              | [Exposure](/api/angular-lynx/exposure)           |
-| `LynxTextMeasure`                                                        | Service            | [Text measure](/api/angular-lynx/text-measure)   |
+| Export                                                                   | Kind                  | Reference                                        |
+| ------------------------------------------------------------------------ | --------------------- | ------------------------------------------------ |
+| `LynxAccessibility`                                                      | Service               | [Accessibility](/api/angular-lynx/accessibility) |
+| `LynxAccessibilitySettings`                                              | Service               | [Accessibility](/api/angular-lynx/accessibility) |
+| `ACCESSIBILITY_WORDS`, `provideAccessibilityWords`, `AccessibilityWords` | Token, function, type | [Accessibility](/api/angular-lynx/accessibility) |
+| `LynxFont`                                                               | Service               | [Fonts](/api/angular-lynx/fonts)                 |
+| `LynxFontFaceConfig`, `LynxFontStatus`, `LynxFontEntry`                  | Types                 | [Fonts](/api/angular-lynx/fonts)                 |
+| `LynxPortal`, `PortalRef`                                                | Service, class        | [Portal](/api/angular-lynx/portal)               |
+| `PortalConfig`                                                           | Type                  | [Portal](/api/angular-lynx/portal)               |
+| `LynxExposure`, `LynxGlobalExposure`                                     | Directive, service    | [Exposure](/api/angular-lynx/exposure)           |
+| `ExposureEventDetail`, `GlobalExposureEvent`, `ObserverFrameRateOptions` | Types                 | [Exposure](/api/angular-lynx/exposure)           |
+| `LynxTextMeasure`                                                        | Service               | [Text measure](/api/angular-lynx/text-measure)   |
 
 ## Device
 
@@ -159,6 +160,7 @@ The phone's sensors, radios and camera. Each needs a setting in angular.json: se
 | `LynxGeolocation`, `GeolocationError`, `GeolocationPosition`, `GeolocationOptions`, `GeolocationWatch`, `GeolocationWatchOptions`, `GeolocationState`, `GeolocationAccuracy`, `GeolocationErrorCode` | Service, class, types           | [Geolocation](/api/angular-lynx/hardware/geolocation)         |
 | `LynxBarcodeScanner`, `BarcodeScannerError`, `BARCODE_FORMATS`, `BarcodeFormat`, `BarcodeScan`, `BarcodeScanOptions`, `BarcodeScannerErrorCode`                                                      | Service, class, constant, types | [Barcode scanner](/api/angular-lynx/hardware/barcode-scanner) |
 | `LynxNfc`, `NfcError`, `NfcTag`, `NfcRecord`, `NfcRecordInit`, `NfcScan`, `NfcSessionOptions`, `NfcState`, `NfcErrorCode`                                                                            | Service, class, types           | [NFC](/api/angular-lynx/hardware/nfc)                         |
+| `LynxAudioPlayer`, `AudioPlayerError`, `AudioTrack`, `AudioPlayerState`, `AudioPlayerErrorCode`, `AudioRemoteCommand`, `AudioRemoteCommandHandlers`, `AudioRemoteCommandOptions`                     | Service, class, types           | [Audio player](/api/angular-lynx/hardware/audio-player)       |
 | `LynxAudioRecorder`, `AudioRecorderError`, `AudioRecording`, `AudioClip`, `AudioRecordingOptions`, `AudioRecordingState`, `MicrophonePermission`, `AudioRecorderErrorCode`                           | Service, class, types           | [Audio recorder](/api/angular-lynx/hardware/audio-recorder)   |
 | `LynxWifi`, `WifiError`, `WifiNetwork`, `WifiJoinOptions`, `WifiErrorCode`                                                                                                                           | Service, class, types           | [Wi-Fi](/api/angular-lynx/hardware/wifi)                      |
 

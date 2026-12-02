@@ -385,6 +385,11 @@
       "default": false,
       "description": "Whether the app reads the phone's motion sensors and compass, and hears it shaken, with LynxMotion: Core Motion and the compass heading on iOS, SensorManager on Android. Neither asks for a permission. false leaves the native module out of both apps."
     },
+    "backgroundAudio": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether LynxAudioPlayer plays on with the app in the background and the phone locked: iOS's audio background mode (UIBackgroundModes), and on Android a media playback foreground service, whose notification holds the controls, with FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PLAYBACK and WAKE_LOCK. false still plays while the app is on the screen, and pauses when it leaves. App Review rejects an app with the audio mode that plays nothing in the background (guideline 2.5.4)."
+    },
     "deepLinkSchemes": {
       "type": "array",
       "items": {

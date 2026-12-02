@@ -161,29 +161,40 @@ export class LynxBackButton {
 
     const emitter =
       modules.getJSModule<GlobalEventEmitter>('GlobalEventEmitter');
-    const press = () => this.#press();
-    const gesture = (event?: BackGestureEvent) => this.#gesture(event);
-    const added = Promise.resolve().then(() => {
-      emitter?.addListener(BACK_EVENT, press);
-      emitter?.addListener(BACK_GESTURE_EVENT, gesture);
-    });
-    void added.catch(() => {
-      // Without a background thread there are no global events to hear.
-    });
+    /**
+     * Adds `listener` for `name`, and returns what takes it off. Each
+     * listener is added and taken off on its own: on the main thread each
+     * call returns a promise of its own, so a removal waits for its
+     * listener's addition to land, and a call that fails is caught there
+     * rather than left unhandled, without holding up the other listener.
+     */
+    const listen = (name: string, listener: (...args: any[]) => void) => {
+      const added = Promise.resolve().then(() =>
+        emitter?.addListener(name, listener),
+      );
+      void added.catch(() => {
+        // Without a background thread there are no global events to hear.
+      });
+      return () =>
+        void added
+          .then(() => emitter?.removeListener(name, listener))
+          .catch(() => {
+            // Without a background thread nothing was added.
+          });
+    };
+    const unlisten = [
+      listen(BACK_EVENT, () => this.#press()),
+      listen(BACK_GESTURE_EVENT, (event?: BackGestureEvent) =>
+        this.#gesture(event),
+      ),
+    ];
     inject(DestroyRef).onDestroy(() => {
       this.#destroyed = true;
       // Taken off too, so the emitter, and the relay that keeps the listeners
       // for it, let go of this service. The same functions reach the ones
       // that were added. An event sent before they're gone finds the service
       // destroyed, and does nothing.
-      void added
-        .then(() => {
-          emitter?.removeListener(BACK_EVENT, press);
-          emitter?.removeListener(BACK_GESTURE_EVENT, gesture);
-        })
-        .catch(() => {
-          // Without a background thread nothing was added.
-        });
+      for (const off of unlisten) off();
     });
   }
 

@@ -188,18 +188,21 @@ final class AudioRecorderModule: NSObject, LynxContextModule, AVAudioRecorderDel
     let id = (options["recording"] as? NSNumber)?.intValue ?? 0
     let maxDuration = (options["maxDuration"] as? NSNumber).map { $0.doubleValue / 1000 }
     let session = AVAudioSession.sharedInstance()
-    let previous = (session.category, session.mode, session.categoryOptions)
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
       "recordings", isDirectory: true)
     let name = "recording-\(Int(Date().timeIntervalSince1970 * 1000)).m4a"
     let url = folder.appendingPathComponent(name)
+    var previous = (session.category, session.mode, session.categoryOptions)
     do {
       // playAndRecord rather than record, so what the app plays (a
       // recording's playback, a sound) isn't silenced while it records,
       // through the speaker rather than the earpiece.
-      try session.setCategory(
-        .playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
-      try session.setActive(true)
+      try Self.onMain {
+        previous = (session.category, session.mode, session.categoryOptions)
+        try session.setCategory(
+          .playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+        try session.setActive(true)
+      }
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       let recorder = try AVAudioRecorder(
         url: url,
@@ -244,7 +247,7 @@ final class AudioRecorderModule: NSObject, LynxContextModule, AVAudioRecorderDel
         return
       }
       // The session may have been taken by a call meanwhile.
-      try? AVAudioSession.sharedInstance().setActive(true)
+      Self.onMain { try? AVAudioSession.sharedInstance().setActive(true) }
       guard current.recorder.record() else {
         callback(
           Self.failure(
@@ -347,13 +350,26 @@ final class AudioRecorderModule: NSObject, LynxContextModule, AVAudioRecorderDel
   private func restore(
     _ previous: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)
   ) {
-    let session = AVAudioSession.sharedInstance()
-    if AudioPlayerModule.isPlaying {
-      try? session.setCategory(.playback, mode: .default, options: [])
-      return
+    Self.onMain {
+      let session = AVAudioSession.sharedInstance()
+      if AudioPlayerModule.isPlaying {
+        try? session.setCategory(.playback, mode: .default, options: [])
+        return
+      }
+      try? session.setActive(false, options: .notifyOthersOnDeactivation)
+      try? session.setCategory(previous.0, mode: previous.1, options: previous.2)
     }
-    try? session.setActive(false, options: .notifyOthersOnDeactivation)
-    try? session.setCategory(previous.0, mode: previous.1, options: previous.2)
+  }
+
+  /// Runs a change to the audio session on the main queue, and waits for it.
+  /// The player (AudioPlayerModule) changes the session there, so whether it
+  /// plays and what the recorder then does with the session can't
+  /// interleave: the recorder can't deactivate it just as the player takes
+  /// it, nor keep it for a player that's stopping. Nothing on the main queue
+  /// waits for this module's queue, so waiting for it here can't deadlock.
+  private static func onMain<T>(_ body: () throws -> T) rethrows -> T {
+    if Thread.isMainThread { return try body() }
+    return try DispatchQueue.main.sync(execute: body)
   }
 
   /// The system pausing the recording: a call or Siri taking the session,

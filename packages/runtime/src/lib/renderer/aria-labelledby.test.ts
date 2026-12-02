@@ -10,8 +10,10 @@ import '@angular/compiler';
 import {
   Component,
   CUSTOM_ELEMENTS_SCHEMA,
+  Injector,
   provideZonelessChangeDetection,
   RendererFactory2,
+  runInInjectionContext,
   signal,
   ViewEncapsulation,
 } from '@angular/core';
@@ -39,8 +41,13 @@ import {
   setBoundListItem,
   settleAfterListItems,
 } from '../lynx-element';
+import {
+  ENGLISH_ACCESSIBILITY_WORDS,
+  setAccessibilityWords,
+} from '../lynx-element/aria-words';
 import { bindListItemElement } from '../lynx-element/lynx-element';
 import {
+  bindListItem,
   markFirstRenderComplete,
   setInsideChangeDetection,
 } from '../lynx-render-lifecycle';
@@ -765,5 +772,149 @@ describe('aria-labelledby, element by element', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+// The app's percentage formatter (provideAccessibilityWords) runs with a
+// range's other ARIA whenever its label changes. One that throws keeps that
+// element's label, and its error is thrown once the cycle has done the rest.
+describe("aria-labelledby, when the app's words throw", () => {
+  let doc: LynxDocument;
+  let page: LynxElement;
+  let failing = false;
+  let flushes = 0;
+
+  /**
+   * A `<view>` on the page with `role`, labeled by the element `title`.
+   */
+  const labeled = (role: string): LynxElement => {
+    const element = doc.createElement('view');
+    element.setAttribute('role', role);
+    if (role === 'progressbar') element.setAttribute('aria-valuenow', '50');
+    element.setAttribute('aria-labelledby', 'title');
+    page.appendChild(element);
+    return element;
+  };
+
+  /**
+   * The label native has for `element`.
+   */
+  const labelOf = (element: LynxElement): unknown =>
+    (element.element as unknown as FakeEl).attrs.get('accessibility-label');
+
+  beforeEach(() => {
+    vi.stubGlobal('__MAIN_THREAD__', true);
+    installNativeFakes();
+    markFirstRenderComplete();
+    doc = new LynxDocument();
+    page = doc.createRootElement();
+    const fakes = globalThis as unknown as FakeNativeGlobal<FakeEl>;
+    const flushTree = fakes.__FlushElementTree;
+    flushes = 0;
+    fakes.__FlushElementTree = (...args) => {
+      flushes++;
+      flushTree(...args);
+    };
+  });
+
+  afterEach(() => {
+    setAccessibilityWords(ENGLISH_ACCESSIBILITY_WORDS);
+    vi.unstubAllGlobals();
+  });
+
+  /**
+   * The text `title`, which both labels name, and an unrelated element,
+   * once the labels have been read and flushed.
+   */
+  const setUp = async (): Promise<{
+    title: LynxElement;
+    range: LynxElement;
+    dialog: LynxElement;
+    other: LynxElement;
+  }> => {
+    // After the factory, which sets the app's words.
+    failing = false;
+    setAccessibilityWords({
+      ...ENGLISH_ACCESSIBILITY_WORDS,
+      percent: (percent) => {
+        if (failing) throw new Error('formatter');
+        return `${percent}%`;
+      },
+    });
+    const title = doc.createElement('text');
+    title.setAttribute('id', 'title');
+    title.setLoneText('Old');
+    page.appendChild(title);
+    const range = labeled('progressbar');
+    const dialog = labeled('dialog');
+    const other = doc.createElement('view');
+    other.setAttribute('accessibility-hint', 'Hint');
+    page.appendChild(other);
+    await flush();
+    failing = true;
+    flushes = 0;
+    return { title, range, dialog, other };
+  };
+
+  /**
+   * A renderer factory, as Angular has one for the app.
+   */
+  const factory = (): LynxRendererFactory2 =>
+    runInInjectionContext(
+      Injector.create({
+        providers: [{ provide: LYNX_DOCUMENT, useValue: doc }],
+      }),
+      () => new LynxRendererFactory2(),
+    );
+
+  it("labels the others, removes the cycle's attributes and flushes, then throws", async () => {
+    const renderer = factory();
+    const { title, range, dialog, other } = await setUp();
+    renderer.begin!();
+    title.setLoneText('New');
+    other.removeAttribute('accessibility-hint');
+
+    expect(() => renderer.end!()).toThrow('formatter');
+    expect(labelOf(range)).toBe('Old');
+    expect(labelOf(dialog)).toBe('New');
+    expect(
+      (other.element as unknown as FakeEl).attrs.get('accessibility-hint'),
+    ).toBeNull();
+    expect(flushes).toBe(1);
+  });
+
+  it("throws once a list item's cycle has done the rest", async () => {
+    const renderer = factory();
+    const { title, dialog } = await setUp();
+
+    expect(() =>
+      bindListItem(() => {
+        renderer.begin!();
+        title.setLoneText('New');
+        renderer.end!();
+      }),
+    ).toThrow('formatter');
+    expect(labelOf(dialog)).toBe('New');
+  });
+
+  it('throws once the settle flush has flushed', async () => {
+    const thrown: unknown[] = [];
+    const queue = globalThis.queueMicrotask;
+    vi.stubGlobal('queueMicrotask', (callback: () => void) =>
+      queue(() => {
+        try {
+          callback();
+        } catch (error) {
+          thrown.push(error);
+        }
+      }),
+    );
+    const { title, dialog } = await setUp();
+    title.setLoneText('New');
+    await flush();
+
+    expect(thrown).toEqual([new Error('formatter')]);
+    expect(labelOf(dialog)).toBe('New');
+    expect(flushes).toBeGreaterThan(0);
   });
 });

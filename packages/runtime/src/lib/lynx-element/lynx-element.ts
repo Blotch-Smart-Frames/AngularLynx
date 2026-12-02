@@ -2896,10 +2896,18 @@ export class LynxElement implements BaseLynxElement {
    * the named elements' text, an element with the id that appears later, an
    * id that moves to another element, and the attribute itself. An app with
    * no `aria-labelledby` pays the size check.
+   *
+   * A label's other ARIA is written with it, the app's percentage formatter
+   * included (see provideAccessibilityWords). One that throws keeps that
+   * element's label, until the text it names changes again, and doesn't
+   * stop the others: the first error is returned, for the caller to throw
+   * once the cycle's other commit passes and its flush are done (see
+   * throwLabelFailure).
    */
-  static commitPendingLabels(): void {
+  static commitPendingLabels(): LabelFailure {
     const labeled = LynxElement.#labeled;
-    if (labeled.size === 0) return;
+    if (labeled.size === 0) return null;
+    let failure: LabelFailure = null;
     for (const ref of labeled) {
       const element = ref.deref();
       // An element is noted once its attribute is in the map (#noteAria).
@@ -2918,9 +2926,14 @@ export class LynxElement implements BaseLynxElement {
         // commit it (see #noteBindingWrite).
         element.#wrote();
         aria.set(LABELED_BY_TEXT, text);
-        element.#applyAria();
+        try {
+          element.#applyAria();
+        } catch (error) {
+          failure ??= { error };
+        }
       }
     }
+    return failure;
   }
 
   /**
@@ -7560,13 +7573,27 @@ export const processPendingFlow = (): void => {
 };
 
 /**
+ * The first error the app's ARIA words threw while the labels were written
+ * (see LynxElement.commitPendingLabels), or null.
+ */
+export type LabelFailure = { readonly error: unknown } | null;
+
+/**
  * Labels the elements with an `aria-labelledby` with the text it names
  * (see LynxElement.commitPendingLabels) — a free-function wrapper for
  * `LynxRendererFactory2.end()`, after the cycle's regrouping and before its
- * attribute removals and flush.
+ * attribute removals and flush. Returns the first error, which end() throws
+ * once it has flushed (see throwLabelFailure).
  */
-export const processPendingLabels = (): void => {
+export const processPendingLabels = (): LabelFailure =>
   LynxElement.commitPendingLabels();
+
+/**
+ * Throws the error a label's ARIA threw (see processPendingLabels), once the
+ * cycle's flush is made, as a list's update throws after it.
+ */
+export const throwLabelFailure = (failure: LabelFailure): void => {
+  if (failure) throw failure.error;
 };
 
 export const processPendingTextNormalization = (): void => {
@@ -7936,7 +7963,7 @@ const requestSettleFlush = (): void => {
     LynxElement.commitPendingClasses();
     LynxElement.commitPendingRemovals();
     LynxElement.commitPendingFlow();
-    LynxElement.commitPendingLabels();
+    const labelFailure = LynxElement.commitPendingLabels();
     LynxElement.commitPendingAttributeRemovals();
     LynxElement.commitPendingTextNormalization();
     // After the commit passes, which write themselves (a regroup inserts):
@@ -7952,5 +7979,6 @@ const requestSettleFlush = (): void => {
       // it): the calls waiting for it go now, rather than with the next one.
       LynxElement.commitPendingInvokes();
     }
+    throwLabelFailure(labelFailure);
   });
 };

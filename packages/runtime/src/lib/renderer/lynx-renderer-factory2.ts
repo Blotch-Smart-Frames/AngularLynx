@@ -25,6 +25,7 @@ import {
   processPendingListUpdates,
   processPendingRemovals,
   processPendingTextNormalization,
+  throwLabelFailure,
 } from '../lynx-element';
 import {
   ENGLISH_ACCESSIBILITY_WORDS,
@@ -206,7 +207,7 @@ export class LynxRendererFactory2 implements RendererFactory2 {
       // `__ENABLE_SSR__` is a build-time `define` (false in the Vitest config,
       // where a test stubs it to hydrate).
       if (__ENABLE_SSR__ && (globalThis as any).__LYNX_IS_HYDRATING__) {
-        processPendingLabels();
+        throwLabelFailure(processPendingLabels());
         return;
       }
 
@@ -228,8 +229,9 @@ export class LynxRendererFactory2 implements RendererFactory2 {
       // (see LynxElement's #regroup).
       processPendingFlow();
       // Then the labels that elements' aria-labelledby names, read from the
-      // text as it now stands (see LynxElement.commitPendingLabels).
-      processPendingLabels();
+      // text as it now stands (see LynxElement.commitPendingLabels). An
+      // error the app's ARIA words threw is thrown once the rest is done.
+      const labelFailure = processPendingLabels();
       // Then the attributes removed this cycle and not set again: Lynx would
       // apply a removal after a value set in the same flush (see
       // LynxElement's #removedAttributes), so they wait until now.
@@ -244,6 +246,7 @@ export class LynxRendererFactory2 implements RendererFactory2 {
       processPendingTextNormalization();
       if (isBindingListItem()) {
         processPendingListUpdates();
+        throwLabelFailure(labelFailure);
         return;
       }
       try {
@@ -275,6 +278,7 @@ export class LynxRendererFactory2 implements RendererFactory2 {
         // threw.
         processPendingInvokes();
       }
+      throwLabelFailure(labelFailure);
     } finally {
       // In `finally` so a cycle that returns early or throws still ends its
       // timing: the start times nest, so a missed end would pair every later

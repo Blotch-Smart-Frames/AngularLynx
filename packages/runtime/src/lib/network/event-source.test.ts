@@ -678,7 +678,9 @@ describe('LynxEventSource', () => {
     );
     source.dispatchEvent(event);
     expect(seen).toEqual([2, 2, true, 2]);
-    expect(event.eventPhase).toBe(0);
+    // It had no phase of its own, and ends with none, as GlobalEventTarget
+    // leaves it.
+    expect(Object.hasOwn(event, 'eventPhase')).toBe(false);
     source.close();
   });
 
@@ -691,7 +693,7 @@ describe('LynxEventSource', () => {
       },
     });
     expect(() => source.dispatchEvent(event)).toThrow('lookup');
-    expect(event.eventPhase).toBe(0);
+    expect(Object.hasOwn(event, 'eventPhase')).toBe(false);
     source.close();
   });
 
@@ -720,6 +722,32 @@ describe('LynxEventSource', () => {
       source.dispatchEvent(new MessageEvent('message', { data: 'x' })),
     ).toBe(true);
     expect(seen).toEqual([source, source]);
+    source.close();
+  });
+
+  it('leaves a platform Event’s eventPhase to its prototype’s getter after the dispatch', () => {
+    const source = new LynxEventSource(URL_);
+    const phases: unknown[] = [];
+    source.onmessage = (event) => phases.push(event.eventPhase);
+    const event = new MessageEvent('message', { data: 'x' });
+    source.dispatchEvent(event);
+    expect(phases).toEqual([2]);
+    expect(Object.hasOwn(event, 'eventPhase')).toBe(false);
+    expect(event.eventPhase).toBe(0);
+    source.close();
+  });
+
+  it('keeps the eventPhase field of its own events as a field', async () => {
+    const source = new LynxEventSource(URL_);
+    let event: any;
+    source.onopen = (opened) => (event = opened);
+    await flush();
+    expect(Object.getOwnPropertyDescriptor(event, 'eventPhase')).toEqual({
+      value: 0,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
     source.close();
   });
 

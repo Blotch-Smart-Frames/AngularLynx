@@ -223,7 +223,7 @@ export class LynxEventSource {
       event,
       'currentTarget',
     );
-    const phase = (event as { eventPhase?: number }).eventPhase ?? 0;
+    const phase = Object.getOwnPropertyDescriptor(event, 'eventPhase');
     setEventProperty(event, 'target', this);
     setEventProperty(event, 'currentTarget', this);
     setEventProperty(event, 'eventPhase', AT_TARGET);
@@ -241,13 +241,18 @@ export class LynxEventSource {
         }
       }
     } finally {
-      // The listeners' dispatch sets its own, and leaves what it found.
+      // The listeners' dispatch sets its own, and leaves what it found. A
+      // platform Event's come back to its prototype's getters.
       if (currentTarget) {
         Object.defineProperty(event, 'currentTarget', currentTarget);
       } else {
         delete (event as { currentTarget?: unknown }).currentTarget;
       }
-      setEventProperty(event, 'eventPhase', phase);
+      if (phase) {
+        Object.defineProperty(event, 'eventPhase', phase);
+      } else {
+        delete (event as { eventPhase?: unknown }).eventPhase;
+      }
     }
     return this.#target.dispatchEvent(event);
   }

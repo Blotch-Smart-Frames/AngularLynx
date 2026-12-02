@@ -1,3 +1,4 @@
+// cspell:words Tmpl
 import * as compiler from '@angular/compiler';
 import { describe, expect, it } from 'vitest';
 import { mayRecycle, rewriteRecyclingLists } from './list-recycle-template.js';
@@ -272,7 +273,7 @@ describe('rewriteRecyclingLists', () => {
     const result = rewrite(template);
     expect(result.template.split('\n')).toEqual([
       '<list >',
-      `  @let lynxRecycledItems1 = cs() | lynxListItems;<list-item *lynxListFor="let c of lynxRecycledItems1; trackBy: ($index, c) => c.id; ${CONTEXT}"`,
+      `  @let lynxRecycledItems1 = (cs()) | lynxListItems;<list-item *lynxListFor="let c of lynxRecycledItems1; trackBy: ($index, c) => c.id; ${CONTEXT}"`,
       '',
       '',
       '',
@@ -283,6 +284,23 @@ describe('rewriteRecyclingLists', () => {
       '</list><text>lynxRecycledItems0</text>',
     ]);
     expect(result.usesItemsPipe).toBe(true);
+  });
+
+  it('gives the pipe the whole collection, every branch of a ?: included', () => {
+    const { template } = rewrite(
+      inList(
+        '@for (c of flag ? set : rows; track c.id) {<list-item></list-item>} @empty {<list-item></list-item>}',
+      ),
+    );
+    const items = (
+      compiler.parseTemplate(template, 'app.html')
+        .nodes[0] as compiler.TmplAstElement
+    ).children.find((node) => node instanceof compiler.TmplAstLetDeclaration)!;
+    const value = (items.value as compiler.ASTWithSource).ast;
+    expect(value).toBeInstanceOf(compiler.BindingPipe);
+    const piped = (value as compiler.BindingPipe)
+      .exp as compiler.ParenthesizedExpression;
+    expect(piped.expression).toBeInstanceOf(compiler.Conditional);
   });
 
   it("refuses an @for whose body isn't one <list-item>", () => {

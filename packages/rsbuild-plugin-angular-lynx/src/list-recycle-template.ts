@@ -414,7 +414,8 @@ const rewriteForLoop = (
   replace(
     forStart,
     nameEnd,
-    `${items ? `@let ${items} = ${collection} | lynxListItems;` : ''}<list-item *lynxListFor="${attributeValue(listFor)}"`,
+    // In parentheses: a pipe takes only the last branch of a `?:`.
+    `${items ? `@let ${items} = (${collection}) | lynxListItems;` : ''}<list-item *lynxListFor="${attributeValue(listFor)}"`,
   );
   for (const span of removed) {
     replace(span.start.offset, span.end.offset, '');

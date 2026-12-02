@@ -18,6 +18,15 @@ export type { LynxAppStateValue } from './lib/app-state';
 export { afterFrame } from './lib/animation/after-frame';
 export { provideAnimateEnterLeaveDisabled } from './lib/animation/animate-enter-leave';
 export { LynxAnimation } from './lib/animation/animation';
+export { AudioPlayerError, LynxAudioPlayer } from './lib/audio-player';
+export type {
+  AudioPlayerErrorCode,
+  AudioPlayerState,
+  AudioRemoteCommand,
+  AudioRemoteCommandHandlers,
+  AudioRemoteCommandOptions,
+  AudioTrack,
+} from './lib/audio-player';
 export { AudioRecorderError, LynxAudioRecorder } from './lib/audio-recorder';
 export type {
   AudioClip,

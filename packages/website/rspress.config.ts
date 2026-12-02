@@ -474,6 +474,10 @@ export default defineConfig({
               link: '/api/angular-lynx/hardware/barcode-scanner',
             },
             {
+              text: 'LynxAudioPlayer',
+              link: '/api/angular-lynx/hardware/audio-player',
+            },
+            {
               text: 'LynxAudioRecorder',
               link: '/api/angular-lynx/hardware/audio-recorder',
             },

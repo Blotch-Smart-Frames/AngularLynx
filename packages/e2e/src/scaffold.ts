@@ -183,6 +183,7 @@ export const scaffoldApp = async (
   addSavePhotosPermission(appDir);
   addWifi(appDir);
   addMotion(appDir);
+  addBackgroundAudio(appDir);
   step('Layer 2: compile a prebuilt library');
   await addPrebuiltLibrary(appDir, pm, exec);
 
@@ -1055,6 +1056,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'video-toggle.ts',
     'overlays.ts',
     'contacts.ts',
+    'audio.ts',
     'globals.ts',
   ]) {
     copyFileSync(
@@ -1116,6 +1118,10 @@ export const routes: Routes = [
   {
     path: 'contacts',
     loadComponent: () => import('./contacts').then((m) => m.ContactsRoute),
+  },
+  {
+    path: 'audio',
+    loadComponent: () => import('./audio').then((m) => m.AudioRoute),
   },
   {
     path: 'globals',
@@ -1486,6 +1492,32 @@ const addMotion = (appDir: string) => {
     "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addMotion() in packages/e2e/src/scaffold.ts.",
   );
   options['motion'] = true;
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Turns on angular.json's `backgroundAudio`, so the native builds keep
+ * Android's background playback service and write iOS's audio background
+ * mode (#928). native/play-audio.yaml plays a track through the home screen
+ * with them. compile-features.ts builds the shells without it, as most apps
+ * get them.
+ */
+const addBackgroundAudio = (appDir: string) => {
+  step('Layer 2: play audio in the background, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addBackgroundAudio() in packages/e2e/src/scaffold.ts.",
+  );
+  options['backgroundAudio'] = true;
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 

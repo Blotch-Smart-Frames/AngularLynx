@@ -1,4 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import {
   ContactsError,
   type ContactSelection,
@@ -22,10 +23,13 @@ import {
  * page, and the storage page, where these were, had them past its bottom
  * edge. The "Contacts" line has a row of its own, so a long number or
  * address doesn't push the buttons off the screen.
+ *
+ * "Open audio", beside "Read contacts", opens audio.ts, a page of its own
+ * for the same reason.
  */
 @Component({
   selector: 'app-contacts',
-  imports: [LYNX_ELEMENTS],
+  imports: [LYNX_ELEMENTS, RouterLink],
   template: `
     <view style="display: flex; flex-direction: row; margin-top: 16px;">
       <text flatten="false" (bindtap)="pick('contact')">Pick contact</text>
@@ -36,9 +40,12 @@ import {
         >Pick email</text
       >
     </view>
-    <text flatten="false" style="margin-top: 8px;" (bindtap)="readAll()"
-      >Read contacts</text
-    >
+    <view style="display: flex; flex-direction: row; margin-top: 8px;">
+      <text flatten="false" (bindtap)="readAll()">Read contacts</text>
+      <text flatten="false" style="margin-left: 16px;" routerLink="/audio"
+        >Open audio</text
+      >
+    </view>
     <text flatten="false" style="margin-top: 8px;"
       >Contacts: {{ contacts() }}</text
     >

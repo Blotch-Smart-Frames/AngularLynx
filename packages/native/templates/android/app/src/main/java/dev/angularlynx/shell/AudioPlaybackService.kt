@@ -1,5 +1,6 @@
 package dev.angularlynx.shell
 
+import android.content.Intent
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
@@ -35,6 +36,15 @@ class AudioPlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
         AudioPlayerModule.session
+
+    // The module starts the service again for the session of each new track
+    // after a stop(). An instance Android hasn't destroyed yet still holds
+    // the released one, so it takes the current session here too, not only
+    // in onCreate.
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        AudioPlayerModule.session?.let { if (!isSessionAdded(it)) addSession(it) }
+        return super.onStartCommand(intent, flags, startId)
+    }
 
     override fun onDestroy() {
         AudioPlayerModule.serviceRunning = false

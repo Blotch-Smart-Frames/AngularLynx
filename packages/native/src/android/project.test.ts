@@ -1501,8 +1501,10 @@ describe('androidGenerator', () => {
     const onPage = kotlin.slice(
       kotlin.indexOf('private inline fun <T> dispatchOnPage('),
     );
-    const body = onPage.slice(0, onPage.indexOf('\n        }\n'));
-    expect(body).toContain('if (!toPage.invert(toFrame)) return block()');
+    const body = onPage.slice(0, onPage.indexOf('\n\n'));
+    expect(body).toContain(
+      'if (!toPage.invert(toFrame)) return@withWindowShift block()',
+    );
     expect(body).toContain('host.pageToFrame = toFrame');
     expect(body).toContain('ev.transform(toPage)');
     // Mapped back, even if the dispatch throws: the views in the frame get
@@ -1568,13 +1570,23 @@ describe('androidGenerator', () => {
     const onPage = kotlin.slice(
       kotlin.indexOf('private inline fun <T> dispatchOnPage('),
     );
-    const body = onPage.slice(0, onPage.indexOf('\n        }\n'));
+    const body = onPage.slice(0, onPage.indexOf('\n\n'));
     // Set before frameToPage() measures the frame, so the touch and its
-    // target both get the place, and cleared even if the dispatch throws.
-    expect(body).toMatch(
-      /measuredMatrix = windowShift\(\)\s*try \{\s*val toPage = frameToPage\(\)/,
+    // target both get the place.
+    expect(body).toMatch(/withWindowShift \{\s*val toPage = frameToPage\(\)/);
+    // Put back even if the dispatch throws.
+    expect(kotlin).toMatch(
+      /val outer = measuredMatrix\s*measuredMatrix = windowShift\(\)\s*try \{\s*return block\(\)\s*\} finally \{\s*measuredMatrix = outer/,
     );
-    expect(body).toMatch(/\} finally \{\s*measuredMatrix = null\s*\}\s*$/);
+    // Lynx fires a long press later, from a copy of the moved DOWN, and
+    // measures its target again then: without the place, its x and y were
+    // off by it.
+    expect(kotlin).toContain(
+      'HostedTouchEventDispatcher(host.lynxContext) { block -> withWindowShift(block) }',
+    );
+    expect(kotlin).toContain(
+      'override fun fireLongpress(e: MotionEvent) {\n            measureInFrame { super.fireLongpress(e) }',
+    );
     const shift = kotlin.slice(kotlin.indexOf('private fun windowShift()'));
     // In the LynxView's own window, Lynx measures right without it.
     expect(shift).toContain('if (root === pageRoot) return null');

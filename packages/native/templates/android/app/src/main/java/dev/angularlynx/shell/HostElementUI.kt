@@ -198,7 +198,8 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
     @SuppressLint("ViewConstructor")
     private class HostedFrame(context: Context, private val host: HostElementUI) :
         FrameLayout(context) {
-        private val dispatcher = HostedTouchEventDispatcher(host.lynxContext)
+        private val dispatcher =
+            HostedTouchEventDispatcher(host.lynxContext) { block -> withWindowShift(block) }
 
         /** Whether an element took this touch's moves for itself (`consume-slide-event`). */
         private var slideConsumed = false
@@ -253,29 +254,42 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
          * touch Lynx sends keeps the event it was given (`LynxTouchEvent.setMotionEvent`), and a
          * recycled one can come back as another touch's.
          */
-        private inline fun <T> dispatchOnPage(ev: MotionEvent, block: () -> T): T {
-            measuredMatrix = windowShift()
-            try {
+        private inline fun <T> dispatchOnPage(ev: MotionEvent, block: () -> T): T =
+            withWindowShift {
                 val toPage = frameToPage()
                 val toFrame = Matrix()
                 // A frame scaled to nothing has no touches to move, and none land on it.
-                if (!toPage.invert(toFrame)) return block()
+                if (!toPage.invert(toFrame)) return@withWindowShift block()
                 host.pageToFrame = toFrame
                 ev.transform(toPage)
                 try {
-                    return block()
+                    block()
                 } finally {
                     ev.transform(toFrame)
                     host.pageToFrame = null
                 }
+            }
+
+        /**
+         * Runs [block] with the frame's matrix carrying its window's place ([windowShift]), for
+         * Lynx to measure a touch in the frame and its target through. Around the dispatch, and
+         * around a long press, which Lynx fires later from a copy of the moved DOWN (see
+         * [HostedTouchEventDispatcher.fireLongpress]). It puts back what it found, rather than
+         * none, in case a long press ever fires inside a dispatch.
+         */
+        private inline fun <T> withWindowShift(block: () -> T): T {
+            val outer = measuredMatrix
+            measuredMatrix = windowShift()
+            try {
+                return block()
             } finally {
-                measuredMatrix = null
+                measuredMatrix = outer
             }
         }
 
         /**
-         * The frame's matrix with its window's place added, while the frame dispatches a touch in
-         * a window that isn't the LynxView's: see [windowShift].
+         * The frame's matrix with its window's place added, while Lynx measures a touch in a window
+         * that isn't the LynxView's ([withWindowShift]): see [windowShift].
          */
         private var measuredMatrix: Matrix? = null
 
@@ -429,8 +443,11 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
      * under the element is unaffected, since each starts its touch afresh, and Lynx checks the
      * gesture's element against the touched element's ancestors.
      */
-    private class HostedTouchEventDispatcher(private val context: LynxContext) :
-        TouchEventDispatcher(context.lynxUIOwner) {
+    private class HostedTouchEventDispatcher(
+        private val context: LynxContext,
+        /** Runs Lynx's measuring of a touch in the frame as the frame dispatches it. */
+        private val measureInFrame: (() -> Unit) -> Unit,
+    ) : TouchEventDispatcher(context.lynxUIOwner) {
         /** The dispatcher the context held when this one took its place, until [endTouch]. */
         private var below: TouchEventDispatcher? = null
 
@@ -492,6 +509,19 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
 
         override fun isTouchMoving(): Boolean =
             super.isTouchMoving() || below?.isTouchMoving() == true
+
+        /**
+         * Lynx's gesture recognizer keeps a copy of the DOWN it was given, at the touch's place on
+         * the page, and fires the long press from it later, from a `Handler` message, after the
+         * frame has finished dispatching. Lynx then measures the target for the event's `x` and
+         * `y` again, so that runs with the frame's window place too, as the DOWN's measuring did:
+         * without it, a long press in a `PopupWindow` would read `x` and `y` off by the window's
+         * place. The copy is at its place on the page already, so it isn't moved again. Taps and
+         * clicks fire from the UP, while the frame dispatches it.
+         */
+        override fun fireLongpress(e: MotionEvent) {
+            measureInFrame { super.fireLongpress(e) }
+        }
 
         // LynxContext.reset(), when the page is loaded again, is meant for the LynxView's.
         override fun reset() {

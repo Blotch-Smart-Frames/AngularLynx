@@ -1,10 +1,10 @@
 # `<list>`
 
-A **virtualized** scrolling list for long or growing data: only items near the screen are drawn. With [`*lynxListFor`](#lynxlistfor), Angular also builds an item only when the list asks for it, and reuses the items scrolled away.
+A **virtualized** scrolling list for long or growing data: only items near the screen are drawn. With [`<list recycle>`](#list-recycle) or [`*lynxListFor`](#lynxlistfor), Angular also builds an item only when the list asks for it, and reuses the items scrolled away.
 
 <Go example="element-list" defaultFile="src/app/app.ts" />
 
-The example switches between `*lynxListFor` and `@for` over 1,000 rows and counts the rows each builds: 14 against 1,000 on an iPhone. In this web preview both build every row, because Lynx for Web's list asks for them all.
+The example switches between `<list recycle>`, `*lynxListFor` and a plain `@for` over 1,000 rows, and counts the rows each builds: about 14 for the first two against 1,000 on an iPhone. In this web preview all three build every row, because Lynx for Web's list asks for them all.
 
 ## Usage
 
@@ -41,7 +41,60 @@ Give every `<list-item>` a unique `item-key`, the same value as your `@for` `tra
 
 :::
 
-`@for` builds every item's view up front, and keeps them all. That's fine for a few dozen items. For hundreds or thousands, use `*lynxListFor`.
+`@for` builds every item's view up front, and keeps them all. That's fine for a few dozen items. For hundreds or thousands, add `recycle` to the list.
+
+## `<list recycle>`
+
+With `recycle` on the `<list>`, its `@for` builds an item's view only when the list asks for it, as the item scrolls into view, and gives the views of items scrolled away to the items scrolled to. You go on writing `@for`.
+
+```typescript title="src/app/contacts.ts"
+import { Component, signal } from '@angular/core';
+import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
+
+type Contact = { id: string; name: string; tall: boolean };
+
+@Component({
+  selector: 'app-contacts',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <list recycle list-type="single" style="height: 100vh;">
+      @for (contact of contacts(); track contact.id; let i = $index) {
+        <list-item [estimated-main-axis-size-px]="contact.tall ? 96 : 64">
+          <text>{{ i + 1 }}. {{ contact.name }}</text>
+        </list-item>
+      } @empty {
+        <list-item><text>No contacts yet</text></list-item>
+      }
+    </list>
+  `,
+})
+export class Contacts {
+  readonly contacts = signal<Contact[]>([
+    { id: '1', name: 'Ada Lovelace', tall: false },
+  ]);
+}
+```
+
+- **The build turns the `@for` into a [`*lynxListFor`](#lynxlistfor)** before Angular compiles it, so it behaves as that does. `track` gives each item its key, in place of `item-key`. The `<list-item>`'s layout attributes become its `itemAttributes`.
+- **`$index`, `$count`, `$first`, `$last`, `$even` and `$odd` work,** with their aliases (`let i = $index`), and so does `@empty`.
+- **Bind a layout attribute to the item and `$index` only,** such as `[estimated-main-axis-size-px]="contact.tall ? 96 : 64"`. The list reads an item's layout once, for the item, so it wouldn't see a change to anything else.
+- **A recycled view keeps its state,** as with `*lynxListFor`. See [what a reused view keeps](#what-a-reused-view-keeps).
+- **The `@for` goes directly in the `<list>`,** or in an `@if` or `@switch` there, and its body is one `<list-item>`.
+- **The build warns of an `@for` it can't turn into `*lynxListFor`,** and says why. That `@for` builds every item's view, as in a plain list. It happens when:
+  - its body isn't one `<list-item>`;
+  - the `<list-item>` has a structural directive;
+  - a layout attribute reads more than the item and `$index`, or is interpolated;
+  - it's inside an `i18n` element;
+  - the `@for` is in a child component's template, which `<list recycle>` can't see. Use `*lynxListFor` there.
+- **Write `recycle` as an attribute.** The build reads it, so a bound `[recycle]` doesn't recycle. `recycle="false"` turns it off.
+
+### Why recycling is opt-in
+
+Lynx's native list reuses item views by default, and React Lynx recycles a list's items with no attribute. AngularLynx asks for `recycle` because of what a reused view keeps.
+
+- **React Lynx keeps each item's component state** when it reuses an item's elements: a row's `useState` stays with its item.
+- **AngularLynx reuses the whole Angular view,** its components' signals included. So a row that keeps state of its own, such as a toggle or a field's text, shows it on the next item it's given.
+- **An `@for` doesn't do that anywhere else in Angular.** Recycling by default would change what existing `@for` code does on a list. With `recycle`, you choose it where the rows are built for it.
 
 ## `*lynxListFor`
 
@@ -111,6 +164,8 @@ readonly layout = (row: Row): LynxListItemAttributes => ({
   'sticky-top': row.header,
 });
 ```
+
+#### What a reused view keeps
 
 :::warning
 A reused view keeps everything that isn't bound to its item: a component's own signals, a field's text and focus, a nested scroll position, an animation.

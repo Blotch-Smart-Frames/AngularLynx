@@ -31,7 +31,18 @@ Measured on the iOS Simulator (Lynx Explorer 4.1, iPhone 18 Pro, iOS 27), 1,000 
 
 The native flush of the item is most of componentAtIndex's cost either way; checking a reused row's view (`detectChanges()`) adds 0.7–1 ms on the simulator. Both modes have the odd call of several hundred ms, all of it inside the native flush. A recording of 12 flings (`simctl io recordVideo`) shows the same frame pacing for both, 56–57 changed frames a second while the list moves, with the recorder's own noise bigger than any difference.
 
-The example switches between the two and counts the rows built.
+The example switches between these two and `<list recycle>` (below), and counts the rows built.
+
+## `@for` in a `<list recycle>` (2026-12-02, #1081)
+
+`<list recycle>` gives an `@for` in the list `*lynxListFor`'s lazy items and reuse. The build rewrites the `@for` into a `*lynxListFor` before Angular compiles the template (`list-recycle-template.ts` in `rsbuild-plugin-angular-lynx`): `track` becomes `trackBy: ($index, item) => …` and the `<list-item>`'s layout attributes `itemAttributes: (item, $index) => ({ … })`, both template arrow functions (Angular 22.3), and `let $index = index` and the rest give the body `@for`'s names. An `@empty` becomes an `@if` beside the item, on an `@let` that holds the items (an internal `lynxListItems` pipe turns an iterable into an array), so the collection is read once.
+
+- **Why a rewrite rather than a runtime change.** `@for` compiles to `ɵɵrepeaterCreate`, which builds each item's view as the collection changes; there is no hook for a list to ask for items later. `*lynxListFor` is the runtime half, already measured above, so the build only has to produce one.
+- **How the compile gets the rewritten template.** Angular's compile runs in a worker that reads files from disk, and the source-file cache rewrites it once had were removed (#1088). Its one way to compile other text for a file is `fileReplacements`, which resolves every import of the file to another file. So each component with a `<list recycle>` gets a copy under `.angular/cache/angular-lynx/recycled-lists` (`list-recycle-component.ts`, `list-recycle-copies.ts`): its relative imports made absolute, its `templateUrl` and `styleUrl`s made relative to the copy, LynxListFor imported. Its compiled code, source map and diagnostics are put back on the original. Every edit keeps the lines it replaces, so a copy's diagnostics are the original's lines. A compilation reads `fileReplacements` only when it starts, so the build starts a new one when the set of copies changes (adding or removing `recycle`), and once on the first build of an app whose tsconfig lists only `main.ts`, as the copies of the components it imports are found after that compile.
+- **Why opt-in.** Lynx's list and React Lynx recycle by default, but React Lynx reuses only an item's elements, and keeps each item's component state with the item. `*lynxListFor` reuses the whole Angular view, so a row's own signals show on the next item it's given. That would change what existing `@for` code does on a list, so it's asked for.
+- **What stays an `@for`, with a build warning:** a body that isn't one `<list-item>`, a `<list-item>` with a structural directive, a layout attribute that reads more than the item and `$index` (the list reads it once per item), an interpolated one, an `@for` inside an `i18n` element (its message would change), a template string with escape sequences (its offsets can't be mapped), a component that isn't standalone (LynxListFor can't be imported), and a bound `[recycle]`.
+
+Measured on the iOS Simulator (Lynx Explorer 4.1, iPhone 18 Pro, iOS 27.0), `examples/element-list`'s 1,000 rows: `<list recycle>` built 12 rows at launch and 14 after two swipes, as `*lynxListFor` did, and `@for` in a plain `<list>` 1,000.
 
 ## Where the engine thread's instructions go on a Pixel: a quarter to HttpClient, and what PrimJS charges for (2026-11-29, #856)
 

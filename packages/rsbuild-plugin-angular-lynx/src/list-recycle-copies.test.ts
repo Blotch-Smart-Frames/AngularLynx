@@ -1,0 +1,364 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createRecyclingListCopies } from './list-recycle-copies.js';
+
+const LIST =
+  '<list recycle>@for (c of cs; track c.id) {<list-item></list-item>}</list>';
+const component = (template: string, extra = '') =>
+  `import { Row } from './row';\n${extra}@Component({ template: \`${template}\`, imports: [Row] })\nexport class A {}\n`;
+
+describe('createRecyclingListCopies', () => {
+  let root: string;
+  let app: string;
+  let cache: string;
+  const at = (name: string) => path.join(app, name);
+  const write = (name: string, text: string) => {
+    fs.mkdirSync(path.dirname(at(name)), { recursive: true });
+    fs.writeFileSync(at(name), text);
+  };
+  const create = () =>
+    createRecyclingListCopies({
+      basePath: app,
+      cacheDir: cache,
+      loadCompiler: () => import('@angular/compiler'),
+    });
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'list-recycle-copies-'));
+    app = path.join(root, 'app');
+    cache = path.join(app, '.cache');
+  });
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('copies a component with a <list recycle>, and keeps the copy up to date', async () => {
+    write('src/a.ts', component(LIST));
+    write('src/plain.ts', component('<view></view>'));
+    const copies = create();
+    const copyFile = path.join(cache, 'src/a.ts');
+
+    expect(
+      await copies.update([
+        at('src/a.ts'),
+        at('src/plain.ts'),
+        at('src/missing.ts'),
+        at('src/types.d.ts'),
+        at('node_modules/lib/index.ts'),
+        at('src/main.js'),
+      ]),
+    ).toEqual({ replacementsChanged: true, changed: [copyFile] });
+    expect(copies.fileReplacements()).toEqual({ [at('src/a.ts')]: copyFile });
+    expect(copies.hasCopy(at('src/a.ts'))).toBe(true);
+    expect(copies.hasCopy(at('src/plain.ts'))).toBe(false);
+    expect(copies.originalOf(copyFile)).toBe(at('src/a.ts'));
+    expect(copies.originalOf(at('src/a.ts'))).toBeUndefined();
+    expect(copies.hasSeen(at('src/plain.ts'))).toBe(true);
+    expect(copies.hasSeen(at('src/types.d.ts'))).toBe(false);
+    expect(copies.hasSeen(at('node_modules/lib/index.ts'))).toBe(false);
+    expect(fs.readFileSync(copyFile, 'utf-8')).toContain('*lynxListFor');
+
+    // Unchanged, and the copy itself, which a compile lists too.
+    expect(await copies.update([at('src/a.ts'), copyFile])).toEqual({
+      replacementsChanged: false,
+      changed: [],
+    });
+
+    // Changed: the same copy, new text.
+    write('src/a.ts', component(LIST, '// edited\n'));
+    expect(await copies.update([at('src/a.ts')])).toEqual({
+      replacementsChanged: false,
+      changed: [copyFile],
+    });
+
+    // No list left: the copy goes, from disk too.
+    write('src/a.ts', component('<view></view>'));
+    expect(await copies.update([at('src/a.ts')])).toEqual({
+      replacementsChanged: true,
+      changed: [],
+    });
+    expect(copies.fileReplacements()).toEqual({});
+    expect(copies.originalOf(copyFile)).toBeUndefined();
+    expect(fs.existsSync(copyFile)).toBe(false);
+
+    // Gone again with nothing to drop.
+    expect(await copies.update([at('src/a.ts')])).toEqual({
+      replacementsChanged: false,
+      changed: [],
+    });
+  });
+
+  it("copies a templateUrl's template, and drops the copy when the template no longer needs one", async () => {
+    write(
+      'src/b.ts',
+      `@Component({ templateUrl: './b.html', imports: [] })\nexport class B {}\n`,
+    );
+    write('src/b.html', LIST);
+    const copies = create();
+    const templateCopy = path.join(cache, 'src/b.html');
+    expect(await copies.update([at('src/b.ts')])).toEqual({
+      replacementsChanged: true,
+      changed: [templateCopy, path.join(cache, 'src/b.ts')],
+    });
+    expect(copies.originalOf(templateCopy)).toBe(at('src/b.html'));
+    expect(await copies.update([at('src/b.ts')])).toEqual({
+      replacementsChanged: false,
+      changed: [],
+    });
+
+    // The template's list no longer recycles, but its `recycle` still goes,
+    // so the template keeps its copy.
+    write('src/b.html', LIST.replace('recycle', 'recycle="false"'));
+    expect((await copies.update([at('src/b.ts')])).changed).toEqual([
+      templateCopy,
+      path.join(cache, 'src/b.ts'),
+    ]);
+
+    // Nothing to rewrite in it: the component reads the original.
+    write('src/b.html', '<list><text>recycle</text></list>');
+    write(
+      'src/b.ts',
+      `@Component({ templateUrl: './b.html', imports: [] })\nexport class B {}\n@Component({ template: '${LIST}' })\nexport class C {}\n`,
+    );
+    await copies.update([at('src/b.ts')]);
+    expect(copies.originalOf(templateCopy)).toBeUndefined();
+    expect(fs.existsSync(templateCopy)).toBe(false);
+    expect(fs.readFileSync(path.join(cache, 'src/b.ts'), 'utf-8')).toContain(
+      "templateUrl: '../../src/b.html'",
+    );
+
+    // The component gone: its copies go too.
+    fs.rmSync(at('src/b.ts'));
+    expect(await copies.update([at('src/b.ts')])).toEqual({
+      replacementsChanged: true,
+      changed: [],
+    });
+    expect(fs.existsSync(path.join(cache, 'src/b.ts'))).toBe(false);
+  });
+
+  it('puts a copy of a file outside the workspace under a folder per ..', async () => {
+    fs.mkdirSync(path.join(root, 'lib'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'lib/c.ts'), component(LIST));
+    const copies = create();
+    await copies.update([path.join(root, 'lib/c.ts')]);
+    expect(copies.fileReplacements()).toEqual({
+      [path.join(root, 'lib/c.ts')]: path.join(cache, '__/lib/c.ts'),
+    });
+  });
+
+  it("reports each @for it doesn't rewrite, by file, line and column", async () => {
+    write(
+      'src/d.ts',
+      component(LIST.replace('<list-item></list-item>', '<view></view>')),
+    );
+    const copies = create();
+    await copies.update([at('src/d.ts')]);
+    expect(copies.fileReplacements()).toEqual({
+      [at('src/d.ts')]: path.join(cache, 'src/d.ts'),
+    });
+    expect(copies.warnings()).toEqual([
+      {
+        file: at('src/d.ts'),
+        message: `${path.relative(process.cwd(), at('src/d.ts'))}:2:39: This @for in a <list recycle> builds every item's view, as @for does elsewhere: its body needs to be one <list-item>.`,
+        category: 'list',
+      },
+    ]);
+
+    // A component left without a copy keeps its warnings.
+    write(
+      'src/d.ts',
+      `@Component({ standalone: false, template: '${LIST}' })\nexport class D {}\n`,
+    );
+    await copies.update([at('src/d.ts')]);
+    expect(copies.fileReplacements()).toEqual({});
+    expect(copies.warnings()).toEqual([
+      expect.objectContaining({
+        message: expect.stringContaining("This component isn't standalone"),
+      }),
+    ]);
+
+    write('src/d.ts', component('<view></view>'));
+    await copies.update([at('src/d.ts')]);
+    expect(copies.warnings()).toEqual([]);
+
+    // One that never had a copy.
+    write(
+      'src/e.ts',
+      `@Component({ standalone: false, template: '${LIST}' })\nexport class E {}\n`,
+    );
+    expect(await copies.update([at('src/e.ts')])).toEqual({
+      replacementsChanged: false,
+      changed: [],
+    });
+    expect(copies.warnings()).toHaveLength(1);
+  });
+
+  describe('what Angular emits for a copy, put back on its original', () => {
+    let copies: ReturnType<typeof create>;
+    let copyFile: string;
+    beforeEach(async () => {
+      write('src/a.ts', component(LIST));
+      copies = create();
+      await copies.update([at('src/a.ts')]);
+      copyFile = path.join(cache, 'src/a.ts');
+    });
+
+    it('gives its imports back as the original wrote them', () => {
+      const absolute = at('src/row').split(path.sep).join('/');
+      expect(
+        copies.restoreEmitted(
+          `import { Row } from "${absolute}";\nimport('${absolute}');\nconst s = "${absolute}x";`,
+          copyFile,
+        ),
+      ).toBe(
+        `import { Row } from "./row";\nimport('./row');\nconst s = "${absolute}x";`,
+      );
+      expect(copies.restoreEmitted('code', at('src/a.ts'))).toBe('code');
+    });
+
+    it('names the original in its source map, with its text', () => {
+      const original = fs.readFileSync(at('src/a.ts'), 'utf-8');
+      expect(
+        copies.restoreSourceMap(
+          {
+            version: 3,
+            mappings: 'AAAA',
+            sources: ['a.ts', '../other.ts'],
+            sourcesContent: ['copy', 'other'],
+          },
+          copyFile,
+        ),
+      ).toEqual({
+        version: 3,
+        mappings: 'AAAA',
+        sources: [
+          'a.ts',
+          path
+            .relative(at('src'), path.join(cache, 'other.ts'))
+            .split(path.sep)
+            .join('/'),
+        ],
+        sourcesContent: [original, 'other'],
+      });
+      expect(
+        copies.restoreSourceMap(
+          {
+            version: 3,
+            mappings: '',
+            sourceRoot: '../src/',
+            sources: ['a.ts'],
+          },
+          copyFile,
+        ),
+      ).toEqual({ version: 3, mappings: '', sources: ['a.ts'] });
+      expect(
+        copies.restoreSourceMap({ version: 3, mappings: '' }, copyFile),
+      ).toEqual({ version: 3, mappings: '' });
+
+      const map = { version: 3, mappings: '', sources: ['a.ts'] };
+      expect(copies.restoreSourceMap(map, at('src/a.ts'))).toBe(map);
+      expect(copies.restoreSourceMap(undefined, copyFile)).toBeUndefined();
+
+      // The original gone since: the copy's text stays.
+      fs.rmSync(at('src/a.ts'));
+      expect(
+        copies.restoreSourceMap(
+          {
+            version: 3,
+            mappings: '',
+            sources: ['a.ts'],
+            sourcesContent: ['copy'],
+          },
+          copyFile,
+        )?.sourcesContent,
+      ).toEqual(['copy']);
+    });
+
+    it("moves its diagnostics to the original's lines, and leaves out the ones the original gives too", () => {
+      const original = at('src/a.ts');
+      const lines = fs.readFileSync(original, 'utf-8').split('\n');
+      const inCopy = (line: number, text: string) => ({
+        text,
+        location: { file: copyFile, line, column: 1, lineText: 'copy' },
+      });
+      expect(
+        copies.restoreDiagnostics({
+          errors: [
+            inCopy(2, 'TS1: in both'),
+            {
+              text: 'TS1: in both',
+              location: { file: original, line: 2, lineText: lines[1] },
+            },
+            {
+              ...inCopy(3, 'NG1: with a note'),
+              notes: [
+                { text: 'here', location: { file: copyFile, line: 1 } },
+                { text: 'elsewhere', location: null },
+              ],
+            },
+            {
+              text: 'TS2: no line',
+              location: { file: copyFile, lineText: 'copy' },
+            },
+            inCopy(99, 'TS3: past the end'),
+            { text: 'TS4: nowhere', location: null },
+            { text: 'TS5: no file', location: {} },
+            { text: 'TS6: no location' },
+          ],
+        }),
+      ).toEqual({
+        errors: [
+          {
+            text: 'TS1: in both',
+            location: { file: original, line: 2, lineText: lines[1] },
+          },
+          {
+            text: 'NG1: with a note',
+            location: {
+              file: original,
+              line: 3,
+              column: 1,
+              lineText: lines[2],
+            },
+            notes: [
+              {
+                text: 'here',
+                location: { file: original, line: 1, lineText: lines[0] },
+              },
+              { text: 'elsewhere', location: null },
+            ],
+          },
+          {
+            text: 'TS2: no line',
+            location: { file: original, lineText: 'copy' },
+          },
+          {
+            text: 'TS3: past the end',
+            location: { file: original, line: 99, column: 1, lineText: 'copy' },
+          },
+          { text: 'TS4: nowhere', location: null },
+          { text: 'TS5: no file', location: {} },
+          { text: 'TS6: no location' },
+        ],
+        warnings: [],
+      });
+
+      fs.rmSync(original);
+      expect(
+        copies.restoreDiagnostics({
+          warnings: [inCopy(1, 'TS7: original gone')],
+        }),
+      ).toEqual({
+        errors: [],
+        warnings: [
+          {
+            text: 'TS7: original gone',
+            location: { file: original, line: 1, column: 1, lineText: 'copy' },
+          },
+        ],
+      });
+    });
+  });
+});

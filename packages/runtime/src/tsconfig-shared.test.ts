@@ -308,6 +308,23 @@ const snippets = (): Record<string, string> =>
 const isSnippet = (file: string): boolean =>
   Object.keys(DISALLOWED).some((name) => file === `src/${snippetFile(name)}`);
 
+/**
+ * The way to keep a fetch option Lynx doesn't apply, in a call that only
+ * ever runs on the web. Both compiles of the library check the file, so the
+ * comment has to hold in each: the preset's, where the line is an error, and
+ * the web app's, where it isn't. `@ts-expect-error` would be an unused
+ * directive in the web app's, which is an error too.
+ */
+const WEB_ONLY_OPTION = {
+  'web-only-option.ts': `export const check = () =>
+  fetch('https://example.com', {
+    // @ts-ignore Only the web app calls this, and it needs the redirect.
+    // A web app's compile accepts the line, so @ts-expect-error would fail there.
+    redirect: 'manual',
+  });
+`,
+};
+
 describe('tsconfig.shared.json', () => {
   // Each program loads Angular's and TypeScript's declarations, which takes
   // seconds on CI, so each configuration is checked once, with every snippet
@@ -316,17 +333,7 @@ describe('tsconfig.shared.json', () => {
   let web: ReturnType<typeof typeCheck>;
 
   beforeAll(() => {
-    preset = typeCheck('preset', {
-      ...snippets(),
-      // The way to keep a fetch option Lynx doesn't apply, in a call that
-      // only ever runs on the web.
-      'web-only-option.ts': `export const check = () =>
-  fetch('https://example.com', {
-    // @ts-expect-error Only the web app calls this, and it needs the redirect.
-    redirect: 'manual',
-  });
-`,
-    });
+    preset = typeCheck('preset', { ...snippets(), ...WEB_ONLY_OPTION });
     // A web app's compile: the DOM's own declarations, as `ng new`'s target
     // brings them in, with the same ECMAScript libraries and the
     // SharedArrayBuffer every target since ES2017 has, which widens a bare
@@ -338,6 +345,7 @@ describe('tsconfig.shared.json', () => {
       {
         'dom.ts': `export const view = document.querySelector('view');\n`,
         ...snippets(),
+        ...WEB_ONLY_OPTION,
       },
       {
         lib: [

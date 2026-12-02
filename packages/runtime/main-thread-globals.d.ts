@@ -612,6 +612,12 @@ type ResponseType =
  * applies them, but don't change the request on a phone: cookies and caching
  * are the platform's own HTTP stack's. In the web preview the browser
  * applies them all.
+ *
+ * A call that needs one of the refused options belongs in the web app. One
+ * kept in a shared library that only ever runs on the web takes
+ * `// @ts-ignore` and its reason above the option: the web app compiles the
+ * same file and accepts the line, so `// @ts-expect-error` would be an unused
+ * directive there, which is an error.
  */
 interface RequestInit {
   body?: BodyInit | null;

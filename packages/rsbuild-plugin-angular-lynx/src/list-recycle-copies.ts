@@ -288,7 +288,9 @@ export const createRecyclingListCopies = ({
       while (!isIn(root, cacheDir) && path.dirname(root) !== root) {
         root = path.dirname(root);
       }
-      const extending = path.join(cacheDir, 'tsconfig.json');
+      // Where the app's would be in the cache: a build configuration can name
+      // a tsconfig of its own, and its build can run beside this one.
+      const extending = copyPathOf(tsconfig);
       writeFile(
         extending,
         `${JSON.stringify({ extends: tsconfig, compilerOptions: { rootDir: root } }, null, 2)}\n`,

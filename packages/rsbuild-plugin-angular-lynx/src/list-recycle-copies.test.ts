@@ -179,6 +179,22 @@ describe('createRecyclingListCopies', () => {
       extends: at('tsconfig.json'),
       compilerOptions: { rootDir: app },
     });
+
+    // Another build configuration's tsconfig, whose build may run beside
+    // this one's: a file of its own.
+    write(
+      'src/tsconfig.prod.json',
+      JSON.stringify({ compilerOptions: { rootDir: '.' } }),
+    );
+    const prod = copies.tsconfig(at('src/tsconfig.prod.json'));
+    expect(prod).toBe(path.join(cache, 'src/tsconfig.prod.json'));
+    expect(JSON.parse(fs.readFileSync(prod, 'utf-8'))).toEqual({
+      extends: at('src/tsconfig.prod.json'),
+      compilerOptions: { rootDir: app },
+    });
+    expect(JSON.parse(fs.readFileSync(extending, 'utf-8')).extends).toBe(
+      at('tsconfig.json'),
+    );
   });
 
   it('keeps the copy of a template another component still reads', async () => {

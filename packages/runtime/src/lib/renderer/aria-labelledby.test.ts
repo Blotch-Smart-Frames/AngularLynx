@@ -560,6 +560,7 @@ describe('aria-labelledby, element by element', () => {
     withId('view', 'block').setStaticBlock(
       [
         ['text', '', '', ['text', 'Settings'], []],
+        ['text', '', '', ['class', 'text'], []],
         ['text', '', '', ['text', 'Ignored'], ['Run']],
       ],
       '',

@@ -352,9 +352,11 @@ export const staticBlockText = (block: StaticBlock, inText: boolean): string =>
       if (typeof node === 'string') return node;
       const [tag, , , attributes, children] = node;
       if (tag === 'text' && children.length === 0) {
-        // Name-value pairs: a name is at an even index.
-        const at = attributes.findIndex((a, i) => i % 2 === 0 && a === 'text');
-        return at === -1 ? '' : (attributes[at + 1] ?? '');
+        // Name-value pairs: a value is at an odd index, after its name.
+        const text = attributes.find(
+          (_, i) => i % 2 === 1 && attributes[i - 1] === 'text',
+        );
+        return text ?? '';
       }
       return staticBlockText(children, inText || tag === 'text');
     })

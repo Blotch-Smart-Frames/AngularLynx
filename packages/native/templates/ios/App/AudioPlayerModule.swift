@@ -402,10 +402,12 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
       center.addObserver(
         forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
       ) { [weak self] note in
-        // Headphones unplugged: pause rather than carry on out loud.
+        // Headphones unplugged: pause rather than carry on out loud, and
+        // during a call, don't resume out loud when it ends either.
         let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? NSNumber)
           .flatMap { AVAudioSession.RouteChangeReason(rawValue: $0.uintValue) }
-        guard let self, reason == .oldDeviceUnavailable, self.wantsToPlay else { return }
+        guard let self, reason == .oldDeviceUnavailable, self.wantsToPlay || self.interrupted
+        else { return }
         self.pausePlayback()
         self.sendStatus()
       },
@@ -499,7 +501,9 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
       observeTime()
       return
     }
-    guard wantsToPlay else { return }
+    // An interrupted track counts too: it would resume off screen when the
+    // call ends.
+    guard wantsToPlay || interrupted else { return }
     pausePlayback()
     sendStatus()
   }

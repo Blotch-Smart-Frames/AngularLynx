@@ -226,14 +226,15 @@ describe('createRecyclingListCopies', () => {
       copies.update([at('src/a.ts'), at('src/b.ts')]),
     ).rejects.toThrow();
 
-    // B no longer needs a copy, and A's copy is already as it should be:
-    // only the failed update says the compile hasn't read it.
+    // A's copy is already as it should be, and B's replacement is as the
+    // compile has it: only the failed update says the compile hasn't read
+    // A's new text.
     fs.rmdirSync(blocked);
-    write('src/b.ts', component('<view></view>'));
     expect(await copies.update([at('src/a.ts'), at('src/b.ts')])).toEqual({
       replacementsChanged: true,
-      changed: [],
+      changed: [blocked, path.join(cache, 'src/b.ts')],
     });
+    expect(fs.existsSync(path.join(cache, 'src/b.html'))).toBe(false);
     // Once: the update after is as usual.
     expect(await copies.update([at('src/a.ts')])).toEqual({
       replacementsChanged: false,

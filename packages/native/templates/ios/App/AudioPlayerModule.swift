@@ -109,6 +109,16 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
   /// what release() lets go of. Not whether an item is loaded: a load that
   /// fails has already taken the item out.
   private var showsTrack = false
+  /// Which load put a track on the lock screen last, of every module's: the
+  /// lock screen, Now Playing and the session are the app's, not a page's,
+  /// so a module lets go of them only while they're still its own, not once
+  /// a page that replaced it has loaded a track. A count rather than the
+  /// module's identity, which a new module can take over once this one is
+  /// freed. Read and written on the main queue only.
+  private static var lockScreenOwner = 0
+  private static var loads = 0
+  /// This module's latest load's number in that count.
+  private var ownLoad = 0
   /// Whether the track failed, after which no status is sent: the runtime's
   /// `error` state stays until a new load.
   private var hasFailed = false
@@ -150,13 +160,16 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
     let targets = commandTargets
     let timeObserver = timeObserver
     let showsTrack = showsTrack
+    let ownLoad = ownLoad
     for observer in observers { NotificationCenter.default.removeObserver(observer) }
     DispatchQueue.main.async {
       if let timeObserver { player?.removeTimeObserver(timeObserver) }
       player?.pause()
       player?.replaceCurrentItem(with: nil)
       for (command, target) in targets { command.removeTarget(target) }
-      if showsTrack {
+      // Not when a page that replaced this one has loaded a track since.
+      if showsTrack && Self.lockScreenOwner == ownLoad {
+        Self.lockScreenOwner = 0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         Self.setPlaying(false)
         // As stop() does, so the music another app paused for the track
@@ -197,6 +210,9 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
       }
       self.watch(item)
       player.replaceCurrentItem(with: item)
+      Self.loads += 1
+      self.ownLoad = Self.loads
+      Self.lockScreenOwner = self.ownLoad
       self.showTrack()
       self.showsTrack = true
       self.takeCommands()
@@ -329,8 +345,10 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
     clearTrack()
     guard showsTrack else { return }
     showsTrack = false
-    MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     releaseCommands()
+    guard Self.lockScreenOwner == ownLoad else { return }
+    Self.lockScreenOwner = 0
+    MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     Self.deactivateSession()
   }
 

@@ -17,8 +17,11 @@ import {
   type Injector,
   type OnDestroy,
   type OnInit,
+  forwardRef,
   inject,
   signal,
+  ɵɵdefineDirective,
+  ɵɵHostDirectivesFeature,
 } from '@angular/core';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
@@ -86,6 +89,62 @@ class OnOneTagTwice {}
  */
 const host = (result: { container: Element }): Element =>
   result.container.firstElementChild!;
+
+/**
+ * Directives that expose another's inputs through hostDirectives: Composed
+ * exposes Color's `color` as `tone` and none of Tint's.
+ */
+@Directive({
+  selector: '[appColor]',
+  inputs: ['color'],
+  host: { '[style.color]': 'color' },
+})
+class Color {
+  color = 'black';
+}
+
+@Directive({ selector: '[appTint]', inputs: ['tint'] })
+class Tint {
+  tint = 'none';
+}
+
+@Directive({
+  selector: '[appComposed]',
+  hostDirectives: [{ directive: Color, inputs: ['color: tone'] }, Tint],
+})
+class Composed {}
+
+/**
+ * Lists its host directives as the Angular compiler emits them when one is
+ * written with forwardRef(): a function that returns the configs, with each
+ * config's inputs in pairs. It's written out because only ahead-of-time
+ * compilation emits it; JIT resolves forwardRef() at once.
+ */
+class Lazy {
+  static ɵfac = (): Lazy => new Lazy();
+  static ɵdir = ɵɵdefineDirective({
+    type: Lazy,
+    selectors: [['', 'appLazy', '']],
+    features: [
+      ɵɵHostDirectivesFeature(() => [
+        { directive: Color, inputs: ['color', 'color'] },
+        Tint,
+        { directive: Bold },
+      ]),
+    ],
+  });
+}
+
+/**
+ * A class without @Directive, which Broken lists to reach Angular's error.
+ */
+class Undecorated {}
+
+@Directive({
+  selector: '[appBroken]',
+  hostDirectives: [forwardRef(() => Undecorated)],
+})
+class Broken {}
 
 describe('renderDirective()', () => {
   it('renders the directive on the element options.tagName names, with its inputs and host bindings', async () => {
@@ -286,6 +345,41 @@ describe('renderDirective() inputs', () => {
     ).rejects.toThrowError(
       `renderDirective() can't set "size": Highlight has no input by that name. Its inputs are "color", "highlightLabel".`,
     );
+  });
+
+  it('sets an input a host directive exposes, by the name it exposes it as', async () => {
+    const { container, injector } = await renderDirective(Composed, {
+      tagName: 'view',
+      inputs: { tone: 'red' },
+    });
+
+    expect(injector.get(Color).color).toBe('red');
+    expect(container.firstElementChild!.getAttribute('style')).toContain(
+      'color: red',
+    );
+  });
+
+  it('sets an input a host directive listed with forwardRef() exposes', async () => {
+    const { injector } = await renderDirective(Lazy, {
+      tagName: 'view',
+      inputs: { color: 'green' },
+    });
+
+    expect(injector.get(Color).color).toBe('green');
+  });
+
+  it("refuses a host directive's input it doesn't expose, listing the ones it does", async () => {
+    await expect(
+      renderDirective(Composed, { tagName: 'view', inputs: { tint: 'x' } }),
+    ).rejects.toThrowError(
+      `renderDirective() can't set "tint": Composed has no input by that name. Its inputs are "tone".`,
+    );
+  });
+
+  it("leaves a host directive that isn't one to Angular's error", async () => {
+    await expect(
+      renderDirective(Broken, { tagName: 'view' }),
+    ).rejects.toThrowError(/Undecorated/);
   });
 
   it("refuses an aliased input's property name, naming the alias", async () => {

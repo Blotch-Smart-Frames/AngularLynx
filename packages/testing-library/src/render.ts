@@ -35,7 +35,10 @@ import {
   signal,
   type Type,
   ViewEncapsulation,
+  resolveForwardRef,
+  ɵgetComponentDef as getComponentDef,
   ɵgetDirectiveDef as getDirectiveDef,
+  type ɵDirectiveDef as DirectiveDef,
   ɵɵdefineComponent as defineComponent,
 } from '@angular/core';
 import { getTestBed } from '@angular/core/testing';
@@ -392,11 +395,79 @@ type Rendered = {
   readonly caller: 'render()' | 'renderDirective()';
   readonly kind: 'component' | 'directive';
   readonly name: string;
-  readonly inputs: readonly {
-    readonly propName: string;
-    readonly templateName: string;
-  }[];
+  readonly inputs: readonly RenderedInput[];
 };
+
+/** An input, by its property and the name a template binds. */
+type RenderedInput = {
+  readonly propName: string;
+  readonly templateName: string;
+};
+
+/**
+ * The inputs a definition's `hostDirectives` expose on it, by the name a
+ * template binds: `{ directive: Color, inputs: ['color: tone'] }` exposes
+ * Color's `color` as `tone`. A template can bind those, and so can an
+ * inputBinding(), so render() and renderDirective() accept them too.
+ *
+ * Only a host directive's own inputs can be exposed: Angular refuses one it
+ * has from its own host directives (NG0311). The definitions hold the host
+ * directives as Angular's HostDirectivesFeature leaves them: resolved, or,
+ * when they're written with forwardRef(), a function that returns the
+ * configs, which this reads as Angular's createHostDirectiveDef() does.
+ */
+const hostDirectiveInputs = (
+  definition: Pick<DirectiveDef<unknown>, 'hostDirectives'>,
+): RenderedInput[] =>
+  (definition.hostDirectives ?? [])
+    .flatMap((entry) =>
+      typeof entry === 'function'
+        ? entry().map((config) =>
+            typeof config === 'function'
+              ? { directive: resolveForwardRef(config), inputs: {} }
+              : {
+                  directive: resolveForwardRef(config.directive),
+                  inputs: bindingPairsToMap(config.inputs),
+                },
+          )
+        : [entry],
+    )
+    .flatMap(({ directive, inputs: exposed }) => {
+      const hostDirective = getDirectiveDef(directive);
+      // Not a directive: Angular says so when it renders it.
+      if (!hostDirective) return [];
+      const available = directiveInputs(hostDirective);
+      // Only the inputs it lists are exposed, each under its alias.
+      return Object.entries(exposed).flatMap(([publicName, alias]) =>
+        available
+          .filter(({ templateName }) => templateName === publicName)
+          .map(({ propName }) => ({ propName, templateName: alias })),
+      );
+    });
+
+/**
+ * A config's `inputs` as Angular's bindingArrayToMap() reads them: pairs of
+ * the host directive's name and the name it's exposed under.
+ */
+const bindingPairsToMap = (
+  pairs: readonly string[] = [],
+): Record<string, string> => {
+  const map: Record<string, string> = {};
+  for (let i = 0; i < pairs.length; i += 2) map[pairs[i]] = pairs[i + 1];
+  return map;
+};
+
+/**
+ * A directive definition's own inputs, keyed by the name a template binds,
+ * each with its property first.
+ */
+const directiveInputs = (
+  definition: Pick<DirectiveDef<unknown>, 'inputs'>,
+): RenderedInput[] =>
+  Object.entries(definition.inputs).map(([templateName, [propName]]) => ({
+    propName,
+    templateName,
+  }));
 
 /**
  * Returns the component's mirror, after the check bootstrapApplication() makes:
@@ -617,7 +688,10 @@ export const render = async <Q extends Queries = LynxQueries, C = unknown>(
       caller: 'render()',
       kind: 'component',
       name: rootComponent.name,
-      inputs: mirror.inputs,
+      inputs: [
+        ...mirror.inputs,
+        ...hostDirectiveInputs(getComponentDef(rootComponent)!),
+      ],
     },
     options as RenderOptions<Queries, unknown>,
     (appRef, bindings) => {
@@ -787,10 +861,10 @@ export const renderDirective = async <
       caller: 'renderDirective()',
       kind: 'directive',
       name: directive.name,
-      // Keyed by the name a template binds, each with its property first.
-      inputs: Object.entries(definition.inputs).map(
-        ([templateName, [propName]]) => ({ propName, templateName }),
-      ),
+      inputs: [
+        ...directiveInputs(definition),
+        ...hostDirectiveInputs(definition),
+      ],
     },
     options as RenderOptions<Queries, unknown>,
     (appRef, bindings) => {

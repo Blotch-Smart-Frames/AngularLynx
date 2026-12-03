@@ -2484,6 +2484,30 @@ describe('LynxStackOutlet', () => {
       warn.mockRestore();
     });
 
+    it('leaves the outlet empty, as RouterOutlet does, when the error component throws as it is made', async () => {
+      const { go, frames, fixture, settle, outlet, events } = await atNote();
+      await go('/notes/1/flaky');
+      await settle();
+      events.length = 0;
+      flakiness.set('checked');
+      errorPageFails.set(true);
+      expect(() => fixture.detectChanges()).toThrow('error page');
+      // Not the component it destroyed.
+      expect(flaky[0]!.destroyed).toBe(true);
+      expect(outlet.isActivated).toBe(false);
+      expect(outlet.activatedComponentRef).toBeNull();
+      expect(outlet.isErrorComponentActive).toBe(false);
+      expect(() => outlet.component).toThrow('Outlet is not activated');
+      expect(events).toEqual(['-Flaky']);
+      flakiness.set('fine');
+      errorPageFails.set(false);
+      await go('/notes/1');
+      await settle();
+      expect(frames()).toHaveLength(1);
+      expect(frames()[0]!.textContent).toBe('page');
+      expect(outlet.isActivated).toBe(true);
+    });
+
     it('takes the pages above away when a page it goes back to throws as it is built again, and so does its error component', async () => {
       const { go, back, frames, settle } = await atNote();
       await go('/notes/1/flaky');

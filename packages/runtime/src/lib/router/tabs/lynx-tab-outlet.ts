@@ -1200,37 +1200,62 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
    */
   #failOver(tab: Tab, error: Error, details: ErrorDetails): void {
     const active = tab === this.#active;
-    catchOnScreen(boundaryOf(this)!, error, details, {
-      route: tab.route,
-      environmentInjector: tab.environmentInjector,
-      contexts: tab.contexts,
-      destroy: () => {
-        const failed = tab.ref;
-        if (active) this.#binder?.unsubscribeFromRouteData(this);
-        failed.destroy();
-        if (active) this.deactivateEvents.emit(failed.instance);
-      },
-      create: (component, onError) => {
-        const ref = this.#tabs.createComponent(component, {
-          index: this.#tabs.length,
-          injector: this.#tabInjector(tab.live, tab.contexts, tab.tabPage),
-          environmentInjector: tab.environmentInjector,
-          onError,
-        });
-        this.#renderer.appendChild(tab.frame, ref.location.nativeElement);
-        tab.ref = ref;
-        tab.failed = true;
-        if (active) {
-          this.isErrorComponentActive = true;
-          this.#binder?.bindActivatedRouteToOutletComponent(
-            this,
-            this.#tabs.injector,
-          );
-        }
-        this.#changes.markForCheck();
-        return ref;
-      },
-    });
+    /** Whether the tab's component went, and nothing is in its place yet. */
+    let emptied = false;
+    try {
+      catchOnScreen(boundaryOf(this)!, error, details, {
+        route: tab.route,
+        environmentInjector: tab.environmentInjector,
+        contexts: tab.contexts,
+        destroy: () => {
+          const failed = tab.ref;
+          // The outlet isn't activated until the error component is made, as
+          // RouterOutlet's destroyActivatedComponent() leaves it: one that
+          // throws as it's made then leaves the outlet empty, not handing out
+          // the component it destroyed.
+          if (active) {
+            this.#binder?.unsubscribeFromRouteData(this);
+            this.#active = null;
+            this.isErrorComponentActive = false;
+          }
+          emptied = true;
+          failed.destroy();
+          if (active) this.deactivateEvents.emit(failed.instance);
+        },
+        create: (component, onError) => {
+          const ref = this.#tabs.createComponent(component, {
+            index: this.#tabs.length,
+            injector: this.#tabInjector(tab.live, tab.contexts, tab.tabPage),
+            environmentInjector: tab.environmentInjector,
+            onError,
+          });
+          this.#renderer.appendChild(tab.frame, ref.location.nativeElement);
+          tab.ref = ref;
+          tab.failed = true;
+          emptied = false;
+          if (active) {
+            // Only now it's made, as RouterOutlet's activateComponent().
+            this.#active = tab;
+            this.isErrorComponentActive = true;
+            this.#binder?.bindActivatedRouteToOutletComponent(
+              this,
+              this.#tabs.injector,
+            );
+          }
+          this.#changes.markForCheck();
+          return ref;
+        },
+      });
+    } catch (thrown) {
+      // The error component threw as it was made: the tab has nothing to
+      // show, and goes, as a tab the router fails to build does. Switching
+      // back to it builds it again.
+      if (emptied) {
+        if (active) setTabActive(tab.tabPage, false);
+        this.#remove(tab);
+      }
+      throw thrown;
+    }
   }
 
   /**

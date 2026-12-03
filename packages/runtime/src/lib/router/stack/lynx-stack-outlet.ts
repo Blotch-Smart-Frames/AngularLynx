@@ -1041,7 +1041,17 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
       contexts: page.contexts,
       destroy: () => {
         const failed = page.ref;
-        if (active) this.#binder?.unsubscribeFromRouteData(this);
+        // The page shows nothing until its error component is made, and is
+        // built again as the router comes back to it. The outlet isn't
+        // activated meanwhile, as RouterOutlet's destroyActivatedComponent()
+        // leaves it: an error component that throws as it's made then leaves
+        // the outlet empty, not handing out the component it destroyed.
+        page.failed = true;
+        if (active) {
+          this.#binder?.unsubscribeFromRouteData(this);
+          this.#active = null;
+          this.isErrorComponentActive = false;
+        }
         failed.destroy();
         if (active) this.deactivateEvents.emit(failed.instance);
       },
@@ -1058,8 +1068,9 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
         });
         this.#renderer.appendChild(page.frame, ref.location.nativeElement);
         page.ref = ref;
-        page.failed = true;
         if (active) {
+          // Only now it's made, as RouterOutlet's activateComponent().
+          this.#active = page;
           this.isErrorComponentActive = true;
           this.#binder?.bindActivatedRouteToOutletComponent(
             this,

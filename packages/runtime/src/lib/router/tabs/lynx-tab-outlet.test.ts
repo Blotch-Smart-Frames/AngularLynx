@@ -223,6 +223,9 @@ class Redirects {
 /** Every error tab made. */
 const errorTabs: ErrorTab[] = [];
 
+/** Whether the error tab throws as it's made, as the tab did. */
+const errorTabFails = signal(false);
+
 /**
  * The error component, in the place of a tab that threw.
  */
@@ -237,6 +240,7 @@ class ErrorTab implements OnDestroy {
   destroyed = false;
 
   constructor() {
+    if (errorTabFails()) throw new Error('error tab');
     errorTabs.push(this);
   }
 
@@ -393,6 +397,7 @@ describe('LynxTabOutlet', () => {
     flaky.length = 0;
     errorTabs.length = 0;
     flakiness.set('fine');
+    errorTabFails.set(false);
     onMade = null;
     vi.useFakeTimers({
       toFake: [
@@ -1103,6 +1108,33 @@ describe('LynxTabOutlet', () => {
         expect.objectContaining({ declarationType: Flaky }),
       );
       expect(events).toEqual(['-Page', '+Flaky', '-Flaky']);
+    });
+
+    it('leaves the outlet empty, as RouterOutlet does, when the error component throws as it is made', async () => {
+      const { go, frames, shown, fixture, tabs, events } = await atHome();
+      await go('/flaky/1');
+      events.length = 0;
+      flakiness.set('checked');
+      errorTabFails.set(true);
+      expect(() => fixture.detectChanges()).toThrow('error tab');
+      // Not the component it destroyed, and the tab goes: it has nothing
+      // to show.
+      expect(flaky[0]!.destroyed).toBe(true);
+      expect(tabs.isActivated).toBe(false);
+      expect(tabs.activatedComponentRef).toBeNull();
+      expect(tabs.isErrorComponentActive).toBe(false);
+      expect(() => tabs.component).toThrow('Outlet is not activated');
+      expect(events).toEqual(['-Flaky']);
+      expect(frames()).toHaveLength(1);
+      expect(shown()).toEqual([]);
+      flakiness.set('fine');
+      errorTabFails.set(false);
+      // Switching back to it builds it again.
+      await go('/home');
+      await go('/flaky/1');
+      expect(frames()).toHaveLength(2);
+      expect(shown()[0]!.textContent).toBe('flaky');
+      expect(tabs.component).toBe(flaky[1]);
     });
 
     it('puts it right without the input binder', async () => {

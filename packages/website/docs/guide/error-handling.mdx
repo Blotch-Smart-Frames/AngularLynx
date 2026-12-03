@@ -161,12 +161,12 @@ Route error boundaries need Angular 22.3 or newer, and they're a developer previ
 :::
 
 - **They work in every outlet:** `<router-outlet>`, [`<lynx-stack-outlet>`](/guide/routing/stack#when-a-screen-fails) and [`<lynx-tab-outlet>`](/guide/routing/tabs#when-a-tab-fails). The error component takes the screen's place: in a stack, it slides in as the screen would have, and Back or a swipe takes it away.
-- **They catch** what a screen throws as it's made (its constructor, `inject()`) and as it's checked (its template, lifecycle hooks, a `resource()` its template reads), as [`@boundary`](#contain-failures-with-boundary) does.
-- **`error`** is the caught error. With `withComponentInputBinding()`, the route's params and data go to the error component's other inputs too.
+- **They catch** what a screen throws as it's made (its constructor, `inject()`) and as it's checked (its template, lifecycle hooks, a `resource()` its template reads), as [`@boundary`](#contain-failures-with-boundary) does. The exception is a tab [built ahead](/guide/routing/tabs#build-tabs-ahead) that throws in its first check: it's left out, and its error goes to the `ErrorHandler`, not to the boundary's error component or `onError` (see [When a tab fails](/guide/routing/tabs#when-a-tab-fails)).
+- **`error`** is the caught error. With `withComponentInputBinding()`, the route's params and data go to the error component's other inputs too, but only on the screen the router is on. A stack's covered screen or a hidden tab that fails gets only `error`: the router binds the inputs of the one screen it shows. Make inputs that come from the route optional (`input<string>()`).
 - **Coming back to the route builds the screen again,** as on the web. That's true of a stack's screen you go back to, and of a tab you switch back to.
 - **A `RedirectCommand` the screen throws** navigates where it says.
 - **`onError`** hears of every error a route boundary catches. They don't reach the app's `ErrorHandler`, not even its `onViewError()`.
-- **An error there's no error component for** goes on to the `ErrorHandler`, as without boundaries. A screen that throws as it's made then fails the navigation.
+- **An error there's no error component for** goes on to the `ErrorHandler`, as without boundaries. A screen that throws as it's made then fails the navigation. A `RedirectCommand` is the exception: it still navigates, and doesn't reach the `ErrorHandler`.
 
 See [Error boundaries in routing](https://angular.dev/guide/routing/error-boundaries) on angular.dev for the rest.
 

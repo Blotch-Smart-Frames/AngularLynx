@@ -121,8 +121,8 @@ provideRouter(
 ```
 
 - **A tab showing its error component isn't kept.** Switching back to it builds it again, as `<router-outlet>` does.
-- **A hidden tab keeps running, so it can fail too.** Its error component waits there, and the tab is built again when you switch back to it.
-- **A tab that fails as it's [built ahead](#build-tabs-ahead)** is left out, and its error goes to the app's `ErrorHandler`: you haven't gone to it. Once it's built, the boundary catches its errors as it does a tab you've shown.
+- **A hidden tab keeps running, so it can fail too.** Its error component waits there, and the tab is built again when you switch back to it. That error component gets only `error`, even with `withComponentInputBinding()`: `<router-outlet>` binds the route's params and data to its one screen, and the router is on the tab shown. Make the error component's route inputs optional.
+- **A tab that fails as it's [built ahead](#build-tabs-ahead)** is left out, and its error goes to the app's `ErrorHandler`, not to the boundary's error component or `onError`. Angular has nothing that builds a route before you go to it: its boundary acts for the route the router is on, and a `RedirectCommand` from a tab you haven't opened would take the app somewhere you didn't ask to go. Once it's built, the boundary catches its errors as it does a tab you've shown. To see the error component, open the tab rather than building it ahead.
 
 ## Good to know
 

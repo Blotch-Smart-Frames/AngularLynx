@@ -175,7 +175,7 @@ provideRouter(
 
 - **The error component is that screen.** It keeps the screen's place in the stack and its history entry, slides in as the screen would have, and Back or a swipe takes it away.
 - **Going back to a screen that failed builds it again,** as `<router-outlet>` does when you come back to a route.
-- **A covered screen keeps running, so it can fail too.** Its error component waits under the top one, and the screen is built again when you go back to it.
+- **A covered screen keeps running, so it can fail too.** Its error component waits under the top one, and the screen is built again when you go back to it. That error component gets only `error`, even with `withComponentInputBinding()`: `<router-outlet>` binds the route's params and data to its one screen, and the router is on the top one. Make the error component's route inputs optional.
 
 ## Good to know
 

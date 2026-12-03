@@ -1,4 +1,4 @@
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
@@ -237,6 +237,42 @@ const WARM_UP_START_MS = 90_000;
 const WARM_UP_RUN_MS = 5_000;
 
 /**
+ * CoreSimulator's own log on the Mac, where CoreSimulatorService records the
+ * simulators it boots and shuts down.
+ */
+const CORE_SIMULATOR_LOG = path.join(
+  homedir(),
+  'Library/Logs/CoreSimulator/CoreSimulator.log',
+);
+
+/**
+ * The simulator's state as simctl lists it (`Booted`, `Shutdown`, ...), or
+ * undefined if simctl didn't answer, which isn't taken for a shut-down
+ * simulator.
+ */
+const simulatorState = async (udid: string, logFile: string) => {
+  const result = await runAllowFailure(
+    'xcrun',
+    ['simctl', 'list', 'devices', '--json'],
+    { cwd: process.cwd(), logFile, echo: false, timeout: { ms: 60_000 } },
+  );
+  if (result.code !== 0) {
+    return undefined;
+  }
+  try {
+    const { devices } = JSON.parse(result.output) as Pick<
+      SimctlList,
+      'devices'
+    >;
+    return Object.values(devices)
+      .flat()
+      .find((device) => device.udid === udid)?.state;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
  * Launches the app once, waits for it to start, and stops it, before Maestro
  * runs any flow.
  *
@@ -367,15 +403,50 @@ export const runOnIosSimulator = async ({
   await warmUpLaunch(udid, appId, appLog, logFile);
 
   /**
+   * When {@link deviceOff} last found the simulator shut down, until
+   * {@link recover} boots it again and saves its log.
+   */
+  let shutDownAt: number | undefined;
+  let offCount = 0;
+
+  /**
+   * Whether the simulator has shut down, which it has done by itself while
+   * Maestro started (issue #1140); Maestro then took it for a physical
+   * iPhone. Why it shuts down is still unknown, so this saves CoreSimulator's
+   * log with the artifacts when it finds the simulator off.
+   */
+  const deviceOff = async () => {
+    const state = await simulatorState(udid, logFile);
+    if (state === undefined || state === 'Booted') {
+      return false;
+    }
+    offCount++;
+    shutDownAt = Date.now();
+    console.warn(
+      `${DEVICE_NAME} (${udid}) is ${state}, not Booted; saving CoreSimulator's log as ios-shut-down-${offCount}-CoreSimulator.log.`,
+    );
+    if (existsSync(CORE_SIMULATOR_LOG)) {
+      copyFileSync(
+        CORE_SIMULATOR_LOG,
+        path.join(artifactsDir, `ios-shut-down-${offCount}-CoreSimulator.log`),
+      );
+    }
+    return true;
+  };
+
+  /**
    * Restarts the simulator after Maestro lost it, so the flows that failed
    * run again on one that answers. On the run where Maestro lost it (#862),
    * the app's process was stuck: the driver couldn't stop it, and it would
    * still have been there for a new session. The app and the library photo
    * stay installed. Each command has a limit, since this runs when the
-   * simulator has stopped answering.
+   * simulator has stopped answering. It also boots the simulator again after
+   * it shut down (see {@link deviceOff}), when the shutdown fails harmlessly.
    */
   const recover = async () => {
     console.warn(`Restarting ${DEVICE_NAME} (${udid}).`);
+    const offAt = shutDownAt;
+    shutDownAt = undefined;
     stop(logStreams.at(-1)!.child);
     const simctlWithin = (args: string[], minutes: number) =>
       runAllowFailure('xcrun', ['simctl', ...args], {
@@ -390,6 +461,35 @@ export const runOnIosSimulator = async ({
     if (status.code !== 0) {
       console.warn(
         `${DEVICE_NAME} didn't finish booting (simctl exited with code ${status.code}); running the flows anyway.`,
+      );
+    }
+    if (offAt !== undefined) {
+      // The simulator's own log from before it shut down, which a booted
+      // simulator still has: ios-<host>.log streams only the app's process,
+      // so it shows nothing once the app has stopped.
+      const minutes = Math.ceil((Date.now() - offAt) / 60_000) + 10;
+      await runAllowFailure(
+        'xcrun',
+        [
+          'simctl',
+          'spawn',
+          udid,
+          'log',
+          'show',
+          '--last',
+          `${minutes}m`,
+          '--style',
+          'compact',
+        ],
+        {
+          cwd: process.cwd(),
+          logFile: path.join(
+            artifactsDir,
+            `ios-shut-down-${offCount}-system.log`,
+          ),
+          echo: false,
+          timeout: { ms: 5 * 60_000 },
+        },
       );
     }
     logStreams.push(streamLog());
@@ -429,6 +529,7 @@ export const runOnIosSimulator = async ({
       screenshot,
       appLog,
       recover,
+      deviceOff,
     });
     for (const [flow, outcome] of outcomes) {
       const failure = judgeFlow(flow, 'ios', outcome);

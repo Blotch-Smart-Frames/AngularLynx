@@ -140,6 +140,9 @@ class Redirects {
 /** Every error page made. */
 const errorPages: ErrorPage[] = [];
 
+/** Whether the error page throws as it's made, as the page did. */
+const errorPageFails = signal(false);
+
 /**
  * The error component, in the place of a page that threw.
  */
@@ -154,6 +157,7 @@ class ErrorPage implements OnDestroy {
   destroyed = false;
 
   constructor() {
+    if (errorPageFails()) throw new Error('error page');
     errorPages.push(this);
   }
 
@@ -380,6 +384,7 @@ describe('LynxStackOutlet', () => {
     flaky.length = 0;
     errorPages.length = 0;
     flakiness.set('fine');
+    errorPageFails.set(false);
     canLeave = true;
     vi.useFakeTimers({
       toFake: [
@@ -2477,6 +2482,26 @@ describe('LynxStackOutlet', () => {
         ),
       );
       warn.mockRestore();
+    });
+
+    it('takes the pages above away when a page it goes back to throws as it is built again, and so does its error component', async () => {
+      const { go, back, frames, settle } = await atNote();
+      await go('/notes/1/flaky');
+      await go('/notes/1/flaky/more');
+      await settle();
+      flakiness.set('checked');
+      await settle();
+      await settle();
+      expect(frames()).toHaveLength(3);
+      const top = made.at(-1)!;
+      flakiness.set('made');
+      errorPageFails.set(true);
+      await back();
+      await settle();
+      // The navigation failed, and left the outlet empty, every page with it:
+      // the top one isn't left on the screen.
+      expect(frames()).toHaveLength(0);
+      expect(top.destroyed).toBe(true);
     });
 
     it('throws on what a page on its way off the screen throws', async () => {

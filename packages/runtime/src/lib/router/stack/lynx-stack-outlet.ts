@@ -723,8 +723,12 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
 
     if (change.kind === 'pop') {
       const page = this.#stack[change.index]!;
-      const leaving = this.#stack.splice(change.index + 1);
+      // Before the pages above leave the stack: building a failed page again
+      // can throw (its error component too), and the stack then still has
+      // them, so #clear takes them away once the router leaves the outlet
+      // empty, rather than leaving them on the screen.
       this.#follow(page, route, environmentInjector, create);
+      const leaving = this.#stack.splice(change.index + 1);
       // Back, Android's back button and a swipe went back in the history to
       // the page already; a link to it went forward, and the history goes
       // back to the page's entry with the stack. A parked stack's entries

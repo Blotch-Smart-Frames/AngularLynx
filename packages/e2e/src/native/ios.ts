@@ -423,12 +423,15 @@ export const runOnIosSimulator = async ({
     offCount++;
     shutDownAt = Date.now();
     console.warn(
-      `${DEVICE_NAME} (${udid}) is ${state}, not Booted; saving CoreSimulator's log as ios-shut-down-${offCount}-CoreSimulator.log.`,
+      `${DEVICE_NAME} (${udid}) is ${state}, not Booted; saving CoreSimulator's log as ios-${host.kind}-shut-down-${offCount}-CoreSimulator.log.`,
     );
     if (existsSync(CORE_SIMULATOR_LOG)) {
       copyFileSync(
         CORE_SIMULATOR_LOG,
-        path.join(artifactsDir, `ios-shut-down-${offCount}-CoreSimulator.log`),
+        path.join(
+          artifactsDir,
+          `ios-${host.kind}-shut-down-${offCount}-CoreSimulator.log`,
+        ),
       );
     }
     return true;
@@ -485,7 +488,7 @@ export const runOnIosSimulator = async ({
           cwd: process.cwd(),
           logFile: path.join(
             artifactsDir,
-            `ios-shut-down-${offCount}-system.log`,
+            `ios-${host.kind}-shut-down-${offCount}-system.log`,
           ),
           echo: false,
           timeout: { ms: 5 * 60_000 },

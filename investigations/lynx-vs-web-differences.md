@@ -761,6 +761,7 @@ Issue #708 took the rest of what each element kept for nothing off it:
 - The `Set` of class names kept beside the class string is a flag; a name is looked up in the string itself.
 - A raw-text's text isn't kept again in the attributes kept for recreation: a rebuilt raw-text is made with its `#text`.
 - The registry has no `FinalizationRegistry` (see "Elements another renderer keeps out of the tree").
+- The traits ARIA states add (`#ariaTraits`) start as `null`, not an empty array, which every element made for itself. The build plugin's test of the runtime checks that a new element owns only its native element and its id.
 
 Under V8 (the testing library, 4,000 rows, after a full collection), a `@for` row of one `<view class="box">` kept 2,590 bytes instead of 2,963, and one of `<text>{{ i }}</text>` 3,429 instead of 4,100; V8 doesn't show PrimJS's cost per property, so the prototype fields aren't in those numbers. On the iOS 27 Simulator the mount screen of 5,000 views, with a full collection before the footprint was read, took a median of 46 MB of "Untagged" over 9 launches, against 48 MB over 8 for master, but launches of the same build ranged over 10 MB, more than the difference.
 

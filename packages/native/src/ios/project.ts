@@ -389,6 +389,15 @@ export const IOS_REQUIRED_REASONS: readonly {
     category: 'UserDefaults',
     reasons: ['CA92.1'],
   },
+  // Whether the app has asked for Always location, a flag in the app's own
+  // defaults, since iOS shows that prompt only once. The calls are in the
+  // `location-always` lines, which an app without permissions.locationAlways
+  // leaves out; the manifest gives CA92.1 for LocalStorageModule anyway.
+  {
+    file: 'App/GeolocationModule.swift',
+    category: 'UserDefaults',
+    reasons: ['CA92.1'],
+  },
   // The time between a device's sightings, which it sends no more often than
   // its interval.
   {

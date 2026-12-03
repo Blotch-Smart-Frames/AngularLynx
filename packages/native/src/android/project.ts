@@ -380,6 +380,15 @@ export const androidGenerator: PlatformGenerator = {
         'secure-random',
       );
     }
+    // The same for an app that never names WebSocket, with its lines
+    // (`// angular-lynx:websocket`).
+    if (!features.webSocket) {
+      removeTemplateFiles(dir, [ANDROID_WEBSOCKET_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'websocket',
+      );
+    }
     leaveOutCanvas(dir, features);
   },
   bundleDir: (dir) => path.join(dir, 'app/src/main/assets'),
@@ -534,6 +543,12 @@ export const ANDROID_MOTION_SOURCE = `${SHELL_SOURCES}/MotionModule.kt`;
  * it keeps (NativeFeatures' `secureRandom`).
  */
 export const ANDROID_CRYPTO_SOURCE = `${SHELL_SOURCES}/CryptoModule.kt`;
+
+/**
+ * The module behind the runtime's `WebSocket`, which only an app that names
+ * it keeps (NativeFeatures' `webSocket`).
+ */
+export const ANDROID_WEBSOCKET_SOURCE = `${SHELL_SOURCES}/WebSocketModule.kt`;
 
 /**
  * The shell's biometrics module, `AngularLynxBiometrics` (LynxBiometrics, and

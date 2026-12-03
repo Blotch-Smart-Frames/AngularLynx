@@ -26,7 +26,7 @@ export class App {}
 `<router-outlet>` swaps screens at once. `<lynx-stack-outlet>` keeps a **stack** of screens and slides between them.
 
 - **It's a router outlet.** It takes `<router-outlet>`'s inputs and outputs: `name`, `routerOutletData`, `(activate)` and `(deactivate)`.
-- **It works with the rest of the router:** child routes, guards, resolvers, lazy routes and `withComponentInputBinding()`.
+- **It works with the rest of the router:** child routes, guards, resolvers, lazy routes, `withComponentInputBinding()`, route `resources` and [route error boundaries](#when-a-screen-fails).
 - **It goes back through the router,** so `canDeactivate` runs on a swipe too.
 - **Screens under the top one stay alive,** as a navigation controller's do. Back finds a screen as you left it, scrolled where you left it, with its state.
 
@@ -161,6 +161,21 @@ The examples on the [Dock](/dolan/dock) and [Tab Bar](/dolan/tab-bar) pages each
 
 - **Put [`LynxStackBottomBar`](/api/angular-lynx/routing/stack-outlet#lynxstackbottombar) on its host,** as the Tab Bar and the Dock do. The screen underneath then carries it on iOS, and it moves with the directive's signals.
 - **Or read [`LynxStackChrome`](/api/angular-lynx/routing/stack-outlet#lynxstackchrome) directly.** It says whether the bar should be away and how far it has got, move by move under a finger. The bar then slides away on its own.
+
+## When a screen fails
+
+With Angular's [route error boundaries](/guide/error-handling#show-an-error-screen-for-a-route), a screen that throws shows its route's error component in its place:
+
+```typescript title="src/app/app.config.ts"
+provideRouter(
+  routes,
+  withErrorBoundaries({ defaultErrorComponent: ScreenError }),
+);
+```
+
+- **The error component is that screen.** It keeps the screen's place in the stack and its history entry, slides in as the screen would have, and Back or a swipe takes it away.
+- **Going back to a screen that failed builds it again,** as `<router-outlet>` does when you come back to a route.
+- **A covered screen keeps running, so it can fail too.** Its error component waits under the top one, and the screen is built again when you go back to it. That error component gets only `error`, even with `withComponentInputBinding()`: `<router-outlet>` binds the route's params and data to its one screen, and the router is on the top one. Make the error component's route inputs optional.
 
 ## Good to know
 

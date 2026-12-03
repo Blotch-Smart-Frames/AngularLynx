@@ -1,0 +1,82 @@
+# Layer 6, the app's own builds only: WebSocket on Lynx's main thread over
+# the shells' AngularLynxWebSocket module (issue #1106), against the static
+# server's echo socket (src/echo-socket.ts). The socket page
+# (fixtures/websocket.ts) opens a socket with new WebSocket(), echoes text
+# and then 1.5 MB of binary, past iOS's default 1 MB both ways, and closes
+# with 4000, through the four ready states; has the server close one with
+# 4001; reads a binary message as a Blob; and echoes JSON through rxjs's
+# webSocket(), which finds the global itself. A handshake the server
+# redirects fails, as does one whose server chooses none of the subprotocols
+# asked for, and a close() just after a 1.5 MB send waits for its bytes.
+# Then it holds a socket open through the home screen: once the app is back,
+# it echoes, or it reports the close the platform gave it while it was away,
+# as iOS may end a suspended app's connections.
+# Lynx Explorer has no module, and reads NotSupportedError.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: Open audio
+- tapOn: Open socket
+- tapOn: 'Socket: tap'
+- extendedWaitUntil:
+    visible: 'Socket: .*states \d+'
+    timeout: 20000
+    label: Wait for the round trip to end (on failure the "Socket:" line in the screenshot says where it stopped)
+- assertVisible:
+    text: 'Socket: open e2e, text hello, binary 1500000 ok, closed 4000 done clean, states 0123'
+    label: The socket opened, echoed text and 1.5 MB of binary, and closed with its code and reason, through every ready state
+- tapOn: 'Server close: tap'
+- extendedWaitUntil:
+    visible: 'Server close: 4001 bye clean'
+    timeout: 10000
+- tapOn: 'Blob: tap'
+- extendedWaitUntil:
+    visible: 'Blob: Blob 123'
+    timeout: 10000
+- tapOn: 'Rx: tap'
+- extendedWaitUntil:
+    visible: 'Rx: echoed 1'
+    timeout: 10000
+- tapOn: 'Redirect: tap'
+- extendedWaitUntil:
+    visible: 'Redirect: .*closed \d+'
+    timeout: 15000
+- assertVisible:
+    text: 'Redirect: error, closed 1006'
+    label: A handshake the server redirects fails rather than follow it
+- tapOn: 'No protocol: tap'
+- extendedWaitUntil:
+    visible: 'No protocol: .*closed \d+'
+    timeout: 15000
+- assertVisible:
+    text: 'No protocol: error, closed 1006'
+    label: A handshake whose server chooses none of the subprotocols asked for fails
+- tapOn: 'Queued: tap'
+- extendedWaitUntil:
+    visible: 'Queued: .*server .*'
+    timeout: 20000
+- assertVisible:
+    text: 'Queued: waiting yes, closed 4000 clean, server received 1500000'
+    label: A close() just after a 1.5 MB send closes only once the server has had every byte
+- takeScreenshot: websocket
+- tapOn: 'Hold: tap'
+- extendedWaitUntil:
+    visible: 'Hold: open'
+    timeout: 10000
+- pressKey: Home
+# Six seconds on the home screen: a wait for text that never shows.
+- extendedWaitUntil:
+    visible: 'Hold: never shown'
+    timeout: 6000
+    optional: true
+# Back to the same process, as play-audio.yaml.
+- launchApp:
+    stopApp: false
+    permissions:
+      camera: allow
+- extendedWaitUntil:
+    visible: 'Back: (echoed back|closed \d+)'
+    timeout: 15000
+    label: The held socket echoes once the app is back, or reports its close
+- takeScreenshot: websocket-back

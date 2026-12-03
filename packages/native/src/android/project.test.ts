@@ -33,6 +33,7 @@ import {
   ANDROID_AUDIO_PLAYBACK_SERVICE_SOURCE,
   ANDROID_MOTION_SOURCE,
   ANDROID_CRYPTO_SOURCE,
+  ANDROID_WEBSOCKET_SOURCE,
   ANDROID_WEBGL_SOURCES,
   androidGenerator,
   biometricsStringsXml,
@@ -247,7 +248,7 @@ describe('androidGenerator and the photo library', () => {
     androidGenerator.configure(dir, withSave, dir);
     androidGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       withSave,
     );
     for (const file of ANDROID_PHOTO_LIBRARY_SOURCES) {
@@ -262,7 +263,7 @@ describe('androidGenerator and the photo library', () => {
     androidGenerator.configure(dir, app(), dir);
     androidGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       app(),
     );
     for (const file of ANDROID_PHOTO_LIBRARY_SOURCES) {
@@ -307,7 +308,7 @@ describe('androidGenerator and biometrics', () => {
     androidGenerator.configure(dir, withBiometrics, dir);
     androidGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       withBiometrics,
     );
     for (const file of ANDROID_BIOMETRICS_SOURCES) {
@@ -327,7 +328,7 @@ describe('androidGenerator and biometrics', () => {
     androidGenerator.configure(dir, app(), dir);
     androidGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       app(),
     );
     for (const file of ANDROID_BIOMETRICS_SOURCES) {
@@ -371,7 +372,7 @@ describe('androidGenerator and the file picker', () => {
     androidGenerator.configure(dir, withFiles, dir);
     androidGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       withFiles,
     );
     for (const file of ANDROID_FILE_PICKER_SOURCES) {
@@ -389,7 +390,7 @@ describe('androidGenerator and the file picker', () => {
     androidGenerator.configure(dir, withFiles, dir);
     androidGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       withFiles,
     );
     const activity = read(`${shell}/MainActivity.kt`);
@@ -481,7 +482,7 @@ describe('androidGenerator and the file picker', () => {
     androidGenerator.configure(dir, app(), dir);
     androidGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       app(),
     );
     for (const file of ANDROID_FILE_PICKER_SOURCES) {
@@ -721,7 +722,7 @@ describe('androidGenerator', () => {
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom },
+        { canvas: true, webgl: true, secureRandom, webSocket: true },
         resolved,
       );
     };
@@ -743,6 +744,46 @@ describe('androidGenerator', () => {
     expect(kept).toContain('setEnableMTSModule(true)');
   });
 
+  it('keeps the socket module and its registration only in an app that names WebSocket', () => {
+    const module = path.join(dir, ANDROID_WEBSOCKET_SOURCE);
+    const activity = path.join(
+      dir,
+      'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+    );
+    /**
+     * Generates from a fresh copy of the template, as prepareProject does.
+     */
+    const generate = (webSocket: boolean) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app();
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket },
+        resolved,
+      );
+    };
+
+    generate(true);
+    expect(existsSync(module)).toBe(true);
+    const source = readFileSync(module, 'utf8');
+    expect(source).toContain('const val NAME = "AngularLynxWebSocket"');
+    expect(source).toContain('"angularLynxWebSocket"');
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'registerModule(WebSocketModule.NAME',
+    );
+
+    generate(false);
+    expect(existsSync(module)).toBe(false);
+    const kept = readFileSync(activity, 'utf8');
+    expect(kept).not.toContain('WebSocketModule');
+    expect(kept).not.toContain('angular-lynx:websocket');
+    // The modules around it stay.
+    expect(kept).toContain('registerModule(CryptoModule.NAME');
+    expect(kept).toContain('setEnableMTSModule(true)');
+  });
+
   it('keeps the background audio service, declared with its permissions, only in an app with backgroundAudio', () => {
     const service = path.join(dir, ANDROID_AUDIO_PLAYBACK_SERVICE_SOURCE);
     const manifestPath = path.join(dir, 'app/src/main/AndroidManifest.xml');
@@ -753,7 +794,7 @@ describe('androidGenerator', () => {
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
     };
@@ -813,7 +854,7 @@ describe('androidGenerator', () => {
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
     };
@@ -878,7 +919,7 @@ describe('androidGenerator', () => {
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
     };
@@ -915,7 +956,7 @@ describe('androidGenerator', () => {
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
     };
@@ -953,7 +994,7 @@ describe('androidGenerator', () => {
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
     };
@@ -1039,7 +1080,7 @@ describe('androidGenerator', () => {
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
     };
@@ -1073,7 +1114,7 @@ describe('androidGenerator', () => {
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
     };
@@ -1115,7 +1156,7 @@ describe('androidGenerator', () => {
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
     };
@@ -1145,7 +1186,7 @@ describe('androidGenerator', () => {
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
     };
@@ -1309,7 +1350,7 @@ describe('androidGenerator', () => {
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
     };
@@ -1362,7 +1403,7 @@ describe('androidGenerator', () => {
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
     };
@@ -1409,7 +1450,7 @@ describe('androidGenerator', () => {
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
     };
@@ -1446,7 +1487,7 @@ describe('androidGenerator', () => {
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
     };
@@ -1486,7 +1527,7 @@ describe('androidGenerator', () => {
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
     };
@@ -2025,7 +2066,7 @@ describe('androidGenerator.leaveOut', () => {
     const before = mainActivity();
     androidGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       withEveryModule,
     );
     expect(mainActivity()).toBe(before);
@@ -2037,7 +2078,7 @@ describe('androidGenerator.leaveOut', () => {
   it('takes out the canvas sources and the lines that register them', () => {
     androidGenerator.leaveOut(
       dir,
-      { canvas: false, webgl: false, secureRandom: true },
+      { canvas: false, webgl: false, secureRandom: true, webSocket: true },
       withEveryModule,
     );
     for (const file of ANDROID_CANVAS_SOURCES) {
@@ -2069,7 +2110,7 @@ describe('androidGenerator.leaveOut', () => {
     expect(declared).toContain('CanvasRegistry');
     androidGenerator.leaveOut(
       dir,
-      { canvas: false, webgl: false, secureRandom: true },
+      { canvas: false, webgl: false, secureRandom: true, webSocket: true },
       withEveryModule,
     );
     const names = new RegExp(`\\b(${[...declared].join('|')})\\b`);
@@ -2092,7 +2133,7 @@ describe('androidGenerator.leaveOut', () => {
       const before = mainActivity();
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: false, secureRandom: true },
+        { canvas: true, webgl: false, secureRandom: true, webSocket: true },
         withEveryModule,
       );
       for (const file of ANDROID_WEBGL_SOURCES) {
@@ -2109,7 +2150,7 @@ describe('androidGenerator.leaveOut', () => {
     it("takes the module's WebGL2 methods out, and keeps its 2D and image methods", () => {
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: false, secureRandom: true },
+        { canvas: true, webgl: false, secureRandom: true, webSocket: true },
         withEveryModule,
       );
       const source = module();
@@ -2141,7 +2182,7 @@ describe('androidGenerator.leaveOut', () => {
       declared.add('DrawingBufferPixels');
       androidGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: false, secureRandom: true },
+        { canvas: true, webgl: false, secureRandom: true, webSocket: true },
         withEveryModule,
       );
       const names = new RegExp(`\\b(${[...declared].join('|')})\\b`);

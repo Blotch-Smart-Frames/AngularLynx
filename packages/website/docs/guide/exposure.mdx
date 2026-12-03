@@ -120,6 +120,7 @@ const ahead = new IntersectionObserver(
   - when the element is laid out
   - when it comes into view or leaves
   - 20 times a second while a scroll container between it and the root scrolls
+  - when one of those scroll containers is laid out again, as one that grows or shrinks moves the edge that clips the element
 
   That's a measurement per observed element each time. So leave the options out when all you need is to know when an element comes into view and leaves.
 

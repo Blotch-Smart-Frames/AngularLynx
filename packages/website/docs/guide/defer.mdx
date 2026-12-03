@@ -122,7 +122,7 @@ export class Article {
 - **`rootMargin`** grows only the screen, which the `<scroll-view>` still clips, so it doesn't load ahead inside one. Use `scrollMargin` there.
 - **`threshold`** waits until that share of the trigger is on screen: `0.5` for half of it.
 - **`trigger`** names another element to watch, with the options: `@defer (on viewport({ trigger: more, scrollMargin: '300px' }))`.
-- **With options, the trigger is measured** when it's laid out, and 20 times a second while a scroll container around it scrolls, rather than left to Lynx's own visibility checks, which can't see an element below a scroll-view's bottom.
+- **With options, the trigger is measured** when it's laid out, when a scroll container around it is laid out again, and 20 times a second while one scrolls, rather than left to Lynx's own visibility checks, which can't see an element below a scroll-view's bottom.
 
 ## The other blocks
 

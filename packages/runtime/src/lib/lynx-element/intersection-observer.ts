@@ -29,8 +29,9 @@
  * each time the part of the element inside the root (grown by the root
  * margin), clipped by those scroll containers (each grown by the scroll
  * margin), crosses a threshold. It measures when the element is laid out,
- * when exposure says the element came or went, and 20 times a second while a
- * scroll container between the element and its root scrolls.
+ * when exposure says the element came or went, when a scroll container
+ * between the element and its root is laid out again, and 20 times a second
+ * while one scrolls.
  *
  * Exposure sends nothing for an element that starts off screen, but a
  * browser's observer reports each element once when observing starts,
@@ -144,7 +145,8 @@ type Observation = {
   measured: boolean;
   /**
    * For an observer that measures for itself: the scroll containers it
-   * listens to, each with what stops it listening.
+   * listens to (their scrolls and layouts), each with what stops it
+   * listening.
    */
   scrollListeners: Map<ObservedElement, () => void>;
   /** For an observer that measures for itself: measures the target again. */
@@ -820,8 +822,16 @@ export class LynxIntersectionObserver {
 
   /**
    * Listens to the scroll containers whose scrolling moves the element in
-   * its root, to measure it while they scroll, and stops listening to any
-   * it's left.
+   * its root, to measure it while they scroll and each time one is laid out
+   * again, and stops listening to any it's left.
+   *
+   * A container that grows or shrinks moves the edge that clips the element
+   * (pushed out by the scroll margin, for a scroll-view, or by the root
+   * margin too, for a scrolling root) without moving the element. Its own
+   * layout then stays the same, and exposure says nothing of an element
+   * still off screen, so without the container's layout nothing would
+   * measure it: a scroll-view growing from 400px to 600px with a 200px
+   * scroll margin takes in an element 700px down, which no event reports.
    */
   #listenForScrolls(
     observation: Observation,
@@ -836,12 +846,14 @@ export class LynxIntersectionObserver {
     for (const scroller of scrolledBy) {
       if (observation.scrollListeners.has(scroller)) continue;
       const event = SCROLL_EVENTS.get(scroller.tagName) as string;
-      observation.scrollListeners.set(
-        scroller,
-        scroller.addEventListener(event, () => {
-          sampleWhileScrolling(observation.sample);
-        }),
-      );
+      const stopScroll = scroller.addEventListener(event, () => {
+        sampleWhileScrolling(observation.sample);
+      });
+      const stopLayout = scroller.observeLayout(() => observation.sample());
+      observation.scrollListeners.set(scroller, () => {
+        stopScroll();
+        stopLayout();
+      });
     }
   }
 

@@ -736,6 +736,32 @@ describe('IntersectionObserver on Lynx, given options', () => {
     });
   });
 
+  // A scroll-view that grows at its bottom moves the edge the scroll margin
+  // pushes out without moving the element, whose own layout stays the same,
+  // and exposure says nothing of an element still off screen.
+  it('measures again when a scroll container around the element is laid out again', async () => {
+    const { scroller, content } = scrolling();
+    const target = element('view', null, content);
+    const callback = vi.fn();
+    new LynxIntersectionObserver(callback, { scrollMargin: '200px' }).observe(
+      target,
+    );
+    // 300px below the scroll-view's bottom: past its scroll margin.
+    target.layout(rect(0, 700, 400, 100));
+    await settle();
+    expect(last(callback).isIntersecting).toBe(false);
+    expect(scroller.layoutObservers.size).toBe(1);
+
+    // Grown from 400px to 600px tall, which takes its scroll margin to 800.
+    scroller.layout(rect(0, 0, 400, 600));
+    await settle();
+    expect(callback).toHaveBeenCalledTimes(2);
+    expect(last(callback)).toMatchObject({
+      isIntersecting: true,
+      intersectionRatio: 1,
+    });
+  });
+
   // Browsers grow the viewport by it too: the implicit root is a scroll
   // container. Without that, the page would still clip what a scroll-view
   // filling the screen holds below the screen's bottom.
@@ -1006,12 +1032,15 @@ describe('IntersectionObserver on Lynx, given options', () => {
     target.layout(rect(0, 400, 10, 10));
     await settle();
     expect(scroller.listening('bindscroll')).toBe(0);
+    expect(scroller.layoutObservers.size).toBe(0);
     expect(other.listening('bindscroll')).toBe(1);
+    expect(other.layoutObservers.size).toBe(1);
 
     other.fire('bindscroll');
     expect(vi.getTimerCount()).toBe(1);
     observer.unobserve(target);
     expect(other.listening('bindscroll')).toBe(0);
+    expect(other.layoutObservers.size).toBe(0);
     expect(target.listening('binduiappear')).toBe(0);
     expect(target.layoutObservers.size).toBe(0);
     // Nothing left to measure while it scrolls.

@@ -70,6 +70,9 @@ const CLOSED = 3;
 /** The close code of a socket that closed without the closing handshake. */
 const ABNORMAL_CLOSURE = 1006;
 
+/** The close code of a socket whose server broke the protocol. */
+const PROTOCOL_ERROR = 1002;
+
 /** The longest close reason, in UTF-8 bytes: a control frame's 125, less the code. */
 const MAX_REASON_BYTES = 123;
 
@@ -368,6 +371,8 @@ export class LynxWebSocket {
   readonly #module: MainThreadModule;
   readonly #id: number;
   readonly #origin: string;
+  /** The subprotocols asked for, one of which the server must choose. */
+  readonly #protocols: readonly string[];
   #readyState = CONNECTING;
   #protocol = '';
   #extensions = '';
@@ -391,18 +396,20 @@ export class LynxWebSocket {
     // `ws:` and `wss:` aren't special schemes, so URL has no origin for them.
     this.#origin = `${target.protocol}//${target.host}`;
     this.#module = found;
+    this.#protocols = list;
     this.#id = nextSocketId++;
     sockets.set(this.#id, (event) => this.#onNative(event));
     // From a task, as a browser connects: the constructor returns first, and
     // the module's events wait for the listener that hands them over.
-    listen().then(
-      () => {
+    // A listener that can't be added, or a module that throws on connect,
+    // fails the socket, as a connection that can't be made does.
+    listen()
+      .then(() => {
         if (this.#readyState !== CONNECTING) return;
         this.#connecting = true;
         this.#module.invoke('connect', this.#id, this.url, list);
-      },
-      () => this.#fail(),
-    );
+      })
+      .catch(() => this.#fail());
   }
 
   get readyState(): number {
@@ -552,13 +559,24 @@ export class LynxWebSocket {
 
   #onNative(event: NativeEvent): void {
     switch (event.type) {
-      case 'open':
+      case 'open': {
         if (this.#readyState !== CONNECTING) return;
+        const protocol = String(event.protocol ?? '');
+        if (!this.#negotiated(protocol)) {
+          // OkHttp doesn't check the server's choice, so the runtime does,
+          // for both platforms: close the socket the module opened, and
+          // report the connection as failed.
+          this.#readyState = CLOSING;
+          this.#module.invoke('close', this.#id, PROTOCOL_ERROR, '');
+          this.#fail();
+          return;
+        }
         this.#readyState = OPEN;
-        this.#protocol = String(event.protocol ?? '');
+        this.#protocol = protocol;
         this.#extensions = String(event.extensions ?? '');
         this.dispatchEvent(new SocketEvent('open'));
         return;
+      }
       case 'message':
         if (this.#readyState !== OPEN) return;
         this.dispatchEvent(
@@ -578,6 +596,16 @@ export class LynxWebSocket {
       default:
       // An event a newer shell sends, which this runtime doesn't know.
     }
+  }
+
+  /**
+   * Whether the server's subprotocol is one the socket asked for, or none
+   * when it asked for none: the standard fails the connection otherwise.
+   */
+  #negotiated(protocol: string): boolean {
+    return protocol === ''
+      ? this.#protocols.length === 0
+      : this.#protocols.includes(protocol);
   }
 
   #messageData(event: NativeEvent): string | ArrayBuffer | LynxBlob {

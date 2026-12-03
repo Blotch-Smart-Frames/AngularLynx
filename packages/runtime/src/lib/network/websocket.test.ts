@@ -94,7 +94,12 @@ const openSocket = async (
 ) => {
   const socket = new LynxWebSocket(url, protocols);
   await flush();
-  shell.emit({ type: 'open', id: 1, protocol: 'chat', extensions: '' });
+  shell.emit({
+    type: 'open',
+    id: 1,
+    protocol: protocols?.[0] ?? '',
+    extensions: '',
+  });
   return socket;
 };
 
@@ -483,6 +488,49 @@ describe('LynxWebSocket', () => {
     const seen = record(socket);
     await flush();
     expect(seen).toEqual(['error', 'close: 1006  false']);
+  });
+
+  it('fails the socket, and lets go of it, when the module throws on connect', async () => {
+    shell.invoke.mockImplementation((method: string) => {
+      if (method === 'connect') throw new Error('no such method');
+      return 0;
+    });
+    const socket = new LynxWebSocket('ws://example.com');
+    const seen = record(socket);
+    await flush();
+    expect(seen).toEqual(['error', 'close: 1006  false']);
+    expect(socket.readyState).toBe(LynxWebSocket.CLOSED);
+    expect(shell.listening()).toBe(false);
+  });
+
+  it('fails the connection when the server chooses none of the subprotocols asked for', async () => {
+    const socket = new LynxWebSocket('ws://example.com', ['chat', 'chat.v2']);
+    const seen = record(socket);
+    await flush();
+    shell.emit({ type: 'open', id: 1, protocol: '', extensions: '' });
+    expect(seen).toEqual(['error', 'close: 1006  false']);
+    expect(socket.readyState).toBe(LynxWebSocket.CLOSED);
+    expect(socket.protocol).toBe('');
+    expect(shell.calls.at(-1)).toEqual(['close', 1, 1002, '']);
+    await flush();
+    expect(shell.listening()).toBe(false);
+  });
+
+  it('fails the connection when the server chooses a subprotocol not asked for', async () => {
+    const unasked = new LynxWebSocket('ws://example.com/a');
+    const other = new LynxWebSocket('ws://example.com/b', ['chat']);
+    const seen = [record(unasked), record(other)];
+    await flush();
+    shell.emit({ type: 'open', id: 1, protocol: 'chat' });
+    shell.emit({ type: 'open', id: 2, protocol: 'chat.v2' });
+    expect(seen).toEqual([
+      ['error', 'close: 1006  false'],
+      ['error', 'close: 1006  false'],
+    ]);
+    expect(shell.calls.filter(([method]) => method === 'close')).toEqual([
+      ['close', 1, 1002, ''],
+      ['close', 2, 1002, ''],
+    ]);
   });
 
   it('hands each event to its own socket, with one listener for them all', async () => {

@@ -8,7 +8,7 @@ Six `@defer` blocks, one for each kind of trigger: a signal you set from a butto
 
 - **`@defer (when visible())`** — renders `<app-heavy>` once the signal turns `true`. See [`@defer`](/guide/defer).
 - **`@defer (on timer(3000ms))`** — renders it after a delay, with no user action.
-- **`@defer (on idle(500ms))`** — renders it once the app has a moment to spare, or after 500 ms if it stays busy that long. The timeout is new in Angular 22. On a device it renders on the next turn of the event loop, inside the timeout, since Lynx has no idle callback ([Triggers](/guide/defer#triggers)).
+- **`@defer (on idle(500ms))`** — renders it once the app has a moment to spare, or after 500 ms if it stays busy that long. The timeout is new in Angular 22. On a device it renders on the next turn of the event loop instead ([Triggers](/guide/defer#triggers)).
 - **`@defer (on interaction)`** — renders it when you tap the placeholder.
 - **`@defer (on hover)`** — renders it when a finger touches the placeholder, or, in the web preview, when the mouse moves over it.
 - **`@defer (on viewport)`** — renders it when you scroll the placeholder on screen.

@@ -1598,6 +1598,12 @@ describe('androidGenerator', () => {
     );
     // Taken back through the views above the frame, in case one scales it.
     expect(shift).toContain('rootToParent.mapVectors(shift)');
+    // The root's own matrix too, when the frame sits right in the root:
+    // ViewHelper hands a point from the root to itself back unchanged, but
+    // Lynx's way up from the frame goes through that matrix.
+    expect(shift).toMatch(
+      /if \(parentView === root\) \{[^}]*parentToRoot\.set\(root\.matrix\)/,
+    );
     expect(shift).toContain(
       'return Matrix(super.getMatrix()).apply { postTranslate(shift[0], shift[1]) }',
     );

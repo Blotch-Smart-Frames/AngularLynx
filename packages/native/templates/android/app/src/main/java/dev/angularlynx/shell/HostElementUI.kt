@@ -318,7 +318,7 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
          * The windows' places come from the root views' places on the screen less their places in
          * their windows, which leaves out a root view's own transform, as Lynx's ancestor step
          * does. The matrix moves the frame in its parent's units, so the distance is taken back
-         * through the views above, in case one scales the frame.
+         * through the views above, the root included, in case one scales the frame.
          */
         private fun windowShift(): Matrix? {
             val page = host.lynxContext.uiBody?.view ?: return null
@@ -330,17 +330,26 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
             val shift = floatArrayOf(here.x - there.x, here.y - there.y)
             if (shift[0] == 0f && shift[1] == 0f) return null
             val parentView = parent as? View ?: return null
-            val origin = ViewHelper.convertPointFromViewToAnother(parentView, root, PointF(0f, 0f))
-            val right = ViewHelper.convertPointFromViewToAnother(parentView, root, PointF(1f, 0f))
-            val down = ViewHelper.convertPointFromViewToAnother(parentView, root, PointF(0f, 1f))
             val parentToRoot = Matrix()
-            parentToRoot.setValues(
-                floatArrayOf(
-                    right.x - origin.x, down.x - origin.x, 0f,
-                    right.y - origin.y, down.y - origin.y, 0f,
-                    0f, 0f, 1f,
-                ),
-            )
+            if (parentView === root) {
+                // ViewHelper gives a point in the root back as it is, but Lynx's way up from the
+                // frame still goes through the root's own matrix: take that.
+                parentToRoot.set(root.matrix)
+            } else {
+                val origin =
+                    ViewHelper.convertPointFromViewToAnother(parentView, root, PointF(0f, 0f))
+                val right =
+                    ViewHelper.convertPointFromViewToAnother(parentView, root, PointF(1f, 0f))
+                val down =
+                    ViewHelper.convertPointFromViewToAnother(parentView, root, PointF(0f, 1f))
+                parentToRoot.setValues(
+                    floatArrayOf(
+                        right.x - origin.x, down.x - origin.x, 0f,
+                        right.y - origin.y, down.y - origin.y, 0f,
+                        0f, 0f, 1f,
+                    ),
+                )
+            }
             val rootToParent = Matrix()
             if (!parentToRoot.invert(rootToParent)) return null
             rootToParent.mapVectors(shift)

@@ -65,14 +65,22 @@ type ChatMessage = { readonly author: string; readonly text: string };
     @if (latest(); as message) {
       <text>{{ message.author }}: {{ message.text }}</text>
     }
-    <text (bindtap)="post('Hello')">Send</text>
+    @if (open()) {
+      <text (click)="post('Hello')">Send</text>
+    } @else {
+      <text>Connecting…</text>
+    }
   `,
 })
 export class Chat {
   readonly latest = signal<ChatMessage | undefined>(undefined);
+  // send() throws until the socket has opened, so Send waits for it.
+  readonly open = signal(false);
   readonly #socket = new WebSocket('wss://chat.example.com/rooms/general');
 
   constructor() {
+    this.#socket.onopen = () => this.open.set(true);
+    this.#socket.onclose = () => this.open.set(false);
     this.#socket.onmessage = (event: MessageEvent) =>
       this.latest.set(JSON.parse(event.data as string));
     inject(DestroyRef).onDestroy(() => this.#socket.close());

@@ -29,10 +29,11 @@ import Lynx
 /// `cancel(with:reason:)` drops a message the task hasn't written yet, even
 /// one whose `send` has completed, so a close() after a send first sends a
 /// ping: its pong comes back only after the server has read every frame
-/// before it, however long that takes, as RFC 6455 has every server answer
-/// a ping. A ping that fails means the connection did, so the socket ends
-/// without the closing handshake, with an `error` and a `close` of 1006,
-/// rather than a clean close that would say the messages arrived.
+/// before it, as RFC 6455 has every server answer a ping. A ping that
+/// fails, or a pong that hasn't come in 60 seconds, ends the socket without
+/// the closing handshake, with an `error` and a `close` of 1006, rather than
+/// a clean close that would say the messages arrived, or a socket left
+/// closing for good.
 ///
 /// Only an app whose code names `WebSocket` has it: the generator deletes
 /// this file from the others (`webSocket` in @blotch/angular-lynx-native's
@@ -55,6 +56,25 @@ final class WebSocketModule: NSObject, LynxContextModule, URLSessionWebSocketDel
   /// OkHttp's limit on what one socket queues, which Android has too.
   private static let maxQueue = 16 * 1024 * 1024
   private static let abnormalClosure = 1006
+  /// How long a close() waits for its pong: the 60 seconds Chromium gives
+  /// a closing handshake, long enough for a big send on a slow network.
+  private static let pongWait: TimeInterval = 60
+
+  /// Whether a close()'s wait for its pong has ended, by the pong or by
+  /// pongWait running out, so only the first of them acts.
+  private final class PongWait {
+    private let lock = NSLock()
+    private var ended = false
+
+    /// Ends the wait, and says whether it was still going.
+    func end() -> Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      guard !ended else { return false }
+      ended = true
+      return true
+    }
+  }
 
   /// A socket: its task, whether it has opened, the bytes it has sent that
   /// the task hasn't written yet, and whether it has sent a message since
@@ -193,14 +213,20 @@ final class WebSocketModule: NSObject, LynxContextModule, URLSessionWebSocketDel
       socket.task.cancel(with: closeCode, reason: closeReason)
       return
     }
-    // See the description: the pong starts the closing handshake, and a
-    // failed ping ends the task, which the delegate reports as a failure.
+    // See the description: the pong starts the closing handshake; a failed
+    // ping, or no pong in time, ends the task, which the delegate reports as
+    // a failure.
+    let wait = PongWait()
     socket.task.sendPing { error in
+      guard wait.end() else { return }
       if error == nil {
         socket.task.cancel(with: closeCode, reason: closeReason)
       } else {
         socket.task.cancel()
       }
+    }
+    DispatchQueue.global().asyncAfter(deadline: .now() + Self.pongWait) {
+      if wait.end() { socket.task.cancel() }
     }
   }
 

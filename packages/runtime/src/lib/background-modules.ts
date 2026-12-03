@@ -106,8 +106,10 @@ const reportFailedModule = (file: string, error: unknown): void => {
       `top-level code, and its imports', must be able to run there: no ` +
       `main-thread-only APIs, such as the __Create* element functions. ` +
       `Cause: ${describeError(error)}`,
-    { cause: error },
   );
+  // Assigned rather than passed as `new Error(message, { cause })`, which an
+  // engine without ES2022's error cause ignores, as chunk-loader.ts does.
+  (reported as Error & { cause?: unknown }).cause = error;
   console.error(reported.message, error);
   // `reportError` needs background-thread 2.3+, and the testing library's
   // environment has no `lynx` on this path.

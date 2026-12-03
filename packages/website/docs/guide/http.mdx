@@ -154,6 +154,64 @@ What's different from a browser:
 - **A dropped connection isn't always reported.** If the connection drops halfway through a response, iOS reports it and `EventSource` reconnects; Android's HTTP service stops without a word, so the response neither ends nor fails, and `EventSource` waits. On iOS, a streamed request that can't connect at all (a server that's down) never settles either; `EventSource` gives up on a connection whose response hasn't come in 5 minutes, as Firefox does, and reconnects. That wait applies only to a request that streams through Lynx's fetch module, as an `EventSource`'s does by default, whose response comes as soon as the server answers. A response that comes only once the stream has ended, under `provideFetchStreaming('never')` or on a host whose background thread has no fetch module to stream through, has no such wait. Giving up leaves nothing running on the phone with Lynx's own HTTP services: by then iOS has ended the request (it does after 60 s with no answer), and on Android OkHttp's 10-second timeout fails it first, so `EventSource` reconnects sooner. An app that registers an HTTP service of its own that answers a streamed request only once the whole body has come should use `provideFetchStreaming('never')`, or a stream that ends after more than 5 minutes is abandoned and reconnected. Once the response has come, it doesn't time out a quiet stream, as no browser does. To notice one that has gone silent, have the server send an event now and then (`event: ping` and `data: alive`, then a blank line), reset a timer in a `ping` listener, and when the timer runs out, close the old `EventSource` and open a new one. A comment line (`: ping`) keeps proxies from closing the connection, but the app never sees it: comments are dropped before any listener, as the HTML standard says. Responses that arrive whole report both as failures, on both platforms.
 - **There's no backpressure.** Chunks arrive as fast as the network delivers them, however fast you read them, and wait in memory until you do, as a response that arrives whole waits. A browser slows the download to the reader instead.
 
+## Real-time with WebSockets
+
+For live updates, such as a chat, prices, or other people's changes, open a WebSocket with `webSocketResource()` from `@blotch/angular-lynx`. It's a socket as a [resource](https://angular.dev/guide/signals/resource), the way `httpResource()` is a request: `value()` is the latest message, and `send()` sends one.
+
+```typescript
+import { Component, signal } from '@angular/core';
+import { LYNX_ELEMENTS, webSocketResource } from '@blotch/angular-lynx';
+
+type ChatMessage = { readonly author: string; readonly text: string };
+
+@Component({
+  selector: 'app-chat',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    @switch (chat.status()) {
+      @case ('loading') {
+        <text>Connecting…</text>
+      }
+      @case ('error') {
+        <text (bindtap)="chat.reload()">Disconnected. Tap to reconnect.</text>
+      }
+    }
+    @if (chat.value(); as message) {
+      <text>{{ message.author }}: {{ message.text }}</text>
+    }
+    <text (bindtap)="post('Hello')">Send</text>
+  `,
+})
+export class Chat {
+  readonly room = signal('general');
+  readonly chat = webSocketResource<ChatMessage>(
+    () => `wss://chat.example.com/rooms/${this.room()}`,
+    { parse: (data) => JSON.parse(data as string) },
+  );
+
+  post(text: string): void {
+    this.chat.send(JSON.stringify({ text }));
+  }
+}
+```
+
+- **`status()`** is `loading` while it connects, `resolved` once it's open, and `error` when it fails or drops. `error()` is then a `WebSocketResourceError` with the close `code` and `reason`. A socket the server closes cleanly keeps its last value. `readyState()` follows the socket's own state.
+- **The URL can change.** When the function reads signals, as `room()` above, a new value closes the socket and opens one to the new URL. Returning `undefined` closes it and leaves the resource `idle`. `reload()` connects again.
+- **It closes by itself** when the component or service that made it is destroyed, or when you call `destroy()`.
+- **Options:** `protocols` (the subprotocols to ask for), `binaryType` (`'arraybuffer'`, or `'blob'`, the default), `parse` (turns each message's data into the value), `defaultValue` (the value before the first message), and `injector` (for a call outside an injection context).
+
+`new WebSocket(url)` works too, as in a browser: the four ready states, `binaryType`, `send()` of text, an `ArrayBuffer`, a typed array or a `Blob`, `close()` with a code and a reason, `bufferedAmount`, `onopen`/`onmessage`/`onerror`/`onclose` and `addEventListener()`. So does RxJS's `webSocket()`, which finds `WebSocket` by itself.
+
+What's different on a device:
+
+- **Only in the apps `ng build --platform` makes**, and `ng serve --platform`'s. The sockets come from a native module of those apps, which an app that never names `WebSocket` or `webSocketResource` is built without. [Lynx Explorer](/guide/glossary#lynx-explorer) has no such module, so there the constructor throws a `NotSupportedError`. The web preview uses the browser's.
+- **Use absolute `wss://` URLs**, for the same reasons as requests above.
+- **`close()` without a code sends 1000.** A browser sends a close frame without a code, which the server reports as 1005.
+- **Messages of any size arrive, but don't queue more than 16 MiB.** A send that would leave more than 16 MiB waiting to be written closes the socket, with an `error` and then a `close` with code 1006, on both platforms. Keep large uploads in `HttpClient`.
+- **In the background**, the phone may end the connection: iOS suspends an app soon after it leaves the screen. The socket then reports an `error` and a `close` (1006) when the app is back, and the resource's `status()` turns to `error`, so reconnect then, with `reload()`. [`LynxAppState`](/api/angular-lynx/device/app-state) tells you when the app is back.
+- **`extensions` is always empty on iOS**, which negotiates none.
+- **Only on the main thread**, where your Angular code runs. The [background thread](/guide/concepts/threads) has no `WebSocket`.
+
 ## Test it
 
 `provideHttpClientTesting()` works as in any Angular app. Add it with `provideHttpClient()` to the providers of [`render()`](/guide/testing/), then answer requests with `HttpTestingController`.

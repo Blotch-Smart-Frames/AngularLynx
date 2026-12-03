@@ -2262,6 +2262,34 @@ Measured for issue #68 (2026-10-26, Lynx Explorer 4.1, iOS 27 Simulator and Andr
 
 How Lynx's `fetch` differs from the web's is in "`fetch` is available but without CORS, FormData, Blob, or redirect support" and "`fetch` streaming requires an explicit `enableFetchAPIStandardStreaming` flag" below.
 
+`WebSocket` is covered in "A release app has no `WebSocket`; the runtime's is the shells' module" below.
+
+---
+
+## A release app has no `WebSocket`; the runtime's is the shells' module
+
+### What you'd expect (web)
+
+`new WebSocket(url)` opens a socket: text and binary messages, close codes, `bufferedAmount`, and no limit on a message's size.
+
+### What Lynx does
+
+Neither thread has one in a release app (issue #1106, Lynx 4.1, measured on a Pixel 9 Pro Fold and the iOS 27 Simulator). The background bundle wrapper passes `WebSocket` as an explicit `undefined` (`core/runtime/js/bindings/js_app.cc`), and the only socket Lynx has is Lynx DevTool's `LynxWebSocketModule`, which `LynxDevtool.onRegisterModule` registers only with DevTool linked and debugging on. ReactLynx's `@lynx-js/websocket` is a text-only class over that module, which rspeedy injects only into dev builds, for its live reload client.
+
+AngularLynx's shells have their own module for it, `AngularLynxWebSocket` (`WebSocketModule.swift` on `URLSessionWebSocketTask`, `WebSocketModule.kt` on OkHttp), and the runtime installs a standard `WebSocket` on the main thread over it (`network/websocket.ts`), where a module names `WebSocket` (rxjs's `WebSocketSubject` does), through the build plugin's `on-demand.ts`. The plugin's `native-features.ts` keeps the module only in those apps (`webSocket` in `.angular-lynx-native.json`). What differs from a browser:
+
+- **Main thread only.** The background thread gets no `WebSocket`: nothing of the app runs there.
+- **Calls go straight to the module; events take one hop.** The main thread calls the module with `lynx.module(name).invoke(...)`, as the shells turn on main-thread modules. Its events come back as one global event, `angularLynxWebSocket`, with a `type` and the socket's id, which the main thread hears through the background thread's `GlobalEventEmitter`, relayed, with one listener for every socket. It isn't `LynxWebSocketModule`'s `websocketOpen`/`websocketMessage`: the debug build's live reload socket, `DevWebSocketModule`, uses those, and `@lynx-js/websocket` tells its sockets apart only by an id it numbers from 1 too. So `@lynx-js/websocket` doesn't work in a release app.
+- **Binary crosses as base64**: Lynx's bridge carries no binary type.
+- **Message sizes.** `URLSessionWebSocketTask` fails a received message over 1 MB by default (`maximumMessageSize`); the iOS module lifts it. OkHttp closes a socket with 1001 once more than 16 MiB waits to be written; both modules instead fail a send that would queue more than 16 MiB the same way, with an `error` and a `close` of 1006, as the standard says of a socket whose buffer is full. 1.5 MB echoed both ways, and a 17 MiB send failed that way, on the Pixel and the Simulator. `bufferedAmount` is the module's queue (OkHttp's `queueSize()`, and on iOS the bytes of the sends whose completion hasn't come).
+- **`close()` without a code sends 1000**, where a browser sends a close frame without one (which a server echoes as 1005): OkHttp can't send one without a code.
+- **No `extensions` on iOS**: `URLSessionWebSocketTask` negotiates none. OkHttp reports `permessage-deflate` when the server takes it.
+- **No `MessageEvent` or `CloseEvent` globals**: the runtime's events have their fields.
+- **The app going to the background.** A socket held through 6 and 45 seconds on the home screen still echoed on its return, on both. iOS may still end a suspended app's connections; the socket then reports an `error` and a `close` of 1006 when the app is back.
+- **A host without the module** (Lynx Explorer) throws a `NotSupportedError` from the constructor.
+
+`webSocketResource()` (`network/websocket-resource.ts`) opens one as an Angular resource, on `resource({ stream })`: the latest message as its value, `send()`, and the socket closed when the URL changes or the resource or its injector goes.
+
 ---
 
 ## `localStorage` and `sessionStorage` use a different API

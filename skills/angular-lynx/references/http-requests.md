@@ -23,7 +23,7 @@ readonly posts = httpResource<Post[]>(() => `${API}/posts`);
 
 ## How it works
 
-Lynx has `fetch` only on the background thread, and Angular runs on the main thread. The runtime installs `fetch`, `XMLHttpRequest`, `EventSource`, `Headers`, `Request`, `Response`, `ReadableStream`, `TextEncoder` and `TextDecoder` on the main thread, and `atob`, `btoa` and `DOMException` on both threads (`packages/runtime/src/lib/network/`). The `fetch` relays each request to the background thread's `fetch` through `callOnBackground()`, and XHR is built on it. Angular's `FetchBackend` (the default) and `HttpXhrBackend` (`withXhr()`) both use them unchanged. The web preview's main thread is a browser frame and keeps the browser's own.
+Lynx has `fetch` only on the background thread, and Angular runs on the main thread. The runtime installs `fetch`, `XMLHttpRequest`, `EventSource`, `WebSocket` (see "WebSockets" below), `Headers`, `Request`, `Response`, `ReadableStream`, `TextEncoder` and `TextDecoder` on the main thread, and `atob`, `btoa` and `DOMException` on both threads (`packages/runtime/src/lib/network/`). The `fetch` relays each request to the background thread's `fetch` through `callOnBackground()`, and XHR is built on it. Angular's `FetchBackend` (the default) and `HttpXhrBackend` (`withXhr()`) both use them unchanged. The web preview's main thread is a browser frame and keeps the browser's own.
 
 `HttpClient`'s requests usually skip the main thread's `fetch`: `provideRenderer()` adds a root interceptor (Angular's `ɵHTTP_ROOT_INTERCEPTOR_FNS`, after the app's interceptors) that sends a request `FetchBackend` would send through the relayed `fetch` straight to the background thread, and builds the `HttpResponse` as `FetchBackend` does (`network/http-relay.ts`). That saves the main thread the `Request`, `Response`, `URL` parse and body stream, about 0.8 ms per request on the iOS Simulator. It hands the request to `FetchBackend` instead, inside a streaming scope so its response streams, with download progress events; and also with upload progress, a `blob` or `ArrayBuffer` response, a body that isn't text, a URL the parser would rewrite, a header `Headers` refuses, another backend (`withXhr()`, `provideHttpClientTesting()`, a subclass), or a `fetch` that isn't the runtime's, so a test or library that replaces `globalThis.fetch` still sees every request.
 
@@ -47,6 +47,48 @@ Lynx has `fetch` only on the background thread, and Angular runs on the main thr
 - **Tests:** `provideHttpClient()` + `provideHttpClientTesting()` in `render()`'s providers, as in any Angular app.
 - **Host app** needs Lynx's HTTP service (Lynx Explorer and `ng build --platform` apps have it).
 - **Lynx's own `fetch` in a `backgroundFn()`:** up to Lynx 4.2, its `Headers` matches names by exact spelling. Write `Content-Type` that way: Lynx misses `content-type` and adds a second, `text/plain;charset=UTF-8` one, which iOS may send instead of yours and Android sends as well. Read response headers in both cases, since iOS capitalizes their names and Android lowercases them. The main thread's `fetch`, XHR and `HttpClient` do both for you.
+
+## WebSockets
+
+`webSocketResource()` from `@blotch/angular-lynx` is the Angular way: a socket as a resource, built on `resource({ stream })`, the way `httpResource()` is for a request. Its value is the latest message (through `parse`, such as `JSON.parse`), `status()` is `loading` while it connects, `resolved` once open and `error` once it fails or drops (`error()` is a `WebSocketResourceError` with the close `code` and `reason`); `readyState()` follows the socket, and `send()` sends on it. A URL function that reads signals reconnects when its value changes (closing the old socket with 1000), `undefined` closes it, `reload()` reconnects, and the socket closes when the resource or the injector it was made in is destroyed.
+
+```typescript
+import { Component, signal } from '@angular/core';
+import { LYNX_ELEMENTS, webSocketResource } from '@blotch/angular-lynx';
+
+type ChatMessage = { readonly author: string; readonly text: string };
+
+@Component({
+  selector: 'app-chat',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    @if (chat.value(); as message) {
+      <text>{{ message.author }}: {{ message.text }}</text>
+    }
+    <text (bindtap)="post('Hello')">Send</text>
+  `,
+})
+export class Chat {
+  readonly room = signal('general');
+  readonly chat = webSocketResource<ChatMessage>(
+    () => `wss://chat.example.com/rooms/${this.room()}`,
+    { parse: (data) => JSON.parse(data as string) },
+  );
+
+  post(text: string): void {
+    this.chat.send(JSON.stringify({ text }));
+  }
+}
+```
+
+`new WebSocket(url, protocols)` works too, with the standard's ready states, `binaryType` (`'blob'` by default, or `'arraybuffer'`), close codes and reasons, `bufferedAmount`, `on<type>` handlers and `addEventListener`. So does rxjs's `webSocket()`, which finds the global itself. Rules:
+
+- **Main thread only, in the app's own builds.** It's the runtime's (`network/websocket.ts`), over the shells' `AngularLynxWebSocket` module (`URLSessionWebSocketTask` on iOS, OkHttp on Android). It comes into the bundle, and the module into the shell, where a module of the app or its libraries names `WebSocket` or `webSocketResource` (`ɵenableWebSocket()` where the name is built at runtime). Lynx Explorer has no module: the constructor throws `NotSupportedError`. The web preview keeps the browser's. Don't use `@lynx-js/websocket`: it's text only and talks to DevTool's module, which a release app doesn't have.
+- **Absolute `ws:` / `wss:` URLs** (`http:` and `https:` become them).
+- **`close()` without a code sends 1000** (a browser sends none, which the server echoes as 1005).
+- **Messages of any size arrive**; a send that would queue more than 16 MiB fails the socket with an `error` and a `close` of 1006 on both platforms. Keep big uploads in `HttpClient`.
+- **In the background**, the platform may end the connection (iOS suspends the app): the socket reports `error` and `close` (1006) when the app is back, so reconnect then (`reload()` on the resource). `LynxAppState.active()` says when the app is back.
+- **`extensions` is empty on iOS** (`URLSessionWebSocketTask` negotiates none).
 
 ## Sign in through a web page
 

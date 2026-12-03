@@ -1,4 +1,12 @@
-import type { EnvironmentInjector, Injector, Signal } from '@angular/core';
+import {
+  type ComponentRef,
+  type EnvironmentInjector,
+  type ErrorDetails,
+  type Injector,
+  type Signal,
+  type Type,
+  isDevMode,
+} from '@angular/core';
 import {
   type ActivatedRoute,
   type ActivatedRouteSnapshot,
@@ -29,6 +37,171 @@ export type InputBinder = {
  */
 export const binderOf = (outlet: RouterOutlet): InputBinder | null =>
   (outlet as unknown as { inputBinder: InputBinder | null }).inputBinder;
+
+/**
+ * What a routed component is created with to have its errors caught (see
+ * {@link ErrorBoundary}): `createComponent()`'s `onError`.
+ */
+export type OnError = (error: Error, details: ErrorDetails) => void;
+
+/**
+ * What the router's error boundary (`withErrorBoundaries()`) calls on an
+ * outlet to put a route's error component in place of the component that
+ * threw: RouterOutlet's own methods for it, which aren't public API. An
+ * outlet that keeps its screens hands the boundary one of these for the
+ * screen whose component threw (see {@link catchOnScreen}).
+ */
+type BoundaryOutlet = {
+  destroyActivatedComponent(): void;
+  isErrorComponentActive: boolean;
+  activateComponent(
+    component: Type<unknown>,
+    route: ActivatedRoute,
+    environmentInjector: EnvironmentInjector,
+    childContexts: ChildrenOutletContexts,
+    onError: OnError,
+  ): ComponentRef<unknown>;
+};
+
+/**
+ * The router's error boundary (`withErrorBoundaries()`), as RouterOutlet
+ * keeps it. Its `handleError` decides what an error a routed component threw
+ * does: it follows a `RedirectCommand`, calls the app's `onError`, and puts
+ * the route's `errorComponent` (or the default one) in the outlet in place of
+ * the component, which gets the error through its `error` input. Without
+ * either, it throws the error on, to the next boundary out.
+ */
+export type ErrorBoundary = {
+  handleError(
+    error: unknown,
+    details: ErrorDetails | undefined,
+    outlet: BoundaryOutlet,
+    route: ActivatedRoute,
+    environmentInjector: EnvironmentInjector,
+    childContexts: ChildrenOutletContexts,
+  ): void;
+};
+
+/**
+ * An outlet's error boundary, or null without `withErrorBoundaries()`.
+ * RouterOutlet keeps it in a field of its own, as it does the input binder,
+ * and the token it injects it by isn't public API, so the outlets that
+ * extend it read it there: going through Angular's own handler keeps what an
+ * error does (which error component, `onError`, a redirect) as Angular has it.
+ */
+export const boundaryOf = (outlet: RouterOutlet): ErrorBoundary | null =>
+  (outlet as unknown as { errorBoundaryHandler: ErrorBoundary | null })
+    .errorBoundaryHandler;
+
+/**
+ * Makes a screen's routed component with `create`, which it gives, with the
+ * router's error boundary, the `onError` that hands what the component throws
+ * once it's made (as it's checked) to `caught`, with the component: the
+ * outlet finds the screen by it, which also finds a component the reuse
+ * strategy hands back to another screen.
+ */
+export const createCaught = (
+  boundary: ErrorBoundary | null,
+  create: (onError: OnError | undefined) => ComponentRef<unknown>,
+  caught: (
+    ref: ComponentRef<unknown> | null,
+    error: Error,
+    details: ErrorDetails,
+  ) => void,
+): ComponentRef<unknown> => {
+  // Set before the component can be checked, so before it can throw.
+  let made: ComponentRef<unknown> | null = null;
+  made = create(
+    boundary ? (error, details) => caught(made, error, details) : undefined,
+  );
+  return made;
+};
+
+/**
+ * One screen of an outlet that keeps its screens (a stack page, a tab), as
+ * the error boundary sees it (see {@link catchOnScreen}).
+ */
+export type BoundaryScreen = {
+  /** The route the screen shows. */
+  readonly route: ActivatedRoute;
+  /** The injector its route's components are created with. */
+  readonly environmentInjector: EnvironmentInjector;
+  /** The contexts its own outlets register in. */
+  readonly contexts: ChildrenOutletContexts;
+  /** Destroys the component that threw, if it was made. */
+  destroy(): void;
+  /** Puts the error component on the screen, in place of that one. */
+  create(component: Type<unknown>, onError: OnError): ComponentRef<unknown>;
+};
+
+/**
+ * Hands an error that a screen's component threw, as it was created or
+ * later as it was checked, to the router's error boundary, as RouterOutlet
+ * does for its one screen. Returns the error component the boundary put on
+ * the screen, or null if it only redirected; an error the boundary has no
+ * error component or redirect for, it throws on.
+ *
+ * RouterOutlet hands the boundary itself, and the boundary destroys and
+ * creates the outlet's active component. An outlet that keeps its screens
+ * hands it the screen instead: a screen under the one shown is alive, and
+ * can throw too.
+ */
+export const catchOnScreen = (
+  boundary: ErrorBoundary,
+  error: unknown,
+  details: ErrorDetails | undefined,
+  screen: BoundaryScreen,
+): ComponentRef<unknown> | null => {
+  let shown: ComponentRef<unknown> | null = null;
+  boundary.handleError(
+    error,
+    details,
+    {
+      destroyActivatedComponent: () => screen.destroy(),
+      // The boundary marks the outlet as showing the error component; the
+      // outlet says so for its active screen itself.
+      isErrorComponentActive: false,
+      activateComponent: (component, _route, _injector, _contexts, onError) =>
+        (shown = screen.create(component, onError)),
+    },
+    screen.route,
+    screen.environmentInjector,
+    screen.contexts,
+  );
+  return shown;
+};
+
+/**
+ * Whether the app was told that a route's `errorComponent` needs
+ * `withErrorBoundaries()`, once, as RouterOutlet tells it.
+ */
+let warnedOfMissingBoundaries = false;
+
+/**
+ * Warns in development of a route with an `errorComponent` an outlet
+ * activates without `withErrorBoundaries()`, which the component needs, as
+ * RouterOutlet warns: nothing else says why it never shows.
+ */
+export const warnOfMissingBoundary = (
+  outlet: RouterOutlet,
+  route: ActivatedRoute,
+): void => {
+  const config = route.snapshot.routeConfig;
+  if (
+    warnedOfMissingBoundaries ||
+    !isDevMode() ||
+    !config?.errorComponent ||
+    boundaryOf(outlet)
+  ) {
+    return;
+  }
+  warnedOfMissingBoundaries = true;
+  console.warn(
+    `The route '${config.path ?? ''}' defines an 'errorComponent', but router ` +
+      `error boundaries are not enabled. Add 'withErrorBoundaries()' to ` +
+      `'provideRouter' for it to take effect.`,
+  );
+};
 
 /**
  * The URL of a route's page: its path from the root, matrix parameters and

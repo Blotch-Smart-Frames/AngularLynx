@@ -27,6 +27,7 @@ import {
   IOS_BARCODE_SCANNER_SOURCE,
   IOS_MOTION_SOURCE,
   IOS_CRYPTO_SOURCE,
+  IOS_WEBSOCKET_SOURCE,
   IOS_CANVAS_SOURCES,
   IOS_STORE_REVIEW_SOURCE,
   IOS_CALENDAR_SOURCE,
@@ -546,7 +547,7 @@ describe('iosGenerator', () => {
     iosGenerator.configure(dir, withMotion, dir);
     iosGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       withMotion,
     );
     expect(existsSync(module)).toBe(true);
@@ -558,7 +559,7 @@ describe('iosGenerator', () => {
     iosGenerator.configure(dir, without, dir);
     iosGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       without,
     );
     expect(existsSync(module)).toBe(false);
@@ -577,6 +578,48 @@ describe('iosGenerator', () => {
     expect(controller).not.toContain('MotionModule.self');
   });
 
+  it('keeps the socket module only in an app that names WebSocket', () => {
+    const module = path.join(dir, IOS_WEBSOCKET_SOURCE);
+    expect(existsSync(module)).toBe(true);
+    iosGenerator.configure(dir, app(), dir);
+    iosGenerator.leaveOut(
+      dir,
+      { canvas: false, webgl: false, secureRandom: false, webSocket: true },
+      app(),
+    );
+    expect(existsSync(module)).toBe(true);
+
+    rmSync(dir, { recursive: true, force: true });
+    cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+    iosGenerator.configure(dir, app(), dir);
+    iosGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: true, secureRandom: true, webSocket: false },
+      app(),
+    );
+    expect(existsSync(module)).toBe(false);
+    // The crypto module beside it stays.
+    expect(existsSync(path.join(dir, IOS_CRYPTO_SOURCE))).toBe(true);
+    const source = readFileSync(
+      path.join(TEMPLATES_DIR, 'ios', IOS_WEBSOCKET_SOURCE),
+      'utf8',
+    );
+    expect(source).toContain('@objc(AngularLynxWebSocketModule)');
+    expect(source).toContain('"AngularLynxWebSocket"');
+    expect(source).toContain('"angularLynxWebSocket"');
+    // A received message of any size, where a task's default fails one
+    // over 1 MB.
+    expect(source).toContain('maximumMessageSize = Int.max');
+    const controller = readFileSync(
+      path.join(dir, 'App/LynxViewController.swift'),
+      'utf8',
+    );
+    expect(controller).toContain(
+      'NSClassFromString("AngularLynxWebSocketModule")',
+    );
+    expect(controller).not.toContain('WebSocketModule.self');
+  });
+
   it('keeps the crypto module only in an app that calls getRandomValues', () => {
     const module = path.join(dir, IOS_CRYPTO_SOURCE);
     // In the template, so a renamed file can't stay in every app unnoticed.
@@ -584,7 +627,7 @@ describe('iosGenerator', () => {
     iosGenerator.configure(dir, app(), dir);
     iosGenerator.leaveOut(
       dir,
-      { canvas: false, webgl: false, secureRandom: true },
+      { canvas: false, webgl: false, secureRandom: true, webSocket: true },
       app(),
     );
     expect(existsSync(module)).toBe(true);
@@ -595,7 +638,7 @@ describe('iosGenerator', () => {
     iosGenerator.configure(dir, app(), dir);
     iosGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: false },
+      { canvas: true, webgl: true, secureRandom: false, webSocket: false },
       app(),
     );
     expect(existsSync(module)).toBe(false);
@@ -679,7 +722,7 @@ describe('iosGenerator', () => {
       iosGenerator.configure(dir, resolved, dir);
       iosGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
       return existsSync(path.join(dir, IOS_STORE_REVIEW_SOURCE));
@@ -706,7 +749,7 @@ describe('iosGenerator', () => {
       iosGenerator.configure(dir, resolved, dir);
       iosGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
       return existsSync(path.join(dir, IOS_TRACKING_SOURCE));
@@ -738,7 +781,7 @@ describe('iosGenerator', () => {
       iosGenerator.configure(dir, resolved, dir);
       iosGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
       return existsSync(path.join(dir, IOS_CALENDAR_SOURCE));
@@ -767,7 +810,7 @@ describe('iosGenerator', () => {
       iosGenerator.configure(dir, resolved, dir);
       iosGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
       return {
@@ -815,7 +858,7 @@ describe('iosGenerator', () => {
       iosGenerator.configure(dir, resolved, dir);
       iosGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
       return {
@@ -853,7 +896,7 @@ describe('iosGenerator', () => {
       iosGenerator.configure(dir, resolved, dir);
       iosGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
       return readFileSync(path.join(dir, IOS_IMAGE_PICKER_SOURCE), 'utf8');
@@ -881,7 +924,7 @@ describe('iosGenerator', () => {
       iosGenerator.configure(dir, resolved, dir);
       iosGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
       return {
@@ -915,7 +958,7 @@ describe('iosGenerator', () => {
       iosGenerator.configure(dir, resolved, dir);
       iosGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
       return {
@@ -960,7 +1003,7 @@ describe('iosGenerator', () => {
       iosGenerator.configure(dir, resolved, dir);
       iosGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
       const module = path.join(dir, IOS_WIFI_SOURCE);
@@ -1009,7 +1052,7 @@ describe('iosGenerator', () => {
       iosGenerator.configure(dir, resolved, dir);
       iosGenerator.leaveOut(
         dir,
-        { canvas: true, webgl: true, secureRandom: true },
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
       return {
@@ -1394,7 +1437,7 @@ describe('iosGenerator and biometrics', () => {
     iosGenerator.configure(dir, withBiometrics, dir);
     iosGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       withBiometrics,
     );
     for (const file of IOS_BIOMETRICS_SOURCES) {
@@ -1409,7 +1452,7 @@ describe('iosGenerator and biometrics', () => {
     iosGenerator.configure(dir, app(), dir);
     iosGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       app(),
     );
     for (const file of IOS_BIOMETRICS_SOURCES) {
@@ -1445,7 +1488,7 @@ describe('iosGenerator and the file picker', () => {
     iosGenerator.configure(dir, withFiles, dir);
     iosGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       withFiles,
     );
     for (const file of IOS_FILE_PICKER_SOURCES) {
@@ -1462,7 +1505,7 @@ describe('iosGenerator and the file picker', () => {
     iosGenerator.configure(dir, app(), dir);
     iosGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       app(),
     );
     for (const file of IOS_FILE_PICKER_SOURCES) {
@@ -1546,7 +1589,7 @@ describe('iosGenerator.leaveOut', () => {
     const before = project();
     iosGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       app(),
     );
     expect(project()).toBe(before);
@@ -1559,7 +1602,7 @@ describe('iosGenerator.leaveOut', () => {
     expect(project()).toContain('libEGL.xcframework');
     iosGenerator.leaveOut(
       dir,
-      { canvas: false, webgl: false, secureRandom: true },
+      { canvas: false, webgl: false, secureRandom: true, webSocket: true },
       app(),
     );
     for (const file of IOS_CANVAS_SOURCES) {
@@ -1575,7 +1618,7 @@ describe('iosGenerator.leaveOut', () => {
     // no file left may import their headers, or the shell wouldn't build.
     iosGenerator.leaveOut(
       dir,
-      { canvas: false, webgl: false, secureRandom: true },
+      { canvas: false, webgl: false, secureRandom: true, webSocket: true },
       app(),
     );
     const appDir = path.join(dir, 'App');
@@ -1598,7 +1641,7 @@ describe('iosGenerator.leaveOut for an app that draws only in 2D', () => {
     cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
     iosGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: false, secureRandom: true },
+      { canvas: true, webgl: false, secureRandom: true, webSocket: true },
       app(),
     );
   });
@@ -1869,7 +1912,7 @@ describe('the Share Extension', () => {
         iosGenerator.configure(dir, resolved, dir);
         iosGenerator.leaveOut(
           dir,
-          { canvas: webgl, webgl, secureRandom: true },
+          { canvas: webgl, webgl, secureRandom: true, webSocket: true },
           resolved,
         );
       };
@@ -1930,7 +1973,7 @@ describe('iosGenerator and the photo library', () => {
     iosGenerator.configure(dir, withSave, dir);
     iosGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       withSave,
     );
     for (const file of IOS_PHOTO_LIBRARY_SOURCES) {
@@ -1945,7 +1988,7 @@ describe('iosGenerator and the photo library', () => {
     iosGenerator.configure(dir, app(), dir);
     iosGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       app(),
     );
     for (const file of IOS_PHOTO_LIBRARY_SOURCES) {
@@ -1980,7 +2023,7 @@ describe('the privacy manifest', () => {
     iosGenerator.configure(dir, resolved, dir);
     iosGenerator.leaveOut(
       dir,
-      { canvas: true, webgl: true, secureRandom: true },
+      { canvas: true, webgl: true, secureRandom: true, webSocket: true },
       resolved,
     );
     return readFileSync(path.join(dir, IOS_PRIVACY_MANIFEST), 'utf8');
@@ -2110,7 +2153,7 @@ describe('the privacy manifest', () => {
     iosGenerator.configure(dir, resolved, dir);
     iosGenerator.leaveOut(
       dir,
-      { canvas: false, webgl: false, secureRandom: false },
+      { canvas: false, webgl: false, secureRandom: false, webSocket: false },
       resolved,
     );
     expect(

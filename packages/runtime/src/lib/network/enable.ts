@@ -8,6 +8,7 @@ import {
   installReadableStream,
   installTextDecoder,
   installTextEncoder,
+  installWebSocket,
   installXMLHttpRequest,
 } from './index';
 
@@ -109,4 +110,21 @@ export const ɵenableReadableStream = (): void => {
 export const ɵenableBlob = (): void => {
   if (__WEB__ || !isMainThread()) return;
   installBlob(globalThis as unknown as Record<string, unknown>);
+};
+
+/**
+ * Gives Lynx's main thread `WebSocket`, over the shells'
+ * `AngularLynxWebSocket` module, and the `Blob` a binary message is
+ * (installWebSocket()).
+ *
+ * Apps don't call this: the build plugin calls it at the top of every
+ * main-thread module that names `WebSocket`, such as rxjs's
+ * `WebSocketSubject`, which `webSocket()` makes (see ɵenableFetch()). The
+ * plugin also keeps the module in the shells of only those apps
+ * (native-features.ts). The background thread gets none: nothing of the
+ * app's runs there.
+ */
+export const ɵenableWebSocket = (): void => {
+  if (__WEB__ || !isMainThread()) return;
+  installWebSocket(globalThis as unknown as Record<string, unknown>);
 };

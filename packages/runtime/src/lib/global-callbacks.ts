@@ -1,5 +1,9 @@
 import { ReplaySubject } from 'rxjs';
 import {
+  afterBackgroundModulesLoad,
+  describeBackgroundModuleOf,
+} from './background-modules';
+import {
   applyGlobalDataUpdate,
   applyInitDataUpdate,
 } from './data-flow/host-updates';
@@ -21,11 +25,18 @@ import { MAY_BE_TESTING, testingEnvironment } from './testing-environment';
  * which a cross-thread call sends back as its error: resolving `undefined`
  * would hide an ID that differs between the threads, such as a worklet
  * defined inside a function instead of at module level.
+ *
+ * The ID is a hash, so the error also names the file that defines it when the
+ * background entry loaded that file, and says whether it failed to load there
+ * (issue #1169): a module that throws on the background thread leaves its
+ * functions unregistered, and the hash alone pointed nowhere near the cause.
  */
 const callWorklet = (id: string, args: unknown[], kind: string): unknown => {
   const fn = __workletMap[id];
   if (!fn) {
-    throw new Error(`[angular-lynx] ${kind} not found: ${id}`);
+    throw new Error(
+      `[angular-lynx] ${kind} not found: ${id}.${describeBackgroundModuleOf(id)}`,
+    );
   }
   return fn(...args);
 };
@@ -308,13 +319,18 @@ const listenForCalls = (context: ThreadContext): void => {
     // replying. The reply goes out on the context the call came in on, not
     // `lynx`'s at that moment: in the testing library's environment, `lynx`
     // is the main thread's again by the time an async function settles.
+    // After the background entry's modules load (background-modules.ts):
+    // the function, and any MainThreadRef among the arguments, may be defined
+    // in one that hasn't run yet.
     answerCall(
       resolveId,
       () =>
-        callWorklet(
-          worklet._wkltId,
-          params.map(restoreRefs),
-          'Background function',
+        afterBackgroundModulesLoad(() =>
+          callWorklet(
+            worklet._wkltId,
+            params.map(restoreRefs),
+            'Background function',
+          ),
         ),
       (data) => context.dispatchEvent({ type: RETURN_EVENT, data }),
     );

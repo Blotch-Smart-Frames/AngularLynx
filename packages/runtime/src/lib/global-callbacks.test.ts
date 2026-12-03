@@ -848,6 +848,81 @@ describe('global-callbacks', () => {
       );
     });
 
+    // Issue #1169: the ID is a hash, so the error names the file the
+    // background entry loaded it from, and that the file failed to load.
+    it('names the file of a background function whose module failed to load', async () => {
+      const consoleError = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+      const fake = makeFakeJSContext();
+      await load({
+        mainThread: false,
+        lynx: { getCoreContext: () => fake.ctx },
+      });
+      const { ɵloadBackgroundModules } = await import('./background-modules');
+      ɵloadBackgroundModules([
+        [
+          '3f9a1c2b7d',
+          'src/app/b.ts',
+          () => Promise.reject(new Error('__CreateView is not defined')),
+        ],
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      const reply = await call(
+        fake,
+        'Lynx.Worklet.runOnBackground',
+        'Lynx.Worklet.BgFunctionCallRet',
+        '3f9a1c2b7d:0',
+        [],
+      );
+
+      expect(reply['error']).toContain(
+        "Background function not found: 3f9a1c2b7d:0. It's defined in src/app/b.ts, which failed to load on the background thread (Error: __CreateView is not defined)",
+      );
+      consoleError.mockRestore();
+    });
+
+    // The background entry's modules load in microtasks, and a call from
+    // the main thread can arrive before them.
+    it('answers a call that arrives before the module defining its function has loaded', async () => {
+      const fake = makeFakeJSContext();
+      await load({
+        mainThread: false,
+        lynx: { getCoreContext: () => fake.ctx },
+      });
+      const { ɵloadBackgroundModules } = await import('./background-modules');
+      let finishLoading!: () => void;
+      ɵloadBackgroundModules([
+        [
+          '3f9a1c2b7d',
+          'src/app/b.ts',
+          () =>
+            new Promise<void>((resolve) => {
+              finishLoading = () => {
+                (globalThis as any).registerWorklet(
+                  'background',
+                  '3f9a1c2b7d:0',
+                  (text: string) => `${text} back`,
+                );
+                resolve();
+              };
+            }),
+        ],
+      ]);
+
+      const reply = call(
+        fake,
+        'Lynx.Worklet.runOnBackground',
+        'Lynx.Worklet.BgFunctionCallRet',
+        '3f9a1c2b7d:0',
+        ['hi'],
+      );
+      finishLoading();
+
+      expect((await reply)['returnValue']).toBe('hi back');
+    });
+
     it('swallows a getCoreContext that throws during background listener setup', async () => {
       await expect(
         load({

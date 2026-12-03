@@ -493,5 +493,9 @@ export type {
   StackBottomBarDefault,
 } from './lib/router/stack/stack-chrome';
 export { bootstrapApplication, ɵstartBackgroundThread } from './lib/runtime';
+export {
+  ɵloadBackgroundModules,
+  type ɵBackgroundModule,
+} from './lib/background-modules';
 import './lib/types/runtime-types';
 import './lib/types/lynx';

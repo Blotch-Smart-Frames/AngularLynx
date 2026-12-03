@@ -138,10 +138,16 @@ describe('a build with file replacements', () => {
       }),
       // Stands in for @blotch/angular-lynx, which is built after this
       // package's tests run. The generated background entry imports
-      // ɵstartBackgroundThread from it, and a module-level backgroundFn()
-      // call puts its module in the background bundle.
+      // ɵstartBackgroundThread and ɵloadBackgroundModules from it, and a
+      // module-level backgroundFn() call puts its module in the background
+      // bundle.
       'app/src/runtime.ts': `export const backgroundFn = <T>(fn: T): T => fn;
 export const ɵstartBackgroundThread = (): void => {};
+export const ɵloadBackgroundModules = (
+  modules: ReadonlyArray<readonly [string, string, () => Promise<unknown>]>,
+): void => {
+  for (const [, , load] of modules) void load();
+};
 `,
       'app/src/main.ts': `import { readEnvironment } from './background';
 import { environment } from './environments/environment';

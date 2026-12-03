@@ -1,6 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { definesCrossThreadValues } from './cross-thread-transform.js';
+import {
+  definesCrossThreadValues,
+  keyForFile,
+  projectPath,
+} from './cross-thread-transform.js';
 
 const RUNTIME_MODULE = '@blotch/angular-lynx';
 
@@ -23,6 +27,11 @@ const RUNTIME_MODULE = '@blotch/angular-lynx';
  * (issue #84). The generated entry imports the runtime and the modules that
  * make those calls, and nothing else. They load at startup, so a background
  * function in a lazy route's file is there before the route is.
+ *
+ * Each module loads on its own (see {@link renderBackgroundEntry}), so one
+ * whose top-level code throws there, such as one importing a module that
+ * calls a main-thread-only element function, doesn't stop the others
+ * registering their functions (issue #1169).
  *
  * The modules are the app's own files, found in Angular's compiled output, and
  * the files of any installed package that depends on the runtime (see
@@ -99,7 +108,10 @@ export const createBackgroundEntries = ({
       }
       environmentFiles.add(file);
       if (!fs.existsSync(file)) {
-        writeIfChanged(file, renderBackgroundEntry({ modules: [] }));
+        writeIfChanged(
+          file,
+          renderBackgroundEntry({ modules: [], root: rootPath }),
+        );
       }
       return file;
     },
@@ -115,6 +127,7 @@ export const createBackgroundEntries = ({
       rebuilds.set(environmentName, rebuild);
       const contents = renderBackgroundEntry({
         modules: [...modules],
+        root: rootPath,
         rebuild: watch ? rebuild : undefined,
       });
       return [...(files.get(environmentName) ?? [])].filter((file) =>
@@ -127,7 +140,30 @@ export const createBackgroundEntries = ({
 /**
  * The background entry's source.
  *
- * @param options.modules - The files to import, in order.
+ * It starts the background thread, then hands each module to the runtime's
+ * `ɵloadBackgroundModules()` as an eager `import()`, with the key its
+ * cross-thread IDs start with and its path from the project. A static
+ * `import` can't be caught: when one module's top-level code (or an import's)
+ * threw on the background thread, such as a `__CreateView()` that only exists
+ * on the main thread, the modules after it never ran, so their background
+ * functions never registered, and `ɵstartBackgroundThread()` never ran either
+ * (issue #1169). Each `import()` settles on its own, so the runtime catches a
+ * module that throws, logs its path and why it's on the background thread, and
+ * names it when a call reaches one of its functions.
+ *
+ * `webpackMode: "eager"` keeps every module in the entry's chunk, as a static
+ * import did, and they still run in order, each in a microtask of its own.
+ * That's after the entry's own code, and a call from the main thread can
+ * arrive first, so the runtime holds calls until the modules have settled.
+ * `webpackExports: []` says
+ * the entry uses none of a module's exports, as a side-effect import said:
+ * without it, rspack keeps them all, and with them each component the module
+ * exports and Angular itself (the main-thread example's background bundle went
+ * from 55 kB to 148 kB).
+ *
+ * @param options.modules - The files to load, in order.
+ * @param options.root - The project root, which the files' keys and paths are
+ *   relative to, as the cross-thread transform's are.
  * @param options.rebuild - In a watch build, the number of compiles so far
  *   that rebuilt something. It's written into the entry so that every such
  *   compile changes the background bundle. The main thread doesn't run
@@ -140,9 +176,11 @@ export const createBackgroundEntries = ({
  */
 export const renderBackgroundEntry = ({
   modules,
+  root,
   rebuild,
 }: {
   modules: readonly string[];
+  root: string;
   rebuild?: number;
 }): string => {
   const lines = [
@@ -150,11 +188,25 @@ export const renderBackgroundEntry = ({
     '// @blotch/rsbuild-plugin-angular-lynx (see background-entry.ts there).',
     '// Angular runs on the main thread only, so the background thread loads the',
     '// runtime and the modules that call backgroundFn(), createMainThreadRef()',
-    '// or new MainThreadRef() at module level.',
-    `import { ɵstartBackgroundThread } from '${RUNTIME_MODULE}';`,
-    ...modules.map((file) => `import ${JSON.stringify(file)};`),
-    'ɵstartBackgroundThread();',
+    '// or new MainThreadRef() at module level, each on its own.',
   ];
+  if (modules.length === 0) {
+    lines.push(
+      `import { ɵstartBackgroundThread } from '${RUNTIME_MODULE}';`,
+      'ɵstartBackgroundThread();',
+    );
+  } else {
+    lines.push(
+      `import { ɵloadBackgroundModules, ɵstartBackgroundThread } from '${RUNTIME_MODULE}';`,
+      'ɵstartBackgroundThread();',
+      'ɵloadBackgroundModules([',
+      ...modules.map(
+        (file) =>
+          `  [${JSON.stringify(keyForFile(file, root))}, ${JSON.stringify(projectPath(file, root))}, () => import(/* webpackMode: "eager", webpackExports: [] */ ${JSON.stringify(file)})],`,
+      ),
+      ']);',
+    );
+  }
   if (rebuild !== undefined) {
     lines.push(`// Rebuild ${rebuild}`);
   }

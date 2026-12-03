@@ -65,6 +65,8 @@ The background thread finds a function by ID, so both threads must give it the s
 
 The plugin finds those files and writes the background entry to import them (`background-entry.ts`). It looks in Angular's compiled output, and in installed packages that depend on `@blotch/angular-lynx`.
 
+Each file loads on its own. A file whose top-level code, or an import's, throws on the background thread, such as one calling a main-thread-only element function, is logged with its path and the cause, and the other files still register their functions. A call to one of its functions fails with an error naming the file.
+
 A file the main thread loads lazily, such as a lazy route's, loads at startup on the background thread. So its functions are registered before the route opens.
 
 ## How Renderer2 maps onto Lynx

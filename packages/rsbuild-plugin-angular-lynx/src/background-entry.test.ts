@@ -7,6 +7,7 @@ import {
   findLibraryBackgroundModules,
   renderBackgroundEntry,
 } from './background-entry.js';
+import { keyForFile } from './cross-thread-transform.js';
 
 const BACKGROUND_FN = `import { backgroundFn } from '@blotch/angular-lynx';\nexport const echo = backgroundFn((text) => text);\n`;
 const PLAIN = 'export const x = 1;\n';
@@ -38,19 +39,34 @@ const write = (dir: string, files: Record<string, unknown>): void => {
 };
 
 describe('renderBackgroundEntry', () => {
-  it('imports the runtime and the modules, then starts the background thread', () => {
-    const source = renderBackgroundEntry({ modules: ['/a.ts', '/b.mjs'] });
+  it('starts the background thread, then loads each module on its own, with its key and path', () => {
+    const source = renderBackgroundEntry({
+      modules: ['/app/src/a.ts', '/app/node_modules/lib/b.mjs'],
+      root: '/app',
+    });
 
     expect(source).toContain(
-      'import { ɵstartBackgroundThread } from \'@blotch/angular-lynx\';\nimport "/a.ts";\nimport "/b.mjs";\nɵstartBackgroundThread();\n',
+      `import { ɵloadBackgroundModules, ɵstartBackgroundThread } from '@blotch/angular-lynx';
+ɵstartBackgroundThread();
+ɵloadBackgroundModules([
+  ["${keyForFile('/app/src/a.ts', '/app')}", "src/a.ts", () => import(/* webpackMode: "eager", webpackExports: [] */ "/app/src/a.ts")],
+  ["${keyForFile('/app/node_modules/lib/b.mjs', '/app')}", "node_modules/lib/b.mjs", () => import(/* webpackMode: "eager", webpackExports: [] */ "/app/node_modules/lib/b.mjs")],
+]);
+`,
     );
     expect(source).not.toContain('Rebuild');
   });
 
-  it('ends with the rebuild count in a watch build', () => {
-    expect(renderBackgroundEntry({ modules: [], rebuild: 0 })).toMatch(
-      /\/\/ Rebuild 0\n$/,
+  it('only starts the background thread without modules', () => {
+    expect(renderBackgroundEntry({ modules: [], root: '/app' })).toMatch(
+      /\nimport \{ ɵstartBackgroundThread \} from '@blotch\/angular-lynx';\nɵstartBackgroundThread\(\);\n$/,
     );
+  });
+
+  it('ends with the rebuild count in a watch build', () => {
+    expect(
+      renderBackgroundEntry({ modules: [], root: '/app', rebuild: 0 }),
+    ).toMatch(/\/\/ Rebuild 0\n$/);
   });
 });
 
@@ -73,7 +89,7 @@ describe('createBackgroundEntries', () => {
 
     expect(file).toBe(entryFile('lynx', 'main'));
     expect(fs.readFileSync(file, 'utf8')).toBe(
-      renderBackgroundEntry({ modules: [] }),
+      renderBackgroundEntry({ modules: [], root }),
     );
     expect(entries.fileFor('web', 'main')).toBe(entryFile('web', 'main'));
     expect(entries.isEntryFile(file)).toBe(true);
@@ -117,6 +133,7 @@ describe('createBackgroundEntries', () => {
     expect(fs.readFileSync(main, 'utf8')).toBe(
       renderBackgroundEntry({
         modules: ['/lib/fesm2022/lib.mjs', '/app/a.ts', '/app/b.ts'],
+        root,
       }),
     );
     expect(entries.isBackgroundModule('/app/a.ts')).toBe(true);

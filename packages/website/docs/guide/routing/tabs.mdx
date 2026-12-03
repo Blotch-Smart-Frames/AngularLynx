@@ -33,7 +33,7 @@ So a `<canvas>` sets up its WebGL context again, and a `<webview>` loads its pag
 ## How it works
 
 - **Each route under it is a tab.**
-- **It's a router outlet,** with `<router-outlet>`'s inputs and outputs. It works with child routes, guards, resolvers, lazy routes and `withComponentInputBinding()`.
+- **It's a router outlet,** with `<router-outlet>`'s inputs and outputs. It works with child routes, guards, resolvers, lazy routes, `withComponentInputBinding()`, route `resources` and [route error boundaries](#when-a-tab-fails).
 - **The tab bar and the dock drive it** as they drive `<router-outlet>`.
 - **The first visit builds a tab, and switching away keeps it.**
 - **The tab you leave is hidden:** out of sight, out of screen readers' reach, and out of the way of taps.
@@ -108,6 +108,21 @@ The outlet builds the tabs of the routes beside the one shown that have:
 - a component, or children that start with the tab's component on `''`
 
 It doesn't build a tab it doesn't keep. In development, it warns in the console of a tab it's asked for and can't build.
+
+## When a tab fails
+
+With Angular's [route error boundaries](/guide/error-handling#show-an-error-screen-for-a-route), a tab that throws shows its route's error component in its place:
+
+```typescript title="src/app/app.config.ts"
+provideRouter(
+  routes,
+  withErrorBoundaries({ defaultErrorComponent: ScreenError }),
+);
+```
+
+- **A tab showing its error component isn't kept.** Switching back to it builds it again, as `<router-outlet>` does.
+- **A hidden tab keeps running, so it can fail too.** Its error component waits there, and the tab is built again when you switch back to it.
+- **A tab that fails as it's [built ahead](#build-tabs-ahead)** is left out, and its error goes to the app's `ErrorHandler`: you haven't gone to it. Once it's built, the boundary catches its errors as it does a tab you've shown.
 
 ## Good to know
 

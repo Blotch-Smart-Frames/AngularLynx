@@ -1,9 +1,11 @@
 import {
   type ComponentRef,
   type EnvironmentInjector,
+  type ErrorDetails,
   type InjectOptions,
   type OnDestroy,
   type ProviderToken,
+  type Type,
   ApplicationRef,
   ChangeDetectorRef,
   Component,
@@ -40,12 +42,17 @@ import type { StackNavigationInfo } from '../stack/stack-change';
 import { LynxStackPage } from '../stack/stack-page';
 import {
   type InputBinder,
+  type OnError,
   ScreenContexts,
   afterRouterPass,
   binderOf,
+  boundaryOf,
+  catchOnScreen,
+  createCaught,
   leaveRoutes,
   onHiddenPage,
   urlOf,
+  warnOfMissingBoundary,
 } from '../routed-outlet';
 import { type RoutedAhead, routeAhead } from './route-ahead';
 import { LynxTabPage, setTabActive } from './tab-page';
@@ -57,11 +64,26 @@ type Tab = {
    * route of the outlet is one tab.
    */
   readonly config: Route;
-  readonly ref: ComponentRef<unknown>;
+  /**
+   * The routed component, or the route's error component in its place (see
+   * `failed`).
+   */
+  ref: ComponentRef<unknown>;
+  /**
+   * Whether `ref` is the route's error component (`withErrorBoundaries()`),
+   * which the router's error boundary put in place of the routed component
+   * that threw (see LynxTabOutlet's #failOver).
+   */
+  failed: boolean;
   /** What the component injects as its ActivatedRoute (see live-route.ts). */
   readonly live: LiveRoute;
   /** The route the router activated it with last. */
   route: ActivatedRoute;
+  /**
+   * The injector the tab's component was created with, which an error
+   * component in its place is created with too.
+   */
+  readonly environmentInjector: EnvironmentInjector;
   /** The view that holds the component's host, which hides the tab. */
   readonly frame: unknown;
   /**
@@ -126,6 +148,12 @@ let resumeOf: (
   route: ActivatedRouteSnapshot,
   state: RouterStateSnapshot,
 ) => true | RedirectCommand;
+
+/**
+ * A tab being built ahead (see `prebuild`) while its first check runs, and
+ * the error that check threw, if it did (see LynxTabOutlet's #caught).
+ */
+type BuildingAhead = { readonly tab: Tab; failed: boolean; error?: unknown };
 
 /** Whether an outlet's constructor has assigned resumeOf. */
 let accessorsSet = false;
@@ -325,6 +353,16 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
    */
   readonly prebuild = input<readonly string[] | undefined>(undefined);
 
+  /**
+   * Whether the tab shown shows its route's error component
+   * (`withErrorBoundaries()`) in place of the routed component, which threw,
+   * as RouterOutlet's says of its own component. The router reads it: it
+   * builds the route's component again rather than keep the error component,
+   * and the input binder leaves the error component's `error` input to the
+   * boundary.
+   */
+  isErrorComponentActive = false;
+
   readonly #renderer = inject(Renderer2);
   readonly #host = inject(ElementRef).nativeElement as unknown;
   readonly #tabs = inject(ViewContainerRef);
@@ -372,6 +410,8 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
   #buildingAhead = false;
   /** The warnings given of tabs it can't build ahead, each given once. */
   readonly #warned = new Set<string>();
+  /** The tab being built ahead, while its first check runs. */
+  #checkingAhead: BuildingAhead | null = null;
 
   /**
    * Keeps the URL of the tab shown, for where to go back to (see #resume),
@@ -457,9 +497,15 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
     }
     const component = route.snapshot.component;
     if (!component) throw new Error('The route has no component to show');
+    warnOfMissingBoundary(this, route);
     this.#parked = false;
     const kept = this.#kept.get(tabOf(route).routeConfig!);
-    if (kept) {
+    // A tab showing its route's error component (it threw while hidden) is
+    // built again, as RouterOutlet builds a route's component each time the
+    // router activates the route, and never keeps an error component.
+    if (kept?.failed) {
+      this.#remove(kept);
+    } else if (kept) {
       // Back to a tab it kept: it shows as it was, and its outlets register
       // again, for the router to come back to them.
       kept.route = route;
@@ -471,19 +517,26 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
     const tabPage = new LynxTabPage();
     const live = liveRoute(route);
     const contexts = this.#screenContexts();
-    const injector = new TabInjector(
-      live.route,
-      contexts,
-      this.#tabs.injector,
-      this.routerOutletData,
-      tabPage,
-    ) as unknown as Injector;
-    const ref = this.#tabs.createComponent(component, {
-      index: this.#tabs.length,
-      injector,
+    const injector = this.#tabInjector(live, contexts, tabPage);
+    const built = this.#build(
+      route,
       environmentInjector,
-    });
-    const tab = this.#addTab(ref, route, live, tabPage, contexts);
+      injector,
+      contexts,
+      component,
+    );
+    // The router's error boundary only redirected (a RedirectCommand the
+    // component threw): no tab, for where it goes.
+    if (!built) return;
+    const tab = this.#addTab(
+      built.ref,
+      route,
+      live,
+      tabPage,
+      contexts,
+      environmentInjector,
+    );
+    tab.failed = built.failed;
     // Its elements are made, but its bindings, `@if` and `@for` are only
     // drawn by the app's next check: a flush before then (the runtime's
     // settle flush, a microtask after the elements are made) drew the tab
@@ -504,8 +557,12 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
     // comes back.
     tab.contexts.hide();
     this.#active = null;
+    this.isErrorComponentActive = false;
     setTabActive(tab.tabPage, false);
-    if (this.#keeps(tab)) {
+    // Not a tab showing its route's error component, which the router
+    // builds again as it comes back, as RouterOutlet does (route reuse
+    // doesn't keep an error component either).
+    if (this.#keeps(tab) && !tab.failed) {
       // It stays on screen while the router builds the next tab, in this
       // same pass, and hides once that tab is in place (see #putAway).
       // Hidden first, the screen showed neither tab, with nothing but the
@@ -518,7 +575,9 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
     } else {
       this.#remove(tab);
     }
-    this.deactivateEvents.emit(tab.ref.instance);
+    // As RouterOutlet does, only for the component it said was activated:
+    // not for the route's error component in its place.
+    if (!tab.failed) this.deactivateEvents.emit(tab.ref.instance);
     // The router activates the next tab straight after, in the same pass.
     // If it doesn't, it left the outlet's route, and the tabs go, unless the
     // page or tab the outlet is on went out of view: then they stay for when
@@ -557,6 +616,7 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
       contexts: tab.contexts,
     });
     this.#active = null;
+    this.isErrorComponentActive = false;
     setTabActive(tab.tabPage, false);
     this.detachEvents.emit(tab.ref.instance);
     return tab.ref;
@@ -573,6 +633,9 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
       live,
       detached?.tabPage ?? new LynxTabPage(),
       detached?.contexts ?? this.#screenContexts(),
+      // The injector the router would activate the route with, which an
+      // error component in the component's place is created with.
+      this.#contexts.getOrCreateContext(this.name).injector,
     );
     this.#activate(tab);
     this.attachEvents.emit(ref.instance);
@@ -613,6 +676,7 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
     live: LiveRoute,
     tabPage: LynxTabPage,
     contexts: ScreenContexts,
+    environmentInjector: EnvironmentInjector,
   ): Tab {
     const frame = this.#renderer.createElement('view') as unknown;
     this.#ownView(frame);
@@ -633,8 +697,10 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
       // Every route an outlet shows has one: only the root's doesn't.
       config: tabOf(route).routeConfig!,
       ref,
+      failed: false,
       live,
       route,
+      environmentInjector,
       frame,
       contexts,
       tabPage,
@@ -842,21 +908,25 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
     // they find as they register.
     const contexts = this.#screenContexts(false);
     contexts.onOutletReAttached(children.onOutletDeactivated());
-    const ref = this.#tabs.createComponent(component, {
-      index: this.#tabs.length,
-      injector: new TabInjector(
-        live.route,
-        contexts,
-        this.#tabs.injector,
-        this.routerOutletData,
-        tabPage,
-      ) as unknown as Injector,
-      environmentInjector: injector,
-    });
-    const tab = this.#addTab(ref, route, live, tabPage, contexts);
+    // With the router's error boundary, which the tab has once it's built,
+    // as a tab the router builds does (see #caught).
+    const ref = createCaught(
+      boundaryOf(this),
+      (onError) =>
+        this.#tabs.createComponent(component, {
+          index: this.#tabs.length,
+          injector: this.#tabInjector(live, contexts, tabPage),
+          environmentInjector: injector,
+          onError,
+        }),
+      (made, error, details) => this.#caught(made, error, details),
+    );
+    const tab = this.#addTab(ref, route, live, tabPage, contexts, injector);
     // Where the tab is: a tab bar's item goes there as it is (see #resume).
     tab.url = url;
     this.#hide(tab);
+    const checking: BuildingAhead = { tab, failed: false };
+    this.#checkingAhead = checking;
     try {
       this.#bindAhead(tab);
       // Now, rather than in the app's next check with whatever else it has:
@@ -864,10 +934,16 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
       // they register.
       ref.changeDetectorRef.detectChanges();
     } catch (error) {
+      checking.failed = true;
+      checking.error = error;
+    } finally {
+      this.#checkingAhead = null;
+    }
+    if (checking.failed) {
       // As a tab the router fails to build: it isn't there, and the error
       // goes where the app's errors go.
       this.#remove(tab);
-      this.#errors.handleError(error);
+      this.#errors.handleError(checking.error);
       return;
     }
     // The router left the tab's outlets, as it leaves those of a tab another
@@ -899,6 +975,9 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
    */
   #activate(tab: Tab): void {
     this.#active = tab;
+    // Before the input binder binds the tab, which leaves an error
+    // component's `error` input alone.
+    this.isErrorComponentActive = tab.failed;
     if (tab.drawn) {
       this.#show(tab);
     } else {
@@ -917,7 +996,9 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
       this,
       this.#tabs.injector,
     );
-    this.activateEvents.emit(tab.ref.instance);
+    // As RouterOutlet does, not for the route's error component in the
+    // place of a component that threw as it was made.
+    if (!tab.failed) this.activateEvents.emit(tab.ref.instance);
   }
 
   /**
@@ -1016,6 +1097,140 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
 
   get #binder(): InputBinder | null {
     return binderOf(this);
+  }
+
+  /**
+   * The injector a tab's components get (see TabInjector).
+   */
+  #tabInjector(
+    live: LiveRoute,
+    contexts: ScreenContexts,
+    tabPage: LynxTabPage,
+  ): Injector {
+    return new TabInjector(
+      live.route,
+      contexts,
+      this.#tabs.injector,
+      this.routerOutletData,
+      tabPage,
+    ) as unknown as Injector;
+  }
+
+  // --- Error boundaries -------------------------------------------------------
+
+  /**
+   * Makes a tab's component. With the router's error boundary
+   * (`withErrorBoundaries()`), as RouterOutlet does, the component is made
+   * with what hands the errors it throws later to the boundary (see
+   * #caught), and one it throws as it's made goes to the boundary now: the
+   * tab shows the route's error component instead (`failed`), or there's no
+   * tab (null) if the boundary only redirected.
+   */
+  #build(
+    route: ActivatedRoute,
+    environmentInjector: EnvironmentInjector,
+    injector: Injector,
+    contexts: ScreenContexts,
+    component: Type<unknown>,
+  ): { ref: ComponentRef<unknown>; failed: boolean } | null {
+    const boundary = boundaryOf(this);
+    const create = (
+      type: Type<unknown>,
+      onError: OnError | undefined,
+    ): ComponentRef<unknown> =>
+      this.#tabs.createComponent(type, {
+        index: this.#tabs.length,
+        injector,
+        environmentInjector,
+        onError,
+      });
+    try {
+      const ref = createCaught(
+        boundary,
+        (onError) => create(component, onError),
+        (made, error, details) => this.#caught(made, error, details),
+      );
+      return { ref, failed: false };
+    } catch (error) {
+      if (!boundary) throw error;
+      const shown = catchOnScreen(boundary, error, undefined, {
+        route,
+        environmentInjector,
+        contexts,
+        // Nothing was made.
+        destroy: () => {},
+        create,
+      });
+      return shown && { ref: shown, failed: true };
+    }
+  }
+
+  /**
+   * A tab's component threw as it was checked: the router's error boundary
+   * puts the route's error component in its place (see #failOver). A tab
+   * being built ahead keeps it for #addAhead, which doesn't keep the tab, as
+   * a tab built ahead isn't one the app went to. A component the outlet
+   * doesn't have any more throws it on, to the next boundary out, as an
+   * outlet without one does.
+   */
+  #caught(
+    ref: ComponentRef<unknown> | null,
+    error: Error,
+    details: ErrorDetails,
+  ): void {
+    const tab = [...this.#kept.values()].find(
+      (candidate) => candidate.ref === ref,
+    );
+    if (!tab) throw error;
+    const checking = this.#checkingAhead;
+    if (checking?.tab === tab) {
+      checking.failed = true;
+      checking.error = error;
+      return;
+    }
+    this.#failOver(tab, error, details);
+  }
+
+  /**
+   * Has the router's error boundary put the route's error component in the
+   * place of a tab's component, which threw as it was checked, as it does in
+   * RouterOutlet: in the tab's frame. A hidden tab, which is alive and
+   * checked too, can throw: it's put right as it is, and the router, which
+   * isn't on it, isn't told; it builds the tab again as it comes back to it.
+   */
+  #failOver(tab: Tab, error: Error, details: ErrorDetails): void {
+    const active = tab === this.#active;
+    catchOnScreen(boundaryOf(this)!, error, details, {
+      route: tab.route,
+      environmentInjector: tab.environmentInjector,
+      contexts: tab.contexts,
+      destroy: () => {
+        const failed = tab.ref;
+        if (active) this.#binder?.unsubscribeFromRouteData(this);
+        failed.destroy();
+        if (active) this.deactivateEvents.emit(failed.instance);
+      },
+      create: (component, onError) => {
+        const ref = this.#tabs.createComponent(component, {
+          index: this.#tabs.length,
+          injector: this.#tabInjector(tab.live, tab.contexts, tab.tabPage),
+          environmentInjector: tab.environmentInjector,
+          onError,
+        });
+        this.#renderer.appendChild(tab.frame, ref.location.nativeElement);
+        tab.ref = ref;
+        tab.failed = true;
+        if (active) {
+          this.isErrorComponentActive = true;
+          this.#binder?.bindActivatedRouteToOutletComponent(
+            this,
+            this.#tabs.injector,
+          );
+        }
+        this.#changes.markForCheck();
+        return ref;
+      },
+    });
   }
 
   /**

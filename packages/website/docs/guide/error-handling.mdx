@@ -1,6 +1,6 @@
 # Handling errors
 
-When your code throws, AngularLynx reports the error to Lynx and keeps it as text you can show. To keep one broken part from taking down a screen, wrap it in `@boundary` and show a fallback instead.
+When your code throws, AngularLynx reports the error to Lynx and keeps it as text you can show. To keep one broken part from taking down a screen, wrap it in `@boundary` and show a fallback instead. To keep a broken screen from taking down the app, give its route an error component.
 
 <Go example="error-handling" defaultFile="src/app/app.ts" />
 
@@ -110,6 +110,66 @@ export const appConfig: ApplicationConfig = {
 | Effects declared inside the boundary      |                                                                                  |
 | Lazily and dynamically created components |                                                                                  |
 
+## Show an error screen for a route
+
+Angular's **route error boundaries** replace a screen that throws with an error component, and leave the rest of the app working. Turn them on with `withErrorBoundaries()`:
+
+```typescript title="src/app/app.config.ts"
+import { inject } from '@angular/core';
+import {
+  withComponentInputBinding,
+  withErrorBoundaries,
+} from '@angular/router';
+import { LynxLogger, provideRouter } from '@blotch/angular-lynx';
+import { routes } from './app.routes';
+import { ScreenError } from './screen-error';
+
+// In appConfig's providers:
+provideRouter(
+  routes,
+  withComponentInputBinding(),
+  withErrorBoundaries({
+    defaultErrorComponent: ScreenError, // [!code highlight]
+    onError: (error) => inject(LynxLogger).error(error),
+  }),
+);
+```
+
+```typescript title="src/app/screen-error.ts"
+import { Component, input } from '@angular/core';
+import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-screen-error',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <view class="flex flex-1 flex-col items-center justify-center gap-2 p-6">
+      <text class="text-lg font-semibold">Something went wrong</text>
+      <text class="text-muted-foreground">{{ error()?.message }}</text>
+    </view>
+  `,
+})
+export class ScreenError {
+  readonly error = input<Error>(); // [!code highlight]
+}
+```
+
+A route can have its own, `{ path: 'orders/:id', component: Order, errorComponent: OrderError }`.
+
+:::warning Developer preview
+Route error boundaries need Angular 22.3 or newer, and they're a developer preview API.
+:::
+
+- **They work in every outlet:** `<router-outlet>`, [`<lynx-stack-outlet>`](/guide/routing/stack#when-a-screen-fails) and [`<lynx-tab-outlet>`](/guide/routing/tabs#when-a-tab-fails). The error component takes the screen's place: in a stack, it slides in as the screen would have, and Back or a swipe takes it away.
+- **They catch** what a screen throws as it's made (its constructor, `inject()`) and as it's checked (its template, lifecycle hooks, a `resource()` its template reads), as [`@boundary`](#contain-failures-with-boundary) does.
+- **`error`** is the caught error. With `withComponentInputBinding()`, the route's params and data go to the error component's other inputs too.
+- **Coming back to the route builds the screen again,** as on the web. That's true of a stack's screen you go back to, and of a tab you switch back to.
+- **A `RedirectCommand` the screen throws** navigates where it says.
+- **`onError`** hears of every error a route boundary catches. They don't reach the app's `ErrorHandler`, not even its `onViewError()`.
+- **An error there's no error component for** goes on to the `ErrorHandler`, as without boundaries. A screen that throws as it's made then fails the navigation.
+
+See [Error boundaries in routing](https://angular.dev/guide/routing/error-boundaries) on angular.dev for the rest.
+
 ## Report errors a boundary caught
 
 Angular passes caught errors to the app's `ErrorHandler` too, through its `onViewError()` method. `LynxErrorHandler` implements it:
@@ -153,3 +213,4 @@ Angular calls `onViewError()` synchronously, in the middle of rendering. Writing
 - [Testing patterns](/guide/testing/patterns#test-an-error-fallback): test a `@boundary` fallback.
 - [`LynxErrorHandler` API](/api/angular-lynx/errors-and-logging)
 - [Error boundaries with `@boundary`](https://angular.dev/guide/templates/error-boundaries) on angular.dev
+- [Error boundaries in routing](https://angular.dev/guide/routing/error-boundaries) on angular.dev

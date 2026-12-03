@@ -121,6 +121,13 @@ describe('changeFor', () => {
     expect(changeFor(navigation(['/notes', '/notes/3'], '/notes/3'))).toEqual({
       kind: 'replace',
     });
+    // The only page too: there's none under it to pop back to. The router
+    // activates the top page's route again when it shows the route's error
+    // component (withErrorBoundaries()), or when a page that threw left the
+    // stack as it was.
+    expect(changeFor(navigation(['/notes'], '/notes'))).toEqual({
+      kind: 'replace',
+    });
   });
 
   describe('the navigation info', () => {

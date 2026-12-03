@@ -75,8 +75,11 @@ export const changeFor = (navigation: StackNavigation): StackChange => {
   if (hint === 'push') return { kind: 'push', animated: true };
 
   const top = stack.at(-1)!;
-  // The nearest page under the top one with this URL, or -1.
-  const index = stack.lastIndexOf(url, stack.length - 2);
+  // The nearest page under the top one with this URL, or -1. Only with a
+  // page under it: lastIndexOf counts a negative start from the end, and
+  // would find the only page itself.
+  const index =
+    stack.length > 1 ? stack.lastIndexOf(url, stack.length - 2) : -1;
   if (index >= 0) return { kind: 'pop', index };
   if (hint === 'pop') return { kind: 'reset', animated: true };
   if (url === top) return { kind: 'replace' };

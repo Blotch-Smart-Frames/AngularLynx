@@ -51,6 +51,7 @@ A `RouterOutlet` that keeps a stack of screens and moves between them as iOS and
 - **While Reduce Motion is on,** a push or a pop cross-fades.
 - **A swipe goes back through the history,** to the entry before the top screen's, however many it added since. A guard that refuses brings the screen back.
 - **A screen pushed over the first takes the bottom bar away,** and says so through [`LynxStackChrome`](#lynxstackchrome). A route's `data: { bottomBar: 'visible' | 'hidden' }` says otherwise for its screen.
+- **With `withErrorBoundaries()`,** a screen that throws shows its route's error component in its frame, and `isErrorComponentActive` is `true` while the top screen does, as on `<router-outlet>`. Going back to the screen builds it again. See [When a screen fails](/guide/routing/stack#when-a-screen-fails).
 
 ### `StackNavigationInfo`
 

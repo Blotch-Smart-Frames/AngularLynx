@@ -25,14 +25,17 @@ import {
   ActivatedRoute,
   BaseRouteReuseStrategy,
   type DetachedRouteHandle,
+  NavigationError,
   type Params,
   ROUTER_OUTLET_DATA,
+  RedirectCommand,
   RouteReuseStrategy,
   Router,
   RouterOutlet,
   type Routes,
   provideRouter as provideAngularRouter,
   withComponentInputBinding,
+  withErrorBoundaries,
 } from '@angular/router';
 import {
   afterEach,
@@ -92,6 +95,83 @@ class Page implements OnDestroy {
 class InputPage {
   id?: string;
 }
+
+/**
+ * How the flaky pages behave: fine, throwing as they're made, or throwing
+ * as they're checked.
+ */
+const flakiness = signal<'fine' | 'made' | 'checked'>('fine');
+
+/** Every flaky page made. */
+const flaky: Flaky[] = [];
+
+/**
+ * A page that throws as it's made or checked, as `flakiness` says.
+ */
+@Component({ selector: 'test-flaky', template: '{{ label() }}' })
+class Flaky implements OnDestroy {
+  destroyed = false;
+
+  constructor() {
+    if (flakiness() === 'made') throw new Error('made');
+    flaky.push(this);
+  }
+
+  label(): string {
+    if (flakiness() === 'checked') throw new Error('checked');
+    return 'flaky';
+  }
+
+  ngOnDestroy(): void {
+    this.destroyed = true;
+  }
+}
+
+/**
+ * A page that redirects as it's made.
+ */
+@Component({ selector: 'test-redirects', template: 'never' })
+class Redirects {
+  constructor() {
+    throw new RedirectCommand(inject(Router).parseUrl('/notes'));
+  }
+}
+
+/** Every error page made. */
+const errorPages: ErrorPage[] = [];
+
+/**
+ * The error component, in the place of a page that threw.
+ */
+@Component({
+  selector: 'test-error-page',
+  template: 'error {{ id }}: {{ error?.message }}',
+  inputs: ['error', 'id'],
+})
+class ErrorPage implements OnDestroy {
+  error?: Error;
+  id?: string;
+  destroyed = false;
+
+  constructor() {
+    errorPages.push(this);
+  }
+
+  ngOnDestroy(): void {
+    this.destroyed = true;
+  }
+}
+
+/** The routes of the specs of error boundaries. */
+const BOUNDARY_ROUTES: Routes = [
+  { path: '', pathMatch: 'full', redirectTo: 'notes' },
+  { path: 'notes', component: Page },
+  { path: 'notes/:id', component: Page },
+  // Its own error component: the default one, as some specs have none.
+  { path: 'notes/:id/flaky', component: Flaky, errorComponent: ErrorPage },
+  { path: 'notes/:id/flaky/more', component: Page },
+  { path: 'notes/:id/redirects', component: Redirects },
+];
 
 /**
  * A page with an outlet of its own, for child routes.
@@ -297,6 +377,9 @@ describe('LynxStackOutlet', () => {
     made.length = 0;
     nests.length = 0;
     bars.length = 0;
+    flaky.length = 0;
+    errorPages.length = 0;
+    flakiness.set('fine');
     canLeave = true;
     vi.useFakeTimers({
       toFake: [
@@ -2103,6 +2186,312 @@ describe('LynxStackOutlet', () => {
       expect(loose.location.nativeElement.parentNode).toBeNull();
       await settle();
       loose.destroy();
+    });
+  });
+
+  describe('error boundaries', () => {
+    /** The app's `onError`, which the boundary calls. */
+    let onError: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      onError = vi.fn();
+    });
+
+    /**
+     * The router with error boundaries, the error page their default.
+     */
+    const boundaries = (
+      options: Parameters<typeof withErrorBoundaries>[0] = {
+        defaultErrorComponent: ErrorPage,
+      },
+      binding = true,
+    ) =>
+      provideRouter(
+        BOUNDARY_ROUTES,
+        withErrorBoundaries({ onError, ...options }),
+        ...(binding ? [withComponentInputBinding()] : []),
+      );
+
+    /**
+     * The stack at /notes/1, laid out, and what its outlet says.
+     */
+    const atNote = async (router = boundaries()) => {
+      const harness = await setup([], '/notes/1', router);
+      layOut(harness.host);
+      const outlet = outletOf(harness.fixture);
+      const events: string[] = [];
+      const name = (component: unknown) =>
+        (component as object).constructor.name.replace(/^_/, '');
+      outlet.activateEvents.subscribe((c) => events.push(`+${name(c)}`));
+      outlet.deactivateEvents.subscribe((c) => events.push(`-${name(c)}`));
+      /**
+       * Back through the history, as far as the router's navigation.
+       */
+      const back = async () => {
+        harness.location.back();
+        await vi.advanceTimersByTimeAsync(0);
+        harness.fixture.detectChanges();
+      };
+      started.length = 0;
+      return { ...harness, outlet, events, back };
+    };
+
+    it('pushes the error component for a page that throws as it is made, as it would have pushed the page', async () => {
+      flakiness.set('made');
+      const { go, frames, shown, settle, outlet, events } = await atNote();
+      await go('/notes/1/flaky');
+      await nextFrame();
+      // It slides in, as the page would have.
+      expect(moves()).toContainEqual({
+        transition: transitionOf(350),
+        transform: 'translateX(0px)',
+        opacity: '1',
+      });
+      await settle();
+      expect(frames()).toHaveLength(2);
+      expect(shown()).toEqual([frames()[1]]);
+      // The route's params bound to its inputs, and the error to `error`.
+      expect(frames()[1]!.textContent).toBe('error 1: made');
+      expect(outlet.isErrorComponentActive).toBe(true);
+      expect(outlet.component).toBe(errorPages[0]);
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'made' }),
+        undefined,
+      );
+      // The error component isn't the route's: it isn't activated, nor
+      // deactivated as the app leaves it.
+      expect(events).toEqual(['-Page']);
+      await go('/notes/1');
+      await settle();
+      expect(events).toEqual(['-Page', '+Page']);
+      expect(errorPages[0]!.destroyed).toBe(true);
+      expect(outlet.isErrorComponentActive).toBe(false);
+    });
+
+    it('puts the error component in the place of the top page that throws as it is checked', async () => {
+      const { go, frames, settle, outlet, events } = await atNote();
+      await go('/notes/1/flaky');
+      await settle();
+      const frame = frames()[1]!;
+      expect(frame.textContent).toBe('flaky');
+      flakiness.set('checked');
+      await settle();
+      await settle();
+      // In the page's frame, which keeps its place.
+      expect(frames()).toEqual([frames()[0], frame]);
+      expect(frame.textContent).toBe('error 1: checked');
+      expect(flaky[0]!.destroyed).toBe(true);
+      expect(outlet.isErrorComponentActive).toBe(true);
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'checked' }),
+        expect.objectContaining({ declarationType: Flaky }),
+      );
+      expect(events).toEqual(['-Page', '+Flaky', '-Flaky']);
+    });
+
+    it('puts it right without the input binder', async () => {
+      const { go, frames, settle, outlet } = await atNote(
+        boundaries(undefined, false),
+      );
+      await go('/notes/1/flaky');
+      await settle();
+      flakiness.set('checked');
+      await settle();
+      await settle();
+      expect(frames()[1]!.textContent).toBe('error : checked');
+      expect(outlet.isErrorComponentActive).toBe(true);
+    });
+
+    it('puts the error component in a covered page that throws, and builds the page again when the app comes back to it', async () => {
+      const { go, back, frames, shown, settle, outlet, router, events } =
+        await atNote();
+      await go('/notes/1/flaky');
+      await go('/notes/1/flaky/more');
+      await settle();
+      events.length = 0;
+      // The covered page is alive, and checked.
+      flakiness.set('checked');
+      await settle();
+      await settle();
+      // Only with the error: the router binds the inputs of the page it's
+      // on, and builds this one again before it shows it.
+      expect(frames()[1]!.textContent).toBe('error : checked');
+      expect(flaky[0]!.destroyed).toBe(true);
+      // The page on top stays as it is, and the router isn't told.
+      expect(shown()).toEqual([frames()[2]]);
+      expect(router.url).toBe('/notes/1/flaky/more');
+      expect(outlet.isErrorComponentActive).toBe(false);
+      expect(events).toEqual([]);
+      flakiness.set('fine');
+      await back();
+      await settle();
+      expect(frames()).toHaveLength(2);
+      expect(frames()[1]!.textContent).toBe('flaky');
+      expect(errorPages[0]!.destroyed).toBe(true);
+      expect(outlet.isErrorComponentActive).toBe(false);
+      expect(events).toEqual(['-Page', '+Flaky']);
+      expect(outlet.component).toBe(flaky[1]);
+    });
+
+    it('shows the error component again for a page that throws again as it is built again', async () => {
+      const { go, back, frames, settle, outlet } = await atNote();
+      await go('/notes/1/flaky');
+      await go('/notes/1/flaky/more');
+      await settle();
+      flakiness.set('checked');
+      await settle();
+      await settle();
+      flakiness.set('made');
+      await back();
+      await settle();
+      expect(frames()).toHaveLength(2);
+      expect(frames()[1]!.textContent).toBe('error 1: made');
+      expect(errorPages.map((page) => page.destroyed)).toEqual([true, false]);
+      expect(outlet.isErrorComponentActive).toBe(true);
+    });
+
+    it('builds the page again for a navigation that stays on its route', async () => {
+      flakiness.set('made');
+      const { go, frames, settle, outlet } = await atNote();
+      await go('/notes/1/flaky');
+      await settle();
+      flakiness.set('fine');
+      await go('/notes/1/flaky?again=1');
+      await settle();
+      expect(frames()).toHaveLength(2);
+      expect(frames()[1]!.textContent).toBe('flaky');
+      expect(outlet.isErrorComponentActive).toBe(false);
+    });
+
+    it('builds the only page again for a navigation that stays on its route', async () => {
+      flakiness.set('made');
+      const { go, frames, settle, outlet } = await atNote();
+      await go('/notes/1/flaky', { info: { stack: 'root' } });
+      await settle();
+      expect(frames()).toHaveLength(1);
+      flakiness.set('fine');
+      await go('/notes/1/flaky?again=1');
+      await settle();
+      expect(frames()).toHaveLength(1);
+      expect(frames()[0]!.textContent).toBe('flaky');
+      expect(outlet.isErrorComponentActive).toBe(false);
+    });
+
+    it('goes back from an error page with a swipe', async () => {
+      flakiness.set('made');
+      const { go, frames, settle, outlet } = await atNote();
+      await go('/notes/1/flaky');
+      await settle();
+      const top = frames()[1]!;
+      await drag(top.firstElementChild!, 100, 320, 100);
+      touch(top.firstElementChild!, 'touchend', 320);
+      await settle();
+      expect(frames()).toHaveLength(1);
+      expect(errorPages[0]!.destroyed).toBe(true);
+      expect(outlet.isErrorComponentActive).toBe(false);
+    });
+
+    it('builds the page under again as a swipe goes back to it', async () => {
+      const { go, frames, settle, outlet } = await atNote();
+      await go('/notes/1/flaky');
+      await go('/notes/1/flaky/more');
+      await settle();
+      flakiness.set('checked');
+      await settle();
+      await settle();
+      flakiness.set('fine');
+      const [, under, top] = frames();
+      await drag(top!.firstElementChild!, 100, 320, 100);
+      // The finger shows the page under as it is.
+      expect(under!.style.visibility).toBe('');
+      expect(under!.textContent).toBe('error : checked');
+      touch(top!.firstElementChild!, 'touchend', 320);
+      await settle();
+      expect(frames()).toEqual([frames()[0], under]);
+      expect(under!.textContent).toBe('flaky');
+      expect(outlet.isErrorComponentActive).toBe(false);
+    });
+
+    it('keeps the error component of a page whose route has none any more, and goes where its component redirects', async () => {
+      const { go, back, frames, settle, router } = await atNote(boundaries({}));
+      await go('/notes/1/flaky');
+      await go('/notes/1/flaky/more');
+      await settle();
+      flakiness.set('checked');
+      await settle();
+      await settle();
+      // The app's routes change: the page's component now redirects, and
+      // the boundary has no error component for it.
+      router.resetConfig(
+        BOUNDARY_ROUTES.map((route) =>
+          route.path === 'notes/:id/flaky'
+            ? { ...route, component: Redirects, errorComponent: undefined }
+            : route,
+        ),
+      );
+      await back();
+      // The error component stays, the page's now, until the router goes on.
+      expect(frames()[1]!.textContent).toBe('error 1: checked');
+      expect(errorPages[0]!.destroyed).toBe(false);
+      await settle();
+      expect(router.url).toBe('/notes');
+      expect(frames()).toHaveLength(1);
+    });
+
+    it('leaves the stack as it is for where a page that throws a RedirectCommand goes', async () => {
+      const { go, frames, settle, router, outlet } = await atNote(
+        boundaries({}),
+      );
+      await go('/notes/1/redirects');
+      await settle();
+      expect(router.url).toBe('/notes');
+      expect(frames()).toHaveLength(1);
+      expect(frames()[0]!.textContent).toBe('page');
+      expect(outlet.isErrorComponentActive).toBe(false);
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
+
+    it("fails the navigation to a page that throws as it's made, without error boundaries", async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      flakiness.set('made');
+      const { go, frames, settle, router } = await atNote(
+        provideRouter(BOUNDARY_ROUTES),
+      );
+      const failed = vi.fn();
+      router.events.subscribe((event) => {
+        if (event instanceof NavigationError) failed(event.error);
+      });
+      await go('/notes/1/flaky');
+      await settle();
+      expect(failed).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'made' }),
+      );
+      // Nothing, as in a <router-outlet>, which left its page for the one
+      // that failed.
+      expect(frames()).toHaveLength(0);
+      // The route's error component needs the boundaries, as RouterOutlet
+      // warns.
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(
+          "The route 'notes/:id/flaky' defines an 'errorComponent'",
+        ),
+      );
+      warn.mockRestore();
+    });
+
+    it('throws on what a page on its way off the screen throws', async () => {
+      const { go, back, frames, fixture, settle } = await atNote();
+      await go('/notes/1/flaky');
+      await settle();
+      await back();
+      // The page slides away, alive until it's off the screen.
+      expect(frames()).toHaveLength(2);
+      flakiness.set('checked');
+      expect(() => fixture.detectChanges()).toThrow('checked');
+      flakiness.set('fine');
+      await settle();
+      expect(frames()).toHaveLength(1);
+      expect(onError).not.toHaveBeenCalled();
     });
   });
 });

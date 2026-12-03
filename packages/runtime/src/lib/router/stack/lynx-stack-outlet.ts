@@ -2,6 +2,7 @@ import { Location, LocationStrategy } from '@angular/common';
 import {
   type ComponentRef,
   type EnvironmentInjector,
+  type ErrorDetails,
   type InjectOptions,
   type Injector,
   type OnDestroy,
@@ -54,10 +55,15 @@ import {
   ScreenContexts,
   afterRouterPass,
   binderOf,
+  boundaryOf,
+  catchOnScreen,
+  createCaught,
   onHiddenPage,
   pathOf,
   type InputBinder,
+  type OnError,
   urlOf,
+  warnOfMissingBoundary,
 } from '../routed-outlet';
 import { LynxTabPage } from '../tabs/tab-page';
 import { type LiveRoute, liveRoute } from './live-route';
@@ -118,11 +124,26 @@ type HostElement = FrameElement & MeasuredElement;
 
 /** A page in the stack: the routed component, and the frame it moves in. */
 type Page = {
-  readonly ref: ComponentRef<unknown>;
+  /**
+   * The routed component, or the route's error component in its place (see
+   * `failed`).
+   */
+  ref: ComponentRef<unknown>;
+  /**
+   * Whether `ref` is the route's error component (`withErrorBoundaries()`),
+   * which the router's error boundary put in place of the routed component
+   * that threw (see LynxStackOutlet's #failOver).
+   */
+  failed: boolean;
   /** What the component injects as its ActivatedRoute (see live-route.ts). */
   readonly live: LiveRoute;
   /** The route the router activated it with last. */
   route: ActivatedRoute;
+  /**
+   * The injector the router activated the route with last, which its
+   * components, and an error component in their place, are created with.
+   */
+  environmentInjector: EnvironmentInjector;
   /** The view the outlet moves, rounds and hides, holding the component's host. */
   readonly frame: FrameElement;
   /**
@@ -155,6 +176,17 @@ type Parked = {
    */
   readonly entries: ReadonlyMap<Page, HistoryEntry>;
 };
+
+/**
+ * Makes a page's routed component, with the injector the page gives it and,
+ * with the router's error boundary, what catches the errors it throws once
+ * it's made (see LynxStackOutlet's #build): a new component, or one the reuse
+ * strategy hands back.
+ */
+type CreatePage = (
+  injector: Injector,
+  onError: OnError | undefined,
+) => ComponentRef<unknown>;
 
 /** One element moving from one look to another. */
 type Move = {
@@ -367,6 +399,16 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
    */
   readonly hideBottomBar = input<StackBottomBarDefault>('pushed');
 
+  /**
+   * Whether the page on top shows its route's error component
+   * (`withErrorBoundaries()`) in place of the routed component, which threw,
+   * as RouterOutlet's says of its own component. The router reads it: it
+   * builds the route's component again rather than keep the error component,
+   * and the input binder leaves the error component's `error` input to the
+   * boundary.
+   */
+  isErrorComponentActive = false;
+
   readonly #renderer = inject(Renderer2);
   readonly #host = inject(ElementRef).nativeElement as HostElement;
   readonly #pages = inject(ViewContainerRef);
@@ -521,11 +563,13 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
     }
     const component = route.snapshot.component;
     if (!component) throw new Error('The route has no component to show');
-    this.#show(route, (injector) =>
+    warnOfMissingBoundary(this, route);
+    this.#show(route, environmentInjector, (injector, onError) =>
       this.#pages.createComponent(component, {
         index: this.#pages.length,
         injector,
         environmentInjector,
+        onError,
       }),
     );
   }
@@ -539,10 +583,13 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
     // page comes back to the top.
     page.contexts.hide();
     this.#active = null;
+    this.isErrorComponentActive = false;
     setActive(page.stackPage, false);
     this.#leaveBar();
     this.#lendBars();
-    this.deactivateEvents.emit(page.ref.instance);
+    // As RouterOutlet does, only for the component it said was activated:
+    // not for the route's error component in its place.
+    if (!page.failed) this.deactivateEvents.emit(page.ref.instance);
     // The router activates the next route straight after, in the same
     // pass. If it doesn't, this outlet shows nothing now, unless the router
     // left it because the page or tab it's on went out of view: then the
@@ -591,6 +638,7 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
     this.#stack.splice(this.#stack.indexOf(page), 1);
     this.#removePage(page, false);
     this.#active = null;
+    this.isErrorComponentActive = false;
     setActive(page.stackPage, false);
     this.#leaveBar();
     this.#homeBars();
@@ -599,7 +647,12 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
   }
 
   override attach(ref: ComponentRef<unknown>, route: ActivatedRoute): void {
-    this.#show(route, () => {
+    // The injector the router would activate the route with, which an error
+    // component in the component's place is created with.
+    const environmentInjector = this.#contexts.getOrCreateContext(
+      this.name,
+    ).injector;
+    this.#show(route, environmentInjector, () => {
       this.#pages.insert(ref.hostView);
       return ref;
     });
@@ -614,12 +667,13 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
    */
   #show(
     route: ActivatedRoute,
-    create: (injector: Injector) => ComponentRef<unknown>,
+    environmentInjector: EnvironmentInjector,
+    create: CreatePage,
   ): void {
     const parked = this.#parked;
     this.#parked = null;
     try {
-      this.#change(route, create, parked);
+      this.#change(route, environmentInjector, create, parked);
       if (parked) this.#restoreHistory(parked);
     } finally {
       // Where the pages end up, unless they're moving: a transition leaves
@@ -630,7 +684,8 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
 
   #change(
     route: ActivatedRoute,
-    create: (injector: Injector) => ComponentRef<unknown>,
+    environmentInjector: EnvironmentInjector,
+    create: CreatePage,
     parked: Parked | null,
   ): void {
     this.#transition?.finish();
@@ -646,7 +701,7 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
 
     // Back where it was left: the top page shows again as it was.
     if (parked && top && urlOf(route) === urlOf(top.route)) {
-      this.#follow(top, route);
+      this.#follow(top, route, environmentInjector, create);
       top.historyIndex = historyIndex;
       this.#activate(top);
       this.#rest(top);
@@ -669,7 +724,7 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
     if (change.kind === 'pop') {
       const page = this.#stack[change.index]!;
       const leaving = this.#stack.splice(change.index + 1);
-      this.#follow(page, route);
+      this.#follow(page, route, environmentInjector, create);
       // Back, Android's back button and a swipe went back in the history to
       // the page already; a link to it went forward, and the history goes
       // back to the page's entry with the stack. A parked stack's entries
@@ -691,7 +746,15 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
       return;
     }
 
-    const page = this.#createPage(route, historyIndex, create);
+    const page = this.#createPage(
+      route,
+      environmentInjector,
+      historyIndex,
+      create,
+    );
+    // The router's error boundary only redirected (a RedirectCommand the
+    // component threw): the stack stays as it is for where it goes.
+    if (!page) return;
     if (change.kind === 'push') {
       this.#stack.push(page);
       this.#activate(page);
@@ -733,6 +796,9 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
    */
   #activate(page: Page): void {
     this.#active = page;
+    // Before the input binder binds the page, which leaves an error
+    // component's `error` input alone.
+    this.isErrorComponentActive = page.failed;
     setActive(page.stackPage, true);
     // Where it is in the stack, and its route, decide what it says about the
     // bar, and both can have changed since it was last on top.
@@ -743,17 +809,28 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
       this,
       this.#pages.injector,
     );
-    this.activateEvents.emit(page.ref.instance);
+    // As RouterOutlet does, not for the route's error component in the
+    // place of a component that threw as it was made.
+    if (!page.failed) this.activateEvents.emit(page.ref.instance);
   }
 
   /**
    * Points a page in the stack at the route the router activates it with now,
-   * and gives its outlets back their contexts (see Page.contexts).
+   * and gives its outlets back their contexts (see Page.contexts). A page
+   * showing its route's error component builds the route's component again
+   * (see #retry).
    */
-  #follow(page: Page, route: ActivatedRoute): void {
+  #follow(
+    page: Page,
+    route: ActivatedRoute,
+    environmentInjector: EnvironmentInjector,
+    create: CreatePage,
+  ): void {
     page.route = route;
+    page.environmentInjector = environmentInjector;
     page.live.follow(route);
     page.contexts.show();
+    if (page.failed) this.#retry(page, create);
   }
 
   /**
@@ -795,21 +872,22 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
 
   #createPage(
     route: ActivatedRoute,
+    environmentInjector: EnvironmentInjector,
     historyIndex: number,
-    create: (injector: Injector) => ComponentRef<unknown>,
-  ): Page {
+    create: CreatePage,
+  ): Page | null {
     const live = liveRoute(route);
     const stackPage = new LynxStackPage();
     const contexts = new ScreenContexts(this.#childContexts, this.#root);
-    const injector = new PageInjector(
-      live.route,
+    const built = this.#build(
+      route,
+      environmentInjector,
+      this.#pageInjector(live, contexts, stackPage),
       contexts,
-      this.#pages.injector,
-      this.routerOutletData,
-      stackPage,
-      this.#chrome,
-    ) as unknown as Injector;
-    const ref = create(injector);
+      create,
+    );
+    if (!built) return null;
+    const { ref } = built;
     // A component the reuse strategy hands back has the route of the page it
     // was on, which now follows this one, and that page's contexts, which its
     // outlets registered in. The router gave their contexts back before
@@ -837,8 +915,10 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
     const bar = signal<PageBar>('root');
     const page: Page = {
       ref,
+      failed: built.failed,
       live: remembered?.live ?? live,
       route,
+      environmentInjector,
       frame,
       historyIndex,
       contexts: remembered?.contexts ?? contexts,
@@ -860,6 +940,156 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
       ),
     );
     return page;
+  }
+
+  /**
+   * The injector a page's components get (see PageInjector).
+   */
+  #pageInjector(
+    live: LiveRoute,
+    contexts: ScreenContexts,
+    stackPage: LynxStackPage,
+  ): Injector {
+    return new PageInjector(
+      live.route,
+      contexts,
+      this.#pages.injector,
+      this.routerOutletData,
+      stackPage,
+      this.#chrome,
+    ) as unknown as Injector;
+  }
+
+  // --- Error boundaries -------------------------------------------------------
+
+  /**
+   * Makes a page's component with `create`. With the router's error
+   * boundary (`withErrorBoundaries()`), as RouterOutlet does, the component
+   * is made with what hands the errors it throws later to the boundary (see
+   * #caught), and one it throws as it's made goes to the boundary now: the
+   * page shows the route's error component instead (`failed`), or nothing
+   * (null) if the boundary only redirected.
+   */
+  #build(
+    route: ActivatedRoute,
+    environmentInjector: EnvironmentInjector,
+    injector: Injector,
+    contexts: ScreenContexts,
+    create: CreatePage,
+  ): { ref: ComponentRef<unknown>; failed: boolean } | null {
+    const boundary = boundaryOf(this);
+    try {
+      const ref = createCaught(
+        boundary,
+        (onError) => create(injector, onError),
+        (made, error, details) => this.#caught(made, error, details),
+      );
+      return { ref, failed: false };
+    } catch (error) {
+      if (!boundary) throw error;
+      const shown = catchOnScreen(boundary, error, undefined, {
+        route,
+        environmentInjector,
+        contexts,
+        // Nothing was made.
+        destroy: () => {},
+        create: (component, onComponentError) =>
+          this.#pages.createComponent(component, {
+            index: this.#pages.length,
+            injector,
+            environmentInjector,
+            onError: onComponentError,
+          }),
+      });
+      return shown && { ref: shown, failed: true };
+    }
+  }
+
+  /**
+   * A page's component threw as it was checked: the router's error boundary
+   * puts the route's error component in its place (see #failOver). A page
+   * that isn't in the stack any more (on its way off the screen) throws it
+   * on, to the next boundary out, as an outlet without one does.
+   */
+  #caught(
+    ref: ComponentRef<unknown> | null,
+    error: Error,
+    details: ErrorDetails,
+  ): void {
+    const page = this.#stack.find((candidate) => candidate.ref === ref);
+    if (!page) throw error;
+    this.#failOver(page, error, details);
+  }
+
+  /**
+   * Has the router's error boundary put the route's error component in the
+   * place of a page's component, which threw as it was checked, as it does
+   * in RouterOutlet: in the page's frame, so the page keeps its place in the
+   * stack, its history entry, what it says about the bar and how it moves.
+   * A page under the top one, which is alive and checked too, can throw:
+   * it's put right as it is, and the router, which isn't on it, isn't told.
+   */
+  #failOver(page: Page, error: Error, details: ErrorDetails): void {
+    const active = page === this.#active;
+    catchOnScreen(boundaryOf(this)!, error, details, {
+      route: page.route,
+      environmentInjector: page.environmentInjector,
+      contexts: page.contexts,
+      destroy: () => {
+        const failed = page.ref;
+        if (active) this.#binder?.unsubscribeFromRouteData(this);
+        failed.destroy();
+        if (active) this.deactivateEvents.emit(failed.instance);
+      },
+      create: (component, onError) => {
+        const ref = this.#pages.createComponent(component, {
+          index: this.#pages.length,
+          injector: this.#pageInjector(
+            page.live,
+            page.contexts,
+            page.stackPage,
+          ),
+          environmentInjector: page.environmentInjector,
+          onError,
+        });
+        this.#renderer.appendChild(page.frame, ref.location.nativeElement);
+        page.ref = ref;
+        page.failed = true;
+        if (active) {
+          this.isErrorComponentActive = true;
+          this.#binder?.bindActivatedRouteToOutletComponent(
+            this,
+            this.#pages.injector,
+          );
+        }
+        this.#changes.markForCheck();
+        return ref;
+      },
+    });
+  }
+
+  /**
+   * Builds a page's routed component again in place of its route's error
+   * component, as the router comes back to the page: RouterOutlet builds a
+   * route's component each time the router activates the route, and never
+   * keeps an error component (route reuse doesn't store one), so coming back
+   * tries again. The error component stays until the component is made, and
+   * if the boundary only redirects.
+   */
+  #retry(page: Page, create: CreatePage): void {
+    const built = this.#build(
+      page.route,
+      page.environmentInjector,
+      this.#pageInjector(page.live, page.contexts, page.stackPage),
+      page.contexts,
+      create,
+    );
+    if (!built) return;
+    page.ref.destroy();
+    page.ref = built.ref;
+    page.failed = built.failed;
+    this.#given.set(built.ref, { live: page.live, contexts: page.contexts });
+    this.#renderer.appendChild(page.frame, built.ref.location.nativeElement);
   }
 
   #styleFrame(frame: FrameElement, classes: string): void {

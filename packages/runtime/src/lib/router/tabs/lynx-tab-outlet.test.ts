@@ -27,13 +27,16 @@ import {
   type UrlSegment,
   ActivatedRoute,
   BaseRouteReuseStrategy,
+  NavigationError,
   ROUTER_OUTLET_DATA,
+  RedirectCommand,
   RouteReuseStrategy,
   Router,
   RouterOutlet,
   type Routes,
   provideRouter as provideAngularRouter,
   withComponentInputBinding,
+  withErrorBoundaries,
 } from '@angular/router';
 import {
   afterEach,
@@ -173,6 +176,72 @@ class LaterStackTab {
 class Broken {
   boom(): string {
     throw new Error('boom');
+  }
+}
+
+/**
+ * How the flaky tabs behave: fine, throwing as they're made, or throwing as
+ * they're checked.
+ */
+const flakiness = signal<'fine' | 'made' | 'checked'>('fine');
+
+/** Every flaky tab made. */
+const flaky: Flaky[] = [];
+
+/**
+ * A tab that throws as it's made or checked, as `flakiness` says.
+ */
+@Component({ selector: 'test-flaky', template: '{{ label() }}' })
+class Flaky implements OnDestroy {
+  destroyed = false;
+
+  constructor() {
+    if (flakiness() === 'made') throw new Error('made');
+    flaky.push(this);
+  }
+
+  label(): string {
+    if (flakiness() === 'checked') throw new Error('checked');
+    return 'flaky';
+  }
+
+  ngOnDestroy(): void {
+    this.destroyed = true;
+  }
+}
+
+/**
+ * A tab that redirects as it's made.
+ */
+@Component({ selector: 'test-redirects', template: 'never' })
+class Redirects {
+  constructor() {
+    throw new RedirectCommand(inject(Router).parseUrl('/home'));
+  }
+}
+
+/** Every error tab made. */
+const errorTabs: ErrorTab[] = [];
+
+/**
+ * The error component, in the place of a tab that threw.
+ */
+@Component({
+  selector: 'test-error-tab',
+  template: 'error {{ id }}: {{ error?.message }}',
+  inputs: ['error', 'id'],
+})
+class ErrorTab implements OnDestroy {
+  error?: Error;
+  id?: string;
+  destroyed = false;
+
+  constructor() {
+    errorTabs.push(this);
+  }
+
+  ngOnDestroy(): void {
+    this.destroyed = true;
   }
 }
 
@@ -321,6 +390,9 @@ describe('LynxTabOutlet', () => {
 
   beforeEach(() => {
     made.length = 0;
+    flaky.length = 0;
+    errorTabs.length = 0;
+    flakiness.set('fine');
     onMade = null;
     vi.useFakeTimers({
       toFake: [
@@ -940,6 +1012,174 @@ describe('LynxTabOutlet', () => {
     });
   });
 
+  describe('error boundaries', () => {
+    /** The app's `onError`, which the boundary calls. */
+    let onError: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      onError = vi.fn();
+    });
+
+    const BOUNDARY_ROUTES: Routes = [
+      { path: '', pathMatch: 'full', redirectTo: 'home' },
+      {
+        path: '',
+        component: Shell,
+        children: [
+          { path: 'home', component: Page },
+          { path: 'flaky/:id', component: Flaky },
+          { path: 'redirects', component: Redirects },
+        ],
+      },
+    ];
+
+    /**
+     * The router with error boundaries, the error tab their default.
+     */
+    const boundaries = (
+      options: Parameters<typeof withErrorBoundaries>[0] = {
+        defaultErrorComponent: ErrorTab,
+      },
+      binding = true,
+    ) =>
+      provideRouter(
+        BOUNDARY_ROUTES,
+        withErrorBoundaries({ onError, ...options }),
+        ...(binding ? [withComponentInputBinding()] : []),
+      );
+
+    /**
+     * The Home tab, and what its outlet says.
+     */
+    const atHome = async (router = boundaries()) => {
+      const harness = await setup('/home', [], router);
+      const tabs = harness.outlet();
+      const events: string[] = [];
+      const name = (component: unknown) =>
+        (component as object).constructor.name.replace(/^_/, '');
+      tabs.activateEvents.subscribe((c) => events.push(`+${name(c)}`));
+      tabs.deactivateEvents.subscribe((c) => events.push(`-${name(c)}`));
+      return { ...harness, tabs, events };
+    };
+
+    it("shows the error component for a tab that throws as it's made, and doesn't keep it", async () => {
+      flakiness.set('made');
+      const { go, frames, shown, tabs, events } = await atHome();
+      await go('/flaky/1');
+      expect(frames()).toHaveLength(2);
+      expect(shown()).toEqual([frames()[1]]);
+      // The route's params bound to its inputs, and the error to `error`.
+      expect(frames()[1]!.textContent).toBe('error 1: made');
+      expect(tabs.isErrorComponentActive).toBe(true);
+      expect(tabs.component).toBe(errorTabs[0]);
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'made' }),
+        undefined,
+      );
+      // The error component isn't the route's: it isn't activated, nor
+      // deactivated as the app leaves it.
+      expect(events).toEqual(['-Page']);
+      await go('/home');
+      expect(events).toEqual(['-Page', '+Page']);
+      expect(frames()).toHaveLength(1);
+      expect(errorTabs[0]!.destroyed).toBe(true);
+      expect(tabs.isErrorComponentActive).toBe(false);
+    });
+
+    it("puts the error component in the place of the tab shown that throws as it's checked", async () => {
+      const { go, frames, settle, tabs, events } = await atHome();
+      await go('/flaky/1');
+      const frame = frames()[1]!;
+      expect(frame.textContent).toBe('flaky');
+      flakiness.set('checked');
+      await settle();
+      await settle();
+      expect(frames()[1]).toBe(frame);
+      expect(frame.textContent).toBe('error 1: checked');
+      expect(flaky[0]!.destroyed).toBe(true);
+      expect(tabs.isErrorComponentActive).toBe(true);
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'checked' }),
+        expect.objectContaining({ declarationType: Flaky }),
+      );
+      expect(events).toEqual(['-Page', '+Flaky', '-Flaky']);
+    });
+
+    it('puts it right without the input binder', async () => {
+      const { go, frames, settle, tabs } = await atHome(
+        boundaries(undefined, false),
+      );
+      await go('/flaky/1');
+      flakiness.set('checked');
+      await settle();
+      await settle();
+      expect(frames()[1]!.textContent).toBe('error : checked');
+      expect(tabs.isErrorComponentActive).toBe(true);
+    });
+
+    it('puts the error component in a hidden tab that throws, and builds the tab again when the app comes back to it', async () => {
+      const { go, frames, shown, settle, tabs, router, events } =
+        await atHome();
+      await go('/flaky/1');
+      await go('/home');
+      events.length = 0;
+      const [home, hidden] = frames();
+      // The hidden tab is alive, and checked.
+      flakiness.set('checked');
+      await settle();
+      await settle();
+      expect(hidden!.textContent).toBe('error : checked');
+      expect(flaky[0]!.destroyed).toBe(true);
+      expect(shown()).toEqual([home]);
+      expect(router.url).toBe('/home');
+      expect(tabs.isErrorComponentActive).toBe(false);
+      expect(events).toEqual([]);
+      flakiness.set('fine');
+      await go('/flaky/1');
+      expect(frames()).toHaveLength(2);
+      expect(frames()[0]).toBe(home);
+      expect(frames()[1]).not.toBe(hidden);
+      expect(frames()[1]!.textContent).toBe('flaky');
+      expect(errorTabs[0]!.destroyed).toBe(true);
+      expect(events).toEqual(['-Page', '+Flaky']);
+    });
+
+    it('shows no tab for one that throws a RedirectCommand, and goes where it says', async () => {
+      const { go, frames, router, tabs } = await atHome(boundaries({}));
+      await go('/redirects');
+      expect(router.url).toBe('/home');
+      expect(frames()).toHaveLength(1);
+      expect(frames()[0]!.textContent).toBe('page');
+      expect(tabs.isErrorComponentActive).toBe(false);
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
+
+    it("fails the navigation to a tab that throws as it's made, without error boundaries", async () => {
+      flakiness.set('made');
+      const { go, router } = await atHome(provideRouter(BOUNDARY_ROUTES));
+      const failed = vi.fn();
+      router.events.subscribe((event) => {
+        if (event instanceof NavigationError) failed(event.error);
+      });
+      await go('/flaky/1');
+      expect(failed).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'made' }),
+      );
+    });
+
+    it("throws on what a tab it doesn't have any more throws", async () => {
+      const { go, tabs } = await atHome();
+      await go('/flaky/1');
+      // Taken from the outlet, as a reuse strategy takes it, and checked
+      // on its own.
+      const ref = tabs.detach();
+      flakiness.set('checked');
+      expect(() => ref.changeDetectorRef.detectChanges()).toThrow('checked');
+      expect(onError).not.toHaveBeenCalled();
+      ref.destroy();
+    });
+  });
+
   describe('building tabs ahead', () => {
     /** How many times the Home screen's resolver ran. */
     let resolved: number;
@@ -1020,6 +1260,7 @@ describe('LynxTabOutlet', () => {
           { path: 'kept', component: Page, data: { keepAlive: true } },
           { path: 'lazy', loadComponent: async () => Page },
           { path: 'broken', component: Broken },
+          { path: 'flaky', component: Flaky },
           { path: 'slow', component: Page, canActivate: [() => slow] },
           {
             path: 'waiting',
@@ -1420,6 +1661,62 @@ describe('LynxTabOutlet', () => {
       release();
       await vi.advanceTimersByTimeAsync(1000);
       expect(made.map((page) => page.path)).toEqual(['pages']);
+    });
+
+    it("leaves a tab that fails as it's built ahead to the app's error handler, with error boundaries", async () => {
+      const handleError = vi.fn();
+      const onError = vi.fn();
+      const { outlet, fixture, settle, frames } = await setupAhead(
+        '/pages',
+        [{ provide: ErrorHandler, useValue: { handleError } }],
+        provideRouter(
+          AHEAD,
+          withComponentInputBinding(),
+          withErrorBoundaries({ onError }),
+        ),
+      );
+      setInput(outlet(), 'prebuild', ['broken']);
+      fixture.detectChanges();
+      await settle();
+      await settle();
+      // Not the boundary's: the app didn't go to the tab.
+      expect(onError).not.toHaveBeenCalled();
+      expect(handleError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'boom' }),
+      );
+      expect(frames()).toHaveLength(2);
+    });
+
+    it('catches what a tab built ahead throws once it is built', async () => {
+      const onError = vi.fn();
+      const { outlet, fixture, settle, frames, go } = await setupAhead(
+        '/pages',
+        [],
+        provideRouter(
+          AHEAD,
+          withComponentInputBinding(),
+          withErrorBoundaries({ defaultErrorComponent: ErrorTab, onError }),
+        ),
+      );
+      setInput(outlet(), 'prebuild', ['flaky']);
+      fixture.detectChanges();
+      await settle();
+      await settle();
+      const built = frames().at(-1)!;
+      expect(built.textContent).toBe('flaky');
+      flakiness.set('checked');
+      await settle();
+      await settle();
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'checked' }),
+        expect.objectContaining({ declarationType: Flaky }),
+      );
+      expect(built.textContent).toBe('error : checked');
+      flakiness.set('fine');
+      await go('/flaky');
+      // Built again as the app goes to it.
+      expect(frames()).not.toContain(built);
+      expect(frames().at(-1)!.textContent).toBe('flaky');
     });
 
     it("hands the app's error handler a tab that fails as it's built, and leaves it out", async () => {

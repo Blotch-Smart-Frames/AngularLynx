@@ -31,6 +31,6 @@
     "create-angular-lynx": "*",
     "publint": "^0.3.25",
     "typescript": "~6.0.0",
-    "verdaccio": "^7.1.2"
+    "verdaccio": "^7.1.3"
   }
 }

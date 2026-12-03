@@ -7,7 +7,7 @@ This project is a Framework that allows Angular to be rendered on mobile devices
 **Key Development Principles**
 
 **Provide Concise Examples**  
- Share precise Angular and TypeScript examples with clear explanations.
+Share precise Angular and TypeScript examples with clear explanations.
 
 **Full Utilization of TypeScript**  
- Avoid using `any`; instead, use TypeScript's type system to define specific types and ensure code reliability and ease of refactoring.
+Avoid using `any`; instead, use TypeScript's type system to define specific types and ensure code reliability and ease of refactoring.

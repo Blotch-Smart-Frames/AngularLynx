@@ -7,7 +7,7 @@ codecov:
   branch: master
 
 comment:
-  layout: "condensed_header, flags, files"
+  layout: 'condensed_header, flags, files'
 
 coverage:
   status:

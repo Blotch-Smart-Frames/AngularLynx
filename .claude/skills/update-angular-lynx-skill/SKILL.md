@@ -97,9 +97,9 @@ new branch from origin/master, outside the main checkout, which may be in use):
   event names (`<view>`, `(bindtap)`).
 - Leave `metadata.version` alone. Installs track a hash of the content, not the version, and it
   hasn't been bumped so far.
-- Check your work with `npx oxfmt --check skills/angular-lynx` from the repo root. The spell check
-  doesn't cover this folder in CI, and some existing words fail it, so just make sure the lines you
-  wrote pass:
+- Check your work with `npx oxfmt --check skills/angular-lynx` from the repo root. CI checks it too,
+  in the root `npm run format:check`. The spell check doesn't cover this folder in CI, and some
+  existing words fail it, so just make sure the lines you wrote pass:
   `npx cspell --no-progress 'skills/angular-lynx/**/*.md'`.
 
 ### 4. Land it

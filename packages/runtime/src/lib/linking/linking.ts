@@ -37,6 +37,7 @@ type TakeURLsResult = { readonly urls?: readonly string[] };
 
 type GlobalEventEmitter = {
   addListener(name: string, listener: () => void): unknown;
+  removeListener(name: string, listener: () => void): unknown;
 };
 
 /**
@@ -298,6 +299,21 @@ export class LynxLinking {
   readonly #injector = inject(Injector);
   readonly #handlers = new Set<LynxLinkHandler>();
   #listening = false;
+  /**
+   * Set once the injector that made the service is destroyed, such as when
+   * the testing library renders another app, or a host starts the app again
+   * in the same LynxView. A take after that would hand the shell's links to
+   * this service, whose handlers are gone, rather than leave them for the
+   * next app's.
+   */
+  #destroyed = false;
+  readonly #destroyRef = inject(DestroyRef);
+
+  constructor() {
+    this.#destroyRef.onDestroy(() => {
+      this.#destroyed = true;
+    });
+  }
 
   /**
    * The link that started the app, such as `myapp://orders/42`, or `null`
@@ -368,23 +384,38 @@ export class LynxLinking {
    * calls go through the background thread and return promises.
    */
   #listen(): void {
-    if (this.#listening) return;
+    if (this.#listening || this.#destroyed) return;
     this.#listening = true;
     const emitter = this.#injector
       .get(LynxNativeModule)
       .getJSModule<GlobalEventEmitter>('GlobalEventEmitter');
-    void Promise.resolve()
-      .then(() => emitter?.addListener(LINK_EVENT, () => void this.#take()))
+    const listener = () => void this.#take();
+    const added = Promise.resolve().then(() =>
+      emitter?.addListener(LINK_EVENT, listener),
+    );
+    void added
       .catch(() => {
         // Without a background thread there are no global events to hear.
       })
       .then(() => this.#take());
+    // Taken off once the service is destroyed, so the emitter, and the relay
+    // that keeps the listener for it, let go of this service. The same
+    // function reaches the one that was added. An event sent before it's
+    // gone finds the service destroyed, and takes nothing.
+    this.#destroyRef.onDestroy(() => {
+      void added
+        .then(() => emitter?.removeListener(LINK_EVENT, listener))
+        .catch(() => {
+          // Without a background thread nothing was added.
+        });
+    });
   }
 
   /**
    * Asks the shell for the links that arrived since the last time.
    */
   async #take(): Promise<void> {
+    if (this.#destroyed) return;
     let result: TakeURLsResult | undefined;
     try {
       result = (await callOnBackground(

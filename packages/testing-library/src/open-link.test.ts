@@ -90,6 +90,20 @@ describe('openLink', () => {
     expect(screen.getByText('Order 7')).toBeInTheDocument();
   });
 
+  it('gives a link to the app rendered last, not to one it replaced', async () => {
+    await render(LinkLog);
+    await settle();
+    await render(LinkLog);
+    await settle();
+
+    openLink('myapp://orders/42');
+    await settle();
+
+    expect(
+      screen.getByText('Last link: myapp://orders/42'),
+    ).toBeInTheDocument();
+  });
+
   // Runs after the earlier tests' reset(), which gives the background thread
   // new globals, and with them a new module.
   it('starts each test with no link waiting', async () => {

@@ -107,13 +107,18 @@ togglePanel(): void {
 
 ## Service State
 
-Angular 22's `@Service()` (what `ng generate service` writes) makes a singleton, as `@Injectable({ providedIn: 'root' })` did. `ng generate @angular/core:service` migrates the old decorator. A class that's only ever provided by hand (a component's `providers`, a `useClass`) and never injected from the root is `@Service({ autoProvided: false })`; one that a component overrides but the rest of the app still injects keeps `@Service()`.
+Angular 22's `@Service()` (what `ng generate service` writes) makes a singleton, as `@Injectable({ providedIn: 'root' })` did. `ng generate @angular/core:service` migrates the old decorator. A class that's only ever provided by hand (a component's `providers`, a `useClass`) and never injected from the root is `@Service({ autoProvided: false })`; one that a component overrides but the rest of the app still injects keeps `@Service()`. State the service exposes is a read-only signal (`asReadonly()`), so only the service sets it.
 
 ```typescript
 @Service()
 export class AppState {
-  readonly currentUser = signal<User | null>(null);
-  readonly isAuthenticated = computed(() => this.currentUser() !== null);
+  readonly #currentUser = signal<User | null>(null);
+  readonly currentUser = this.#currentUser.asReadonly();
+  readonly isAuthenticated = computed(() => this.#currentUser() !== null);
+
+  signIn(user: User): void {
+    this.#currentUser.set(user);
+  }
 }
 
 @Component({/* ... */})

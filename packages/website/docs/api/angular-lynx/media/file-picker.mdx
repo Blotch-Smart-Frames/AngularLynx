@@ -124,8 +124,11 @@ Resolves with the files the person picked while Android restarted the app, which
 Android can end the app's screen while the picker is in front, when it needs the memory or with "Don't keep activities" on, and start it again when the person has chosen. The app starts again with it, so the `pick()` that opened the picker has gone. Call `recover()` as the app starts:
 
 ```typescript
-const lost = await files.recover();
-if (lost.length > 0) this.attach(lost);
+// In the Expense component above, such as from its constructor.
+const lost = await this.#files.recover();
+for (const file of lost) {
+  await this.#expenses.upload(file.blob, file.name);
+}
 ```
 
 - **It resolves with the files once,** read with the same 20 MiB limit as the lost `pick()`.

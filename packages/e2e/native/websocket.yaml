@@ -4,12 +4,11 @@
 # (fixtures/websocket.ts) opens a socket with new WebSocket(), echoes text
 # and then 1.5 MB of binary, past iOS's default 1 MB both ways, and closes
 # with 4000, through the four ready states; has the server close one with
-# 4001; reads a binary message as a Blob; echoes JSON through rxjs's
-# webSocket(), which finds the global itself; and has webSocketResource()'s
-# value follow the echo. Then it holds a socket open through the home screen:
-# once the app is back, it echoes, or it reports the close the platform gave
-# it, as iOS may end a suspended app's connections. Lynx Explorer has no
-# module, and reads NotSupportedError.
+# 4001; reads a binary message as a Blob; and echoes JSON through rxjs's
+# webSocket(), which finds the global itself. Then it holds a socket open
+# through the home screen: once the app is back, it echoes, or it reports the
+# close the platform gave it, as iOS may end a suspended app's connections.
+# Lynx Explorer has no module, and reads NotSupportedError.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
@@ -35,10 +34,6 @@ appId: ${APP_ID}
 - tapOn: 'Rx: tap'
 - extendedWaitUntil:
     visible: 'Rx: echoed 1'
-    timeout: 10000
-- tapOn: 'Resource: tap'
-- extendedWaitUntil:
-    visible: 'Resource: resolved from a resource'
     timeout: 10000
 - takeScreenshot: websocket
 - tapOn: 'Hold: tap'

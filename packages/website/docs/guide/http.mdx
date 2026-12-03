@@ -156,11 +156,11 @@ What's different from a browser:
 
 ## Real-time with WebSockets
 
-For live updates, such as a chat, prices, or other people's changes, open a WebSocket with `webSocketResource()` from `@blotch/angular-lynx`. It's a socket as a [resource](https://angular.dev/guide/signals/resource), the way `httpResource()` is a request: `value()` is the latest message, and `send()` sends one.
+For live updates, such as a chat, prices, or other people's changes, open a `WebSocket` on the main thread, as in a browser:
 
 ```typescript
-import { Component, signal } from '@angular/core';
-import { LYNX_ELEMENTS, webSocketResource } from '@blotch/angular-lynx';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
 
 type ChatMessage = { readonly author: string; readonly text: string };
 
@@ -168,47 +168,37 @@ type ChatMessage = { readonly author: string; readonly text: string };
   selector: 'app-chat',
   imports: [LYNX_ELEMENTS],
   template: `
-    @switch (chat.status()) {
-      @case ('loading') {
-        <text>Connecting…</text>
-      }
-      @case ('error') {
-        <text (bindtap)="chat.reload()">Disconnected. Tap to reconnect.</text>
-      }
-    }
-    @if (chat.value(); as message) {
+    @if (latest(); as message) {
       <text>{{ message.author }}: {{ message.text }}</text>
     }
     <text (bindtap)="post('Hello')">Send</text>
   `,
 })
 export class Chat {
-  readonly room = signal('general');
-  readonly chat = webSocketResource<ChatMessage>(
-    () => `wss://chat.example.com/rooms/${this.room()}`,
-    { parse: (data) => JSON.parse(data as string) },
-  );
+  readonly latest = signal<ChatMessage | undefined>(undefined);
+  readonly #socket = new WebSocket('wss://chat.example.com/rooms/general');
+
+  constructor() {
+    this.#socket.onmessage = (event: MessageEvent) =>
+      this.latest.set(JSON.parse(event.data as string));
+    inject(DestroyRef).onDestroy(() => this.#socket.close());
+  }
 
   post(text: string): void {
-    this.chat.send(JSON.stringify({ text }));
+    this.#socket.send(JSON.stringify({ text }));
   }
 }
 ```
 
-- **`status()`** is `loading` while it connects, `resolved` once it's open, and `error` when it fails or drops. `error()` is then a `WebSocketResourceError` with the close `code` and `reason`. A socket the server closes cleanly keeps its last value. `readyState()` follows the socket's own state.
-- **The URL can change.** When the function reads signals, as `room()` above, a new value closes the socket and opens one to the new URL. Returning `undefined` closes it and leaves the resource `idle`. `reload()` connects again.
-- **It closes by itself** when the component or service that made it is destroyed, or when you call `destroy()`.
-- **Options:** `protocols` (the subprotocols to ask for), `binaryType` (`'arraybuffer'`, or `'blob'`, the default), `parse` (turns each message's data into the value), `defaultValue` (the value before the first message), and `injector` (for a call outside an injection context).
-
-`new WebSocket(url)` works too, as in a browser: the four ready states, `binaryType`, `send()` of text, an `ArrayBuffer`, a typed array or a `Blob`, `close()` with a code and a reason, `bufferedAmount`, `onopen`/`onmessage`/`onerror`/`onclose` and `addEventListener()`. So does RxJS's `webSocket()`, which finds `WebSocket` by itself.
+It has the standard API: the four ready states, `binaryType`, `send()` of text, an `ArrayBuffer`, a typed array or a `Blob`, `close()` with a code and a reason, `bufferedAmount`, `onopen`/`onmessage`/`onerror`/`onclose` and `addEventListener()`. RxJS's `webSocket()` works too, and finds `WebSocket` by itself. So do signal-based helpers built on the standard `WebSocket`, unchanged.
 
 What's different on a device:
 
-- **Only in the apps `ng build --platform` makes**, and `ng serve --platform`'s. The sockets come from a native module of those apps, which an app that never names `WebSocket` or `webSocketResource` is built without. [Lynx Explorer](/guide/glossary#lynx-explorer) has no such module, so there the constructor throws a `NotSupportedError`. The web preview uses the browser's.
+- **Only in the apps `ng build --platform` makes**, and `ng serve --platform`'s. The sockets come from a native module of those apps, which an app that never names `WebSocket` is built without. [Lynx Explorer](/guide/glossary#lynx-explorer) has no such module, so there the constructor throws a `NotSupportedError`. The web preview uses the browser's.
 - **Use absolute `wss://` URLs**, for the same reasons as requests above.
 - **`close()` without a code sends 1000.** A browser sends a close frame without a code, which the server reports as 1005.
 - **Messages of any size arrive, but don't queue more than 16 MiB.** A send that would leave more than 16 MiB waiting to be written closes the socket, with an `error` and then a `close` with code 1006, on both platforms. Keep large uploads in `HttpClient`.
-- **In the background**, the phone may end the connection: iOS suspends an app soon after it leaves the screen. The socket then reports an `error` and a `close` (1006) when the app is back, and the resource's `status()` turns to `error`, so reconnect then, with `reload()`. [`LynxAppState`](/api/angular-lynx/device/app-state) tells you when the app is back.
+- **In the background**, the phone may end the connection: iOS suspends an app soon after it leaves the screen. The socket then reports an `error` and a `close` (1006) when the app is back, so open a new one then. [`LynxAppState`](/api/angular-lynx/device/app-state) tells you when the app is back.
 - **`extensions` is always empty on iOS**, which negotiates none.
 - **Only on the main thread**, where your Angular code runs. The [background thread](/guide/concepts/threads) has no `WebSocket`.
 

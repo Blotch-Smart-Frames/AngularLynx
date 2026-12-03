@@ -222,10 +222,6 @@ describe('webSocketNamed', () => {
     // cspell:disable-next-line
     ['an escaped name', "globalThis['Web\\u0053ocket'];"],
     ['the enable function', 'ɵenableWebSocket();'],
-    [
-      "the runtime's resource",
-      "readonly feed = webSocketResource('wss://example.com');",
-    ],
   ])('finds %s', (_, code) => {
     expect(webSocketNamed(code, '/app/src/live.ts')).toBe(true);
   });

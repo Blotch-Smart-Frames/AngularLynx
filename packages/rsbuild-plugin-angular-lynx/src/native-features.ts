@@ -273,15 +273,11 @@ export const secureRandomNamed = (code: string, filename: string): boolean => {
  * The names that make a module a user of `WebSocket`, as an identifier or a
  * string of only the name: the class, as on-demand.ts reads it (an app's
  * `new WebSocket(url)`, and rxjs's `WebSocketSubject`, which takes the
- * global when it's given no `WebSocketCtor`), the runtime's
- * `webSocketResource()`, which opens one from AngularLynx's own package
- * (whose modules don't count) and so is named in the app's, and the
- * runtime's enable function, which an app calls where it builds the name at
- * run time.
+ * global when it's given no `WebSocketCtor`), and the runtime's enable
+ * function, which an app calls where it builds the name at run time.
  */
 const WEBSOCKET_NAMES: ReadonlySet<string> = new Set([
   'WebSocket',
-  'webSocketResource',
   'ɵenableWebSocket',
 ]);
 

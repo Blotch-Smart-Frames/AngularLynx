@@ -2288,8 +2288,6 @@ AngularLynx's shells have their own module for it, `AngularLynxWebSocket` (`WebS
 - **The app going to the background.** A socket held through 6 and 45 seconds on the home screen still echoed on its return, on both. iOS may still end a suspended app's connections; the socket then reports an `error` and a `close` of 1006 when the app is back.
 - **A host without the module** (Lynx Explorer) throws a `NotSupportedError` from the constructor.
 
-`webSocketResource()` (`network/websocket-resource.ts`) opens one as an Angular resource, on `resource({ stream })`: the latest message as its value, `send()`, and the socket closed when the URL changes or the resource or its injector goes.
-
 ---
 
 ## `localStorage` and `sessionStorage` use a different API

@@ -39,7 +39,7 @@ The build adds each where a file of your app or its libraries names it, or names
 - `fetch` brings `ReadableStream`, `TextEncoder`, `TextDecoder` and `Blob` too, for reading a response
 - `XMLHttpRequest` and `EventSource` bring `fetch`
 - `LynxImagePicker` brings `Blob`
-- `WebSocket` with `webSocketResource()` and RxJS's `webSocket()`, and it brings `Blob`
+- `WebSocket` with RxJS's `webSocket()`, and it brings `Blob`
 
 **A name built at runtime isn't seen.** Code that reaches one as `globalThis['fe' + 'tch']` finds it missing, unless another file names it. Write the name out, or call its enable function from `@blotch/angular-lynx` first: `ɵenableFetch()`, `ɵenableXMLHttpRequest()`, `ɵenableEventSource()`, `ɵenableWebSocket()`, `ɵenableIntersectionObserver()`, `ɵenableReadableStream()`, `ɵenableTextEncoder()`, `ɵenableTextDecoder()`, `ɵenableBlob()`, `ɵenableStructuredClone()`, `ɵenableEventTarget()` or `ɵenableGetRandomValues()`.
 
@@ -113,11 +113,11 @@ Code that calls a missing API throws when it runs. That includes code inside lib
 
 ## Network requests
 
-`HttpClient`, `httpResource`, `fetch`, `XMLHttpRequest` and `EventSource` work, and a response can stream as it arrives. So does `WebSocket`, with `webSocketResource()` as the Angular way to use one. [Load data from a server](/guide/http) shows how, and what's different on a device.
+`HttpClient`, `httpResource`, `fetch`, `XMLHttpRequest` and `EventSource` work, and a response can stream as it arrives. So does `WebSocket`. [Load data from a server](/guide/http) shows how, and what's different on a device.
 
 Lynx itself can make requests only from the [background thread](/guide/concepts/threads). The `fetch` and `XMLHttpRequest` AngularLynx adds pass each request there and bring the response back.
 
-Lynx itself has no `WebSocket`. The one AngularLynx adds opens its sockets through a native module of the apps `ng build --platform` makes, which an app that never names `WebSocket` or `webSocketResource` is built without. See [Real-time with WebSockets](/guide/http#real-time-with-websockets).
+Lynx itself has no `WebSocket`. The one AngularLynx adds opens its sockets through a native module of the apps `ng build --platform` makes, which an app that never names `WebSocket` is built without. See [Real-time with WebSockets](/guide/http#real-time-with-websockets).
 
 ## Timers
 

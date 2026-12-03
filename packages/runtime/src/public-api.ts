@@ -255,18 +255,6 @@ export {
   ɵenableWebSocket,
   ɵenableXMLHttpRequest,
 } from './lib/network/enable';
-// A socket's latest message as a resource, the signal-based way to use a
-// WebSocket, as httpResource() is for a request.
-export {
-  webSocketResource,
-  WebSocketResourceError,
-} from './lib/network/websocket-resource';
-export type {
-  WebSocketMessageData,
-  WebSocketResourceOptions,
-  WebSocketResourceRef,
-  WebSocketResourceUrl,
-} from './lib/network/websocket-resource';
 export { ɵenableIntersectionObserver } from './lib/lynx-element/intersection-observer';
 // Called by the build plugin in each main-thread module that names
 // structuredClone or EventTarget.

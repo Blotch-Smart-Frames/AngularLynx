@@ -1,9 +1,5 @@
 import { Component, effect, inject, signal, untracked } from '@angular/core';
-import {
-  LYNX_ELEMENTS,
-  LynxAppState,
-  webSocketResource,
-} from '@blotch/angular-lynx';
+import { LYNX_ELEMENTS, LynxAppState } from '@blotch/angular-lynx';
 import { webSocket } from 'rxjs/webSocket';
 import { environment } from '../environments/environment';
 
@@ -37,7 +33,6 @@ const isBigMessage = (bytes: Uint8Array): boolean =>
  * - "Blob": a binary message is a `Blob` by default.
  * - "Rx": rxjs's `webSocket()`, which finds the global `WebSocket` itself,
  *   echoes JSON.
- * - "Resource": `webSocketResource()` has the echo as its value.
  * - "Hold" opens a socket the app keeps while the flow sends it to the home
  *   screen; "Back" says what it does once the app is back: it echoes, or it
  *   reports its close, as iOS may end a suspended app's connections.
@@ -60,9 +55,6 @@ const isBigMessage = (bytes: Uint8Array): boolean =>
     <text flatten="false" style="margin-top: 8px;" (bindtap)="rx()"
       >Rx: {{ viaRx() }}</text
     >
-    <text flatten="false" style="margin-top: 8px;" (bindtap)="startResource()"
-      >Resource: {{ resourceLine() }}</text
-    >
     <text flatten="false" style="margin-top: 8px;" (bindtap)="hold()"
       >Hold: {{ held() }}</text
     >
@@ -76,27 +68,9 @@ export class WebSocketRoute {
   readonly viaRx = signal('tap');
   readonly held = signal('tap');
   readonly back = signal('none');
-  readonly #resourceUrl = signal<string | undefined>(undefined);
-  readonly echo = webSocketResource<string>(() => this.#resourceUrl());
-  readonly resourceLine = signal('tap');
   #held?: WebSocket;
 
   constructor() {
-    effect(() => {
-      const status = this.echo.status();
-      const value = this.echo.value();
-      untracked(() => {
-        if (!this.#resourceUrl()) return;
-        if (status === 'resolved' && value === undefined) {
-          this.echo.send('from a resource');
-        }
-        this.resourceLine.set(
-          status === 'error'
-            ? `error ${this.echo.error()?.message}`
-            : `${status} ${value ?? ''}`.trim(),
-        );
-      });
-    });
     const appState = inject(LynxAppState);
     let left = false;
     effect(() => {
@@ -210,10 +184,6 @@ export class WebSocketRoute {
         ),
     });
     subject.next({ n: 1 });
-  }
-
-  startResource(): void {
-    this.#resourceUrl.set(environment.socketUrl);
   }
 
   hold(): void {

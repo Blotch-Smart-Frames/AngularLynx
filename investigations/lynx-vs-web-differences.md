@@ -2262,6 +2262,32 @@ Measured for issue #68 (2026-10-26, Lynx Explorer 4.1, iOS 27 Simulator and Andr
 
 How Lynx's `fetch` differs from the web's is in "`fetch` is available but without CORS, FormData, Blob, or redirect support" and "`fetch` streaming requires an explicit `enableFetchAPIStandardStreaming` flag" below.
 
+`WebSocket` is covered in "A release app has no `WebSocket`; the runtime's is the shells' module" below.
+
+---
+
+## A release app has no `WebSocket`; the runtime's is the shells' module
+
+### What you'd expect (web)
+
+`new WebSocket(url)` opens a socket: text and binary messages, close codes, `bufferedAmount`, and no limit on a message's size.
+
+### What Lynx does
+
+Neither thread has one in a release app (issue #1106, Lynx 4.1, measured on a Pixel 9 Pro Fold and the iOS 27 Simulator). The background bundle wrapper passes `WebSocket` as an explicit `undefined` (`core/runtime/js/bindings/js_app.cc`), and the only socket Lynx has is Lynx DevTool's `LynxWebSocketModule`, which `LynxDevtool.onRegisterModule` registers only with DevTool linked and debugging on. ReactLynx's `@lynx-js/websocket` is a text-only class over that module, which rspeedy injects only into dev builds, for its live reload client.
+
+AngularLynx's shells have their own module for it, `AngularLynxWebSocket` (`WebSocketModule.swift` on `URLSessionWebSocketTask`, `WebSocketModule.kt` on OkHttp), and the runtime installs a standard `WebSocket` on the main thread over it (`network/websocket.ts`), where a module names `WebSocket` (rxjs's `WebSocketSubject` does), through the build plugin's `on-demand.ts`. The plugin's `native-features.ts` keeps the module only in those apps (`webSocket` in `.angular-lynx-native.json`). What differs from a browser:
+
+- **Main thread only.** The background thread gets no `WebSocket`: nothing of the app runs there.
+- **Calls go straight to the module; events take one hop.** The main thread calls the module with `lynx.module(name).invoke(...)`, as the shells turn on main-thread modules. Its events come back as one global event, `angularLynxWebSocket`, with a `type` and the socket's id, which the main thread hears through the background thread's `GlobalEventEmitter`, relayed, with one listener for every socket. It isn't `LynxWebSocketModule`'s `websocketOpen`/`websocketMessage`: the debug build's live reload socket, `DevWebSocketModule`, uses those, and `@lynx-js/websocket` tells its sockets apart only by an id it numbers from 1 too. So `@lynx-js/websocket` doesn't work in a release app.
+- **Binary crosses as base64**: Lynx's bridge carries no binary type.
+- **Message sizes.** `URLSessionWebSocketTask` fails a received message over 1 MB by default (`maximumMessageSize`); the iOS module lifts it. OkHttp closes a socket with 1001 once more than 16 MiB waits to be written; both modules instead fail a send that would queue more than 16 MiB the same way, with an `error` and a `close` of 1006, as the standard says of a socket whose buffer is full. 1.5 MB echoed both ways, and a 17 MiB send failed that way, on the Pixel and the Simulator. `bufferedAmount` is the module's queue (OkHttp's `queueSize()`, and on iOS the bytes of the sends whose completion hasn't come).
+- **`close()` without a code sends 1000**, where a browser sends a close frame without one (which a server echoes as 1005): OkHttp can't send one without a code.
+- **No `extensions` on iOS**: `URLSessionWebSocketTask` negotiates none. OkHttp reports `permessage-deflate` when the server takes it.
+- **No `MessageEvent` or `CloseEvent` globals**: the runtime's events have their fields.
+- **The app going to the background.** A socket held through 6 and 45 seconds on the home screen still echoed on its return, on both. iOS may still end a suspended app's connections; the socket then reports an `error` and a `close` of 1006 when the app is back.
+- **A host without the module** (Lynx Explorer) throws a `NotSupportedError` from the constructor.
+
 ---
 
 ## `localStorage` and `sessionStorage` use a different API
@@ -7240,11 +7266,11 @@ On web, `LynxElement` fills in the two details from the HTMLVideoElement before 
 
 ---
 
-## The main thread has no `IntersectionObserver`: AngularLynx's comes from exposure, and measures for itself to honor `root`, `rootMargin` and `threshold`
+## The main thread has no `IntersectionObserver`: AngularLynx's comes from exposure, and measures for itself to honor `root`, `rootMargin`, `scrollMargin` and `threshold`
 
 ### What you'd expect (web)
 
-`new IntersectionObserver(callback, { root, rootMargin, threshold }).observe(element)` reports the element once when observing starts, in view or not, then each time the share of it inside the root (the viewport, grown by `rootMargin`) crosses a threshold. It's purely geometric: a transparent element in the viewport is intersecting.
+`new IntersectionObserver(callback, { root, rootMargin, scrollMargin, threshold }).observe(element)` reports the element once when observing starts, in view or not, then each time the share of it inside the root (the viewport, grown by `rootMargin`), clipped by the scroll containers between them (each grown by `scrollMargin`), crosses a threshold. It's purely geometric: a transparent element in the viewport is intersecting.
 
 ### What Lynx does
 
@@ -7269,11 +7295,12 @@ The runtime installs `IntersectionObserver` on the main thread (`packages/runtim
 
 An observer with the browser's defaults (no root, no root margin, a threshold of 0) asks only what exposure answers. It listens for the two events and, when one comes, measures the element, the page and the scroll containers around it with the `boundingClientRect` UI method, to fill in `boundingClientRect`, `intersectionRect`, `intersectionRatio` and `rootBounds`. For the first entry, it measures the same boxes once the element has been laid out and works out from them whether the element is in view, unless an exposure event has come by then.
 
-An observer given a `root`, a `rootMargin` or a `threshold` works the crossings out from the boxes, as a browser does. It measures the element, its root (the page, for no root) and the scroll containers between them: once the element has been laid out, at each later layout, at each exposure event, and every 50 ms while one of those scroll containers (or the root, if it scrolls) is scrolling. It keeps sampling for 300 ms after the last scroll event, longer than a list's 200 ms between events, so it follows a list's scroll and catches where it stops. One timer drives every observer, so observers measuring together ask once for the page's and each shared scroll container's box. The rules are Chromium's and WebKit's (`intersection_geometry.cc`, `IntersectionObserver.cpp`):
+An observer given a `root`, a `rootMargin`, a `scrollMargin` or a `threshold` works the crossings out from the boxes, as a browser does. It measures the element, its root (the page, for no root) and the scroll containers between them: once the element has been laid out, at each later layout, at each layout of one of the scroll containers between it and the root (one that grows or shrinks moves the edge that clips the element, without moving the element), at each exposure event, and every 50 ms while one of those scroll containers (or the root, if it scrolls) is scrolling. It keeps sampling for 300 ms after the last scroll event, longer than a list's 200 ms between events, so it follows a list's scroll and catches where it stops. One timer drives every observer, so observers measuring together ask once for the page's and each shared scroll container's box. The rules are Chromium's and WebKit's (`intersection_geometry.cc`, `IntersectionObserver.cpp`):
 
 - An entry is reported when the threshold index changes: how many thresholds the ratio has reached, or 0 when the element doesn't intersect. So `isIntersecting` is `true` only once a threshold is reached, and with `threshold: 1` a half-visible element isn't intersecting.
 - Boxes that only touch intersect, so an element with no size inside the root, such as a sentinel at the end of a feed, is intersecting, with a ratio of 1.
 - `rootMargin` grows the root's box: percentages are of its height for the top and bottom, and its width for the sides. `rootBounds` includes it. It doesn't grow the scroll containers between the element and the root, which still clip it.
+- `scrollMargin` (issue #1182, for Angular 22.3's `@defer (on viewport({ scrollMargin }))`) grows each scroll container between the element and the root, with percentages of that container's height and width, and the root too when it scrolls (a `scroll-view`, `list`, `viewpager` or `scroll-coordinator`), as the spec's note and Chromium (`IntersectionGeometry::ClipToRoot`, WPT `scroll-and-root-margin.html`) have it. `rootBounds` leaves it out. With no root, the root is the page, which doesn't scroll on Lynx but stands for the browser's viewport, which always does: so the scroll margin grows the page as well, and a scroll-view filling the screen loads ahead. Without that, the page would still clip what the grown scroll-view lets through. A root grown by both margins takes each one's percentages of the root's own box, before either grows it, as the spec says; Chromium takes the scroll margin's of the root already grown by the root margin, and WebKit applies the scroll margin first and to every root, scrolling or not, and reports it in `rootBounds`. Exposure can't answer for it: an element 200px below a scroll-view's bottom gets no `uiappear`, so an observer with a scroll margin measures for itself.
 - An element that isn't inside the root, or is the root, isn't intersecting.
 
 What's still different on a device:
@@ -7281,7 +7308,8 @@ What's still different on a device:
 - An entry's boxes are measured after Lynx notices the change. For an observer without options, that's up to a twentieth of a second after it happened, so an element scrolling into view reports a small `intersectionRatio`. For one with options, it's up to 50 ms after a scroll event. An element moved by an animation, with no scroll or layout, is measured again only when exposure says it came or went.
 - For an observer without options, exposure's visibility rules apply after the first entry, so a fully transparent element is reported out of view. An observer with options goes by the boxes, as browsers do.
 - Only the scroll containers between the element and the root clip it, not every ancestor with `overflow: hidden`.
-- In the testing library, where elements have no layout, an observer with options takes `uiappear` as all of the element coming into view (a ratio of 1) and `uidisappear` as all of it leaving.
+- In the testing library, where elements have no layout, an observer with options takes `uiappear` as all of the element coming into view (a ratio of 1) and `uidisappear` as all of it leaving. A spec can lay the screen out by answering the `boundingClientRect` UI method itself, as `defer-triggers.test.ts` does for `scrollMargin`.
+- `scrollMargin` hasn't been checked on a device: it's the same measuring as `rootMargin`, applied to the scroll containers' boxes.
 
 Checked on the iOS Simulator and the Android emulator (Lynx Explorer 4.1), and in the web preview, with a scroll-view of 300px cards. The first entries were right: the card cut off by the scroll-view's bottom reported 0.92 on all three, and the cards below it reported out of view. Cards scrolling in and out were reported as they crossed the edge, and so was a card that observed from `afterNextRender()`.
 

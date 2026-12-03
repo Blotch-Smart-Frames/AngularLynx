@@ -79,7 +79,7 @@ A file the main thread loads lazily, such as a lazy route's, loads at startup on
 
 | `Renderer2` call                | What runs                                                                                                                                                              |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `selectRootElement()`           | `__CreatePage`                                                                                                                                                         |
+| `selectRootElement()`           | `__CreatePage` for the root component's selector. The element `createComponent(…, { hostElement })` is given, emptied first as on the web                              |
 | `createElement(tag)`            | The tag's creator: `__CreateView`, `__CreateText`, `__CreateImage`, `__CreateScrollView`, …, or `__CreateElement('x-…')` for [XElement](/guide/glossary#xelement) tags |
 | `createText(value)`             | `__CreateRawText`                                                                                                                                                      |
 | `createComment()`               | `__CreateView` with `display: none`                                                                                                                                    |

@@ -5804,6 +5804,22 @@ export class LynxElement implements BaseLynxElement {
   }
 
   /**
+   * @internal Removes every child, as a DOM element's `textContent = ''`
+   * does. The renderer's selectRootElement() empties the element Angular
+   * renders a component into (`createComponent(…, { hostElement })`), as
+   * the web's DomRenderer does. A list's items go too (see virtualChildren).
+   * Each removal is queued as remove() queues it, for the cycle's flush.
+   */
+  removeChildren(): void {
+    for (const child of [
+      ...(this.#children ?? NO_CHILDREN),
+      ...this.virtualChildren(),
+    ]) {
+      child.remove();
+    }
+  }
+
+  /**
    * @internal LynxDocument has just made this element's native element,
    * which has no classes yet: its class changes during change detection can
    * wait for the end of the cycle (see #nativeClasses).

@@ -584,3 +584,41 @@ describe('LynxElement #doRemove animation-cancel and orphan paths', () => {
     (globalThis.__GetParent as ReturnType<typeof vi.fn>).mockReset();
   });
 });
+
+// The renderer empties the element a component is rendered into with it
+// (see LynxRenderer.selectRootElement), as the web's `textContent = ''` does.
+describe('LynxElement removeChildren', () => {
+  beforeEach(() => installFakes());
+
+  it('removes each child', () => {
+    const parent = new LynxElement(makeRef() as unknown as ElementRef);
+    const first = new LynxElement(makeRef() as unknown as ElementRef);
+    const second = new LynxElement(makeRef() as unknown as ElementRef);
+    parent.appendChild(first);
+    parent.appendChild(second);
+    const removeFirst = vi.spyOn(first, 'remove');
+    const removeSecond = vi.spyOn(second, 'remove');
+
+    parent.removeChildren();
+
+    expect(removeFirst).toHaveBeenCalledTimes(1);
+    expect(removeSecond).toHaveBeenCalledTimes(1);
+    LynxElement.commitPendingRemovals();
+  });
+
+  it('removes a list-like parent’s virtual children too', () => {
+    const parent = new LynxElement(makeRef() as unknown as ElementRef);
+    const item = new LynxElement(makeRef() as unknown as ElementRef);
+    vi.spyOn(parent, 'virtualChildren').mockReturnValue([item]);
+    const remove = vi.spyOn(item, 'remove').mockImplementation(() => {});
+
+    parent.removeChildren();
+
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing for an element without children', () => {
+    const parent = new LynxElement(makeRef() as unknown as ElementRef);
+    expect(() => parent.removeChildren()).not.toThrow();
+  });
+});

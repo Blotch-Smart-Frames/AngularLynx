@@ -56,6 +56,23 @@ const setLoneText = (el: BaseLynxElement, value: string): void => {
 };
 
 /**
+ * Empties the element a component is rendered into (see selectRootElement).
+ * Only a main-thread LynxElement has children to remove: another document's
+ * element (the testing doubles') keeps what it holds.
+ */
+const removeChildren = (el: BaseLynxElement): void => {
+  (el as BaseLynxElement & { removeChildren?(): void }).removeChildren?.();
+};
+
+/**
+ * Whether `el` is the app's page (see LynxDocument.createRootElement), which
+ * holds the app and so is never emptied.
+ */
+const isRootPage = (el: BaseLynxElement): boolean =>
+  (el as BaseLynxElement & { isRootPageElement?: boolean })
+    .isRootPageElement === true;
+
+/**
  * Marks an element created for a tag Lynx has no element for (a component's
  * host, or a web tag such as `div`) with the tag's class. It renders as a
  * `<view>` (or the element `registerHostElement` names), so a type selector
@@ -180,12 +197,30 @@ export class LynxRenderer implements Renderer2 {
     oldChild.remove();
   }
   /**
-   * Angular calls selectRootElement once during bootstrap to get the root
-   * node where the app component will be rendered. In browser Angular this
-   * finds an existing DOM element; here we create the Lynx page element.
+   * Angular calls selectRootElement for the element a root component renders
+   * into: at bootstrap with the component's selector, and from
+   * `createComponent(…, { hostElement })` (or `appRef.bootstrap(…, node)`)
+   * with the element it was given.
+   *
+   * A selector has nothing to match on Lynx, which has no document to query:
+   * the root component renders into the page, which the first call makes
+   * (see LynxDocument.createRootElement). An element is used as it is, as
+   * the web's DomRenderer uses it, and emptied first unless Angular asks to
+   * keep what it holds (`preserveContent`, for hydration or ShadowDom), as
+   * the web's `textContent = ''` empties it. The page is never emptied: it
+   * holds the app.
    */
-  selectRootElement(): BaseLynxElement {
-    return this.#document.createRootElement();
+  selectRootElement(
+    selectorOrNode?: string | BaseLynxElement | null,
+    preserveContent?: boolean,
+  ): BaseLynxElement {
+    if (selectorOrNode == null || typeof selectorOrNode === 'string') {
+      return this.#document.createRootElement();
+    }
+    if (!preserveContent && !isRootPage(selectorOrNode)) {
+      removeChildren(selectorOrNode);
+    }
+    return selectorOrNode;
   }
   parentNode(node: BaseLynxElement): BaseLynxElement | null {
     return node.parentNode();

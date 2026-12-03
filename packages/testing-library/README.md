@@ -95,6 +95,24 @@ await rerender({ inputs: { name: 'Angular' } });
 | `rerender`   | `({ inputs }) => Promise<RenderResult>` or `(component, options?) => Promise<RenderResult>` | Changes inputs `render()` set, keeping the component; or renders another component in its place.                       |
 | `...queries` | —                                                                                           | Every query in [`queries`](#queries) bound to `container` (`getByText`, `getByRole`, `getByAccessibilityLabel`, etc.). |
 
+### `renderDirective(directive, options?)`
+
+Renders a standalone directive on a Lynx element, as Angular's `TestBed.createDirective()` does on the DOM, with no host component to write:
+
+```ts
+import { renderDirective } from '@blotch/angular-lynx-testing-library';
+
+const { container, directiveInstance, rerender } = await renderDirective(
+  Highlight,
+  { tagName: 'view', inputs: { color: 'red' } },
+);
+const view = container.firstElementChild!;
+
+await rerender({ inputs: { color: 'blue' } });
+```
+
+`tagName` is the element it goes on. Left out, it's the one the selector names (`text[appBold]` goes on a `<text>`); a selector that names none or several throws Angular's error. The element is the only child of the `<page>`, `container`. `inputs`, `providers`, `queries`, `initialURL`, `rerender({ inputs })` and the queries work as with `render()`, and the result has `directiveInstance` and the element's `injector` instead of `componentRef`.
+
 ### `cleanup()`
 
 Destroys the current Angular app and resets the Lynx environment. Called automatically after each test — you only need this for manual control.

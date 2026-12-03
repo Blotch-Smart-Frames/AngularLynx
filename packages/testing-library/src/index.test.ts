@@ -10,6 +10,10 @@ describe('index exports', () => {
     expect(typeof lib.render).toBe('function');
   });
 
+  it('exports renderDirective as a function', () => {
+    expect(typeof lib.renderDirective).toBe('function');
+  });
+
   it('exports cleanup as a function', () => {
     expect(typeof lib.cleanup).toBe('function');
   });

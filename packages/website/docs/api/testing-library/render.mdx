@@ -1,6 +1,6 @@
 # render()
 
-Renders a component as a Lynx app in a unit test, and waits for Angular to update it. `import { render, waitForUpdate } from '@blotch/angular-lynx-testing-library';`
+Renders a component, or a directive on a Lynx element, as a Lynx app in a unit test, and waits for Angular to update it. `import { render, renderDirective, waitForUpdate } from '@blotch/angular-lynx-testing-library';`
 
 ## `render(component, options?)`
 
@@ -48,6 +48,49 @@ expect(getByText('Hello, Angular')).toBeTruthy();
 - A link the router has no route for starts the app at `/`, as on a phone.
 - Left out, `getInitialURL()` is `null`.
 - A link that arrives while the app is open is [`openLink()`](/api/testing-library/fakes/sharing#openlink)'s.
+
+## `renderDirective(directive, options?)`
+
+```typescript
+function renderDirective<Q extends Queries = typeof queries, D = unknown>(
+  directive: Type<D>,
+  options?: RenderDirectiveOptions<Q, D>,
+): Promise<RenderDirectiveResult<Q, D>>;
+```
+
+Renders a standalone directive on a Lynx element, with no host component to write. It's the Lynx counterpart of Angular's [`TestBed.createDirective()`](https://angular.dev/api/core/testing/TestBed#createDirective), as `render()` is of `TestBed.createComponent()`.
+
+```typescript
+@Directive({
+  selector: '[appHighlight]',
+  host: { '[style.background-color]': 'color()' },
+})
+class Highlight {
+  readonly color = input('yellow');
+}
+
+const { container, directiveInstance, rerender } = await renderDirective(
+  Highlight,
+  { tagName: 'view', inputs: { color: 'red' } },
+);
+const view = container.firstElementChild!;
+expect(view.getAttribute('style')).toContain('background-color: red');
+
+await rerender({ inputs: { color: 'blue' } });
+expect(directiveInstance.color()).toBe('blue');
+```
+
+- **The element:** `options.tagName`, such as `'view'`. Left out, it's the element the selector names: `text[appBold]` goes on a `<text>`.
+- **A selector with no element or several needs `tagName`.** `[appHighlight]` names none, and `view[appX], text[appX]` names two. Without `tagName`, it throws Angular's error for each.
+- **The tree:** the element is the only child of the `<page>`, the result's `container`.
+- **The rest is `render()`'s.** `inputs`, `providers`, `queries` and `initialURL` work as they do there, and so do `rerender({ inputs })`, `fireEvent`, `waitForUpdate()` and `cleanup()`.
+- **It rejects a component**, pointing to `render()`, and `render()` rejects a directive, pointing here.
+
+**Unlike `TestBed.createDirective()`, the directive's element isn't the root.** On the web, the fixture's `nativeElement` is the directive's element. A Lynx app's root is always a `<page>`, which can't be a `<view>` or a `<text>`, so the element sits inside it. Read it as `container.firstElementChild`.
+
+**Unlike `TestBed.createDirective()`, it takes only standalone directives.** `TestBed` applies one declared in an NgModule through an option Angular keeps private. `renderDirective()` uses Angular's public [`createComponent()`](https://angular.dev/api/core/createComponent) instead, so an Angular update can't break it, and that applies only standalone directives (NG0907). Directives are standalone unless they say `standalone: false`, so remove that, as `render()` asks of components.
+
+**It takes `inputs`, not `bindings`.** As with `render()`, you key the values by input name, and it binds each with `inputBinding()`. To hear an output, subscribe to it on `directiveInstance`.
 
 ## `cleanup()`
 
@@ -127,6 +170,35 @@ Each of the component's properties takes the value its input does.
 
 Plain Vitest compiles components at runtime, where Angular sees only `@Input()` and `inputs` metadata. Set a writable signal on `componentRef.instance` there instead.
 :::
+
+### `RenderDirectiveOptions`
+
+```typescript
+type RenderDirectiveOptions<
+  Q extends Queries = typeof queries,
+  D = unknown,
+> = RenderOptions<Q, D> & {
+  tagName?: string;
+};
+```
+
+`render()`'s options, plus:
+
+| Property  | Description                                                                                                           |
+| --------- | --------------------------------------------------------------------------------------------------------------------- |
+| `tagName` | The element the directive goes on, such as `'view'`. Left out, the one its selector names, as for `createDirective()` |
+
+### `RenderDirectiveResult`
+
+| Property            | Type                                             | Description                                                                            |
+| ------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `container`         | `Element`                                        | The `<page>` element. The directive's element is its `firstElementChild`               |
+| `directiveInstance` | `D`                                              | The directive, as on Angular's `DirectiveFixture`                                      |
+| `injector`          | `Injector`                                       | The injector of the directive's element. Use `injector.get(Token)` to reach a service  |
+| `unmount`           | `() => void`                                     | Destroys the app and the directive, like `cleanup()`                                   |
+| `rerender`          | `({ inputs }) => Promise<RenderDirectiveResult>` | Changes inputs `renderDirective()` set, keeping the directive, as `render()`'s does    |
+| `asFragment`        | `() => DocumentFragment`                         | A copy of `container`, for snapshot tests                                              |
+| `getByText`, …      | Query functions                                  | Every query in [`queries`](/api/testing-library/queries#queries), bound to `container` |
 
 ## Related
 

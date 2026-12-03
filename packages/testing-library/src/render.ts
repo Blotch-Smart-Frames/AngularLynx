@@ -1,7 +1,8 @@
 /**
  * render() — bootstraps an Angular standalone component through the full
  * Lynx dual-thread pipeline and returns a container element (JSDOM) with
- * @testing-library/dom queries.
+ * @testing-library/dom queries. renderDirective() does the same for a
+ * standalone directive, on an element of its own under the page.
  *
  * Pipeline:
  *   1. switchToMainThread() → PAPI globals (__CreatePage, __CreateView, …) active
@@ -17,17 +18,25 @@
 
 import {
   type ApplicationRef,
+  type Binding,
   type ComponentMirror,
   type ComponentRef,
+  createComponent,
   type EnvironmentProviders,
+  ErrorHandler,
   importProvidersFrom,
+  type Injector,
   type InputSignalWithTransform,
   type Provider,
   inputBinding,
   provideZonelessChangeDetection,
   reflectComponentType,
+  RendererFactory2,
   signal,
   type Type,
+  ViewEncapsulation,
+  ɵgetDirectiveDef as getDirectiveDef,
+  ɵɵdefineComponent as defineComponent,
 } from '@angular/core';
 import { getTestBed } from '@angular/core/testing';
 import { BrowserModule, createApplication } from '@angular/platform-browser';
@@ -229,6 +238,62 @@ export type RenderResult<Q extends Queries = LynxQueries, C = unknown> = {
 } & BoundLynxQueries &
   BoundFunctions<Q>;
 
+export type RenderDirectiveOptions<
+  Q extends Queries = LynxQueries,
+  D = unknown,
+> = RenderOptions<Q, D> & {
+  /**
+   * The element the directive goes on, such as `'view'`, as for Angular's
+   * `TestBed.createDirective()`.
+   *
+   * Left out, it's the element the directive's selector names: `'text'` for
+   * `text[appBold]`. renderDirective() refuses a selector that names none
+   * (`[appHighlight]`) or several (`view[appX], text[appX]`), as Angular
+   * does, and this picks one.
+   */
+  tagName?: string;
+};
+
+export type RenderDirectiveResult<
+  Q extends Queries = LynxQueries,
+  D = unknown,
+> = {
+  /**
+   * The JSDOM root element (page element). The directive's element is its
+   * only child, `container.firstElementChild`.
+   */
+  container: Element;
+  /**
+   * The directive, as `DirectiveFixture.directiveInstance` is for
+   * `TestBed.createDirective()`.
+   */
+  directiveInstance: D;
+  /**
+   * The injector of the directive's element: `injector.get(Token)` reaches
+   * the directive's own providers and the app's services, as
+   * `componentRef.injector` does for render().
+   */
+  injector: Injector;
+  /**
+   * Unmount the current Angular app, destroying the directive.
+   */
+  unmount: () => void;
+  /**
+   * Change inputs that `renderDirective()` set, keeping the directive and its
+   * state, then run change detection. Inputs left out keep their values, and
+   * only inputs `renderDirective()` set can change, as for render()'s
+   * `rerender({ inputs })`.
+   */
+  rerender(update: {
+    inputs: RenderInputs<D>;
+  }): Promise<RenderDirectiveResult<Q, D>>;
+  /**
+   * Returns a DocumentFragment snapshot of the container — use for snapshot testing.
+   */
+  asFragment: () => DocumentFragment;
+} & BoundLynxQueries &
+  BoundFunctions<Q>;
+
 type EnvironmentProvider = Provider | EnvironmentProviders;
 
 /**
@@ -319,6 +384,21 @@ const settleBootstrapMicrotasks = async (): Promise<void> => {
 };
 
 /**
+ * What render() or renderDirective() renders: the class, what it is, and the
+ * inputs a template binds, which `inputs` and `rerender({ inputs })` are
+ * checked against.
+ */
+type Rendered = {
+  readonly caller: 'render()' | 'renderDirective()';
+  readonly kind: 'component' | 'directive';
+  readonly name: string;
+  readonly inputs: readonly {
+    readonly propName: string;
+    readonly templateName: string;
+  }[];
+};
+
+/**
  * Returns the component's mirror, after the check bootstrapApplication() makes:
  * that it's a standalone component. appRef.bootstrap() doesn't check, and given
  * a plain class it fails reading the missing definition, with a TypeError that
@@ -327,8 +407,12 @@ const settleBootstrapMicrotasks = async (): Promise<void> => {
 const reflectRootComponent = <C>(component: Type<C>): ComponentMirror<C> => {
   const mirror = reflectComponentType(component);
   if (!mirror) {
+    // A directive is the likely mix-up, since both are classes Angular
+    // compiled: say which function renders one.
     throw new Error(
-      `render() can't render ${component.name}: it isn't an Angular component. Give it the @Component decorator.`,
+      getDirectiveDef(component)
+        ? `render() can't render ${component.name}: it's a directive. Render it with renderDirective().`
+        : `render() can't render ${component.name}: it isn't an Angular component. Give it the @Component decorator.`,
     );
   }
   if (!mirror.isStandalone) {
@@ -340,8 +424,8 @@ const reflectRootComponent = <C>(component: Type<C>): ComponentMirror<C> => {
 };
 
 /**
- * Throws unless each name is one of the component's inputs, as a template
- * binds it.
+ * Throws unless each name is one of the inputs of what's rendered, as a
+ * template binds it.
  *
  * Angular reports a binding to a missing input during the first change
  * detection, which bootstrap runs inside a try/catch that hands the error to
@@ -350,50 +434,64 @@ const reflectRootComponent = <C>(component: Type<C>): ComponentMirror<C> => {
  * in a test, so render() checks first and names the inputs the component has.
  */
 const assertInputsExist = (
-  mirror: ComponentMirror<unknown>,
+  rendered: Rendered,
   names: string[],
   caller: string,
 ): void => {
   const templateNames = new Set(
-    mirror.inputs.map((input) => input.templateName),
+    rendered.inputs.map((input) => input.templateName),
   );
   const missing = names.find((name) => !templateNames.has(name));
   if (missing === undefined) return;
 
-  const component = mirror.type.name;
+  const { name } = rendered;
   // An aliased input's property name is the natural thing to type, since
   // that's what the component's code reads; say which name to use instead.
-  const aliased = mirror.inputs.find((input) => input.propName === missing);
+  const aliased = rendered.inputs.find((input) => input.propName === missing);
   if (aliased) {
     throw new Error(
-      `${caller} can't set "${missing}": it's the property of ${component}'s "${aliased.templateName}" input. Use "${aliased.templateName}", the name a template binds.`,
+      `${caller} can't set "${missing}": it's the property of ${name}'s "${aliased.templateName}" input. Use "${aliased.templateName}", the name a template binds.`,
     );
   }
-  const known = mirror.inputs
+  const known = rendered.inputs
     .map((input) => `"${input.templateName}"`)
     .join(', ');
   throw new Error(
-    `${caller} can't set "${missing}": ${component} has no input by that name. ` +
+    `${caller} can't set "${missing}": ${name} has no input by that name. ` +
       (known ? `Its inputs are ${known}. ` : 'It has no inputs. ') +
-      'Plain Vitest compiles components just in time, where Angular sees no input() or model() inputs; ng test compiles them ahead of time.',
+      `Plain Vitest compiles ${rendered.kind}s just in time, where Angular sees no input() or model() inputs; ng test compiles them ahead of time.`,
   );
 };
 
 /**
- * Renders `rootComponent` as a Lynx app's root component, with
- * `options.inputs` bound to its inputs, and resolves once the first change
- * detection has run.
+ * The app render() or renderDirective() started, with what both results
+ * share.
  */
-export const render = async <Q extends Queries = LynxQueries, C = unknown>(
-  rootComponent: Type<C>,
-  options: RenderOptions<Q, NoInfer<C>> = {},
-): Promise<RenderResult<Q, C>> => {
-  cleanup();
+type RenderedApp = {
+  /** container, unmount, asFragment and the queries. */
+  readonly shared: {
+    container: Element;
+    unmount: () => void;
+    asFragment: () => DocumentFragment;
+  };
+  /** Changes inputs the render bound, then runs change detection. */
+  readonly changeInputs: (changed: Record<string, unknown>) => void;
+};
 
-  const mirror = reflectRootComponent(rootComponent);
+/**
+ * Starts a Lynx app for render() or renderDirective(): `mount` puts what's
+ * rendered in it, with `options.inputs` as `bindings`, where render() calls
+ * appRef.bootstrap(). It resolves once the first change detection has run.
+ */
+const renderApp = async (
+  rendered: Rendered,
+  options: RenderOptions<Queries, unknown>,
+  mount: (appRef: ApplicationRef, bindings: Binding[]) => void,
+): Promise<RenderedApp> => {
+  const { caller, kind } = rendered;
   const inputs: Record<string, unknown> = { ...options.inputs };
   const boundNames = new Set(Object.keys(inputs));
-  assertInputsExist(mirror, [...boundNames], 'render()');
+  assertInputsExist(rendered, [...boundNames], caller);
 
   // Switch to main thread so PAPI functions (__CreatePage, __CreateView, …)
   // are available as globals. LynxDocument requires them to create elements.
@@ -440,7 +538,7 @@ export const render = async <Q extends Queries = LynxQueries, C = unknown>(
 
   // LynxDocument.createRootElement() runs during bootstrap, calling
   // __CreatePage which appends the <page> element to document.body.
-  const componentRef = appRef.bootstrap(rootComponent, { bindings });
+  mount(appRef, bindings);
   // What bootstrapApplication() does next: the splash screen goes at the
   // first frame, unless the app's provideSplashScreen() says when. A spec
   // reads LynxSplashScreen.visible() to see that it went.
@@ -461,53 +559,281 @@ export const render = async <Q extends Queries = LynxQueries, C = unknown>(
    * rerender({ inputs }): updates the bound inputs in place and runs change
    * detection, so the DOM shows them when the promise resolves.
    */
-  const changeInputs = async (
-    changed: Record<string, unknown>,
-  ): Promise<RenderResult<Q, C>> => {
+  const changeInputs = (changed: Record<string, unknown>): void => {
     // A result whose app was unmounted, or replaced by a later render(), has
     // no component left to change. Setting the signal would do nothing, and
     // the tick would only warn that the app is destroyed.
     if (currentAppRef !== appRef) {
       throw new Error(
-        'rerender({ inputs }) has no component to change: it was unmounted, or a later render() replaced it.',
+        `rerender({ inputs }) has no ${kind} to change: it was unmounted, or a later render() replaced it.`,
       );
     }
     const names = Object.keys(changed);
-    assertInputsExist(mirror, names, 'rerender({ inputs })');
+    assertInputsExist(rendered, names, 'rerender({ inputs })');
     const unbound = names.find((name) => !boundNames.has(name));
     if (unbound !== undefined) {
       throw new Error(
-        `rerender({ inputs }) can only change inputs render() set, and render() didn't set "${unbound}". ` +
-          "Give it a starting value in render()'s inputs: Angular sets those through input bindings, and a component with input bindings can't take other inputs.",
+        `rerender({ inputs }) can only change inputs ${caller} set, and ${caller} didn't set "${unbound}". ` +
+          `Give it a starting value in ${caller}'s inputs: Angular sets those through input bindings, and a ${kind} with input bindings can't take other inputs.`,
       );
     }
     inputValues.update((values) => ({ ...values, ...changed }));
     appRef.tick();
-    return result;
   };
 
+  return {
+    shared: {
+      container,
+      unmount: () => cleanup(),
+      asFragment: () =>
+        document.createRange().createContextualFragment(container.outerHTML),
+      ...(getQueriesForElement(
+        container as HTMLElement,
+        {
+          ...queries,
+          ...options.queries,
+        } as any,
+      ) as object),
+    },
+    changeInputs,
+  };
+};
+
+/**
+ * Renders `rootComponent` as a Lynx app's root component, with
+ * `options.inputs` bound to its inputs, and resolves once the first change
+ * detection has run.
+ */
+export const render = async <Q extends Queries = LynxQueries, C = unknown>(
+  rootComponent: Type<C>,
+  options: RenderOptions<Q, NoInfer<C>> = {},
+): Promise<RenderResult<Q, C>> => {
+  cleanup();
+
+  const mirror = reflectRootComponent(rootComponent);
+  let componentRef!: ComponentRef<C>;
+  const app = await renderApp(
+    {
+      caller: 'render()',
+      kind: 'component',
+      name: rootComponent.name,
+      inputs: mirror.inputs,
+    },
+    options as RenderOptions<Queries, unknown>,
+    (appRef, bindings) => {
+      componentRef = appRef.bootstrap(rootComponent, { bindings });
+    },
+  );
+
   const result = {
-    container,
-    unmount: () => cleanup(),
-    rerender: (
+    ...app.shared,
+    rerender: async (
       componentOrUpdate: Type<unknown> | { inputs: Record<string, unknown> },
       newOptions?: RenderOptions<Queries, unknown>,
-    ) =>
+    ) => {
       // A component is a class, so a function; the update is a plain object.
-      typeof componentOrUpdate === 'function'
-        ? render(componentOrUpdate, newOptions)
-        : changeInputs(componentOrUpdate.inputs),
-    asFragment: () =>
-      document.createRange().createContextualFragment(container.outerHTML),
+      if (typeof componentOrUpdate === 'function') {
+        return render(componentOrUpdate, newOptions);
+      }
+      app.changeInputs(componentOrUpdate.inputs);
+      return result;
+    },
     componentRef,
-    ...getQueriesForElement(
-      container as HTMLElement,
-      {
-        ...queries,
-        ...options.queries,
-      } as any,
-    ),
   } as unknown as RenderResult<Q, C>;
+  return result;
+};
+
+/**
+ * The tag name renderDirective() puts the directive on: `options.tagName`, or
+ * else the one the directive's selector names. The same steps and errors as
+ * Angular's `TestBed.createDirective()`.
+ */
+const directiveTagName = (
+  directive: Type<unknown>,
+  selectors: readonly (readonly unknown[])[],
+  tagName: string | undefined,
+): string => {
+  if (tagName) return tagName;
+  // Each selector of a list (`view[a], text[a]`) starts with its tag name,
+  // empty when it names none (`[a]`).
+  const tagNames = selectors
+    .map(([selectorTagName]) => selectorTagName as string)
+    .filter(Boolean);
+  const [fromSelector] = tagNames;
+  if (tagNames.some((name) => name !== fromSelector)) {
+    throw new Error(
+      `Directive ${directive.name} specifies multiple tag names in its selector ` +
+        `(${tagNames.join(', ')}). Specify which tag name should be used via the \`tagName\` ` +
+        `key in the options parameter.`,
+    );
+  }
+  if (!fromSelector) {
+    throw new Error(
+      `Cannot determine tag name for ${directive.name}, because one was not set in ` +
+        `the options object and the selector for ${directive.name} does not ` +
+        `include a tag name. Specify which tag name should be used via the \`tagName\` ` +
+        `key in the options parameter.`,
+    );
+  }
+  return fromSelector;
+};
+
+/**
+ * The root component renderDirective() bootstraps: an empty one, on the
+ * `<page>`, as every Lynx app's root is. The directive goes on an element of
+ * its own under it, since a `<page>` can't be a `<view>` or a `<text>`.
+ *
+ * Written as the definition the Angular compiler emits, as Angular's own
+ * `DirectiveTestHost` in `@angular/core/testing` is: the library is compiled
+ * by tsc, not the Angular compiler, and has no template to compile anyway.
+ */
+class DirectiveTestRoot {
+  static ɵfac = (): DirectiveTestRoot => new DirectiveTestRoot();
+  static ɵcmp = defineComponent({
+    type: DirectiveTestRoot,
+    selectors: [['ng-directive-test-root']],
+    decls: 0,
+    vars: 0,
+    template: () => {},
+    encapsulation: ViewEncapsulation.None,
+  });
+}
+
+/** The DirectiveTestHost for each tag name, made the first time it's used. */
+const directiveTestHosts = new Map<string, Type<unknown>>();
+
+/**
+ * An empty component whose element is a `<tagName>`, which renderDirective()
+ * puts the directive on, as `TestBed.createDirective()` puts it on its
+ * `DirectiveTestHost`.
+ *
+ * Angular makes a component's element from its selector's tag name when it
+ * isn't given one, so there's one of these for each tag name. TestBed gives
+ * its host an element it made first, but the Lynx renderer hands Angular the
+ * app's `<page>` for any root element it asks for (selectRootElement()).
+ */
+const directiveTestHost = (tagName: string): Type<unknown> => {
+  let host = directiveTestHosts.get(tagName);
+  if (!host) {
+    class DirectiveTestHost {
+      static ɵfac = (): DirectiveTestHost => new DirectiveTestHost();
+      static ɵcmp = defineComponent({
+        type: DirectiveTestHost,
+        selectors: [[tagName]],
+        decls: 0,
+        vars: 0,
+        template: () => {},
+        encapsulation: ViewEncapsulation.None,
+      });
+    }
+    host = DirectiveTestHost;
+    directiveTestHosts.set(tagName, host);
+  }
+  return host;
+};
+
+/**
+ * Returns the directive's definition, after checking it's a standalone
+ * directive. Angular's createComponent() applies only standalone ones to the
+ * element it creates (NG0907), and a plain class or a component would fail
+ * there without saying what's wrong.
+ */
+const directiveDefinition = <D>(directive: Type<D>) => {
+  if (reflectComponentType(directive)) {
+    throw new Error(
+      `renderDirective() can't render ${directive.name}: it's a component. Render it with render().`,
+    );
+  }
+  const definition = getDirectiveDef<D>(directive);
+  if (!definition) {
+    throw new Error(
+      `renderDirective() can't render ${directive.name}: it isn't an Angular directive. Give it the @Directive decorator.`,
+    );
+  }
+  if (!definition.standalone) {
+    throw new Error(
+      `renderDirective() can't render ${directive.name}: it isn't standalone, and Angular applies only standalone directives to an element it creates. Remove standalone: false.`,
+    );
+  }
+  return definition;
+};
+
+/**
+ * Renders `directive` on a Lynx element, as Angular's
+ * `TestBed.createDirective()` renders one on the DOM: on an element of
+ * `options.tagName`, or else of the tag its selector names, under the app's
+ * `<page>`. `options.inputs` are bound to its inputs, and it resolves once the
+ * first change detection has run.
+ */
+export const renderDirective = async <
+  Q extends Queries = LynxQueries,
+  D = unknown,
+>(
+  directive: Type<D>,
+  options: RenderDirectiveOptions<Q, NoInfer<D>> = {},
+): Promise<RenderDirectiveResult<Q, D>> => {
+  cleanup();
+
+  const definition = directiveDefinition(directive);
+  const tagName = directiveTagName(
+    directive,
+    definition.selectors,
+    options.tagName,
+  );
+
+  let hostRef!: ComponentRef<unknown>;
+  const app = await renderApp(
+    {
+      caller: 'renderDirective()',
+      kind: 'directive',
+      name: directive.name,
+      // Keyed by the name a template binds, each with its property first.
+      inputs: Object.entries(definition.inputs).map(
+        ([templateName, [propName]]) => ({ propName, templateName }),
+      ),
+    },
+    options as RenderOptions<Queries, unknown>,
+    (appRef, bindings) => {
+      const page = appRef.bootstrap(DirectiveTestRoot).location.nativeElement;
+      // Angular creates the `<tagName>` and applies the directive to it, with
+      // the inputs bound, as TestBed.createDirective() does.
+      hostRef = createComponent(directiveTestHost(tagName), {
+        environmentInjector: appRef.injector,
+        directives: [{ type: directive, bindings }],
+      });
+      appRef.injector
+        .get(RendererFactory2)
+        .createRenderer(null, null)
+        .appendChild(page, hostRef.location.nativeElement);
+      // Destroyed before the page it's in, as an element of a template is, so
+      // the directive's ngOnDestroy runs while its element is still there.
+      appRef.onDestroy(() => hostRef.destroy());
+      // Change detection checks the views attached to the app, so the
+      // directive's host bindings and inputs update as a template's would.
+      appRef.attachView(hostRef.hostView);
+      // The first change detection, which bootstrap runs for the root
+      // component, with bootstrap's handling: an error goes to the
+      // ErrorHandler and the render carries on.
+      try {
+        appRef.tick();
+      } catch (error) {
+        appRef.injector.get(ErrorHandler).handleError(error);
+      }
+    },
+  );
+
+  const result = {
+    ...app.shared,
+    // Where TestBed.createDirective() finds it.
+    directiveInstance: hostRef.injector.get(directive, undefined, {
+      self: true,
+    }),
+    injector: hostRef.injector,
+    rerender: async (update: { inputs: Record<string, unknown> }) => {
+      app.changeInputs(update.inputs);
+      return result;
+    },
+  } as unknown as RenderDirectiveResult<Q, D>;
   return result;
 };
 

@@ -2738,7 +2738,7 @@ Found while relaying the main thread's requests (issue #85), in Lynx Explorer 4.
 - **Requests get default headers:** Lynx's `Request` sets `Content-Type: text/plain;charset=UTF-8` when there's no body or a non-`ArrayBuffer` body without a type, so GETs carry it; on iOS, `NSURLSession` adds `application/x-www-form-urlencoded` to a POST of bytes without a type.
 - **`fetch` isn't on the background thread's `globalThis`.** The background bundle's wrapper (`RuntimeWrapperWebpackPlugin`'s `tt.define(..., function(..., fetch, XMLHttpRequest, ...)`) takes it as a parameter and falls back to `lynx.fetch`, so `globalThis.fetch` is `undefined` while the bare name `fetch` works. `Headers`, `Request`, `Response`, `AbortController`, `URL` and `TextCodecHelper` are real globals there. The main thread has none of them.
 - **No `TextEncoder`/`TextDecoder`, `atob`/`btoa`, `Blob` or `FormData` on either thread.** The background thread has `TextCodecHelper` (a global, not a module) and `__lynxArrayBufferToBase64`/`__lynxBase64ToArrayBuffer`.
-- **`response.redirected` and `response.type` are missing** (`undefined`). Redirects are followed; on Android, `response.url` is the request's URL.
+- **`response.redirected` and `response.type` are missing** (`undefined`). Redirects are followed; on iOS and Android, `response.url` is the request's URL (Lynx 4.1's `LynxFetchModule` sends back the URL it was asked for on both, though iOS's `LynxHttpService` has the final one).
 - **Aborting a request only rejects its promise.** The native request carries on.
 
 ### AngularLynx

@@ -1,4 +1,5 @@
 import {
+  AT_TARGET,
   GlobalEventTarget,
   setEventProperty,
 } from '../global-events/event-target';
@@ -90,6 +91,8 @@ class SourceEvent {
   readonly isTrusted = true;
   readonly timeStamp = Date.now();
   defaultPrevented = false;
+  /** `NONE` outside a dispatch. */
+  eventPhase = 0;
   target: unknown = undefined;
   currentTarget: unknown = undefined;
 
@@ -213,22 +216,44 @@ export class LynxEventSource {
     // platform Event has them as getters, which only a definition shadows.
     // Nothing propagates to an EventSource, so each dispatch is its own
     // target's, as the DOM sets it, even for an event dispatched before.
+    // What a dispatch it's nested in set (the same event, dispatched again
+    // from a handler), put back once `on<type>` is done, as the listeners'
+    // dispatch puts back what it found (see GlobalEventTarget).
+    const currentTarget = Object.getOwnPropertyDescriptor(
+      event,
+      'currentTarget',
+    );
+    const phase = Object.getOwnPropertyDescriptor(event, 'eventPhase');
     setEventProperty(event, 'target', this);
     setEventProperty(event, 'currentTarget', this);
-    const handler = (this as any)[`on${event.type}`];
-    // `on<type>` runs among the listeners, in the order it was set; set
-    // before any listener, as it nearly always is, it runs first.
-    if (typeof handler === 'function') {
-      try {
-        handler.call(this, event);
-      } catch (error) {
-        queueMicrotask(() => {
-          throw error;
-        });
+    setEventProperty(event, 'eventPhase', AT_TARGET);
+    try {
+      const handler = (this as any)[`on${event.type}`];
+      // `on<type>` runs among the listeners, in the order it was set; set
+      // before any listener, as it nearly always is, it runs first.
+      if (typeof handler === 'function') {
+        try {
+          handler.call(this, event);
+        } catch (error) {
+          queueMicrotask(() => {
+            throw error;
+          });
+        }
+      }
+    } finally {
+      // The listeners' dispatch sets its own, and leaves what it found. A
+      // platform Event's come back to its prototype's getters.
+      if (currentTarget) {
+        Object.defineProperty(event, 'currentTarget', currentTarget);
+      } else {
+        delete (event as { currentTarget?: unknown }).currentTarget;
+      }
+      if (phase) {
+        Object.defineProperty(event, 'eventPhase', phase);
+      } else {
+        delete (event as { eventPhase?: unknown }).eventPhase;
       }
     }
-    // The listeners' dispatch sets its own, and leaves none after it.
-    delete (event as { currentTarget?: unknown }).currentTarget;
     return this.#target.dispatchEvent(event);
   }
 

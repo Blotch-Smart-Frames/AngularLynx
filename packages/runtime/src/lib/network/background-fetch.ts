@@ -169,7 +169,7 @@ export const fetchForMainThread = async (
     return {
       status: response.status,
       statusText: response.statusText,
-      // Lynx leaves out `redirected`, and on Android `url` is the request's.
+      // Lynx leaves out `redirected`, and on iOS and Android `url` is the request's.
       url: response.url || request.url,
       redirected: response.redirected === true,
       headers,

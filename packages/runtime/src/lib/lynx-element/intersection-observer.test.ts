@@ -444,6 +444,27 @@ describe('IntersectionObserver on Lynx', () => {
     expect(() => margins('1')).toThrow(SyntaxError);
     expect(() => margins('1px 1px 1px 1px 1px')).toThrow(SyntaxError);
 
+    // The scroll margin (Angular 22.3's `@defer (on viewport({ scrollMargin
+    // }))`) is parsed and kept as the root margin is, and named in the error.
+    expect(plain.scrollMargin).toBe('0px 0px 0px 0px');
+    const scrollMargins = (scrollMargin: string) =>
+      new LynxIntersectionObserver(() => {}, { scrollMargin }).scrollMargin;
+    expect(scrollMargins('10px 5%')).toBe('10px 5% 10px 5%');
+    expect(scrollMargins('1px 2px 3px')).toBe('1px 2px 3px 2px');
+    expect(scrollMargins(' -1px 2px 3px .5px ')).toBe('-1px 2px 3px .5px');
+    expect(scrollMargins('0')).toBe('0px 0px 0px 0px');
+    expect(() => scrollMargins('1em')).toThrow(
+      new SyntaxError(
+        "Failed to construct 'IntersectionObserver': scrollMargin must be specified in pixels or percent.",
+      ),
+    );
+    expect(() => scrollMargins('1px 1px 1px 1px 1px')).toThrow(SyntaxError);
+    expect(() => margins('1em')).toThrow(
+      new SyntaxError(
+        "Failed to construct 'IntersectionObserver': rootMargin must be specified in pixels or percent.",
+      ),
+    );
+
     expect(
       new LynxIntersectionObserver(() => {}, { threshold: 0.25 }).thresholds,
     ).toEqual([0.25]);
@@ -482,6 +503,7 @@ describe('IntersectionObserver on Lynx', () => {
     new LynxIntersectionObserver(() => {}, {
       root: element(),
       rootMargin: '100px',
+      scrollMargin: '100px',
       threshold: [0, 1],
     });
     expect(warn).not.toHaveBeenCalled();
@@ -667,6 +689,162 @@ describe('IntersectionObserver on Lynx, given options', () => {
       rootBounds: { x: 40, y: 400, width: 320, height: 0 },
     });
     expect(entries[1].isIntersecting).toBe(false);
+  });
+
+  // Angular 22.3's `@defer (on viewport({ scrollMargin }))` passes it on, to
+  // load content inside a scroll container before it scrolls into view.
+  it('grows the scroll containers around the element by the scroll margin', async () => {
+    const { scroller, content } = scrolling();
+    const near = element('view', null, content);
+    const far = element('view', null, content);
+    const callback = vi.fn();
+    const observer = new LynxIntersectionObserver(callback, {
+      scrollMargin: '200px',
+    });
+    observer.observe(near);
+    observer.observe(far);
+    // 100px below the scroll-view's bottom, and 300px.
+    near.layout(rect(0, 500, 400, 100));
+    far.layout(rect(0, 700, 400, 100));
+    await settle();
+    const [[entries]] = callback.mock.calls;
+    expect(entries[0]).toMatchObject({
+      target: near,
+      isIntersecting: true,
+      intersectionRatio: 1,
+      intersectionRect: { x: 0, y: 500, width: 400, height: 100 },
+      // The root intersection rectangle, which the scroll margin leaves be,
+      // as in Chromium.
+      rootBounds: { x: 0, y: 0, width: 400, height: 800 },
+    });
+    expect(entries[1]).toMatchObject({ target: far, isIntersecting: false });
+
+    // Exposure can't say an element is 200px away, so it measures for
+    // itself while the scroll-view scrolls.
+    expect(scroller.listening('bindscroll')).toBe(2);
+    expect(near.listening('binduiappear')).toBe(1);
+    // Scrolled until the far one is 80px below the scroll-view's bottom.
+    far.move(rect(0, 480, 400, 100));
+    scroller.fire('bindscroll');
+    vi.advanceTimersByTime(50);
+    await settle();
+    expect(callback).toHaveBeenCalledTimes(2);
+    expect(last(callback)).toMatchObject({
+      target: far,
+      isIntersecting: true,
+      intersectionRatio: 1,
+    });
+  });
+
+  // Browsers grow the viewport by it too: the implicit root is a scroll
+  // container. Without that, the page would still clip what a scroll-view
+  // filling the screen holds below the screen's bottom.
+  it('grows the page too, as browsers grow the viewport, along with the root margin', async () => {
+    const root = page();
+    const scroller = element('scroll-view', rect(0, 0, 400, 800), root);
+    const inScroller = element('view', null, scroller);
+    const onPage = element('view', null, root);
+    const callback = vi.fn();
+    const observer = new LynxIntersectionObserver(callback, {
+      rootMargin: '10px',
+      scrollMargin: '0px 0px 200px',
+    });
+    observer.observe(inScroller);
+    observer.observe(onPage);
+    // 100px below the screen's bottom, and 205px: the root margin's 10px
+    // and the scroll margin's 200px take the page's bottom to 1010.
+    inScroller.layout(rect(0, 900, 400, 100));
+    onPage.layout(rect(0, 1005, 400, 50));
+    await settle();
+    const [[entries]] = callback.mock.calls;
+    expect(entries[0]).toMatchObject({
+      isIntersecting: true,
+      intersectionRatio: 1,
+      rootBounds: { x: -10, y: -10, width: 420, height: 820 },
+    });
+    expect(entries[1]).toMatchObject({
+      isIntersecting: true,
+      intersectionRatio: 0.1,
+      intersectionRect: { y: 1005, height: 5 },
+    });
+  });
+
+  it('takes a scroll margin’s percentages of each scroll container’s height and width, and shrinks it with a negative one', async () => {
+    const root = page();
+    // Narrower than it's tall, so a share of its width would grow it less.
+    const scroller = element('scroll-view', rect(0, 0, 200, 400), root);
+    const below = element('view', null, scroller);
+    const beside = element('view', null, scroller);
+    const callback = vi.fn();
+    const observer = new LynxIntersectionObserver(callback, {
+      scrollMargin: '0px -10% 25% 0px',
+      threshold: [0, 1],
+    });
+    observer.observe(below);
+    observer.observe(beside);
+    // 40px below the scroll-view's bottom, which grows by 100px.
+    below.layout(rect(0, 440, 100, 50));
+    // Across its right edge, which comes in by 20px.
+    beside.layout(rect(150, 0, 100, 100));
+    await settle();
+    const [[entries]] = callback.mock.calls;
+    expect(entries[0]).toMatchObject({
+      isIntersecting: true,
+      intersectionRatio: 1,
+    });
+    expect(entries[1]).toMatchObject({
+      isIntersecting: true,
+      intersectionRatio: 0.3,
+      intersectionRect: { x: 150, width: 30 },
+    });
+  });
+
+  it('grows a root that scrolls by the scroll margin as well as the root margin, and not one that doesn’t', async () => {
+    const root = page();
+    const box = element('view', rect(0, 0, 400, 400), root);
+    const scroller = element('scroll-view', rect(0, 400, 400, 400), root);
+    const inBox = element('view', null, box);
+    const inScroller = element('view', null, scroller);
+    // 40px each, both of the root's own height, as the spec has them.
+    const margins = { rootMargin: '0px 0px 10%', scrollMargin: '0px 0px 10%' };
+    const boxCallback = vi.fn();
+    const scrollerCallback = vi.fn();
+    new LynxIntersectionObserver(boxCallback, {
+      ...margins,
+      root: box,
+    }).observe(inBox);
+    new LynxIntersectionObserver(scrollerCallback, {
+      ...margins,
+      root: scroller,
+    }).observe(inScroller);
+    // 60px below each root's bottom: past the root margin's 40px, and 20px
+    // inside both margins' 80px.
+    inBox.layout(rect(0, 460, 400, 100));
+    inScroller.layout(rect(0, 860, 400, 100));
+    await settle();
+    expect(last(boxCallback)).toMatchObject({
+      isIntersecting: false,
+      rootBounds: { y: 0, height: 440 },
+    });
+    expect(last(scrollerCallback)).toMatchObject({
+      isIntersecting: true,
+      intersectionRatio: 0.2,
+      intersectionRect: { y: 860, height: 20 },
+      rootBounds: { y: 400, height: 440 },
+    });
+  });
+
+  it('leaves an observer whose scroll margin is zero to exposure', async () => {
+    const { scroller, content } = scrolling();
+    const target = element('view', null, content);
+    const callback = vi.fn();
+    new LynxIntersectionObserver(callback, { scrollMargin: '0px 0%' }).observe(
+      target,
+    );
+    target.layout(rect(0, 500, 400, 100));
+    await settle();
+    expect(last(callback).isIntersecting).toBe(false);
+    expect(scroller.listening('bindscroll')).toBe(0);
   });
 
   it('counts an element touching the root’s edge, or with no size, as intersecting, as browsers do', async () => {
@@ -1114,6 +1292,7 @@ describe('IntersectionObserver on the web', () => {
     const takeRecords = vi.fn((): unknown[] => []);
     class BrowserIntersectionObserver {
       rootMargin = '1px 1px 1px 1px';
+      scrollMargin = '2px 2px 2px 2px';
       thresholds = [0.5];
       constructor(callback: (entries: unknown[]) => void, init?: unknown) {
         fire = callback;
@@ -1162,6 +1341,7 @@ describe('IntersectionObserver on the web', () => {
     expect(web.options[0]).toBeUndefined();
     expect(observer.root).toBeNull();
     expect(observer.rootMargin).toBe('1px 1px 1px 1px');
+    expect(observer.scrollMargin).toBe('2px 2px 2px 2px');
     expect(observer.thresholds).toEqual([0.5]);
 
     const lynxElement = element();
@@ -1197,12 +1377,14 @@ describe('IntersectionObserver on the web', () => {
     const observer = new web.IntersectionObserver(() => {}, {
       root,
       rootMargin: '10px',
+      scrollMargin: '20px',
       threshold: [0, 1],
     });
     expect(observer.root).toBe(root);
     expect(web.options[0]).toEqual({
       root: root.element,
       rootMargin: '10px',
+      scrollMargin: '20px',
       threshold: [0, 1],
     });
   });

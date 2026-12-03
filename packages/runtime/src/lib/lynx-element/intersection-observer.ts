@@ -15,7 +15,8 @@
  * `intersectionRect`, `intersectionRatio` and `rootBounds`, as the browser's
  * observer reports them.
  *
- * Exposure can't answer for `root`, `rootMargin` or `threshold` (issue #236).
+ * Exposure can't answer for `root`, `rootMargin`, `scrollMargin` or
+ * `threshold` (issues #236 and #1182).
  * Its attributes (`exposure-area`, `exposure-screen-margin-*`) belong to the
  * element, not to one of its observers, and setting them changes when the
  * element's own exposure handlers run. They take one ratio rather than a list,
@@ -23,11 +24,12 @@
  * `intersection-observers` attribute takes margins in px only, sends every
  * observer's crossings as the same `intersection` event, and on iOS never sets
  * the root it's given (LynxUIIntersectionObserver.mm). So an observer given
- * any of the three works the crossings out itself, as a browser does. It
- * measures the element, its root and the scroll containers between them, and
- * reports each time the part of the element inside the root (grown by the root
- * margin) crosses a threshold. It measures when the element is laid out, when
- * exposure says the element came or went, and 20 times a second while a
+ * any of them works the crossings out itself, as a browser does. It measures
+ * the element, its root and the scroll containers between them, and reports
+ * each time the part of the element inside the root (grown by the root
+ * margin), clipped by those scroll containers (each grown by the scroll
+ * margin), crosses a threshold. It measures when the element is laid out,
+ * when exposure says the element came or went, and 20 times a second while a
  * scroll container between the element and its root scrolls.
  *
  * Exposure sends nothing for an element that starts off screen, but a
@@ -106,6 +108,7 @@ type IntersectionCallback = (
 type IntersectionOptions = {
   root?: unknown;
   rootMargin?: string;
+  scrollMargin?: string;
   threshold?: number | readonly number[];
 };
 
@@ -158,6 +161,12 @@ type Geometry = {
   root: LayoutRect | null;
   /** Whether the element is inside the root: on the page, for no root. */
   inRoot: boolean;
+  /**
+   * Whether the root is a scroll container, which the scroll margin grows as
+   * well as the root margin: a scrolling element, or the page, which stands
+   * for the browser's viewport (always a scroll container there).
+   */
+  rootScrolls: boolean;
   /** The scroll containers between the element and the root. */
   scrollContainers: (LayoutRect | null)[];
   /**
@@ -251,6 +260,10 @@ const measureGeometry = async (
     box: box ?? null,
     root: rootBox ?? null,
     inRoot,
+    rootScrolls:
+      root === null ||
+      root.isRootPageElement === true ||
+      SCROLL_EVENTS.has(root.tagName),
     scrollContainers: scrollBoxes,
     scrolledBy:
       root && inRoot && SCROLL_EVENTS.has(root.tagName)
@@ -331,27 +344,42 @@ const exposureEntryFor = (
   };
 };
 
-/** One side of a root margin, as given: a length in px, or a percentage. */
+/**
+ * One side of a root or scroll margin, as given: a length in px, or a
+ * percentage.
+ */
 type MarginSide = {
   readonly text: string;
   readonly value: number;
   readonly percent: boolean;
 };
 
-/** A root margin's four sides: top, right, bottom and left. */
+/** A root or scroll margin's four sides: top, right, bottom and left. */
 type Margin = readonly MarginSide[];
 
 /**
- * The root's box grown by the root margin; shrunk, for a negative one, but
- * never past nothing. Percentages are of the root's height for the top and
- * bottom, and its width for the sides, as Chromium and WebKit take them.
+ * A box grown by margins, each taken from the box as it is, before any of
+ * them grow it, as the spec has it; shrunk, for negative ones, but never past
+ * nothing. Percentages are of the box's height for the top and bottom, and
+ * its width for the sides, as Chromium and WebKit take them (the spec says
+ * the width for all four).
+ *
+ * A root that scrolls is grown by its root margin and the scroll margin
+ * together. Chromium takes the scroll margin's percentages of the root
+ * already grown by the root margin, and WebKit the root margin's of the root
+ * already grown by the scroll margin; the spec has each of the root itself.
  */
-const grow = (rect: LayoutRect, margin: Margin): LayoutRect => {
-  const [top, right, bottom, left] = margin.map((side, index) =>
-    side.percent
-      ? (side.value * (index % 2 ? rect.width : rect.height)) / 100
-      : side.value,
-  );
+const grow = (rect: LayoutRect, ...margins: Margin[]): LayoutRect => {
+  const [top, right, bottom, left] = [0, 1, 2, 3].map((index) => {
+    let total = 0;
+    for (const margin of margins) {
+      const side = margin[index];
+      total += side.percent
+        ? (side.value * (index % 2 ? rect.width : rect.height)) / 100
+        : side.value;
+    }
+    return total;
+  });
   return {
     left: rect.left - left,
     top: rect.top - top,
@@ -383,16 +411,32 @@ const thresholdIndexOf = (
  * it has reached a threshold, so one half in view isn't intersecting an
  * observer whose threshold is 1. `exposed` is exposure's answer, for an
  * element that has never had a box to measure.
+ *
+ * The scroll margin grows each scroll container between the element and the
+ * root, and the root too when it scrolls, as the spec's note and Chromium
+ * (`IntersectionGeometry::ClipToRoot`) have it. With no root, that's the
+ * page, as browsers grow the viewport: otherwise a scroll-view filling the
+ * screen would grow, and the page still clip what it holds below the
+ * screen's bottom.
  */
 const measuredEntryFor = (
   target: ObservedElement,
   geometry: Geometry,
-  margin: Margin,
+  rootMargin: Margin,
+  scrollMargin: Margin,
   thresholds: readonly number[],
   exposed: boolean | null,
 ): { entry: LynxIntersectionObserverEntry; index: number } => {
   const { box } = geometry;
-  const rootBounds = geometry.root && grow(geometry.root, margin);
+  const rootBounds = geometry.root && grow(geometry.root, rootMargin);
+  // The scroll margin isn't in rootBounds, which is the root intersection
+  // rectangle: the root's box grown by the root margin alone, as Chromium
+  // reports it.
+  const rootClip =
+    geometry.root &&
+    (geometry.rootScrolls
+      ? grow(geometry.root, rootMargin, scrollMargin)
+      : rootBounds);
   let visible: LayoutRect | null = null;
   let overlaps = false;
   let ratio = 0;
@@ -404,9 +448,12 @@ const measuredEntryFor = (
     // a box: none of it.
     overlaps = exposed === true;
     ratio = overlaps ? 1 : 0;
-  } else if (geometry.inRoot && rootBounds) {
+  } else if (geometry.inRoot && rootClip) {
     visible = box;
-    for (const clip of [...geometry.scrollContainers, rootBounds]) {
+    const scrollerClips = geometry.scrollContainers.map(
+      (scroller) => scroller && grow(scroller, scrollMargin),
+    );
+    for (const clip of [...scrollerClips, rootClip]) {
       visible = visible && clip ? intersect(visible, clip, true) : null;
     }
     if (visible) {
@@ -454,19 +501,23 @@ const thresholdsOf = (
 };
 
 /**
- * The root margin's four sides, in px or %, as the `margin` shorthand spells
- * them.
+ * A root or scroll margin's four sides, in px or %, as the `margin`
+ * shorthand spells them: the spec parses both the same way ("parse a
+ * margin"). `name` is the option's, for the error.
  */
-const rootMarginOf = (margin: string | undefined): Margin => {
+const marginOf = (
+  margin: string | undefined,
+  name: 'rootMargin' | 'scrollMargin',
+): Margin => {
   const tokens = String(margin ?? '')
     .trim()
     .split(/\s+/)
     .filter(Boolean);
-  if (tokens.length > 4) throw invalidRootMargin();
+  if (tokens.length > 4) throw invalidMargin(name);
   const sides = tokens.map((token): MarginSide => {
     const match = /^(-?(?:\d+\.?\d*|\.\d+))(px|%)?$/.exec(token);
     if (!match || (!match[2] && Number(match[1]) !== 0)) {
-      throw invalidRootMargin();
+      throw invalidMargin(name);
     }
     return match[2]
       ? { text: token, value: Number(match[1]), percent: match[2] === '%' }
@@ -478,10 +529,22 @@ const rootMarginOf = (margin: string | undefined): Margin => {
 
 const NO_MARGIN: MarginSide = { text: '0px', value: 0, percent: false };
 
-const invalidRootMargin = (): SyntaxError =>
+const invalidMargin = (name: string): SyntaxError =>
   new SyntaxError(
-    "Failed to construct 'IntersectionObserver': rootMargin must be specified in pixels or percent.",
+    `Failed to construct 'IntersectionObserver': ${name} must be specified in pixels or percent.`,
   );
+
+/**
+ * Whether a margin leaves every side where it is.
+ */
+const isZero = (margin: Margin): boolean =>
+  margin.every((side) => side.value === 0);
+
+/**
+ * A margin as the observer's `rootMargin` and `scrollMargin` spell it.
+ */
+const serialize = (margin: Margin): string =>
+  margin.map((side) => side.text).join(' ');
 
 /** How often an observer that measures for itself measures while its element scrolls, in ms: as often as exposure checks. */
 const SAMPLE_INTERVAL = 50;
@@ -542,13 +605,17 @@ export class LynxIntersectionObserver {
   static readonly forLynxElements = true;
   readonly root: unknown;
   readonly rootMargin: string;
+  readonly scrollMargin: string;
   readonly thresholds: readonly number[];
   readonly #callback: IntersectionCallback;
   readonly #root: ObservedElement | null;
-  readonly #margin: Margin;
+  readonly #rootMargin: Margin;
+  readonly #scrollMargin: Margin;
   /**
-   * Whether it's been given a root, a root margin or thresholds, which
-   * exposure can't answer for, so it measures for itself.
+   * Whether it's been given a root, a root margin, a scroll margin or
+   * thresholds, which exposure can't answer for, so it measures for itself.
+   * A scroll margin can bring in an element exposure says nothing of: one
+   * still below a scroll-view's bottom.
    */
   readonly #measures: boolean;
   readonly #observed = new Map<ObservedElement, Observation>();
@@ -583,12 +650,17 @@ export class LynxIntersectionObserver {
       );
     }
     this.root = this.#root;
-    this.#margin = rootMarginOf(options.rootMargin);
-    this.rootMargin = this.#margin.map((side) => side.text).join(' ');
+    // In the spec's order: the root margin, then the scroll margin, then the
+    // thresholds, so a bad one of each throws the browser's error.
+    this.#rootMargin = marginOf(options.rootMargin, 'rootMargin');
+    this.rootMargin = serialize(this.#rootMargin);
+    this.#scrollMargin = marginOf(options.scrollMargin, 'scrollMargin');
+    this.scrollMargin = serialize(this.#scrollMargin);
     this.thresholds = thresholdsOf(options.threshold);
     this.#measures =
       this.#root !== null ||
-      this.#margin.some((side) => side.value !== 0) ||
+      !isZero(this.#rootMargin) ||
+      !isZero(this.#scrollMargin) ||
       this.thresholds.length !== 1 ||
       this.thresholds[0] !== 0;
   }
@@ -730,7 +802,8 @@ export class LynxIntersectionObserver {
       const { entry, index } = measuredEntryFor(
         target,
         geometry,
-        this.#margin,
+        this.#rootMargin,
+        this.#scrollMargin,
         this.thresholds,
         observation.measured ? null : observation.exposed,
       );
@@ -824,6 +897,10 @@ const wrapIntersectionObserver = (NativeIntersectionObserver: any) => {
 
     get rootMargin(): string {
       return this.#observer.rootMargin;
+    }
+
+    get scrollMargin(): string {
+      return this.#observer.scrollMargin;
     }
 
     get thresholds(): readonly number[] {

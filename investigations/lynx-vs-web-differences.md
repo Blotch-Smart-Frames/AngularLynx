@@ -7240,11 +7240,11 @@ On web, `LynxElement` fills in the two details from the HTMLVideoElement before 
 
 ---
 
-## The main thread has no `IntersectionObserver`: AngularLynx's comes from exposure, and measures for itself to honor `root`, `rootMargin` and `threshold`
+## The main thread has no `IntersectionObserver`: AngularLynx's comes from exposure, and measures for itself to honor `root`, `rootMargin`, `scrollMargin` and `threshold`
 
 ### What you'd expect (web)
 
-`new IntersectionObserver(callback, { root, rootMargin, threshold }).observe(element)` reports the element once when observing starts, in view or not, then each time the share of it inside the root (the viewport, grown by `rootMargin`) crosses a threshold. It's purely geometric: a transparent element in the viewport is intersecting.
+`new IntersectionObserver(callback, { root, rootMargin, scrollMargin, threshold }).observe(element)` reports the element once when observing starts, in view or not, then each time the share of it inside the root (the viewport, grown by `rootMargin`), clipped by the scroll containers between them (each grown by `scrollMargin`), crosses a threshold. It's purely geometric: a transparent element in the viewport is intersecting.
 
 ### What Lynx does
 
@@ -7269,11 +7269,12 @@ The runtime installs `IntersectionObserver` on the main thread (`packages/runtim
 
 An observer with the browser's defaults (no root, no root margin, a threshold of 0) asks only what exposure answers. It listens for the two events and, when one comes, measures the element, the page and the scroll containers around it with the `boundingClientRect` UI method, to fill in `boundingClientRect`, `intersectionRect`, `intersectionRatio` and `rootBounds`. For the first entry, it measures the same boxes once the element has been laid out and works out from them whether the element is in view, unless an exposure event has come by then.
 
-An observer given a `root`, a `rootMargin` or a `threshold` works the crossings out from the boxes, as a browser does. It measures the element, its root (the page, for no root) and the scroll containers between them: once the element has been laid out, at each later layout, at each exposure event, and every 50 ms while one of those scroll containers (or the root, if it scrolls) is scrolling. It keeps sampling for 300 ms after the last scroll event, longer than a list's 200 ms between events, so it follows a list's scroll and catches where it stops. One timer drives every observer, so observers measuring together ask once for the page's and each shared scroll container's box. The rules are Chromium's and WebKit's (`intersection_geometry.cc`, `IntersectionObserver.cpp`):
+An observer given a `root`, a `rootMargin`, a `scrollMargin` or a `threshold` works the crossings out from the boxes, as a browser does. It measures the element, its root (the page, for no root) and the scroll containers between them: once the element has been laid out, at each later layout, at each exposure event, and every 50 ms while one of those scroll containers (or the root, if it scrolls) is scrolling. It keeps sampling for 300 ms after the last scroll event, longer than a list's 200 ms between events, so it follows a list's scroll and catches where it stops. One timer drives every observer, so observers measuring together ask once for the page's and each shared scroll container's box. The rules are Chromium's and WebKit's (`intersection_geometry.cc`, `IntersectionObserver.cpp`):
 
 - An entry is reported when the threshold index changes: how many thresholds the ratio has reached, or 0 when the element doesn't intersect. So `isIntersecting` is `true` only once a threshold is reached, and with `threshold: 1` a half-visible element isn't intersecting.
 - Boxes that only touch intersect, so an element with no size inside the root, such as a sentinel at the end of a feed, is intersecting, with a ratio of 1.
 - `rootMargin` grows the root's box: percentages are of its height for the top and bottom, and its width for the sides. `rootBounds` includes it. It doesn't grow the scroll containers between the element and the root, which still clip it.
+- `scrollMargin` (issue #1182, for Angular 22.3's `@defer (on viewport({ scrollMargin }))`) grows each scroll container between the element and the root, with percentages of that container's height and width, and the root too when it scrolls (a `scroll-view`, `list`, `viewpager` or `scroll-coordinator`), as the spec's note and Chromium (`IntersectionGeometry::ClipToRoot`, WPT `scroll-and-root-margin.html`) have it. `rootBounds` leaves it out. With no root, the root is the page, which doesn't scroll on Lynx but stands for the browser's viewport, which always does: so the scroll margin grows the page as well, and a scroll-view filling the screen loads ahead. Without that, the page would still clip what the grown scroll-view lets through. A root grown by both margins takes each one's percentages of the root's own box, before either grows it, as the spec says; Chromium takes the scroll margin's of the root already grown by the root margin, and WebKit applies the scroll margin first and to every root, scrolling or not, and reports it in `rootBounds`. Exposure can't answer for it: an element 200px below a scroll-view's bottom gets no `uiappear`, so an observer with a scroll margin measures for itself.
 - An element that isn't inside the root, or is the root, isn't intersecting.
 
 What's still different on a device:
@@ -7281,7 +7282,8 @@ What's still different on a device:
 - An entry's boxes are measured after Lynx notices the change. For an observer without options, that's up to a twentieth of a second after it happened, so an element scrolling into view reports a small `intersectionRatio`. For one with options, it's up to 50 ms after a scroll event. An element moved by an animation, with no scroll or layout, is measured again only when exposure says it came or went.
 - For an observer without options, exposure's visibility rules apply after the first entry, so a fully transparent element is reported out of view. An observer with options goes by the boxes, as browsers do.
 - Only the scroll containers between the element and the root clip it, not every ancestor with `overflow: hidden`.
-- In the testing library, where elements have no layout, an observer with options takes `uiappear` as all of the element coming into view (a ratio of 1) and `uidisappear` as all of it leaving.
+- In the testing library, where elements have no layout, an observer with options takes `uiappear` as all of the element coming into view (a ratio of 1) and `uidisappear` as all of it leaving. A spec can lay the screen out by answering the `boundingClientRect` UI method itself, as `defer-triggers.test.ts` does for `scrollMargin`.
+- `scrollMargin` hasn't been checked on a device: it's the same measuring as `rootMargin`, applied to the scroll containers' boxes.
 
 Checked on the iOS Simulator and the Android emulator (Lynx Explorer 4.1), and in the web preview, with a scroll-view of 300px cards. The first entries were right: the card cut off by the scroll-view's bottom reported 0.92 on all three, and the cards below it reported out of view. Cards scrolling in and out were reported as they crossed the edge, and so was a card that observed from `afterNextRender()`.
 

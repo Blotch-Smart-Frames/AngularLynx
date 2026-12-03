@@ -44,7 +44,7 @@ export class Feed {
 | `on immediate`    |      Yes      | As soon as the template has rendered                                   |
 | `on idle`         |      Yes      | When the app has a moment to spare. The default if you give no trigger |
 | `on timer(500ms)` |      Yes      | After a delay                                                          |
-| `on viewport`     |      Yes      | When the trigger element comes on screen                               |
+| `on viewport`     |      Yes      | When the trigger element comes on screen, or nears it (`scrollMargin`) |
 | `on interaction`  |      Yes      | When the trigger element is tapped                                     |
 | `on hover`        |      Yes      | When a finger touches the trigger element, as in a phone's browser     |
 | `prefetch …`      |  Not useful   | The code is already in the bundle, so there's nothing to fetch early   |
@@ -86,6 +86,43 @@ export class Post {}
 - **`on hover`** fires when a finger touches the trigger, before it lifts. A phone's browser fires it for a tap too, since it sends mouse events for one. In the [web preview](/guide/glossary#web-preview), the mouse moving over the trigger fires it.
 - **`on viewport`** fires when the trigger first appears on screen, for example when the user scrolls to it. Give the trigger a size: an element with no width or height never counts as on screen.
 - **The [`lynxExposure`](/guide/exposure) directive** gives you the same signal as `on viewport` for any element, as `@defer (when area.visible())`.
+
+## Load before it comes on screen
+
+`on viewport` takes an [`IntersectionObserver`](/guide/exposure#thresholds-margins-and-a-root)'s options, except `root`. `scrollMargin` creates the block while its trigger is still that far from scrolling into view, so it's ready when the user gets there:
+
+```typescript title="src/app/article.ts"
+import { Component } from '@angular/core';
+import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
+import { RelatedPosts } from './related-posts';
+
+@Component({
+  selector: 'app-article',
+  imports: [LYNX_ELEMENTS, RelatedPosts],
+  template: `
+    <scroll-view scroll-orientation="vertical" class="h-full">
+      <text class="p-4">{{ body }}</text>
+
+      @defer (on viewport({ scrollMargin: '300px' })) {
+        <app-related-posts />
+      } @placeholder {
+        <view class="h-[200px]">
+          <text>Related posts</text>
+        </view>
+      }
+    </scroll-view>
+  `,
+})
+export class Article {
+  readonly body = 'A long article…';
+}
+```
+
+- **`scrollMargin`** grows the `<scroll-view>` or `<list>` the trigger is in, and the screen, by that much. Here Angular creates `<app-related-posts>` while its placeholder is still 300px below the bottom. It takes one to four values in `px` or `%`, as CSS `margin` does.
+- **`rootMargin`** grows only the screen, which the `<scroll-view>` still clips, so it doesn't load ahead inside one. Use `scrollMargin` there.
+- **`threshold`** waits until that share of the trigger is on screen: `0.5` for half of it.
+- **`trigger`** names another element to watch, with the options: `@defer (on viewport({ trigger: more, scrollMargin: '300px' }))`.
+- **With options, the trigger is measured** when it's laid out, and 20 times a second while a scroll container around it scrolls, rather than left to Lynx's own visibility checks, which can't see an element below a scroll-view's bottom.
 
 ## The other blocks
 

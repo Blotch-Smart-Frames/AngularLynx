@@ -1057,6 +1057,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'overlays.ts',
     'contacts.ts',
     'audio.ts',
+    'websocket.ts',
     'places.ts',
     'globals.ts',
     'recycled-list.ts',
@@ -1124,6 +1125,10 @@ export const routes: Routes = [
   {
     path: 'audio',
     loadComponent: () => import('./audio').then((m) => m.AudioRoute),
+  },
+  {
+    path: 'websocket',
+    loadComponent: () => import('./websocket').then((m) => m.WebSocketRoute),
   },
   {
     path: 'places',

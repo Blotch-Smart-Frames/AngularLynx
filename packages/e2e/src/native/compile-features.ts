@@ -49,7 +49,8 @@ import {
  * sets it. It's also built as an app that never calls
  * `crypto.getRandomValues()`, which leaves the `AngularLynxCrypto` module and
  * MainActivity's lines for it out, and `canvas-2d` as one that does, which
- * keeps them.
+ * keeps them. The same goes for `WebSocket` and the `AngularLynxWebSocket`
+ * module.
  *
  * The first also has a native plugin, examples/native-plugin's, so the
  * registration the builder writes for one is compiled too: unit tests read
@@ -87,7 +88,12 @@ export const VARIANTS: readonly {
 }[] = [
   {
     name: 'no-canvas',
-    features: { canvas: false, webgl: false, secureRandom: false },
+    features: {
+      canvas: false,
+      webgl: false,
+      secureRandom: false,
+      webSocket: false,
+    },
     biometrics: false,
     filePicker: false,
     camera: false,
@@ -98,7 +104,12 @@ export const VARIANTS: readonly {
   },
   {
     name: 'canvas-2d',
-    features: { canvas: true, webgl: false, secureRandom: true },
+    features: {
+      canvas: true,
+      webgl: false,
+      secureRandom: true,
+      webSocket: true,
+    },
     biometrics: true,
     filePicker: true,
     camera: true,
@@ -164,6 +175,7 @@ const PROBES: Record<
     canvas: string;
     webgl: string;
     secureRandom: string;
+    webSocket: string;
     biometrics: string;
     filePicker: string;
     camera: string;
@@ -174,6 +186,7 @@ const PROBES: Record<
     canvas: 'App/AngularLynxCanvas2DContext.m',
     webgl: 'App/AngularLynxWebGLContext.m',
     secureRandom: 'App/CryptoModule.swift',
+    webSocket: 'App/WebSocketModule.swift',
     biometrics: 'App/BiometricsModule.swift',
     filePicker: 'App/FilePickerModule.swift',
     camera: 'App/BarcodeScannerModule.swift',
@@ -183,6 +196,7 @@ const PROBES: Record<
     canvas: 'app/src/main/java/dev/angularlynx/shell/Canvas2DContext.kt',
     webgl: 'app/src/main/java/dev/angularlynx/shell/WebGLContext.kt',
     secureRandom: 'app/src/main/java/dev/angularlynx/shell/CryptoModule.kt',
+    webSocket: 'app/src/main/java/dev/angularlynx/shell/WebSocketModule.kt',
     biometrics: 'app/src/main/java/dev/angularlynx/shell/BiometricsModule.kt',
     filePicker: 'app/src/main/java/dev/angularlynx/shell/FilePickerModule.kt',
     camera: 'app/src/main/java/dev/angularlynx/shell/BarcodeScannerModule.kt',

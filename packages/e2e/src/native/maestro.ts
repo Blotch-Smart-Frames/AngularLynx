@@ -846,6 +846,15 @@ export const FLOWS: readonly Flow[] = [
     only: { host: 'shell' },
   },
   {
+    file: 'websocket.yaml',
+    seconds: 30,
+    description:
+      'opens WebSockets against an echo server: close codes, binary, rxjs, the resource and the home screen',
+    // Only the app's own builds have the socket module. Lynx Explorer
+    // throws NotSupportedError.
+    only: { host: 'shell' },
+  },
+  {
     file: 'background-location.yaml',
     seconds: 40,
     description:

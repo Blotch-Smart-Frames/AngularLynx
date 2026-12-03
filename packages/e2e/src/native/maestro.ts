@@ -1091,6 +1091,13 @@ export type FlowRunOptions = {
    * again. The iOS Simulator restarts.
    */
   readonly recover?: () => Promise<void>;
+  /**
+   * Whether the device has shut down, asked after a session that didn't pass
+   * every flow (see {@link SIMULATOR_OFF_RETRIES}). The iOS Simulator also
+   * saves CoreSimulator's log when it finds itself off, since why it shut
+   * down is still unknown.
+   */
+  readonly deviceOff?: () => Promise<boolean>;
 };
 
 /**
@@ -1202,6 +1209,28 @@ const DEVICE_LOST = /DeviceUnreachableException|Device became unreachable/;
  * device fault.
  */
 const DEVICE_LOST_RETRIES = 1;
+
+/**
+ * What Maestro prints when the simulator isn't booted. It looks `--device` up
+ * among the simulators simctl lists as `Booted`, then among the physical
+ * devices Xcode lists. On GitHub's runners a shut-down simulator's UDID
+ * matched there: Maestro took it for a connected iPhone, and quit, since
+ * building its driver for a real iPhone needs a team ID. On a Mac whose Xcode
+ * doesn't list it, Maestro says the device "was requested, but it is not
+ * connected".
+ */
+const SIMULATOR_OFF =
+  /Detected connected iPhone|team ID must be specified|was requested, but it is not connected/;
+
+/**
+ * How many times the flows of a session in which the simulator shut down run
+ * again, after {@link FlowRunOptions.recover} boots it. Once: twice in 60 of
+ * the iOS job's failed runs (issue #1140, 2026-11-27 and 2026-12-02), the
+ * simulator was booted when Maestro started and off by the time it looked
+ * it up, so Maestro quit without running a flow. The 2026-12-02 job passed
+ * when it was run again. Why the simulator shut down is still unknown.
+ */
+const SIMULATOR_OFF_RETRIES = 1;
 
 /**
  * Runs `flows` against a booted simulator or emulator in one Maestro session.
@@ -1520,7 +1549,9 @@ const reportStall = async (
  * one of its commands (see {@link simulatorFault}). And every flow
  * that failed in
  * a session where Maestro lost the device runs again, once (see
- * {@link DEVICE_LOST_RETRIES}), after the device is brought back. Only these
+ * {@link DEVICE_LOST_RETRIES}), after the device is brought back. So does
+ * every flow that failed or wasn't reached in a session in which the
+ * simulator shut down (see {@link SIMULATOR_OFF_RETRIES}). Only these
  * infrastructure errors are retried: any other failed flow fails the run as
  * before.
  */
@@ -1533,6 +1564,7 @@ export const runFlows = async (
   let driverRetries = 0;
   let stallRetries = 0;
   let deviceLostRetries = 0;
+  let simulatorOffRetries = 0;
   const deviceFaultRetries = new Map<Flow, number>();
   // The failure each flow running again for a device fault had, which stands
   // if the session ends before it runs.
@@ -1552,6 +1584,19 @@ export const runFlows = async (
     const deviceLost =
       deviceLostRetries < DEVICE_LOST_RETRIES &&
       [...reported.values()].some((message) => DEVICE_LOST.test(message));
+    // Asked only after a session that didn't pass every flow. deviceOff comes
+    // first so that the iOS Simulator saves its logs even when Maestro's
+    // output already says it was off.
+    const simulatorOff =
+      result.code !== 0 &&
+      ((await options.deviceOff?.()) === true || SIMULATOR_OFF.test(output));
+    // Every flow that failed or wasn't reached runs again in a new session,
+    // after the simulator boots again: none of them says anything about the
+    // app.
+    const restartOff =
+      simulatorOff &&
+      options.recover !== undefined &&
+      simulatorOffRetries < SIMULATOR_OFF_RETRIES;
     const deviceFaulted: Flow[] = [];
     // Whether a device fault this session lasts until the device restarts.
     let restart = false;
@@ -1574,13 +1619,15 @@ export const runFlows = async (
       const retries = deviceFaultRetries.get(flow) ?? 0;
       const allowed = flow.deviceFaultRetries ?? DEVICE_FAULT_RETRIES;
       if (outcome.status === 'failed' && retries < allowed) {
-        const fault = deviceLost
-          ? 'Maestro lost the device in that session'
-          : (simulatorFault(options.outputDir, flow) ??
-            flow.deviceFault?.(
-              options.appLog?.().slice(appLogStart) ?? '',
-              flowWindow(options.outputDir, flow),
-            ));
+        const fault = restartOff
+          ? 'the simulator shut down in that session'
+          : deviceLost
+            ? 'Maestro lost the device in that session'
+            : (simulatorFault(options.outputDir, flow) ??
+              flow.deviceFault?.(
+                options.appLog?.().slice(appLogStart) ?? '',
+                flowWindow(options.outputDir, flow),
+              ));
         if (fault) {
           const reason = typeof fault === 'string' ? fault : fault.reason;
           restart ||= typeof fault !== 'string';
@@ -1595,7 +1642,13 @@ export const runFlows = async (
       }
       outcomes.set(flow, outcome);
     }
-    if (deviceLost && deviceFaulted.length > 0) {
+    if (restartOff) {
+      simulatorOffRetries++;
+      console.warn(
+        `! The simulator shut down during that Maestro session; restarting it, and running the flows it failed or didn't reach again in a new session (${simulatorOffRetries} of ${SIMULATOR_OFF_RETRIES}).`,
+      );
+      await options.recover!();
+    } else if (deviceLost && deviceFaulted.length > 0) {
       deviceLostRetries++;
       console.warn(
         `! Maestro lost the device; ${deviceFaulted.length} flow(s) failed in that session, and run again in a new one once the device is back (${deviceLostRetries} of ${DEVICE_LOST_RETRIES}).`,
@@ -1618,8 +1671,16 @@ export const runFlows = async (
     }
     const names = unfinished.map((flow) => `native/${flow.file}`).join(', ');
     const [first] = unfinished as [Flow, ...Flow[]];
+    if (restartOff) {
+      continue;
+    }
     let reason: (flow: Flow) => string;
-    if (result.timedOut) {
+    if (simulatorOff) {
+      // Said rather than "exited without reporting on it", which reads as
+      // Maestro's own fault.
+      reason = () =>
+        `the device shut down during Maestro's session${simulatorOffRetries > 0 ? ', again after it was restarted' : ''}`;
+    } else if (result.timedOut) {
       const report = await reportStall(first, result, options, run);
       if (stallRetries < STALL_RETRIES) {
         stallRetries++;

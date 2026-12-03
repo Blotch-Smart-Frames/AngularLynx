@@ -1157,6 +1157,24 @@ describe('inline text whitespace normalization', () => {
       expect(renderedText('lone')).toBe('says more');
     });
 
+    // createComponent(…, { hostElement }) empties the <text> it's given, as
+    // the web's `textContent = ''` takes its text node out.
+    it('goes when its <text> is emptied, and its value with it', () => {
+      const fixture = TestBed.createComponent(LoneHost);
+      fixture.componentInstance.label.set('old');
+      fixture.detectChanges();
+      const lone = LynxElement.byUniqueId(native('lone').id)!;
+
+      lone.removeChildren();
+      cycle();
+      expect(renderedText('lone')).toBe('');
+
+      // Angular's binding goes on writing the text, which isn't drawn.
+      fixture.componentInstance.label.set('new');
+      fixture.detectChanges();
+      expect(renderedText('lone')).toBe('');
+    });
+
     it('is the first run when its <text> has a child already', () => {
       const doc = new LynxDocument();
       doc.createRootElement();

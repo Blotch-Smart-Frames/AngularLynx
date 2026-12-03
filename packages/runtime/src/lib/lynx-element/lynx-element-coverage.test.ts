@@ -621,4 +621,57 @@ describe('LynxElement removeChildren', () => {
     const parent = new LynxElement(makeRef() as unknown as ElementRef);
     expect(() => parent.removeChildren()).not.toThrow();
   });
+
+  // adoptVirtualChild queued its detachment from here already, and remove()
+  // would take it out of the list.
+  it('leaves a child a list took this cycle', () => {
+    const parent = new LynxElement(makeRef() as unknown as ElementRef);
+    const list = new LynxElement(makeRef() as unknown as ElementRef);
+    const item = new LynxElement(makeRef() as unknown as ElementRef);
+    parent.appendChild(item);
+    item._virtualParent = list;
+    const remove = vi.spyOn(item, 'remove');
+
+    parent.removeChildren();
+
+    expect(remove).not.toHaveBeenCalled();
+    item._virtualParent = null;
+  });
+
+  // A static block's elements, which no LynxElement stands for.
+  it('takes out the native children no child stands for', () => {
+    const parentRef = makeRef();
+    const parent = new LynxElement(parentRef as unknown as ElementRef);
+    const child = new LynxElement(makeRef() as unknown as ElementRef);
+    const item = new LynxElement(makeRef() as unknown as ElementRef);
+    const stranger = new LynxElement(makeRef() as unknown as ElementRef);
+    parent.appendChild(child);
+    item._virtualParent = parent;
+    const blockBuilt = makeRef();
+    const native = [child.element, item.element, stranger.element, blockBuilt];
+    vi.mocked(__FirstElement).mockReturnValueOnce(native[0]);
+    vi.mocked(__NextElement).mockImplementation(
+      (at) => native[native.indexOf(at) + 1] ?? null,
+    );
+    vi.spyOn(child, 'remove').mockImplementation(() => {});
+
+    parent.removeChildren();
+
+    expect(vi.mocked(__RemoveElement).mock.calls).toEqual([
+      [parentRef, stranger.element],
+      [parentRef, blockBuilt],
+    ]);
+    item._virtualParent = null;
+  });
+
+  // The testing library's createComponent() specs see the label change.
+  it('forgets a static block, with labels in use or not', () => {
+    const parent = new LynxElement(makeRef() as unknown as ElementRef);
+    parent.setStaticBlock([], '', false);
+    expect(() => parent.removeChildren()).not.toThrow();
+
+    parent.setAttribute('aria-labelledby', 'title');
+    parent.setStaticBlock([], '', false);
+    expect(() => parent.removeChildren()).not.toThrow();
+  });
 });

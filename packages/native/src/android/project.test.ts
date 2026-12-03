@@ -1501,8 +1501,10 @@ describe('androidGenerator', () => {
     const onPage = kotlin.slice(
       kotlin.indexOf('private inline fun <T> dispatchOnPage('),
     );
-    const body = onPage.slice(0, onPage.indexOf('\n        }\n'));
-    expect(body).toContain('if (!toPage.invert(toFrame)) return block()');
+    const body = onPage.slice(0, onPage.indexOf('\n\n'));
+    expect(body).toContain(
+      'if (!toPage.invert(toFrame)) return@withWindowShift block()',
+    );
     expect(body).toContain('host.pageToFrame = toFrame');
     expect(body).toContain('ev.transform(toPage)');
     // Mapped back, even if the dispatch throws: the views in the frame get
@@ -1545,6 +1547,70 @@ describe('androidGenerator', () => {
       'val toFrame = pageToFrame ?: return super.hitTest(x, y, ignoreUserInteraction)',
     );
     expect(kotlin).toContain('toFrame.mapPoints(point)');
+  });
+
+  it("adds the hosted frame's window place to a touch, for a window that doesn't fill the screen", () => {
+    androidGenerator.configure(dir, app(), dir);
+    // Lynx's ViewHelper goes from one window's views to another's without
+    // the windows' places on the screen, so in a PopupWindow pageX and pageY
+    // were off by the window's place (issue #1105). Moving the touch alone
+    // would put x and y off instead, since Lynx measures the target the same
+    // way: the frame's matrix carries the place while the frame dispatches,
+    // so Lynx measures both through it.
+    const kotlin = readFileSync(
+      path.join(
+        dir,
+        'app/src/main/java/dev/angularlynx/shell/HostElementUI.kt',
+      ),
+      'utf8',
+    );
+    expect(kotlin).toContain(
+      'override fun getMatrix(): Matrix = measuredMatrix ?: super.getMatrix()',
+    );
+    const onPage = kotlin.slice(
+      kotlin.indexOf('private inline fun <T> dispatchOnPage('),
+    );
+    const body = onPage.slice(0, onPage.indexOf('\n\n'));
+    // Set before frameToPage() measures the frame, so the touch and its
+    // target both get the place.
+    expect(body).toMatch(/withWindowShift \{\s*val toPage = frameToPage\(\)/);
+    // Put back even if the dispatch throws.
+    expect(kotlin).toMatch(
+      /val outer = measuredMatrix\s*measuredMatrix = windowShift\(\)\s*try \{\s*return block\(\)\s*\} finally \{\s*measuredMatrix = outer/,
+    );
+    // Lynx fires a long press later, from a copy of the moved DOWN, and
+    // measures its target again then: without the place, its x and y were
+    // off by it.
+    expect(kotlin).toContain(
+      'HostedTouchEventDispatcher(host.lynxContext) { block -> withWindowShift(block) }',
+    );
+    expect(kotlin).toContain(
+      'override fun fireLongpress(e: MotionEvent) {\n            measureInFrame { super.fireLongpress(e) }',
+    );
+    const shift = kotlin.slice(kotlin.indexOf('private fun windowShift()'));
+    // In the LynxView's own window, Lynx measures right without it.
+    expect(shift).toContain('if (root === pageRoot) return null');
+    // The frame's window less the LynxView's: Lynx took the frame's root for
+    // the LynxView's, so the frame's window's place is what it left out. The
+    // other way round would double the error rather than undo it.
+    expect(shift).toMatch(
+      /val here = windowOrigin\(root\)\s*val there = windowOrigin\(pageRoot\)\s*val shift = floatArrayOf\(here\.x - there\.x, here\.y - there\.y\)/,
+    );
+    // Taken back through the views above the frame, in case one scales it.
+    expect(shift).toContain('rootToParent.mapVectors(shift)');
+    // The root's own matrix too, when the frame sits right in the root:
+    // ViewHelper hands a point from the root to itself back unchanged, but
+    // Lynx's way up from the frame goes through that matrix.
+    expect(shift).toMatch(
+      /if \(parentView === root\) \{[^}]*parentToRoot\.set\(root\.matrix\)/,
+    );
+    expect(shift).toContain(
+      'return Matrix(super.getMatrix()).apply { postTranslate(shift[0], shift[1]) }',
+    );
+    // The window's place, not the root view's, whose own transform Lynx
+    // already counts on its way up.
+    expect(kotlin).toContain('root.getLocationOnScreen(onScreen)');
+    expect(kotlin).toContain('root.getLocationInWindow(inWindow)');
   });
 
   it("leaves Lynx's INFO lines out of a release build's Android log", () => {

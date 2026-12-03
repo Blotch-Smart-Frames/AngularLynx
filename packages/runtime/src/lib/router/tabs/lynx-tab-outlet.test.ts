@@ -1137,6 +1137,33 @@ describe('LynxTabOutlet', () => {
       expect(tabs.component).toBe(flaky[1]);
     });
 
+    it('takes a hidden tab away when the error component in its place throws as it is made', async () => {
+      const { go, frames, shown, fixture, tabs } = await atHome();
+      await go('/flaky/1');
+      await go('/home');
+      flakiness.set('checked');
+      errorTabFails.set(true);
+      expect(() => fixture.detectChanges()).toThrow('error tab');
+      // The tab shown stays as it is.
+      expect(frames()).toHaveLength(1);
+      expect(shown()).toEqual(frames());
+      expect(tabs.isActivated).toBe(true);
+      flakiness.set('fine');
+      errorTabFails.set(false);
+      await go('/flaky/1');
+      expect(shown()[0]!.textContent).toBe('flaky');
+    });
+
+    it('leaves a tab as it is for an error the boundary throws on', async () => {
+      const { go, frames, fixture, tabs } = await atHome(boundaries({}));
+      await go('/flaky/1');
+      flakiness.set('checked');
+      expect(() => fixture.detectChanges()).toThrow('checked');
+      expect(frames()).toHaveLength(2);
+      expect(tabs.component).toBe(flaky[0]);
+      flakiness.set('fine');
+    });
+
     it('puts it right without the input binder', async () => {
       const { go, frames, settle, tabs } = await atHome(
         boundaries(undefined, false),

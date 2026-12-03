@@ -26,7 +26,6 @@ import {
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   type RenderDirectiveResult,
-  cleanup,
   fireEvent,
   render,
   renderDirective,
@@ -323,9 +322,9 @@ describe('renderDirective()', () => {
     expectTypeOf(result.directiveInstance).toEqualTypeOf<Highlight>();
     expectTypeOf(result.injector).toEqualTypeOf<Injector>();
     expectTypeOf(result).toExtend<RenderDirectiveResult>();
+    // Awaited, so the render ends before the test's cleanup runs.
     // @ts-expect-error: color is a string.
-    void renderDirective(Highlight, { tagName: 'view', inputs: { color: 3 } });
-    cleanup();
+    await renderDirective(Highlight, { tagName: 'view', inputs: { color: 3 } });
   });
 });
 

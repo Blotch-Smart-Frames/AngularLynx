@@ -5,9 +5,12 @@
 # and then 1.5 MB of binary, past iOS's default 1 MB both ways, and closes
 # with 4000, through the four ready states; has the server close one with
 # 4001; reads a binary message as a Blob; and echoes JSON through rxjs's
-# webSocket(), which finds the global itself. Then it holds a socket open
-# through the home screen: once the app is back, it echoes, or it reports the
-# close the platform gave it, as iOS may end a suspended app's connections.
+# webSocket(), which finds the global itself. A handshake the server
+# redirects fails, as does one whose server chooses none of the subprotocols
+# asked for, and a close() just after a 1.5 MB send waits for its bytes.
+# Then it holds a socket open through the home screen: once the app is back,
+# it echoes, or it reports the close the platform gave it while it was away,
+# as iOS may end a suspended app's connections.
 # Lynx Explorer has no module, and reads NotSupportedError.
 appId: ${APP_ID}
 ---
@@ -35,6 +38,27 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: 'Rx: echoed 1'
     timeout: 10000
+- tapOn: 'Redirect: tap'
+- extendedWaitUntil:
+    visible: 'Redirect: .*closed \d+'
+    timeout: 15000
+- assertVisible:
+    text: 'Redirect: error, closed 1006'
+    label: A handshake the server redirects fails rather than follow it
+- tapOn: 'No protocol: tap'
+- extendedWaitUntil:
+    visible: 'No protocol: .*closed \d+'
+    timeout: 15000
+- assertVisible:
+    text: 'No protocol: error, closed 1006'
+    label: A handshake whose server chooses none of the subprotocols asked for fails
+- tapOn: 'Queued: tap'
+- extendedWaitUntil:
+    visible: 'Queued: .*server .*'
+    timeout: 20000
+- assertVisible:
+    text: 'Queued: waiting yes, closed 4000 clean, server received 1500000'
+    label: A close() just after a 1.5 MB send closes only once the server has had every byte
 - takeScreenshot: websocket
 - tapOn: 'Hold: tap'
 - extendedWaitUntil:

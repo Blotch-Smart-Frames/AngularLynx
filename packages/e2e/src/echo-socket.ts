@@ -20,6 +20,12 @@ const PONG = 0xa;
  */
 const CLOSE_COMMAND = /^close:(\d{4}):(.*)$/s;
 
+/**
+ * The bytes the last `?tally` socket had received when its client closed
+ * it, once it has: see acceptEchoSocket().
+ */
+let lastTally: Promise<number> | undefined;
+
 /** One frame, as the server writes it: unmasked, and whole. */
 export const encodeFrame = (opcode: number, payload: Buffer): Buffer => {
   const length = payload.length;
@@ -95,6 +101,19 @@ const closePayload = (code: number, reason: string): Buffer => {
  * Hand-written on Node's own modules, as the native jobs run the harness
  * from a checkout without `npm ci`.
  *
+ * The URL's query asks for a server that misbehaves, or counts:
+ *
+ * - `?redirect` answers the handshake with a 302 to the plain path, which
+ *   a client must not follow.
+ * - `?protocol=none` chooses no subprotocol, even when the client asks for
+ *   some, which a client must fail.
+ * - `?tally` echoes nothing and counts the bytes of the messages that come
+ *   before the client's close, which it answers with its code and
+ *   `received <bytes>`. A later socket's `tally` text message is answered
+ *   with the same `received <bytes>`, once that close has come, for a
+ *   client that reports its own close rather than the server's, as iOS's
+ *   does.
+ *
  * @param request - The upgrade request.
  * @param socket - Its connection.
  */
@@ -106,6 +125,22 @@ export const acceptEchoSocket = (
   if (typeof key !== 'string') {
     socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
     return;
+  }
+  const query = new URL(request.url ?? '/', 'http://localhost').searchParams;
+  if (query.has('redirect')) {
+    const target = new URL(request.url ?? '/', 'http://localhost').pathname;
+    socket.end(
+      `HTTP/1.1 302 Found\r\nLocation: ${target}\r\nContent-Length: 0\r\n\r\n`,
+    );
+    return;
+  }
+  const tally = query.has('tally');
+  let received = 0;
+  let tallied: ((bytes: number) => void) | undefined;
+  if (tally) {
+    lastTally = new Promise((resolve) => {
+      tallied = resolve;
+    });
   }
   const accept = createHash('sha1')
     .update(key + GUID)
@@ -121,7 +156,9 @@ export const acceptEchoSocket = (
       'Connection: Upgrade',
       `Sec-WebSocket-Accept: ${accept}`,
       // The first subprotocol asked for, as a server that speaks them all.
-      ...(offered.length > 0 ? [`Sec-WebSocket-Protocol: ${offered[0]}`] : []),
+      ...(offered.length > 0 && query.get('protocol') !== 'none'
+        ? [`Sec-WebSocket-Protocol: ${offered[0]}`]
+        : []),
       '',
       '',
     ].join('\r\n'),
@@ -138,7 +175,20 @@ export const acceptEchoSocket = (
       if (frame.opcode === CLOSE) {
         // The client's close, answered with its code, or the answer to
         // the server's own.
-        if (!closing) socket.write(encodeFrame(CLOSE, frame.payload));
+        tallied?.(received);
+        if (!closing) {
+          socket.write(
+            encodeFrame(
+              CLOSE,
+              tally && frame.payload.length >= 2
+                ? closePayload(
+                    frame.payload.readUInt16BE(0),
+                    `received ${received}`,
+                  )
+                : frame.payload,
+            ),
+          );
+        }
         socket.end();
         return;
       }
@@ -154,8 +204,21 @@ export const acceptEchoSocket = (
       const data = Buffer.concat(message.parts);
       const { opcode } = message;
       message = undefined;
+      if (tally) {
+        received += data.length;
+        continue;
+      }
       const command =
         opcode === TEXT ? CLOSE_COMMAND.exec(data.toString()) : null;
+      if (opcode === TEXT && data.toString() === 'tally') {
+        // Once the tally socket's close has come, however long it takes.
+        void (lastTally ?? Promise.resolve(undefined)).then((bytes) =>
+          socket.write(
+            encodeFrame(TEXT, Buffer.from(`received ${bytes ?? 'nothing'}`)),
+          ),
+        );
+        continue;
+      }
       if (command) {
         closing = true;
         socket.write(

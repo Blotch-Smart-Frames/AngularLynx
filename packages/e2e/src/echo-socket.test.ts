@@ -15,18 +15,32 @@ afterEach(() => {
 /**
  * A socket to the echo server, once it's open.
  */
-const connect = async (protocols?: string[]): Promise<WebSocket> => {
+const connect = async (
+  protocols?: string[],
+  query = '',
+): Promise<WebSocket> => {
+  const socket = await start(protocols, query);
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve;
+    socket.onerror = reject;
+  });
+  return socket;
+};
+
+/**
+ * A socket to the echo server, as it connects.
+ */
+const start = async (protocols?: string[], query = ''): Promise<WebSocket> => {
   server = await serveStatic([{ socket: '/e2e-socket' }], {
     port: 0,
     host: '127.0.0.1',
   });
   const { port } = server.address() as AddressInfo;
-  const socket = new WebSocket(`ws://127.0.0.1:${port}/e2e-socket`, protocols);
+  const socket = new WebSocket(
+    `ws://127.0.0.1:${port}/e2e-socket${query}`,
+    protocols,
+  );
   socket.binaryType = 'arraybuffer';
-  await new Promise((resolve, reject) => {
-    socket.onopen = resolve;
-    socket.onerror = reject;
-  });
   return socket;
 };
 
@@ -69,6 +83,41 @@ describe('the echo socket', () => {
       reason: 'bye',
       wasClean: true,
     });
+  });
+
+  it('redirects the handshake, which a standard client fails', async () => {
+    const socket = await start(undefined, '?redirect');
+    const end = closed(socket);
+    expect(await end).toMatchObject({ code: 1006, wasClean: false });
+  });
+
+  it('chooses no subprotocol when asked not to, which a standard client fails', async () => {
+    const socket = await start(['e2e'], '?protocol=none');
+    const end = closed(socket);
+    expect(await end).toMatchObject({ code: 1006, wasClean: false });
+  });
+
+  it('counts the bytes that came before the close, and echoes none', async () => {
+    const socket = await connect(undefined, '?tally');
+    let echoed = false;
+    socket.onmessage = () => {
+      echoed = true;
+    };
+    const end = closed(socket);
+    socket.send('hello');
+    socket.send(new Uint8Array(70_000));
+    socket.close(4000, 'done');
+    expect(await end).toMatchObject({
+      code: 4000,
+      reason: 'received 70005',
+      wasClean: true,
+    });
+    expect(echoed).toBe(false);
+    const asker = await connect();
+    const reply = next(asker);
+    asker.send('tally');
+    expect((await reply).data).toBe('received 70005');
+    asker.close();
   });
 
   it('refuses an upgrade to another path, and one without a key', async () => {

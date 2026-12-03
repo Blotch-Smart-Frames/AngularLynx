@@ -33,9 +33,19 @@ const isBigMessage = (bytes: Uint8Array): boolean =>
  * - "Blob": a binary message is a `Blob` by default.
  * - "Rx": rxjs's `webSocket()`, which finds the global `WebSocket` itself,
  *   echoes JSON.
+ * - "Redirect": a handshake the server redirects fails, as the standard
+ *   has it, rather than open on wherever it leads.
+ * - "No protocol": a handshake whose server chooses none of the
+ *   subprotocols asked for fails.
+ * - "Queued": a close() just after 1.5 MB is sent, while the bytes still
+ *   wait to be written, closes only once the server has had them all,
+ *   which a second socket asks the server, since iOS reports its own close
+ *   code and reason rather than the server's.
  * - "Hold" opens a socket the app keeps while the flow sends it to the home
  *   screen; "Back" says what it does once the app is back: it echoes, or it
- *   reports its close, as iOS may end a suspended app's connections.
+ *   reports a close that came while it was away, as iOS may end a suspended
+ *   app's connections. A close before the app left, or a socket that wasn't
+ *   open when it did, says so instead, which the flow doesn't accept.
  *
  * A page of its own, opened from the audio page's "Open socket".
  */
@@ -55,6 +65,15 @@ const isBigMessage = (bytes: Uint8Array): boolean =>
     <text flatten="false" style="margin-top: 8px;" (bindtap)="rx()"
       >Rx: {{ viaRx() }}</text
     >
+    <text flatten="false" style="margin-top: 8px;" (bindtap)="redirect()"
+      >Redirect: {{ redirected() }}</text
+    >
+    <text flatten="false" style="margin-top: 8px;" (bindtap)="noProtocol()"
+      >No protocol: {{ unnegotiated() }}</text
+    >
+    <text flatten="false" style="margin-top: 8px;" (bindtap)="queued()"
+      >Queued: {{ flushed() }}</text
+    >
     <text flatten="false" style="margin-top: 8px;" (bindtap)="hold()"
       >Hold: {{ held() }}</text
     >
@@ -66,26 +85,42 @@ export class WebSocketRoute {
   readonly serverClosed = signal('tap');
   readonly blobbed = signal('tap');
   readonly viaRx = signal('tap');
+  readonly redirected = signal('tap');
+  readonly unnegotiated = signal('tap');
+  readonly flushed = signal('tap');
   readonly held = signal('tap');
   readonly back = signal('none');
   #held?: WebSocket;
+  /**
+   * Where the held socket is in its trip to the home screen: not yet gone,
+   * away (with the code of a close that came meanwhile), or back.
+   */
+  #trip:
+    | { readonly at: 'here' }
+    | { readonly at: 'away'; closed?: number }
+    | { readonly at: 'back' } = { at: 'here' };
 
   constructor() {
     const appState = inject(LynxAppState);
-    let left = false;
     effect(() => {
       const active = appState.active();
       untracked(() => {
-        if (!this.#held) return;
+        const socket = this.#held;
+        if (!socket) return;
         if (!active) {
-          left = true;
+          if (this.#trip.at !== 'here') return;
+          if (socket.readyState !== WebSocket.OPEN) {
+            this.back.set(`not open when it left: ${socket.readyState}`);
+            return;
+          }
+          this.#trip = { at: 'away' };
           return;
         }
-        if (!left) return;
-        left = false;
-        const socket = this.#held;
-        if (socket.readyState !== WebSocket.OPEN) {
-          this.back.set(`closed ${socket.readyState}`);
+        if (this.#trip.at !== 'away') return;
+        const { closed } = this.#trip;
+        this.#trip = { at: 'back' };
+        if (closed !== undefined) {
+          this.back.set(`closed ${closed}`);
           return;
         }
         socket.onmessage = (event: MessageEvent) =>
@@ -186,13 +221,89 @@ export class WebSocketRoute {
     subject.next({ n: 1 });
   }
 
+  redirect(): void {
+    this.#expectFailure(`${environment.socketUrl}?redirect`, [], (result) =>
+      this.redirected.set(result),
+    );
+  }
+
+  noProtocol(): void {
+    this.#expectFailure(
+      `${environment.socketUrl}?protocol=none`,
+      ['e2e'],
+      (result) => this.unnegotiated.set(result),
+    );
+  }
+
+  /**
+   * Opens a socket the server should refuse, and reports each of its
+   * events: `error, closed 1006` when it's refused as the standard has it.
+   */
+  #expectFailure(
+    url: string,
+    protocols: string[],
+    report: (result: string) => void,
+  ): void {
+    const steps: string[] = [];
+    try {
+      const socket = new WebSocket(url, protocols);
+      socket.onopen = () => {
+        steps.push(`open ${socket.protocol}`);
+        report(steps.join(', '));
+      };
+      socket.onerror = () => {
+        steps.push('error');
+        report(steps.join(', '));
+      };
+      socket.onclose = (event: CloseEvent) => {
+        steps.push(`closed ${event.code}`);
+        report(steps.join(', '));
+      };
+    } catch (error) {
+      report((error as Error).name);
+    }
+  }
+
+  queued(): void {
+    try {
+      const socket = new WebSocket(`${environment.socketUrl}?tally`);
+      let waiting = 'no';
+      socket.onopen = () => {
+        socket.send(bigMessage());
+        waiting = socket.bufferedAmount > 0 ? 'yes' : 'no';
+        socket.close(4000, 'done');
+      };
+      socket.onclose = (event: CloseEvent) => {
+        const closed = `waiting ${waiting}, closed ${event.code} ${event.wasClean ? 'clean' : 'unclean'}`;
+        const asker = new WebSocket(environment.socketUrl);
+        asker.onopen = () => asker.send('tally');
+        asker.onmessage = (message: MessageEvent) => {
+          this.flushed.set(`${closed}, server ${String(message.data)}`);
+          asker.close();
+        };
+      };
+    } catch (error) {
+      this.flushed.set((error as Error).name);
+    }
+  }
+
   hold(): void {
     try {
       const socket = new WebSocket(environment.socketUrl);
       this.#held = socket;
       socket.onopen = () => this.held.set('open');
-      socket.onclose = (event: CloseEvent) =>
-        this.back.set(`closed ${event.code}`);
+      socket.onclose = (event: CloseEvent) => {
+        switch (this.#trip.at) {
+          case 'here':
+            this.back.set(`closed before it left: ${event.code}`);
+            return;
+          case 'away':
+            this.#trip.closed = event.code;
+            return;
+          case 'back':
+            this.back.set(`closed ${event.code}`);
+        }
+      };
     } catch (error) {
       this.held.set((error as Error).name);
     }

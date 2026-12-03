@@ -18,6 +18,14 @@
 # it's the Simulator's Settings, not the app's call. The flow takes either
 # screen: the first one's "General" row, or the app's page. Not "Camera",
 # which both screens have.
+#
+# Settings isn't running when the flow opens it, so it starts cold, and on
+# GitHub's macOS runners that's slow: "General" took 9.7 to 18.4 seconds to
+# show on eight passing runs of 2026-12-03, and on a run of 2026-12-02 (issue
+# #1173) RunningBoard took over 20 seconds to give Settings a process, whose
+# first line came 28 seconds after the app opened it. The wait used to be 15
+# seconds. It ends as soon as Settings draws, so the minute costs a passing
+# run nothing.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
@@ -31,7 +39,7 @@ appId: ${APP_ID}
     commands:
       - extendedWaitUntil:
           visible: '(?i)(General|Allow .* to Access)'
-          timeout: 15000
+          timeout: 60000
 - runFlow:
     when:
       platform: Android

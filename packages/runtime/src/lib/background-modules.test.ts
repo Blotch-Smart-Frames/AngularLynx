@@ -203,6 +203,20 @@ describe('afterBackgroundModulesLoad', () => {
     expect(afterBackgroundModulesLoad(() => 'later')).toBe('later');
   });
 
+  it("still runs calls when reporting a module's failure throws", async () => {
+    const { ɵloadBackgroundModules, afterBackgroundModulesLoad } = await load({
+      reportError: () => {
+        throw new Error('reporter failed');
+      },
+    });
+    ɵloadBackgroundModules([
+      ['aaaaaaaaaa', 'src/app/a.ts', () => Promise.reject(new Error('boom'))],
+    ]);
+
+    await expect(afterBackgroundModulesLoad(() => 'ran')).resolves.toBe('ran');
+    expect(afterBackgroundModulesLoad(() => 'later')).toBe('later');
+  });
+
   // A hot update runs the entry again while the first round may be loading.
   it('waits for the latest round when the entry runs again', async () => {
     const { ɵloadBackgroundModules, afterBackgroundModulesLoad } = await load();

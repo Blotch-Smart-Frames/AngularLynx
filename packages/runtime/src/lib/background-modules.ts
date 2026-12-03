@@ -65,7 +65,12 @@ export const ɵloadBackgroundModules = (
     modules.set(key, state);
     return load().catch((error: unknown) => {
       state.error = error;
-      reportFailedModule(file, error);
+      try {
+        reportFailedModule(file, error);
+      } catch {
+        // A reporter that throws must not reject the round: calls wait on it
+        // (afterBackgroundModulesLoad), and would all fail with its error.
+      }
     });
   });
   const current = Promise.all(loads).then(() => {

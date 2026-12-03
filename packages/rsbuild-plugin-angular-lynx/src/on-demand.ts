@@ -78,6 +78,11 @@ export const WEBGL2 = /\bwebgl2\b/;
  * - `crypto.getRandomValues()` by name (web-globals/enable-random-values.ts),
  *   as `nanoid`, `uuid` and OAuth sign-in helpers call it. No module of Angular's
  *   names it.
+ * - `WebSocket` by name (network/websocket.ts), as an app's
+ *   `new WebSocket(url)` and rxjs's `WebSocketSubject` name it: `webSocket()`
+ *   takes the global when it's given no `WebSocketCtor`. Only
+ *   `rxjs/webSocket`'s modules name it, not those every app bundles, and
+ *   none of Angular's.
  *
  * `names` count as an identifier or as a string of only the name, `strings`
  * only as a string, and `createElement` only as the tag a module passes to
@@ -149,6 +154,7 @@ const GLOBALS: readonly {
   { enable: 'ɵenableStructuredClone', names: ['structuredClone'] },
   { enable: 'ɵenableEventTarget', names: ['EventTarget'] },
   { enable: 'ɵenableGetRandomValues', names: ['getRandomValues'] },
+  { enable: 'ɵenableWebSocket', names: ['WebSocket'] },
 ];
 
 /**

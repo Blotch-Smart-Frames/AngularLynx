@@ -38,11 +38,16 @@ export const NATIVE_FEATURES_FILE = '.angular-lynx-native.json';
  * `secureRandom` is whether the app calls `crypto.getRandomValues()`, which
  * the shells' `AngularLynxCrypto` module answers: an app that doesn't is
  * built without the module.
+ *
+ * `webSocket` is whether the app opens a `WebSocket`, which the shells'
+ * `AngularLynxWebSocket` module connects: an app that doesn't is built
+ * without the module.
  */
 export type NativeFeatures = {
   readonly canvas: boolean;
   readonly webgl: boolean;
   readonly secureRandom: boolean;
+  readonly webSocket: boolean;
 };
 
 /** What a build that can't tell what the app uses asks for. */
@@ -50,6 +55,7 @@ const EVERYTHING: NativeFeatures = {
   canvas: true,
   webgl: true,
   secureRandom: true,
+  webSocket: true,
 };
 
 /**
@@ -263,6 +269,47 @@ export const secureRandomNamed = (code: string, filename: string): boolean => {
   return namesAny(parse(code, filename), SECURE_RANDOM_NAMES);
 };
 
+/**
+ * The names that make a module a user of `WebSocket`, as an identifier or a
+ * string of only the name: the class, as on-demand.ts reads it (an app's
+ * `new WebSocket(url)`, and rxjs's `WebSocketSubject`, which takes the
+ * global when it's given no `WebSocketCtor`), the runtime's
+ * `webSocketResource()`, which opens one from AngularLynx's own package
+ * (whose modules don't count) and so is named in the app's, and the
+ * runtime's enable function, which an app calls where it builds the name at
+ * run time.
+ */
+const WEBSOCKET_NAMES: ReadonlySet<string> = new Set([
+  'WebSocket',
+  'webSocketResource',
+  'ɵenableWebSocket',
+]);
+
+const QUOTED_WEBSOCKET_NAMES: readonly RegExp[] = [...WEBSOCKET_NAMES].map(
+  quotedName,
+);
+
+/**
+ * Whether a main-thread module can open a `WebSocket`: it names one of
+ * WEBSOCKET_NAMES as an identifier or a string, as the runtime's class comes
+ * where it does (on-demand.ts). AngularLynx's own packages don't count.
+ *
+ * @param code - The module's code.
+ * @param filename - The module's path.
+ */
+export const webSocketNamed = (code: string, filename: string): boolean => {
+  if (isAngularLynxPackageModule(filename)) return false;
+  // As in canvasNamed(): only a module whose text can spell a name is parsed.
+  if (
+    ![...WEBSOCKET_NAMES].some((name) => code.includes(name)) &&
+    !QUOTED_WEBSOCKET_NAMES.some((pattern) => pattern.test(code)) &&
+    !ESCAPE.test(code)
+  ) {
+    return false;
+  }
+  return namesAny(parse(code, filename), WEBSOCKET_NAMES);
+};
+
 /** A JavaScript or TypeScript module, which the main thread's transform sees. */
 const SCRIPT = /\.[cm]?[jt]sx?$/;
 
@@ -294,19 +341,22 @@ export const createNativeFeaturesCollector = (): NativeFeaturesCollector => {
         canvas: webgl || canvasNamed(code, file),
         webgl,
         secureRandom: secureRandomNamed(code, file),
+        webSocket: webSocketNamed(code, file),
       });
     },
     featuresOf(files) {
       let canvas = false;
       let webgl = false;
       let secureRandom = false;
+      let webSocket = false;
       for (const file of files) {
         const features = drawing.get(path.normalize(file));
         canvas ||= features?.canvas ?? false;
         webgl ||= features?.webgl ?? false;
         secureRandom ||= features?.secureRandom ?? false;
+        webSocket ||= features?.webSocket ?? false;
       }
-      return { canvas, webgl, secureRandom };
+      return { canvas, webgl, secureRandom, webSocket };
     },
   };
 };

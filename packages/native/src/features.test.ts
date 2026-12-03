@@ -33,18 +33,21 @@ describe('readNativeFeatures', () => {
       canvas: false,
       webgl: false,
       secureRandom: true,
+      webSocket: true,
     });
     write('{ "canvas": true, "webgl": false }\n');
     expect(readNativeFeatures(dir)).toEqual({
       canvas: true,
       webgl: false,
       secureRandom: true,
+      webSocket: true,
     });
     write('{ "canvas": true, "webgl": true }\n');
     expect(readNativeFeatures(dir)).toEqual({
       canvas: true,
       webgl: true,
       secureRandom: true,
+      webSocket: true,
     });
   });
 
@@ -54,19 +57,36 @@ describe('readNativeFeatures', () => {
       canvas: false,
       webgl: false,
       secureRandom: false,
+      webSocket: true,
     });
     write('{ "canvas": true, "webgl": true, "secureRandom": false }\n');
     expect(readNativeFeatures(dir)).toEqual({
       canvas: true,
       webgl: true,
       secureRandom: false,
+      webSocket: true,
     });
     write('{ "canvas": true, "webgl": false, "secureRandom": "no" }\n');
     expect(readNativeFeatures(dir)).toEqual({
       canvas: true,
       webgl: false,
       secureRandom: true,
+      webSocket: true,
     });
+  });
+
+  it('reads whether the app names WebSocket, and keeps the socket module for a file from before it', () => {
+    write(
+      '{ "canvas": false, "webgl": false, "secureRandom": false, "webSocket": false }\n',
+    );
+    expect(readNativeFeatures(dir)).toEqual({
+      canvas: false,
+      webgl: false,
+      secureRandom: false,
+      webSocket: false,
+    });
+    write('{ "canvas": true, "webgl": true, "webSocket": "no" }\n');
+    expect(readNativeFeatures(dir)).toEqual(ALL_NATIVE_FEATURES);
   });
 
   it('reads a file from a plugin before webgl: without a canvas, nothing; with one, everything', () => {
@@ -75,6 +95,7 @@ describe('readNativeFeatures', () => {
       canvas: false,
       webgl: false,
       secureRandom: true,
+      webSocket: true,
     });
     write('{ "canvas": true }\n');
     expect(readNativeFeatures(dir)).toEqual(ALL_NATIVE_FEATURES);
@@ -86,6 +107,7 @@ describe('readNativeFeatures', () => {
       canvas: false,
       webgl: false,
       secureRandom: true,
+      webSocket: true,
     });
   });
 

@@ -243,8 +243,8 @@ export { ɵenableWebGL2 } from './lib/canvas/enable-webgl2';
 export { ɵenableCanvas2D } from './lib/canvas/enable-canvas-2d';
 // Called by the build plugin in each main-thread module that names fetch,
 // XMLHttpRequest, EventSource, IntersectionObserver (or compiles
-// `@defer (on viewport)`), TextEncoder, TextDecoder, ReadableStream or Blob,
-// so apps that use none of them leave them out of their bundle.
+// `@defer (on viewport)`), TextEncoder, TextDecoder, ReadableStream, Blob or
+// WebSocket, so apps that use none of them leave them out of their bundle.
 export {
   ɵenableBlob,
   ɵenableEventSource,
@@ -252,8 +252,21 @@ export {
   ɵenableReadableStream,
   ɵenableTextDecoder,
   ɵenableTextEncoder,
+  ɵenableWebSocket,
   ɵenableXMLHttpRequest,
 } from './lib/network/enable';
+// A socket's latest message as a resource, the signal-based way to use a
+// WebSocket, as httpResource() is for a request.
+export {
+  webSocketResource,
+  WebSocketResourceError,
+} from './lib/network/websocket-resource';
+export type {
+  WebSocketMessageData,
+  WebSocketResourceOptions,
+  WebSocketResourceRef,
+  WebSocketResourceUrl,
+} from './lib/network/websocket-resource';
 export { ɵenableIntersectionObserver } from './lib/lynx-element/intersection-observer';
 // Called by the build plugin in each main-thread module that names
 // structuredClone or EventTarget.

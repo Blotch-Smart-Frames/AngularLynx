@@ -17,6 +17,7 @@ import {
   NativeFeaturesPlugin,
   secureRandomNamed,
   webglNamed,
+  webSocketNamed,
 } from './native-features.js';
 
 describe('canvasNamed', () => {
@@ -119,10 +120,20 @@ describe('canvasNamed', () => {
   }, 60_000);
 });
 
-const NOTHING = { canvas: false, webgl: false, secureRandom: false };
-const ONLY_2D = { canvas: true, webgl: false, secureRandom: false };
-const WEBGL = { canvas: true, webgl: true, secureRandom: false };
-const EVERYTHING = { canvas: true, webgl: true, secureRandom: true };
+const NOTHING = {
+  canvas: false,
+  webgl: false,
+  secureRandom: false,
+  webSocket: false,
+};
+const ONLY_2D = { ...NOTHING, canvas: true };
+const WEBGL = { ...NOTHING, canvas: true, webgl: true };
+const EVERYTHING = {
+  canvas: true,
+  webgl: true,
+  secureRandom: true,
+  webSocket: true,
+};
 
 describe('webglNamed', () => {
   it.each([
@@ -203,6 +214,52 @@ describe('secureRandomNamed', () => {
   });
 });
 
+describe('webSocketNamed', () => {
+  it.each([
+    ['a new socket', "const socket = new WebSocket('wss://example.com');"],
+    ['a check against the class', 'x instanceof WebSocket;'],
+    ['the name as a string', "globalThis['WebSocket'];"],
+    // cspell:disable-next-line
+    ['an escaped name', "globalThis['Web\\u0053ocket'];"],
+    ['the enable function', 'ɵenableWebSocket();'],
+    [
+      "the runtime's resource",
+      "readonly feed = webSocketResource('wss://example.com');",
+    ],
+  ])('finds %s', (_, code) => {
+    expect(webSocketNamed(code, '/app/src/live.ts')).toBe(true);
+  });
+
+  it.each([
+    ['a comment', '// opens a WebSocket elsewhere'],
+    ['a sentence that mentions it', "const help = 'Opens a WebSocket';"],
+    ['another name that contains it', 'const WebSocketLike = 1;'],
+    ["rxjs's subject alone", 'class WebSocketSubject {}'],
+  ])('ignores %s', (_, code) => {
+    expect(webSocketNamed(code, '/app/src/live.ts')).toBe(false);
+  });
+
+  it("finds rxjs's WebSocketSubject, which webSocket() makes", () => {
+    // It names the global when it's given no WebSocketCtor, so an app that
+    // opens its socket with rxjs's webSocket() keeps the module.
+    const require = createRequire(import.meta.url);
+    const file = path.join(
+      path.dirname(require.resolve('rxjs/package.json')),
+      'dist/esm/internal/observable/dom/WebSocketSubject.js',
+    );
+    expect(webSocketNamed(readFileSync(file, 'utf8'), file)).toBe(true);
+  });
+
+  it("leaves AngularLynx's own packages out", () => {
+    expect(
+      webSocketNamed(
+        "new WebSocket('wss://example.com');",
+        '/app/node_modules/@blotch/angular-lynx/fesm2022/blotch-angular-lynx.mjs',
+      ),
+    ).toBe(false);
+  });
+});
+
 describe('createNativeFeaturesCollector', () => {
   it('asks for the canvas when one of the files draws, and WebGL when one draws in 3D', () => {
     const collector = createNativeFeaturesCollector();
@@ -232,8 +289,21 @@ describe('createNativeFeaturesCollector', () => {
       ...NOTHING,
       secureRandom: true,
     });
-    expect(collector.featuresOf(['/app/src/id.ts', '/app/src/c.ts'])).toEqual(
-      EVERYTHING,
+    expect(collector.featuresOf(['/app/src/id.ts', '/app/src/c.ts'])).toEqual({
+      ...EVERYTHING,
+      webSocket: false,
+    });
+  });
+
+  it('asks for the socket module when one of the files names WebSocket', () => {
+    const collector = createNativeFeaturesCollector();
+    collector.record('/app/src/a.ts', 'export const a = 1;');
+    collector.record(
+      '/app/src/live.ts',
+      "export const open = () => new WebSocket('wss://example.com');",
+    );
+    expect(collector.featuresOf(['/app/src/a.ts', '/app/src/live.ts'])).toEqual(
+      { ...NOTHING, webSocket: true },
     );
   });
 

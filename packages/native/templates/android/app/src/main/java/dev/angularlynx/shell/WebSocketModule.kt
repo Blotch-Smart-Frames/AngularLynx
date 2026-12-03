@@ -70,10 +70,13 @@ class WebSocketModule : LynxContextModule {
         return sockets.remove(id, socket)
     }
 
-    // No read timeout: a socket may stay quiet for as long as it likes.
+    // No read timeout: a socket may stay quiet for as long as it likes. No
+    // redirects: the standard fails a handshake answered with anything but
+    // 101, where OkHttp would follow a 3xx and open the socket elsewhere.
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
+        .followRedirects(false)
         .build()
 
     @LynxMethod

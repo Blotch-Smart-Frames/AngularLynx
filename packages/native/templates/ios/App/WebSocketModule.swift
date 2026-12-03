@@ -23,6 +23,14 @@ import Lynx
 /// `error` and a `close` of 1006, as OkHttp's limit does on Android and the
 /// standard says of a socket whose buffer is full.
 ///
+/// As the standard has it, a handshake the server answers with a redirect
+/// fails rather than follow it, and a close() starts the closing handshake
+/// only once the messages sent before it have reached the server.
+/// `cancel(with:reason:)` drops a message the task hasn't written yet, even
+/// one whose `send` has completed, so a close() after a send first sends a
+/// ping: its pong comes back only after the server has read every frame
+/// before it.
+///
 /// Only an app whose code names `WebSocket` has it: the generator deletes
 /// this file from the others (`webSocket` in @blotch/angular-lynx-native's
 /// features.ts), and LynxViewController registers it by name.
@@ -44,13 +52,18 @@ final class WebSocketModule: NSObject, LynxContextModule, URLSessionWebSocketDel
   /// OkHttp's limit on what one socket queues, which Android has too.
   private static let maxQueue = 16 * 1024 * 1024
   private static let abnormalClosure = 1006
+  /// How long a close() waits for the pong that says the server has the
+  /// messages sent before it, from a server that doesn't answer pings.
+  private static let pongWait: TimeInterval = 10
 
-  /// A socket: its task, whether it has opened, and the bytes it has sent
-  /// that the task hasn't written yet.
+  /// A socket: its task, whether it has opened, the bytes it has sent that
+  /// the task hasn't written yet, and whether it has sent a message since
+  /// it opened.
   private final class Socket {
     let task: URLSessionWebSocketTask
     var opened = false
     var queued = 0
+    var sent = false
 
     init(task: URLSessionWebSocketTask) {
       self.task = task
@@ -142,6 +155,7 @@ final class WebSocketModule: NSObject, LynxContextModule, URLSessionWebSocketDel
       return
     }
     socket.queued += size
+    socket.sent = true
     lock.unlock()
     // A failed send ends the task, which the delegate reports.
     socket.task.send(message) { [weak self] _ in
@@ -169,12 +183,29 @@ final class WebSocketModule: NSObject, LynxContextModule, URLSessionWebSocketDel
       fail(id, "The connection was closed before it opened.")
       return
     }
-    lock.unlock()
     // An imported NS_ENUM takes any raw value, so the 3000 to 4999 an app
     // uses reach the server too.
-    socket.task.cancel(
-      with: URLSessionWebSocketTask.CloseCode(rawValue: Int(code)) ?? .normalClosure,
-      reason: reason.isEmpty ? nil : reason.data(using: .utf8))
+    let closeCode = URLSessionWebSocketTask.CloseCode(rawValue: Int(code)) ?? .normalClosure
+    let closeReason = reason.isEmpty ? nil : reason.data(using: .utf8)
+    let sent = socket.sent
+    lock.unlock()
+    guard sent else {
+      socket.task.cancel(with: closeCode, reason: closeReason)
+      return
+    }
+    // See the description: the pong, or failing that the wait, starts the
+    // closing handshake, once.
+    let once = NSLock()
+    var started = false
+    let start = {
+      once.lock()
+      defer { once.unlock() }
+      guard !started else { return }
+      started = true
+      socket.task.cancel(with: closeCode, reason: closeReason)
+    }
+    socket.task.sendPing { _ in start() }
+    DispatchQueue.global().asyncAfter(deadline: .now() + Self.pongWait, execute: start)
   }
 
   // Answered at once, on Lynx's engine thread.
@@ -235,6 +266,16 @@ final class WebSocketModule: NSObject, LynxContextModule, URLSessionWebSocketDel
 
   private func emit(_ payload: [String: Any]) {
     context?.sendGlobalEvent(Self.eventName, withParams: [payload])
+  }
+
+  /// Refuses a redirect, so the handshake fails as the standard has it,
+  /// rather than open a socket on wherever the redirect leads.
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
   }
 
   func urlSession(

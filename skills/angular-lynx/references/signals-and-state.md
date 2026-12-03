@@ -87,7 +87,7 @@ Every `@defer` trigger works. The ones that watch an element use the placeholder
 
 - **`on interaction`** fires on a tap on it, or on anything inside it.
 - **`on hover`** fires when a finger touches it, as a phone's browser fires it for a tap (the mouse moving over it, in the web preview).
-- **`on viewport`** fires when it first comes on screen, through `IntersectionObserver` (see Coming into view in events-and-interactions.md). Give it a size: an element with no width or height never counts as on screen.
+- **`on viewport`** fires when it first comes on screen, through `IntersectionObserver` (see Coming into view in events-and-interactions.md). Give it a size: an element with no width or height never counts as on screen. `on viewport({ scrollMargin: '300px' })` fires while it's still 300px from scrolling into view in its `<scroll-view>` or `<list>`; `rootMargin` grows only the screen, which the scroll-view still clips. `threshold` and `trigger` (the element to watch) work too; `root` isn't allowed.
 
 By default the deferred code is in the main bundle, so `prefetch` gains nothing; with lazy bundles (`experimental_isLazyBundle`, see build-configuration.md) it starts the download early. In a spec, `fireEvent.tap()`, `fireEvent.touchstart(el, { changedTouches: [{ identifier: 0 }] })` and `fireEvent.uiappear()` on the placeholder fire the three.
 

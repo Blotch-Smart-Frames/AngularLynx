@@ -32,11 +32,17 @@ export const NATIVE_FEATURES_FILE = '.angular-lynx-native.json';
  * A features file from a plugin before it has no `secureRandom`, but
  * readNativeFeatures() turns that into `true`, so the file's leniency stops
  * there.
+ *
+ * `webSocket` is the `AngularLynxWebSocket` module, which the runtime's
+ * `WebSocket` opens its sockets with: an app that never names `WebSocket` is
+ * built without it. It's required for the same reason, and a file from a
+ * plugin before it, with no `webSocket`, keeps the module the same way.
  */
 export type NativeFeatures = {
   readonly canvas: boolean;
   readonly webgl: boolean;
   readonly secureRandom: boolean;
+  readonly webSocket: boolean;
 };
 
 /** Everything: what an app gets when nothing says what it needs. */
@@ -44,6 +50,7 @@ export const ALL_NATIVE_FEATURES: NativeFeatures = {
   canvas: true,
   webgl: true,
   secureRandom: true,
+  webSocket: true,
 };
 
 /**
@@ -56,8 +63,8 @@ export const ALL_NATIVE_FEATURES: NativeFeatures = {
  * code the app uses would leave it a blank canvas, while keeping what it
  * doesn't use only costs size. For the same reason a file with
  * `"canvas": true` and no `webgl`, from a plugin before #847, keeps WebGL,
- * and one with no `secureRandom`, from a plugin before it, keeps the crypto
- * module.
+ * one with no `secureRandom`, from a plugin before it, keeps the crypto
+ * module, and one with no `webSocket` keeps the socket module.
  *
  * @param bundleDir - The rspeedy output folder, or undefined for the
  *   development app.
@@ -71,12 +78,16 @@ export const readNativeFeatures = (
   try {
     const features: unknown = JSON.parse(readFileSync(file, 'utf8'));
     if (typeof features === 'object' && features !== null) {
-      const { canvas, webgl, secureRandom } = features as {
+      const { canvas, webgl, secureRandom, webSocket } = features as {
         canvas?: unknown;
         webgl?: unknown;
         secureRandom?: unknown;
+        webSocket?: unknown;
       };
-      const kept = { secureRandom: secureRandom !== false };
+      const kept = {
+        secureRandom: secureRandom !== false,
+        webSocket: webSocket !== false,
+      };
       if (canvas === false) return { canvas: false, webgl: false, ...kept };
       if (canvas === true && webgl === false) {
         return { canvas: true, webgl: false, ...kept };

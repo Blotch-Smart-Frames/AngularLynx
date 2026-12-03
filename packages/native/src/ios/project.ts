@@ -302,6 +302,10 @@ export const iosGenerator: PlatformGenerator = {
     if (!features.secureRandom) {
       removeTemplateFiles(dir, [IOS_CRYPTO_SOURCE]);
     }
+    // Nor does one that never names WebSocket ship the socket module.
+    if (!features.webSocket) {
+      removeTemplateFiles(dir, [IOS_WEBSOCKET_SOURCE]);
+    }
     leaveOutCanvas(dir, features);
     // Last, from the sources still here: the manifest gives reasons only for
     // the required-reason APIs the app's code calls.
@@ -525,6 +529,12 @@ export const IOS_MOTION_SOURCE = 'App/MotionModule.swift';
  * it keeps (NativeFeatures' `secureRandom`).
  */
 export const IOS_CRYPTO_SOURCE = 'App/CryptoModule.swift';
+
+/**
+ * The module behind the runtime's `WebSocket`, which only an app that names
+ * it keeps (NativeFeatures' `webSocket`).
+ */
+export const IOS_WEBSOCKET_SOURCE = 'App/WebSocketModule.swift';
 
 /**
  * The module behind `LynxGeolocation`, which only `permissions.location`

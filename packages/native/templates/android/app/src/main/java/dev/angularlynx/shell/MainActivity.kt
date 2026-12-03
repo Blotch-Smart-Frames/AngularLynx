@@ -684,6 +684,12 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // code never calls it is built without.
             registerModule(CryptoModule.NAME, CryptoModule::class.java, null)
             // /angular-lynx:secure-random
+            // angular-lynx:websocket
+            // The sockets behind the main thread's WebSocket
+            // (WebSocketModule.kt), which an app whose code never names it is
+            // built without.
+            registerModule(WebSocketModule.NAME, WebSocketModule::class.java, null)
+            // /angular-lynx:websocket
             setEnableMTSModule(true)
             // Lynx's core has no <input>, <overlay>, <svg>, <blur-view> etc.;
             // these come from XElement (see app/build.gradle.kts). Lynx

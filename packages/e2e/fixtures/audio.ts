@@ -38,7 +38,8 @@ const AWAY_LIMIT_MS = 3000;
  *
  * A page of its own, opened from the contacts page's "Open audio": the pages
  * under the counter page fill CI's 320x640 Android emulator screen. "Open
- * places", beside "Stop audio", opens places.ts, for the same reason.
+ * places" and "Open socket", beside "Stop audio", open places.ts and
+ * websocket.ts, for the same reason.
  */
 @Component({
   selector: 'app-audio',
@@ -52,6 +53,9 @@ const AWAY_LIMIT_MS = 3000;
       <text flatten="false" (bindtap)="stop()">Stop audio</text>
       <text flatten="false" style="margin-left: 16px;" routerLink="/places"
         >Open places</text
+      >
+      <text flatten="false" style="margin-left: 16px;" routerLink="/websocket"
+        >Open socket</text
       >
     </view>
   `,

@@ -48,6 +48,7 @@ const CHECKS: Readonly<Record<string, () => string>> = {
   EventTarget: () => typeof EventTarget,
   EventSource: () => typeof EventSource,
   structuredClone: () => typeof structuredClone,
+  WebSocket: () => typeof WebSocket,
   // The stand-ins.
   window: () => typeof window,
   self: () => typeof self,
@@ -74,7 +75,6 @@ const CHECKS: Readonly<Record<string, () => string>> = {
   File: () => typeof File,
   FileReader: () => typeof FileReader,
   WritableStream: () => typeof WritableStream,
-  WebSocket: () => typeof WebSocket,
   localStorage: () => typeof localStorage,
   sessionStorage: () => typeof sessionStorage,
   indexedDB: () => typeof indexedDB,

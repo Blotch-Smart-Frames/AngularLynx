@@ -53,6 +53,7 @@ For example, `[keep]="['home', 'library']"` or `[prebuild]="['library', 'profile
 - **These go where they say:** Back and Forward, a navigation with a query or a deeper path, and one whose `info` is `{ stack: 'root' }`.
 - **A `LynxStackOutlet` in a tab** keeps its screens while the tab is hidden. When the tab comes back, the stack puts its screens' entries back in the history before the current one, so Back goes through them.
 - **With a `RouteReuseStrategy` that detaches a tab,** the outlet hands it over, as `<router-outlet>` does, and its native views go.
+- **With `withErrorBoundaries()`,** a tab that throws shows its route's error component in its frame, and `isErrorComponentActive` is `true` while the tab shown does, as on `<router-outlet>`. A tab showing its error component isn't kept: switching back to it builds it again. A hidden tab that fails gets only `error`, as the router binds route inputs only for the tab shown, so make the error component's route inputs optional. A tab built ahead that fails in its first check is left out and its error goes to the `ErrorHandler`: Angular builds no route before the router goes to it, and the boundary's `RedirectCommand` would navigate away from where you are. See [When a tab fails](/guide/routing/tabs#when-a-tab-fails).
 
 #### Switching tabs
 

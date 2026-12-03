@@ -7,6 +7,8 @@ import {
 } from 'node:http';
 import path from 'node:path';
 
+import { acceptEchoSocket } from './echo-socket.ts';
+
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -90,13 +92,15 @@ const echoContentTypes = (
  * tests (Layer 6). Routes are checked in order: `{ path, file }` serves one
  * file at exactly that URL path, `{ prefix, dir }` serves a directory, and
  * `{ echo }` answers requests to that path with their `Content-Type`
- * headers.
+ * headers, and `{ socket }` takes a WebSocket at that path, which echoes
+ * its messages (echo-socket.ts).
  */
 export const serveStatic = (
   routes: readonly (
     | { path: string; file: string }
     | { prefix: string; dir: string }
     | { echo: string }
+    | { socket: string }
   )[],
   {
     port,
@@ -169,6 +173,16 @@ export const serveStatic = (
     response.writeHead(200, { ...headers, 'Content-Length': String(size) });
     createReadStream(file).pipe(response);
   });
+  server.on('upgrade', (request, socket) => {
+    const urlPath = new URL(request.url ?? '/', 'http://localhost').pathname;
+    if (routes.some((route) => 'socket' in route && route.socket === urlPath)) {
+      onRequest?.(`socket ${request.url}`);
+      acceptEchoSocket(request, socket);
+      return;
+    }
+    onRequest?.(`404 upgrade ${request.url}`);
+    socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
+  });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, () => resolve(server));
@@ -203,5 +217,8 @@ export const HTTP_DATA = {
       file: path.join(import.meta.dirname, '../fixtures/audio.m4a'),
     },
     { echo: '/e2e-echo' },
+    // The socket page's echo server (fixtures/websocket.ts,
+    // native/websocket.yaml).
+    { socket: '/e2e-socket' },
   ],
 } as const;

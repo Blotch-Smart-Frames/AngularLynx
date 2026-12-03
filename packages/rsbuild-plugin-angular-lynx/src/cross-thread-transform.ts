@@ -194,10 +194,19 @@ const isRuntimeReference = (
 };
 
 /**
- * A short hash of the file's path from `root`, in POSIX form so a Windows
- * build gives the same keys.
+ * The file's path from `root`, in POSIX form so a Windows build gives the
+ * same keys and messages.
  */
-const keyForFile = (filename: string, root: string): string => {
-  const relative = path.relative(root, filename).split(path.sep).join('/');
-  return createHash('sha1').update(relative).digest('hex').slice(0, 10);
-};
+export const projectPath = (filename: string, root: string): string =>
+  path.relative(root, filename).split(path.sep).join('/');
+
+/**
+ * A short hash of the file's {@link projectPath}: the part of each ID before
+ * the colon. The background entry passes it to the runtime with the file's
+ * path, so an error about an ID can name the file (see background-entry.ts).
+ */
+export const keyForFile = (filename: string, root: string): string =>
+  createHash('sha1')
+    .update(projectPath(filename, root))
+    .digest('hex')
+    .slice(0, 10);

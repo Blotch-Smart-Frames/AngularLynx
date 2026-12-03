@@ -69,7 +69,7 @@ const isBigMessage = (bytes: Uint8Array): boolean =>
       >Redirect: {{ redirected() }}</text
     >
     <text flatten="false" style="margin-top: 8px;" (bindtap)="noProtocol()"
-      >No protocol: {{ unnegotiated() }}</text
+      >No protocol: {{ declined() }}</text
     >
     <text flatten="false" style="margin-top: 8px;" (bindtap)="queued()"
       >Queued: {{ flushed() }}</text
@@ -86,7 +86,7 @@ export class WebSocketRoute {
   readonly blobbed = signal('tap');
   readonly viaRx = signal('tap');
   readonly redirected = signal('tap');
-  readonly unnegotiated = signal('tap');
+  readonly declined = signal('tap');
   readonly flushed = signal('tap');
   readonly held = signal('tap');
   readonly back = signal('none');
@@ -231,7 +231,7 @@ export class WebSocketRoute {
     this.#expectFailure(
       `${environment.socketUrl}?protocol=none`,
       ['e2e'],
-      (result) => this.unnegotiated.set(result),
+      (result) => this.declined.set(result),
     );
   }
 

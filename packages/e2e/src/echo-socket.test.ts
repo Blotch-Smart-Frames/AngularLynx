@@ -1,5 +1,5 @@
 import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { decodeFrame, encodeFrame } from './echo-socket.ts';
@@ -7,9 +7,20 @@ import { serveStatic } from './static-server.ts';
 
 let server: Server | undefined;
 
-afterEach(() => {
-  server?.close();
+/** The test server's connections, upgraded ones included. */
+const connections = new Set<Socket>();
+
+afterEach(async () => {
+  const running = server;
   server = undefined;
+  // A server closes once its connections have, and an upgraded one stays
+  // open until its socket ends; closing is asynchronous, so wait for it.
+  for (const connection of connections) connection.destroy();
+  connections.clear();
+  await new Promise<void>((resolve) => {
+    if (running) running.close(() => resolve());
+    else resolve();
+  });
 });
 
 /**
@@ -28,13 +39,19 @@ const connect = async (
 };
 
 /**
- * A socket to the echo server, as it connects.
+ * A socket to the echo server, as it connects: the test's server, started
+ * by its first socket.
  */
 const start = async (protocols?: string[], query = ''): Promise<WebSocket> => {
-  server = await serveStatic([{ socket: '/e2e-socket' }], {
-    port: 0,
-    host: '127.0.0.1',
-  });
+  if (!server) {
+    server = await serveStatic([{ socket: '/e2e-socket' }], {
+      port: 0,
+      host: '127.0.0.1',
+    });
+    server.on('connection', (connection: Socket) => {
+      connections.add(connection);
+    });
+  }
   const { port } = server.address() as AddressInfo;
   const socket = new WebSocket(
     `ws://127.0.0.1:${port}/e2e-socket${query}`,
@@ -113,7 +130,9 @@ describe('the echo socket', () => {
       wasClean: true,
     });
     expect(echoed).toBe(false);
+    const first = server;
     const asker = await connect();
+    expect(server).toBe(first);
     const reply = next(asker);
     asker.send('tally');
     expect((await reply).data).toBe('received 70005');

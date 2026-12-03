@@ -313,18 +313,41 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     // angular-lynx:file-picker
     private var documentDone: ((Int, Intent?) -> Unit)? = null
     private val documentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val done = documentDone ?: return@registerForActivityResult
+        documentRequest = null
+        val done = documentDone
         documentDone = null
-        done(result.resultCode, result.data)
+        if (done != null) {
+            done(result.resultCode, result.data)
+            return@registerForActivityResult
+        }
+        val lost = lostDocumentRequest ?: return@registerForActivityResult
+        lostDocumentRequest = null
+        FilePickerModule.keepLost(this, lost, result.resultCode, result.data)
     }
+    // What the open picker or save screen was asked for, kept in the saved
+    // state (onSaveInstanceState), as imageRequest is. The activity Android
+    // recreates restores it as lostDocumentRequest: the documents picked
+    // then wait in FilePickerModule for the new runtime's
+    // LynxFilePicker.recover(), and a save is written from the copy of its
+    // bytes the request names.
+    private var documentRequest: FilePickerModule.Request? = null
+    private var lostDocumentRequest: FilePickerModule.Request? = null
     private val filePickerHost = object : FilePickerModule.Host {
-        override fun startDocumentActivity(intent: Intent, done: (Int, Intent?) -> Unit): Boolean {
-            if (documentDone != null) return false
+        override fun startDocumentActivity(
+            intent: Intent,
+            request: FilePickerModule.Request,
+            done: (Int, Intent?) -> Unit,
+        ): Boolean {
+            // One at a time, including one an earlier activity opened, whose
+            // result would come to this launcher's callback.
+            if (documentRequest != null || lostDocumentRequest != null) return false
             documentDone = done
+            documentRequest = request
             try {
                 documentLauncher.launch(intent)
             } catch (error: ActivityNotFoundException) {
                 documentDone = null
+                documentRequest = null
                 throw error
             }
             return true
@@ -409,6 +432,16 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         // angular-lynx:image-picker-camera
         ImagePickerModule.deleteUnusedPhotos(this, lostImageRequest?.photo)
         // /angular-lynx:image-picker-camera
+        // angular-lynx:file-picker
+        // The same for LynxFilePicker's picker or save screen (see
+        // documentRequest). Only a pick's recover() waits: a save's result
+        // is written without the runtime.
+        lostDocumentRequest = FilePickerModule.Request.restore(savedInstanceState)?.also {
+            if (!it.isSave) FilePickerModule.expectLost()
+        }
+        if (savedInstanceState == null) FilePickerModule.forgetLost()
+        FilePickerModule.deleteUnusedSaves(this, lostDocumentRequest?.saving)
+        // /angular-lynx:file-picker
 
         // A shortcut that started the app waits for the runtime to take it.
         // Android hands a recreated activity the intent it started with
@@ -1083,6 +1116,9 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         (imageRequest ?: lostImageRequest)?.save(outState)
+        // angular-lynx:file-picker
+        (documentRequest ?: lostDocumentRequest)?.save(outState)
+        // /angular-lynx:file-picker
     }
 
     override fun onStop() {
@@ -1103,6 +1139,11 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         // one is finishing, none will be, so it's let go, and a later launch
         // in the same process can't recover() it.
         if (isFinishing) ImagePickerModule.forgetLost()
+        // angular-lynx:file-picker
+        // The same for LynxFilePicker's documents, and a save's bytes.
+        lostDocumentRequest?.let { FilePickerModule.lostLeft(it, isFinishing) }
+        if (isFinishing) FilePickerModule.forgetLost()
+        // /angular-lynx:file-picker
         // angular-lynx:share-target
         // Only this activity's own: a recreated one has set its own already.
         if (ShareTargetModule.arrived === shareArrived) ShareTargetModule.arrived = null

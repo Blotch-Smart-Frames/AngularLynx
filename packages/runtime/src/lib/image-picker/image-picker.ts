@@ -419,6 +419,18 @@ const pickOnWeb = (
  * }
  * ```
  *
+ * On Android, the photo can come back to an app that has started again:
+ * Android may end the app's activity while the picker or the camera is in
+ * front, and then starts the app afresh, so the `pick()` that opened it is
+ * gone. Call `recover()` as the app starts to get that photo:
+ *
+ * ```typescript
+ * const lost = await picker.recover();
+ * if (lost) {
+ *   await uploadBytes(storageRef, lost.blob, { contentType: lost.type });
+ * }
+ * ```
+ *
  * In a spec, provide a stand-in that resolves with the image the test needs:
  *
  * ```typescript
@@ -474,6 +486,45 @@ export class LynxImagePicker {
     });
   }
 
+  /**
+   * The photo the person picked or took while Android recreated the app,
+   * which no `pick()` was left to resolve with. Resolves with it, once, or
+   * with `null` when there's none, such as when they closed the picker or
+   * the camera without choosing. Rejects with an {@link ImagePickerError}
+   * when the photo couldn't be read.
+   *
+   * Android ends an activity in the background when it needs the memory,
+   * which a camera app often does, and when the person turns on "Don't keep
+   * activities". The app's activity then starts again when the picker or
+   * the camera closes, and the app with it: the JavaScript that called
+   * `pick()` has gone. The shell keeps what came back until the app calls
+   * this, so call it as the app starts, such as from the component that
+   * picks the photo. A photo nobody asks for is dropped when another
+   * picker or camera opens, even if the person cancels it, when the person
+   * closes the app, and when the app ends.
+   *
+   * iOS doesn't end an app's screen while a picker is open, so there, as in
+   * the web preview, Lynx Explorer and tests, it resolves with `null`.
+   */
+  async recover(): Promise<PickedImage | null> {
+    if (webDocument()) return null;
+    let result: NativeResult | undefined;
+    try {
+      // Waits, in the shell, for a result that's on its way: the app may
+      // ask before Android hands the recreated activity its result.
+      result = (await callOnBackground(
+        'callNativeModuleAsync',
+        IMAGE_PICKER_MODULE,
+        'recover',
+        [],
+      )) as NativeResult | undefined;
+    } catch {
+      // A shell without recover, such as iOS's, has nothing to recover.
+      return null;
+    }
+    return toPickedImage(result);
+  }
+
   async #pickNatively(
     source: ImagePickerSource,
     request: NativeRequest,
@@ -502,35 +553,45 @@ export class LynxImagePicker {
           : 'This host has no image picker. Only the apps `ng build --platform` makes, and the web preview, have one.',
       );
     }
-    if (result?.canceled) return null;
-    const { error: code, message }: NativeResult = result ?? {};
-    const fallback =
-      code === undefined ? undefined : NATIVE_ERROR_MESSAGES.get(code);
-    if (fallback !== undefined) {
-      throw new ImagePickerError(
-        code as ImagePickerErrorCode,
-        message ?? fallback,
-      );
-    }
-    if (
-      result?.base64 === undefined ||
-      result.type === undefined ||
-      result.name === undefined
-    ) {
-      throw new ImagePickerError(
-        'failed',
-        result?.message ?? "The picked image couldn't be read.",
-      );
-    }
-    const type = result.type;
-    // Not every app's main thread has a Blob (network/enable.ts), and an app
-    // that picks photos needn't name it, so the picker brings it. It's only
-    // installed where it's missing.
-    installBlob(globalThis as unknown as Record<string, unknown>);
-    return {
-      blob: new Blob([base64ToBytes(result.base64)], { type }),
-      name: result.name,
-      type,
-    };
+    return toPickedImage(result);
   }
 }
+
+/**
+ * The image the shells' module answered with, `null` when the person closed
+ * the picker, or the {@link ImagePickerError} its answer names.
+ */
+const toPickedImage = (
+  result: NativeResult | undefined,
+): PickedImage | null => {
+  if (result?.canceled) return null;
+  const { error: code, message }: NativeResult = result ?? {};
+  const fallback =
+    code === undefined ? undefined : NATIVE_ERROR_MESSAGES.get(code);
+  if (fallback !== undefined) {
+    throw new ImagePickerError(
+      code as ImagePickerErrorCode,
+      message ?? fallback,
+    );
+  }
+  if (
+    result?.base64 === undefined ||
+    result.type === undefined ||
+    result.name === undefined
+  ) {
+    throw new ImagePickerError(
+      'failed',
+      result?.message ?? "The picked image couldn't be read.",
+    );
+  }
+  const type = result.type;
+  // Not every app's main thread has a Blob (network/enable.ts), and an app
+  // that picks photos needn't name it, so the picker brings it. It's only
+  // installed where it's missing.
+  installBlob(globalThis as unknown as Record<string, unknown>);
+  return {
+    blob: new Blob([base64ToBytes(result.base64)], { type }),
+    name: result.name,
+    type,
+  };
+};

@@ -30,11 +30,22 @@ const stubModule = ({ camera = true } = {}) => {
   const takePhoto = vi.fn((_options: unknown, callback: Done) => {
     done = callback;
   });
-  // An app without permissions.camera is built without takePhoto.
-  vi.stubGlobal('NativeModules', {
-    AngularLynxImagePicker: camera ? { pick, takePhoto } : { pick },
+  const recover = vi.fn((callback: Done) => {
+    done = callback;
   });
-  return { pick, takePhoto, finish: (result: NativeResult) => done?.(result) };
+  // An app without permissions.camera is built without takePhoto. Only
+  // Android's module has recover.
+  vi.stubGlobal('NativeModules', {
+    AngularLynxImagePicker: camera
+      ? { pick, takePhoto, recover }
+      : { pick, recover },
+  });
+  return {
+    pick,
+    takePhoto,
+    recover,
+    finish: (result: NativeResult) => done?.(result),
+  };
 };
 
 const rejection = async (
@@ -264,6 +275,67 @@ describe('LynxImagePicker', () => {
     });
   });
 
+  describe('recover()', () => {
+    it('resolves with the photo the module kept while Android recreated the app', async () => {
+      const { recover, pick, finish } = stubModule();
+
+      const recovered = createPicker().recover();
+      await vi.waitFor(() => expect(recover).toHaveBeenCalled());
+      expect(recover).toHaveBeenCalledWith(expect.any(Function));
+      expect(pick).not.toHaveBeenCalled();
+      finish({
+        base64: bytesToBase64(new Uint8Array([0xff, 0xd8])),
+        name: 'IMG_20261129_142305.jpg',
+        type: 'image/jpeg',
+      });
+
+      const image = await recovered;
+      expect(image).toMatchObject({
+        name: 'IMG_20261129_142305.jpg',
+        type: 'image/jpeg',
+      });
+      expect(image!.blob).toBeInstanceOf(Blob);
+      expect(await bytesOf(image)).toEqual([0xff, 0xd8]);
+    });
+
+    it('resolves with null when nothing was lost, or the person closed the picker', async () => {
+      const { recover, finish } = stubModule();
+
+      const recovered = createPicker().recover();
+      await vi.waitFor(() => expect(recover).toHaveBeenCalled());
+      finish({ canceled: true });
+
+      await expect(recovered).resolves.toBeNull();
+    });
+
+    it('rejects with failed when the kept photo couldn’t be read', async () => {
+      const { recover, finish } = stubModule();
+
+      const recovered = createPicker().recover();
+      await vi.waitFor(() => expect(recover).toHaveBeenCalled());
+      finish({ error: 'failed', message: "The photo couldn't be decoded." });
+
+      expect(await rejection(recovered)).toEqual({
+        code: 'failed',
+        message: "The photo couldn't be decoded.",
+      });
+    });
+
+    it('resolves with null where the module has no recover, as on iOS', async () => {
+      const pick = vi.fn();
+      vi.stubGlobal('NativeModules', { AngularLynxImagePicker: { pick } });
+
+      await expect(createPicker().recover()).resolves.toBeNull();
+      expect(pick).not.toHaveBeenCalled();
+    });
+
+    it('resolves with null where the host has no picker, as in Lynx Explorer', async () => {
+      vi.stubGlobal('NativeModules', {});
+
+      await expect(createPicker().recover()).resolves.toBeNull();
+    });
+  });
+
   it('rejects with unavailable where the host has no picker, as in Lynx Explorer', async () => {
     vi.stubGlobal('NativeModules', {});
 
@@ -389,6 +461,15 @@ const stubBitmap = (width: number, height: number) => {
 describe('LynxImagePicker in the web preview', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('recovers nothing, since a browser never loses a pick to a recreated activity', async () => {
+    const page = stubPage();
+    const { recover } = stubModule();
+
+    await expect(createPicker().recover()).resolves.toBeNull();
+    expect(recover).not.toHaveBeenCalled();
+    expect(page.inputs).toHaveLength(0);
   });
 
   it('opens a file input for images in the page and resolves with the file', async () => {

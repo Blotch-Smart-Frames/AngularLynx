@@ -13,7 +13,12 @@ Run the monorepo formatter from the project root:
 npm run format
 ```
 
-This runs `oxfmt --write .` in every package via turbo.
+This runs `oxfmt --write .` in every package via turbo, then runs oxfmt once from the root on
+everything outside the packages: `skills/` (the public skill), `investigations/`, `.github/`, the
+root's own files. turbo only reaches packages, so without that second run nothing formatted or
+checked those folders, and the public skill drifted (#1104). The root run leaves out `packages/` and
+`examples/` (turbo covers them), `.agents/` (skills copied from other repositories, which
+`skills-lock.json` tracks by hash) and `benchmarks/` (separate apps, never formatted so far).
 
 ## Check mode
 
@@ -22,6 +27,8 @@ To check formatting without writing changes:
 ```sh
 npm run format:check
 ```
+
+CI's `format` job runs this, so it covers the folders outside the packages too.
 
 ## Single package
 

@@ -5,7 +5,7 @@
  * This file is for code that also runs in a web app: a library of stores and
  * services both apps import. `@blotch/angular-lynx/tsconfig.shared.json`
  * puts it in place of TypeScript's `dom` library, so a DOM-only API
- * (`document.querySelector`, `localStorage`, `FormData`, `WebSocket`) is a
+ * (`document.querySelector`, `localStorage`, `FormData`, `indexedDB`) is a
  * type error in that library instead of a crash on a phone. Everything
  * declared here exists in a browser too, and is declared no wider than
  * TypeScript's own DOM types declare it, so code that type-checks against it
@@ -24,7 +24,7 @@
  * the timers, `queueMicrotask`, `AbortController`, `atob`). `fetch`,
  * `Headers`, `Request`, `Response`, `ReadableStream`, `Blob`, `TextEncoder`,
  * `TextDecoder`, `crypto.getRandomValues()`, `structuredClone`,
- * `EventTarget` and `EventSource` come into an app's bundle when a file of the app or its
+ * `EventTarget`, `EventSource` and `WebSocket` come into an app's bundle when a file of the app or its
  * libraries names them, which code typed by this file does.
  *
  * Left out on purpose:
@@ -743,15 +743,15 @@ declare function fetch(
 
 /**
  * A message's event. Lynx has no `MessageEvent` constructor: only an
- * `EventSource` makes these.
+ * `EventSource` and a `WebSocket` make these.
  */
 interface MessageEvent<T = any> extends Event {
   readonly data: T;
   readonly lastEventId: string;
   /**
-   * The origin of the response's URL. On iOS and Android, Lynx reports the
-   * requested URL as the response's, so it's the requested URL's origin, even
-   * after a redirect.
+   * The origin of the response's URL, or a socket's. On iOS and Android,
+   * Lynx reports the requested URL as the response's, so it's the requested
+   * URL's origin, even after a redirect.
    */
   readonly origin: string;
 }
@@ -835,4 +835,90 @@ declare var EventSource: {
   readonly CONNECTING: 0;
   readonly OPEN: 1;
   readonly CLOSED: 2;
+};
+
+// --- WebSocket -----------------------------------------------------------
+
+/**
+ * A socket's end. Lynx has no `CloseEvent` constructor: only a `WebSocket`
+ * makes these.
+ */
+interface CloseEvent extends Event {
+  /** The close frame's code, or 1006 when the socket ended without one. */
+  readonly code: number;
+  readonly reason: string;
+  /** Whether the closing handshake completed. */
+  readonly wasClean: boolean;
+}
+
+interface WebSocketEventMap {
+  close: CloseEvent;
+  error: Event;
+  message: MessageEvent;
+  open: Event;
+}
+
+type BinaryType = 'arraybuffer' | 'blob';
+
+/**
+ * AngularLynx's, over the app shell's `AngularLynxWebSocket` module
+ * (`URLSessionWebSocketTask` on iOS, OkHttp on Android): it comes into an
+ * app whose code names `WebSocket`, and the build keeps the module in that
+ * app's shell. Lynx Explorer and other hosts without the module throw a
+ * `NotSupportedError` from the constructor. The URL must be absolute.
+ * `close()` without a code sends 1000, and a send that would queue more
+ * than 16 MiB closes the socket with 1006 after an `error`. It isn't an
+ * `EventTarget`, though it has the same methods.
+ */
+interface WebSocket {
+  binaryType: BinaryType;
+  /** The bytes sent and not yet written to the network. */
+  readonly bufferedAmount: number;
+  /** The extensions the server chose: none on iOS. */
+  readonly extensions: string;
+  onclose: ((this: WebSocket, ev: CloseEvent) => any) | null;
+  onerror: ((this: WebSocket, ev: Event) => any) | null;
+  onmessage: ((this: WebSocket, ev: MessageEvent) => any) | null;
+  onopen: ((this: WebSocket, ev: Event) => any) | null;
+  readonly protocol: string;
+  readonly readyState: number;
+  readonly url: string;
+  close(code?: number, reason?: string): void;
+  send(
+    data: string | ArrayBufferLike | Blob | ArrayBufferView<ArrayBuffer>,
+  ): void;
+  readonly CONNECTING: 0;
+  readonly OPEN: 1;
+  readonly CLOSING: 2;
+  readonly CLOSED: 3;
+  addEventListener<K extends keyof WebSocketEventMap>(
+    type: K,
+    listener: (this: WebSocket, ev: WebSocketEventMap[K]) => any,
+    options?: boolean | AddEventListenerOptions,
+  ): void;
+  addEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions,
+  ): void;
+  removeEventListener<K extends keyof WebSocketEventMap>(
+    type: K,
+    listener: (this: WebSocket, ev: WebSocketEventMap[K]) => any,
+    options?: boolean | EventListenerOptions,
+  ): void;
+  removeEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | EventListenerOptions,
+  ): void;
+  dispatchEvent(event: Event): boolean;
+}
+
+declare var WebSocket: {
+  prototype: WebSocket;
+  new (url: string | URL, protocols?: string | string[]): WebSocket;
+  readonly CONNECTING: 0;
+  readonly OPEN: 1;
+  readonly CLOSING: 2;
+  readonly CLOSED: 3;
 };

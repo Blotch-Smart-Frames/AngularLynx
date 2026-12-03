@@ -214,6 +214,12 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let crypto = NSClassFromString("AngularLynxCryptoModule") as? LynxModule.Type {
       config.register(crypto)
     }
+    // The sockets behind the main thread's WebSocket (WebSocketModule), by
+    // name too: the generator leaves its source out of an app whose code
+    // never names WebSocket.
+    if let webSocket = NSClassFromString("AngularLynxWebSocketModule") as? LynxModule.Type {
+      config.register(webSocket)
+    }
     // The full collections the runtime asks for after screens go
     // (ShellModule).
     // Its param reaches this controller, for the app's color scheme.

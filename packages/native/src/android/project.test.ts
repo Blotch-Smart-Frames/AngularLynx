@@ -432,15 +432,16 @@ describe('androidGenerator and the file picker', () => {
     // A lost save writes the bytes it kept in the cache where the person
     // chose, and lets the file go.
     expect(keepLost).toMatch(
-      /writeSaved\(app, file, uri\)\s*\}?\s*file\.delete\(\)/,
+      /writeSaved\(app, file, uri\)[\s}]*file\?\.delete\(\)/,
     );
-    // The bytes are kept as the save screen opens, on the worker that writes
-    // them, through a file renamed once it's whole.
+    // The bytes are kept on the worker that writes them, through a file
+    // renamed once it's whole, and the save screen opens only after that,
+    // so a process Android ends while it's open has the copy.
     expect(module).toMatch(
-      /val saving = savingFile\(mContext\)\s*worker\.execute \{ stash\(saving, bytes\) \}/,
+      /val saving = savingFile\(mContext\)\s*worker\.execute \{\s*val kept = stash\(saving, bytes\)\s*start\(intent, Request\(isSave = true, saving = saving\.path\.takeIf \{ kept \}\)/,
     );
     expect(module).toMatch(
-      /part\.writeBytes\(bytes\)\s*if \(!part\.renameTo\(file\)\)/,
+      /part\.writeBytes\(bytes\)\s*if \(part\.renameTo\(file\)\) return true/,
     );
     // A runtime that ends stops waiting, so the documents go to a live one,
     // and the check and the answer are one step its destroy() can't come

@@ -148,19 +148,24 @@ class FilePickerModule(context: Context, param: Any?) : LynxModule(context, para
         // The bytes live only in this runtime, which ends if Android recreates
         // the activity while the save screen is open, and are too large for
         // the saved state. So they're kept in a file too, for the activity
-        // that gets the result then. It's written on the worker as the screen
-        // opens, ahead of anything that would read it there.
+        // that gets the result then. The screen opens only once it's whole:
+        // Android may end the process any time after that, and the worker
+        // may still be reading an earlier pick when save is called. A copy
+        // that can't be written doesn't stop the save, which needs it only
+        // if the activity is recreated.
         val saving = savingFile(mContext)
-        worker.execute { stash(saving, bytes) }
-        start(intent, Request(saving = saving.path), callback, saving) { resultCode, data ->
-            val uri = data?.data
-            if (resultCode != Activity.RESULT_OK || uri == null) {
-                worker.execute { saving.delete() }
-                callback.invoke(JavaOnlyMap.from(mapOf("saved" to false)))
-            } else {
-                worker.execute {
-                    callback.invoke(write(mContext, uri, bytes))
-                    saving.delete()
+        worker.execute {
+            val kept = stash(saving, bytes)
+            start(intent, Request(isSave = true, saving = saving.path.takeIf { kept }), callback, saving) { resultCode, data ->
+                val uri = data?.data
+                if (resultCode != Activity.RESULT_OK || uri == null) {
+                    worker.execute { saving.delete() }
+                    callback.invoke(JavaOnlyMap.from(mapOf("saved" to false)))
+                } else {
+                    worker.execute {
+                        callback.invoke(write(mContext, uri, bytes))
+                        saving.delete()
+                    }
                 }
             }
         }
@@ -168,7 +173,7 @@ class FilePickerModule(context: Context, param: Any?) : LynxModule(context, para
 
     /**
      * Starts [intent] from the activity, on the main thread: Lynx calls
-     * modules off it. [saving], a save's copy of its bytes, goes when the
+     * modules, and a save starts from the worker, off it. [saving], a save's copy of its bytes, goes when the
      * screen doesn't open.
      */
     private fun start(intent: Intent, request: Request, callback: Callback, saving: File?, done: (Int, Intent?) -> Unit) {
@@ -217,22 +222,26 @@ class FilePickerModule(context: Context, param: Any?) : LynxModule(context, para
 
     /**
      * What the app asked an open picker or save screen for: for a pick, the
-     * most bytes to read ([maxBytes]); for a save, the path of the file in
-     * the app's cache that holds the bytes to write ([saving]). MainActivity
+     * most bytes to read ([maxBytes]); for a save ([isSave]), the path of the
+     * file in the app's cache that holds the bytes to write ([saving]), or
+     * null when that copy couldn't be written. MainActivity
      * keeps it in its saved state while the screen is open, so a result
      * that reaches the activity after Android recreated it is still read as
      * the app asked, or written.
      */
-    class Request(val maxBytes: Long = Long.MAX_VALUE, val saving: String? = null) {
+    class Request(
+        val maxBytes: Long = Long.MAX_VALUE,
         /** Whether it's a `save`, whose result needs no `recover`. */
-        val isSave: Boolean get() = saving != null
-
+        val isSave: Boolean = false,
+        val saving: String? = null,
+    ) {
         /** Puts it in the activity's saved [state], for [restore]. */
         fun save(state: Bundle) {
             state.putBundle(
                 STATE_KEY,
                 Bundle().apply {
                     putLong(MAX_BYTES, maxBytes)
+                    putBoolean(IS_SAVE, isSave)
                     saving?.let { putString(SAVING, it) }
                 },
             )
@@ -241,12 +250,17 @@ class FilePickerModule(context: Context, param: Any?) : LynxModule(context, para
         companion object {
             private const val STATE_KEY = "angularLynxFilePicker"
             private const val MAX_BYTES = "maxBytes"
+            private const val IS_SAVE = "isSave"
             private const val SAVING = "saving"
 
             /** The request [save] put in the activity's saved [state], if any. */
             fun restore(state: Bundle?): Request? {
                 val saved = state?.getBundle(STATE_KEY) ?: return null
-                return Request(saved.getLong(MAX_BYTES, Long.MAX_VALUE), saved.getString(SAVING))
+                return Request(
+                    saved.getLong(MAX_BYTES, Long.MAX_VALUE),
+                    saved.getBoolean(IS_SAVE),
+                    saved.getString(SAVING),
+                )
             }
         }
     }
@@ -322,13 +336,19 @@ class FilePickerModule(context: Context, param: Any?) : LynxModule(context, para
          */
         fun keepLost(context: Context, request: Request, resultCode: Int, data: Intent?) {
             val app = context.applicationContext
-            val saving = request.saving
-            if (saving != null) {
+            if (request.isSave) {
+                val saving = request.saving
                 val uri = data?.data
                 worker.execute {
-                    val file = File(saving)
-                    if (resultCode == Activity.RESULT_OK && uri != null) writeSaved(app, file, uri)
-                    file.delete()
+                    val file = saving?.let { File(it) }
+                    if (resultCode == Activity.RESULT_OK && uri != null) {
+                        if (file == null) {
+                            Log.w(TAG, "No copy of the file to save was kept, so a recreated activity can't write it")
+                        } else {
+                            writeSaved(app, file, uri)
+                        }
+                    }
+                    file?.delete()
                 }
                 return
             }
@@ -459,21 +479,23 @@ class FilePickerModule(context: Context, param: Any?) : LynxModule(context, para
 
         /**
          * Writes a save's [bytes] to [file], through a file beside it that's
-         * renamed once it's whole: a process Android ends partway through
-         * leaves no file to write a part of where the person chose.
+         * renamed once it's whole, so a process Android ends partway through
+         * leaves no part to write where the person chose. Returns whether
+         * [file] holds them.
          */
-        private fun stash(file: File, bytes: ByteArray) {
+        private fun stash(file: File, bytes: ByteArray): Boolean {
             val part = File(file.path + ".part")
             try {
                 file.parentFile?.mkdirs()
                 part.writeBytes(bytes)
-                if (!part.renameTo(file)) part.delete()
+                if (part.renameTo(file)) return true
             } catch (error: IOException) {
                 // The save still works while the activity lives; only a
                 // recreated one has nothing to write.
                 Log.w(TAG, "Couldn't keep the file to save for a recreated activity", error)
-                part.delete()
             }
+            part.delete()
+            return false
         }
 
         /**

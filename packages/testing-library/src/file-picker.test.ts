@@ -5,7 +5,7 @@
  * whatever the app offers, which savedFiles() lists.
  */
 
-import { Component, inject, signal } from '@angular/core';
+import { Component, Injector, inject, signal } from '@angular/core';
 import {
   FILE_PICKER_MAX_BYTES,
   FilePickerError,
@@ -139,6 +139,19 @@ describe('LynxFilePicker under the testing library', () => {
     setPickedFiles([{ name: 'a.pdf', type: 'application/pdf', content: 'x' }]);
     await tap('Attach');
     expect(screen.getByText('a.pdf application/pdf x')).toBeInTheDocument();
+  });
+
+  it('recovers nothing: no activity is recreated in a spec', async () => {
+    const picker = Injector.create({ providers: [LynxFilePicker] }).get(
+      LynxFilePicker,
+    );
+    setPickedFiles([{ name: 'a.pdf', content: 'x' }]);
+
+    const recovered = picker.recover();
+    await settle();
+
+    await expect(recovered).resolves.toEqual([]);
+    expect(savedFiles()).toEqual([]);
   });
 
   // The reset after the previous test installed a new module.

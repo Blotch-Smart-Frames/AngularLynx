@@ -87,6 +87,7 @@ export class Expense {
 @Injectable({ providedIn: 'root' })
 class LynxFilePicker {
   pick(options?: FilePickerOptions): Promise<readonly PickedFile[]>;
+  recover(): Promise<readonly PickedFile[]>;
   save(file: SaveFile): Promise<boolean>;
 }
 ```
@@ -111,6 +112,43 @@ One picker can be open at a time. Picking again while one is open:
 
 - **On iOS and Android,** rejects with `failed`.
 - **In the web preview,** resolves the open pick with `[]`.
+
+### `LynxFilePicker.recover()`
+
+```typescript
+recover(): Promise<readonly PickedFile[]>;
+```
+
+Resolves with the files the person picked while Android restarted the app, which no `pick()` was left to resolve with, or with `[]` when there are none. Rejects with a [`FilePickerError`](#filepickererror) with `too-large` or `failed` when they couldn't be read, as `pick()` does.
+
+Android can end the app's screen while the picker is in front, when it needs the memory or with "Don't keep activities" on, and start it again when the person has chosen. The app starts again with it, so the `pick()` that opened the picker has gone. Call `recover()` as the app starts:
+
+```typescript
+// In the Expense component above.
+constructor() {
+  void this.#attachLost();
+}
+
+async #attachLost() {
+  // Files picked just before Android restarted the app, or [].
+  const lost = await this.#files.recover();
+  for (const file of lost) {
+    await this.#expenses.upload(file.blob, file.name);
+    this.status.set(`Attached ${file.name}`);
+  }
+}
+```
+
+- **It resolves with the files once,** read with the same 20 MiB limit as the lost `pick()`.
+- **It waits** while Android still has to hand the restarted app the result, until the picker closes.
+- **It reads the files only when it's called,** so an app that never calls it doesn't read them.
+- **Files nobody asks for** aren't handed over after a minute, and are dropped when another picker or save screen opens, even if the person cancels it, or when the person closes the app or the app ends.
+- **A `save()` lost the same way needs no call:** the Android app writes the file where the person chose as soon as they choose. Nothing tells the restarted app, since its `save()` has gone.
+
+| Platform                                                                                                    | `recover()`                                                  |
+| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Android                                                                                                     | The files picked while Android restarted the app             |
+| iOS, [web preview](/guide/glossary#web-preview), [Lynx Explorer](/guide/glossary#lynx-explorer), unit tests | `[]`: iOS doesn't end an app's screen while a picker is open |
 
 ### `FilePickerOptions`
 
@@ -209,6 +247,8 @@ expect(savedFiles()).toMatchObject([
   { name: 'expenses.csv', type: 'text/csv' },
 ]);
 ```
+
+Under the testing library's fake module, `recover()` resolves with `[]`. A stand-in for `LynxFilePicker` in a component that calls it needs it too, such as `recover: async () => []`.
 
 ## Related
 

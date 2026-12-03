@@ -382,6 +382,101 @@ describe('androidGenerator and the file picker', () => {
     expect(activity).toContain('FilePickerModule.Host');
   });
 
+  // Issue #1161: Android may recreate the activity while the document
+  // picker or the save screen is open, as #1141 handles for the Photo Picker.
+  it('keeps what a recreated activity gets from the picker or the save screen', () => {
+    const withFiles = app({ filePicker: true });
+    androidGenerator.configure(dir, withFiles, dir);
+    androidGenerator.leaveOut(
+      dir,
+      { canvas: true, webgl: true, secureRandom: true },
+      withFiles,
+    );
+    const activity = read(`${shell}/MainActivity.kt`);
+    const module = read(`${shell}/FilePickerModule.kt`);
+
+    // One at a time, including one an activity Android has since recreated
+    // opened, whose result would come to this launcher's callback.
+    expect(activity).toContain(
+      'if (documentRequest != null || lostDocumentRequest != null) return false',
+    );
+    // A save opens its screen from the worker once its bytes are copied, and
+    // the activity may have ended by then: a destroyed one's launcher throws.
+    expect(activity).toContain('if (isFinishing || isDestroyed) return false');
+    // The request is kept in the saved state, and the result that reaches a
+    // recreated activity goes to the module.
+    expect(activity).toContain(
+      '(documentRequest ?: lostDocumentRequest)?.save(outState)',
+    );
+    expect(activity).toContain(
+      'FilePickerModule.keepLost(this, lost, result.resultCode, result.data)',
+    );
+    // Only a pick's recover() waits for the result: a save is written
+    // without the runtime.
+    expect(activity).toMatch(
+      /lostDocumentRequest = FilePickerModule\.Request\.restore\(savedInstanceState\)\?\.also \{\s*if \(!it\.isSave\) FilePickerModule\.expectLost\(\)/,
+    );
+    expect(activity).toMatch(
+      /if \(savedInstanceState == null\) FilePickerModule\.forgetLost\(\)/,
+    );
+    expect(activity).toContain(
+      'FilePickerModule.deleteUnusedSaves(this, lostDocumentRequest?.saving)',
+    );
+    expect(activity).toMatch(
+      /override fun onDestroy\(\) \{[\s\S]*?lostDocumentRequest\?\.let \{ FilePickerModule\.lostLeft\(it, isFinishing\) \}[\s\S]*?if \(isFinishing\) FilePickerModule\.forgetLost\(\)[\s\S]*?super\.onDestroy\(\)/,
+    );
+
+    expect(module).toContain('fun recover(');
+    // Picked documents are kept as their URIs and read only for recover(),
+    // so an app that never asks for them doesn't read them.
+    const keepLost = /fun keepLost\([\s\S]*?\n {8}\}/.exec(module)?.[0];
+    expect(keepLost).toContain('Picked(app, uris, request.maxBytes)');
+    expect(keepLost).not.toMatch(/\bread\(/);
+    // A lost save writes the bytes it kept in the cache where the person
+    // chose, and lets the file go.
+    expect(keepLost).toMatch(
+      /writeSaved\(app, file, uri\)[\s}]*file\?\.delete\(\)/,
+    );
+    // The bytes are kept on the worker that writes them, through a file
+    // renamed once it's whole, and the save screen opens only after that,
+    // so a process Android ends while it's open has the copy.
+    expect(module).toMatch(
+      /val saving = savingFile\(mContext\)\s*worker\.execute \{\s*val kept = stash\(saving, bytes\)\s*start\(intent, Request\(isSave = true, saving = saving\.path\.takeIf \{ kept \}\)/,
+    );
+    expect(module).toMatch(
+      /part\.writeBytes\(bytes\)\s*if \(part\.renameTo\(file\)\) return true/,
+    );
+    // A runtime that ends stops waiting, so the documents go to a live one,
+    // and the check and the answer are one step its destroy() can't come
+    // between, as in ImagePickerModule.
+    expect(module).toMatch(
+      /override fun destroy\(\) \{\s*synchronized\(this\) \{ destroyed = true \}[\s\S]*?lostWaiting\.removeAll \{ it\.owner === this \}[\s\S]*?super\.destroy\(\)/,
+    );
+    expect(module).toMatch(
+      /fun answer\(answer: JavaOnlyMap\): Boolean =\s*synchronized\(owner\) \{/,
+    );
+    expect(module).toMatch(
+      /fun settleLost\(found: Picked\?\) =\s*worker\.execute \{\s*lostExpected = false\s*replaceLost\(found\)\s*handOver\(\)/,
+    );
+    expect(module).toMatch(/const val LOST_FOR_MS = /);
+    // Opening the picker or the save screen drops what an older request kept.
+    expect(module).toMatch(/if \(opened\) \{\s*forgetLost\(\)/);
+    const handOver = /private fun handOver\(\) \{[\s\S]*?\n {8}\}/.exec(
+      module,
+    )?.[0];
+    expect(handOver).toContain(
+      'val inTime = lostWaiting.filter { it.asked - found.at < LOST_FOR_MS }',
+    );
+    expect(handOver).toMatch(
+      /val taker = inTime\.firstOrNull \{ it\.answer\(answer\) \}[\s\S]*?lostWaiting\.remove\(taker\)\s*replaceLost\(null\)[\s\S]*?lostWaiting\.forEach \{ it\.answer\(canceled\(\)\) \}/,
+    );
+    // A recreated activity that finishes before its save's result came lets
+    // the bytes go; one Android recreates again keeps them for its successor.
+    expect(module).toMatch(
+      /fun lostLeft\(request: Request, finishing: Boolean\) \{\s*if \(finishing\) request\.saving\?\.let \{ path -> worker\.execute \{ File\(path\)\.delete\(\) \} \}\s*if \(!request\.isSave\) settleLost\(null\)/,
+    );
+  });
+
   it('takes them all out of an app without filePicker', () => {
     androidGenerator.configure(dir, app(), dir);
     androidGenerator.leaveOut(
@@ -401,7 +496,7 @@ describe('androidGenerator and the file picker', () => {
         .replace(/\/\/.*$/gm, '')
         .replace(/\/\*[\s\S]*?\*\//g, '');
       expect(source, file).not.toMatch(
-        /\bFilePickerModule\b|filePickerHost|documentLauncher/,
+        /\bFilePickerModule\b|filePickerHost|documentLauncher|documentRequest/,
       );
     }
   });

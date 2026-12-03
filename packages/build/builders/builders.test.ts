@@ -877,6 +877,31 @@ describe('dev-server builder', () => {
     });
   });
 
+  describe('the PORT environment variable', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('serves on it ahead of --port and lynx.config.ts, as Angular CLI 22 does, and says so', async () => {
+      vi.stubEnv('PORT', '4400');
+      const { raw, passedConfig } = await serve({ port: 4300 }, undefined, {
+        server: { port: 3000 },
+      });
+      expect(passedConfig()['server']).toEqual({ port: 4400 });
+      expect(raw.logger.info).toHaveBeenCalledWith(
+        'Environment variable "PORT" detected. Using port 4400.',
+      );
+    });
+
+    it('ignores one that is empty or not a number', async () => {
+      for (const value of ['', 'auto']) {
+        vi.stubEnv('PORT', value);
+        const { passedConfig } = await serve({ port: 4300 });
+        expect(passedConfig()['server']).toEqual({ port: 4300 });
+      }
+    });
+  });
+
   it("leaves the asset prefix to rspeedy, which points it at the server, unlike ng build's", async () => {
     const { passedConfig } = await serve({});
     expect(passedConfig()['environments']).toEqual({ lynx: {}, web: {} });

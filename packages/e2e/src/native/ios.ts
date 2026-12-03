@@ -425,13 +425,20 @@ export const runOnIosSimulator = async ({
     console.warn(
       `${DEVICE_NAME} (${udid}) is ${state}, not Booted; saving CoreSimulator's log as ios-${host.kind}-shut-down-${offCount}-CoreSimulator.log.`,
     );
-    if (existsSync(CORE_SIMULATOR_LOG)) {
+    // Only a debugging aid, like the screenshot: a log that can't be copied
+    // mustn't keep the simulator from booting again and the flows from
+    // running.
+    try {
       copyFileSync(
         CORE_SIMULATOR_LOG,
         path.join(
           artifactsDir,
           `ios-${host.kind}-shut-down-${offCount}-CoreSimulator.log`,
         ),
+      );
+    } catch (error) {
+      console.warn(
+        `CoreSimulator's log couldn't be copied (${(error as Error).message}).`,
       );
     }
     return true;

@@ -47,37 +47,44 @@ const isBigMessage = (bytes: Uint8Array): boolean =>
  *   app's connections. A close before the app left, or a socket that wasn't
  *   open when it did, says so instead, which the flow doesn't accept.
  *
- * A page of its own, opened from the audio page's "Open socket".
+ * A page of its own, opened from the audio page's "Open socket". It covers
+ * the screen, the home page's rows included, since the page doesn't scroll
+ * and on the Android emulator's shorter screen the lower rows would
+ * otherwise sit past its bottom edge, where a tap can't reach them.
  */
 @Component({
   selector: 'app-websocket',
   imports: [LYNX_ELEMENTS],
   template: `
-    <text flatten="false" style="margin-top: 16px;" (bindtap)="roundTrip()"
-      >Socket: {{ socket() }}</text
+    <view
+      style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 999; background-color: white; padding-top: calc(env(safe-area-inset-top) + 16px); padding-left: 16px; padding-right: 16px;"
     >
-    <text flatten="false" style="margin-top: 8px;" (bindtap)="serverClose()"
-      >Server close: {{ serverClosed() }}</text
-    >
-    <text flatten="false" style="margin-top: 8px;" (bindtap)="blob()"
-      >Blob: {{ blobbed() }}</text
-    >
-    <text flatten="false" style="margin-top: 8px;" (bindtap)="rx()"
-      >Rx: {{ viaRx() }}</text
-    >
-    <text flatten="false" style="margin-top: 8px;" (bindtap)="redirect()"
-      >Redirect: {{ redirected() }}</text
-    >
-    <text flatten="false" style="margin-top: 8px;" (bindtap)="noProtocol()"
-      >No protocol: {{ declined() }}</text
-    >
-    <text flatten="false" style="margin-top: 8px;" (bindtap)="queued()"
-      >Queued: {{ flushed() }}</text
-    >
-    <text flatten="false" style="margin-top: 8px;" (bindtap)="hold()"
-      >Hold: {{ held() }}</text
-    >
-    <text flatten="false" style="margin-top: 8px;">Back: {{ back() }}</text>
+      <text flatten="false" (bindtap)="roundTrip()"
+        >Socket: {{ socket() }}</text
+      >
+      <text flatten="false" style="margin-top: 8px;" (bindtap)="serverClose()"
+        >Server close: {{ serverClosed() }}</text
+      >
+      <text flatten="false" style="margin-top: 8px;" (bindtap)="blob()"
+        >Blob: {{ blobbed() }}</text
+      >
+      <text flatten="false" style="margin-top: 8px;" (bindtap)="rx()"
+        >Rx: {{ viaRx() }}</text
+      >
+      <text flatten="false" style="margin-top: 8px;" (bindtap)="redirect()"
+        >Redirect: {{ redirected() }}</text
+      >
+      <text flatten="false" style="margin-top: 8px;" (bindtap)="noProtocol()"
+        >No protocol: {{ declined() }}</text
+      >
+      <text flatten="false" style="margin-top: 8px;" (bindtap)="queued()"
+        >Queued: {{ flushed() }}</text
+      >
+      <text flatten="false" style="margin-top: 8px;" (bindtap)="hold()"
+        >Hold: {{ held() }}</text
+      >
+      <text flatten="false" style="margin-top: 8px;">Back: {{ back() }}</text>
+    </view>
   `,
 })
 export class WebSocketRoute {

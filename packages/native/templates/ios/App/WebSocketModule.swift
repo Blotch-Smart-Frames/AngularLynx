@@ -29,7 +29,10 @@ import Lynx
 /// `cancel(with:reason:)` drops a message the task hasn't written yet, even
 /// one whose `send` has completed, so a close() after a send first sends a
 /// ping: its pong comes back only after the server has read every frame
-/// before it.
+/// before it, however long that takes, as RFC 6455 has every server answer
+/// a ping. A ping that fails means the connection did, so the socket ends
+/// without the closing handshake, with an `error` and a `close` of 1006,
+/// rather than a clean close that would say the messages arrived.
 ///
 /// Only an app whose code names `WebSocket` has it: the generator deletes
 /// this file from the others (`webSocket` in @blotch/angular-lynx-native's
@@ -52,9 +55,6 @@ final class WebSocketModule: NSObject, LynxContextModule, URLSessionWebSocketDel
   /// OkHttp's limit on what one socket queues, which Android has too.
   private static let maxQueue = 16 * 1024 * 1024
   private static let abnormalClosure = 1006
-  /// How long a close() waits for the pong that says the server has the
-  /// messages sent before it, from a server that doesn't answer pings.
-  private static let pongWait: TimeInterval = 10
 
   /// A socket: its task, whether it has opened, the bytes it has sent that
   /// the task hasn't written yet, and whether it has sent a message since
@@ -193,19 +193,15 @@ final class WebSocketModule: NSObject, LynxContextModule, URLSessionWebSocketDel
       socket.task.cancel(with: closeCode, reason: closeReason)
       return
     }
-    // See the description: the pong, or failing that the wait, starts the
-    // closing handshake, once.
-    let once = NSLock()
-    var started = false
-    let start = {
-      once.lock()
-      defer { once.unlock() }
-      guard !started else { return }
-      started = true
-      socket.task.cancel(with: closeCode, reason: closeReason)
+    // See the description: the pong starts the closing handshake, and a
+    // failed ping ends the task, which the delegate reports as a failure.
+    socket.task.sendPing { error in
+      if error == nil {
+        socket.task.cancel(with: closeCode, reason: closeReason)
+      } else {
+        socket.task.cancel()
+      }
     }
-    socket.task.sendPing { _ in start() }
-    DispatchQueue.global().asyncAfter(deadline: .now() + Self.pongWait, execute: start)
   }
 
   // Answered at once, on Lynx's engine thread.

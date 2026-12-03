@@ -9,8 +9,8 @@ Built with the [UI components](/dolan/): [Progress](/dolan/progress), [Input](/d
 ## What it shows
 
 - **Steps from one signal** — `step()` picks the visible section with `@if`. `computed()` turns it into the progress value and the step label.
-- **Two-way bound fields** — each Input binds `[(value)]` to its own signal, and a Select picks the country.
-- **Conditional fields** — the card number, expiry and CVV fields appear only while the Radio Group is set to card.
+- **Signal Forms** — one signal holds the whole order, a group of fields for each step, and `form()` turns it into fields. Each Input, the Select, the Radio Group and the Checkbox binds one with `[formField]`, and Place Order goes through `submit()`. See [Forms](/guide/forms).
+- **Conditional fields** — the card number, expiry and CVV fields appear only while the payment method's field is `card`.
 - **Order summary** — a Card lists the items, with a Separator above the total.
 
 ## Related

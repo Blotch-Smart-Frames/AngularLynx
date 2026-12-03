@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { UiText, typographyVariants } from './typography';
 
 @Component({
-  standalone: true,
   imports: [UiText, LYNX_ELEMENTS],
   template: `<ui-text [variant]="variant">Hello</ui-text>`,
 })

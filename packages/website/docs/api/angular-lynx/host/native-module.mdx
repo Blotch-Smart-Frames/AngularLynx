@@ -127,10 +127,10 @@ declare module '@blotch/angular-lynx' {
 Then `getNativeModule('DeviceModule')` is typed, with no casting:
 
 ```typescript title="src/app/battery.ts"
-import { Injectable, inject } from '@angular/core';
+import { Service, inject } from '@angular/core';
 import { LynxNativeModule } from '@blotch/angular-lynx';
 
-@Injectable({ providedIn: 'root' })
+@Service()
 export class Battery {
   readonly #device = inject(LynxNativeModule).getNativeModule('DeviceModule');
 

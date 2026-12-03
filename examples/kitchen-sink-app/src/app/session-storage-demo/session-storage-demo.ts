@@ -28,7 +28,6 @@ type Activity = {
 @Component({
   selector: 'app-session-storage-demo',
   hostDirectives: [ScreenHost],
-  standalone: true,
   imports: [
     LYNX_ELEMENTS,
     DemoScreen,

@@ -1,6 +1,6 @@
 # Defer Blocks
 
-Five `@defer` blocks, one for each kind of trigger: a signal you set from a button, a timer, a tap on the placeholder, a finger touching it, and scrolling it on screen.
+Six `@defer` blocks, one for each kind of trigger: a signal you set from a button, a timer, a moment when the app is idle, a tap on the placeholder, a finger touching it, and scrolling it on screen.
 
 <Go example="defer" defaultFile="src/app/app.ts" />
 
@@ -8,6 +8,7 @@ Five `@defer` blocks, one for each kind of trigger: a signal you set from a butt
 
 - **`@defer (when visible())`** — renders `<app-heavy>` once the signal turns `true`. See [`@defer`](/guide/defer).
 - **`@defer (on timer(3000ms))`** — renders it after a delay, with no user action.
+- **`@defer (on idle(500ms))`** — renders it once the app has a moment to spare, or after 500 ms if it stays busy that long. The timeout is new in Angular 22.
 - **`@defer (on interaction)`** — renders it when you tap the placeholder.
 - **`@defer (on hover)`** — renders it when a finger touches the placeholder, or, in the web preview, when the mouse moves over it.
 - **`@defer (on viewport)`** — renders it when you scroll the placeholder on screen.

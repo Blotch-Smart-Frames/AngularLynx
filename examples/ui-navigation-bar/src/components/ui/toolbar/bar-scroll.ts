@@ -3,9 +3,9 @@ import {
   Component,
   DestroyRef,
   ElementRef,
-  Injectable,
   Injector,
   Renderer2,
+  Service,
   ViewEncapsulation,
   computed,
   inject,
@@ -86,7 +86,7 @@ export type UiBottomBar = {
  *
  * A bar of your own injects it with `injectBarState()`, as the library's do.
  */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class UiBarState {
   readonly topBar = signal<UiTopBar | null>(null);
   readonly bottomBar = signal<UiBottomBar | null>(null);

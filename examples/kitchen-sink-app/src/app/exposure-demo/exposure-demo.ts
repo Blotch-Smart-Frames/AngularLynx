@@ -29,7 +29,6 @@ type FeedItem = {
 
 @Component({
   selector: 'app-exposure-demo',
-  standalone: true,
   // ScreenHost makes the host claim the routed area's full height so the feed's
   // scroll-view has a definite height to scroll within (see ScreenHost).
   hostDirectives: [ScreenHost],

@@ -53,7 +53,6 @@ const PREVIEW_CAP = 18;
 @Component({
   selector: 'app-ssr-demo',
   hostDirectives: [ScreenHost],
-  standalone: true,
   imports: [
     LYNX_ELEMENTS,
     DemoScreen,

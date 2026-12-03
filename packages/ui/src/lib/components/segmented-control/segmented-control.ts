@@ -3,9 +3,9 @@ import {
   computed,
   DestroyRef,
   inject,
-  Injectable,
   InjectionToken,
   Injector,
+  Service,
   type Signal,
   signal,
   ViewEncapsulation,
@@ -286,7 +286,7 @@ const layoutWidth = (event: unknown): number | undefined => {
  * Under Reduce Motion the indicator jumps rather than slides, and doesn't
  * lift into glass.
  */
-@Injectable()
+@Service({ autoProvided: false })
 export class UiSegmentedControl {
   readonly #injector = inject(Injector);
   #hostRef?: SegmentedHost;

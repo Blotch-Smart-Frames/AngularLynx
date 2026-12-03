@@ -341,6 +341,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // One at a time, including one an earlier activity opened, whose
             // result would come to this launcher's callback.
             if (documentRequest != null || lostDocumentRequest != null) return false
+            // A save opens its screen from FilePickerModule's worker, once it
+            // has copied its bytes, which can take a moment behind a large
+            // pick's read. The person may have closed the app by then, and a
+            // destroyed activity has unregistered its launcher, whose launch
+            // would throw an IllegalStateException that crashes the app. A
+            // finishing one would open a screen whose result nothing is left
+            // to take, since its runtime is ending.
+            if (isFinishing || isDestroyed) return false
             documentDone = done
             documentRequest = request
             try {

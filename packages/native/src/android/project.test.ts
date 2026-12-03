@@ -400,6 +400,9 @@ describe('androidGenerator and the file picker', () => {
     expect(activity).toContain(
       'if (documentRequest != null || lostDocumentRequest != null) return false',
     );
+    // A save opens its screen from the worker once its bytes are copied, and
+    // the activity may have ended by then: a destroyed one's launcher throws.
+    expect(activity).toContain('if (isFinishing || isDestroyed) return false');
     // The request is kept in the saved state, and the result that reaches a
     // recreated activity goes to the module.
     expect(activity).toContain(

@@ -76,8 +76,9 @@ class FilePickerModule(context: Context, param: Any?) : LynxModule(context, para
         /**
          * Starts [intent] for its result, and calls [done] once with the
          * result code and data. Returns false, without starting it, while
-         * another is open. The activity keeps [request] while it's open, for
-         * a result that reaches it after it's recreated.
+         * another is open, or once the activity is finishing or destroyed.
+         * The activity keeps [request] while it's open, for a result that
+         * reaches it after it's recreated.
          */
         fun startDocumentActivity(intent: Intent, request: Request, done: (Int, Intent?) -> Unit): Boolean
     }
@@ -173,8 +174,8 @@ class FilePickerModule(context: Context, param: Any?) : LynxModule(context, para
 
     /**
      * Starts [intent] from the activity, on the main thread: Lynx calls
-     * modules, and a save starts from the worker, off it. [saving], a save's copy of its bytes, goes when the
-     * screen doesn't open.
+     * modules, and a save starts from the worker, off it. [saving], a save's
+     * copy of its bytes, goes when the screen doesn't open.
      */
     private fun start(intent: Intent, request: Request, callback: Callback, saving: File?, done: (Int, Intent?) -> Unit) {
         main.post {

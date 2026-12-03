@@ -1,11 +1,14 @@
 import '@angular/compiler';
 import type { EnvironmentInjector } from '@angular/core';
 import {
+  type ActivatedRoute,
+  type Route,
+  type RouterOutlet,
   type RouterOutletContract,
   ChildrenOutletContexts,
 } from '@angular/router';
-import { describe, expect, it } from 'vitest';
-import { ScreenContexts } from './routed-outlet';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ScreenContexts, warnOfMissingBoundary } from './routed-outlet';
 
 /**
  * The injector a context falls back to without a route: the contexts only
@@ -100,5 +103,69 @@ describe('ScreenContexts', () => {
     screen.hide();
     expect(screen.getContext('primary')?.outlet).toBe(primary);
     expect(router.getContext('primary')?.outlet).not.toBe(primary);
+  });
+});
+
+describe('warnOfMissingBoundary', () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    warn.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  /**
+   * An outlet of the router's, with error boundaries or without.
+   */
+  const outletWith = (boundaries: boolean) =>
+    ({
+      errorBoundaryHandler: boundaries ? { handleError: () => {} } : null,
+    }) as unknown as RouterOutlet;
+
+  /**
+   * A route with this config.
+   */
+  const routeOf = (config: Route | null) =>
+    ({ snapshot: { routeConfig: config } }) as unknown as ActivatedRoute;
+
+  class Fallback {}
+
+  // In this order: the warning is given once, for good.
+  it("says nothing of a route's error component with error boundaries, nor of a route without one", () => {
+    warnOfMissingBoundary(
+      outletWith(true),
+      routeOf({ path: 'a', errorComponent: Fallback }),
+    );
+    warnOfMissingBoundary(outletWith(false), routeOf({ path: 'a' }));
+    warnOfMissingBoundary(outletWith(false), routeOf(null));
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('says nothing in production', () => {
+    vi.stubGlobal('ngDevMode', false);
+    warnOfMissingBoundary(
+      outletWith(false),
+      routeOf({ path: 'a', errorComponent: Fallback }),
+    );
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("warns once of a route's error component without error boundaries, as RouterOutlet does", () => {
+    const matched = routeOf({
+      matcher: () => null,
+      errorComponent: Fallback,
+    });
+    warnOfMissingBoundary(outletWith(false), matched);
+    warnOfMissingBoundary(outletWith(false), matched);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      "The route '' defines an 'errorComponent', but router error " +
+        "boundaries are not enabled. Add 'withErrorBoundaries()' to " +
+        "'provideRouter' for it to take effect.",
+    );
   });
 });

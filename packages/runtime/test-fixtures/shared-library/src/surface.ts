@@ -250,6 +250,31 @@ export const surface = async (signal: AbortSignal): Promise<unknown[]> => {
   source.removeEventListener('update', onUpdate);
   source.dispatchEvent(new Event('open'));
   source.close();
+  const socket = new WebSocket('wss://example.com/live', ['chat']);
+  socket.binaryType = 'arraybuffer';
+  const socketParts: unknown[] = [
+    socket.url,
+    socket.protocol,
+    socket.extensions,
+    socket.bufferedAmount,
+    socket.readyState === WebSocket.OPEN,
+    socket.readyState === socket.CLOSING,
+    socket.binaryType,
+  ];
+  socket.onopen = () => socket.send('hello');
+  socket.onmessage = (event: MessageEvent<string | ArrayBuffer>) =>
+    socketParts.push(event.data, event.origin);
+  socket.onclose = (event: CloseEvent) =>
+    socketParts.push(event.code, event.reason, event.wasClean);
+  socket.onerror = (event: Event) => socketParts.push(event.type);
+  socket.addEventListener('message', (event) => socketParts.push(event.data));
+  socket.addEventListener('close', (event) => socketParts.push(event.code), {
+    once: true,
+  });
+  socket.send(bytes);
+  socket.send(blob);
+  socket.send(new ArrayBuffer(4));
+  socket.close(1000, 'done');
   await response.clone().arrayBuffer();
   await response.clone().blob();
   await response.clone().bytes();
@@ -306,5 +331,6 @@ export const surface = async (signal: AbortSignal): Promise<unknown[]> => {
     body,
     responseParts,
     sourceParts,
+    socketParts,
   ];
 };

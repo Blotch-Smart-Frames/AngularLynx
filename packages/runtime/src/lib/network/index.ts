@@ -11,6 +11,7 @@ import { LynxRequest, LynxResponse, relayFetch } from './fetch';
 import { LynxHeaders } from './headers';
 import { LynxReadableStream } from './readable-stream';
 import { LynxTextDecoder, LynxTextEncoder } from './text-codec';
+import { LynxWebSocket } from './websocket';
 import { LynxXMLHttpRequest } from './xhr';
 
 export {
@@ -27,6 +28,7 @@ export {
   LynxResponse,
   LynxTextDecoder,
   LynxTextEncoder,
+  LynxWebSocket,
   LynxXMLHttpRequest,
   relayFetch,
 };
@@ -185,4 +187,20 @@ export const installXMLHttpRequest = (
 export const installEventSource = (target: Record<string, unknown>): void => {
   installFetch(target);
   installer(target)('EventSource', LynxEventSource);
+};
+
+/**
+ * Installs `WebSocket` on `target`, Lynx's main thread, where it's missing,
+ * over the shells' `AngularLynxWebSocket` module (websocket.ts). `Blob`
+ * comes too, since it's what a binary message is by default
+ * (`binaryType`), as a browser has both.
+ *
+ * Not every app gets it: the build plugin calls ɵenableWebSocket() in each
+ * module that names it (see enable.ts). The web preview keeps the browser's.
+ *
+ * @param target - The global object.
+ */
+export const installWebSocket = (target: Record<string, unknown>): void => {
+  installBlob(target);
+  installer(target)('WebSocket', LynxWebSocket);
 };

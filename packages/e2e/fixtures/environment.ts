@@ -11,4 +11,5 @@ export const environment = {
   httpDataUrl: 'http://127.0.0.1:3210/environment-not-replaced.json',
   videoUrl: 'http://127.0.0.1:3210/environment-not-replaced.mp4',
   audioUrl: 'http://127.0.0.1:3210/environment-not-replaced.m4a',
+  socketUrl: 'ws://127.0.0.1:3210/environment-not-replaced',
 };

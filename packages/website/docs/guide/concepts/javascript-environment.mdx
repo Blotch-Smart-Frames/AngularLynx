@@ -12,7 +12,7 @@ Lynx doesn't provide some APIs that Angular relies on. AngularLynx adds them bef
 - `URL`, `URLSearchParams`
 - `performance.now()`
 - `crypto.randomUUID()`, which isn't cryptographically secure, so not for secrets
-- `fetch`, `XMLHttpRequest`, `EventSource`, `Headers`, `Request`, `Response`: see [Network requests](#network-requests)
+- `fetch`, `XMLHttpRequest`, `EventSource`, `Headers`, `Request`, `Response`, `WebSocket`: see [Network requests](#network-requests)
 - `ReadableStream`, `TextEncoder`, `TextDecoder` (UTF-8 only), `atob()`, `btoa()`, `DOMException`
 - `Blob`, `URL.createObjectURL()`, `ProgressEvent`
 - `IntersectionObserver`, from Lynx's own visibility checks: see [Detect when elements are visible](/guide/exposure#use-intersectionobserver)
@@ -27,7 +27,7 @@ Lynx doesn't provide some APIs that Angular relies on. AngularLynx adds them bef
 
 ### Added only when used
 
-`fetch`, `XMLHttpRequest`, `EventSource`, `IntersectionObserver`, `ReadableStream`, `TextEncoder`, `TextDecoder`, `Blob`, `structuredClone()`, `EventTarget` and `crypto.getRandomValues()` come only into apps that use them. Lynx loads all of an app's code into memory, whether it runs or not.
+`fetch`, `XMLHttpRequest`, `EventSource`, `WebSocket`, `IntersectionObserver`, `ReadableStream`, `TextEncoder`, `TextDecoder`, `Blob`, `structuredClone()`, `EventTarget` and `crypto.getRandomValues()` come only into apps that use them. Lynx loads all of an app's code into memory, whether it runs or not.
 
 The build adds each where a file of your app or its libraries names it, or names an API that uses it:
 
@@ -39,8 +39,9 @@ The build adds each where a file of your app or its libraries names it, or names
 - `fetch` brings `ReadableStream`, `TextEncoder`, `TextDecoder` and `Blob` too, for reading a response
 - `XMLHttpRequest` and `EventSource` bring `fetch`
 - `LynxImagePicker` brings `Blob`
+- `WebSocket` with RxJS's `webSocket()`, and it brings `Blob`
 
-**A name built at runtime isn't seen.** Code that reaches one as `globalThis['fe' + 'tch']` finds it missing, unless another file names it. Write the name out, or call its enable function from `@blotch/angular-lynx` first: `ɵenableFetch()`, `ɵenableXMLHttpRequest()`, `ɵenableEventSource()`, `ɵenableIntersectionObserver()`, `ɵenableReadableStream()`, `ɵenableTextEncoder()`, `ɵenableTextDecoder()`, `ɵenableBlob()`, `ɵenableStructuredClone()`, `ɵenableEventTarget()` or `ɵenableGetRandomValues()`.
+**A name built at runtime isn't seen.** Code that reaches one as `globalThis['fe' + 'tch']` finds it missing, unless another file names it. Write the name out, or call its enable function from `@blotch/angular-lynx` first: `ɵenableFetch()`, `ɵenableXMLHttpRequest()`, `ɵenableEventSource()`, `ɵenableWebSocket()`, `ɵenableIntersectionObserver()`, `ɵenableReadableStream()`, `ɵenableTextEncoder()`, `ɵenableTextDecoder()`, `ɵenableBlob()`, `ɵenableStructuredClone()`, `ɵenableEventTarget()` or `ɵenableGetRandomValues()`.
 
 The drawing APIs come the same way. See [`<canvas>`](/api/elements/canvas).
 
@@ -100,7 +101,6 @@ Lynx itself has no secure random source, so the bytes come from a native module 
 | `matchMedia`                                           | [`LynxSystemInfo`](/api/angular-lynx/device/system-info) for screen size                                         |
 | `navigator.userAgent`, `navigator.language`            | [`LynxSystemInfo`](/api/angular-lynx/device/system-info), [`LynxLocale`](/api/angular-lynx/device/locale)        |
 | `localStorage`, `sessionStorage`                       | See [Storage](#storage)                                                                                          |
-| `WebSocket`                                            | See [Network requests](#network-requests)                                                                        |
 | `Intl`                                                 | See [Intl](#intl)                                                                                                |
 | `navigator.bluetooth`                                  | [`LynxBluetooth`](/api/angular-lynx/hardware/bluetooth)                                                          |
 | `navigator.geolocation`                                | [`LynxGeolocation`](/api/angular-lynx/hardware/geolocation)                                                      |
@@ -113,11 +113,11 @@ Code that calls a missing API throws when it runs. That includes code inside lib
 
 ## Network requests
 
-`HttpClient`, `httpResource`, `fetch`, `XMLHttpRequest` and `EventSource` work, and a response can stream as it arrives. [Load data from a server](/guide/http) shows how, and what's different on a device.
+`HttpClient`, `httpResource`, `fetch`, `XMLHttpRequest` and `EventSource` work, and a response can stream as it arrives. So does `WebSocket`. [Load data from a server](/guide/http) shows how, and what's different on a device.
 
 Lynx itself can make requests only from the [background thread](/guide/concepts/threads). The `fetch` and `XMLHttpRequest` AngularLynx adds pass each request there and bring the response back.
 
-Lynx has no `WebSocket`.
+Lynx itself has no `WebSocket`. The one AngularLynx adds opens its sockets through a native module of the apps `ng build --platform` makes, which an app that never names `WebSocket` is built without. See [Real-time with WebSockets](/guide/http#real-time-with-websockets).
 
 ## Timers
 

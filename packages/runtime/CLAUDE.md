@@ -49,6 +49,8 @@ Provides everything needed to run Angular on the Lynx runtime. Maps Angular's `R
 
 `crypto.getRandomValues()` for the main thread is `web-globals/random-values.ts`, installed by `ɵenableGetRandomValues()` (`web-globals/enable-random-values.ts`) where a module names it (the build plugin's `on-demand.ts`). It reads the shells' `AngularLynxCrypto` main-thread module, which the plugin's `native-features.ts` keeps only in apps that name it, and is left out where the host has none.
 
+`WebSocket` for the main thread is `network/websocket.ts`, installed by `ɵenableWebSocket()` (`network/enable.ts`) where a module names it, rxjs's `WebSocketSubject` included. It calls the shells' `AngularLynxWebSocket` main-thread module directly, and hears each socket's events as one `angularLynxWebSocket` global event through the relayed `GlobalEventEmitter`, with one listener for every socket, let go of once the last closes. The plugin's `native-features.ts` keeps the module only in apps that name `WebSocket`.
+
 `document:`, `window:` and `body:` listeners are in `global-events/`: `LynxGlobalDocument` is every LynxElement's `ownerDocument` and `DOCUMENT`'s value, `window.ts` puts the window's listeners and `innerWidth`/`innerHeight` on `globalThis`, and the screen's events come from `global-bind` listeners on the page (`native-source.ts`) or, in the web preview, the browser's events in the `<lynx-view>` (`web-source.ts`). `LynxDocument.createRootElement()` attaches the page.
 
 `page` is special — it returns the existing root page element (created by `createRootElement()`), not a new element. Only one `<page>` is allowed per app. The element has `_isRootPageElement = true` which prevents Angular from reparenting or removing it.

@@ -136,9 +136,13 @@ const DISALLOWED: Record<string, { code: string; error: string }> = {
     error: `Cannot find name 'getComputedStyle'`,
   },
   FormData: { code: `new FormData();`, error: `Cannot find name 'FormData'` },
-  WebSocket: {
-    code: `new WebSocket('wss://example.com');`,
-    error: `Cannot find name 'WebSocket'`,
+  indexedDB: {
+    code: `indexedDB.open('db');`,
+    error: `Cannot find name 'indexedDB'`,
+  },
+  'WebSocket.send of a number': {
+    code: `new WebSocket('wss://example.com').send(42);`,
+    error: `is not assignable to parameter of type`,
   },
   XMLHttpRequest: {
     code: `new XMLHttpRequest();`,
@@ -476,6 +480,7 @@ describe('tsconfig.shared.json', () => {
         'EventTarget',
         'EventSource',
         'structuredClone',
+        'WebSocket',
       ]),
     );
   });

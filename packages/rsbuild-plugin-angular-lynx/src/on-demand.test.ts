@@ -288,6 +288,30 @@ export const m = 'Not a Blob';`;
     expect(enableOnDemand(uuid, '/app/src/id.ts')).toBe(uuid);
   });
 
+  it('gives WebSocket to a module that names it', () => {
+    for (const code of [
+      `export const open = () => new WebSocket('wss://example.com');`,
+      `export const socket = typeof WebSocket !== 'undefined';`,
+    ]) {
+      expect(enableOnDemand(code, '/app/src/live.ts')).toBe(
+        calls('ɵenableWebSocket') + code,
+      );
+    }
+    // A message that mentions it isn't a use.
+    const prose = `export const m = 'Opens a WebSocket';`;
+    expect(enableOnDemand(prose, '/app/src/m.ts')).toBe(prose);
+  });
+
+  it("gives WebSocket to rxjs's WebSocketSubject, which webSocket() makes", () => {
+    const require = createRequire(import.meta.url);
+    const file = path.join(
+      path.dirname(require.resolve('rxjs/package.json')),
+      'dist/esm/internal/observable/dom/WebSocketSubject.js',
+    );
+    const code = readFileSync(file, 'utf8');
+    expect(enableOnDemand(code, file)).toContain('ɵenableWebSocket');
+  });
+
   it('gives the 2D context to a module that asks for it by its quoted name', () => {
     for (const code of [
       `export const draw = (c) => c.getContext('2d');`,

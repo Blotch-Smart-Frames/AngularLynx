@@ -438,11 +438,35 @@ describe('IntersectionObserver on Lynx', () => {
     expect(margins('')).toBe('0px 0px 0px 0px');
     expect(margins('1px')).toBe('1px 1px 1px 1px');
     expect(margins('1px 2px 3px')).toBe('1px 2px 3px 2px');
-    expect(margins(' -1px 2px 3px .5px ')).toBe('-1px 2px 3px .5px');
-    expect(margins('0')).toBe('0px 0px 0px 0px');
-    expect(() => margins('1em')).toThrow(SyntaxError);
+    // Read back as the spec serializes it, not as given: the number, then
+    // px or %.
+    expect(margins(' -1px 2px 3px .5px ')).toBe('-1px 2px 3px 0.5px');
+    expect(margins('+1.50PX 12.5% 1e1px 0px')).toBe('1.5px 12.5% 10px 0px');
+    expect(margins('-0px')).toBe('0px 0px 0px 0px');
+    // The spec's "parse a margin" takes any absolute length, in px.
+    expect(margins('1in 1pt 1pc 2.54cm')).toBe(
+      '96px 1.3333333333333333px 16px 96px',
+    );
+    expect(margins('25.4mm 101.6Q')).toBe('96px 96px 96px 96px');
+    // CSS's tokens: comments are left out, and two tokens needn't be spaced.
+    expect(margins('1px/* top */2px\t3px\n')).toBe('1px 2px 3px 2px');
+    expect(margins('10%10%')).toBe('10% 10% 10% 10%');
+    // A number with no unit, 0 included, is no length; nor is a length that
+    // depends on a font or the viewport, or a calc().
+    expect(() => margins('0')).toThrow(SyntaxError);
     expect(() => margins('1')).toThrow(SyntaxError);
-    expect(() => margins('1px 1px 1px 1px 1px')).toThrow(SyntaxError);
+    expect(() => margins('1em')).toThrow(SyntaxError);
+    expect(() => margins('1vh')).toThrow(SyntaxError);
+    expect(() => margins('calc(1px)')).toThrow(SyntaxError);
+    expect(() => margins('1px, 2px')).toThrow(SyntaxError);
+    expect(() => margins('1px2px')).toThrow(SyntaxError);
+    expect(() => margins('1constructor')).toThrow(SyntaxError);
+    expect(() => margins('1.px')).toThrow(SyntaxError);
+    expect(() => margins('1px 1px 1px 1px 1px')).toThrow(
+      new SyntaxError(
+        "Failed to construct 'IntersectionObserver': Extra text found at the end of rootMargin.",
+      ),
+    );
 
     // The scroll margin (Angular 22.3's `@defer (on viewport({ scrollMargin
     // }))`) is parsed and kept as the root margin is, and named in the error.
@@ -451,17 +475,21 @@ describe('IntersectionObserver on Lynx', () => {
       new LynxIntersectionObserver(() => {}, { scrollMargin }).scrollMargin;
     expect(scrollMargins('10px 5%')).toBe('10px 5% 10px 5%');
     expect(scrollMargins('1px 2px 3px')).toBe('1px 2px 3px 2px');
-    expect(scrollMargins(' -1px 2px 3px .5px ')).toBe('-1px 2px 3px .5px');
-    expect(scrollMargins('0')).toBe('0px 0px 0px 0px');
-    expect(() => scrollMargins('1em')).toThrow(
+    expect(scrollMargins(' -1px 2px 3px .5px ')).toBe('-1px 2px 3px 0.5px');
+    expect(scrollMargins('1in')).toBe('96px 96px 96px 96px');
+    expect(() => scrollMargins('0')).toThrow(
       new SyntaxError(
-        "Failed to construct 'IntersectionObserver': scrollMargin must be specified in pixels or percent.",
+        "Failed to construct 'IntersectionObserver': scrollMargin must be specified in absolute length units or percent.",
       ),
     );
-    expect(() => scrollMargins('1px 1px 1px 1px 1px')).toThrow(SyntaxError);
+    expect(() => scrollMargins('1px 1px 1px 1px 1px')).toThrow(
+      new SyntaxError(
+        "Failed to construct 'IntersectionObserver': Extra text found at the end of scrollMargin.",
+      ),
+    );
     expect(() => margins('1em')).toThrow(
       new SyntaxError(
-        "Failed to construct 'IntersectionObserver': rootMargin must be specified in pixels or percent.",
+        "Failed to construct 'IntersectionObserver': rootMargin must be specified in absolute length units or percent.",
       ),
     );
 
@@ -663,6 +691,29 @@ describe('IntersectionObserver on Lynx, given options', () => {
       isIntersecting: true,
       intersectionRatio: 1,
       rootBounds: { x: 0, y: 0, width: 400, height: 1200 },
+    });
+    expect(entries[1]).toMatchObject({ target: far, isIntersecting: false });
+  });
+
+  it('grows the root by a root margin in another absolute unit, in px', async () => {
+    const near = element('view', null, page());
+    const far = element('view', null, page());
+    const callback = vi.fn();
+    const observer = new LynxIntersectionObserver(callback, {
+      // 3 inches: 288px.
+      rootMargin: '0px 0px 3in 0px',
+    });
+    observer.observe(near);
+    observer.observe(far);
+    // 200px below the page's bottom, and 300px.
+    near.layout(rect(0, 1000, 400, 50));
+    far.layout(rect(0, 1100, 400, 50));
+    await settle();
+    const [[entries]] = callback.mock.calls;
+    expect(entries[0]).toMatchObject({
+      target: near,
+      isIntersecting: true,
+      rootBounds: { x: 0, y: 0, width: 400, height: 1088 },
     });
     expect(entries[1]).toMatchObject({ target: far, isIntersecting: false });
   });

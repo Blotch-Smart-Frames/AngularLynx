@@ -16,7 +16,8 @@ import { ANGULAR_BUILD_OPTIONS, ASSET_LOADERS } from './angular-build';
 import applicationSchema from './application/schema.json';
 import { runApplication } from './application/index';
 import { nativeCacheDir } from './application/native-cache';
-import { runDevServer } from './dev-server/index';
+import type { pluginCheckPort } from './dev-server/check-port';
+import { type DevServerBuilderDeps, runDevServer } from './dev-server/index';
 import extractI18nSchema from './extract-i18n/schema.json';
 import {
   type ExtractI18nBuilderDeps,
@@ -757,6 +758,7 @@ describe('dev-server builder', () => {
     options: Parameters<typeof runDevServer>[0],
     buildTargets?: Record<string, Record<string, unknown>>,
     config?: Record<string, unknown>,
+    importCheckPort?: DevServerBuilderDeps['importCheckPort'],
   ) => {
     const fake = fakeRspeedy(config);
     const ctx = fakeContext('my-app', buildTargets);
@@ -764,9 +766,29 @@ describe('dev-server builder', () => {
       importRspeedy: async () => fake.rspeedy,
       importPlugin,
       importQRCodePlugin,
+      importCheckPort,
     })[Symbol.asyncIterator]();
     const first = await outputs.next();
     return { ...fake, ...ctx, outputs, first };
+  };
+
+  /**
+   * Runs the port check plugin the builder gave rspeedy on `server`, as
+   * Rsbuild does before the server starts.
+   */
+  const checkServerPort = async (
+    passedConfig: () => Record<string, unknown>,
+    server: { port?: number; strictPort?: boolean },
+  ) => {
+    const plugin = (passedConfig()['plugins'] as { name: string }[]).find(
+      ({ name }) => name === 'angular-lynx:check-port',
+    ) as ReturnType<typeof pluginCheckPort> | undefined;
+    expect(plugin).toBeDefined();
+    let modify: ((config: { server?: object }) => Promise<void>) | undefined;
+    plugin!.setup({ modifyRsbuildConfig: (fn) => (modify = fn) });
+    const config = { server };
+    await modify!(config);
+    return config.server;
   };
 
   it('starts the dev server, reports its URL and closes it on teardown', async () => {
@@ -892,10 +914,7 @@ describe('dev-server builder', () => {
       const { raw, passedConfig } = await serve({ port: 4300 }, undefined, {
         server: { port: 3000 },
       });
-      expect(passedConfig()['server']).toEqual({
-        port: 4400,
-        strictPort: true,
-      });
+      expect(passedConfig()['server']).toEqual({ port: 4400 });
       expect(raw.logger.info).toHaveBeenCalledWith(
         'Environment variable "PORT" detected. Using port 4400.',
       );
@@ -913,6 +932,52 @@ describe('dev-server builder', () => {
         const { passedConfig } = await serve({ port: 4300 });
         expect(passedConfig()['server']).toEqual({ port: 4300 });
       }
+    });
+  });
+
+  describe('a port that is taken', () => {
+    // As Angular's dev server does: it asks in a terminal, or fails, rather
+    // than moving to the next free port as rspeedy does.
+    it("checks the port it serves on with Angular's own check, from the project's @angular/build", async () => {
+      const checkPort = vi.fn(async (port: number) => port);
+      const importCheckPort = vi.fn(async () => checkPort);
+      const { passedConfig } = await serve(
+        { port: 4300 },
+        undefined,
+        undefined,
+        importCheckPort,
+      );
+      // Not before the server starts, which a fake rspeedy never does.
+      expect(importCheckPort).not.toHaveBeenCalled();
+      expect(
+        await checkServerPort(passedConfig, passedConfig()['server'] as object),
+      ).toEqual({ port: 4300, strictPort: true });
+      expect(importCheckPort).toHaveBeenCalledWith(root);
+      expect(checkPort).toHaveBeenCalledWith(4300, undefined);
+    });
+
+    // A server that moved off the port whoever set PORT routes to would
+    // never be reached (#1190).
+    it('checks the PORT environment variable and keeps the server to it', async () => {
+      vi.stubEnv('PORT', '4400');
+      const checkPort = vi.fn(async (port: number) => port);
+      const { passedConfig } = await serve(
+        { port: 4300 },
+        undefined,
+        undefined,
+        async () => checkPort,
+      );
+      expect(
+        await checkServerPort(passedConfig, passedConfig()['server'] as object),
+      ).toEqual({ port: 4400, strictPort: true });
+      expect(checkPort).toHaveBeenCalledWith(4400, undefined);
+    });
+
+    it('says how to install @angular/build when the project has none', async () => {
+      const { passedConfig } = await serve({ port: 4300 });
+      await expect(
+        checkServerPort(passedConfig, { port: 4300 }),
+      ).rejects.toThrow('@angular/build is not installed.');
     });
   });
 

@@ -30,6 +30,7 @@ import { globalEvents } from '../global-events';
 import { LynxDocument } from '../lynx-document';
 import { getPageId, setPageElementRef } from '../lynx-document/page-ref';
 import { LynxElement } from '../lynx-element';
+import { MainThreadElement } from '../main-thread/main-thread-element';
 import { resetAttributeSelectors } from '../lynx-element/attribute-selectors';
 import { markFirstRenderComplete } from '../lynx-render-lifecycle';
 import { LynxRendererFactory2 } from '../renderer/lynx-renderer-factory2';
@@ -646,6 +647,105 @@ describe('static blocks', () => {
     loose.children.push(child);
     child.parent = loose;
     expect(lookUp(parent, child).tagName).toBe('');
+  });
+
+  // Through the element's wrapper, which keeps it for the native element put
+  // back, as on an element Angular made (issue #1204).
+  it('keeps what a main-thread script writes to a block’s element after it was taken out', () => {
+    const { parent, root, native } = mountCard();
+    const card = native.children[0]!;
+    const title = card.children[0]!;
+    const script = new MainThreadElement(title as never);
+
+    script.setAttribute('accessibility-label', 'Tapped');
+    script.setStyleProperty('opacity', '0.5');
+
+    // What the rebuilt element is given its styles with.
+    const addInlineStyle = vi.fn();
+    vi.stubGlobal('__AddInlineStyle', addInlineStyle);
+    const found = lookUp(root, card);
+    // The block's elements got their wrappers from the script's write.
+    expect(lookUp(root, title).tagName).toBe('text');
+    removeAndPutBack(found, parent);
+
+    const after = (found.element as unknown as FakeEl).children[0]!;
+    expect(after).not.toBe(title);
+    expect(after.attrs.get('accessibility-label')).toBe('Tapped');
+    expect(addInlineStyle).toHaveBeenCalledWith(after, 'opacity', '0.5');
+  });
+
+  // Its `text` is the text it draws as its lone text (see LynxElement's
+  // #loneText), which the rebuilt element is given.
+  it('keeps the text a main-thread script sets on a block’s <text> after it was taken out', () => {
+    const { parent, root, native } = mountCard();
+    const card = native.children[0]!;
+    const found = lookUp(root, card);
+    const rebuiltTitle = () =>
+      (found.element as unknown as FakeEl).children[0]!.attrs.get('text');
+
+    new MainThreadElement(card.children[0]! as never).setAttribute(
+      'text',
+      'Updated',
+    );
+    removeAndPutBack(found, parent);
+    expect(rebuiltTitle()).toBe('Updated');
+
+    // As written, edge spaces and all: only an interpolation's lone text is
+    // trimmed as the whole line.
+    new MainThreadElement(
+      (found.element as unknown as FakeEl).children[0]! as never,
+    ).setAttribute('text', ' Spaced ');
+    removeAndPutBack(found, parent);
+    expect(rebuiltTitle()).toBe(' Spaced ');
+
+    // And with none, none.
+    new MainThreadElement(
+      (found.element as unknown as FakeEl).children[0]! as never,
+    ).setAttribute('text', null);
+    removeAndPutBack(found, parent);
+    expect(rebuiltTitle()).toBe('');
+  });
+
+  // The block's root was taken out before the script reached the element:
+  // the wrappers made for its block then are of elements whose painting
+  // nodes went with it, and are rebuilt with it.
+  it('puts a block back whole when a main-thread script wrote to it while it was out', () => {
+    const { parent, root, native } = mountCard();
+    const card = native.children[0]!;
+    const before = tree(card);
+    root.remove();
+    LynxElement.commitPendingRemovals();
+
+    new MainThreadElement(card as never).setAttribute(
+      'accessibility-hint',
+      'Tapped',
+    );
+    parent.appendChild(root);
+    // The end of the cycle writes a lone text (see LynxElement's #loneText).
+    LynxElement.commitPendingTextNormalization();
+
+    const after = (root.element as unknown as FakeEl).children[0]!;
+    expect(root.element).not.toBe(native);
+    expect(after).not.toBe(card);
+    expect(after.attrs.get('accessibility-hint')).toBe('Tapped');
+    after.attrs.delete('accessibility-hint');
+    expect(tree(after)).toEqual(before);
+  });
+
+  it('writes a main-thread script’s attribute on an element with no wrapper and no block above it to native', () => {
+    const { parent } = mountCard();
+    const plain = makeEl('view');
+    (parent.element as unknown as FakeEl).children.push(plain);
+    plain.parent = parent.element as unknown as FakeEl;
+
+    new MainThreadElement(plain as never).setAttribute(
+      'accessibility-label',
+      'Hi',
+    );
+
+    expect(plain.attrs.get('accessibility-label')).toBe('Hi');
+    // And left it without one.
+    expect(lookUp(parent, plain).tagName).toBe('');
   });
 
   it('gives a touch on a static element to the nearest element with a wrapper', () => {

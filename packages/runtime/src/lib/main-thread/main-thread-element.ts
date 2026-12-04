@@ -46,17 +46,15 @@ export class MainThreadElement {
   }
 
   /**
-   * Sets an attribute. On an element Angular made, it goes through the
-   * element's LynxElement, as a template's attribute does (see
-   * script-attributes.ts): so the element keeps it when it's taken out and
-   * put back, and a `class`, `style`, `id`, `data-*` or ARIA attribute does
-   * what it does in a template.
+   * Sets an attribute. On an element of the app's templates, a static
+   * block's included, it goes through the element's LynxElement, as a
+   * template's attribute does (see script-attributes.ts): so the element
+   * keeps it when it's taken out and put back, and a `class`, `style`, `id`,
+   * `data-*` or ARIA attribute does what it does in a template.
    */
   setAttribute(name: string, value: unknown): void {
-    // An element no LynxElement drives (one a script or the shell made, or
-    // one of a static block's, see static-blocks/) has nothing else that
-    // keeps its attributes: native gets it straight, and a static block
-    // built again builds it from its description.
+    // An element no LynxElement drives (one a script or the shell made) has
+    // nothing else that keeps its attributes: native gets it straight.
     if (!writeScriptAttribute(this.#element, name, value)) {
       __SetAttribute(this.#element, name, value);
     }
@@ -77,17 +75,19 @@ export class MainThreadElement {
   }
 
   /**
-   * Sets one inline style. On an element Angular made, it goes through the
-   * element's LynxElement, as a `[style.x]` binding does (see
-   * script-styles.ts): so a CSS variable change detection set on the element
-   * still reaches the text under it, and the style is kept when the element's
-   * whole inline style is written again. That also lets a script set a CSS
+   * Sets one inline style. On an element of the app's templates, a static
+   * block's included, it goes through the element's LynxElement, as a
+   * `[style.x]` binding does (see script-styles.ts): so a CSS variable change
+   * detection set on the element still reaches the text under it, and the
+   * style is kept when the element's whole inline style is written again, or
+   * the element is taken out and put back. That also lets a script set a CSS
    * variable (`--x`), which `__AddInlineStyle` drops, and an empty value
    * removes the style, as the DOM's `style.setProperty()` does.
    *
    * An env(safe-area-inset-*) in the value gets the inset a generated app's
    * shell sends, as in a template's inline style (see safe-area-insets.ts),
-   * and on an element Angular made, the new one when the insets change.
+   * and on an element of the app's templates, the new one when the insets
+   * change.
    */
   setStyleProperty(name: string, value: string): void {
     this.setStyleProperties({ [name]: value });

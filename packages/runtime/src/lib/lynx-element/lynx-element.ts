@@ -1154,6 +1154,15 @@ export class LynxElement implements BaseLynxElement {
    */
   #loneText: string | LynxElement | undefined;
   /**
+   * Whether this `<text>`'s lone text (see #loneText) was written as its
+   * `text` attribute (by a main-thread script or Renderer2, see
+   * setAttribute), which native draws as written, rather than by an
+   * interpolation, whose text is trimmed as the whole line. So a rebuild
+   * after a removal (see #recreateSubtree) gives it the text as written, edge
+   * spaces and all, and not the trimmed one.
+   */
+  #loneTextAsWritten = false;
+  /**
    * The unique id of #nativeRef, read once when the ref is set: a unique id
    * never changes for the element it names, and asking native again is a
    * call across to the engine each time.
@@ -2016,18 +2025,8 @@ export class LynxElement implements BaseLynxElement {
    */
   static #canonicalFor(ref: ElementRef): LynxElement {
     const id = __GetElementUniqueID(ref);
-    const existing = LynxElement.#registered(id);
+    const existing = LynxElement.#wrapperOf(ref, id);
     if (existing) return existing;
-    // An element of a static block: its block gives each of its elements a
-    // wrapper first (see #adoptStaticBlock), this one's among them.
-    const root = LynxElement.#staticBlockRootOf(ref);
-    if (root) {
-      root.#adoptStaticBlock();
-      // Not one the block built, if something put it under the root
-      // natively: a bare wrapper, as before.
-      const element = LynxElement.#registered(id);
-      if (element) return element;
-    }
     const made = new LynxElement(ref);
     // In no JS parent, so out of the page to the registry (see #inPage):
     // held weakly at once, and not until the end of a cycle, which a query
@@ -2037,6 +2036,30 @@ export class LynxElement implements BaseLynxElement {
     LynxElement.#byNativeId.set(id, new WeakRef(made));
     labelTargetsMoved = true;
     return made;
+  }
+
+  /**
+   * The wrapper registered for `ref`, whose unique id is `id`. An element of
+   * a static block has none until its block gives each of its elements one
+   * (see #adoptStaticBlock), which this has it do first. Undefined for an
+   * element with none even then: one a script or the shell made, or one
+   * something put under a block's element natively.
+   *
+   * For lookups that hand the element to an app (#canonicalFor), and for a
+   * main-thread script's writes, which reach the element through native
+   * (`event.target`, its own querySelector()). Through the wrapper, a
+   * script's attribute or style is kept for the native element the runtime
+   * builds when the element is taken out and put back, as on an element
+   * Angular made (issue #1204). Without one it went to native alone, and
+   * was lost with it.
+   */
+  static #wrapperOf(ref: ElementRef, id: number): LynxElement | undefined {
+    const existing = LynxElement.#registered(id);
+    if (existing) return existing;
+    const root = LynxElement.#staticBlockRootOf(ref);
+    if (!root) return undefined;
+    root.#adoptStaticBlock();
+    return LynxElement.#registered(id);
   }
 
   /**
@@ -2108,6 +2131,12 @@ export class LynxElement implements BaseLynxElement {
       const parent = made[step.parent]!;
       const el = new LynxElement(ref);
       el.tagName = step.tag;
+      // Taken out with this element, which a script can reach into while
+      // it's out (see #wrapperOf), its painting node went with it (see
+      // #markPaintingDead), which marked only the wrappers there were. Its
+      // rebuild then makes this element anew, rather than putting back the
+      // dead one (see #recreateSubtree).
+      if (this.#paintingDead) el.#paintingDead = true;
       if (step.tag === 'raw-text') {
         el.setInitialText(step.text);
       } else if (step.folded) {
@@ -2176,8 +2205,10 @@ export class LynxElement implements BaseLynxElement {
       setPendingClassWriter(() => LynxElement.commitPendingClasses());
       // A main-thread script's inline styles go through the element's
       // LynxElement, as its [style.x] bindings do (see script-styles.ts).
+      // A static block's element too, which gets a wrapper for it (see
+      // #wrapperOf).
       setScriptStyleWriter((ref, styles) => {
-        const target = LynxElement.#registered(__GetElementUniqueID(ref));
+        const target = LynxElement.#wrapperOf(ref, __GetElementUniqueID(ref));
         if (!target) return false;
         target.#setScriptStyles(styles);
         return true;
@@ -2190,7 +2221,7 @@ export class LynxElement implements BaseLynxElement {
       // And its attributes, which the element keeps for a rebuilt native
       // element as a template's (see script-attributes.ts).
       setScriptAttributeWriter((ref, name, value) => {
-        const target = LynxElement.#registered(__GetElementUniqueID(ref));
+        const target = LynxElement.#wrapperOf(ref, __GetElementUniqueID(ref));
         if (!target) return false;
         target.setAttribute(name, value);
         return true;
@@ -2318,6 +2349,7 @@ export class LynxElement implements BaseLynxElement {
       this.#wrote();
       if (labelsInUse) LynxElement.#readChanged(this);
       this.#loneText = value;
+      this.#loneTextAsWritten = false;
       // Trimmed and written at the end of the cycle, as a folded run's is
       // (see #pendingFoldedText): alone in its <text>, it's the whole line.
       LynxElement.#pendingLoneText.add(this);
@@ -2696,6 +2728,15 @@ export class LynxElement implements BaseLynxElement {
     if (name === 'class') {
       this.#setClassAttribute(value);
       return;
+    }
+    // A `<text>` drawing its lone text as this attribute (see #loneText): a
+    // `text` written over it, by a main-thread script or Renderer2 on a
+    // static block's `<text>`, is its text now. Otherwise the native
+    // element rebuilt after a removal (see #recreateSubtree), and the end of
+    // a cycle that set the lone text, would put the old one back over it.
+    if (name === 'text' && typeof this.#loneText === 'string') {
+      this.#loneText = value == null ? '' : String(value);
+      this.#loneTextAsWritten = true;
     }
     // A name none of the checks below take, as most are (an image's `mode`
     // and `src`), goes straight to native (see attributeKind). A removal
@@ -6421,7 +6462,8 @@ export class LynxElement implements BaseLynxElement {
 
   /**
    * Gives each `<text>` with a lone text (see #loneText) its `text`
-   * attribute, trimmed as a whole line, as a folded run's is (see #fold). One
+   * attribute, trimmed as a whole line, as a folded run's is (see #fold),
+   * unless it was written as that attribute (see #loneTextAsWritten). One
    * whose text became a run meanwhile was taken out of the set, and one
    * removed is given it when it's rebuilt (see #recreateSubtree).
    */
@@ -6430,7 +6472,11 @@ export class LynxElement implements BaseLynxElement {
     for (const el of texts) {
       const text = el.#loneText;
       if (typeof text === 'string' && !el.#paintingDead) {
-        __SetAttribute(el.element, 'text', trimTextEdges(text));
+        __SetAttribute(
+          el.element,
+          'text',
+          el.#loneTextAsWritten ? text : trimTextEdges(text),
+        );
       }
     }
     texts.clear();

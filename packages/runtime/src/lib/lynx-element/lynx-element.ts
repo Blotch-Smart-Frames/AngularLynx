@@ -1922,6 +1922,28 @@ export class LynxElement implements BaseLynxElement {
   }
 
   /**
+   * @internal Forgets every element's wrapper, and the page: the element
+   * tree they wrap is gone (see ɵforgetElements). An element's wrapper is
+   * found by its id (see #byNativeId), and a new tree numbers its elements
+   * from the start again, so a wrapper still registered, held weakly until
+   * it's collected, would be found for a new element with its old id. Its
+   * element isn't the new one, and what's done through it goes to the old
+   * one (issue #1200).
+   *
+   * An element made later registers itself again, so only an element with
+   * no wrapper of its own was found this way: a static block's (see
+   * #canonicalFor), the target of a touch, a main-thread script's write.
+   */
+  static forgetElements(): void {
+    LynxElement.#byNativeId.clear();
+    LynxElement.#unsettled = [];
+    LynxElement.#page = null;
+    LynxElement.#sweepAt = MIN_SWEEP_AT;
+    // An id may find another element now (see LynxElement.#find).
+    labelTargetsMoved = true;
+  }
+
+  /**
    * Deletes the entries whose wrapper was collected (see #byNativeId), and
    * sweeps again once the registry has grown to twice what's left, so the
    * sweeps cost each registration a step or two however many there are.
@@ -8025,6 +8047,16 @@ let labelTargetsMoved = false;
  */
 export const markLabelTargetsMoved = (): void => {
   labelTargetsMoved = true;
+};
+
+/**
+ * Forgets every element's wrapper (see LynxElement.forgetElements), for the
+ * testing library's reset after each test, which makes a new element tree
+ * whose elements have the ids the last test's had. On a device a page's
+ * element tree lives as long as the app, so nothing else calls it.
+ */
+export const ɵforgetElements = (): void => {
+  LynxElement.forgetElements();
 };
 
 /**

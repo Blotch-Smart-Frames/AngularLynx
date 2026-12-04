@@ -8,7 +8,7 @@ import {
   ENGLISH_ACCESSIBILITY_WORDS,
   setAccessibilityWords,
 } from './aria-words';
-import { LynxElement } from './lynx-element';
+import { LynxElement, ɵforgetElements } from './lynx-element';
 import { setSafeAreaInsets } from './safe-area-insets';
 
 /** What a generated app's shell sends on an iPhone with a Dynamic Island. */
@@ -1460,6 +1460,21 @@ describe('LynxElement', () => {
     element = new LynxElement(fakeRef);
     expect(LynxElement.byUniqueId(__GetElementUniqueID(fakeRef))).toBe(element);
     expect(LynxElement.byUniqueId(-1)).toBeUndefined();
+  });
+
+  // The testing library's reset after each test makes a new element tree,
+  // which numbers its elements from the start again (issue #1200).
+  it('is no longer found once the elements are forgotten', () => {
+    element = new LynxElement(fakeRef);
+    const id = __GetElementUniqueID(fakeRef);
+    LynxElement.usePage(element);
+    ɵforgetElements();
+    expect(LynxElement.byUniqueId(id)).toBeUndefined();
+
+    // A new element with the old one's id is found for it.
+    vi.mocked(__GetElementUniqueID).mockReturnValue(id);
+    const reused = new LynxElement({} as ElementRef);
+    expect(LynxElement.byUniqueId(id)).toBe(reused);
   });
 
   describe('its registry, once an element is collected', () => {

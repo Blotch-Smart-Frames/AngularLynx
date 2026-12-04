@@ -164,4 +164,17 @@ describe("a main-thread script's write to a static block's element", () => {
       container.querySelector('.title')!.getAttribute('accessibility-label'),
     ).toBe('Hi');
   });
+
+  it('keeps the text it sets on a text', async () => {
+    const { container } = await render(ProjectedStaticBlock);
+    new MainThreadElement(
+      container.querySelector('.title') as never,
+    ).setAttribute('text', 'Updated');
+    await waitForUpdate();
+    expect(container.querySelector('.title')!.textContent).toBe('Updated');
+
+    await toggle();
+
+    expect(container.querySelector('.title')!.textContent).toBe('Updated');
+  });
 });

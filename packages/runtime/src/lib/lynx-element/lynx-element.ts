@@ -2691,6 +2691,14 @@ export class LynxElement implements BaseLynxElement {
       this.#setClassAttribute(value);
       return;
     }
+    // A `<text>` drawing its lone text as this attribute (see #loneText): a
+    // `text` written over it, by a main-thread script or Renderer2 on a
+    // static block's `<text>`, is its text now. Otherwise the native
+    // element rebuilt after a removal (see #recreateSubtree), and the end of
+    // a cycle that set the lone text, would put the old one back over it.
+    if (name === 'text' && typeof this.#loneText === 'string') {
+      this.#loneText = value == null ? '' : String(value);
+    }
     // A name none of the checks below take, as most are (an image's `mode`
     // and `src`), goes straight to native (see attributeKind). A removal
     // goes the long way, as does every write to an apple-sign-in-button,

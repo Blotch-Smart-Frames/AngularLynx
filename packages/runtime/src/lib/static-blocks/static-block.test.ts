@@ -674,6 +674,30 @@ describe('static blocks', () => {
     expect(addInlineStyle).toHaveBeenCalledWith(after, 'opacity', '0.5');
   });
 
+  // Its `text` is the text it draws as its lone text (see LynxElement's
+  // #loneText), which the rebuilt element is given.
+  it('keeps the text a main-thread script sets on a block’s <text> after it was taken out', () => {
+    const { parent, root, native } = mountCard();
+    const card = native.children[0]!;
+    const found = lookUp(root, card);
+    const rebuiltTitle = () =>
+      (found.element as unknown as FakeEl).children[0]!.attrs.get('text');
+
+    new MainThreadElement(card.children[0]! as never).setAttribute(
+      'text',
+      'Updated',
+    );
+    removeAndPutBack(found, parent);
+    expect(rebuiltTitle()).toBe('Updated');
+
+    // And with none, none.
+    new MainThreadElement(
+      (found.element as unknown as FakeEl).children[0]! as never,
+    ).setAttribute('text', null);
+    removeAndPutBack(found, parent);
+    expect(rebuiltTitle()).toBe('');
+  });
+
   it('writes a main-thread script’s attribute on an element with no wrapper and no block above it to native', () => {
     const { parent } = mountCard();
     const plain = makeEl('view');

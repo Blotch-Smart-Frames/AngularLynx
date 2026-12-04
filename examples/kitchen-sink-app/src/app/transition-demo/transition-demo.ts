@@ -27,7 +27,6 @@ const LIST_DURATION = 300;
 @Component({
   selector: 'app-transition-demo',
   hostDirectives: [ScreenHost],
-  standalone: true,
   imports: [
     LYNX_ELEMENTS,
     LynxTransition,

@@ -89,11 +89,12 @@ The components are sized for a phone, in `rem`, and the theme makes `1rem` 16px 
 - Angular signal props (`input`, `output`, `viewChild`, `viewChildren`, `contentChild`, `contentChildren`, `model`) must be public `readonly` — no ES private (`#`) or TypeScript `private`/`protected`
 - Don't set `changeDetection: ChangeDetectionStrategy.OnPush`: it's the default since Angular 22. The `no-redundant-on-push` lint rule flags it (`oxlint --fix` removes it)
 - `inject()` instead of constructor injection
-- `providedIn: 'root'` for singleton services
+- `@Service()` for singleton services, as Angular 22's `ng generate service` writes them (`ng generate @angular/core:service` migrates `@Injectable`). One that's only ever provided by hand (a component's `providers`, a `useClass`) and never injected from the root is `@Service({ autoProvided: false })`; one a component overrides but the rest of the app still injects keeps `@Service()`. The runtime's own services are still `@Injectable`
 - Host bindings in `host` object, not `@HostBinding`/`@HostListener`
 - Native control flow (`@if`, `@for`, `@switch`), not `*ngIf`/`*ngFor`/`*ngSwitch`
 - `NgOptimizedImage` for static images (not for inline base64)
-- Reactive forms over template-driven; `class`/`style` bindings over `ngClass`/`ngStyle`
+- Signal Forms (`@angular/forms/signals`: `form()`, `[formField]`, `submit()`) for forms, then reactive forms, over template-driven. A screen of controls that apply at once (settings toggles) stays plain signals
+- `class`/`style` bindings over `ngClass`/`ngStyle`
 - Lazy loading for feature routes
 - `Resource` values accessed via `.value()`
 

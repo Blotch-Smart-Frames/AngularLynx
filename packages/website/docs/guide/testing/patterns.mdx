@@ -1,6 +1,6 @@
 # Testing patterns
 
-Recipes for common tests with `@blotch/angular-lynx-testing-library`: inputs, signal changes, events, host data, native APIs, error fallbacks and snapshots. Set up the library first, as in [Testing](./).
+Recipes for common tests with `@blotch/angular-lynx-testing-library`: inputs, directives, signal changes, events, host data, native APIs, error fallbacks and snapshots. Set up the library first, as in [Testing](./).
 
 ## Set inputs
 
@@ -34,6 +34,51 @@ it('greets by name', async () => {
 - **Inputs are set before the first render**, so a required input has its value and `ngOnInit` sees it. No host component is needed.
 - **Use the name a template binds.** An aliased input, such as `input('', { alias: 'class' })`, takes its alias: `inputs: { class: 'p-4' }`.
 - **`rerender({ inputs })` keeps the component** and changes only the inputs you pass. It can change only inputs `render()` set, so give `render()` a starting value for any input you change later.
+
+## Test a directive
+
+`renderDirective()` puts a directive on a Lynx element, with no host component to write. It's the Lynx counterpart of Angular's `TestBed.createDirective()`:
+
+```typescript title="src/app/highlight.test.ts"
+import { Directive, input } from '@angular/core';
+import {
+  fireEvent,
+  renderDirective,
+  waitForUpdate,
+} from '@blotch/angular-lynx-testing-library';
+
+@Directive({
+  selector: '[appHighlight]',
+  host: {
+    '[style.background-color]': 'color()',
+    '[class.on]': 'on',
+    '(bindtap)': 'on = !on',
+  },
+})
+class Highlight {
+  readonly color = input('yellow');
+  on = false;
+}
+
+it('highlights its element and toggles on tap', async () => {
+  const { container, directiveInstance } = await renderDirective(Highlight, {
+    tagName: 'view',
+    inputs: { color: 'red' },
+  });
+  const view = container.firstElementChild!;
+  expect(view.getAttribute('style')).toContain('background-color: red');
+
+  fireEvent.tap(view);
+  await waitForUpdate();
+
+  expect(directiveInstance.on).toBe(true);
+  expect(view.getAttribute('class')).toBe('on');
+});
+```
+
+- **`tagName` picks the element.** Leave it out when the selector names one: `text[appBold]` goes on a `<text>`.
+- **The element is the `<page>`'s only child**, so `container.firstElementChild` is it.
+- **Everything else is `render()`'s:** `inputs`, `rerender({ inputs })`, `providers`, the queries and cleanup. The [API reference](/api/testing-library/render#renderdirectiveresult) lists what it returns.
 
 ## Change a signal, then wait
 
@@ -213,10 +258,10 @@ it('shows the fallback when the price is bad', async () => {
 The caught error doesn't fail the test, just as it doesn't stop the app on a device: `LynxErrorHandler` reports it to Lynx as a warning. To check which error the boundary caught, give the test an error handler that records it:
 
 ```typescript title="src/app/price.test.ts"
-import { ErrorHandler, Injectable } from '@angular/core';
+import { ErrorHandler, Service } from '@angular/core';
 import { LynxErrorHandler } from '@blotch/angular-lynx';
 
-@Injectable()
+@Service({ autoProvided: false })
 class RecordingErrorHandler extends LynxErrorHandler {
   readonly caught: Error[] = [];
 

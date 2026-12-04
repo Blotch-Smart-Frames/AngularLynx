@@ -48,7 +48,7 @@
     },
     "dock": {
       "dock-scroll.ts": {
-        "hash": "7cfb722532832474"
+        "hash": "1995a258fc7a2ee7"
       },
       "dock.ts": {
         "hash": "3023e83faaf8997c"
@@ -89,7 +89,7 @@
         "hash": "112ffe8715737c91"
       },
       "segmented-control.ts": {
-        "hash": "e5a7522d55f4ac1e"
+        "hash": "89e4485da5857b16"
       }
     },
     "toggle": {

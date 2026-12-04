@@ -1,4 +1,5 @@
 import { Component, computed, signal } from '@angular/core';
+import { FormField, form, submit } from '@angular/forms/signals';
 import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
 import { UiAvatar } from '../components/ui/avatar';
 import { UiBadge } from '../components/ui/badge';
@@ -24,6 +25,7 @@ import { UiSeparator } from '../components/ui/separator';
   selector: 'app-root',
   imports: [
     LYNX_ELEMENTS,
+    FormField,
     UiAvatar,
     UiBadge,
     UiCard,
@@ -96,17 +98,12 @@ import { UiSeparator } from '../components/ui/separator';
       <view class="flex-col gap-4 p-4 flex">
         <view class="flex-col gap-1.5 flex">
           <ui-label>Display Name</ui-label>
-          <ui-input
-            [value]="editName()"
-            (valueChange)="editName.set($event)"
-            placeholder="Your name"
-          />
+          <ui-input [formField]="edit.name" placeholder="Your name" />
         </view>
         <view class="flex-col gap-1.5 flex">
           <ui-label>Bio</ui-label>
           <ui-textarea
-            [value]="editBio()"
-            (valueChange)="editBio.set($event)"
+            [formField]="edit.bio"
             placeholder="Tell us about yourself"
           />
         </view>
@@ -135,21 +132,24 @@ export class App {
       .join(''),
   );
 
-  // The sheet edits copies, so Cancel leaves the profile as it was.
-  readonly editName = signal(this.name());
-  readonly editBio = signal(this.bio());
+  // The sheet edits a copy, a form of its own, so Cancel leaves the profile
+  // as it was.
+  readonly #draft = signal({ name: this.name(), bio: this.bio() });
+  readonly edit = form(this.#draft);
 
   openEdit(): void {
     // Start from the saved values, not from an edit that was cancelled.
-    this.editName.set(this.name());
-    this.editBio.set(this.bio());
+    this.edit().reset({ name: this.name(), bio: this.bio() });
     this.editOpen.set(true);
   }
 
   saveEdit(): void {
-    // An empty name would leave the header blank, so keep the old one.
-    this.name.set(this.editName().trim() || this.name());
-    this.bio.set(this.editBio());
-    this.editOpen.set(false);
+    void submit(this.edit, async () => {
+      const { name, bio } = this.#draft();
+      // An empty name would leave the header blank, so keep the old one.
+      this.name.set(name.trim() || this.name());
+      this.bio.set(bio);
+      this.editOpen.set(false);
+    });
   }
 }

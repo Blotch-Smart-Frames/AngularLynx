@@ -41,12 +41,12 @@ To add your own handling, extend it and provide your class after `provideRendere
 import {
   type ApplicationConfig,
   ErrorHandler,
-  Injectable,
   provideZonelessChangeDetection,
+  Service,
 } from '@angular/core';
 import { LynxErrorHandler, provideRenderer } from '@blotch/angular-lynx';
 
-@Injectable()
+@Service({ autoProvided: false })
 class AppErrorHandler extends LynxErrorHandler {
   override handleError(error: unknown): void {
     // Send the error to your own service here.

@@ -7,7 +7,6 @@ import styles from './demo.module.css';
 @Component({
   selector: 'app-css-modules-demo',
   hostDirectives: [ScreenHost],
-  standalone: true,
   imports: [LYNX_ELEMENTS, DemoScreen],
   template: `
     <app-demo-screen

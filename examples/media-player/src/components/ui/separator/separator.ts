@@ -4,7 +4,6 @@ import { cn } from '@blotch/dolan/utils/cn';
 
 @Component({
   selector: 'ui-separator',
-  standalone: true,
   encapsulation: ViewEncapsulation.None,
   // The styling lives on the HOST element, not an inner <view>, so the separator
   // is a single element (like shadcn's separator on the web). This is essential:

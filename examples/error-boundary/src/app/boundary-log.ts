@@ -1,4 +1,4 @@
-import { type ErrorDetails, inject, Injectable, signal } from '@angular/core';
+import { type ErrorDetails, inject, Service, signal } from '@angular/core';
 import { LynxErrorHandler } from '@blotch/angular-lynx';
 
 export type BoundaryLogEntry = {
@@ -10,7 +10,7 @@ export type BoundaryLogEntry = {
 /**
  * In-app feed of errors caught by `@boundary` blocks, newest first.
  */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class BoundaryLog {
   readonly #entries = signal<readonly BoundaryLogEntry[]>([]);
   readonly entries = this.#entries.asReadonly();
@@ -35,7 +35,7 @@ export class BoundaryLog {
  * Extends the default Lynx handler so caught errors still reach native
  * reporting (as warnings), then mirrors them into the on-screen log.
  */
-@Injectable()
+@Service({ autoProvided: false })
 export class BoundaryReportingErrorHandler extends LynxErrorHandler {
   readonly #log = inject(BoundaryLog);
 

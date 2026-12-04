@@ -70,7 +70,6 @@ const EXTRA_MEMBERS: readonly Omit<Member, 'id' | 'online'>[] = [
 @Component({
   selector: 'app-list-example',
   hostDirectives: [ScreenHost],
-  standalone: true,
   imports: [LYNX_ELEMENTS, UiText, UiBadge, UiButton],
   template: `
     <!-- Root is a plain flex column, NOT a scroll-view: the <list> below is the

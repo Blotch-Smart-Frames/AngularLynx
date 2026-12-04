@@ -9,6 +9,7 @@
 
 import {
   Component,
+  Directive,
   type InputSignal,
   type InputSignalWithTransform,
   type ModelSignal,
@@ -67,6 +68,21 @@ class Greeting implements OnInit, OnChanges {
 })
 class NoInputs {}
 
+@Directive({ selector: '[testSize]', inputs: ['size'] })
+class Size {
+  size = 'small';
+}
+
+/**
+ * Exposes its host directive Size's `size` input as `scale`.
+ */
+@Component({
+  selector: 'test-badge',
+  hostDirectives: [{ directive: Size, inputs: ['size: scale'] }],
+  template: `<text>Badge</text>`,
+})
+class Badge {}
+
 const text = (result: RenderResult): string | null =>
   result.container.querySelector('text')!.textContent;
 
@@ -122,6 +138,14 @@ describe('options.inputs', () => {
     ).rejects.toThrowError(
       `render() can't set "title": Greeting has no input by that name. Its inputs are "name", "count", "mood". Plain Vitest compiles components just in time, where Angular sees no input() or model() inputs; ng test compiles them ahead of time.`,
     );
+  });
+
+  it('sets an input a host directive exposes, by the name it exposes it as', async () => {
+    const { componentRef } = await render(Badge, {
+      inputs: { scale: 'large' },
+    });
+
+    expect(componentRef.injector.get(Size).size).toBe('large');
   });
 
   it('says so when the component has no inputs', async () => {

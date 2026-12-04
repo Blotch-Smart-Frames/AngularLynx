@@ -103,6 +103,18 @@ describe('the ng-add schematic', () => {
     expect(spec).not.toContain('h1');
   });
 
+  it("keeps ng new's protected readonly title in the Lynx root component", async () => {
+    await ngNew('npm@11.6.0');
+    const title = "protected readonly title = signal('my-app');";
+    expect(tree.readText('src/app/app.ts')).toContain(title);
+
+    await ngAdd();
+
+    // The template reads the title, nothing else does, and nothing should
+    // reassign it: Angular 22's root component says so.
+    expect(tree.readText('src/app/app.ts')).toContain(title);
+  });
+
   it('writes no spec for an app made without tests', async () => {
     await ngNew('npm@11.6.0', { skipTests: true });
 

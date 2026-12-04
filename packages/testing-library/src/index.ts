@@ -1,5 +1,11 @@
-export { render, cleanup, waitForUpdate } from './render.js';
-export type { RenderInputs, RenderOptions, RenderResult } from './render.js';
+export { render, renderDirective, cleanup, waitForUpdate } from './render.js';
+export type {
+  RenderDirectiveOptions,
+  RenderDirectiveResult,
+  RenderInputs,
+  RenderOptions,
+  RenderResult,
+} from './render.js';
 export type { ComponentRef } from '@angular/core';
 export { setAppState } from './app-state.js';
 export type { AppState } from './app-state.js';

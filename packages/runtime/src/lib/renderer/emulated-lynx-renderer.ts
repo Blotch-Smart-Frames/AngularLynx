@@ -48,8 +48,11 @@ export class EmulatedLynxRenderer extends LynxRenderer {
     return element;
   }
 
-  override selectRootElement() {
-    const el = super.selectRootElement();
+  override selectRootElement(
+    selectorOrNode?: string | BaseLynxElement | null,
+    preserveContent?: boolean,
+  ) {
+    const el = super.selectRootElement(selectorOrNode, preserveContent);
     this.applyToHost(el);
     return el;
   }

@@ -53,7 +53,6 @@ type SwatchGroup = {
 @Component({
   selector: 'app-css-var-validation',
   hostDirectives: [ScreenHost],
-  standalone: true,
   imports: [
     LYNX_ELEMENTS,
     DemoScreen,

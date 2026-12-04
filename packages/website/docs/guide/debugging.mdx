@@ -92,16 +92,16 @@ When nothing is connected, put the latest error on screen. This helps most in th
 Extend [`LynxErrorHandler`](/guide/error-handling) so it copies each error into a signal:
 
 ```typescript title="src/app/error-log.ts"
-import { type ErrorDetails, inject, Injectable, signal } from '@angular/core';
+import { type ErrorDetails, inject, Service, signal } from '@angular/core';
 import { LynxErrorHandler } from '@blotch/angular-lynx';
 
 /** Holds the latest error as text, for the screen. */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class ErrorLog {
   readonly last = signal('');
 }
 
-@Injectable()
+@Service({ autoProvided: false })
 export class ShowErrorsHandler extends LynxErrorHandler {
   readonly #log = inject(ErrorLog);
 

@@ -171,6 +171,59 @@ describe('LynxRenderer', () => {
       renderer.selectRootElement();
       expect(spy).toHaveBeenCalled();
     });
+
+    // Bootstrap passes the root component's selector, which has no document
+    // to match on Lynx: the root renders into the page.
+    it('gives the page for a selector', () => {
+      const { renderer, doc } = createRenderer();
+      expect(renderer.selectRootElement('app-root')).toBe(
+        doc.createRootElement(),
+      );
+    });
+
+    // createComponent(…, { hostElement }) passes the element (issue #1193).
+    it('gives the element it is given, emptied as the web empties it', () => {
+      const { renderer, doc } = createRenderer();
+      const host = Object.assign(new InMemoryElement(), {
+        removeChildren: vi.fn(),
+      });
+      const spy = vi.spyOn(doc, 'createRootElement');
+
+      expect(renderer.selectRootElement(host)).toBe(host);
+      expect(host.removeChildren).toHaveBeenCalledTimes(1);
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('keeps what the element holds when Angular asks to preserve it', () => {
+      const { renderer } = createRenderer();
+      const host = Object.assign(new InMemoryElement(), {
+        removeChildren: vi.fn(),
+      });
+
+      expect(renderer.selectRootElement(host, true)).toBe(host);
+      expect(host.removeChildren).not.toHaveBeenCalled();
+    });
+
+    it('never empties the page, which holds the app', () => {
+      const { renderer } = createRenderer();
+      const page = Object.assign(new InMemoryElement(), {
+        isRootPageElement: true,
+        removeChildren: vi.fn(),
+      });
+
+      expect(renderer.selectRootElement(page)).toBe(page);
+      expect(page.removeChildren).not.toHaveBeenCalled();
+    });
+
+    // Another document's element (the testing doubles') has no children to
+    // remove, and keeps what it holds.
+    it('leaves an element without removeChildren() as it is', () => {
+      const { renderer } = createRenderer();
+      const host = new InMemoryElement();
+      host.appendChild(new InMemoryElement());
+
+      expect(renderer.selectRootElement(host)).toBe(host);
+    });
   });
 
   describe('appendChild', () => {

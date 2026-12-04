@@ -40,6 +40,15 @@ describe('EmulatedLynxRenderer', () => {
     spy.mockRestore();
   });
 
+  it('selectRootElement marks the element it is given as the host', () => {
+    const renderer = createRenderer('abc123');
+    const host = new InMemoryElement();
+    const spy = vi.spyOn(host, 'addScopeClass');
+
+    expect(renderer.selectRootElement(host)).toBe(host);
+    expect(spy).toHaveBeenCalledWith('_nghost-abc123');
+  });
+
   it('different components get different host classes', () => {
     const spy1 = vi.spyOn(InMemoryElement.prototype, 'addClass');
     const renderer1 = createRenderer('comp1');

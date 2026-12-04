@@ -1994,18 +1994,8 @@ export class LynxElement implements BaseLynxElement {
    */
   static #canonicalFor(ref: ElementRef): LynxElement {
     const id = __GetElementUniqueID(ref);
-    const existing = LynxElement.#registered(id);
+    const existing = LynxElement.#wrapperOf(ref, id);
     if (existing) return existing;
-    // An element of a static block: its block gives each of its elements a
-    // wrapper first (see #adoptStaticBlock), this one's among them.
-    const root = LynxElement.#staticBlockRootOf(ref);
-    if (root) {
-      root.#adoptStaticBlock();
-      // Not one the block built, if something put it under the root
-      // natively: a bare wrapper, as before.
-      const element = LynxElement.#registered(id);
-      if (element) return element;
-    }
     const made = new LynxElement(ref);
     // In no JS parent, so out of the page to the registry (see #inPage):
     // held weakly at once, and not until the end of a cycle, which a query
@@ -2015,6 +2005,30 @@ export class LynxElement implements BaseLynxElement {
     LynxElement.#byNativeId.set(id, new WeakRef(made));
     labelTargetsMoved = true;
     return made;
+  }
+
+  /**
+   * The wrapper registered for `ref`, whose unique id is `id`. An element of
+   * a static block has none until its block gives each of its elements one
+   * (see #adoptStaticBlock), which this has it do first. Undefined for an
+   * element with none even then: one a script or the shell made, or one
+   * something put under a block's element natively.
+   *
+   * For lookups that hand the element to an app (#canonicalFor), and for a
+   * main-thread script's writes, which reach the element through native
+   * (`event.target`, its own querySelector()). Through the wrapper, a
+   * script's attribute or style is kept for the native element the runtime
+   * builds when the element is taken out and put back, as on an element
+   * Angular made (issue #1204). Without one it went to native alone, and
+   * was lost with it.
+   */
+  static #wrapperOf(ref: ElementRef, id: number): LynxElement | undefined {
+    const existing = LynxElement.#registered(id);
+    if (existing) return existing;
+    const root = LynxElement.#staticBlockRootOf(ref);
+    if (!root) return undefined;
+    root.#adoptStaticBlock();
+    return LynxElement.#registered(id);
   }
 
   /**
@@ -2154,8 +2168,10 @@ export class LynxElement implements BaseLynxElement {
       setPendingClassWriter(() => LynxElement.commitPendingClasses());
       // A main-thread script's inline styles go through the element's
       // LynxElement, as its [style.x] bindings do (see script-styles.ts).
+      // A static block's element too, which gets a wrapper for it (see
+      // #wrapperOf).
       setScriptStyleWriter((ref, styles) => {
-        const target = LynxElement.#registered(__GetElementUniqueID(ref));
+        const target = LynxElement.#wrapperOf(ref, __GetElementUniqueID(ref));
         if (!target) return false;
         target.#setScriptStyles(styles);
         return true;
@@ -2168,7 +2184,7 @@ export class LynxElement implements BaseLynxElement {
       // And its attributes, which the element keeps for a rebuilt native
       // element as a template's (see script-attributes.ts).
       setScriptAttributeWriter((ref, name, value) => {
-        const target = LynxElement.#registered(__GetElementUniqueID(ref));
+        const target = LynxElement.#wrapperOf(ref, __GetElementUniqueID(ref));
         if (!target) return false;
         target.setAttribute(name, value);
         return true;

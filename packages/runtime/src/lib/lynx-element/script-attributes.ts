@@ -12,7 +12,9 @@ import type { ElementRef } from '../types/lynx';
  * A whole `style` sits under the styles set one at a time, as Renderer2's
  * does (see setInlineStyles): a script's setStyleProperty() keys are kept,
  * as `[style.x]` bindings' are. A static block's elements have no
- * LynxElement, so a script's attributes on them go straight to native.
+ * LynxElement until something reaches one: a script's write gives each
+ * element of its block one first, so the element keeps it too (issue #1204,
+ * LynxElement's #wrapperOf).
  *
  * Through the LynxElement, a script's `class`, `style`, `id` and `data-*`
  * also reach native through the calls Lynx takes them with (`__SetClasses`,

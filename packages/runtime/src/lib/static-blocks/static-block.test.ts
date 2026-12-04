@@ -30,6 +30,7 @@ import { globalEvents } from '../global-events';
 import { LynxDocument } from '../lynx-document';
 import { getPageId, setPageElementRef } from '../lynx-document/page-ref';
 import { LynxElement } from '../lynx-element';
+import { MainThreadElement } from '../main-thread/main-thread-element';
 import { resetAttributeSelectors } from '../lynx-element/attribute-selectors';
 import { markFirstRenderComplete } from '../lynx-render-lifecycle';
 import { LynxRendererFactory2 } from '../renderer/lynx-renderer-factory2';
@@ -646,6 +647,47 @@ describe('static blocks', () => {
     loose.children.push(child);
     child.parent = loose;
     expect(lookUp(parent, child).tagName).toBe('');
+  });
+
+  // Through the element's wrapper, which keeps it for the native element put
+  // back, as on an element Angular made (issue #1204).
+  it('keeps what a main-thread script writes to a block’s element after it was taken out', () => {
+    const { parent, root, native } = mountCard();
+    const card = native.children[0]!;
+    const title = card.children[0]!;
+    const script = new MainThreadElement(title as never);
+
+    script.setAttribute('accessibility-label', 'Tapped');
+    script.setStyleProperty('opacity', '0.5');
+
+    // What the rebuilt element is given its styles with.
+    const addInlineStyle = vi.fn();
+    vi.stubGlobal('__AddInlineStyle', addInlineStyle);
+    const found = lookUp(root, card);
+    // The block's elements got their wrappers from the script's write.
+    expect(lookUp(root, title).tagName).toBe('text');
+    removeAndPutBack(found, parent);
+
+    const after = (found.element as unknown as FakeEl).children[0]!;
+    expect(after).not.toBe(title);
+    expect(after.attrs.get('accessibility-label')).toBe('Tapped');
+    expect(addInlineStyle).toHaveBeenCalledWith(after, 'opacity', '0.5');
+  });
+
+  it('writes a main-thread script’s attribute on an element with no wrapper and no block above it to native', () => {
+    const { parent } = mountCard();
+    const plain = makeEl('view');
+    (parent.element as unknown as FakeEl).children.push(plain);
+    plain.parent = parent.element as unknown as FakeEl;
+
+    new MainThreadElement(plain as never).setAttribute(
+      'accessibility-label',
+      'Hi',
+    );
+
+    expect(plain.attrs.get('accessibility-label')).toBe('Hi');
+    // And left it without one.
+    expect(lookUp(parent, plain).tagName).toBe('');
   });
 
   it('gives a touch on a static element to the nearest element with a wrapper', () => {

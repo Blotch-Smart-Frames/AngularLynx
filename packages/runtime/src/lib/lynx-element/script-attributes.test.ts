@@ -22,6 +22,12 @@ describe('a main-thread script’s attributes', () => {
       }),
     );
     vi.stubGlobal('__SetAttribute', vi.fn());
+    // Each ref is loose: no static block above it (see LynxElement's
+    // #wrapperOf).
+    vi.stubGlobal(
+      '__GetParent',
+      vi.fn(() => null),
+    );
     vi.stubGlobal('__SetDataset', vi.fn());
     vi.stubGlobal('__SetInlineStyles', vi.fn());
     vi.stubGlobal('__AddInlineStyle', vi.fn());

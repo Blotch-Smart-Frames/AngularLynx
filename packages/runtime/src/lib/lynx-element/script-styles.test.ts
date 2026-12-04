@@ -23,6 +23,12 @@ describe('a main-thread script’s inline styles', () => {
       }),
     );
     vi.stubGlobal('__SetInlineStyles', vi.fn());
+    // Each ref is loose: no static block above it (see LynxElement's
+    // #wrapperOf).
+    vi.stubGlobal(
+      '__GetParent',
+      vi.fn(() => null),
+    );
     vi.stubGlobal('__AddInlineStyle', vi.fn());
     vi.stubGlobal('__FlushElementTree', vi.fn());
   });

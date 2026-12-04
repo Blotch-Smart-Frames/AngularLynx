@@ -477,6 +477,7 @@ describe('IntersectionObserver on Lynx', () => {
     expect(scrollMargins('1px 2px 3px')).toBe('1px 2px 3px 2px');
     expect(scrollMargins(' -1px 2px 3px .5px ')).toBe('-1px 2px 3px 0.5px');
     expect(scrollMargins('1in')).toBe('96px 96px 96px 96px');
+    expect(scrollMargins('1in 10%')).toBe('96px 10% 96px 10%');
     expect(() => scrollMargins('0')).toThrow(
       new SyntaxError(
         "Failed to construct 'IntersectionObserver': scrollMargin must be specified in absolute length units or percent.",

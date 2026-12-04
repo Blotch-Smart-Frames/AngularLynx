@@ -744,6 +744,15 @@ describe('NODE_ENV', () => {
 });
 
 describe('dev-server builder', () => {
+  // A PORT in the shell that runs the tests would win over every port these
+  // tests pass, so each starts without one; the PORT tests set their own.
+  beforeEach(() => {
+    vi.stubEnv('PORT', '');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   const serve = async (
     options: Parameters<typeof runDevServer>[0],
     buildTargets?: Record<string, Record<string, unknown>>,
@@ -878,10 +887,6 @@ describe('dev-server builder', () => {
   });
 
   describe('the PORT environment variable', () => {
-    afterEach(() => {
-      vi.unstubAllEnvs();
-    });
-
     it('serves on it ahead of --port and lynx.config.ts, as Angular CLI 22 does, and says so', async () => {
       vi.stubEnv('PORT', '4400');
       const { raw, passedConfig } = await serve({ port: 4300 }, undefined, {

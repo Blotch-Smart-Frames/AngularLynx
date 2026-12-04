@@ -1154,6 +1154,15 @@ export class LynxElement implements BaseLynxElement {
    */
   #loneText: string | LynxElement | undefined;
   /**
+   * Whether this `<text>`'s lone text (see #loneText) was written as its
+   * `text` attribute (by a main-thread script or Renderer2, see
+   * setAttribute), which native draws as written, rather than by an
+   * interpolation, whose text is trimmed as the whole line. So a rebuild
+   * after a removal (see #recreateSubtree) gives it the text as written, edge
+   * spaces and all, and not the trimmed one.
+   */
+  #loneTextAsWritten = false;
+  /**
    * The unique id of #nativeRef, read once when the ref is set: a unique id
    * never changes for the element it names, and asking native again is a
    * call across to the engine each time.
@@ -2312,6 +2321,7 @@ export class LynxElement implements BaseLynxElement {
       this.#wrote();
       if (labelsInUse) LynxElement.#readChanged(this);
       this.#loneText = value;
+      this.#loneTextAsWritten = false;
       // Trimmed and written at the end of the cycle, as a folded run's is
       // (see #pendingFoldedText): alone in its <text>, it's the whole line.
       LynxElement.#pendingLoneText.add(this);
@@ -2698,6 +2708,7 @@ export class LynxElement implements BaseLynxElement {
     // a cycle that set the lone text, would put the old one back over it.
     if (name === 'text' && typeof this.#loneText === 'string') {
       this.#loneText = value == null ? '' : String(value);
+      this.#loneTextAsWritten = true;
     }
     // A name none of the checks below take, as most are (an image's `mode`
     // and `src`), goes straight to native (see attributeKind). A removal
@@ -6423,7 +6434,8 @@ export class LynxElement implements BaseLynxElement {
 
   /**
    * Gives each `<text>` with a lone text (see #loneText) its `text`
-   * attribute, trimmed as a whole line, as a folded run's is (see #fold). One
+   * attribute, trimmed as a whole line, as a folded run's is (see #fold),
+   * unless it was written as that attribute (see #loneTextAsWritten). One
    * whose text became a run meanwhile was taken out of the set, and one
    * removed is given it when it's rebuilt (see #recreateSubtree).
    */
@@ -6432,7 +6444,11 @@ export class LynxElement implements BaseLynxElement {
     for (const el of texts) {
       const text = el.#loneText;
       if (typeof text === 'string' && !el.#paintingDead) {
-        __SetAttribute(el.element, 'text', trimTextEdges(text));
+        __SetAttribute(
+          el.element,
+          'text',
+          el.#loneTextAsWritten ? text : trimTextEdges(text),
+        );
       }
     }
     texts.clear();

@@ -690,6 +690,14 @@ describe('static blocks', () => {
     removeAndPutBack(found, parent);
     expect(rebuiltTitle()).toBe('Updated');
 
+    // As written, edge spaces and all: only an interpolation's lone text is
+    // trimmed as the whole line.
+    new MainThreadElement(
+      (found.element as unknown as FakeEl).children[0]! as never,
+    ).setAttribute('text', ' Spaced ');
+    removeAndPutBack(found, parent);
+    expect(rebuiltTitle()).toBe(' Spaced ');
+
     // And with none, none.
     new MainThreadElement(
       (found.element as unknown as FakeEl).children[0]! as never,

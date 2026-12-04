@@ -10,10 +10,6 @@
  * an `@if` toggled off and on is the commonest case. A script's write to a
  * block's element went straight to native, with no LynxElement to keep it,
  * and was lost there (issue #1204).
- *
- * In a file of their own: the testing environment numbers elements from 0
- * again for each test, and the runtime's wrappers for an earlier test's
- * elements can answer a lookup by the same number (issue #1200).
  */
 
 import {

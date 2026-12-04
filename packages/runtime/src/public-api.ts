@@ -256,6 +256,9 @@ export {
   ɵenableXMLHttpRequest,
 } from './lib/network/enable';
 export { ɵenableIntersectionObserver } from './lib/lynx-element/intersection-observer';
+// Called by the testing library when it resets the Lynx environment after
+// each test: the new element tree numbers its elements from the start again.
+export { ɵforgetElements } from './lib/lynx-element/lynx-element';
 // Called by the build plugin in each main-thread module that names
 // structuredClone or EventTarget.
 export {

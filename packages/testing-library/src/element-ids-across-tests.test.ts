@@ -61,7 +61,16 @@ class Host {
 type Queryable = { querySelector(selector: string): unknown };
 type Wrapper = { element: unknown };
 
-const env = () => (globalThis as any).lynxTestingEnv;
+/**
+ * The globals the setup file gives these specs: the Lynx environment, and
+ * the hook its reset runs last.
+ */
+const testing = globalThis as typeof globalThis & {
+  lynxTestingEnv: { reset(): void; switchToMainThread(): void };
+  onResetLynxTestingEnv: (() => void) | undefined;
+};
+
+const env = () => testing.lynxTestingEnv;
 
 const findFolded = async () => {
   const result = await render(Host);
@@ -100,14 +109,14 @@ describe('an element found after a reset that reused its id', () => {
     const earlier = (await findFolded()).folded;
     cleanup();
     // The environment runs the hook last, once the new tree is made.
-    const hook = (globalThis as any).onResetLynxTestingEnv;
-    (globalThis as any).onResetLynxTestingEnv = () => {
+    const hook = testing.onResetLynxTestingEnv;
+    testing.onResetLynxTestingEnv = () => {
       throw new Error('hook failed');
     };
     try {
       expect(() => env().reset()).toThrow('hook failed');
     } finally {
-      (globalThis as any).onResetLynxTestingEnv = hook;
+      testing.onResetLynxTestingEnv = hook;
     }
     // What the hook would have done.
     env().switchToMainThread();

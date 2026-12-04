@@ -706,6 +706,32 @@ describe('static blocks', () => {
     expect(rebuiltTitle()).toBe('');
   });
 
+  // The block's root was taken out before the script reached the element:
+  // the wrappers made for its block then are of elements whose painting
+  // nodes went with it, and are rebuilt with it.
+  it('puts a block back whole when a main-thread script wrote to it while it was out', () => {
+    const { parent, root, native } = mountCard();
+    const card = native.children[0]!;
+    const before = tree(card);
+    root.remove();
+    LynxElement.commitPendingRemovals();
+
+    new MainThreadElement(card as never).setAttribute(
+      'accessibility-hint',
+      'Tapped',
+    );
+    parent.appendChild(root);
+    // The end of the cycle writes a lone text (see LynxElement's #loneText).
+    LynxElement.commitPendingTextNormalization();
+
+    const after = (root.element as unknown as FakeEl).children[0]!;
+    expect(root.element).not.toBe(native);
+    expect(after).not.toBe(card);
+    expect(after.attrs.get('accessibility-hint')).toBe('Tapped');
+    after.attrs.delete('accessibility-hint');
+    expect(tree(after)).toEqual(before);
+  });
+
   it('writes a main-thread script’s attribute on an element with no wrapper and no block above it to native', () => {
     const { parent } = mountCard();
     const plain = makeEl('view');

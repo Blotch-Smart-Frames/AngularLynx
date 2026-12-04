@@ -2131,6 +2131,12 @@ export class LynxElement implements BaseLynxElement {
       const parent = made[step.parent]!;
       const el = new LynxElement(ref);
       el.tagName = step.tag;
+      // Taken out with this element, which a script can reach into while
+      // it's out (see #wrapperOf), its painting node went with it (see
+      // #markPaintingDead), which marked only the wrappers there were. Its
+      // rebuild then makes this element anew, rather than putting back the
+      // dead one (see #recreateSubtree).
+      if (this.#paintingDead) el.#paintingDead = true;
       if (step.tag === 'raw-text') {
         el.setInitialText(step.text);
       } else if (step.folded) {

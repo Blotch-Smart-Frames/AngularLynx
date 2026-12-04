@@ -23,6 +23,7 @@
 import '@angular/compiler';
 import '@testing-library/jest-dom/vitest';
 import { LynxTestingEnv } from '@lynx-js/testing-environment';
+import { ɵforgetElements } from '@blotch/angular-lynx';
 import { installShellModule } from './back-button.js';
 import { installBiometricsModule } from './biometrics.js';
 import { installFilePickerModule } from './file-picker.js';
@@ -285,6 +286,13 @@ class AngularLynxTestingEnv extends LynxTestingEnv {
     super.switchToBackgroundThread();
   }
 
+  /**
+   * Also has the runtime forget its elements' wrappers. The reset makes a
+   * new element tree, which numbers its elements from 0 again, and the
+   * runtime finds a wrapper by its element's number: one it kept from the
+   * last test was found for a new element with the same number, and what a
+   * test did through it went to the old element (issue #1200).
+   */
   override reset(): void {
     mainThreadOnly = undefined;
     resetting = true;
@@ -293,6 +301,7 @@ class AngularLynxTestingEnv extends LynxTestingEnv {
     } finally {
       resetting = false;
     }
+    ɵforgetElements();
   }
 }
 

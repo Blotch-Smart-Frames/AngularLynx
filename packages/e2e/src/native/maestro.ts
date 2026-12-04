@@ -317,6 +317,66 @@ export const slowRatingPromptLaunch = slowSystemUiLaunch(RATING_PROMPT);
 export const slowContactsPickerLaunch = slowSystemUiLaunch(CONTACTS_PICKER);
 
 /**
+ * What ContactsUI logs in the app while a contact picker the app showed
+ * hasn't appeared, once every {@link CONTACTS_PICKER_LATE_SECONDS}: "Contact
+ * picker delayed appearance timed out - YES".
+ */
+const CONTACTS_PICKER_LATE = /\bContact picker delayed appearance timed out\b/;
+
+/** How often ContactsUI logs {@link CONTACTS_PICKER_LATE}, in seconds. */
+const CONTACTS_PICKER_LATE_SECONDS = 10;
+
+/**
+ * The longest gap, in milliseconds, between two {@link CONTACTS_PICKER_LATE}
+ * lines that belong to the same wait: ContactsUI logs them 10.0s apart, and
+ * a picker the app shows again logs its first one 10s after that, so no
+ * sooner than the person could pick from the last one and the app reopen it.
+ */
+const CONTACTS_PICKER_LATE_GAP_MS = (CONTACTS_PICKER_LATE_SECONDS + 1) * 1000;
+
+/**
+ * A {@link Flow.deviceFault} that says so when ContactsUI's own lines in
+ * `appLog` show a contact picker the app showed still hadn't appeared
+ * {@link SLOW_SYSTEM_UI_LAUNCH_SECONDS} later; otherwise undefined.
+ *
+ * {@link slowContactsPickerLaunch} times the picker's process only until
+ * PlugInKit has its pid, and the simulator can stall after that too. On a
+ * PR's run of 2026-12-04 it took 23s to get the pid, 8s more until the
+ * process was ready for the app, and the picker appeared about 41s after the
+ * app showed it, past contacts.yaml's 30s wait for it. ContactsUI logged
+ * that it was late at 10, 20 and 30s. On passing runs it appears in 15s or
+ * less, so ContactsUI logs it once at most.
+ *
+ * Each picker the app shows waits on its own, so only a run of lines 10s
+ * apart from one app process counts: three pickers each a little late add up
+ * to no 30s wait.
+ */
+export const lateContactsPicker: DeviceFaultCheck = (appLog) => {
+  const waits = new Map<string, { count: number; last: number }>();
+  for (const line of appLog.split('\n')) {
+    if (!CONTACTS_PICKER_LATE.test(line)) {
+      continue;
+    }
+    const time = logLineTime(line);
+    const process = LOG_LINE_PROCESS.exec(line)?.[1];
+    if (time === undefined || process === undefined) {
+      continue;
+    }
+    const previous = waits.get(process);
+    const count =
+      previous && time - previous.last <= CONTACTS_PICKER_LATE_GAP_MS
+        ? previous.count + 1
+        : 1;
+    waits.set(process, { count, last: time });
+    const seconds = count * CONTACTS_PICKER_LATE_SECONDS;
+    if (seconds >= SLOW_SYSTEM_UI_LAUNCH_SECONDS) {
+      return `the contact picker hadn't appeared ${seconds}s after the app showed it`;
+    }
+  }
+  return undefined;
+};
+
+/**
  * A Metal compiler the simulator hadn't started this long after the app
  * asked for it was held up by the simulator rather than the app. It starts
  * in about a second on GitHub's macOS runners (1.1 to 1.4s on the passing
@@ -812,7 +872,7 @@ export const FLOWS: readonly Flow[] = [
     // Only the app's own builds: Lynx Explorer has no contacts modules. The
     // harness adds a contact to the Android emulator's empty address book.
     only: { host: 'shell' },
-    deviceFault: slowContactsPickerLaunch,
+    deviceFault: anyDeviceFault(slowContactsPickerLaunch, lateContactsPicker),
   },
   {
     file: 'calendar.yaml',

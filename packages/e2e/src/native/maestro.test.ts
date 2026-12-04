@@ -10,6 +10,7 @@ import {
   FLOWS,
   flowsFor,
   IOS_FIRST_SHARD_SECONDS,
+  lateContactsPicker,
   type NativeHost,
   simulatorFault,
   slowContactsPickerLaunch,
@@ -185,6 +186,64 @@ describe('slowContactsPickerLaunch', () => {
   it('finds nothing when the picker started in under a second, as on passing runs', () => {
     const log = [asked, started('09:45:48.091631')].join('\n');
     expect(slowContactsPickerLaunch(log)).toBeUndefined();
+  });
+});
+
+describe('lateContactsPicker', () => {
+  /**
+   * ContactsUI's line from the app's log on PR #1191's iOS job (run
+   * 47261530480), with its message cut short. That run's picker process got
+   * its pid 23s after the app asked, under slowContactsPickerLaunch's 30s,
+   * and its picker appeared about 41s after the app showed it.
+   */
+  const late = (time: string, process = '37483') =>
+    `2026-12-04 ${time}+0000 0x1aa5a    Default     0x0                  ${process}  0    myapp: (ContactsUI) Contact picker delayed appearance timed out - YES`;
+  const gotPid =
+    '2026-12-04 04:25:48.150445+0000 0x1aab3    Default     0x68ae9              37483  0    myapp: (PlugInKit) [com.apple.PlugInKit:lifecycle] [u 722ACCDE-E9AC-4798-A50D-5BDB5457AB20:m (null)] [com.apple.ContactsUI.ContactsViewService(1.0)] got pid from ready request: 37519';
+
+  it("finds the picker that hadn't appeared 30s after the app showed it on that run", () => {
+    const log = [
+      late('04:25:35.147399'),
+      late('04:25:45.153822'),
+      gotPid,
+      late('04:25:55.157858'),
+    ].join('\n');
+    expect(lateContactsPicker(log)).toBe(
+      "the contact picker hadn't appeared 30s after the app showed it",
+    );
+  });
+
+  it('finds nothing when the picker was late once, as on a passing run', () => {
+    expect(lateContactsPicker(late('04:25:35.147399'))).toBeUndefined();
+  });
+
+  it("doesn't add up separate pickers that were each a little late", () => {
+    const log = [
+      late('04:25:35.147399'),
+      late('04:25:45.153822'),
+      late('04:26:20.002113'),
+    ].join('\n');
+    expect(lateContactsPicker(log)).toBeUndefined();
+  });
+
+  it("doesn't add up different app processes' pickers", () => {
+    const log = [
+      late('04:25:35.147399'),
+      late('04:25:45.153822'),
+      late('04:25:55.157858', '37601'),
+    ].join('\n');
+    expect(lateContactsPicker(log)).toBeUndefined();
+  });
+
+  it("finds #1115's stalled picker, which logged three in a row too", () => {
+    const log = [
+      '2026-12-01 09:45:57.672418+0000 0x15103    Default     0x0                  27973  0    myapp: (ContactsUI) Contact picker delayed appearance timed out - YES',
+      '2026-12-01 09:46:07.676770+0000 0x15103    Default     0x0                  27973  0    myapp: (ContactsUI) Contact picker delayed appearance timed out - YES',
+      '2026-12-01 09:46:17.681501+0000 0x15103    Default     0x0                  27973  0    myapp: (ContactsUI) Contact picker delayed appearance timed out - YES',
+    ].join('\n');
+    expect(lateContactsPicker(log)).toBe(
+      "the contact picker hadn't appeared 30s after the app showed it",
+    );
   });
 });
 

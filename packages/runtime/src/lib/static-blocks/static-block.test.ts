@@ -445,6 +445,209 @@ describe('static blocks', () => {
     expect((later.element as unknown as FakeEl).children).toHaveLength(3);
   });
 
+  /**
+   * A card of a view, a `<text>` that draws its text as its own attribute,
+   * and a `<text>` with a raw-text and an inline `<text>` in it.
+   */
+  const CARD: StaticBlock = [
+    [
+      'view',
+      'card',
+      'padding: 4px;',
+      ['accessibility-label', 'Card'],
+      [
+        ['text', 'title', '', [], ['Title']],
+        [
+          'text',
+          '',
+          '',
+          ['flatten', 'false'],
+          ['Body ', ['text', 'em', '', [], ['bold']]],
+        ],
+      ],
+    ],
+    ['image', '', '', ['src', 'a.png'], []],
+  ];
+
+  /**
+   * A block root in a parent on the page, with the native element of each of
+   * its elements, as querySelector() would find it.
+   */
+  const mountCard = (scope = '_ngcontent-x', block = CARD) => {
+    const document = new LynxDocument();
+    document.createRootElement();
+    const parent = document.createElement('view') as LynxElement;
+    document.appendChild(parent);
+    const root = document.createElement('view') as LynxElement;
+    document.buildStaticBlock(root, block, scope);
+    parent.appendChild(root);
+    const native = root.element as unknown as FakeEl;
+    return { document, parent, root, native };
+  };
+
+  /**
+   * What `root.querySelector()` finds when native matches `found`.
+   */
+  const lookUp = (root: LynxElement, found: FakeEl): LynxElement => {
+    vi.stubGlobal('__QuerySelector', () => found);
+    return root.querySelector('.any')!;
+  };
+
+  /**
+   * Removed in one flush and put back in a later one, in `parent`: Lynx has
+   * destroyed its painting nodes, so the runtime makes a new native element.
+   */
+  const removeAndPutBack = (el: LynxElement, parent: LynxElement): void => {
+    el.remove();
+    LynxElement.commitPendingRemovals();
+    parent.appendChild(el);
+    // The end of the cycle writes a lone text (see LynxElement's #loneText).
+    LynxElement.commitPendingTextNormalization();
+  };
+
+  it('gives each element of a block a wrapper when one of them is looked up', () => {
+    const { root, native } = mountCard();
+    const [card, image] = native.children;
+    const body = card!.children[1]!;
+
+    const found = lookUp(root, body);
+
+    expect(found.element).toBe(body);
+    expect(found.tagName).toBe('text');
+    expect(found.parentNode()!.element).toBe(card);
+    expect(found.parentNode()!.parentNode()).toBe(root);
+    // The others have theirs, the same each time.
+    expect(lookUp(root, card!).nextSibling()!.element).toBe(image);
+    expect(lookUp(root, image!)).toBe(lookUp(root, card!).nextSibling());
+    expect(lookUp(root, body.children[0]!).tagName).toBe('raw-text');
+  });
+
+  it('puts a block’s element back, with what it was built with, after it was taken out', () => {
+    const { parent, root, native } = mountCard();
+    const card = native.children[0]!;
+    const before = tree(card);
+    const found = lookUp(root, card);
+    const body = lookUp(root, card.children[1]!);
+
+    removeAndPutBack(found, parent);
+
+    const after = found.element as unknown as FakeEl;
+    expect(after).not.toBe(card);
+    expect(after.parent).toBe(parent.element);
+    expect(tree(after)).toEqual(before);
+    // An element found in it before is the one drawn.
+    expect(after.children[1]).toBe(body.element);
+  });
+
+  it('puts an element of an unscoped block back with its classes', () => {
+    const { parent, root, native } = mountCard('');
+    const card = native.children[0]!;
+    const before = tree(card);
+
+    removeAndPutBack(lookUp(root, card), parent);
+
+    expect(
+      tree(lookUp(root, card.children[0]!).parentNode()!.element as never),
+    ).toEqual(before);
+  });
+
+  it('keeps the scope class when a block’s element gets a class string', () => {
+    const { root, native } = mountCard();
+    const title = lookUp(root, native.children[0]!.children[0]!);
+
+    title.setAttribute('class', 'heading');
+
+    expect(native.children[0]!.children[0]!.classes).toEqual([
+      'heading',
+      '_ngcontent-x',
+    ]);
+  });
+
+  it('puts the root back with the block’s elements before its own children', () => {
+    const { document, parent, root, native } = mountCard();
+    const own = document.createElement('view') as LynxElement;
+    root.appendChild(own);
+    const before = tree(native);
+    lookUp(root, native.children[1]!);
+
+    removeAndPutBack(root, parent);
+
+    const after = root.element as unknown as FakeEl;
+    expect(after).not.toBe(native);
+    expect(tree(after)).toEqual(before);
+    expect(after.children[2]).toBe(own.element);
+  });
+
+  it('gives a block’s element rooted in a <text> its raw-texts back', () => {
+    const document = new LynxDocument();
+    document.createRootElement();
+    const parent = document.createElement('view') as LynxElement;
+    document.appendChild(parent);
+    const root = document.createElement('text') as LynxElement;
+    document.buildStaticBlock(
+      root,
+      ['Hi ', ['text', 'em', '', [], ['there']]],
+      '',
+    );
+    parent.appendChild(root);
+    const em = (root.element as unknown as FakeEl).children[1]!;
+    const before = tree(em);
+
+    removeAndPutBack(lookUp(root, em), parent);
+
+    expect(tree(lookUp(root, em).element as never)).toEqual(before);
+  });
+
+  it('labels with the text of a block whose elements got wrappers', () => {
+    const { document, root, native } = mountCard();
+    root.setAttribute('id', 'card');
+    // The label finds the root by its id.
+    vi.stubGlobal('__QuerySelector', () => root.element);
+    const label = document.createElement('view') as LynxElement;
+    document.appendChild(label);
+    label.setAttribute('aria-labelledby', 'card');
+    // The cycle's end puts them in the page, and then reads the label.
+    LynxElement.commitPendingRemovals();
+    LynxElement.commitPendingLabels();
+    const read = () =>
+      (label.element as unknown as FakeEl).attrs.get('accessibility-label');
+    const before = read();
+    expect(before).toBe('Title Body bold');
+
+    lookUp(root, native.children[0]!).setAttribute('aria-label', 'Note');
+    vi.stubGlobal('__QuerySelector', () => root.element);
+    LynxElement.commitPendingLabels();
+
+    // Read from the wrappers now, the card's own label first.
+    expect(read()).toBe('Note');
+  });
+
+  it('gives an element under a block root that the block didn’t build a bare wrapper', () => {
+    const { root, native } = mountCard();
+    const stranger = makeEl('view');
+    native.children.push(stranger);
+    stranger.parent = native;
+
+    const found = lookUp(root, stranger);
+
+    expect(found.element).toBe(stranger);
+    expect(found.tagName).toBe('');
+  });
+
+  it('gives an element with no block above it a bare wrapper', () => {
+    const { parent } = mountCard();
+    const plain = makeEl('view');
+    (parent.element as unknown as FakeEl).children.push(plain);
+    plain.parent = parent.element as unknown as FakeEl;
+    expect(lookUp(parent, plain).tagName).toBe('');
+    // Nor in the tree at all.
+    const loose = makeEl('view');
+    const child = makeEl('view');
+    loose.children.push(child);
+    child.parent = loose;
+    expect(lookUp(parent, child).tagName).toBe('');
+  });
+
   it('gives a touch on a static element to the nearest element with a wrapper', () => {
     const document = new LynxDocument();
     document.createRootElement();

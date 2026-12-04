@@ -34,18 +34,30 @@ export type StaticBlock = readonly StaticNode[];
 
 /**
  * One element or text to create, with what to give it, in the order they're
- * created: each one's parent comes before it.
+ * created: each one's parent comes before it, and each one's children follow
+ * it, as a walk of the native tree meets them.
  */
-type Step = {
+export type StaticStep = {
   /** The element to create, `raw-text` for a text. */
   readonly tag: 'view' | 'text' | 'image' | 'raw-text';
   /** Its parent's position in the built elements, 0 for the root. */
   readonly parent: number;
+  /** All its classes: its own, its attribute selectors' and the scope's. */
   readonly classes: string;
   readonly style: string;
   /** Names and values, the values as LynxElement would set them. */
   readonly attributes: readonly unknown[];
+  /**
+   * A raw-text's text, or the one string a `<text>` draws as its own `text`
+   * attribute (see `folded`); '' for any other element.
+   */
   readonly text: string;
+  /**
+   * Whether this `<text>` draws `text` as its own attribute, with no
+   * raw-text under it (see foldsText). LynxElement keeps it as the
+   * `<text>`'s lone text (its #loneText) when it gives the element a wrapper.
+   */
+  readonly folded: boolean;
 };
 
 /**
@@ -55,7 +67,7 @@ type Step = {
  */
 const prepared = new WeakMap<
   StaticBlock,
-  { scope: string; inText: boolean; steps: readonly Step[] }
+  { scope: string; inText: boolean; steps: readonly StaticStep[] }
 >();
 
 /**
@@ -76,16 +88,24 @@ const foldsText = (
   children.length === 1 &&
   typeof children[0] === 'string';
 
-const prepare = (
+/**
+ * The steps that build `block` under a root, with `scope`, made once for
+ * each block (see prepared). LynxElement reads them too, to give a block's
+ * elements wrappers (see its #adoptStaticBlock).
+ *
+ * @param rootIsText - Whether the root is a `<text>`, whose `<text>`s are
+ *   inline.
+ */
+export const staticBlockSteps = (
   block: StaticBlock,
   scope: string,
   rootIsText: boolean,
-): readonly Step[] => {
+): readonly StaticStep[] => {
   const cached = prepared.get(block);
   if (cached && cached.scope === scope && cached.inText === rootIsText) {
     return cached.steps;
   }
-  const steps: Step[] = [];
+  const steps: StaticStep[] = [];
   const add = (node: StaticNode, parent: number): void => {
     if (typeof node === 'string') {
       steps.push({
@@ -95,6 +115,7 @@ const prepare = (
         style: '',
         attributes: [],
         text: node,
+        folded: false,
       });
       return;
     }
@@ -127,24 +148,25 @@ const prepare = (
     const inText =
       parent === 0 ? rootIsText : steps[parent - 1]!.tag === 'text';
     if (tag === 'text' && foldsText(children, inText)) {
-      attributes.push('text', children[0]);
       steps.push({
         tag: 'text',
         parent,
         classes: all,
         style,
         attributes,
-        text: '',
+        text: children[0],
+        folded: true,
       });
       return;
     }
     steps.push({
-      tag: tag as Step['tag'],
+      tag: tag as StaticStep['tag'],
       parent,
       classes: all,
       style,
       attributes,
       text: '',
+      folded: false,
     });
     const position = steps.length;
     for (const child of children) add(child, position);
@@ -178,7 +200,7 @@ export const buildStaticBlock = (
   scope: string,
   rootIsText = false,
 ): void => {
-  const steps = prepare(block, scope, rootIsText);
+  const steps = staticBlockSteps(block, scope, rootIsText);
   const pageId = getPageId();
   const built: ElementRef[] = [root];
   for (const step of steps) {
@@ -202,6 +224,8 @@ export const buildStaticBlock = (
     for (let i = 0; i < attributes.length; i += 2) {
       __SetAttribute(element, attributes[i] as string, attributes[i + 1]);
     }
+    // After the others, as an attribute of the template's would be.
+    if (step.folded) __SetAttribute(element, 'text', step.text);
     __AppendElement(built[step.parent]!, element);
     built.push(element);
   }

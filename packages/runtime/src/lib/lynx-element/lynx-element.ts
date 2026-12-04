@@ -141,6 +141,7 @@ import {
 import {
   type StaticBlock,
   buildStaticBlock,
+  staticBlockSteps,
 } from '../static-blocks/static-block';
 import {
   type BaseLynxElement,
@@ -1995,6 +1996,16 @@ export class LynxElement implements BaseLynxElement {
     const id = __GetElementUniqueID(ref);
     const existing = LynxElement.#registered(id);
     if (existing) return existing;
+    // An element of a static block: its block gives each of its elements a
+    // wrapper first (see #adoptStaticBlock), this one's among them.
+    const root = LynxElement.#staticBlockRootOf(ref);
+    if (root) {
+      root.#adoptStaticBlock();
+      // Not one the block built, if something put it under the root
+      // natively: a bare wrapper, as before.
+      const element = LynxElement.#registered(id);
+      if (element) return element;
+    }
     const made = new LynxElement(ref);
     // In no JS parent, so out of the page to the registry (see #inPage):
     // held weakly at once, and not until the end of a cycle, which a query
@@ -2004,6 +2015,102 @@ export class LynxElement implements BaseLynxElement {
     LynxElement.#byNativeId.set(id, new WeakRef(made));
     labelTargetsMoved = true;
     return made;
+  }
+
+  /**
+   * The element whose static block `ref` is an element of (see
+   * setStaticBlock), if it is: the nearest ancestor with a wrapper, when it
+   * has a block. An element with no wrapper is rare (a block's, a hydrated
+   * one Angular hasn't reached, one a native component made), and a block is
+   * a few elements deep, so the walk is short and seldom taken.
+   */
+  static #staticBlockRootOf(ref: ElementRef): LynxElement | null {
+    for (let at = __GetParent(ref); at; at = __GetParent(at)) {
+      const owner = LynxElement.#registered(__GetElementUniqueID(at));
+      if (owner) return owner.#staticBlock ? owner : null;
+    }
+    return null;
+  }
+
+  /**
+   * Gives each element of this element's static block a wrapper, from the
+   * step that built it (see static-blocks/static-block.ts): its tag,
+   * classes, style and attributes, its text, and its place among its
+   * parent's children. They're then the app's elements like any other, as
+   * a browser's are, rather than native's alone.
+   *
+   * What querySelector() and the other lookups hand an app must be one, or
+   * it can't be taken out and put back: Lynx destroys a removed element's
+   * painting node at the flush, so the runtime puts back a new native
+   * element built from what its wrapper kept (see #recreateSubtree). A bare
+   * wrapper kept nothing, and came back an empty `<view>`; and the
+   * `removeChildren()` sweep took a block's elements out natively, with no
+   * wrapper to note it (issue #1201). With a wrapper for each, both are
+   * removals like any other, and each element brings back its own
+   * children.
+   *
+   * Every element of the block gets one, not only the one looked up: an
+   * element's children are what recreation rebuilds (#children), and an
+   * app may look up any of them later. That costs what Angular's own
+   * elements cost, and only for a block an app reaches into, which few
+   * are. Done once: the block is the elements' own from then on, and
+   * nothing builds it again.
+   */
+  #adoptStaticBlock(): void {
+    const staticBlock = this.#staticBlock!;
+    this.#staticBlock = null;
+    // Native's order, in which the steps are matched to its children.
+    this.#settleTail();
+    const { block, scope } = staticBlock;
+    const steps = staticBlockSteps(block, scope, this.tagName === 'text');
+    // Emulated's scope class, which a class written whole later keeps (see
+    // #scopeClasses), as on the element of Angular's it stands for.
+    const scopes = scope ? withScopeClass(null, scope) : null;
+    // The wrappers made, this element first, as a step's parent counts them,
+    // and the native child each one's next child step is.
+    const made: LynxElement[] = [this];
+    const next: (ElementRef | null)[] = [__FirstElement(this.element)];
+    // Its own children go after the block's: it was built when this element
+    // was made, before anything else could go in it, and putting something
+    // before one of its elements needs that element's wrapper, which this
+    // makes.
+    const own = this.#children;
+    this.#children = null;
+    for (const step of steps) {
+      const ref = next[step.parent];
+      // Defensive: the steps built these children, and nothing without the
+      // wrappers made here could take one out.
+      /* v8 ignore next */
+      if (!ref) break;
+      next[step.parent] = __NextElement(ref);
+      const parent = made[step.parent]!;
+      const el = new LynxElement(ref);
+      el.tagName = step.tag;
+      if (step.tag === 'raw-text') {
+        el.setInitialText(step.text);
+      } else if (step.folded) {
+        // Drawn as its own `text` attribute, as a lone text is (see
+        // #loneText): something put in it makes it a run first.
+        el.#loneText = step.text;
+      }
+      if (step.classes) el.#classes = step.classes;
+      if (scopes) el.#scopeClasses = scopes;
+      if (step.style) el.#inlineStyleWhole = step.style;
+      const { attributes } = step;
+      if (attributes.length > 0) {
+        const attrs = (el.#attrs = new Map());
+        for (let i = 0; i < attributes.length; i += 2) {
+          attrs.set(attributes[i] as string, attributes[i + 1]);
+        }
+      }
+      el.#jsParent = parent;
+      (parent.#children ??= []).push(el);
+      made.push(el);
+      next.push(step.tag === 'raw-text' ? null : __FirstElement(ref));
+    }
+    if (own) (this.#children ??= []).push(...own);
+    // The text a label reads from it is the wrappers' now.
+    if (labelsInUse) LynxElement.#readChanged(this);
   }
 
   /**
@@ -5831,8 +5938,8 @@ export class LynxElement implements BaseLynxElement {
 
   /**
    * Takes out the native children no LynxElement stands for: a static
-   * block's (see setStaticBlock), under its root or under an element in the
-   * block, which querySelector() can hand an app, and the text a block's
+   * block's (see setStaticBlock) that no lookup reached (one that did gave
+   * each of its elements a wrapper, see #adoptStaticBlock), and the text a
    * <text> draws as its own attribute. Nothing else removes them. They go at
    * once, where a child's removal waits for the cycle's flush,
    * which nothing is drawn before either.

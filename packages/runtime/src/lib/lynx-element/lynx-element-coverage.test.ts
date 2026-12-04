@@ -588,7 +588,14 @@ describe('LynxElement #doRemove animation-cancel and orphan paths', () => {
 // The renderer empties the element a component is rendered into with it
 // (see LynxRenderer.selectRootElement), as the web's `textContent = ''` does.
 describe('LynxElement removeChildren', () => {
-  beforeEach(() => installFakes());
+  beforeEach(() => {
+    installFakes();
+    // What a wrapper querySelector() made asks for its tag.
+    vi.stubGlobal(
+      '__GetTag',
+      vi.fn(() => 'view'),
+    );
+  });
 
   it('removes each child', () => {
     const parent = new LynxElement(makeRef() as unknown as ElementRef);
@@ -676,6 +683,43 @@ describe('LynxElement removeChildren', () => {
     parent.removeChildren();
 
     expect(needsTreeFlush()).toBe(true);
+  });
+
+  // A static block's <text> draws its one string as its own `text`
+  // attribute (static-block.ts's foldsText), and querySelector()'s wrapper
+  // for it knows no tag.
+  it('empties a <text> of the text it draws as its own attribute', () => {
+    const ref = makeRef();
+    const folded = new LynxElement(ref as unknown as ElementRef);
+    vi.mocked(__GetTag).mockReturnValue('text');
+
+    folded.removeChildren();
+
+    expect(__SetAttribute).toHaveBeenCalledWith(ref, 'text', '');
+  });
+
+  // Its run went with the rest, and takes the attribute when its removal
+  // is committed (see #folded).
+  it('leaves the text of a <text> with children to their removal', () => {
+    const ref = makeRef();
+    const text = new LynxElement(ref as unknown as ElementRef);
+    text.tagName = 'text';
+    text.appendChild(new LynxElement(makeRef() as unknown as ElementRef));
+
+    text.removeChildren();
+
+    expect(__SetAttribute).not.toHaveBeenCalledWith(ref, 'text', '');
+    LynxElement.commitPendingRemovals();
+  });
+
+  it('leaves the text attribute of other elements alone', () => {
+    const ref = makeRef();
+    const view = new LynxElement(ref as unknown as ElementRef);
+    view.tagName = 'view';
+
+    view.removeChildren();
+
+    expect(__SetAttribute).not.toHaveBeenCalledWith(ref, 'text', '');
   });
 
   // The testing library's createComponent() specs see the label change.

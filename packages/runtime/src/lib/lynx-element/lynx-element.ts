@@ -5832,8 +5832,9 @@ export class LynxElement implements BaseLynxElement {
   /**
    * Takes out the native children no LynxElement stands for: a static
    * block's (see setStaticBlock), under its root or under an element in the
-   * block, which querySelector() can hand an app. Nothing else removes them.
-   * They go at once, where a child's removal waits for the cycle's flush,
+   * block, which querySelector() can hand an app, and the text a block's
+   * <text> draws as its own attribute. Nothing else removes them. They go at
+   * once, where a child's removal waits for the cycle's flush,
    * which nothing is drawn before either.
    */
   #removeNativeOnlyChildren(): void {
@@ -5860,6 +5861,21 @@ export class LynxElement implements BaseLynxElement {
         this.#wrote();
       }
       at = next;
+    }
+    // A static block's <text> draws its one string as its own `text`
+    // attribute, with no raw-text under it (static-block.ts's foldsText), as
+    // Lynx for Web's doesn't. A <text> of the app's that does has a run,
+    // which went above with the rest (see #folded), and whose removal is
+    // still queued in #children. A <q> draws its marks as elements of their
+    // own, not as the attribute (see #quoteMarks). A wrapper querySelector()
+    // made knows no tag (see #canonicalFor).
+    if (
+      !__WEB__ &&
+      !this.#children?.length &&
+      !this.#quoteMarks &&
+      (this.tagName || __GetTag(this.element)) === 'text'
+    ) {
+      this.setAttribute('text', '');
     }
   }
 

@@ -300,8 +300,10 @@ class AngularLynxTestingEnv extends LynxTestingEnv {
       super.reset();
     } finally {
       resetting = false;
+      // Even when it threw: the environment runs its reset hook
+      // (onResetLynxTestingEnv) last, after it made the new element tree.
+      ɵforgetElements();
     }
-    ɵforgetElements();
   }
 }
 

@@ -61,6 +61,8 @@ class Host {
 type Queryable = { querySelector(selector: string): unknown };
 type Wrapper = { element: unknown };
 
+const env = () => (globalThis as any).lynxTestingEnv;
+
 const findFolded = async () => {
   const result = await render(Host);
   const host = result.componentRef.location.nativeElement as Queryable;
@@ -78,7 +80,7 @@ describe('an element found after a reset that reused its id', () => {
     const earlier = first.folded;
     const earlierId = __GetElementUniqueID(earlier.element as never);
     cleanup();
-    (globalThis as any).lynxTestingEnv.reset();
+    env().reset();
 
     const { container, componentRef, folded } = await findFolded();
     // The new tree gave the new element the old one's id.
@@ -92,5 +94,25 @@ describe('an element found after a reset that reused its id', () => {
     expect(container.querySelector('.folded')!.getAttribute('class')).toBe(
       'folded found',
     );
+  });
+
+  it('is the new element when the reset hook threw', async () => {
+    const earlier = (await findFolded()).folded;
+    cleanup();
+    // The environment runs the hook last, once the new tree is made.
+    const hook = (globalThis as any).onResetLynxTestingEnv;
+    (globalThis as any).onResetLynxTestingEnv = () => {
+      throw new Error('hook failed');
+    };
+    try {
+      expect(() => env().reset()).toThrow('hook failed');
+    } finally {
+      (globalThis as any).onResetLynxTestingEnv = hook;
+    }
+    // What the hook would have done.
+    env().switchToMainThread();
+
+    const { folded } = await findFolded();
+    expect(folded).not.toBe(earlier);
   });
 });

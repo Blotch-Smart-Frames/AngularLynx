@@ -956,6 +956,23 @@ describe('dev-server builder', () => {
       expect(checkPort).toHaveBeenCalledWith(4300, undefined);
     });
 
+    // A server that moved off the port whoever set PORT routes to would
+    // never be reached (#1190).
+    it('checks the PORT environment variable and keeps the server to it', async () => {
+      vi.stubEnv('PORT', '4400');
+      const checkPort = vi.fn(async (port: number) => port);
+      const { passedConfig } = await serve(
+        { port: 4300 },
+        undefined,
+        undefined,
+        async () => checkPort,
+      );
+      expect(
+        await checkServerPort(passedConfig, passedConfig()['server'] as object),
+      ).toEqual({ port: 4400, strictPort: true });
+      expect(checkPort).toHaveBeenCalledWith(4400, undefined);
+    });
+
     it('says how to install @angular/build when the project has none', async () => {
       const { passedConfig } = await serve({ port: 4300 });
       await expect(

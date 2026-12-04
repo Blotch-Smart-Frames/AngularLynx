@@ -892,10 +892,19 @@ describe('dev-server builder', () => {
       const { raw, passedConfig } = await serve({ port: 4300 }, undefined, {
         server: { port: 3000 },
       });
-      expect(passedConfig()['server']).toEqual({ port: 4400 });
+      expect(passedConfig()['server']).toEqual({
+        port: 4400,
+        strictPort: true,
+      });
       expect(raw.logger.info).toHaveBeenCalledWith(
         'Environment variable "PORT" detected. Using port 4400.',
       );
+    });
+
+    it('lets the system pick the port for PORT=0, as Angular does', async () => {
+      vi.stubEnv('PORT', '0');
+      const { passedConfig } = await serve({ port: 4300 });
+      expect(passedConfig()['server']).toEqual({ port: 0 });
     });
 
     it('ignores one that is empty or not a number', async () => {

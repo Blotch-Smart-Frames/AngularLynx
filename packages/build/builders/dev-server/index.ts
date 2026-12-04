@@ -106,7 +106,7 @@ const startDevServer = async (
       },
       config: buildOptions.config,
       environment,
-      server: { port: servePort(options, context), host: options.host },
+      server: { ...servePort(options, context), host: options.host },
       // Angular's cache, where `--platform` (or an `ng build --platform`
       // beside this server) generates and builds the native project.
       watchIgnore: [
@@ -152,11 +152,17 @@ const startDevServer = async (
  * because hosted dev environments and process managers pick the port and
  * pass it that way, so `ng serve` follows it here too, and says so in the
  * same words. Like Angular's, a `PORT` that isn't a number is ignored.
+ *
+ * Whoever set `PORT` routes to that port, so a server that moved to the
+ * next free one when it's taken would start fine and never be reached.
+ * Angular fails instead (`strictPort` for any port but 0), and so does
+ * rspeedy with `strictPort`, which throws when the port is in use; `PORT=0`
+ * still lets the system pick one.
  */
 const servePort = (
   options: DevServerBuilderOptions,
   context: BuilderContext,
-): number | undefined => {
+): { port?: number; strictPort?: boolean } => {
   const fromEnvironment = process.env['PORT'];
   if (fromEnvironment) {
     const port = Number(fromEnvironment);
@@ -164,10 +170,10 @@ const servePort = (
       context.logger.info(
         `Environment variable "PORT" detected. Using port ${port}.`,
       );
-      return port;
+      return port === 0 ? { port } : { port, strictPort: true };
     }
   }
-  return options.port;
+  return { port: options.port };
 };
 
 /**

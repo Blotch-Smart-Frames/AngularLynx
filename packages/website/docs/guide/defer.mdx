@@ -49,7 +49,7 @@ export class Feed {
 | `on hover`        |      Yes      | When a finger touches the trigger element, as in a phone's browser     |
 | `prefetch …`      |  Not useful   | The code is already in the bundle, so there's nothing to fetch early   |
 
-On a device, `on idle` doesn't wait for idle time: Lynx has none to report. The block renders on the next turn of the event loop. A timeout such as `on idle(500ms)` (new in Angular 22) changes nothing there. The web preview waits for the browser's idle time, as on the web.
+On a device, `on idle` doesn't wait for idle time: Lynx has none to report. The block renders on the next turn of the event loop. A timeout such as `on idle(500ms)` (new in Angular 22) changes nothing there. The web preview waits for the browser's idle time, as on the web, or for the timeout if the browser stays busy.
 
 ## Load when an element is tapped or comes on screen
 

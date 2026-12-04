@@ -11,7 +11,7 @@ Built with the [UI components](/dolan/): [Accordion](/dolan/accordion), [Collaps
 - **Search with `computed()`** — `filtered()` matches the query against questions and answers and drops empty categories. `@empty` shows a "no results" message.
 - **Collapsible categories** — each category is a Collapsible that starts open, with `[open]="true"`.
 - **One answer at a time** — an Accordion with `type="single"` closes the open answer when you open another.
-- **A form in a dialog** — Contact Support opens a Dialog with a subject Input and a message Textarea.
+- **A form in a dialog** — Contact Support opens a Dialog with a subject Input and a message Textarea, a Signal Form bound with `[formField]`. Send goes through `submit()` and empties it with `reset()`.
 
 ## Related
 

@@ -1,6 +1,6 @@
 import {
   DestroyRef,
-  Injectable,
+  Service,
   computed,
   effect,
   inject,
@@ -38,7 +38,7 @@ const writingFor = (reply: string) => 1200 + Math.min(2400, reply.length * 45);
  * the contacts: when the person writes, the letter is delivered, read, and
  * answered after the contact has been "writing" for a while.
  */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class ChatState {
   readonly #storage = inject(LynxLocalStorage);
 

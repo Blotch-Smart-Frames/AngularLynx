@@ -1,4 +1,4 @@
-import { Injectable, signal } from '@angular/core';
+import { Service, signal } from '@angular/core';
 import type { StackAnimation } from '@blotch/angular-lynx';
 
 /**
@@ -6,7 +6,7 @@ import type { StackAnimation } from '@blotch/angular-lynx';
  * can compare iOS's with Android's on any device. Unset, the outlet picks the
  * platform's.
  */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class Motion {
   readonly animation = signal<StackAnimation | undefined>(undefined);
 }

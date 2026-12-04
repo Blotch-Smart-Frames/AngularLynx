@@ -67,6 +67,25 @@ import { Heavy } from './heavy';
           <text
             class="uppercase mb-3 text-[11px] font-bold tracking-[0.5px] text-zinc-400"
           >
+            On idle (within 500ms)
+          </text>
+          <!-- Loads once the app has a moment to spare, or after 500ms if it
+               stays busy that long. -->
+          @defer (on idle(500ms)) {
+            <app-heavy />
+          } @placeholder {
+            <view class="rounded-lg bg-zinc-100 p-3.5">
+              <text class="text-sm text-zinc-400">
+                Loads when the app is idle...
+              </text>
+            </view>
+          }
+        </view>
+
+        <view class="mb-4 rounded-xl border border-zinc-200 bg-white p-4">
+          <text
+            class="uppercase mb-3 text-[11px] font-bold tracking-[0.5px] text-zinc-400"
+          >
             On interaction
           </text>
           <!-- The placeholder is the trigger: a tap on it loads the block. -->

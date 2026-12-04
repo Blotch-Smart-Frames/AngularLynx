@@ -1,4 +1,4 @@
-import { Injectable, computed, effect, inject } from '@angular/core';
+import { Service, computed, effect, inject } from '@angular/core';
 import { LynxSplashScreen } from '@blotch/angular-lynx';
 import type { Artwork } from '../data/artwork';
 import { Museum, ON_VIEW, PagedWorks } from '../data/museum';
@@ -12,7 +12,7 @@ import { SNAPSHOT } from '../data/snapshot';
  * snapshot bundled with the app instead, and says so: an empty wall would
  * tell a visitor nothing, and the landing page shows this app live.
  */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class OnViewWall {
   readonly #museum = inject(Museum);
   readonly #pages = new PagedWorks(this.#museum);

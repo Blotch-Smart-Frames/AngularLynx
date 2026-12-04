@@ -48,7 +48,6 @@ type Spacing = { readonly class: string; readonly label: string };
  */
 @Component({
   selector: 'app-tailwind-demo',
-  standalone: true,
   // ScreenHost must live on THIS routed host (not only on DemoScreen): the
   // app-tailwind-demo element is the real flex child of the app body, and it
   // arrives unstyled, so without flex-1 it collapses to content height. Then

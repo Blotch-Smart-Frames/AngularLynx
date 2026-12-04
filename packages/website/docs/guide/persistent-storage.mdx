@@ -48,12 +48,12 @@ export class Settings {
 Use `LynxSecureStorage` for anything that would let someone act as the user, such as a session token or a refresh token:
 
 ```typescript
-import { inject, Injectable } from '@angular/core';
+import { inject, Service } from '@angular/core';
 import { LynxSecureStorage } from '@blotch/angular-lynx';
 
 type Session = { userId: string; refreshToken: string };
 
-@Injectable({ providedIn: 'root' })
+@Service()
 export class SessionStore {
   readonly #storage = inject(LynxSecureStorage);
 

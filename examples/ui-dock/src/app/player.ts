@@ -1,4 +1,4 @@
-import { Injectable, signal } from '@angular/core';
+import { Service, signal } from '@angular/core';
 
 export type Album = {
   readonly id: number;
@@ -38,7 +38,7 @@ export const ALBUMS: readonly Album[] = Array.from({ length: 18 }, (_, i) => ({
  * What's playing, shared by the screens, which start an album, and the
  * dock's accessory, which shows it.
  */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class Player {
   readonly album = signal<Album | null>(ALBUMS[0]);
   readonly playing = signal(false);

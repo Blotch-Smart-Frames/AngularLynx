@@ -213,10 +213,10 @@ it('shows the fallback when the price is bad', async () => {
 The caught error doesn't fail the test, just as it doesn't stop the app on a device: `LynxErrorHandler` reports it to Lynx as a warning. To check which error the boundary caught, give the test an error handler that records it:
 
 ```typescript title="src/app/price.test.ts"
-import { ErrorHandler, Injectable } from '@angular/core';
+import { ErrorHandler, Service } from '@angular/core';
 import { LynxErrorHandler } from '@blotch/angular-lynx';
 
-@Injectable()
+@Service({ autoProvided: false })
 class RecordingErrorHandler extends LynxErrorHandler {
   readonly caught: Error[] = [];
 

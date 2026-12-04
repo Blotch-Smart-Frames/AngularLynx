@@ -36,8 +36,8 @@ import { HttpClient, httpResource } from '@angular/common/http';
 import {
   computed,
   inject,
-  Injectable,
   InjectionToken,
+  Service,
   signal,
 } from '@angular/core';
 
@@ -46,7 +46,7 @@ export type Todo = { id: string; title: string; done: boolean };
 /** The server's address. Each app provides it. */
 export const API_URL = new InjectionToken<string>('API_URL');
 
-@Injectable({ providedIn: 'root' })
+@Service()
 export class TodoStore {
   readonly #http = inject(HttpClient);
   // One URL for reading and saving, with or without a slash at the end of

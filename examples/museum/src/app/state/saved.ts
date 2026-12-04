@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Service, computed, inject, signal } from '@angular/core';
 import { LynxLocalStorage } from '@blotch/angular-lynx';
 import type { Artwork } from '../data/artwork';
 
@@ -9,7 +9,7 @@ const KEY = 'vitrine.saved';
  * they're there after the app closes. Each is stored whole (the fields a
  * list shows), so Saved lists them with no network.
  */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class SavedWorks {
   readonly #storage = inject(LynxLocalStorage);
 

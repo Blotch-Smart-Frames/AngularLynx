@@ -274,16 +274,20 @@ const MANUAL_LOADING_MS = 900;
 
           <ui-separator />
 
-          <!-- on idle: loads on the next idle frame — ideal for below-the-fold. -->
+          <!-- on idle: loads on the next idle frame — ideal for below-the-fold.
+               The (500ms) is how long it waits at most: a busy app loads it
+               then anyway. -->
           <view class="flex-col gap-2 flex">
             <view class="flex-row items-center flex justify-between">
               <view class="flex-row items-center gap-2 flex">
                 <ui-icon name="ellipsis" size="sm" />
                 <text class="text-sm font-medium text-foreground">Idle</text>
               </view>
-              <ui-badge variant="outline" [animated]="false">on idle</ui-badge>
+              <ui-badge variant="outline" [animated]="false"
+                >on idle(500ms)</ui-badge
+              >
             </view>
-            @defer (on idle) {
+            @defer (on idle(500ms)) {
               <app-heavy [compact]="true" label="on idle" />
             } @placeholder {
               <view

@@ -133,7 +133,6 @@ const flashElement = mainThreadFn((color: string, elementSelector: string) => {
 @Component({
   selector: 'app-main-thread-demo',
   hostDirectives: [ScreenHost],
-  standalone: true,
   imports: [
     LYNX_ELEMENTS,
     LynxMainThreadEvent,

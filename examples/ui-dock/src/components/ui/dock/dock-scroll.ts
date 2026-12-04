@@ -2,8 +2,8 @@ import {
   DestroyRef,
   Directive,
   ElementRef,
-  Injectable,
   Renderer2,
+  Service,
   effect,
   inject,
   signal,
@@ -25,7 +25,7 @@ import { LynxStackPage, LynxTabPage } from '@blotch/angular-lynx';
  * This is what the app asks for. Whether the dock is minimized now is the
  * dock's own `minimized()`: it stays whole where its design doesn't minimize.
  */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class UiDockState {
   /**
    * Whether the dock should be minimized: on iOS 26 and later and the web,

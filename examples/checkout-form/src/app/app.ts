@@ -1,4 +1,5 @@
 import { Component, computed, signal } from '@angular/core';
+import { FormField, form, submit } from '@angular/forms/signals';
 import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
 import { UiInput } from '../components/ui/input';
 import { UiLabel } from '../components/ui/label';
@@ -15,10 +16,29 @@ import { UiButton } from '../components/ui/button';
 import { UiCheckbox } from '../components/ui/checkbox';
 import { UiSeparator } from '../components/ui/separator';
 
+/** What the checkout collects: the shipping address, then the payment. */
+type Checkout = {
+  shipping: {
+    name: string;
+    street: string;
+    city: string;
+    zip: string;
+    country: string;
+  };
+  payment: {
+    method: string;
+    cardNumber: string;
+    expiry: string;
+    cvv: string;
+    agreeTerms: boolean;
+  };
+};
+
 @Component({
   selector: 'app-root',
   imports: [
     LYNX_ELEMENTS,
+    FormField,
     UiInput,
     UiLabel,
     UiSelect,
@@ -54,25 +74,37 @@ import { UiSeparator } from '../components/ui/separator';
             </text>
             <view class="flex-col gap-1.5 flex">
               <ui-label>Full Name</ui-label>
-              <ui-input [(value)]="name" placeholder="Jane Smith" />
+              <ui-input
+                [formField]="checkout.shipping.name"
+                placeholder="Jane Smith"
+              />
             </view>
             <view class="flex-col gap-1.5 flex">
               <ui-label>Street Address</ui-label>
-              <ui-input [(value)]="street" placeholder="123 Main St" />
+              <ui-input
+                [formField]="checkout.shipping.street"
+                placeholder="123 Main St"
+              />
             </view>
             <view class="flex-row gap-3 flex">
               <view class="flex-1 flex-col gap-1.5 flex">
                 <ui-label>City</ui-label>
-                <ui-input [(value)]="city" placeholder="New York" />
+                <ui-input
+                  [formField]="checkout.shipping.city"
+                  placeholder="New York"
+                />
               </view>
               <view class="w-24 flex-col gap-1.5 flex">
                 <ui-label>ZIP</ui-label>
-                <ui-input [(value)]="zip" placeholder="10001" />
+                <ui-input
+                  [formField]="checkout.shipping.zip"
+                  placeholder="10001"
+                />
               </view>
             </view>
             <view class="flex-col gap-1.5 flex">
               <ui-label>Country</ui-label>
-              <ui-select [(value)]="country">
+              <ui-select [formField]="checkout.shipping.country">
                 <ui-select-item value="us" label="United States" />
                 <ui-select-item value="ca" label="Canada" />
                 <ui-select-item value="gb" label="United Kingdom" />
@@ -86,7 +118,7 @@ import { UiSeparator } from '../components/ui/separator';
             <text class="text-[22px] font-bold text-foreground">Payment</text>
             <view class="flex-col gap-2.5 flex">
               <ui-label>Payment Method</ui-label>
-              <ui-radio-group [(value)]="paymentMethod">
+              <ui-radio-group [formField]="checkout.payment.method">
                 <view class="flex-col gap-2 flex">
                   @for (opt of paymentOptions; track opt.value) {
                     <view
@@ -106,23 +138,29 @@ import { UiSeparator } from '../components/ui/separator';
                 </view>
               </ui-radio-group>
             </view>
-            @if (paymentMethod() === 'card') {
+            @if (checkout.payment.method().value() === 'card') {
               <view class="flex-col gap-3 flex">
                 <view class="flex-col gap-1.5 flex">
                   <ui-label>Card Number</ui-label>
                   <ui-input
-                    [(value)]="cardNumber"
+                    [formField]="checkout.payment.cardNumber"
                     placeholder="4242 4242 4242 4242"
                   />
                 </view>
                 <view class="flex-row gap-3 flex">
                   <view class="flex-1 flex-col gap-1.5 flex">
                     <ui-label>Expiry</ui-label>
-                    <ui-input [(value)]="expiry" placeholder="MM/YY" />
+                    <ui-input
+                      [formField]="checkout.payment.expiry"
+                      placeholder="MM/YY"
+                    />
                   </view>
                   <view class="w-24 flex-col gap-1.5 flex">
                     <ui-label>CVV</ui-label>
-                    <ui-input [(value)]="cvv" placeholder="123" />
+                    <ui-input
+                      [formField]="checkout.payment.cvv"
+                      placeholder="123"
+                    />
                   </view>
                 </view>
               </view>
@@ -133,7 +171,7 @@ import { UiSeparator } from '../components/ui/separator';
               nest into), so the label stays a sibling.
             -->
             <view class="flex-row items-center gap-2.5 flex">
-              <ui-checkbox [(checked)]="agreeTerms" />
+              <ui-checkbox [formField]="checkout.payment.agreeTerms" />
               <ui-label>I agree to the Terms of Service</ui-label>
             </view>
           </view>
@@ -197,16 +235,24 @@ import { UiSeparator } from '../components/ui/separator';
 })
 export class App {
   readonly step = signal(1);
-  readonly name = signal('');
-  readonly street = signal('');
-  readonly city = signal('');
-  readonly zip = signal('');
-  readonly country = signal('us');
-  readonly paymentMethod = signal('card');
-  readonly cardNumber = signal('');
-  readonly expiry = signal('');
-  readonly cvv = signal('');
-  readonly agreeTerms = signal(false);
+
+  /** The whole order in one signal, a group of fields for each step. */
+  readonly #order = signal<Checkout>({
+    shipping: { name: '', street: '', city: '', zip: '', country: 'us' },
+    payment: {
+      method: 'card',
+      cardNumber: '',
+      expiry: '',
+      cvv: '',
+      agreeTerms: false,
+    },
+  });
+
+  /**
+   * The order as Signal Forms' field tree: each `[formField]` binds a UI
+   * component to one of its fields, which reads and writes `#order`.
+   */
+  readonly checkout = form(this.#order);
 
   readonly paymentOptions = [
     { value: 'card', label: 'Credit / Debit Card' },
@@ -226,6 +272,10 @@ export class App {
     this.step.update((s) => Math.max(s - 1, 1));
   }
   placeOrder(): void {
-    this.step.set(1);
+    // submit() is where an app sends the order: it runs the action with the
+    // form's value. This one starts the checkout over.
+    void submit(this.checkout, async () => {
+      this.step.set(1);
+    });
   }
 }

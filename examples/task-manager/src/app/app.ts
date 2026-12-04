@@ -1,5 +1,12 @@
 import { Component, computed, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
+import {
+  FormField,
+  form,
+  requiredError,
+  submit,
+  validate,
+} from '@angular/forms/signals';
 import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
 import { UiCheckbox } from '../components/ui/checkbox';
 import {
@@ -41,6 +48,7 @@ type Task = {
   imports: [
     LYNX_ELEMENTS,
     NgTemplateOutlet,
+    FormField,
     UiCheckbox,
     UiTabs,
     UiTabsList,
@@ -68,9 +76,7 @@ type Task = {
         class="flex-row items-center border-b border-border bg-card px-5 pb-4 flex justify-between pt-safe-4"
       >
         <text class="text-[22px] font-bold text-foreground">Tasks</text>
-        <ui-button size="sm" (pressed)="newSheetOpen.set(true)"
-          >+ New
-        </ui-button>
+        <ui-button size="sm" (pressed)="openNew()">+ New </ui-button>
       </view>
 
       <ui-tabs [(value)]="activeTab" class="flex-1 flex-col flex">
@@ -154,11 +160,15 @@ type Task = {
       <view class="flex-col gap-4 p-4 flex">
         <view class="flex-col gap-1.5 flex">
           <ui-label>Title</ui-label>
-          <ui-input [(value)]="newTitle" placeholder="Task title..." />
+          <ui-input
+            [formField]="newTask.title"
+            [error]="titleError()"
+            placeholder="Task title..."
+          />
         </view>
         <view class="flex-col gap-1.5 flex">
           <ui-label>Priority</ui-label>
-          <ui-select [(value)]="newPriority">
+          <ui-select [formField]="newTask.priority">
             <ui-select-item value="high" label="High" />
             <ui-select-item value="medium" label="Medium" />
             <ui-select-item value="low" label="Low" />
@@ -190,10 +200,29 @@ export class App {
   readonly activeTab = signal('all');
   readonly newSheetOpen = signal(false);
   readonly optionsOpen = signal(false);
-  readonly newTitle = signal('');
-  readonly newPriority = signal<Priority>('medium');
   readonly selectedTask = signal<Task | null>(null);
   #nextId = 4;
+
+  /** The New Task sheet's form. A task needs a title. */
+  readonly #draft = signal<Pick<Task, 'title' | 'priority'>>({
+    title: '',
+    priority: 'medium',
+  });
+  readonly newTask = form(this.#draft, (task) => {
+    // Spaces alone aren't a title, so this checks the trimmed text, where
+    // required() would take them.
+    validate(task.title, ({ value }) =>
+      value().trim()
+        ? null
+        : requiredError({ message: 'Give the task a title' }),
+    );
+  });
+
+  /** The title's error, once Add Task has been pressed or the field left. */
+  readonly titleError = computed(() => {
+    const title = this.newTask.title();
+    return title.touched() ? (title.errors()[0]?.message ?? '') : '';
+  });
 
   readonly tasks = signal<Task[]>([
     {
@@ -223,15 +252,27 @@ export class App {
     );
   }
 
+  openNew(): void {
+    // Untouched, so an error left from a sheet that was cancelled doesn't
+    // show before the person types. What they typed stays.
+    this.newTask().reset();
+    this.newSheetOpen.set(true);
+  }
+
   addTask(): void {
-    const title = this.newTitle().trim();
-    if (!title) return;
-    this.tasks.update((list) => [
-      ...list,
-      { id: this.#nextId++, title, done: false, priority: this.newPriority() },
-    ]);
-    this.newTitle.set('');
-    this.newSheetOpen.set(false);
+    // submit() marks every field touched, so the title's error shows, and
+    // adds the task only when the form is valid.
+    void submit(this.newTask, async () => {
+      const { title, priority } = this.#draft();
+      this.tasks.update((list) => [
+        ...list,
+        { id: this.#nextId++, title: title.trim(), done: false, priority },
+      ]);
+      // The next task starts with an empty title, at the priority picked
+      // last.
+      this.#draft.set({ title: '', priority });
+      this.newSheetOpen.set(false);
+    });
   }
 
   openOptions(task: Task): void {

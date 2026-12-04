@@ -1,4 +1,4 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Service, computed, signal } from '@angular/core';
 
 export type Message = {
   id: number;
@@ -11,7 +11,7 @@ export type Message = {
 /**
  * The inbox's messages, shared by the Inbox screens and the tab bar's badge.
  */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class Inbox {
   readonly #messages = signal<Message[]>([
     {

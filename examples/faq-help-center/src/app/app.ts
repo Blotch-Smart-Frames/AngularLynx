@@ -1,4 +1,5 @@
 import { Component, computed, signal } from '@angular/core';
+import { FormField, form, submit } from '@angular/forms/signals';
 import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
 import {
   UiAccordion,
@@ -30,6 +31,7 @@ type FaqCategory = { title: string; items: FaqItem[] };
   selector: 'app-root',
   imports: [
     LYNX_ELEMENTS,
+    FormField,
     UiAccordion,
     UiAccordionItem,
     UiAccordionTrigger,
@@ -125,14 +127,14 @@ type FaqCategory = { title: string; items: FaqItem[] };
         <view class="flex-col gap-1.5 flex">
           <ui-label>Subject</ui-label>
           <ui-input
-            [(value)]="subject"
+            [formField]="contact.subject"
             placeholder="Brief description of your issue"
           />
         </view>
         <view class="flex-col gap-1.5 flex">
           <ui-label>Message</ui-label>
           <ui-textarea
-            [(value)]="message"
+            [formField]="contact.message"
             placeholder="Describe your issue in detail..."
           />
         </view>
@@ -149,8 +151,10 @@ type FaqCategory = { title: string; items: FaqItem[] };
 export class App {
   readonly query = signal('');
   readonly contactOpen = signal(false);
-  readonly subject = signal('');
-  readonly message = signal('');
+
+  /** The Contact Support dialog's form. */
+  readonly #draft = signal({ subject: '', message: '' });
+  readonly contact = form(this.#draft);
 
   readonly categories: FaqCategory[] = [
     {
@@ -214,8 +218,11 @@ export class App {
   });
 
   sendMessage(): void {
-    this.subject.set('');
-    this.message.set('');
-    this.contactOpen.set(false);
+    // submit() is where an app sends the message. This one empties the
+    // form for the next one, and closes the dialog.
+    void submit(this.contact, async () => {
+      this.contact().reset({ subject: '', message: '' });
+      this.contactOpen.set(false);
+    });
   }
 }

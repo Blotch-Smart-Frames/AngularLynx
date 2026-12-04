@@ -11,13 +11,13 @@ import {
   DestroyRef,
   effect,
   inject,
-  Injectable,
+  Service,
   signal,
   untracked,
 } from '@angular/core';
 import { LynxAppState } from '@blotch/angular-lynx';
 
-@Injectable({ providedIn: 'root' })
+@Service()
 export class Clock {
   readonly #now = signal(new Date());
   readonly now = this.#now.asReadonly();

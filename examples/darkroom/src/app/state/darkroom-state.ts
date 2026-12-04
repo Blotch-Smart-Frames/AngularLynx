@@ -1,4 +1,11 @@
-import { Injectable, computed, effect, inject, signal } from '@angular/core';
+import {
+  Service,
+  computed,
+  effect,
+  inject,
+  linkedSignal,
+  signal,
+} from '@angular/core';
 import { LynxLocalStorage } from '@blotch/angular-lynx';
 import { type Look, LOOKS, lookById } from '../develop/looks';
 import { type Photo, ROLL } from '../develop/photos';
@@ -32,7 +39,7 @@ const KEY = 'darkroom.v1';
  * megabytes, too many for key-value storage, and the photo is still in their
  * library to pick again.
  */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class DarkroomState {
   readonly #storage = inject(LynxLocalStorage);
 
@@ -48,13 +55,23 @@ export class DarkroomState {
   );
 
   readonly #developments = signal<Record<string, Development>>({});
-  /** The current photo's development: its saved one, or its roll's look. */
-  readonly development = computed<Development>(
+  /**
+   * The current photo's development: its saved one, or its roll's look.
+   * Setting it saves it under the photo on the easel (linkedSignal's `set`
+   * option), so it's there again when the strip comes back to this photo.
+   */
+  readonly development = linkedSignal<Development>(
     () =>
       this.#developments()[this.photoId()] ?? {
         look: this.photo().look,
         adjustments: NEUTRAL,
       },
+    {
+      set: (development) => {
+        const id = this.photoId();
+        this.#developments.update((all) => ({ ...all, [id]: development }));
+      },
+    },
   );
   readonly look = computed<Look>(() => lookById(this.development().look));
   readonly adjustments = computed(() => this.development().adjustments);
@@ -109,13 +126,16 @@ export class DarkroomState {
   }
 
   setLook(look: Look): void {
-    this.#update({ ...this.development(), look: look.id });
+    this.development.update((development) => ({
+      ...development,
+      look: look.id,
+    }));
   }
 
   adjust(key: AdjustmentKey, value: number): void {
     const development = this.development();
     if (development.adjustments[key] === value) return;
-    this.#update({
+    this.development.set({
       ...development,
       adjustments: { ...development.adjustments, [key]: value },
     });
@@ -159,16 +179,14 @@ export class DarkroomState {
   }
 
   applyRecipe(recipe: Recipe): void {
-    this.#update({ look: recipe.look, adjustments: recipe.adjustments });
+    this.development.set({
+      look: recipe.look,
+      adjustments: recipe.adjustments,
+    });
   }
 
   removeRecipe(recipe: Recipe): void {
     this.recipes.update((recipes) => recipes.filter((r) => r !== recipe));
-  }
-
-  #update(development: Development): void {
-    const id = this.photoId();
-    this.#developments.update((all) => ({ ...all, [id]: development }));
   }
 
   async #restore(): Promise<void> {

@@ -1,5 +1,5 @@
-import { Component, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { Component, computed, inject, input, signal } from '@angular/core';
+import { Router } from '@angular/router';
 import {
   LYNX_ELEMENTS,
   LynxAccessibilitySettings,
@@ -236,13 +236,13 @@ export class NotesScreen {
 export class NoteScreen {
   protected readonly lastAction = signal('none');
 
+  /** The route's `:id`, bound by `withComponentInputBinding()`. */
+  readonly id = input.required<string>();
+
   /** The note the route's `:id` names. */
-  protected readonly note = signal(
-    NOTES.find(
-      (note) =>
-        note.id === Number(inject(ActivatedRoute).snapshot.paramMap.get('id')),
-    ) ?? NOTES[0],
-  ).asReadonly();
+  protected readonly note = computed(
+    () => NOTES.find((note) => note.id === Number(this.id())) ?? NOTES[0],
+  );
 
   protected readonly paragraphs = Array.from(
     { length: 8 },

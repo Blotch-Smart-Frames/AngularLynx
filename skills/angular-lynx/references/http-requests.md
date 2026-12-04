@@ -262,10 +262,10 @@ export(): void {
 `LynxShareTarget` puts the app in other apps' share sheets ("Share to …") and hands over what the person shares. It's opt-in: set `"shareTarget": { "mimeTypes": [...] }` in the build target's options (`text/plain`, `text/uri-list`, `image/*`, `video/*`, `application/pdf`, ...). Register the handler somewhere created as the app starts, such as a root service, so the share that starts the app reaches it:
 
 ```typescript
-import { Injectable, inject, signal } from '@angular/core';
+import { Service, inject, signal } from '@angular/core';
 import { LynxShareTarget, type ReceivedShare } from '@blotch/angular-lynx';
 
-@Injectable({ providedIn: 'root' })
+@Service()
 export class Inbox {
   readonly items = signal<readonly ReceivedShare[]>([]);
 
@@ -276,8 +276,8 @@ export class Inbox {
   }
 }
 
-// providedIn: 'root' makes Inbox only when something injects it: the root
-// component does, so the handler is there as the app starts.
+// A service is made only when something injects it: the root component
+// injects Inbox, so the handler is there as the app starts.
 export class App {
   readonly #inbox = inject(Inbox);
 }

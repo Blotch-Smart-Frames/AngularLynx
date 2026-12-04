@@ -89,7 +89,6 @@ const expectedNull = (el: unknown): Pick<QueryRow, 'state' | 'detail'> =>
 @Component({
   selector: 'app-query-selector-demo',
   hostDirectives: [ScreenHost],
-  standalone: true,
   imports: [
     LYNX_ELEMENTS,
     DemoScreen,

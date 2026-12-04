@@ -72,7 +72,6 @@ const LANGUAGES: readonly Language[] = [
 @Component({
   selector: 'app-i18n-demo',
   hostDirectives: [ScreenHost],
-  standalone: true,
   imports: [
     LYNX_ELEMENTS,
     DemoScreen,

@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Service, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import {
   API,
@@ -20,7 +20,7 @@ export const ON_VIEW: Filters = { currently_on_view: 1, highlight: 1 };
  * loaded, so a work's screen draws its picture and title at once, from the
  * list that opened it, while its whole record loads.
  */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class Museum {
   readonly #http = inject(HttpClient);
   readonly #known = new Map<number, Artwork>();

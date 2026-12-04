@@ -12,7 +12,7 @@ Built with the [UI components](/dolan/): [Tabs](/dolan/tabs), [Checkbox](/dolan/
 - **One template, three lists** — a single `<ng-template #taskList>` renders every tab's list through `*ngTemplateOutlet`.
 - **Completing a task** — the Checkbox's `(checkedChange)` flips `done`, and class bindings strike the title through.
 - **Priority badges** — `priorityVariant()` maps high, medium and low to the Badge's `destructive`, `default` and `secondary` variants.
-- **Adding and deleting** — + New opens a Sheet with an Input and a Select. A long press, `(bindlongpress)`, opens an Action Sheet with Delete.
+- **Adding and deleting** — + New opens a Sheet with an Input and a Select, a Signal Form bound with `[formField]`. Add Task goes through `submit()`, which shows an error under an empty title rather than adding the task. A long press, `(bindlongpress)`, opens an Action Sheet with Delete.
 
 ## Related
 

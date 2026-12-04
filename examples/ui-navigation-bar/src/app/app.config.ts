@@ -2,6 +2,7 @@ import {
   type ApplicationConfig,
   provideZonelessChangeDetection,
 } from '@angular/core';
+import { withComponentInputBinding } from '@angular/router';
 import { provideRenderer, provideRouter } from '@blotch/angular-lynx';
 import { routes } from './app.routes';
 import {
@@ -34,7 +35,8 @@ export const appConfig: ApplicationConfig = {
     provideRenderer(),
     // provideRouter from @blotch/angular-lynx, not @angular/router: it keeps
     // the history in memory, which the navigation bar's Back button goes
-    // back through.
-    provideRouter(routes),
+    // back through. withComponentInputBinding() hands the note screen the
+    // route's :id as an input.
+    provideRouter(routes, withComponentInputBinding()),
   ],
 };

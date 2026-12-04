@@ -214,7 +214,7 @@ import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
   \`,
 })
 export class App {
-  title = signal('${projectName}');
+  protected readonly title = signal('${projectName}');
 }
 `;
     if (tree.exists(newPath)) {

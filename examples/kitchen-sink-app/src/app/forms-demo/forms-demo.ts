@@ -13,10 +13,15 @@ import { UiText } from '../../components/ui/typography';
 import { DemoScreen } from '../demo-screen/demo-screen';
 import { ScreenHost } from '../screen-host';
 
+/**
+ * Reactive forms on purpose. Signal Forms are Angular 22's first choice for
+ * a new form, and examples/forms shows them; this screen is the examples'
+ * one reactive form, with what's particular to it: `disable()`/`enable()`
+ * taking a field's keyboard away, and `dirty`/`touched` on the group.
+ */
 @Component({
   selector: 'app-forms-demo',
   hostDirectives: [ScreenHost],
-  standalone: true,
   imports: [
     LYNX_ELEMENTS,
     ReactiveFormsModule,

@@ -1,4 +1,11 @@
 import { Component, computed, signal } from '@angular/core';
+import {
+  FormField,
+  form,
+  requiredError,
+  submit,
+  validate,
+} from '@angular/forms/signals';
 import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
 import { UiAvatar } from '../components/ui/avatar';
 import { UiInput } from '../components/ui/input';
@@ -27,10 +34,16 @@ type Contact = {
   email: string;
 };
 
+/** What the New Contact dialog collects: a contact before it has an id. */
+type ContactFields = Omit<Contact, 'id'>;
+
+const NO_CONTACT: ContactFields = { name: '', phone: '', email: '' };
+
 @Component({
   selector: 'app-root',
   imports: [
     LYNX_ELEMENTS,
+    FormField,
     UiAvatar,
     UiInput,
     UiSeparator,
@@ -161,15 +174,22 @@ type Contact = {
       <view class="flex-col gap-3.5 p-4 flex">
         <view class="flex-col gap-1.5 flex">
           <ui-label>Name</ui-label>
-          <ui-input [(value)]="newName" placeholder="Full name" />
+          <ui-input
+            [formField]="newContact.name"
+            [error]="nameError()"
+            placeholder="Full name"
+          />
         </view>
         <view class="flex-col gap-1.5 flex">
           <ui-label>Phone</ui-label>
-          <ui-input [(value)]="newPhone" placeholder="+1 555 0100" />
+          <ui-input [formField]="newContact.phone" placeholder="+1 555 0100" />
         </view>
         <view class="flex-col gap-1.5 flex">
           <ui-label>Email</ui-label>
-          <ui-input [(value)]="newEmail" placeholder="name@example.com" />
+          <ui-input
+            [formField]="newContact.email"
+            placeholder="name@example.com"
+          />
         </view>
       </view>
       <ui-dialog-footer>
@@ -209,10 +229,23 @@ export class App {
   readonly addOpen = signal(false);
   readonly deleteOpen = signal(false);
   readonly selected = signal<Contact | null>(null);
-  readonly newName = signal('');
-  readonly newPhone = signal('');
-  readonly newEmail = signal('');
   #nextId = 6;
+
+  /** The New Contact dialog's form. A contact needs a name. */
+  readonly #draft = signal<ContactFields>(NO_CONTACT);
+  readonly newContact = form(this.#draft, (contact) => {
+    // Spaces alone aren't a name, so this checks the trimmed text, where
+    // required() would take them.
+    validate(contact.name, ({ value }) =>
+      value().trim() ? null : requiredError({ message: 'Enter a name' }),
+    );
+  });
+
+  /** The name's error, once Save has been pressed or the field left. */
+  readonly nameError = computed(() => {
+    const name = this.newContact.name();
+    return name.touched() ? (name.errors()[0]?.message ?? '') : '';
+  });
 
   readonly contacts = signal<Contact[]>([
     {
@@ -286,25 +319,22 @@ export class App {
   }
 
   openAdd(): void {
-    this.newName.set('');
-    this.newPhone.set('');
-    this.newEmail.set('');
+    // Empty, and untouched, so no error shows before the person types.
+    this.newContact().reset(NO_CONTACT);
     this.addOpen.set(true);
   }
 
   addContact(): void {
-    const name = this.newName().trim();
-    if (!name) return;
-    this.contacts.update((list) => [
-      ...list,
-      {
-        id: this.#nextId++,
-        name,
-        phone: this.newPhone(),
-        email: this.newEmail(),
-      },
-    ]);
-    this.addOpen.set(false);
+    // submit() marks every field touched, so the name's error shows, and
+    // adds the contact only when the form is valid.
+    void submit(this.newContact, async () => {
+      const { name, phone, email } = this.#draft();
+      this.contacts.update((list) => [
+        ...list,
+        { id: this.#nextId++, name: name.trim(), phone, email },
+      ]);
+      this.addOpen.set(false);
+    });
   }
 
   confirmDelete(): void {

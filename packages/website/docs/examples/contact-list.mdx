@@ -12,6 +12,7 @@ Built with the [UI components](/dolan/): [Avatar](/dolan/avatar), [Input](/dolan
 - **Sticky section headers** — each letter header uses `sticky top-0` and is a direct child of the `<scroll-view>`. [Lynx](/guide/glossary#lynx) applies `position: sticky` only there. See [`<scroll-view>`](/api/elements/scroll-view).
 - **Initials avatars** — an Avatar shows the initials from `initials()` when there's no photo.
 - **Dialogs to view, add and delete** — tapping a contact opens a Dialog. Its Delete button hands off to an Alert Dialog to confirm.
+- **A Signal Form to add one** — the New Contact dialog's fields bind with `[formField]`. A `validate()` rule asks for a name (spaces alone don't count), and Save goes through `submit()`, which shows the error under the field rather than adding a nameless contact.
 - **An empty state** — an Empty State shows when no contacts match.
 
 ## Related

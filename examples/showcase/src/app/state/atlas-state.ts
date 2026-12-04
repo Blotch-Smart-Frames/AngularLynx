@@ -1,4 +1,4 @@
-import { Injectable, computed, effect, inject, signal } from '@angular/core';
+import { Service, computed, effect, inject, signal } from '@angular/core';
 import { LynxLocalStorage, LynxTheme } from '@blotch/angular-lynx';
 import { GEMS, type Cut, gemById, rgbChannels } from '../data/gems';
 import { type Lot, lotsAt } from '../data/lots';
@@ -19,7 +19,7 @@ const KEY = 'facet.atlas';
  * What the visitor has chosen, shared by every screen and kept on the device:
  * the stone on the plate, its cut, the light, and the lots in the collection.
  */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class AtlasState {
   readonly #storage = inject(LynxLocalStorage);
   readonly #theme = inject(LynxTheme);

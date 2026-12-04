@@ -149,7 +149,7 @@ async endRun() {
 With `permissions.locationAlways` on, `watchRegion()` calls back with `enter` as the phone comes into a circle, and `exit` as it leaves, with the app open or in the background. The phones watch areas themselves, sparing the battery, so there's no watch to keep going:
 
 ```typescript
-@Injectable({ providedIn: 'root' })
+@Service()
 export class ShopArrival {
   readonly #atShop = signal(false);
   readonly atShop = this.#atShop.asReadonly();

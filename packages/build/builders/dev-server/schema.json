@@ -13,7 +13,7 @@
     },
     "port": {
       "type": "number",
-      "description": "The port to serve on. Overrides `server.port` in lynx.config.ts."
+      "description": "The port to serve on. Overrides `server.port` in lynx.config.ts. The PORT environment variable, when it's a number, overrides this, as in Angular's dev server."
     },
     "host": {
       "type": "string",

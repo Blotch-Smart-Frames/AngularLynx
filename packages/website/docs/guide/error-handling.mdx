@@ -28,10 +28,10 @@ AngularLynx also installs global `onerror` and `onunhandledrejection` handlers. 
 Extend `LynxErrorHandler` and call `super` to keep the default behavior:
 
 ```typescript title="src/app/app-error-handler.ts"
-import { inject, Injectable } from '@angular/core';
+import { inject, Service } from '@angular/core';
 import { LynxErrorHandler, LynxLogger } from '@blotch/angular-lynx';
 
-@Injectable()
+@Service({ autoProvided: false })
 export class AppErrorHandler extends LynxErrorHandler {
   readonly #logger = inject(LynxLogger);
 
@@ -180,16 +180,16 @@ Angular passes caught errors to the app's `ErrorHandler` too, through its `onVie
 To act on caught errors yourself, override `onViewError()`:
 
 ```typescript title="src/app/app-error-handler.ts"
-import { type ErrorDetails, inject, Injectable, signal } from '@angular/core';
+import { type ErrorDetails, inject, Service, signal } from '@angular/core';
 import { LynxErrorHandler } from '@blotch/angular-lynx';
 
 /** Messages of errors that boundaries caught, newest first. */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class CaughtErrors {
   readonly messages = signal<readonly string[]>([]);
 }
 
-@Injectable()
+@Service({ autoProvided: false })
 export class AppErrorHandler extends LynxErrorHandler {
   readonly #caught = inject(CaughtErrors);
 

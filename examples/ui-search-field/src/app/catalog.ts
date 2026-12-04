@@ -1,4 +1,4 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Service, computed, signal } from '@angular/core';
 
 export type Album = {
   readonly id: number;
@@ -44,7 +44,7 @@ export const SUGGESTIONS = ['Ada North', 'Night', 'Harbor', 'Moons'];
  * The search, shared by the dock's field, which edits it, and the search
  * screen, which shows what it finds.
  */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class Catalog {
   readonly query = signal('');
   /** What the keyboard's Search key last searched for. */

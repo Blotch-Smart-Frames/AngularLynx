@@ -331,7 +331,11 @@ export const createRspeedy = async ({
   config?: string;
   environment?: string[];
   /** Dev server settings that override lynx.config.ts's `server`. */
-  server?: { readonly port?: number; readonly host?: string };
+  server?: {
+    readonly port?: number;
+    readonly strictPort?: boolean;
+    readonly host?: string;
+  };
   /** Folders whose changes never rebuild (see {@link pluginIgnoreWatch}). */
   watchIgnore?: readonly string[];
 }): Promise<RspeedyInstance> => {
@@ -370,10 +374,17 @@ export const createRspeedy = async ({
   if (source.entry === undefined && typeof browser === 'string') {
     source.entry = path.join(angularCli.workspaceRoot, browser);
   }
-  if (server?.port !== undefined || server?.host !== undefined) {
+  if (
+    server?.port !== undefined ||
+    server?.strictPort !== undefined ||
+    server?.host !== undefined
+  ) {
     content['server'] = {
       ...(content['server'] as object | undefined),
       ...(server.port !== undefined && { port: server.port }),
+      ...(server.strictPort !== undefined && {
+        strictPort: server.strictPort,
+      }),
       ...(server.host !== undefined && { host: server.host }),
     };
   }

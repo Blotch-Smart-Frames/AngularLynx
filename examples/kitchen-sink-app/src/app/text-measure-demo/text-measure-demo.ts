@@ -17,7 +17,6 @@ import { ScreenHost } from '../screen-host';
 @Component({
   selector: 'app-text-measure-demo',
   hostDirectives: [ScreenHost],
-  standalone: true,
   imports: [
     LYNX_ELEMENTS,
     DemoScreen,

@@ -32,7 +32,6 @@ import { ScreenHost } from '../screen-host';
 @Component({
   selector: 'app-events-demo',
   hostDirectives: [ScreenHost],
-  standalone: true,
   imports: [
     LYNX_ELEMENTS,
     DemoScreen,

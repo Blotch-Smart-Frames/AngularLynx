@@ -1,4 +1,4 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Service, computed, signal } from '@angular/core';
 import { BODIES, type BodyId, bodyById } from '../sky/bodies';
 
 const DAY_MS = 86_400_000;
@@ -7,7 +7,7 @@ const DAY_MS = 86_400_000;
  * What the orrery shows: the moment (the dial), and the body flown in to,
  * if any. Everything else (positions, figures, labels) derives from these.
  */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class OrreryState {
   /** Today, when the app opened: the dial's verdigris mark. */
   readonly today = Date.now();

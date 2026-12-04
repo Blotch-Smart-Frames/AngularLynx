@@ -744,6 +744,15 @@ describe('NODE_ENV', () => {
 });
 
 describe('dev-server builder', () => {
+  // A PORT in the shell that runs the tests would win over every port these
+  // tests pass, so each starts without one; the PORT tests set their own.
+  beforeEach(() => {
+    vi.stubEnv('PORT', '');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   const serve = async (
     options: Parameters<typeof runDevServer>[0],
     buildTargets?: Record<string, Record<string, unknown>>,
@@ -874,6 +883,36 @@ describe('dev-server builder', () => {
       port: 4300,
       host: '127.0.0.1',
       base: '/app',
+    });
+  });
+
+  describe('the PORT environment variable', () => {
+    it('serves on it ahead of --port and lynx.config.ts, as Angular CLI 22 does, and says so', async () => {
+      vi.stubEnv('PORT', '4400');
+      const { raw, passedConfig } = await serve({ port: 4300 }, undefined, {
+        server: { port: 3000 },
+      });
+      expect(passedConfig()['server']).toEqual({
+        port: 4400,
+        strictPort: true,
+      });
+      expect(raw.logger.info).toHaveBeenCalledWith(
+        'Environment variable "PORT" detected. Using port 4400.',
+      );
+    });
+
+    it('lets the system pick the port for PORT=0, as Angular does', async () => {
+      vi.stubEnv('PORT', '0');
+      const { passedConfig } = await serve({ port: 4300 });
+      expect(passedConfig()['server']).toEqual({ port: 0 });
+    });
+
+    it('ignores one that is empty or not a number', async () => {
+      for (const value of ['', 'auto']) {
+        vi.stubEnv('PORT', value);
+        const { passedConfig } = await serve({ port: 4300 });
+        expect(passedConfig()['server']).toEqual({ port: 4300 });
+      }
     });
   });
 

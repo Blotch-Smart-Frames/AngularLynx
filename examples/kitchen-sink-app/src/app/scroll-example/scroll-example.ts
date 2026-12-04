@@ -150,7 +150,6 @@ const ACTIVITIES: readonly Activity[] = [
 @Component({
   selector: 'app-scroll-example',
   hostDirectives: [ScreenHost],
-  standalone: true,
   imports: [LYNX_ELEMENTS, UiText, UiBadge, UiCard, UiIcon],
   template: `
     <view class="h-full w-full flex-col bg-background flex">

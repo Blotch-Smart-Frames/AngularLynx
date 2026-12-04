@@ -3,7 +3,6 @@ import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
 
 @Component({
   selector: 'app-heavy',
-  standalone: true,
   imports: [LYNX_ELEMENTS],
   template: `
     <view class="loaded">

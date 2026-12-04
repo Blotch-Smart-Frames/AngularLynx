@@ -1,6 +1,14 @@
 import { UpperCasePipe } from '@angular/common';
 import { httpResource } from '@angular/common/http';
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  debounced,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   LYNX_ELEMENTS,
@@ -277,23 +285,33 @@ export class Search {
     'estimated-main-axis-size-px': BAY_HEIGHT[bay.kind],
   });
 
-  #debounce: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * What's typed, once typing has paused for `DEBOUNCE_MS`. The search key,
+   * a department and Clear don't wait for it: each calls `run()` at once, and
+   * when the pause then ends on the same words, `run()` finds the search
+   * already running and leaves it.
+   */
+  readonly #typed = debounced(this.query, DEBOUNCE_MS);
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => clearTimeout(this.#debounce));
+    // Each pause in typing runs the search. The status, not the value, is
+    // what's read: it turns 'resolved' at every pause, even one that lands on
+    // the words of the pause before (typed on, then deleted back), after the
+    // search key ran the longer words in between. `run()` reads the query
+    // and the department untracked, or each keystroke would run it at once.
+    effect(() => {
+      if (this.#typed.status() === 'resolved') untracked(() => this.run());
+    });
   }
 
   protected typed(event: LynxEvent<{ value: string }>): void {
     this.query.set(event.detail.value);
-    clearTimeout(this.#debounce);
-    this.#debounce = setTimeout(() => this.run(), DEBOUNCE_MS);
   }
 
   /**
    * Runs the search as it stands: the words typed and the department.
    */
   protected run(): void {
-    clearTimeout(this.#debounce);
     const words = this.query().trim();
     const department = this.department();
     const filters: Filters | null =

@@ -20,7 +20,7 @@ import {
 } from '@angular/core';
 import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
 import { describe, expect, it } from 'vitest';
-import { render, waitForUpdate } from './index.js';
+import { cleanup, render, waitForUpdate } from './index.js';
 
 /**
  * Gives its element a static block, as the build plugin does to a subtree
@@ -61,13 +61,6 @@ class Host {
 type Queryable = { querySelector(selector: string): unknown };
 type Wrapper = { element: unknown };
 
-/**
- * The first test's wrapper for the block's `<text>`, kept so it can't be
- * collected before the second test looks its id up, as a wrapper that
- * something still holds (a test's own variable, an Angular view) isn't.
- */
-let earlier: Wrapper | undefined;
-
 const findFolded = async () => {
   const result = await render(Host);
   const host = result.componentRef.location.nativeElement as Queryable;
@@ -76,16 +69,20 @@ const findFolded = async () => {
   return { ...result, folded };
 };
 
-describe('an element found in a test after one whose element had its id', () => {
-  it('finds the first test its own element', async () => {
-    const { container, folded } = await findFolded();
-    earlier = folded;
-    expect(container.querySelector('.folded')).toBe(folded.element);
-  });
+describe('an element found after a reset that reused its id', () => {
+  it('is the new element, not the one the id named before the reset', async () => {
+    // What the auto-cleanup does between two tests, in one test, so it
+    // doesn't depend on another test having run. The first wrapper is kept,
+    // so it can't be collected before the id is looked up again.
+    const first = await findFolded();
+    const earlier = first.folded;
+    const earlierId = __GetElementUniqueID(earlier.element as never);
+    cleanup();
+    (globalThis as any).lynxTestingEnv.reset();
 
-  it('finds the second test its own element, not the first test’s', async () => {
     const { container, componentRef, folded } = await findFolded();
-    expect(earlier).toBeDefined();
+    // The new tree gave the new element the old one's id.
+    expect(__GetElementUniqueID(folded.element as never)).toBe(earlierId);
     expect(folded).not.toBe(earlier);
     expect(container.querySelector('.folded')).toBe(folded.element);
 

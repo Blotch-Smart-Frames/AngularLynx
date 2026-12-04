@@ -6,7 +6,7 @@
 // remove, and the invoke/animate/nextSibling/querySelector wrappers.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ElementRef } from '../types/lynx';
-import { LynxElement } from './lynx-element';
+import { LynxElement, markTreeFlushed, needsTreeFlush } from './lynx-element';
 
 type Fake = { id: number };
 
@@ -582,5 +582,154 @@ describe('LynxElement #doRemove animation-cancel and orphan paths', () => {
     ]);
 
     (globalThis.__GetParent as ReturnType<typeof vi.fn>).mockReset();
+  });
+});
+
+// The renderer empties the element a component is rendered into with it
+// (see LynxRenderer.selectRootElement), as the web's `textContent = ''` does.
+describe('LynxElement removeChildren', () => {
+  beforeEach(() => {
+    installFakes();
+    // What a wrapper querySelector() made asks for its tag.
+    vi.stubGlobal(
+      '__GetTag',
+      vi.fn(() => 'view'),
+    );
+  });
+
+  it('removes each child', () => {
+    const parent = new LynxElement(makeRef() as unknown as ElementRef);
+    const first = new LynxElement(makeRef() as unknown as ElementRef);
+    const second = new LynxElement(makeRef() as unknown as ElementRef);
+    parent.appendChild(first);
+    parent.appendChild(second);
+    const removeFirst = vi.spyOn(first, 'remove');
+    const removeSecond = vi.spyOn(second, 'remove');
+
+    parent.removeChildren();
+
+    expect(removeFirst).toHaveBeenCalledTimes(1);
+    expect(removeSecond).toHaveBeenCalledTimes(1);
+    LynxElement.commitPendingRemovals();
+  });
+
+  it('removes a list-like parent’s virtual children too', () => {
+    const parent = new LynxElement(makeRef() as unknown as ElementRef);
+    const item = new LynxElement(makeRef() as unknown as ElementRef);
+    vi.spyOn(parent, 'virtualChildren').mockReturnValue([item]);
+    const remove = vi.spyOn(item, 'remove').mockImplementation(() => {});
+
+    parent.removeChildren();
+
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing for an element without children', () => {
+    const parent = new LynxElement(makeRef() as unknown as ElementRef);
+    expect(() => parent.removeChildren()).not.toThrow();
+  });
+
+  // adoptVirtualChild queued its detachment from here already, and remove()
+  // would take it out of the list.
+  it('leaves a child a list took this cycle', () => {
+    const parent = new LynxElement(makeRef() as unknown as ElementRef);
+    const list = new LynxElement(makeRef() as unknown as ElementRef);
+    const item = new LynxElement(makeRef() as unknown as ElementRef);
+    parent.appendChild(item);
+    item._virtualParent = list;
+    const remove = vi.spyOn(item, 'remove');
+
+    parent.removeChildren();
+
+    expect(remove).not.toHaveBeenCalled();
+    item._virtualParent = null;
+  });
+
+  // A static block's elements, which no LynxElement stands for.
+  it('takes out the native children no child stands for', () => {
+    const parentRef = makeRef();
+    const parent = new LynxElement(parentRef as unknown as ElementRef);
+    const child = new LynxElement(makeRef() as unknown as ElementRef);
+    const item = new LynxElement(makeRef() as unknown as ElementRef);
+    const stranger = new LynxElement(makeRef() as unknown as ElementRef);
+    parent.appendChild(child);
+    item._virtualParent = parent;
+    const blockBuilt = makeRef();
+    const native = [child.element, item.element, stranger.element, blockBuilt];
+    vi.mocked(__FirstElement).mockReturnValueOnce(native[0]);
+    vi.mocked(__NextElement).mockImplementation(
+      (at) => native[native.indexOf(at) + 1] ?? null,
+    );
+    vi.spyOn(child, 'remove').mockImplementation(() => {});
+
+    parent.removeChildren();
+
+    expect(vi.mocked(__RemoveElement).mock.calls).toEqual([
+      [parentRef, stranger.element],
+      [parentRef, blockBuilt],
+    ]);
+    item._virtualParent = null;
+  });
+
+  // An app's own selectRootElement() call may write nothing else, and the
+  // next event's flush looks for one (see nativeWriteEpoch).
+  it('counts each native child it takes out as a write', () => {
+    const parent = new LynxElement(makeRef() as unknown as ElementRef);
+    const blockBuilt = makeRef();
+    markTreeFlushed();
+    expect(needsTreeFlush()).toBe(false);
+    vi.mocked(__FirstElement).mockReturnValueOnce(blockBuilt);
+
+    parent.removeChildren();
+
+    expect(needsTreeFlush()).toBe(true);
+  });
+
+  // A static block's <text> draws its one string as its own `text`
+  // attribute (static-block.ts's foldsText), and querySelector()'s wrapper
+  // for it knows no tag.
+  it('empties a <text> of the text it draws as its own attribute', () => {
+    const ref = makeRef();
+    const folded = new LynxElement(ref as unknown as ElementRef);
+    vi.mocked(__GetTag).mockReturnValue('text');
+
+    folded.removeChildren();
+
+    expect(__SetAttribute).toHaveBeenCalledWith(ref, 'text', '');
+  });
+
+  // Its run went with the rest, and takes the attribute when its removal
+  // is committed (see #folded).
+  it('leaves the text of a <text> with children to their removal', () => {
+    const ref = makeRef();
+    const text = new LynxElement(ref as unknown as ElementRef);
+    text.tagName = 'text';
+    text.appendChild(new LynxElement(makeRef() as unknown as ElementRef));
+
+    text.removeChildren();
+
+    expect(__SetAttribute).not.toHaveBeenCalledWith(ref, 'text', '');
+    LynxElement.commitPendingRemovals();
+  });
+
+  it('leaves the text attribute of other elements alone', () => {
+    const ref = makeRef();
+    const view = new LynxElement(ref as unknown as ElementRef);
+    view.tagName = 'view';
+
+    view.removeChildren();
+
+    expect(__SetAttribute).not.toHaveBeenCalledWith(ref, 'text', '');
+  });
+
+  // The testing library's createComponent() specs see the label change.
+  it('forgets a static block, with labels in use or not', () => {
+    const parent = new LynxElement(makeRef() as unknown as ElementRef);
+    parent.setStaticBlock([], '', false);
+    expect(() => parent.removeChildren()).not.toThrow();
+
+    parent.setAttribute('aria-labelledby', 'title');
+    parent.setStaticBlock([], '', false);
+    expect(() => parent.removeChildren()).not.toThrow();
   });
 });

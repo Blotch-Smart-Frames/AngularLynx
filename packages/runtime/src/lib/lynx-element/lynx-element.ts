@@ -5804,6 +5804,82 @@ export class LynxElement implements BaseLynxElement {
   }
 
   /**
+   * @internal Removes every child, as a DOM element's `textContent = ''`
+   * does. The renderer's selectRootElement() empties the element Angular
+   * renders a component into (`createComponent(…, { hostElement })`), as
+   * the web's DomRenderer does. A list's items go too (see virtualChildren),
+   * and so do a lone text and a static block's elements.
+   * Each removal is queued as remove() queues it, for the cycle's flush.
+   */
+  removeChildren(): void {
+    // A lone text drawn as this <text>'s own `text` attribute (see
+    // #loneText) becomes the run it would have been, which then goes with
+    // the rest. Its binding writes that run from here, as Angular's goes on
+    // writing the text node the web took out.
+    if (typeof this.#loneText === 'string') this.#makeLoneRun();
+    for (const child of [
+      ...(this.#children ?? NO_CHILDREN),
+      ...this.virtualChildren(),
+    ]) {
+      // A list took it this cycle (see adoptVirtualChild), which queued its
+      // detachment from here: remove() would take it out of the list.
+      if (child._virtualParent && child._virtualParent !== this) continue;
+      child.remove();
+    }
+    this.#removeNativeOnlyChildren();
+  }
+
+  /**
+   * Takes out the native children no LynxElement stands for: a static
+   * block's (see setStaticBlock), under its root or under an element in the
+   * block, which querySelector() can hand an app, and the text a block's
+   * <text> draws as its own attribute. Nothing else removes them. They go at
+   * once, where a child's removal waits for the cycle's flush,
+   * which nothing is drawn before either.
+   */
+  #removeNativeOnlyChildren(): void {
+    if (this.#staticBlock) {
+      // A recreated element would build them again (see #recreateSubtree).
+      this.#staticBlock = null;
+      if (labelsInUse) LynxElement.#readChanged(this);
+    }
+    let at = __FirstElement(this.element);
+    while (at) {
+      const next = __NextElement(at);
+      const child = LynxElement.#registered(__GetElementUniqueID(at));
+      // Kept: a child whose removal is queued, among them a `<q>`'s marks
+      // and the anonymous <text>s that draw loose text, whose parent is this
+      // one too (see markQuote and #regroup), and an item this list holds.
+      const owned =
+        child !== undefined &&
+        (child.#jsParent === this || child._virtualParent === this);
+      if (!owned) {
+        __RemoveElement(this.element, at);
+        // A write like any other, which the next event's flush and the end
+        // of the cycle look for (see nativeWriteEpoch): an app's own
+        // selectRootElement() call may write nothing else.
+        this.#wrote();
+      }
+      at = next;
+    }
+    // A static block's <text> draws its one string as its own `text`
+    // attribute, with no raw-text under it (static-block.ts's foldsText), as
+    // Lynx for Web's doesn't. A <text> of the app's that does has a run,
+    // which went above with the rest (see #folded), and whose removal is
+    // still queued in #children. A <q> draws its marks as elements of their
+    // own, not as the attribute (see #quoteMarks). A wrapper querySelector()
+    // made knows no tag (see #canonicalFor).
+    if (
+      !__WEB__ &&
+      !this.#children?.length &&
+      !this.#quoteMarks &&
+      (this.tagName || __GetTag(this.element)) === 'text'
+    ) {
+      this.setAttribute('text', '');
+    }
+  }
+
+  /**
    * @internal LynxDocument has just made this element's native element,
    * which has no classes yet: its class changes during change detection can
    * wait for the end of the cycle (see #nativeClasses).

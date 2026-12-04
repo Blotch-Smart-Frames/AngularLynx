@@ -56,6 +56,14 @@ app-chart {
 - **A rewritten tag ties with a class.** A class is more specific than a type selector. So `app-chart { color: red }` ties with `.title { color: blue }` on the same element, and the later rule wins. On the web, the class wins.
 - **`app-root { … }` doesn't match the root component.** Its host is the page. Style it with `page`, or with `:host` in its own styles.
 
+### CSS variables keep their names
+
+**`var(--accent)` in a component's styles stays `--accent` on Lynx.**
+
+- **On the web**, [`provideCssVarNamespacing()`](https://angular.dev/guide/components/styling#namespacing-css-custom-properties) prefixes the CSS variables in component styles with a namespace: the one you pass it, or else the app's `APP_ID`. Two apps on one page with different namespaces then can't overwrite each other's variables.
+- **On Lynx**, the build compiles CSS ahead of time and keeps each variable's name as written. An app has its page to itself, so there's nothing to collide with.
+- **What to write:** leave `provideCssVarNamespacing()` out, since nothing on Lynx applies its namespace. Set and read variables by the names your styles use, in stylesheets and in `[style.--x]` bindings alike.
+
 ## Related
 
 - [CSS on Lynx](/guide/styling/)

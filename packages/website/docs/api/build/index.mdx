@@ -138,7 +138,7 @@ The signing fields name environment variables, so no secret goes in `angular.jso
 | `platform`    | `"ios"` \| `"android"` | —                                 | Also build the app's development build from the build target's native options and open it where `ng build --run` would. It loads from the dev server and updates on every save. Its native build is cached |
 | `device`      | `string`               | A running one, else a new one     | With `platform`, where to open the app: a simulator's, paired iPhone's or virtual device's name, a UDID or an adb serial                                                                                   |
 
-When the port is taken, `ng serve` does what Angular's dev server does, wherever the port came from (`PORT`, `--port`, `lynx.config.ts` or the default): in a terminal it asks whether to use a different port, and otherwise it fails with `Port 3000 is already in use. Use '--port' to specify a different port.` It doesn't move to the next free port as `rspeedy dev` does, so a proxy, script or `adb reverse` set up for the port never silently misses the server. `--port 0` lets the system pick one.
+When the port is taken, `ng serve` does what Angular's dev server does, wherever the port came from (`PORT`, `--port`, `lynx.config.ts` or the default): in a terminal it asks whether to use a different port, and otherwise it fails with `Port 3000 is already in use. Use '--port' to specify a different port.` It doesn't move to the next free port as `rspeedy dev` does, so a proxy, script or `adb reverse` set up for the port never silently misses the server. `PORT=0`, or `--port 0` when `PORT` isn't set, lets the system pick one.
 
 ## unit-test
 

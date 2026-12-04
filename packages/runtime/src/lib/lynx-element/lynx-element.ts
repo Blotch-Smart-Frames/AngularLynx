@@ -5852,7 +5852,13 @@ export class LynxElement implements BaseLynxElement {
       const owned =
         child !== undefined &&
         (child.#jsParent === this || child._virtualParent === this);
-      if (!owned) __RemoveElement(this.element, at);
+      if (!owned) {
+        __RemoveElement(this.element, at);
+        // A write like any other, which the next event's flush and the end
+        // of the cycle look for (see nativeWriteEpoch): an app's own
+        // selectRootElement() call may write nothing else.
+        this.#wrote();
+      }
       at = next;
     }
   }

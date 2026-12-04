@@ -6,7 +6,7 @@
 // remove, and the invoke/animate/nextSibling/querySelector wrappers.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ElementRef } from '../types/lynx';
-import { LynxElement } from './lynx-element';
+import { LynxElement, markTreeFlushed, needsTreeFlush } from './lynx-element';
 
 type Fake = { id: number };
 
@@ -662,6 +662,20 @@ describe('LynxElement removeChildren', () => {
       [parentRef, blockBuilt],
     ]);
     item._virtualParent = null;
+  });
+
+  // An app's own selectRootElement() call may write nothing else, and the
+  // next event's flush looks for one (see nativeWriteEpoch).
+  it('counts each native child it takes out as a write', () => {
+    const parent = new LynxElement(makeRef() as unknown as ElementRef);
+    const blockBuilt = makeRef();
+    markTreeFlushed();
+    expect(needsTreeFlush()).toBe(false);
+    vi.mocked(__FirstElement).mockReturnValueOnce(blockBuilt);
+
+    parent.removeChildren();
+
+    expect(needsTreeFlush()).toBe(true);
   });
 
   // The testing library's createComponent() specs see the label change.

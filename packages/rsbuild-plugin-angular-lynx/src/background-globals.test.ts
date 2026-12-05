@@ -118,6 +118,18 @@ describe('findModuleLevelMainThreadGlobals', () => {
     ]);
   });
 
+  it("finds one in an object literal method's computed key, which runs as the object is made", () => {
+    expect(
+      find(`
+        const api = {
+          [__CreateView(0)]() { __CreateImage(0); },
+          get [__CreateText(0)]() { return 1; },
+          __GetPageElement() {},
+        };
+      `),
+    ).toEqual(['__CreateView', '__CreateText']);
+  });
+
   it('finds one in the class a class extends, which runs with the class', () => {
     expect(find(`class A extends base(__GetPageElement()) {}`)).toEqual([
       '__GetPageElement',

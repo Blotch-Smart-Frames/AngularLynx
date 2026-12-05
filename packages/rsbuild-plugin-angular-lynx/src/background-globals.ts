@@ -396,6 +396,18 @@ export const findModuleLevelMainThreadGlobals = (
   const found = new Set<string>();
 
   const visit = (node: ts.Node, checked: ReadonlySet<string>): void => {
+    // An object literal's method runs when it's called, but its computed key
+    // is worked out as the object is made. (A class's members are visited
+    // with the class, below.)
+    if (
+      (ts.isMethodDeclaration(node) ||
+        ts.isGetAccessorDeclaration(node) ||
+        ts.isSetAccessorDeclaration(node)) &&
+      ts.isComputedPropertyName(node.name)
+    ) {
+      visit(node.name, checked);
+      return;
+    }
     if (isDeferred(node)) return;
     // A function called where it's defined runs at module level: its
     // arguments, then the defaults of the parameters they leave out, then its

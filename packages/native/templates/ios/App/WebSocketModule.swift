@@ -346,13 +346,15 @@ final class WebSocketModule: NSObject, LynxContextModule {
   private func receive(_ id: Int, _ socket: Socket) {
     socket.connection.receiveMessage { [weak self] content, context, _, error in
       guard let self else { return }
-      if let error {
-        self.end(id, socket) { $0.fail(id, error.localizedDescription) }
-        return
-      }
       let metadata =
         context?.protocolMetadata(definition: NWProtocolWebSocket.definition)
         as? NWProtocolWebSocket.Metadata
+      // A close frame counts even when the connection's error comes with it:
+      // the server did close, with its code and reason.
+      if let error, metadata?.opcode != .close {
+        self.end(id, socket) { $0.fail(id, error.localizedDescription) }
+        return
+      }
       switch metadata?.opcode {
       case .text?:
         self.emit([

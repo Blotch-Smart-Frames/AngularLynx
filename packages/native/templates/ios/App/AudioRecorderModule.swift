@@ -29,9 +29,17 @@ import UIKit
 /// `angularLynxAudioRecorder` global event, carrying the `recording` id
 /// `start` was given: `level` about ten times a second while it records
 /// (`{ level, durationMs }`), `paused` when the system paused it (a phone
-/// call, Siri, or the app going to the background, since it records in the
-/// foreground only), and `ended` once it reached `maxDuration` (`{ clip }`)
-/// or failed (`{ error, message }`).
+/// call, Siri, or the app going to the background), and `ended` once it
+/// reached `maxDuration` (`{ clip }`) or failed (`{ error, message }`).
+///
+/// It pauses as the app goes to the background, where iOS suspends an app
+/// without a background mode. An app whose angular.json sets
+/// `backgroundRecording` has the `audio` mode, which keeps it running while
+/// it records, and the generator takes the pause out (the lines between
+/// `angular-lynx:foreground-recording` and its close), so the recording
+/// goes on there and with the phone locked. iOS shows its recording
+/// indicator meanwhile. `backgroundAudio` writes the same mode for the
+/// player, but leaves the pause in.
 ///
 /// App Store Connect flags an app whose code uses the microphone without
 /// `NSMicrophoneUsageDescription` (ITMS-90683), which the generator writes
@@ -386,7 +394,8 @@ final class AudioRecorderModule: NSObject, LynxContextModule, AVAudioRecorderDel
   }
 
   /// The system pausing the recording: a call or Siri taking the session,
-  /// or the app going to the background, where it may not record.
+  /// or the app going to the background, where it may not record without
+  /// `backgroundRecording`.
   private func watch() {
     let center = NotificationCenter.default
     observers = [
@@ -396,11 +405,14 @@ final class AudioRecorderModule: NSObject, LynxContextModule, AVAudioRecorderDel
         let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)
           .flatMap { AVAudioSession.InterruptionType(rawValue: $0.uintValue) }
         if type == .began { self?.systemPaused() }
-      },
+      }
+    ]
+    // angular-lynx:foreground-recording
+    observers.append(
       center.addObserver(
         forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: notifications
-      ) { [weak self] _ in self?.systemPaused() },
-    ]
+      ) { [weak self] _ in self?.systemPaused() })
+    // /angular-lynx:foreground-recording
   }
 
   private func systemPaused() {

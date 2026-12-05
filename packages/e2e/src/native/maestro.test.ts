@@ -16,6 +16,7 @@ import {
   simulatorFault,
   slowContactsPickerLaunch,
   splitIntoShards,
+  withoutAndroidSdk,
 } from './maestro.ts';
 
 const flow = (file: string, seconds?: number): Flow => ({
@@ -492,5 +493,25 @@ describe('driverMissedApp', () => {
 
   it('finds nothing when the flow has no commands', () => {
     expect(driverMissedApp(outputDir, app, explorer)).toBeUndefined();
+  });
+});
+
+describe('withoutAndroidSdk', () => {
+  it('drops every variable Maestro finds the Android SDK by, and keeps the rest', () => {
+    const env = {
+      ANDROID_HOME: '/sdk',
+      ANDROID_SDK_ROOT: '/sdk',
+      ANDROID_SDK_HOME: '/sdk',
+      ANDROID_SDK: '/sdk',
+      ANDROID: '/sdk',
+      ANDROID_NDK_HOME: '/sdk/ndk',
+      PATH: '/usr/bin',
+    };
+    expect(withoutAndroidSdk(env)).toEqual({
+      ANDROID_NDK_HOME: '/sdk/ndk',
+      PATH: '/usr/bin',
+    });
+    // The environment it was given is left as it was.
+    expect(env.ANDROID_HOME).toBe('/sdk');
   });
 });

@@ -2,6 +2,7 @@
   "import": ["../../cspell.json"],
   "words": [
     "addmedia",
+    "avdmanager",
     "bootstatus",
     "DCIM",
     "devicetypes",

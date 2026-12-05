@@ -2,7 +2,7 @@ import { Component } from '@angular/core';
 import { SafeAreaView, View } from '@ng-native/components';
 
 /**
- * The reference's TabScreenFrame: white under the status bar, the light grey screen below it.
+ * The reference's TabScreenFrame: white under the status bar, the light gray screen below it.
  * The reference pads by the top inset itself; `<safe-area-view>` applies the same inset natively.
  */
 @Component({

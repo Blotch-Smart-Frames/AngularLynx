@@ -9,7 +9,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { capitalize, typeColor, type Pokemon } from '../data/pokemon';
 import { PokemonApi } from '../data/pokemon-api';
 import { PokemonSheetOpener } from '../pages/pokemon-sheet';
-import { FavouriteButton, heartTappedRecently } from './favourite-button';
+import { FavoriteButton, heartTappedRecently } from './favorite-button';
 import { PokemonImage } from './pokemon-image';
 
 /**
@@ -21,7 +21,7 @@ import { PokemonImage } from './pokemon-image';
  */
 @Component({
   selector: 'app-pokemon-item',
-  imports: [FavouriteButton, PokemonImage],
+  imports: [FavoriteButton, PokemonImage],
   schemas: [NO_ERRORS_SCHEMA],
   template: `
     <GridLayout class="cell">
@@ -54,7 +54,7 @@ import { PokemonImage } from './pokemon-image';
           <!-- A component's host element isn't a view NativeScript lays out, so the margin goes
              on a layout around it. -->
           <StackLayout class="heart">
-            <app-favourite-button
+            <app-favorite-button
               [pokemonId]="pokemon().id"
               [size]="20"
               [testID]="'pokemon_tile_heart_' + pokemon().id"
@@ -123,7 +123,7 @@ export class PokemonItem {
   protected readonly detail = injectQuery(() =>
     this.#api.detailQuery(this.pokemon().id),
   );
-  // A favourite has no name until its detail arrives.
+  // A favorite has no name until its detail arrives.
   protected readonly name = computed(() =>
     capitalize(this.pokemon().name || (this.detail.data()?.name ?? '')),
   );

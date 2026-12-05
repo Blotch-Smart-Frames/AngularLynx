@@ -1,7 +1,7 @@
 import { Component, Injectable, inject, input } from '@angular/core';
 import { IonContent, IonSpinner, ModalController } from '@ionic/angular';
 import { injectQuery } from '@tanstack/angular-query-experimental';
-import { FavouriteButton } from '../components/favourite-button';
+import { FavoriteButton } from '../components/favorite-button';
 import { PokemonImage } from '../components/pokemon-image';
 import { capitalize } from '../data/pokemon';
 import { PokemonApi } from '../data/pokemon-api';
@@ -35,14 +35,14 @@ export class PokemonSheetOpener {
  */
 @Component({
   selector: 'app-pokemon-sheet',
-  imports: [FavouriteButton, IonContent, IonSpinner, PokemonImage],
+  imports: [FavoriteButton, IonContent, IonSpinner, PokemonImage],
   template: `
     <ion-content>
       <div class="header">
         <div class="handle"></div>
         @if (pokemon.data()) {
-          <app-favourite-button
-            class="favourite"
+          <app-favorite-button
+            class="favorite"
             [pokemonId]="id()"
             [size]="30"
           />
@@ -113,7 +113,7 @@ export class PokemonSheetOpener {
       margin: 12px auto;
       background-color: #1a1a1a;
     }
-    .favourite {
+    .favorite {
       position: absolute;
       right: 16px;
       top: 11px;

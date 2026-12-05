@@ -255,17 +255,9 @@ class AudioRecorderModule : LynxContextModule {
     @LynxMethod
     fun read(options: ReadableMap?, callback: Callback) {
         handler.post {
-            // Only this module's own recordings: the runtime gives back the uri it
-            // was handed, and the module reads no other file.
-            // Resolving the path can throw too, and the call must answer.
+            // Reading can throw too, and the call must answer.
             val bytes = try {
-                options?.getString("uri", null)
-                    ?.let { Uri.parse(it) }
-                    ?.takeIf { it.scheme == "file" }
-                    ?.path
-                    ?.let { File(it).canonicalFile }
-                    ?.takeIf { it.parentFile == folder().canonicalFile && it.isFile }
-                    ?.readBytes()
+                ownRecording(options)?.takeIf { it.isFile }?.readBytes()
             } catch (_: IOException) {
                 null
             }
@@ -277,7 +269,40 @@ class AudioRecorderModule : LynxContextModule {
         }
     }
 
+    /**
+     * Deletes a stopped recording's file. A file that's already gone, such as
+     * one the system cleared from the cache folder, counts as deleted.
+     */
+    @LynxMethod
+    fun delete(options: ReadableMap?, callback: Callback) {
+        handler.post {
+            val file = try {
+                ownRecording(options)
+            } catch (_: IOException) {
+                null
+            }
+            when {
+                file == null -> callback.invoke(failure(FAILED, "That isn't one of this app's recordings."))
+                file.delete() || !file.exists() -> callback.invoke(JavaOnlyMap())
+                else -> callback.invoke(failure(FAILED, "The recording couldn't be deleted."))
+            }
+        }
+    }
+
     // ─── Helpers ────────────────────────────────────────────────────────────
+
+    /**
+     * The file `options`' uri names, if it's in this module's recordings
+     * folder. The runtime gives back the uri it was handed, and the module
+     * reads and deletes no other file. Resolving the path can throw.
+     */
+    private fun ownRecording(options: ReadableMap?): File? =
+        options?.getString("uri", null)
+            ?.let { Uri.parse(it) }
+            ?.takeIf { it.scheme == "file" }
+            ?.path
+            ?.let { File(it).canonicalFile }
+            ?.takeIf { it.parentFile == folder().canonicalFile }
 
     private fun granted(): Boolean =
         ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) ==

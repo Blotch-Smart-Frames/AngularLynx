@@ -5,7 +5,7 @@ import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
 import { UiBottomSheet } from '../../components/ui/bottom-sheet';
 import { UiSpinner } from '../../components/ui/spinner';
 import placeholder from '../../assets/pokemon-logo.png';
-import { FavouriteButton } from '../components/favourite-button';
+import { FavoriteButton } from '../components/favorite-button';
 import { capitalize, dexNumber } from '../data/pokemon';
 import { PokemonDetails } from '../data/pokemon-details';
 
@@ -18,7 +18,7 @@ import { PokemonDetails } from '../data/pokemon-details';
  */
 @Component({
   selector: 'app-pokemon-sheet',
-  imports: [LYNX_ELEMENTS, UiBottomSheet, UiSpinner, FavouriteButton],
+  imports: [LYNX_ELEMENTS, UiBottomSheet, UiSpinner, FavoriteButton],
   template: `
     <ui-bottom-sheet
       class="rounded-t-[16px] bg-white"
@@ -29,8 +29,8 @@ import { PokemonDetails } from '../data/pokemon-details';
         <!-- The sheet draws its own grabber above this; the original's 52px
              header holds its handle and the heart, 11px from the top. -->
         <view class="header">
-          <app-favourite-button
-            class="favourite"
+          <app-favorite-button
+            class="favorite"
             [pokemonId]="id()"
             [size]="30"
           />
@@ -89,7 +89,7 @@ import { PokemonDetails } from '../data/pokemon-details';
     .header {
       height: 27px;
     }
-    .favourite {
+    .favorite {
       position: absolute;
       right: 16px;
       top: -14px;

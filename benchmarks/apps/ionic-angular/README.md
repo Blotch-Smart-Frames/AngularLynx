@@ -40,7 +40,7 @@ lockfile pins them too. The ones that matter:
 | `FlatList`, `onEndReachedThreshold` 0.5                                                 | the Angular CDK's `<cdk-virtual-scroll-viewport>` inside `<ion-content>`, as Ionic's docs show since Ionic removed its own virtual scroll, with the next page asked for when the end is within half the viewport (`src/app/components/pokemon-list.ts`)                                           |
 | React Query (`useInfiniteQuery`, `useQuery`; stale 5 min, retry 2, no refetch on focus) | TanStack Query's Angular adapter (`injectInfiniteQuery`, `injectQuery`) with the same client options (`src/main.ts`, `src/app/data/pokemon-api.ts`), as the Angular Native port                                                                                                                   |
 | axios                                                                                   | Angular's `HttpClient`, on the web view's XMLHttpRequest, as axios is in a browser; same 10 s timeout                                                                                                                                                                                             |
-| zustand + AsyncStorage `persist`                                                        | `@capacitor/preferences` (UserDefaults) holding the favourites as JSON, in a signal (`src/app/data/favourites.ts`)                                                                                                                                                                                |
+| zustand + AsyncStorage `persist`                                                        | `@capacitor/preferences` (UserDefaults) holding the favorites as JSON, in a signal (`src/app/data/favorites.ts`)                                                                                                                                                                                  |
 | expo-image with the Pokéball placeholder                                                | an `<img>`, the logo shown until it fires `load` (`src/app/components/pokemon-image.ts`)                                                                                                                                                                                                          |
 | SVG icons through react-native-svg-transformer                                          | the same SVGs (`src/assets/icons`), through `<ion-icon [src]>`, which fills them with the text color                                                                                                                                                                                              |
 | `modules/app-startup-module`                                                            | a Capacitor plugin in the app (`ios/App/App/AppStartupPlugin.swift`), registered by the app's bridge view controller (`ios/App/App/ViewController.swift`, which `CapacitorView.swift` returns as the SwiftUI app's root) and called through `registerPlugin()` (`src/app/startup/app-startup.ts`) |
@@ -147,8 +147,8 @@ yet, and this app has no Android project.
   reference's own handle (Ionic's is off).
 - **Images are `<img>`**, cached by WebKit for the fixture server's `max-age=300`; expo-image keeps
   its own memory and disk cache.
-- **Persistence**: favourites are a JSON object of ids under the `@capacitor/preferences` key
-  `favourites`; zustand's `persist` wraps the same object in `{ state, version }` in AsyncStorage.
+- **Persistence**: favorites are a JSON object of ids under the `@capacitor/preferences` key
+  `favorites`; zustand's `persist` wraps the same object in `{ state, version }` in AsyncStorage.
 - **Rows dim when pressed** through Ionic's `ion-activatable` (opacity 0.2), as
   `TouchableOpacity` does.
 - **Launch screen**: Capacitor's template's, a white storyboard with its splash image; the app

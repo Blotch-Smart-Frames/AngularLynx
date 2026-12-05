@@ -30,8 +30,8 @@ import { HEART, HEART_SOLID, HOME, HOME_SOLID } from '../icons.ts';
         [scrollEdgeAppearance]="appearance"
       />
       <native-tab
-        path="favourites"
-        title="Favourites"
+        path="favorites"
+        title="Favorites"
         testID="tab_favorites"
         [icon]="{ svg: heart }"
         [selectedIcon]="{ svg: heartSolid }"

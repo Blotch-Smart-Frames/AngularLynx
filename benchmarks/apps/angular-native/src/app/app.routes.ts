@@ -1,6 +1,6 @@
 import { inject } from '@angular/core';
 import { Router, type Routes } from '@angular/router';
-import { FavouritesPage } from './pages/favourites.ts';
+import { FavoritesPage } from './pages/favorites.ts';
 import { Mount } from './pages/mount.ts';
 import { Pokedex } from './pages/pokedex.ts';
 import { PokemonSheet } from './pages/pokemon-sheet.ts';
@@ -29,7 +29,7 @@ export const routes: Routes = [
         component: Tabs,
         children: [
           { path: '', component: Pokedex },
-          { path: 'favourites', component: FavouritesPage },
+          { path: 'favorites', component: FavoritesPage },
         ],
       },
   { path: 'pokemon/:id', component: PokemonSheet },

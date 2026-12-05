@@ -14,15 +14,15 @@ releases on npm (see [Local packages](#local-packages)).
 
 ## The screens
 
-| Screen     | The original                                        | Here                                                                                                                                                                                                                                              |
-| ---------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Root       | expo-router `Stack`                                 | `App` (`src/app/app.ts`): the primary `<router-outlet>`, and a `sheet` outlet for the detail                                                                                                                                                      |
-| Tabs       | expo-router `Tabs` (React Navigation's bottom tabs) | `Tabs` (`screens/tabs.ts`): `<lynx-tab-outlet>`, which keeps each tab once shown, over @blotch/ui's `<ui-tab-bar>` (copied in with dolan, as the skill says to get a tab bar), with the original's SVG icons through `[svg]`                      |
-| Pokédex    | `FlatList` + `useInfiniteQuery`                     | `Pokedex` (`screens/pokedex.ts`) and `PokemonList` (`components/pokemon-list.ts`): Lynx's native `<list>` with `*lynxListFor`, which builds a row only when the list asks for it and reuses the rows scrolled away; pages of 50 from `HttpClient` |
-| Row        | `PokemonItem`, `useQuery` per row                   | `PokemonItem` (`components/pokemon-item.ts`): each row reads its Pokémon's detail from `PokemonDetails` (`data/pokemon-details.ts`), which fetches each id once and keeps it, stale after 5 minutes, retried twice                                |
-| Detail     | `/pokemon/[id]`, an iOS form sheet at 75%           | `PokemonSheet` (`screens/pokemon-sheet.ts`): the route `pokemon/:id` in the `sheet` outlet (`/pokedex(sheet:pokemon/25)`), in @blotch/ui's `<ui-bottom-sheet>`                                                                                    |
-| Favourites | zustand + AsyncStorage                              | `Favourites` (`data/favourites.ts`), a signal kept in `LynxLocalStorage`, and `FavouritesScreen` (`screens/favourites.ts`)                                                                                                                        |
-| Mount      | `/bench/mount`                                      | `Mount` (`screens/mount.ts`): `@for` in a wrapping `<view>` inside a `<scroll-view>`                                                                                                                                                              |
+| Screen    | The original                                        | Here                                                                                                                                                                                                                                              |
+| --------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Root      | expo-router `Stack`                                 | `App` (`src/app/app.ts`): the primary `<router-outlet>`, and a `sheet` outlet for the detail                                                                                                                                                      |
+| Tabs      | expo-router `Tabs` (React Navigation's bottom tabs) | `Tabs` (`screens/tabs.ts`): `<lynx-tab-outlet>`, which keeps each tab once shown, over @blotch/ui's `<ui-tab-bar>` (copied in with dolan, as the skill says to get a tab bar), with the original's SVG icons through `[svg]`                      |
+| Pokédex   | `FlatList` + `useInfiniteQuery`                     | `Pokedex` (`screens/pokedex.ts`) and `PokemonList` (`components/pokemon-list.ts`): Lynx's native `<list>` with `*lynxListFor`, which builds a row only when the list asks for it and reuses the rows scrolled away; pages of 50 from `HttpClient` |
+| Row       | `PokemonItem`, `useQuery` per row                   | `PokemonItem` (`components/pokemon-item.ts`): each row reads its Pokémon's detail from `PokemonDetails` (`data/pokemon-details.ts`), which fetches each id once and keeps it, stale after 5 minutes, retried twice                                |
+| Detail    | `/pokemon/[id]`, an iOS form sheet at 75%           | `PokemonSheet` (`screens/pokemon-sheet.ts`): the route `pokemon/:id` in the `sheet` outlet (`/pokedex(sheet:pokemon/25)`), in @blotch/ui's `<ui-bottom-sheet>`                                                                                    |
+| Favorites | zustand + AsyncStorage                              | `Favorites` (`data/favorites.ts`), a signal kept in `LynxLocalStorage`, and `FavoritesScreen` (`screens/favorites.ts`)                                                                                                                            |
+| Mount     | `/bench/mount`                                      | `Mount` (`screens/mount.ts`): `@for` in a wrapping `<view>` inside a `<scroll-view>`                                                                                                                                                              |
 
 Every screen is a standalone component loaded lazily by the router; state is
 in signals. The build puts the lazy screens in the one `main.lynx.bundle`, so
@@ -177,7 +177,7 @@ Release build, iOS 27 Simulator, 2026-11-17: the Pokédex renders as the
 original; `Fully Drawn` is emitted once per launch (Instruments' Points of
 Interest, or `log show --signpost --predicate 'category == "PointsOfInterest"'`);
 scrolling to the end loads pages 2 to 4; the detail sheet opens over the list;
-favourites survive a relaunch; `BENCH_SCREEN='mount?kind=image&count=1500'`
+favorites survive a relaunch; `BENCH_SCREEN='mount?kind=image&count=1500'`
 opens on the mount screen and reports `Fully Drawn`. The simulator `.app` is
 about 58 MB (both simulator architectures; Lynx.framework is 32 MB of it), and
 `main.lynx.bundle` about 1.0 MB.
@@ -238,9 +238,9 @@ doesn't. Where AngularLynx can't do the same thing, it does the nearest:
   the scroll runs before then measured that). The Pokédex keeps its pages
   while its tab lives, which `<lynx-tab-outlet>` makes the app's life. No 10 s timeout, which axios
   had and HttpClient lacks; the fixture server answers at once.
-- **Favourites** are read from `LynxLocalStorage` (`UserDefaults` in the iOS
+- **Favorites** are read from `LynxLocalStorage` (`UserDefaults` in the iOS
   shell) when first needed and merged over the state, as zustand's persist
-  middleware rehydrates from AsyncStorage. Same key (`favourites`), same
+  middleware rehydrates from AsyncStorage. Same key (`favorites`), same
   record of ids, so the same order (integer keys in numeric order).
 - **Colors.** The app keeps to light colors (`provideColorScheme('light')`):
   the original's screens are fixed light colors, and dolan's components would

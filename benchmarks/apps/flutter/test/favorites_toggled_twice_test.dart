@@ -1,9 +1,9 @@
-// Its own file, so Favourites.instance is made fresh here: `flutter test` runs
+// Its own file, so Favorites.instance is made fresh here: `flutter test` runs
 // each file in its own isolate.
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:launchperf_flutter/data/favourites.dart';
+import 'package:launchperf_flutter/data/favorites.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:shared_preferences_platform_interface/types.dart';
@@ -27,18 +27,18 @@ final class _SlowReads extends InMemorySharedPreferencesAsync {
 void main() {
   test('a stored id toggled on and off while the ids are read stays off', () async {
     final storage = _SlowReads({
-      'favourites': ['1', '3'],
+      'favorites': ['1', '3'],
     });
     SharedPreferencesAsyncPlatform.instance = storage;
 
-    final favourites = Favourites.instance;
-    favourites.toggle('1');
-    favourites.toggle('1');
+    final favorites = Favorites.instance;
+    favorites.toggle('1');
+    favorites.toggle('1');
 
     storage.release();
     await pumpEventQueue();
 
-    expect(favourites.ids, ['3']);
-    expect(await storage.getStringList('favourites', const SharedPreferencesOptions()), ['3']);
+    expect(favorites.ids, ['3']);
+    expect(await storage.getStringList('favorites', const SharedPreferencesOptions()), ['3']);
   });
 }

@@ -9,7 +9,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { capitalize, typeColor, type Pokemon } from '../data/pokemon';
 import { PokemonApi } from '../data/pokemon-api';
 import { PokemonSheetOpener } from '../pages/pokemon-sheet';
-import { FavouriteButton } from './favourite-button';
+import { FavoriteButton } from './favorite-button';
 import { PokemonImage } from './pokemon-image';
 
 /** The list a row is built in, told when it builds one (see PokemonList's `rowsShown`). */
@@ -25,7 +25,7 @@ export const ROW_HOST = new InjectionToken<{ rowCreated(): void }>('ROW_HOST');
  */
 @Component({
   selector: 'app-pokemon-item',
-  imports: [FavouriteButton, PokemonImage],
+  imports: [FavoriteButton, PokemonImage],
   template: `
     <div
       class="card ion-activatable"
@@ -51,7 +51,7 @@ export const ROW_HOST = new InjectionToken<{ rowCreated(): void }>('ROW_HOST');
             }
           </div>
         }
-        <app-favourite-button
+        <app-favorite-button
           [pokemonId]="pokemon().id"
           [size]="20"
           [testID]="'pokemon_tile_heart_' + pokemon().id"
@@ -139,7 +139,7 @@ export class PokemonItem {
   protected readonly detail = injectQuery(() =>
     this.#api.detailQuery(this.pokemon().id),
   );
-  // A favourite has no name until its detail arrives.
+  // A favorite has no name until its detail arrives.
   protected readonly name = computed(() =>
     capitalize(this.pokemon().name || (this.detail.data()?.name ?? '')),
   );

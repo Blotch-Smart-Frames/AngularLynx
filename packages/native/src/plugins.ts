@@ -37,6 +37,10 @@ export type ResolvedPluginPlatform = {
 /** A plugin's Android platform, checked, with its folders as absolute paths. */
 export type ResolvedAndroidPlatform = ResolvedPluginPlatform & {
   readonly resDir?: string;
+  /** Its Maven coordinates, when it names any. */
+  readonly dependencies?: readonly string[];
+  /** The Maven repositories they come from, when it names any. */
+  readonly repositories?: readonly string[];
 };
 
 /** A plugin as the generators use it. */
@@ -61,8 +65,28 @@ const PLATFORM_LABEL: Record<PlatformName, string> = {
 
 const PLATFORM_KEYS: Record<PlatformName, readonly string[]> = {
   ios: ['sourceDir', 'modules', 'elements'],
-  android: ['packageName', 'sourceDir', 'resDir', 'modules', 'elements'],
+  android: [
+    'packageName',
+    'sourceDir',
+    'resDir',
+    'modules',
+    'elements',
+    'dependencies',
+    'repositories',
+  ],
 };
+
+/**
+ * A Maven coordinate as Gradle's `implementation()` takes it,
+ * `group:artifact:version` with an optional `:classifier` and `@extension`,
+ * at one version: not a dynamic one (`1.+`, `latest.release`) or a range
+ * (`[1.0,2.0)`), which would build a different app as new versions came out.
+ */
+const COORDINATE =
+  /^([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+)(:[A-Za-z0-9_.-]+)?(@[A-Za-z0-9]+)?$/;
+
+/** A Gradle version that moves: `latest.release`, `latest.integration`. */
+const MOVING_VERSION = /^latest\./;
 
 /**
  * A custom element's name, as HTML has them: lowercase, starting with a
@@ -222,6 +246,26 @@ export const readNativePlugins = (
       }
     }
   }
+
+  // Two plugins may need the same library, but at one version: Gradle would
+  // build both with the higher one without a word, which the plugin that
+  // asked for the lower one wasn't written against.
+  const versions = new Map<string, { version: string; entry: string }>();
+  for (const [index, plugin] of plugins.entries()) {
+    const entry = entries[index]!.path;
+    for (const coordinate of plugin.android.dependencies ?? []) {
+      // The version alone: `1.0@aar` and `1.0:sources` are both 1.0.
+      const [, group, artifact, version] = COORDINATE.exec(coordinate)!;
+      const module = `${group}:${artifact}`;
+      const other = versions.get(module);
+      if (other !== undefined && other.version !== version) {
+        throw new NativeConfigError(
+          `${other.entry} depends on ${module}:${other.version} and ${entry} on ${module}:${version}. Gradle would build both with one of them: give both the same version.`,
+        );
+      }
+      versions.set(module, { version: version!, entry });
+    }
+  }
   return plugins;
 };
 
@@ -375,13 +419,128 @@ const readPlatform = (
     },
   );
 
+  const dependencies =
+    platform === 'android'
+      ? readDependencies(value['dependencies'], label)
+      : undefined;
+  const repositories =
+    platform === 'android'
+      ? readRepositories(value['repositories'], label)
+      : undefined;
+
   return {
     ...(sourceDir !== undefined && { sourceDir }),
     ...(resDir !== undefined && { resDir }),
     modules,
     elements,
+    ...(dependencies !== undefined && { dependencies }),
+    ...(repositories !== undefined && { repositories }),
   };
 };
+
+/**
+ * The Maven coordinates the plugin's Android sources compile against, which
+ * the app depends on (see androidDependencies).
+ */
+const readDependencies = (
+  value: unknown,
+  label: string,
+): readonly string[] | undefined => {
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    !value.every((entry) => typeof entry === 'string')
+  ) {
+    throw new NativeConfigError(
+      `${label}: android.dependencies must list Maven coordinates, e.g. ["com.squareup.retrofit2:retrofit:2.11.0"].`,
+    );
+  }
+  for (const coordinate of value as string[]) {
+    const match = COORDINATE.exec(coordinate);
+    if (!match || MOVING_VERSION.test(match[3]!)) {
+      throw new NativeConfigError(
+        `${label}: android.dependencies "${coordinate}" is not a Maven coordinate at one version, as group:artifact:version, e.g. "com.squareup.retrofit2:retrofit:2.11.0". A dynamic version or a range would build a different app as new versions came out.`,
+      );
+    }
+  }
+  return [...new Set(value as string[])];
+};
+
+/**
+ * The Maven repositories, other than Google's and Maven Central, which the
+ * shell has, that the plugin's dependencies come from: https URLs, as Gradle
+ * refuses plain http without a flag that lets a download be tampered with.
+ */
+const readRepositories = (
+  value: unknown,
+  label: string,
+): readonly string[] | undefined => {
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    !value.every((entry) => typeof entry === 'string')
+  ) {
+    throw new NativeConfigError(
+      `${label}: android.repositories must list Maven repositories' URLs, e.g. ["https://maven.example.com/releases"].`,
+    );
+  }
+  for (const url of value as string[]) {
+    // The URL parser drops line breaks, but plugin-repositories.txt keeps
+    // them, and Gradle would read the rest as a repository of its own,
+    // unchecked.
+    if (
+      /[\r\n]/.test(url) ||
+      !URL.canParse(url) ||
+      new URL(url).protocol !== 'https:'
+    ) {
+      throw new NativeConfigError(
+        `${label}: android.repositories "${url}" is not an https URL, e.g. "https://maven.example.com/releases". Gradle downloads only over https.`,
+      );
+    }
+  }
+  return [...new Set(value as string[])];
+};
+
+/**
+ * Every plugin's Android dependencies, once each, in the order the plugins
+ * list them: what the app module adds to its own (app/build.gradle.kts reads
+ * them from {@link ANDROID_PLUGIN_DEPENDENCIES_FILE}).
+ */
+export const androidDependencies = (
+  plugins: readonly NativePlugin[],
+): readonly string[] => [
+  ...new Set(plugins.flatMap((plugin) => plugin.android.dependencies ?? [])),
+];
+
+/**
+ * Every plugin's Maven repositories, once each, in the order the plugins
+ * list them: what settings.gradle.kts adds after Google's and Maven
+ * Central (from {@link ANDROID_PLUGIN_REPOSITORIES_FILE}).
+ */
+export const androidRepositories = (
+  plugins: readonly NativePlugin[],
+): readonly string[] => [
+  ...new Set(plugins.flatMap((plugin) => plugin.android.repositories ?? [])),
+];
+
+/**
+ * The generated Android project's list of the plugins' dependencies, one
+ * coordinate to a line, which app/build.gradle.kts reads.
+ */
+export const ANDROID_PLUGIN_DEPENDENCIES_FILE = 'app/plugin-dependencies.txt';
+
+/**
+ * The generated Android project's list of the plugins' Maven repositories,
+ * one URL to a line, which settings.gradle.kts reads.
+ */
+export const ANDROID_PLUGIN_REPOSITORIES_FILE = 'plugin-repositories.txt';
+
+/**
+ * The list a file of the generated project holds: one entry to a line, and
+ * a newline after the last, or nothing for none.
+ */
+export const lines = (entries: readonly string[]): string =>
+  entries.map((entry) => `${entry}\n`).join('');
 
 /**
  * The platform's source folder: the one `sourceDir` names, which must be a

@@ -22,9 +22,17 @@ const CLOSE_COMMAND = /^close:(\d{4}):(.*)$/s;
 
 /**
  * The bytes the last `?tally` socket had received when its client closed
- * it, once it has: see acceptEchoSocket().
+ * it, once it has, or once its connection ended without a close frame,
+ * which says so: see acceptEchoSocket().
  */
-let lastTally: Promise<number> | undefined;
+let lastTally: Promise<string> | undefined;
+
+/**
+ * How the client answered the last close the server started: `answered
+ * <code>` once its close frame came, or `no close frame` once the
+ * connection ended without one. See acceptEchoSocket().
+ */
+let lastAnswer: Promise<string> | undefined;
 
 /** One frame, as the server writes it: unmasked, and whole. */
 export const encodeFrame = (opcode: number, payload: Buffer): Buffer => {
@@ -110,9 +118,17 @@ const closePayload = (code: number, reason: string): Buffer => {
  * - `?tally` echoes nothing and counts the bytes of the messages that come
  *   before the client's close, which it answers with its code and
  *   `received <bytes>`. A later socket's `tally` text message is answered
- *   with the same `received <bytes>`, once that close has come, for a
- *   client that reports its own close rather than the server's, as iOS's
- *   does.
+ *   with the same `received <bytes>`, once that close has come, which a
+ *   client's own report can't stand in for. A tally socket whose connection
+ *   ends without a close frame has the answer say so at once, as
+ *   `received <bytes>, no close frame`, rather than leave the asking socket
+ *   waiting until the flow gives up (issue #1235).
+ *
+ * A socket's `answer` text message is answered with how the client
+ * answered the last `close:<code>:<reason>`: `server close answered
+ * <code>` once the client's close frame has come, or `server close no
+ * close frame`. The client's close event says what it received, not
+ * whether its own frame reached the server, which only the server sees.
  *
  * @param request - The upgrade request.
  * @param socket - Its connection.
@@ -136,7 +152,7 @@ export const acceptEchoSocket = (
   }
   const tally = query.has('tally');
   let received = 0;
-  let tallied: ((bytes: number) => void) | undefined;
+  let tallied: ((tally: string) => void) | undefined;
   if (tally) {
     lastTally = new Promise((resolve) => {
       tallied = resolve;
@@ -166,6 +182,7 @@ export const acceptEchoSocket = (
   let buffered = Buffer.alloc(0);
   let message: { opcode: number; parts: Buffer[] } | undefined;
   let closing = false;
+  let answered: ((answer: string) => void) | undefined;
   socket.on('data', (chunk: Buffer) => {
     buffered = Buffer.concat([buffered, chunk]);
     for (;;) {
@@ -175,7 +192,10 @@ export const acceptEchoSocket = (
       if (frame.opcode === CLOSE) {
         // The client's close, answered with its code, or the answer to
         // the server's own.
-        tallied?.(received);
+        answered?.(
+          `answered ${frame.payload.length >= 2 ? frame.payload.readUInt16BE(0) : 'without a code'}`,
+        );
+        tallied?.(String(received));
         if (!closing) {
           socket.write(
             encodeFrame(
@@ -212,15 +232,26 @@ export const acceptEchoSocket = (
         opcode === TEXT ? CLOSE_COMMAND.exec(data.toString()) : null;
       if (opcode === TEXT && data.toString() === 'tally') {
         // Once the tally socket's close has come, however long it takes.
-        void (lastTally ?? Promise.resolve(undefined)).then((bytes) =>
+        void (lastTally ?? Promise.resolve(undefined)).then((tally) =>
           socket.write(
-            encodeFrame(TEXT, Buffer.from(`received ${bytes ?? 'nothing'}`)),
+            encodeFrame(TEXT, Buffer.from(`received ${tally ?? 'nothing'}`)),
+          ),
+        );
+        continue;
+      }
+      if (opcode === TEXT && data.toString() === 'answer') {
+        void (lastAnswer ?? Promise.resolve('never sent')).then((answer) =>
+          socket.write(
+            encodeFrame(TEXT, Buffer.from(`server close ${answer}`)),
           ),
         );
         continue;
       }
       if (command) {
         closing = true;
+        lastAnswer = new Promise((resolve) => {
+          answered = resolve;
+        });
         socket.write(
           encodeFrame(CLOSE, closePayload(Number(command[1]), command[2]!)),
         );
@@ -232,4 +263,17 @@ export const acceptEchoSocket = (
   socket.on('error', () => {
     // A client that went away, as an app sent to the background can.
   });
+  /**
+   * A connection that ended without the client's close frame, for a tally
+   * socket or a server's close: the first answer wins, so after a close
+   * frame this changes nothing.
+   */
+  const ended = () => {
+    tallied?.(`${received}, no close frame`);
+    answered?.('no close frame');
+  };
+  // Node's HTTP server keeps an upgraded connection half open, so a client
+  // that hangs up is an `end` until the server ends its side too.
+  socket.on('end', ended);
+  socket.on('close', ended);
 };

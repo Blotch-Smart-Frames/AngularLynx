@@ -1,4 +1,4 @@
-import { useFavouritesStore } from '@/store/favourites';
+import { useFavoritesStore } from '@/store/favorites';
 import { useCallback } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { Pressable } from 'react-native';
@@ -14,9 +14,9 @@ interface Props {
   testID?: string;
 }
 
-export function FavouriteButton({ name, size = 20, style, testID }: Props) {
-  const isFavourite = useFavouritesStore((state) => !!state.favourites[name]);
-  const toggle = useFavouritesStore((state) => state.toggle);
+export function FavoriteButton({ name, size = 20, style, testID }: Props) {
+  const isFavorite = useFavoritesStore((state) => !!state.favorites[name]);
+  const toggle = useFavoritesStore((state) => state.toggle);
 
   const onPress = useCallback(() => {
     toggle(name);
@@ -29,13 +29,13 @@ export function FavouriteButton({ name, size = 20, style, testID }: Props) {
       style={style}
       testID={testID}
       accessibilityLabel={
-        isFavourite ? 'Remove from favorites' : 'Add to favorites'
+        isFavorite ? 'Remove from favorites' : 'Add to favorites'
       }
     >
       <SVGIcon
         size={size}
-        icon={isFavourite ? HeartSolidIcon : HeartIcon}
-        color={isFavourite ? '#E53935' : Colors.textSecondary}
+        icon={isFavorite ? HeartSolidIcon : HeartIcon}
+        color={isFavorite ? '#E53935' : Colors.textSecondary}
       />
     </Pressable>
   );

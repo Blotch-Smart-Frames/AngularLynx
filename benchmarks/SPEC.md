@@ -10,7 +10,7 @@ size, a color or a behavior, do what `apps/react-native` does.
 
 ## Screens
 
-- **Tabs**: "Pokédex" (home) and "Favourites", with outline/solid home and
+- **Tabs**: "Pokédex" (home) and "Favorites", with outline/solid home and
   heart icons (the SVGs in `apps/react-native/assets/icons`), black active and
   `#424242` inactive tint, 12px labels.
 - **Pokédex**: a header text "Pokédex" (16px bold, 8px below), then a
@@ -36,9 +36,9 @@ size, a color or a behavior, do what `apps/react-native` does.
   the capitalized name (26px semibold, centered) and rows Dex №, Type, Height
   (m, 1 decimal), Weight (kg, 1 decimal), Base XP, Abilities, separated by 1px
   `#E3E3E3` lines.
-- **Favourites**: the same list of the favourited ids (each row fetching its
+- **Favorites**: the same list of the favorited ids (each row fetching its
   detail for its name), persisted across launches (AsyncStorage in the
-  original; the framework's own persistent storage elsewhere). "No favourite
+  original; the framework's own persistent storage elsewhere). "No favorite
   Pokémon saved" when empty.
 
 ## Data

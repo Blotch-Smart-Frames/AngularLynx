@@ -12,7 +12,7 @@ class AppColors {
   static const typeFallback = Color(0xFFCCCCCC);
   static const tabBarActive = Color(0xFF000000);
   static const tabBarInactive = Color(0xFF424242);
-  static const favourite = Color(0xFFE53935);
+  static const favorite = Color(0xFFE53935);
 }
 
 /// The original's `constants/pokemonTypes.ts`.

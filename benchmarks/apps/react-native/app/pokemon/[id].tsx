@@ -12,7 +12,7 @@ import { usePokemon } from '@/lib/hooks/usePokemon';
 import { Colors } from '@/constants/colors';
 import { PokemonDetail } from '@/components/PokemonDetail';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { FavouriteButton } from '@/components/FavouriteButton';
+import { FavoriteButton } from '@/components/FavoriteButton';
 
 type PokemonScreenParams = {
   id: string;
@@ -53,7 +53,7 @@ export default function PokemonScreen() {
     <>
       <View style={styles.header} collapsable={false}>
         <View style={styles.handle} />
-        <FavouriteButton name={id} size={30} style={styles.favouriteButton} />
+        <FavoriteButton name={id} size={30} style={styles.favoriteButton} />
       </View>
       <ScrollView
         style={styles.scrollView}
@@ -101,7 +101,7 @@ const styles = StyleSheet.create({
     height: 52,
     justifyContent: 'center',
   },
-  favouriteButton: {
+  favoriteButton: {
     position: 'absolute',
     right: 16,
     top: 11,

@@ -9,7 +9,7 @@ export type PokemonDetail = {
   name: string;
   imageUrl: string | null;
   types: string[];
-  height: number; // decimetres, as returned by the API
+  height: number; // decimeters, as returned by the API
   weight: number; // hectograms, as returned by the API
   baseExperience: number;
   abilities: string[];

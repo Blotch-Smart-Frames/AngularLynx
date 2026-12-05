@@ -51,9 +51,9 @@ export const routes: Routes = [
         loadComponent: () => import('./screens/pokedex').then((m) => m.Pokedex),
       },
       {
-        path: 'favourites',
+        path: 'favorites',
         loadComponent: () =>
-          import('./screens/favourites').then((m) => m.FavouritesScreen),
+          import('./screens/favorites').then((m) => m.FavoritesScreen),
       },
     ],
   },

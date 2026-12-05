@@ -8,7 +8,7 @@ version: 1.0.0+1
 environment:
   sdk: ^3.14.0
   # The SDK the app was made and measured with (README.md, "Versions").
-  flutter: 3.50.1
+  flutter: 3.50.2
 
 # Exact versions, as every benchmark app pins its dependencies (SPEC.md,
 # "Build"); pubspec.lock holds the rest of the tree.

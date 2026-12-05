@@ -162,23 +162,27 @@ const globalName = (
 };
 
 /**
- * What code knows when a condition comes out a given way: that it runs on
- * the main thread, or that some of the globals are there.
+ * What code knows when a condition comes out a given way: that it doesn't
+ * run on the background thread, or that some of the globals are there.
  */
 type Facts = {
-  /** It's on the main thread: `__MAIN_THREAD__` was true. */
-  readonly mainThread: boolean;
+  /**
+   * It doesn't run on the background thread: `__MAIN_THREAD__` was true, or
+   * the condition can't come out that way (`if (false)`).
+   */
+  readonly notOnBackground: boolean;
   /** The globals a `typeof` check found there (`typeof __CreateView === 'function'`). */
   readonly present: ReadonlySet<string>;
 };
 
-const NO_FACTS: Facts = { mainThread: false, present: new Set() };
+const NO_FACTS: Facts = { notOnBackground: false, present: new Set() };
+const NOT_ON_BACKGROUND: Facts = { notOnBackground: true, present: new Set() };
 
 /**
  * What code knows when both conditions came out as it needs them to.
  */
 const both = (a: Facts, b: Facts): Facts => ({
-  mainThread: a.mainThread || b.mainThread,
+  notOnBackground: a.notOnBackground || b.notOnBackground,
   present: new Set([...a.present, ...b.present]),
 });
 
@@ -186,7 +190,7 @@ const both = (a: Facts, b: Facts): Facts => ({
  * What code knows when either condition did, not knowing which.
  */
 const either = (a: Facts, b: Facts): Facts => ({
-  mainThread: a.mainThread && b.mainThread,
+  notOnBackground: a.notOnBackground && b.notOnBackground,
   present: new Set([...a.present].filter((name) => b.present.has(name))),
 });
 
@@ -259,10 +263,19 @@ const factsWhen = (
     const checked = checkedByTypeof(expression, outcome, declared);
     return checked === undefined
       ? NO_FACTS
-      : { mainThread: false, present: new Set([checked]) };
+      : { notOnBackground: false, present: new Set([checked]) };
+  }
+  // `true` never comes out false, nor `false` true.
+  if (
+    expression.kind === ts.SyntaxKind.TrueKeyword ||
+    expression.kind === ts.SyntaxKind.FalseKeyword
+  ) {
+    return (expression.kind === ts.SyntaxKind.TrueKeyword) === outcome
+      ? NO_FACTS
+      : NOT_ON_BACKGROUND;
   }
   return outcome && globalName(expression, declared) === MAIN_THREAD_FLAG
-    ? { mainThread: true, present: new Set() }
+    ? NOT_ON_BACKGROUND
     : NO_FACTS;
 };
 
@@ -353,6 +366,7 @@ const runsWithClass = (member: ts.ClassElement): boolean =>
  *   (`typeof __CreateView === 'function' && __CreateView(0)`, the `else` of
  *   `typeof __CreateView === 'undefined'`), and `typeof __CreateView` itself,
  *   which doesn't throw;
+ * - a branch its condition rules out: `if (false)`, `true || ...`;
  * - a name the module declares itself.
  *
  * @param code - The module's code, as the background thread gets it.
@@ -499,15 +513,15 @@ export const findModuleLevelMainThreadGlobals = (
 
   /**
    * Visits code that runs only when a condition came out a certain way:
-   * not at all if that puts it on the main thread, and otherwise knowing the
-   * globals the condition found there.
+   * not at all if that can't happen on the background thread, and otherwise
+   * knowing the globals the condition found there.
    */
   const visitWhen = (
     node: ts.Node,
     checked: ReadonlySet<string>,
     facts: Facts,
   ): void => {
-    if (facts.mainThread) return;
+    if (facts.notOnBackground) return;
     visit(node, new Set([...checked, ...facts.present]));
   };
 

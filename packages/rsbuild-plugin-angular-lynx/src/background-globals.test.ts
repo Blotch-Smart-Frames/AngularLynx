@@ -142,6 +142,23 @@ describe('findModuleLevelMainThreadGlobals', () => {
     ]);
   });
 
+  it('leaves out a branch its condition rules out', () => {
+    expect(
+      find(`
+        if (false) __CreateView(0);
+        if (true) {} else { __CreateText(0); }
+        true || __CreateImage(0);
+        !true && __GetPageElement();
+      `),
+    ).toEqual([]);
+    expect(
+      find(`
+        if (true) __CreateView(0);
+        if (false || ready) __CreateText(0);
+      `),
+    ).toEqual(['__CreateView', '__CreateText']);
+  });
+
   it('reads a condition by its negations', () => {
     expect(find(`if (!!__MAIN_THREAD__) __CreateView(0);`)).toEqual([]);
     expect(find(`if (!ready) __CreateText(0);`)).toEqual(['__CreateText']);

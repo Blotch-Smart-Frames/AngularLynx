@@ -236,7 +236,7 @@ Writing the generated Xcode and Android Studio projects into your project, with 
 
 ### NWConnection
 
-A connection of Apple's Network framework, the layer under [URLSession](#urlsession). The app's `WebSocket` uses one on iOS, with Network's WebSocket protocol, as it writes the close frame before the connection ends. It doesn't use the device's cookies, HTTP proxy or [App Transport Security](#app-transport-security) as URLSession does: the socket sends the cookies itself. See [Real-time with WebSockets](/guide/http#real-time-with-websockets).
+A connection of Apple's Network framework, the layer under [URLSession](#urlsession). The app's `WebSocket` uses one on iOS, with Network's WebSocket protocol, so a `close()` can write its close frame before the connection ends, which URLSession's socket could drop. It doesn't use the device's cookies, HTTP proxy or [App Transport Security](#app-transport-security) as URLSession does: the socket sends the cookies itself. See [Real-time with WebSockets](/guide/http#real-time-with-websockets).
 
 ### Selector
 

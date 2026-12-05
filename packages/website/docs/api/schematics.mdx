@@ -22,7 +22,7 @@ ng add @blotch/angular-lynx
 **What it changes:**
 
 - **`src/main.ts`**: replaced. It calls `bootstrapApplication` from `@blotch/angular-lynx`.
-- **`src/app/app.config.ts`**: replaced, with `provideZonelessChangeDetection()`, `provideRenderer()` and `provideRouter(routes)` (from `@blotch/angular-lynx`).
+- **`src/app/app.config.ts`**: replaced, with `provideRenderer()` and `provideRouter(routes)` (from `@blotch/angular-lynx`).
 - **`src/app/app.ts`**: replaced with a root component whose inline template uses Lynx elements and a `<router-outlet>`. `app.html`, `app.css` (or `.scss`) and `app.spec.ts` are deleted.
 - **`src/rspeedy-env.d.ts`**: added. It types asset and CSS module imports.
 - **`tsconfig.app.json`** excludes `src/**/*.test.ts`, and **`tsconfig.spec.json`** includes it.

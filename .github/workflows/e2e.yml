@@ -627,6 +627,24 @@ jobs:
       # A pull request tests the app's own binary only: it's what users ship,
       # and Explorer's flows added about 4.5 minutes to the run's slowest job.
       # The nightly run, a manual one and the release gate test Explorer too.
+      # TEMPORARY (#1030): logs each xcrun and adb command and how long it
+      # took, to see what Maestro's device lookup waits on. Removed before
+      # the PR merges.
+      - name: Log the commands Maestro runs
+        run: |
+          shims="$RUNNER_TEMP/command-shims"
+          mkdir -p "$shims" "$RUNNER_TEMP/e2e-artifacts"
+          for tool in xcrun adb; do
+            real=$(command -v "$tool") || continue
+            printf '%s\n' '#!/bin/bash' \
+              "s=\$(perl -MTime::HiRes=time -e 'printf q(%.3f), time')" \
+              "\"$real\" \"\$@\"; c=\$?" \
+              "perl -MTime::HiRes=time -e 'printf qq(%s %6.2fs exit %d $tool %s\\n), scalar(gmtime), time - \$ARGV[0], \$ARGV[1], join(q( ), @ARGV[2..\$#ARGV])' \"\$s\" \"\$c\" \"\$@\" >> \"$RUNNER_TEMP/e2e-artifacts/command-times.log\"" \
+              'exit $c' > "$shims/$tool"
+            chmod +x "$shims/$tool"
+            cat "$shims/$tool"
+          done
+          echo "$shims" >> "$GITHUB_PATH"
       - name: 'Layer 6: iOS Simulator'
         # Per shard, the shell's build takes 6 to 11 minutes, starting
         # Maestro 2, the shell's flows about 8 and Explorer's 2 to 5, and a

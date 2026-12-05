@@ -139,6 +139,22 @@ describe('the echo socket', () => {
     asker.close();
   });
 
+  it('says at once when the tally socket ends without a close frame', async () => {
+    const socket = await connect(undefined, '?tally');
+    const end = closed(socket);
+    socket.send('hello');
+    // The connection drops with no close frame either way, as an iOS
+    // client's cancel could leave it (issue #1235).
+    for (const connection of connections) connection.destroy();
+    connections.clear();
+    expect((await end).wasClean).toBe(false);
+    const asker = await connect();
+    const reply = next(asker);
+    asker.send('tally');
+    expect((await reply).data).toMatch(/^received \d+, no close frame$/);
+    asker.close();
+  });
+
   it('refuses an upgrade to another path, and one without a key', async () => {
     server = await serveStatic([{ socket: '/e2e-socket' }], {
       port: 0,

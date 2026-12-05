@@ -266,7 +266,7 @@ Sends the open recording's `level`, from 0 to 1, as a phone does about ten times
 function interruptAudioRecording(): void;
 ```
 
-Pauses the recording, as a phone call does, or going to the background without `backgroundRecording`. The fake can't tell whether the app has the setting, so a spec of an app that records in the background doesn't call it for the background.
+Pauses the recording, as a phone call does, or going to the background without `backgroundRecording`. The fake can't tell whether the app has the setting, so a spec of an app that records in the background doesn't call it for the background, nor for a call on Android, where the setting's service keeps the recording going through it.
 
 ### `failAudioRecording()`
 

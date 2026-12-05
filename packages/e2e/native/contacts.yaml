@@ -130,13 +130,14 @@ appId: ${APP_ID}
 # The wait is optional because a wait that fails inside a repeat fails the
 # whole flow (Maestro 2.10), so the passes after it never got to catch a
 # sheet slower than one pass. A pass that finds nothing now hands over to the
-# next: after the pass that taps Continue, the other three give the sheet up
-# to three minutes, and the wait after the repeat catches getAll()'s answer.
-# That wait still fails the flow, with its screenshot, when nothing came.
+# next. One pass taps Continue, and the next may end at once on the button as
+# it fades out, so of the five passes at least three, three minutes, are left
+# for the sheet. The wait after the repeat catches getAll()'s answer, and
+# still fails the flow, with its screenshot, when nothing came.
 - repeat:
     while:
       notVisible: 'Contacts: \d+ read.*|Contacts: (permission-denied|unavailable|failed)'
-    times: 4
+    times: 5
     commands:
       - extendedWaitUntil:
           visible: 'Share All \d+ Contacts|Allow Full Access|Allow|OK|Continue|Contacts: \d+ read.*|Contacts: (permission-denied|unavailable|failed)'

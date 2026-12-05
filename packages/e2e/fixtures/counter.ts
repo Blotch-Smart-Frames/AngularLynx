@@ -18,14 +18,30 @@ import {
   LYNX_ELEMENTS,
   type LynxEvent,
   LynxMainThread,
+  LynxShareTarget,
   mainThreadFn,
   MainThreadRef,
+  type ReceivedShare,
 } from '@blotch/angular-lynx';
 
 import { environment } from '../../environments/environment';
 import { TailwindCard } from './tailwind-card';
 
 const factor = createMainThreadRef(2);
+
+/**
+ * A share as the "Shared" line shows it: its link, its text and how many
+ * files it had, each only when it has one, such as
+ * `url https://example.com/e2e-share`.
+ */
+export const describeShare = ({ url, text, files }: ReceivedShare): string =>
+  [
+    url && `url ${url}`,
+    text && `text ${text}`,
+    files.length > 0 && `files ${files.length}`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 
 /**
  * Runs on the background thread for "Ask background". It's async, and takes a
@@ -162,12 +178,24 @@ const readByStream = async (url: string): Promise<string> => {
  * background thread used to start a second copy of the app, whose ngOnInit
  * also reached the main thread and made the count 2 (issue #81). This page is
  * on the first screen, which that copy rendered too.
+ *
+ * "Shared", above the count, shows the last share LynxShareTarget.onShare()
+ * received (issue #986): its link, text and how many files, as
+ * describeShare() puts them. The app takes shares because the harness turns
+ * on angular.json's `shareTarget`, and share-target.yaml sends it one from
+ * the globals page's "Share". The handler is registered here because this
+ * component is created as the app starts, on every page, as the docs ask of
+ * an onShare() handler. The line shows only once a share has arrived, so
+ * every other flow sees the page as it was.
  */
 @Component({
   selector: 'app-hello',
   imports: [LYNX_ELEMENTS, RouterLink, RouterLinkActive, TailwindCard],
   template: `
     <view style="margin-top: 16px; align-items: center;">
+      @if (shared()) {
+        <text flatten="false">Shared: {{ shared() }}</text>
+      }
       <text flatten="false" style="font-size: 18px;">Count: {{ count() }}</text>
       <view style="display: flex; flex-direction: row; margin-top: 8px;">
         <view
@@ -303,6 +331,7 @@ const readByStream = async (url: string): Promise<string> => {
 export class Hello implements OnInit {
   readonly #mainThread = inject(LynxMainThread);
   readonly #http = inject(HttpClient);
+  readonly shared = signal('');
   readonly count = signal(Number(START_COUNT));
   readonly typed = signal('');
   readonly overlayOpen = signal(false);
@@ -316,6 +345,12 @@ export class Hello implements OnInit {
       ? this.#resource.value().reply
       : (this.#resource.error()?.message ?? ''),
   );
+
+  constructor() {
+    inject(LynxShareTarget).onShare((share) =>
+      this.shared.set(describeShare(share)),
+    );
+  }
 
   ngOnInit() {
     void this.#mainThread.runOnMainThread(countInit);

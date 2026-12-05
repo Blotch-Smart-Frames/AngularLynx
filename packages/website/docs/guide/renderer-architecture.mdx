@@ -65,7 +65,15 @@ The background thread finds a function by ID, so both threads must give it the s
 
 The plugin finds those files and writes the background entry to import them (`background-entry.ts`). It looks in Angular's compiled output, and in installed packages that depend on `@blotch/angular-lynx`.
 
-Each file loads on its own. A file's top-level code, or an import's, can throw on the background thread, for example by calling a main-thread-only element function. The build warns about such a call first (`background-globals.ts`): it looks for the element functions in the top-level code of each module the background thread loads, leaving out functions that aren't called right where they're defined, and the branches behind `if (__MAIN_THREAD__)` or `typeof`. A build with Rsbuild's persistent cache (`performance.buildCache`) skips the check, since it doesn't read cached modules again. If it throws anyway:
+Each file loads on its own. A file's top-level code, or an import's, can throw on the background thread, for example by calling a main-thread-only element function. The build warns about such a call first (`background-globals.ts`). It looks for the element functions in the top-level code of each module the background thread loads. It leaves out:
+
+- functions that aren't called right where they're defined;
+- the branches behind `if (__MAIN_THREAD__)`, and behind a `typeof` check that finds the same function (`typeof __CreateView === 'function'`, but not `=== 'undefined'`);
+- AngularLynx's own packages, which check the thread themselves.
+
+A build with Rsbuild's persistent cache (`performance.buildCache`) skips the check, since it doesn't read cached modules again.
+
+If a file throws anyway:
 
 - The runtime logs the file's path and the cause.
 - The other files still register their functions.

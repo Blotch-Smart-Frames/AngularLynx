@@ -7,7 +7,8 @@
  * Pipeline:
  *   1. switchToMainThread() → PAPI globals (__CreatePage, __CreateView, …) active
  *   2. createApplication({ provideRenderer(), … }), then
- *      appRef.bootstrap(component, { bindings }) with options.inputs as bindings
+ *      appRef.bootstrap(component, { bindings }) with options.inputs as
+ *      bindings, followed by options.bindings
  *      → LynxDocument.createRootElement() → __CreatePage → JSDOM <page> in body
  *      → Angular renders tree → __CreateView/Text/… → JSDOM children
  *      → LynxRendererFactory2.end() → __FlushElementTree() (no-op in tests)
@@ -143,6 +144,28 @@ export type RenderOptions<Q extends Queries = LynxQueries, C = unknown> = {
    */
   inputs?: RenderInputs<C>;
   /**
+   * Angular's bindings, as `TestBed.createComponent()`,
+   * `TestBed.createDirective()` and `createComponent()` take them:
+   * `outputBinding()` to hear an output, `twoWayBinding()` to bind a
+   * `model()` to a signal, and `inputBinding()`.
+   *
+   * Angular creates them with the component, so an output it emits during
+   * its first change detection, such as in `ngOnInit`, reaches the listener.
+   * Subscribing on `componentRef.instance` after render() resolves would miss
+   * it.
+   *
+   * Angular fails render() for an output the component doesn't have
+   * (NG0316). An input binding's name can't be read from the binding, so
+   * render() doesn't check it as it checks `inputs`, and a wrong one only
+   * goes to the ErrorHandler. Give an input its value in `inputs`, unless it
+   * comes from a signal of the test's or is bound two ways.
+   *
+   * As for `inputs`, plain Vitest compiles just in time, where Angular sees
+   * `@Input()`, `@Output()` and `inputs` and `outputs` metadata, but not
+   * `input()`, `model()` or `output()`.
+   */
+  bindings?: Binding[];
+  /**
    * The link that started the app, such as `myapp://orders/42`, as when the
    * person opens the app from a link with one of angular.json's
    * `deepLinkSchemes` while it's closed.
@@ -234,7 +257,8 @@ export type RenderResult<Q extends Queries = LynxQueries, C = unknown> = {
    *
    * After `render()` with `inputs`, change inputs with `rerender({ inputs })`:
    * Angular refuses `setInput()` on a component whose inputs are bound
-   * (NG0317).
+   * (NG0317), and so with an `inputBinding()` or `twoWayBinding()` in
+   * `bindings`. Output bindings leave it.
    */
   componentRef: ComponentRef<C>;
 } & BoundLynxQueries &
@@ -550,8 +574,9 @@ type RenderedApp = {
 
 /**
  * Starts a Lynx app for render() or renderDirective(): `mount` puts what's
- * rendered in it, with `options.inputs` as `bindings`, where render() calls
- * appRef.bootstrap(). It resolves once the first change detection has run.
+ * rendered in it, with `options.inputs` as `bindings` and then
+ * `options.bindings`, where render() calls appRef.bootstrap(). It resolves
+ * once the first change detection has run.
  */
 const renderApp = async (
   rendered: Rendered,
@@ -580,11 +605,15 @@ const renderApp = async (
   // root view on every change detection, so rerender({ inputs }) only has to
   // set the signal: reading it marks the root view for refresh, and Angular
   // passes the new value on as a parent template's binding would. With no
-  // inputs there are no bindings, so componentRef.setInput() still works.
+  // inputs there are no input bindings, so componentRef.setInput() still
+  // works, unless options.bindings has some.
   const inputValues = signal(inputs);
-  const bindings = [...boundNames].map((name) =>
-    inputBinding(name, () => inputValues()[name]),
-  );
+  const bindings = [
+    ...[...boundNames].map((name) =>
+      inputBinding(name, () => inputValues()[name]),
+    ),
+    ...(options.bindings ?? []),
+  ];
 
   // bootstrapApplication() takes no bindings, and setting inputs after it
   // returns would be too late: bootstrap runs the first change detection, so
@@ -672,8 +701,8 @@ const renderApp = async (
 
 /**
  * Renders `rootComponent` as a Lynx app's root component, with
- * `options.inputs` bound to its inputs, and resolves once the first change
- * detection has run.
+ * `options.inputs` bound to its inputs and `options.bindings` to what they
+ * name, and resolves once the first change detection has run.
  */
 export const render = async <Q extends Queries = LynxQueries, C = unknown>(
   rootComponent: Type<C>,
@@ -836,8 +865,8 @@ const directiveDefinition = <D>(directive: Type<D>) => {
  * Renders `directive` on a Lynx element, as Angular's
  * `TestBed.createDirective()` renders one on the DOM: on an element of
  * `options.tagName`, or else of the tag its selector names, under the app's
- * `<page>`. `options.inputs` are bound to its inputs, and it resolves once the
- * first change detection has run.
+ * `<page>`. `options.inputs` are bound to its inputs and `options.bindings` to
+ * what they name, and it resolves once the first change detection has run.
  */
 export const renderDirective = async <
   Q extends Queries = LynxQueries,

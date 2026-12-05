@@ -39,6 +39,29 @@ expect(getByText('Hello, Angular')).toBeTruthy();
 - `render()` rejects a name that isn't one of the component's inputs, and lists the ones it has.
 - Change them later with [`rerender({ inputs })`](#renderresult).
 
+### `options.bindings`
+
+**`bindings`** are Angular's own, as [`TestBed.createComponent()`](https://angular.dev/api/core/testing/TestBed#createComponent) and [`createComponent()`](https://angular.dev/api/core/createComponent) take them. Use them to hear an output or to bind a `model()` to a signal.
+
+```typescript
+import { outputBinding, signal, twoWayBinding } from '@angular/core';
+
+const picked: string[] = [];
+const value = signal(2);
+await render(Counter, {
+  bindings: [
+    outputBinding<string>('picked', (label) => picked.push(label)),
+    twoWayBinding('value', value),
+  ],
+});
+```
+
+- **`outputBinding()`** listens from the moment Angular creates the component. It hears an output emitted in `ngOnInit`, which subscribing on `componentRef.instance` after `render()` would miss.
+- **`twoWayBinding()`** sets the input from the signal, and sets the signal when the component emits its `Change` output. Set the signal, then await [`waitForUpdate()`](#waitforupdate), to change the component.
+- **`inputBinding()`** works too. Prefer `inputs` unless the value comes from a signal: `render()` checks each name in `inputs`, but it can't read a binding's name.
+- **A wrong name:** an output the component doesn't have fails `render()` with Angular's error (NG0316). A wrong input name in a binding goes only to the `ErrorHandler`.
+- **`componentRef.setInput()`** fails after an `inputBinding()` or `twoWayBinding()`, as after `inputs` (NG0317). Output bindings leave it working.
+
 ### `options.initialURL`
 
 **`initialURL`** is the link that started the app, such as `myapp://orders/42`.
@@ -83,14 +106,14 @@ expect(directiveInstance.color()).toBe('blue');
 - **The element:** `options.tagName`, such as `'view'`. Left out, it's the element the selector names: `text[appBold]` goes on a `<text>`.
 - **A selector with no element or several needs `tagName`.** `[appHighlight]` names none, and `view[appX], text[appX]` names two. Without `tagName`, it throws Angular's error for each.
 - **The tree:** the element is the only child of the `<page>`, the result's `container`.
-- **The rest is `render()`'s.** `inputs`, `providers`, `queries` and `initialURL` work as they do there, and so do `rerender({ inputs })`, `fireEvent`, `waitForUpdate()` and `cleanup()`.
+- **The rest is `render()`'s.** `inputs`, `bindings`, `providers`, `queries` and `initialURL` work as they do there, and so do `rerender({ inputs })`, `fireEvent`, `waitForUpdate()` and `cleanup()`.
 - **It rejects a component**, pointing to `render()`, and `render()` rejects a directive, pointing here.
 
 **Unlike `TestBed.createDirective()`, the directive's element isn't the root.** On the web, the fixture's `nativeElement` is the directive's element. A Lynx app's root is always a `<page>`, which can't be a `<view>` or a `<text>`, so the element sits inside it. Read it as `container.firstElementChild`.
 
 **Unlike `TestBed.createDirective()`, it takes only standalone directives.** `TestBed` applies one declared in an NgModule through an option Angular keeps private. `renderDirective()` uses Angular's public [`createComponent()`](https://angular.dev/api/core/createComponent) instead, so an Angular update can't break it, and that applies only standalone directives (NG0907). Directives are standalone unless they say `standalone: false`, so remove that, as `render()` asks of components.
 
-**It takes `inputs`, not `bindings`.** As with `render()`, you key the values by input name, and it binds each with `inputBinding()`. To hear an output, subscribe to it on `directiveInstance`.
+**It takes `inputs` next to `bindings`.** As with `render()`, you key input values by name, and it binds each with `inputBinding()`. Pass `outputBinding()` and `twoWayBinding()` in `bindings`, as for `TestBed.createDirective()`.
 
 ## `cleanup()`
 
@@ -122,16 +145,18 @@ type RenderOptions<Q extends Queries = typeof queries, C = unknown> = {
   providers?: (Provider | EnvironmentProviders)[];
   queries?: Q;
   inputs?: RenderInputs<C>;
+  bindings?: Binding[];
   initialURL?: string;
 };
 ```
 
-| Property     | Description                                                                                                    |
-| ------------ | -------------------------------------------------------------------------------------------------------------- |
-| `providers`  | Extra providers for the test app, such as `provideRouter(routes)`                                              |
-| `queries`    | Custom queries to bind to `container`, next to the library's [`queries`](/api/testing-library/queries#queries) |
-| `inputs`     | Values for the component's inputs, keyed by the name a template binds. An aliased input takes its alias        |
-| `initialURL` | The link that started the app. See [`options.initialURL`](#optionsinitialurl)                                  |
+| Property     | Description                                                                                                     |
+| ------------ | --------------------------------------------------------------------------------------------------------------- |
+| `providers`  | Extra providers for the test app, such as `provideRouter(routes)`                                               |
+| `queries`    | Custom queries to bind to `container`, next to the library's [`queries`](/api/testing-library/queries#queries)  |
+| `inputs`     | Values for the component's inputs, keyed by the name a template binds. An aliased input takes its alias         |
+| `bindings`   | Angular's `outputBinding()`, `twoWayBinding()` and `inputBinding()`. See [`options.bindings`](#optionsbindings) |
+| `initialURL` | The link that started the app. See [`options.initialURL`](#optionsinitialurl)                                   |
 
 ### `RenderInputs`
 
@@ -166,9 +191,9 @@ Each of the component's properties takes the value its input does.
 - **`componentRef.setInput()` fails after `render()` sets inputs**, for the same reason (NG0317). Use `rerender({ inputs })`.
 
 :::warning Plain Vitest can't set signal inputs
-`ng test` compiles components ahead of time, so `inputs`, `rerender({ inputs })` and `componentRef.setInput()` all reach `input()` and `model()`.
+`ng test` compiles components ahead of time, so `inputs`, `bindings`, `rerender({ inputs })` and `componentRef.setInput()` all reach `input()`, `model()` and `output()`.
 
-Plain Vitest compiles components at runtime, where Angular sees only `@Input()` and `inputs` metadata. Set a writable signal on `componentRef.instance` there instead.
+Plain Vitest compiles components at runtime, where Angular sees only `@Input()`, `@Output()` and `inputs` and `outputs` metadata. Set a writable signal on `componentRef.instance` there instead.
 :::
 
 ### `RenderDirectiveOptions`

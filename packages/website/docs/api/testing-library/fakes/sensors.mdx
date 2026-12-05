@@ -266,7 +266,7 @@ Sends the open recording's `level`, from 0 to 1, as a phone does about ten times
 function interruptAudioRecording(): void;
 ```
 
-Pauses the recording, as a phone call or going to the background does.
+Pauses the recording, as a phone call does, or going to the background without `backgroundRecording`. The fake can't tell whether the app has the setting, so a spec of an app that records in the background doesn't call it for the background.
 
 ### `failAudioRecording()`
 
@@ -282,7 +282,7 @@ Ends the recording with a `failed` error, which `stop()` rejects with.
 function audioRecording(): FakeAudioRecordingInfo | undefined;
 ```
 
-Says what's open: its `state` (`recording` or `paused`) and `maxDuration`.
+Says what's open: its `state` (`recording` or `paused`), its `maxDuration`, and the `notification` it started with, which Android shows while it records in the background.
 
 ## Audio player
 
@@ -368,7 +368,7 @@ Stops the track with an error, as a dropped connection does: `state` turns `erro
 | `BiometricPrompt`          | One of `biometricPrompts()`. `reason` is `''` for a guarded read that gave none            |
 | `FakeMicrophonePermission` | What `setMicrophonePermission()` takes                                                     |
 | `FakeRecordedAudio`        | What `setRecordedAudio()` takes: `bytes`, `mimeType` and `durationMs`                      |
-| `FakeAudioRecordingInfo`   | What `audioRecording()` returns: `state` and `maxDuration`                                 |
+| `FakeAudioRecordingInfo`   | What `audioRecording()` returns: `state`, `maxDuration` and `notification`                 |
 | `FakeAudioFile`            | What `setAudioFile()` takes: `duration` and `error`                                        |
 | `FakeAudioPlaybackInfo`    | What `audioPlayback()` returns: `state`, `position`, `duration`, `track`, `remoteCommands` |
 

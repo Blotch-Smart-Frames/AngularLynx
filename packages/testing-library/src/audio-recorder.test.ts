@@ -12,6 +12,7 @@ import {
   type AudioClip,
   AudioRecorderError,
   type AudioRecording,
+  type AudioRecordingNotification,
   LYNX_ELEMENTS,
   LynxAudioRecorder,
 } from '@blotch/angular-lynx';
@@ -136,6 +137,34 @@ class KeptNote {
   };
 }
 
+/**
+ * Records a meeting, with the notification Android shows while it goes on
+ * in the background: each button starts one with a different part of it.
+ */
+@Component({
+  selector: 'meeting-recorder',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <view (bindtap)="record({ title: 'Team meeting', text: 'Recording' })">
+      <text>Both</text>
+    </view>
+    <view (bindtap)="record({ title: 'Team meeting' })">
+      <text>Title</text>
+    </view>
+    <view (bindtap)="record({ text: 'Recording' })"><text>Text</text></view>
+    <view (bindtap)="cancel()"><text>Cancel</text></view>
+  `,
+})
+class MeetingRecorder {
+  readonly #recorder = inject(LynxAudioRecorder);
+  #recording?: AudioRecording;
+
+  record = async (notification: AudioRecordingNotification) => {
+    this.#recording = await this.#recorder.start({ notification });
+  };
+  cancel = () => this.#recording?.cancel();
+}
+
 const tap = async (text: string) => {
   fireEvent.tap(screen.getByText(text));
   await settle();
@@ -173,6 +202,19 @@ describe('LynxAudioRecorder under the testing library', () => {
     expect(audioRecording()).toBeUndefined();
     // Nothing records now, so a level goes nowhere.
     emitAudioLevel(0.5);
+  });
+
+  it("reports the notification each recording started with, and none when it's left out", async () => {
+    await render(MeetingRecorder);
+    for (const [button, notification] of [
+      ['Both', { title: 'Team meeting', text: 'Recording' }],
+      ['Title', { title: 'Team meeting' }],
+      ['Text', { text: 'Recording' }],
+    ] as const) {
+      await tap(button);
+      expect(audioRecording()).toEqual({ state: 'recording', notification });
+      await tap('Cancel');
+    }
   });
 
   it('times a clip by the clock, leaving pauses out', async () => {

@@ -897,6 +897,15 @@ export const FLOWS: readonly Flow[] = [
     deviceFault: stalledMetalCompiler,
   },
   {
+    file: 'record-away.yaml',
+    seconds: 30,
+    description:
+      'records with LynxAudioRecorder on through the home screen, with backgroundRecording',
+    // Only the app's own builds have the audio recorder module. Lynx
+    // Explorer answers unavailable.
+    only: { host: 'shell' },
+  },
+  {
     file: 'play-audio.yaml',
     seconds: 30,
     description:

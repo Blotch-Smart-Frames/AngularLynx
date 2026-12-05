@@ -399,6 +399,11 @@
       "default": false,
       "description": "Whether LynxGeolocation's watchPosition({ background: true }) goes on finding the phone with the app in the background and the phone locked, as a run tracker's does: iOS's location background mode (UIBackgroundModes), and on Android a foreground service of the location type, whose notification shows while the watch runs, with FOREGROUND_SERVICE and FOREGROUND_SERVICE_LOCATION. Needs permissions.location, and only its \"while using the app\" permission. App Review rejects an app with the location mode that has no use for it (guideline 2.5.4)."
     },
+    "backgroundRecording": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether LynxAudioRecorder goes on recording with the app in the background and the phone locked, as a meeting or a long voice memo is recorded: iOS's audio background mode (UIBackgroundModes), and on Android a foreground service of the microphone type, whose notification shows while it records, with FOREGROUND_SERVICE and FOREGROUND_SERVICE_MICROPHONE. Needs permissions.microphone. false pauses a recording as the app leaves the screen. App Review rejects an app with the audio mode that has no use for it (guideline 2.5.4)."
+    },
     "deepLinkSchemes": {
       "type": "array",
       "items": {

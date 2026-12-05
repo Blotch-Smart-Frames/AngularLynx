@@ -1328,6 +1328,8 @@ describe('UiBottomSheet detents and glass variant', () => {
         backdrop: style(sheet.backdrop, 'opacity'),
         dim: style(sheet.backdrop, 'background-color'),
         exclusive: sheet.panel.getAttribute('accessibility-exclusive-focus'),
+        // Whether the handle and content are hidden, out of TalkBack's reach.
+        content: style(sheet.handle.parentElement!, 'visibility'),
       });
 
       it('draws itself where it opens, in a backdrop faded nearly out, taking no touches, then hides', async () => {
@@ -1356,6 +1358,7 @@ describe('UiBottomSheet detents and glass variant', () => {
           backdrop: '0.01',
           dim: 'rgba(0, 0, 0, 0.32)',
           exclusive: 'false',
+          content: 'hidden',
         });
         expect(warmState(sheet)).toEqual({
           visible: 'false',
@@ -1367,6 +1370,7 @@ describe('UiBottomSheet detents and glass variant', () => {
           backdrop: '0',
           dim: 'rgba(0, 0, 0, 0)',
           exclusive: 'false',
+          content: '',
         });
         expect(sheet.host.closed).not.toHaveBeenCalled();
         expect(sheet.host.open()).toBe(false);
@@ -1416,6 +1420,9 @@ describe('UiBottomSheet detents and glass variant', () => {
         expect(style(sheet.panel, 'opacity')).toBe('1');
         expect(sheet.overlay.getAttribute('ignore-focus')).toBeNull();
         expect(sheet.overlay.getAttribute('events-pass-through')).toBeNull();
+
+        // Its content shows, though the warm-up hid it.
+        expect(style(sheet.handle.parentElement!, 'visibility')).toBe('');
 
         // The warm-up's own end doesn't hide it.
         await after(3 * FRAME);

@@ -226,9 +226,17 @@ The NFC Data Exchange Format: the list of records an NFC tag holds, such as a li
 
 ## Native code
 
+### App Transport Security
+
+iOS's rule that an app's connections use HTTPS, which an app relaxes for some hosts with an exception in its [Info.plist](#infoplist). It covers [URLSession](#urlsession), so `fetch()` and `HttpClient`, but not an [`NWConnection`](#nwconnection), so not `WebSocket`. Also called ATS.
+
 ### Eject
 
 Writing the generated Xcode and Android Studio projects into your project, with `ng generate @blotch/angular-lynx:eject`, so you can change anything in them. It's one-way: angular.json's app options stop applying to them, except the signing options, and AngularLynx updates no longer update them. See [Eject the native projects](/guide/native-apps/eject).
+
+### NWConnection
+
+A connection of Apple's Network framework, the layer under [URLSession](#urlsession). The app's `WebSocket` uses one on iOS, with Network's WebSocket protocol, as it writes the close frame before the connection ends. It doesn't use the device's cookies, HTTP proxy or [App Transport Security](#app-transport-security) as URLSession does: the socket sends the cookies itself. See [Real-time with WebSockets](/guide/http#real-time-with-websockets).
 
 ### Selector
 
@@ -237,6 +245,10 @@ The name Objective-C gives a method, which Swift writes as `#selector(greet(_:))
 ### Shadow node
 
 The object Lynx lays an element out with, beside its native view. An element whose size comes from its content, such as an `<input>` or an overlay's screen, has a shadow node that measures it. [Native plugins](/guide/native-plugins/) can't add one yet.
+
+### URLSession
+
+Apple's API for HTTP requests. Lynx's iOS HTTP service, behind `fetch()` and `HttpClient`, uses it: it sends and stores the app's cookies, goes through the proxy the device's settings give, and follows [App Transport Security](#app-transport-security).
 
 ### View controller
 

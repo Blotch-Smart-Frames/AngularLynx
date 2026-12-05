@@ -62,6 +62,7 @@ Then describe it in the build target's `nativePlugins`. Each entry names the plu
 | `dependencies` | Android only: the [Maven libraries](#use-a-library-on-android) the plugin's sources use           |
 | `repositories` | Android only: the Maven repositories they come from, beyond Google's and Maven Central            |
 | `services`     | Android only: the [Lynx services](#add-a-lynx-service-on-android) the plugin adds                 |
+| `packages`     | iOS only: the [Swift packages](#use-a-swift-package-on-ios) the plugin's Swift uses               |
 | `modules`      | The name your code calls each module by, and its class                                            |
 | `elements`     | The tag your templates use for each element, and its `LynxUI` class                               |
 
@@ -176,7 +177,29 @@ List the Maven libraries your Kotlin uses in `android.dependencies`, as you'd wr
 
 The shell's own libraries stay at their versions: Lynx, Fresco, OkHttp, SoLoader and Media3, with every other module of Fresco, OkHttp, SoLoader and Media3. A library that needs a newer one, itself or through its own dependencies, fails the build with Gradle's "Component is the target of multiple version constraints with conflicting requirements", naming the library. Use a version of the library that works with the shell's, which the generated `app/build.gradle.kts` lists. A library that asks for an older one gets the shell's, as Gradle gives any library the highest version asked for.
 
-Swift packages on iOS come next.
+## Use a Swift package on iOS
+
+List the Swift packages your Swift uses in `ios.packages`: each one's Git repository, the release the app builds with, and the libraries it links, as its `Package.swift` names them:
+
+```json
+"ios": {
+  "modules": { "Pay": "PayModule" },
+  "packages": [
+    {
+      "url": "https://github.com/kishikawakatsumi/KeychainAccess",
+      "version": "4.2.2",
+      "products": ["KeychainAccess"]
+    }
+  ]
+}
+```
+
+- **One version:** an exact release, such as `4.2.2`. Xcode resolves nothing newer by itself, so the app you build next month is the one you built today.
+- **The app links them.** The build adds each package to the generated Xcode project, as Xcode's **Add Package Dependencies** does, and your Swift imports its products. Xcode fetches them when it first builds, and keeps them with its build state.
+- **Two plugins can share a package** at the same version. At different versions, or with a product of one name from two packages, the build refuses them.
+- **No CocoaPods:** the app stays without Ruby, as it is today. A library only on CocoaPods can't be a plugin's yet.
+
+The shell already links Lynx's frameworks, SDWebImage, SDWebImageWebPCoder, its WebP library and MJRefresh, as XCFrameworks. A package can't link one of them as a product, and the build refuses a package that depends on one after Xcode resolves it, naming the library: the package would be compiled against one copy and run with the shell's. Import the shell's copy in your Swift instead.
 
 ## Add a Lynx service on Android
 
@@ -240,7 +263,7 @@ Keep the screens that use your elements to the apps you build.
 
 ## What plugins can't do yet
 
-- Add native dependencies on iOS: Swift packages or frameworks. On Android, [Maven libraries](#use-a-library-on-android) work.
+- Add CocoaPods or prebuilt frameworks. [Swift packages](#use-a-swift-package-on-ios) and [Maven libraries](#use-a-library-on-android) work.
 - Add entries to `Info.plist`, entitlements or `AndroidManifest.xml`. The [`permissions`](/guide/native-apps/permissions) option covers the common permissions.
 - Register Objective-C classes in `modules` or `elements`.
 - Give an element a shadow node, so it measures itself.

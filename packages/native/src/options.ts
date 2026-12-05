@@ -200,7 +200,19 @@ export type NativeAppOptions = {
 export type NativePluginOptions = {
   /** The plugin's folder, relative to the project root: `native/greeter`. */
   readonly path: string;
-  readonly ios?: NativePluginPlatform;
+  readonly ios?: NativePluginPlatform & {
+    /**
+     * The Swift packages the plugin's Swift uses, which the app's target
+     * links: each a Git repository's https `url`, the one release `version`
+     * the app builds with, and the libraries it links (`products`), as the
+     * package's Package.swift names them.
+     */
+    readonly packages?: readonly {
+      readonly url: string;
+      readonly version: string;
+      readonly products: readonly string[];
+    }[];
+  };
   readonly android?: NativePluginPlatform & {
     /**
      * The Java package the plugin's classes are in, as Autolink's

@@ -1,6 +1,7 @@
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -52,7 +53,10 @@ import {
   shareGroup,
   shareScheme,
   withShareExtension,
+  withSwiftPackages,
   withoutFrameworks,
+  checkResolvedPackages,
+  IOS_PACKAGE_RESOLVED,
   xcconfig,
 } from './project.ts';
 
@@ -1725,6 +1729,109 @@ describe('withoutFrameworks', () => {
   it('fails for a framework the project doesn’t have', () => {
     expect(() => withoutFrameworks('a\nb', ['libEGL'])).toThrow(
       'The project has no libEGL.xcframework to leave out.',
+    );
+  });
+});
+
+describe('withSwiftPackages', () => {
+  const template = readFileSync(
+    path.join(TEMPLATES_DIR, 'ios/App.xcodeproj/project.pbxproj'),
+    'utf8',
+  );
+  const kit = {
+    url: 'https://github.com/example/Kit.git',
+    version: '1.2.0',
+    products: ['Kit', 'KitUI'],
+  };
+
+  it('adds each package at its version, and links its products into the app', () => {
+    const project = withSwiftPackages(template, [kit]);
+    expect(project).toContain('isa = XCRemoteSwiftPackageReference;');
+    expect(project).toContain(
+      'repositoryURL = "https://github.com/example/Kit.git";',
+    );
+    expect(project).toMatch(
+      /requirement = \{\n\t+kind = exactVersion;\n\t+version = "1\.2\.0";/,
+    );
+    expect(project).toContain('/* XCRemoteSwiftPackageReference "Kit" */');
+    for (const product of ['Kit', 'KitUI']) {
+      expect(project).toContain(`productName = "${product}";`);
+      expect(project).toMatch(
+        new RegExp(
+          `\\{isa = PBXBuildFile; productRef = [0-9A-F]{24} /\\* ${product} \\*/; \\};`,
+        ),
+      );
+    }
+    // In the app's link phase, its target's products and the project's
+    // packages: one list each.
+    expect(project.match(/packageProductDependencies = \(/g)).toHaveLength(1);
+    expect(project.match(/packageReferences = \(/g)).toHaveLength(1);
+    expect(project.match(/ in Frameworks \*\/,/g)!.length).toBe(
+      template.match(/ in Frameworks \*\/,/g)!.length + 2,
+    );
+    // The sections close before the objects do.
+    expect(
+      project.indexOf('/* End XCSwiftPackageProductDependency section */'),
+    ).toBeLessThan(project.indexOf('\trootObject = '));
+  });
+
+  it('gives the same project each time', () => {
+    expect(withSwiftPackages(template, [kit])).toBe(
+      withSwiftPackages(template, [kit]),
+    );
+  });
+
+  it("fails on a project that isn't the template's", () => {
+    expect(() => withSwiftPackages('// !$*UTF8*$!\n{\n}\n', [kit])).toThrow(
+      "The project template has 0 PBXBuildFile sections, where the plugins' Swift packages need one.",
+    );
+  });
+});
+
+describe('checkResolvedPackages', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(os.tmpdir(), 'resolved-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const resolved = (pins: object[]) => {
+    const file = path.join(dir, IOS_PACKAGE_RESOLVED);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ pins, version: 3 }));
+  };
+
+  it('accepts packages the shell has no copy of', () => {
+    resolved([
+      { identity: 'KeychainAccess'.toLowerCase(), state: { version: '4.2.2' } },
+    ]);
+    expect(() => checkResolvedPackages(dir)).not.toThrow();
+  });
+
+  it('does nothing before Xcode has resolved anything', () => {
+    expect(() => checkResolvedPackages(dir)).not.toThrow();
+  });
+
+  it("refuses a package that brings one of the shell's libraries", () => {
+    resolved([
+      {
+        identity: 'SDWebImageSwiftUI'.toLowerCase(),
+        state: { version: '3.1.3' },
+      },
+      { identity: 'SDWebImage'.toLowerCase(), state: { version: '5.21.7' } },
+    ]);
+    expect(() => checkResolvedPackages(dir)).toThrow(
+      "A plugin's Swift package depends on SDWebImage (SwiftPM picked 5.21.7), which the app has already, as the shell's XCFramework.",
+    );
+  });
+
+  it('names the library without a version when the pin has none', () => {
+    resolved([
+      { identity: 'MJRefresh'.toLowerCase(), state: { branch: 'main' } },
+    ]);
+    expect(() => checkResolvedPackages(dir)).toThrow(
+      "A plugin's Swift package depends on MJRefresh, which the app has already",
     );
   });
 });

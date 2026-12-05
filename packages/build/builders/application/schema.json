@@ -454,6 +454,32 @@
                   "type": "string"
                 },
                 "description": "Each native element to register, from its tag, lowercase with a hyphen as a custom element's, e.g. \"native-switch\", to its LynxUI class's name, e.g. \"NativeSwitch\"."
+              },
+              "packages": {
+                "type": "array",
+                "description": "The Swift packages the plugin's Swift uses, which the app's target links: each a Git repository's https url, the one release version the app builds with, and the libraries it links, as the package's Package.swift names them, e.g. [{ \"url\": \"https://github.com/example/kit\", \"version\": \"1.2.0\", \"products\": [\"Kit\"] }].",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["url", "version", "products"],
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "description": "The package's Git repository, as an https URL."
+                    },
+                    "version": {
+                      "type": "string",
+                      "description": "The one release the app builds with, e.g. \"1.2.0\". A range isn't taken."
+                    },
+                    "products": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The package's libraries the app links, by their product names."
+                    }
+                  }
+                }
               }
             }
           },

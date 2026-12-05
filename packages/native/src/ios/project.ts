@@ -5,6 +5,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 import {
@@ -18,6 +19,7 @@ import { ANGLE_IOS_FRAMEWORKS } from './frameworks.ts';
 import { readPngSize } from '../png.ts';
 import {
   APP_NAME_PLACEHOLDER,
+  NativeConfigError,
   type Orientation,
   type ResolvedApp,
   shortcutIdentifier,
@@ -28,8 +30,10 @@ import {
   checkSwiftFileNames,
   checkSwiftTypes,
   copyPluginSources,
+  iosPackages,
   iosPluginsSwift,
   readNativePlugins,
+  type SwiftPackage,
 } from '../plugins.ts';
 import { IOS_IMAGE_SET, writeIosSplash } from '../splash.ts';
 import { escapeXml, replaceMarker } from '../xml.ts';
@@ -120,6 +124,21 @@ export const iosGenerator: PlatformGenerator = {
     // with no entitlements, as the template does.
     if (hasEntitlements(app)) {
       writeFileSync(path.join(dir, ENTITLEMENTS), entitlementsPlist(app));
+    }
+
+    // The plugins' Swift packages, which Xcode fetches and builds with the
+    // app. In configure rather than writePlugins: angular.json's packages
+    // are in the options' hash, so a change to them generates the project
+    // again, from the template, rather than editing an edited project.
+    const packages = iosPackages(
+      readNativePlugins(app.nativePlugins, projectRoot),
+    );
+    if (packages.length > 0) {
+      const projectFile = path.join(dir, PROJECT_FILE);
+      writeFileSync(
+        projectFile,
+        withSwiftPackages(readFileSync(projectFile, 'utf8'), packages),
+      );
     }
 
     // The Share Extension, with its own target, Info.plist and entitlements.
@@ -634,6 +653,196 @@ export const withoutFrameworks = (
     .split('\n')
     .filter((line) => !names.some((name) => line.includes(name)))
     .join('\n');
+};
+
+/**
+ * A project object's ID for a plugin's package or product: 24 hex digits,
+ * as Xcode's are, from a hash of what it is, so a project is the same each
+ * time it's generated.
+ */
+const objectId = (...parts: readonly string[]): string =>
+  createHash('sha256')
+    .update(['angular-lynx-swift-package', ...parts].join('\0'))
+    .digest('hex')
+    .slice(0, 24)
+    .toUpperCase();
+
+/**
+ * The project with the plugins' Swift packages added, as Xcode adds a
+ * remote package: a package reference for each, at its exact version, in
+ * the project's `packageReferences`, and each product the app's target
+ * links, in its `packageProductDependencies` and its link phase. Xcode
+ * resolves them, writing Package.resolved, before it builds.
+ */
+export const withSwiftPackages = (
+  project: string,
+  packages: readonly SwiftPackage[],
+): string => {
+  const lines = project.split('\n');
+  const find = (predicate: (line: string) => boolean, what: string): number => {
+    const found = lines.flatMap((line, index) =>
+      predicate(line) ? [index] : [],
+    );
+    if (found.length !== 1) {
+      throw new Error(
+        `The project template has ${found.length} ${what}, where the plugins' Swift packages need one.`,
+      );
+    }
+    return found[0]!;
+  };
+  const ids = packages.map((entry) => ({
+    ...entry,
+    name: entry.url
+      .replace(/\/+$/, '')
+      .replace(/\.git$/, '')
+      .split('/')
+      .pop()!,
+    reference: objectId('reference', entry.url),
+    products: entry.products.map((product) => ({
+      product,
+      dependency: objectId('product', entry.url, product),
+      buildFile: objectId('build file', entry.url, product),
+    })),
+  }));
+  const products = ids.flatMap(({ products: list }) => list);
+
+  // The link phase's build files.
+  lines.splice(
+    find(
+      (line) => line === '/* End PBXBuildFile section */',
+      'PBXBuildFile sections',
+    ),
+    0,
+    ...products.map(
+      ({ product, dependency, buildFile }) =>
+        `\t\t${buildFile} /* ${product} in Frameworks */ = {isa = PBXBuildFile; productRef = ${dependency} /* ${product} */; };`,
+    ),
+  );
+  // The app's link phase links them, after the shell's frameworks.
+  const linkPhase = find(
+    (line) =>
+      line.trim() === `${TEMPLATE_IDS.frameworksPhase} /* Frameworks */ = {`,
+    'app link phases',
+  );
+  const linkFiles = lines.findIndex(
+    (line, index) => index > linkPhase && line.trim() === ');',
+  );
+  lines.splice(
+    linkFiles,
+    0,
+    ...products.map(
+      ({ product, buildFile }) =>
+        `\t\t\t\t${buildFile} /* ${product} in Frameworks */,`,
+    ),
+  );
+  // The app's target depends on the products.
+  const appTarget = find(
+    (line) => line.trim() === `${TEMPLATE_IDS.appTarget} /* App */ = {`,
+    'app targets',
+  );
+  const productName = lines.findIndex(
+    (line, index) => index > appTarget && line.trim() === 'productName = App;',
+  );
+  lines.splice(
+    productName,
+    0,
+    '\t\t\tpackageProductDependencies = (',
+    ...products.map(
+      ({ product, dependency }) => `\t\t\t\t${dependency} /* ${product} */,`,
+    ),
+    '\t\t\t);',
+  );
+  // The project names the packages.
+  lines.splice(
+    find(
+      (line) => line.trim() === 'preferredProjectObjectVersion = 77;',
+      'project object versions',
+    ),
+    0,
+    '\t\t\tpackageReferences = (',
+    ...ids.map(
+      ({ reference, name }) =>
+        `\t\t\t\t${reference} /* XCRemoteSwiftPackageReference "${name}" */,`,
+    ),
+    '\t\t\t);',
+  );
+  // And the packages and products themselves, in sections of their own at
+  // the end of the objects, where Xcode writes them.
+  lines.splice(
+    find((line) => line.startsWith('\trootObject = '), 'root objects') - 1,
+    0,
+    '',
+    '/* Begin XCRemoteSwiftPackageReference section */',
+    ...ids.flatMap(({ reference, name, url, version }) => [
+      `\t\t${reference} /* XCRemoteSwiftPackageReference "${name}" */ = {`,
+      '\t\t\tisa = XCRemoteSwiftPackageReference;',
+      `\t\t\trepositoryURL = ${JSON.stringify(url)};`,
+      '\t\t\trequirement = {',
+      '\t\t\t\tkind = exactVersion;',
+      `\t\t\t\tversion = ${JSON.stringify(version)};`,
+      '\t\t\t};',
+      '\t\t};',
+    ]),
+    '/* End XCRemoteSwiftPackageReference section */',
+    '',
+    '/* Begin XCSwiftPackageProductDependency section */',
+    ...ids.flatMap(({ reference, name, products: list }) =>
+      list.flatMap(({ product, dependency }) => [
+        `\t\t${dependency} /* ${product} */ = {`,
+        '\t\t\tisa = XCSwiftPackageProductDependency;',
+        `\t\t\tpackage = ${reference} /* XCRemoteSwiftPackageReference "${name}" */;`,
+        `\t\t\tproductName = ${JSON.stringify(product)};`,
+        '\t\t};',
+      ]),
+    ),
+    '/* End XCSwiftPackageProductDependency section */',
+  );
+  return lines.join('\n');
+};
+
+/**
+ * Where Xcode writes a project's resolved Swift packages: each package's
+ * identity, as SwiftPM names it, and the version it picked.
+ */
+export const IOS_PACKAGE_RESOLVED =
+  'App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved';
+
+/**
+ * The Swift packages of the libraries the shell links as XCFrameworks, by
+ * their SwiftPM identities (a repository's name in lowercase). A plugin's
+ * package that depends on one would be compiled against the version SwiftPM
+ * picks and run with the shell's, which nothing checks, so the build refuses
+ * it.
+ */
+export const SHELL_PACKAGE_IDENTITIES: ReadonlyMap<string, string> = new Map([
+  ...['SDWebImage', 'SDWebImageWebPCoder', 'MJRefresh'].map(
+    (library) => [library.toLowerCase(), library] as const,
+  ),
+  // SDWebImage's packaging of libwebp, which SDWebImageWebPCoder depends on.
+  ['libwebp-xcode', 'libwebp'],
+]);
+
+/**
+ * Checks the packages Xcode resolved for the plugins', once it has: none
+ * may be one of the shell's own libraries, which an app has once.
+ *
+ * @throws NativeConfigError naming the library and the version SwiftPM
+ *   picked.
+ */
+export const checkResolvedPackages = (dir: string): void => {
+  const file = path.join(dir, IOS_PACKAGE_RESOLVED);
+  if (!existsSync(file)) return;
+  const { pins = [] } = JSON.parse(readFileSync(file, 'utf8')) as {
+    pins?: { identity: string; state?: { version?: string } }[];
+  };
+  for (const { identity, state } of pins) {
+    const library = SHELL_PACKAGE_IDENTITIES.get(identity);
+    if (library !== undefined) {
+      throw new NativeConfigError(
+        `A plugin's Swift package depends on ${library}${state?.version ? ` (SwiftPM picked ${state.version})` : ''}, which the app has already, as the shell's XCFramework. The package would be built against one ${library} and run with another: use a package that doesn't depend on it, or the shell's ${library} directly.`,
+      );
+    }
+  }
 };
 
 /** The app's entitlements, from the project folder (see xcconfig). */
@@ -1291,6 +1500,7 @@ const TEMPLATE_IDS = {
   project: '0C772889932C3A1BA02CADB1',
   appTarget: 'FAC36A2364C8DD5EE47C8F83',
   xcconfig: '33520879069FA35A78AACE2A',
+  frameworksPhase: '5AA9C02D0658383168B86040',
 } as const;
 
 /**

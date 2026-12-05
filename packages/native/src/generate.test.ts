@@ -777,6 +777,55 @@ describe('prepareProject', () => {
       ).toBe(true);
     });
 
+    it("generates the iOS project again when a plugin's Swift packages change, and links them", () => {
+      const ios = path.join(root, 'native/greeter/ios');
+      mkdirSync(ios, { recursive: true });
+      writeFileSync(
+        path.join(ios, 'GreeterModule.swift'),
+        'final class GreeterModule {}',
+      );
+      const kit = {
+        url: 'https://github.com/example/Kit',
+        version: '1.2.0',
+        products: ['Kit'],
+      };
+      const project = (dir: string) =>
+        readFileSync(path.join(dir, 'App.xcodeproj/project.pbxproj'), 'utf8');
+
+      const plain = prepare('ios', {
+        nativePlugins: [{ path: 'native/greeter' }],
+      });
+      expect(project(plain.dir)).not.toContain('XCRemoteSwiftPackageReference');
+
+      const linked = prepare('ios', {
+        nativePlugins: [{ path: 'native/greeter', ios: { packages: [kit] } }],
+      });
+      expect(linked.regenerated).toBe(true);
+      expect(project(linked.dir)).toContain(
+        'repositoryURL = "https://github.com/example/Kit";',
+      );
+
+      const moved = prepare('ios', {
+        nativePlugins: [
+          {
+            path: 'native/greeter',
+            ios: { packages: [{ ...kit, version: '1.3.0' }] },
+          },
+        ],
+      });
+      expect(moved.regenerated).toBe(true);
+      expect(project(moved.dir)).toContain('version = "1.3.0";');
+      expect(project(moved.dir)).not.toContain('version = "1.2.0";');
+
+      const dropped = prepare('ios', {
+        nativePlugins: [{ path: 'native/greeter' }],
+      });
+      expect(dropped.regenerated).toBe(true);
+      expect(project(dropped.dir)).not.toContain(
+        'XCRemoteSwiftPackageReference',
+      );
+    });
+
     it("tells a file's end from the next file's path", () => {
       const ios = path.join(root, 'native/greeter/ios');
       mkdirSync(ios, { recursive: true });

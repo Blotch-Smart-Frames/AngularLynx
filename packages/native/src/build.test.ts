@@ -100,6 +100,51 @@ esac`,
     };
   };
 
+  it("resolves the plugins' Swift packages first, and refuses one that brings the shell's SDWebImage", async () => {
+    const options = setup();
+    const xcodeproj = path.join(options.project.dir, 'App.xcodeproj');
+    mkdirSync(xcodeproj);
+    writeFileSync(
+      path.join(xcodeproj, 'project.pbxproj'),
+      '\t\t\tisa = XCRemoteSwiftPackageReference;\n',
+    );
+    const messages: string[] = [];
+    await buildIos({
+      ...options,
+      app: app(),
+      signing: undefined,
+      log: (message) => messages.push(message),
+    });
+    expect(messages).toContain("Resolving the plugins' Swift packages");
+    const [resolve, build] = readFileSync(calls, 'utf8').trim().split('\n');
+    expect(resolve).toBe(
+      `-resolvePackageDependencies -project App.xcodeproj -scheme App -derivedDataPath ${options.buildDir}`,
+    );
+    expect(build).toMatch(/^build /);
+
+    const resolved = path.join(
+      options.project.dir,
+      'App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved',
+    );
+    mkdirSync(path.dirname(resolved), { recursive: true });
+    writeFileSync(
+      resolved,
+      JSON.stringify({
+        pins: [
+          {
+            identity: 'SDWebImage'.toLowerCase(),
+            state: { version: '5.21.7' },
+          },
+        ],
+      }),
+    );
+    await expect(
+      buildIos({ ...options, app: app(), signing: undefined }),
+    ).rejects.toThrow(
+      "A plugin's Swift package depends on SDWebImage (SwiftPM picked 5.21.7)",
+    );
+  });
+
   it('builds the simulator app and links the frameworks', async () => {
     const options = setup();
     const messages: string[] = [];

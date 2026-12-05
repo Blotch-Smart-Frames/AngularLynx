@@ -3,6 +3,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -15,7 +16,7 @@ import type { PreparedProject } from '../generate.ts';
 import type { IosExportMethod, ResolvedApp } from '../options.ts';
 import { NativeBuildError, capture, run } from '../process.ts';
 import { escapeXml } from '../xml.ts';
-import { IOS_ENTITLEMENTS } from './project.ts';
+import { IOS_ENTITLEMENTS, checkResolvedPackages } from './project.ts';
 
 export type IosSigning = {
   readonly teamId: string;
@@ -138,6 +139,26 @@ export const buildIos = async ({
     run('xcodebuild', args, { cwd: project.dir, logFile });
   const common = ['-project', 'App.xcodeproj', '-scheme', 'App'];
   mkdirSync(outputDir, { recursive: true });
+
+  // The plugins' Swift packages, resolved first so the build refuses a
+  // package that brings one of the shell's libraries before compiling
+  // anything. The build then uses what this fetched, in the derived data.
+  const projectFile = path.join(project.dir, 'App.xcodeproj/project.pbxproj');
+  if (
+    existsSync(projectFile) &&
+    readFileSync(projectFile, 'utf8').includes(
+      'isa = XCRemoteSwiftPackageReference;',
+    )
+  ) {
+    log("Resolving the plugins' Swift packages");
+    await xcodebuild([
+      '-resolvePackageDependencies',
+      ...common,
+      '-derivedDataPath',
+      buildDir,
+    ]);
+    checkResolvedPackages(project.dir);
+  }
 
   /**
    * -allowProvisioningUpdates lets xcodebuild create the certificate and the

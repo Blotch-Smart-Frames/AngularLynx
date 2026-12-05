@@ -125,6 +125,9 @@ final class WebSocketModule: NSObject, LynxContextModule {
     sockets.removeAll()
     lock.unlock()
     for (connection, opened) in open {
+      // The handler holds its socket, which holds the connection: the page's
+      // sockets have ended, so nothing is left for it to report.
+      connection.stateUpdateHandler = nil
       guard opened else {
         connection.cancel()
         continue

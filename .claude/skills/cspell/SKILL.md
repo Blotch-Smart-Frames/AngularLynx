@@ -10,7 +10,7 @@ metadata:
 Run the spell checker from the project root:
 
 ```sh
-npm run cspell -- --force
+npm run cspell
 ```
 
 This runs `cspell .` in every package via turbo, then cspell once from the root on everything
@@ -20,6 +20,10 @@ and the root's own files. turbo only reaches packages, so nothing spell-checked 
 (separate apps, never spell-checked so far), `.agents/` (skills copied from other repositories) and
 `.claude/`. Its words are in the root `cspell.json`, and in the Markdown there it skips code spans
 (identifiers, paths and log lines, spelled as their tools spell them), so it checks the prose.
+
+turbo replays a package's cached result when nothing in it changed. To check every package again,
+skip turbo's cache with `npx turbo run cspell --force`. Don't pass `--force` through
+`npm run cspell --`: npm appends it to the root cspell command, which has no such option.
 
 ## Single package
 

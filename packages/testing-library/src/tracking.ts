@@ -157,9 +157,13 @@ export const trackingPrompts = (): number => fakeState()?.prompts ?? 0;
  * ```ts
  * setTrackingStatus('authorized');
  * setAdvertisingId('38400000-8cf0-11bd-b23e-10b96e40000d');
- * const http = TestBed.inject(HttpTestingController);
- * await render(InstallAttribution);
+ * const { componentRef } = await render(InstallAttribution, {
+ *   providers: [provideHttpClient(), provideHttpClientTesting()],
+ * });
  * await waitForUpdate();
+ * // render() starts an app of its own, so the controller is that app's,
+ * // not TestBed's.
+ * const http = componentRef.injector.get(HttpTestingController);
  * expect(http.expectOne('/attribution').request.body).toEqual({
  *   advertisingId: '38400000-8cf0-11bd-b23e-10b96e40000d',
  * });

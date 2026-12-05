@@ -98,9 +98,10 @@ new branch from origin/master, outside the main checkout, which may be in use):
 - Leave `metadata.version` alone. Installs track a hash of the content, not the version, and it
   hasn't been bumped so far.
 - Check your work with `npx oxfmt --check skills/angular-lynx` from the repo root. CI checks it too,
-  in the root `npm run format:check`. The spell check doesn't cover this folder in CI, and some
-  existing words fail it, so just make sure the lines you wrote pass:
-  `npx cspell --no-progress 'skills/angular-lynx/**/*.md'`.
+  in the root `npm run format:check`. Spell-check it with
+  `npx cspell --no-progress 'skills/angular-lynx/**/*.md'`, which CI runs too, in the root
+  `npm run cspell`. Code spans are skipped there, so a word it flags is in your prose: reword it,
+  or add a real term to the root `cspell.json`'s `words`.
 
 ### 4. Land it
 

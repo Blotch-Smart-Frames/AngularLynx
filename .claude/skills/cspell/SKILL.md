@@ -13,7 +13,13 @@ Run the spell checker from the project root:
 npm run cspell -- --force
 ```
 
-This runs `cspell .` in every package via turbo.
+This runs `cspell .` in every package via turbo, then cspell once from the root on everything
+outside the packages: `skills/` (the public skill), `investigations/`, `.github/`, `.coderabbit/`
+and the root's own files. turbo only reaches packages, so nothing spell-checked those folders before
+#1179. The root run leaves out `packages/` and `examples/` (turbo covers them), `benchmarks/`
+(separate apps, never spell-checked so far), `.agents/` (skills copied from other repositories) and
+`.claude/`. Its words are in the root `cspell.json`, and in the Markdown there it skips code spans
+(identifiers, paths and log lines, spelled as their tools spell them), so it checks the prose.
 
 ## Single package
 

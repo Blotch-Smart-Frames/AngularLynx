@@ -83,16 +83,11 @@ export class Scene {
 [angular-three](https://github.com/angular-threejs/angular-three) works with its own renderer, as on the web:
 
 ```typescript title="src/app/app.config.ts"
-import { provideZonelessChangeDetection } from '@angular/core';
 import { provideRenderer } from '@blotch/angular-lynx';
 import { provideNgtRenderer } from 'angular-three/dom';
 
 export const appConfig = {
-  providers: [
-    provideZonelessChangeDetection(),
-    provideRenderer(),
-    provideNgtRenderer(),
-  ],
+  providers: [provideRenderer(), provideNgtRenderer()],
 };
 ```
 

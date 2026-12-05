@@ -17,16 +17,12 @@ bootstrapApplication(AppComponent, appConfig);
 ### `app.config.ts`
 
 ```typescript
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { provideRenderer, provideRouter } from '@blotch/angular-lynx';
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideZonelessChangeDetection(), // Required — Zone.js crashes in Lynx
     provideRenderer(), // Required — sets up Renderer2 → Lynx bridge
     provideRouter(routes), // Required — in-memory routing (no browser History API)
   ],
@@ -67,7 +63,7 @@ ng generate component my-feature  # A component with Lynx elements
 
 ## What the Providers Do
 
-- **`provideZonelessChangeDetection()`** — Uses Angular's zoneless scheduler. Zone.js is incompatible with Lynx's runtime (no browser globals it depends on).
+- **No change detection provider** — Without Zone.js, Angular uses its zoneless scheduler by default, so `provideZonelessChangeDetection()` isn't needed. Zone.js is incompatible with Lynx's runtime (no browser globals it depends on): don't add it or `provideZoneChangeDetection()`.
 
 - **`provideRenderer()`** — Replaces Angular's default DOM `RendererFactory2` with `LynxRendererFactory2`. Provides `LynxDocument`, which calls `__CreateElement`, `__SetAttribute`, etc. Also provides `DOCUMENT` mock and `APP_BASE_HREF`.
 

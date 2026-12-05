@@ -8,21 +8,13 @@ Add `provideHttpClient()` to your app config:
 
 ```typescript title="src/app/app.config.ts"
 import { provideHttpClient } from '@angular/common/http';
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { provideRenderer, provideRouter } from '@blotch/angular-lynx';
 
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
-  providers: [
-    provideZonelessChangeDetection(),
-    provideRenderer(),
-    provideRouter(routes),
-    provideHttpClient(),
-  ],
+  providers: [provideRenderer(), provideRouter(routes), provideHttpClient()],
 };
 ```
 

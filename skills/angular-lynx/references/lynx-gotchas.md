@@ -6,7 +6,7 @@ Curated list of Lynx-vs-web differences that cause bugs. Organized by severity.
 
 ### Zone.js incompatibility
 
-Zone.js depends on browser globals that don't exist in Lynx. Using it crashes at bootstrap. **Fix:** Use `provideZonelessChangeDetection()` (mandatory).
+Zone.js depends on browser globals that don't exist in Lynx. Using it crashes at bootstrap. **Fix:** Leave out `zone.js` and `provideZoneChangeDetection()`: without them, Angular is zoneless by default, and needs no `provideZonelessChangeDetection()`.
 
 ### `AbortController` / `queueMicrotask` missing
 

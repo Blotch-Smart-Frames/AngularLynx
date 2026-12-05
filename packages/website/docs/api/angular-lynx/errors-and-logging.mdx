@@ -38,12 +38,7 @@ Angular's `ErrorHandler` for Lynx. `provideRenderer()` provides it, so you don't
 To add your own handling, extend it and provide your class after `provideRenderer()`:
 
 ```typescript title="src/app/app.config.ts"
-import {
-  type ApplicationConfig,
-  ErrorHandler,
-  provideZonelessChangeDetection,
-  Service,
-} from '@angular/core';
+import { type ApplicationConfig, ErrorHandler, Service } from '@angular/core';
 import { LynxErrorHandler, provideRenderer } from '@blotch/angular-lynx';
 
 @Service({ autoProvided: false })
@@ -56,7 +51,6 @@ class AppErrorHandler extends LynxErrorHandler {
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideZonelessChangeDetection(),
     provideRenderer(),
     { provide: ErrorHandler, useClass: AppErrorHandler },
   ],

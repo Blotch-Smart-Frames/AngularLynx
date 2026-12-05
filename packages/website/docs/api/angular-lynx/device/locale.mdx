@@ -5,18 +5,11 @@ The app's locale from the host app, as a signal and as Angular's `LOCALE_ID`. `i
 ## Usage
 
 ```typescript title="src/app/app.config.ts"
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { provideLocale, provideRenderer } from '@blotch/angular-lynx';
 
 export const appConfig: ApplicationConfig = {
-  providers: [
-    provideZonelessChangeDetection(),
-    provideRenderer(),
-    provideLocale(),
-  ],
+  providers: [provideRenderer(), provideLocale()],
 };
 ```
 

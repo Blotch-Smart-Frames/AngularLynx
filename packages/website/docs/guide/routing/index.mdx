@@ -15,16 +15,12 @@ For screens that slide in and out, or tabs that stay alive, see [Slide screens i
 Import `provideRouter()` from `@blotch/angular-lynx` instead of `@angular/router`. `ng add @blotch/angular-lynx` sets this up for you.
 
 ```typescript title="src/app/app.config.ts"
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { provideRenderer, provideRouter } from '@blotch/angular-lynx'; // [!code highlight]
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideZonelessChangeDetection(),
     provideRenderer(),
     provideRouter(routes), // [!code highlight]
   ],
@@ -160,17 +156,13 @@ In an app built with `ng build --platform android`, the Android back button goes
 Turn on `withComponentInputBinding()` to receive route parameters as inputs:
 
 ```typescript title="src/app/app.config.ts"
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { withComponentInputBinding } from '@angular/router';
 import { provideRenderer, provideRouter } from '@blotch/angular-lynx';
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideZonelessChangeDetection(),
     provideRenderer(),
     provideRouter(routes, withComponentInputBinding()), // [!code highlight]
   ],

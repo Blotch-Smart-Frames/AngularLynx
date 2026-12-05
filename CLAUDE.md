@@ -37,7 +37,7 @@ Near-1:1 Angular parity — partial support isn't acceptable. Every Angular API 
 ## Key Patterns
 
 - `bootstrapApplication(App, config)` replaces Angular's browser bootstrap
-- `provideRenderer()` + zoneless change detection in app config
+- `provideRenderer()` in the app config; change detection is zoneless, Angular's default without Zone.js, so the config has no `provideZonelessChangeDetection()` (Angular 22's `ng new` doesn't write it)
 - Templates use Lynx elements: `<view>`, `<text>`, not HTML
 - Standalone components, signals, `@if`/`@for` control flow, lazy-loaded routes all work
 

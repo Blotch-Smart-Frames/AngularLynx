@@ -69,7 +69,7 @@ A component can make its host another element with `registerHostElement(Componen
 - Use `inject()` for DI, not constructor injection.
 - Use standalone components; no NgModules.
 - Use `@if`/`@for`/`@switch` control flow, not `*ngIf`/`*ngFor`/`*ngSwitch`.
-- Zoneless change detection (`provideExperimentalZonelessChangeDetection()`) — do not use `NgZone` or trigger change detection imperatively.
+- Zoneless change detection, Angular's default without Zone.js (an app needs no `provideZonelessChangeDetection()`) — do not use `NgZone` or trigger change detection imperatively.
 
 ## Key Files
 

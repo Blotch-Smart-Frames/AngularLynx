@@ -10,7 +10,6 @@ import { provideHttpClient } from '@angular/common/http';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideZonelessChangeDetection(),
     provideRenderer(),
     provideHttpClient(), // or provideHttpClient(withXhr()), withInterceptors([...])
   ],

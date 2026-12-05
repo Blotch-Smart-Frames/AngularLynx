@@ -920,7 +920,7 @@ grows past its slot — e.g. a long list inside a header/scroll/footer column
 spills over the footer instead of scrolling. The fix has two parts:
 
 1. Put `flex: 1` on the **plain view that is the actual flex child** — a plain
-   view honours flex sizing where the scroll-view won't. Make that view a
+   view honors flex sizing where the scroll-view won't. Make that view a
    **column** container (`flex flex-col`), NOT the default `flex` (which is a
    **row** — its child then shrinks to content width, so the scroll-view no
    longer fills the width). A `flex-col` parent also stretches the child to full
@@ -967,7 +967,7 @@ resolves `h-full` against a content-sized ancestor and expands instead of
 scrolling. The container must be a bounded `flex flex-col`, and **each routed
 screen must carry `flex-1 flex-col flex` on its own host** — an inner wrapper is
 not enough, exactly as with a scrollable child component above. In
-`kitchen-sink-app` this is centralised in a shared `ScreenHost` directive applied
+`kitchen-sink-app` this is centralized in a shared `ScreenHost` directive applied
 via `hostDirectives` to every routed screen and to the `demo-screen` frame; the
 app shell's outlet container is `<view class="flex-1 flex-col flex">`. Symptom
 without it: no route scrolls, even though each route's own markup looks correct.
@@ -4525,7 +4525,7 @@ text-shadow: 2px 2px 0.1px red;
 
 ### What Lynx does
 
-`console.log()` and other `console.*` methods **do work** and are captured by Lynx's native logging system (alog on Android, os_log on iOS, LynxInspector for DevTool). However:
+`console.log()` and other `console.*` methods **do work** and are captured by Lynx's native logging system (`alog` on Android, os_log on iOS, LynxInspector for DevTool). However:
 
 - There is **no on-device console panel** visible to the user
 - Logs can be viewed via Lynx DevTool's remote debugging or native platform log viewers (adb logcat, Xcode console)
@@ -5134,7 +5134,7 @@ On the **main-thread "Lepus" QuickJS context**, element references returned by `
 
 This bit **three** separate sites on the `<list>` path; all had to be fixed:
 
-1. **The `componentAtIndex` / `componentAtIndexes` callback.** Native calls these synchronously and re-entrantly from deep inside its own layout pass (`LinearLayoutManager::Fill` → `LayoutChunk` → `BindItemHolder` → `ComponentAtIndex`), via `CallLepusMethod`. Even a single `.has()` here crashes. This is **not** about stack depth or reentrancy: the same call scheduled from a fresh `setTimeout` macrotask (a shallow, top-of-message-loop stack) crashed identically.
+1. **The `componentAtIndex` / `componentAtIndexes` callback.** Native calls these synchronously and reentrantly from deep inside its own layout pass (`LinearLayoutManager::Fill` → `LayoutChunk` → `BindItemHolder` → `ComponentAtIndex`), via `CallLepusMethod`. Even a single `.has()` here crashes. This is **not** about stack depth or reentrancy: the same call scheduled from a fresh `setTimeout` macrotask (a shallow, top-of-message-loop stack) crashed identically.
 
 2. **The NoneElement filter in `getUIChildren()`**, called by `_processUpdate` on **every** list update (add _and_ remove) during ordinary change detection. It did `nonElements.has(child.element)` on a `WeakSet` of element refs → `__JS_FreeValueRT` abort. Insidiously, the **initial render survived it** (the refcount abort is timing-sensitive), so the list rendered its seed items fine and only crashed on the first mutation — which looked like an add/remove bug rather than a filter bug.
 
@@ -7532,7 +7532,7 @@ Once an element's inline style string has declared a CSS variable, from a `[styl
 
 ### What Lynx does
 
-The build minifies `rgba(92, 94, 102, 1)` to `#5c5e66` (lightningcss, correct), and the compiled stylesheet in the web preview then holds `--muted-foreground: #5c9999` (measured 2026-11-05 through `document.styleSheets` in the showcase example's preview). `rgba(62, 64, 72, 1)`, `#3e4048`, went the same way. Both hexes contain a digit, an `e` and digits (`5e66`, `3e4048`), which a CSS re-tokenizer between lightningcss and the page reads as a number in scientific notation. Neighbouring hexes without such a run (`#71717a`, `#a6a49c`, `#3f3f46`) come through whole. Not yet checked on iOS and Android, whose bundle encodes CSS differently.
+The build minifies `rgba(92, 94, 102, 1)` to `#5c5e66` (lightningcss, correct), and the compiled stylesheet in the web preview then holds `--muted-foreground: #5c9999` (measured 2026-11-05 through `document.styleSheets` in the showcase example's preview). `rgba(62, 64, 72, 1)`, `#3e4048`, went the same way. Both hexes contain a digit, an `e` and digits (`5e66`, `3e4048`), which a CSS re-tokenizer between lightningcss and the page reads as a number in scientific notation. Neighboring hexes without such a run (`#71717a`, `#a6a49c`, `#3f3f46`) come through whole. Not yet checked on iOS and Android, whose bundle encodes CSS differently.
 
 - Until it's found, avoid a color whose hex has `[0-9]e[0-9]` in it. The showcase uses `rgba(92, 95, 102, 1)` and `rgba(63, 65, 73, 1)` in their place.
 

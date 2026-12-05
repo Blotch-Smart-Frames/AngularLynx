@@ -631,7 +631,7 @@ XElement's iOS loader and its `WKWebView` keep each other, so in Lynx Explorer, 
 
 ### A hex color that reads as an exponent is mangled
 
-The CSS pipeline minifies `rgba(92, 94, 102, 1)` to `#5c5e66`, and a later tokenizer reads `5e66` as a number: the web preview's stylesheet holds `#5c9999`. Any hex with a digit, `e`, digit run (`#3e4048` too) is at risk; `#71717a` or `#3f3f46` is fine. Pick a neighbouring value (`rgba(92, 95, 102, 1)`) until it's fixed. Not yet checked on iOS and Android.
+The CSS pipeline minifies `rgba(92, 94, 102, 1)` to `#5c5e66`, and a later tokenizer reads `5e66` as a number: the web preview's stylesheet holds `#5c9999`. Any hex with a digit, `e`, digit run (`#3e4048` too) is at risk; `#71717a` or `#3f3f46` is fine. Pick a neighboring value (`rgba(92, 95, 102, 1)`) until it's fixed. Not yet checked on iOS and Android.
 
 ### A nullish `#private` member in an optional chain gives `undefined`
 

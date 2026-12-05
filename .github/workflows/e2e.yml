@@ -54,7 +54,7 @@ concurrency:
   # In a called workflow, github.workflow is the caller's name, so publish.yml's
   # runs never cancel this workflow's own PR runs. The registry keeps the
   # release gate and the post-publish check, which publish.yml calls in one
-  # run, from cancelling each other.
+  # run, from canceling each other.
   group: e2e-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.registry || 'local' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 

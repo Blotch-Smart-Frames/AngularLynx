@@ -253,7 +253,7 @@ final class WebSocketModule: NSObject, LynxContextModule {
     ) { [weak self] error in
       guard let self else { return }
       if let error {
-        self.end(id, socket) { $0.fail(id, error.localizedDescription) }
+        self.giveUp(id, socket, error.localizedDescription)
         return
       }
       // A server whose own close crossed this one waits for it: the socket
@@ -261,16 +261,13 @@ final class WebSocketModule: NSObject, LynxContextModule {
       self.lock.lock()
       socket.closeWritten = true
       let serverClose = socket.serverClose
-      socket.serverClose = nil
       self.lock.unlock()
       if let serverClose {
         self.end(id, socket, serverClose)
       }
     }
     queue.asyncAfter(deadline: .now() + Self.closeWait) { [weak self] in
-      self?.end(id, socket) {
-        $0.fail(id, "The server didn't answer the close in \(Int(Self.closeWait)) seconds.")
-      }
+      self?.giveUp(id, socket, "The server didn't answer the close in \(Int(Self.closeWait)) seconds.")
     }
   }
 
@@ -353,7 +350,7 @@ final class WebSocketModule: NSObject, LynxContextModule {
       // frame arrives, and the frame comes to the receive after this does.
       // In case no receive comes, the socket fails a moment later.
       queue.asyncAfter(deadline: .now() + Self.endWait) { [weak self] in
-        self?.end(id, socket) { $0.fail(id, error.localizedDescription) }
+        self?.giveUp(id, socket, error.localizedDescription)
       }
     default:
       break
@@ -421,9 +418,9 @@ final class WebSocketModule: NSObject, LynxContextModule {
     // two crossed. Ending now would cancel the connection before the
     // server has the frame it waits for, so close()'s write ends it.
     let waiting = answered && !socket.closeWritten
-    if waiting {
-      socket.serverClose = report
-    }
+    // Kept for the socket's other ends too: from here, however it ends, it
+    // ends with the server's close (see giveUp).
+    socket.serverClose = report
     lock.unlock()
     if answered {
       if !waiting {
@@ -442,6 +439,18 @@ final class WebSocketModule: NSObject, LynxContextModule {
     sendClose(socket.connection, code: reply, reason: nil) { [weak self] _ in
       self?.end(id, socket, report)
     }
+  }
+
+  /// Ends a socket whose handshake didn't finish in time: as a failure with
+  /// `message`, or once the server's close has come, with that. Network
+  /// fails the connection as a server's close frame arrives, so the socket's
+  /// answer to it may never be written, and a browser reports the server's
+  /// close all the same.
+  private func giveUp(_ id: Int, _ socket: Socket, _ message: String) {
+    lock.lock()
+    let serverClose = socket.serverClose
+    lock.unlock()
+    end(id, socket, serverClose ?? { $0.fail(id, message) })
   }
 
   /// Ends the socket once: lets go of it, cancels its connection, and

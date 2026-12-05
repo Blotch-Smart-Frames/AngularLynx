@@ -413,7 +413,7 @@ describe('backgroundGlobalsMessage', () => {
         '/app',
       ),
     ).toBe(
-      "src/element.ts uses __CreateView, __AppendElement at module level, which only exists on the main thread, but the background thread loads it, as src/sync.ts imports it and calls backgroundFn(), createMainThreadRef() or new MainThreadRef() at module level. There it throws as the file loads, so the background functions and main-thread refs that depend on it aren't there. Call it from a function the main thread runs, or behind if (__MAIN_THREAD__).",
+      "src/element.ts uses __CreateView, __AppendElement at module level, which only exists on the main thread, but the background thread loads it, as src/sync.ts imports it and calls backgroundFn(), createMainThreadRef() or new MainThreadRef() at module level. It's missing there, so the file can throw as it loads, and then the background functions and main-thread refs that depend on it aren't there. Call it from a function the main thread runs, or behind if (__MAIN_THREAD__).",
     );
   });
 

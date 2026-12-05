@@ -657,7 +657,7 @@ export const backgroundGlobalsMessage = (
       : path.normalize(loadedBy) === path.normalize(file)
         ? 'the background thread loads it, as it calls backgroundFn(), createMainThreadRef() or new MainThreadRef() at module level'
         : `the background thread loads it, as ${projectFile(loadedBy, rootPath)} imports it and calls backgroundFn(), createMainThreadRef() or new MainThreadRef() at module level`;
-  return `${what}, but ${why}. There it throws as the file loads, so the background functions and main-thread refs that depend on it aren't there. Call it from a function the main thread runs, or behind if (__MAIN_THREAD__).`;
+  return `${what}, but ${why}. It's missing there, so the file can throw as it loads, and then the background functions and main-thread refs that depend on it aren't there. Call it from a function the main thread runs, or behind if (__MAIN_THREAD__).`;
 };
 
 /**

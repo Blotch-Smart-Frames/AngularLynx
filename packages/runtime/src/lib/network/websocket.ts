@@ -46,8 +46,10 @@ import { createDOMException } from './dom-exception';
  *   1006, as the standard says of a socket whose buffer is full. It's
  *   OkHttp's limit, which the iOS module applies too.
  * - `bufferedAmount` is the module's queue, the bytes sent and not yet
- *   written to the network, so it falls as they're written, as a browser's
- *   does. After the socket has closed it counts only what was sent since.
+ *   written to the network, as the task first found it, and what the task
+ *   has sent since: it falls between tasks as they're written, as a
+ *   browser's does, and never within one. After the socket has closed it
+ *   counts only what was sent since.
  * - There's no `MessageEvent` or `CloseEvent` global: the events are the
  *   runtime's own, with those classes' fields.
  *
@@ -214,7 +216,32 @@ let foundModule: MainThreadModule | undefined;
  */
 let listening: Promise<unknown> | undefined;
 
+/**
+ * The main thread's task, as far as bufferedAmount needs to tell them apart
+ * (see LynxWebSocket's #queuedThisTask): it moves on with a timer the first
+ * read in a task sets, and with each event from the module, which is a task
+ * of its own.
+ */
+let task = 0;
+/** Whether a timer will move `task` on once this task ends. */
+let taskEnding = false;
+
+const endTask = (): void => {
+  task++;
+  taskEnding = false;
+};
+
+const thisTask = (): number => {
+  if (!taskEnding) {
+    taskEnding = true;
+    setTimeout(endTask, 0);
+  }
+  return task;
+};
+
 const dispatchNative = (event: NativeEvent): void => {
+  // The timer, if one waits, still ends this task: it runs after it.
+  task++;
   if (typeof event?.id === 'number') sockets.get(event.id)?.(event);
 };
 
@@ -285,6 +312,8 @@ export const resetWebSocketsForTesting = (): void => {
   nextSocketId = 1;
   foundModule = undefined;
   listening = undefined;
+  // A fake timer that never ran leaves no task ending.
+  endTask();
 };
 
 /**
@@ -381,6 +410,13 @@ export class LynxWebSocket {
   #connecting = false;
   /** The bytes of the sends made once the socket was closing or closed. */
   #unsent = 0;
+  /** The task #queued was read in (see #queuedThisTask), or -1. */
+  #queuedTask = -1;
+  /**
+   * The module's queue as #queuedTask first read it, and the bytes sent
+   * since.
+   */
+  #queued = 0;
 
   constructor(url: string | URL, protocols?: string | string[]) {
     const target = parseUrl(url);
@@ -434,13 +470,34 @@ export class LynxWebSocket {
   }
 
   /**
-   * The bytes sent and not yet written to the network: the module's queue,
-   * and once the socket is closing or closed, what was sent since.
+   * The bytes sent and not yet written to the network: the module's queue
+   * (see #queuedThisTask), and once the socket is closing or closed, what
+   * was sent since.
    */
   get bufferedAmount(): number {
     if (this.#readyState === CLOSED || !this.#connecting) return this.#unsent;
-    const queued = Number(this.#module.invoke('bufferedAmount', this.#id));
-    return (Number.isFinite(queued) ? queued : 0) + this.#unsent;
+    return this.#queuedThisTask() + this.#unsent;
+  }
+
+  /**
+   * The module's queue as this task first found it, and what the task has
+   * sent since. The standard's `bufferedAmount` is the bytes sent and not
+   * yet written "as of the last time the event loop reached step 1": the
+   * start of the task, plus its own sends. The module's count falls as its
+   * own thread writes (OkHttp's queueSize(), the iOS module's count of
+   * sends not yet complete), which can be before the line after send()
+   * runs: a script that sent 1.5 MB read 0 on the Android emulator, and
+   * thought nothing waited (issue #1211). So it's read once a task, before
+   * the task's first send, and each send adds its bytes.
+   */
+  #queuedThisTask(): number {
+    const now = thisTask();
+    if (this.#queuedTask !== now) {
+      this.#queuedTask = now;
+      const queued = Number(this.#module.invoke('bufferedAmount', this.#id));
+      this.#queued = Number.isFinite(queued) ? queued : 0;
+    }
+    return this.#queued;
   }
 
   addEventListener(
@@ -510,10 +567,14 @@ export class LynxWebSocket {
     }
     const bytes = bytesOf(data);
     const text = bytes ? '' : String(data);
+    const size = bytes ? bytes.byteLength : utf8Length(text);
     if (this.#readyState !== OPEN) {
-      this.#unsent += bytes ? bytes.byteLength : utf8Length(text);
+      this.#unsent += size;
       return;
     }
+    // Read before the module has it (see #queuedThisTask).
+    this.#queuedThisTask();
+    this.#queued += size;
     if (bytes) {
       this.#module.invoke('sendBinary', this.#id, bytesToBase64(bytes));
     } else {

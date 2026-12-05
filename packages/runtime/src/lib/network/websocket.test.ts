@@ -286,7 +286,7 @@ describe('LynxWebSocket', () => {
     expect((thrown as Error).name).toBe('InvalidStateError');
   });
 
-  it("reads bufferedAmount from the module's queue", async () => {
+  it("reads bufferedAmount from the module's queue, once a task", async () => {
     const socket = new LynxWebSocket('ws://example.com');
     // Before the module is asked to connect, nothing is queued.
     expect(socket.bufferedAmount).toBe(0);
@@ -294,8 +294,50 @@ describe('LynxWebSocket', () => {
     shell.emit({ type: 'open', id: 1 });
     shell.queued.set(1, 2048);
     expect(socket.bufferedAmount).toBe(2048);
+    // The module writes on its own thread, but the queue reads as it was
+    // when the task first read it, as the standard has it.
+    shell.queued.set(1, 0);
+    expect(socket.bufferedAmount).toBe(2048);
+    await flush();
+    expect(socket.bufferedAmount).toBe(0);
+    await flush();
     shell.queued.set(1, Number.NaN);
     expect(socket.bufferedAmount).toBe(0);
+  });
+
+  // OkHttp writes on its own thread, and on a fast network (the Android
+  // emulator's loopback) it can write a send before the next line runs
+  // (issue #1211).
+  it('counts a send in bufferedAmount until the task ends, however soon the module writes it', async () => {
+    const socket = await openSocket();
+    await flush();
+    shell.queued.set(1, 10);
+    const write = shell.invoke.getMockImplementation()!;
+    shell.invoke.mockImplementation((method: string, ...args: unknown[]) => {
+      // Written at once, the backlog with it.
+      if (method === 'sendBinary' || method === 'sendText') {
+        shell.queued.set(1, 0);
+      }
+      return write(method, ...args);
+    });
+
+    socket.send(new Uint8Array(1500));
+    expect(socket.bufferedAmount).toBe(10 + 1500);
+    socket.send('é');
+    expect(socket.bufferedAmount).toBe(10 + 1500 + 2);
+    await flush();
+    expect(socket.bufferedAmount).toBe(0);
+  });
+
+  it("reads the module's queue again for a message, which is a task of its own", async () => {
+    const socket = await openSocket();
+    shell.queued.set(1, 100);
+    expect(socket.bufferedAmount).toBe(100);
+    shell.queued.set(1, 0);
+    const read: number[] = [];
+    socket.onmessage = () => read.push(socket.bufferedAmount);
+    shell.emit({ type: 'message', id: 1, data: 'hi' });
+    expect(read).toEqual([0]);
   });
 
   it('drops a send once it is closing or closed, and counts it in bufferedAmount', async () => {

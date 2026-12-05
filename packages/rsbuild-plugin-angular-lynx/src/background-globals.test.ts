@@ -222,6 +222,33 @@ describe('findModuleLevelMainThreadGlobals', () => {
     ).toEqual([]);
   });
 
+  it('leaves out a name declared where its reads are, or a global object the module declares', () => {
+    expect(
+      find(`
+        ((__CreateView) => __CreateView(0))(make);
+        (function __CreateText() { __CreateText(0); })();
+        function __CreateImage() {}
+        __CreateImage(0);
+        try {} catch (__GetPageElement) { __GetPageElement(); }
+        const self = { __AppendElement() {} };
+        self.__AppendElement();
+      `),
+    ).toEqual([]);
+  });
+
+  it("finds one that a name declared in a function that runs later doesn't hide", () => {
+    expect(
+      find(`
+        export function draw(__CreateView) { return __CreateView; }
+        const later = () => { const __CreateText = make(); };
+        class A { method(__CreateImage) {} }
+        __CreateView(0);
+        __CreateText(0);
+        __CreateImage(0);
+      `),
+    ).toEqual(['__CreateView', '__CreateText', '__CreateImage']);
+  });
+
   it("leaves out names that aren't reads of the global", () => {
     expect(
       find(`

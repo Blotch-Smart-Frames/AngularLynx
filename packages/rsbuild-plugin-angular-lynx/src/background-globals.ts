@@ -253,27 +253,48 @@ const factsWhen = (condition: ts.Expression, outcome: boolean): Facts => {
 };
 
 /**
- * The names the module declares, which aren't the globals.
+ * The names the module declares where its reads are counted: at module level,
+ * in its blocks and static blocks, and in a function called where it's
+ * defined (its name and parameters too). These aren't the globals. A name
+ * declared in a function that only runs later can't hide a module-level read,
+ * so those are left out, other than a function declaration's own name, which
+ * belongs to the scope around it.
+ *
+ * Blocks aren't told apart, so a `let` in one block hides the global in
+ * another. That only misses a warning, rather than giving a wrong one.
  */
 const declaredNames = (sourceFile: ts.SourceFile): Set<string> => {
   const names = new Set<string>();
+  const add = (name: ts.Node | undefined): void => {
+    if (name !== undefined && ts.isIdentifier(name)) names.add(name.text);
+  };
   const visit = (node: ts.Node): void => {
-    const name = (node as { name?: ts.Node }).name;
+    if (ts.isFunctionDeclaration(node)) {
+      add(node.name);
+      return;
+    }
+    if (ts.isCallExpression(node)) {
+      const callee = unwrap(node.expression);
+      if (ts.isFunctionExpression(callee) || ts.isArrowFunction(callee)) {
+        if (ts.isFunctionExpression(callee)) add(callee.name);
+        for (const parameter of callee.parameters) visit(parameter);
+        visit(callee.body);
+        for (const argument of node.arguments) visit(argument);
+        return;
+      }
+    }
+    if (isDeferred(node)) return;
     if (
-      (ts.isVariableDeclaration(node) ||
-        ts.isParameter(node) ||
-        ts.isFunctionDeclaration(node) ||
-        ts.isFunctionExpression(node) ||
-        ts.isClassDeclaration(node) ||
-        ts.isClassExpression(node) ||
-        ts.isImportClause(node) ||
-        ts.isImportSpecifier(node) ||
-        ts.isNamespaceImport(node) ||
-        ts.isBindingElement(node)) &&
-      name !== undefined &&
-      ts.isIdentifier(name)
+      ts.isVariableDeclaration(node) ||
+      ts.isParameter(node) ||
+      ts.isClassDeclaration(node) ||
+      ts.isClassExpression(node) ||
+      ts.isImportClause(node) ||
+      ts.isImportSpecifier(node) ||
+      ts.isNamespaceImport(node) ||
+      ts.isBindingElement(node)
     ) {
-      names.add(name.text);
+      add(node.name);
     }
     ts.forEachChild(node, visit);
   };
@@ -428,7 +449,10 @@ export const findModuleLevelMainThreadGlobals = (
         name !== undefined &&
         MAIN_THREAD_GLOBALS.has(name) &&
         !checked.has(name) &&
-        !(ts.isIdentifier(node) && declared.has(name))
+        // The module's own `__CreateView`, or its own `self` or `window`.
+        !declared.has(
+          ts.isIdentifier(node) ? name : node.expression.getText(sourceFile),
+        )
       ) {
         found.add(name);
       }

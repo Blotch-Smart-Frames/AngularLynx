@@ -28,8 +28,9 @@ appId: ${APP_ID}
     label: The socket opened, echoed text and 1.5 MB of binary, and closed with its code and reason, through every ready state
 - tapOn: 'Server close: tap'
 - extendedWaitUntil:
-    visible: 'Server close: 4001 bye clean'
+    visible: 'Server close: 4001 bye clean, server close answered 4001'
     timeout: 10000
+    label: The server's close reached the app with its code and reason, and the server got the app's answer with the same code
 - tapOn: 'Blob: tap'
 - extendedWaitUntil:
     visible: 'Blob: Blob 123'

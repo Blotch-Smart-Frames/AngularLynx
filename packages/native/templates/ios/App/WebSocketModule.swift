@@ -76,6 +76,9 @@ final class WebSocketModule: NSObject, LynxContextModule {
   /// How long a socket whose connection failed waits for its receive to
   /// say how it ended (see changed), before it fails.
   private static let endWait: TimeInterval = 1
+  /// How long a page's sockets have to write their close frames once the
+  /// page has gone (see destroy).
+  private static let goneWait: TimeInterval = 1
 
   /// A socket: its connection, whether it has opened, the bytes it has sent
   /// that the connection hasn't written yet, whether a close() has started
@@ -140,6 +143,9 @@ final class WebSocketModule: NSObject, LynxContextModule {
         continue
       }
       sendClose(connection, code: 1001, reason: nil) { _ in connection.cancel() }
+      // A server that stops reading leaves the write waiting, with nothing
+      // left to wait for it: the connection goes regardless.
+      queue.asyncAfter(deadline: .now() + Self.goneWait) { connection.cancel() }
     }
   }
 

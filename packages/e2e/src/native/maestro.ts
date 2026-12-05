@@ -1801,11 +1801,14 @@ export const runFlows = async (
           : deviceLost
             ? 'Maestro lost the device in that session'
             : (simulatorFault(options.outputDir, flow) ??
-              driverMissedApp(options.outputDir, flow, options.appId) ??
+              // Before driverMissedApp, whose fault never needs a restart,
+              // so that a flow's own fault that does (unansweredPhotoSave)
+              // still restarts the device.
               flow.deviceFault?.(
                 options.appLog?.().slice(appLogStart) ?? '',
                 flowWindow(options.outputDir, flow),
-              ));
+              ) ??
+              driverMissedApp(options.outputDir, flow, options.appId));
         if (fault) {
           const reason = typeof fault === 'string' ? fault : fault.reason;
           restart ||= typeof fault !== 'string';

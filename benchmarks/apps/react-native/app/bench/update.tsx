@@ -26,7 +26,7 @@ export default function UpdateScreen() {
   // Row 0 (every = 0), every 10th row, or every row. memo keeps the rows
   // whose value didn't change from re-rendering.
   const change = (every: number) => {
-    setValues(previous => {
+    setValues((previous) => {
       const next = previous.slice();
       const step = every || count;
       for (let i = 0; i < count; i += step) next[i] = (next[i] ?? 0) + 1;
@@ -43,7 +43,7 @@ export default function UpdateScreen() {
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <ScrollView style={styles.rows}>{rows}</ScrollView>
       <View style={styles.buttons}>
-        {BUTTONS.map(button => (
+        {BUTTONS.map((button) => (
           <Pressable
             key={button.every}
             style={styles.button}
@@ -62,7 +62,12 @@ export default function UpdateScreen() {
 const Row = memo(function Row({ id, value }: { id: number; value: number }) {
   return (
     <View style={styles.row}>
-      <View style={[styles.box, { backgroundColor: value % 2 ? SENTINEL_B : SENTINEL_A }]} />
+      <View
+        style={[
+          styles.box,
+          { backgroundColor: value % 2 ? SENTINEL_B : SENTINEL_A },
+        ]}
+      />
       <Text style={styles.name}>Row {id}</Text>
       <Text style={styles.value}>{value}</Text>
     </View>

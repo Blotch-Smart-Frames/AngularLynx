@@ -25,4 +25,6 @@ type ShellModules = {
  * hosts without the shell, such as Lynx Explorer.
  */
 export const shell = (): ShellModules =>
-  typeof NativeModules === 'undefined' ? {} : (NativeModules as unknown as ShellModules);
+  typeof NativeModules === 'undefined'
+    ? {}
+    : (NativeModules as unknown as ShellModules);

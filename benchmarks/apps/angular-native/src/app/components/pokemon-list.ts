@@ -18,7 +18,14 @@ import { PokemonItem } from './pokemon-item.ts';
  */
 @Component({
   selector: 'app-pokemon-list',
-  imports: [ActivityIndicator, PokemonItem, Text, View, VirtualList, VirtualListRow],
+  imports: [
+    ActivityIndicator,
+    PokemonItem,
+    Text,
+    View,
+    VirtualList,
+    VirtualListRow,
+  ],
   host: { style: 'flex: 1' },
   template: `
     <virtual-list
@@ -43,7 +50,9 @@ import { PokemonItem } from './pokemon-item.ts';
           @if (loading()) {
             <activity-indicator size="large" />
           } @else {
-            <text class="empty-text">{{ error() ? 'Failed to load' : emptyMessage() }}</text>
+            <text class="empty-text">{{
+              error() ? 'Failed to load' : emptyMessage()
+            }}</text>
           }
         </view>
       } @else if (fetchingNextPage()) {

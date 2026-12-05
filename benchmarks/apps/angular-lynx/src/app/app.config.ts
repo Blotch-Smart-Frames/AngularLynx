@@ -1,7 +1,14 @@
 import { provideHttpClient } from '@angular/common/http';
-import { type ApplicationConfig, provideZonelessChangeDetection } from '@angular/core';
+import {
+  type ApplicationConfig,
+  provideZonelessChangeDetection,
+} from '@angular/core';
 import { withComponentInputBinding } from '@angular/router';
-import { provideColorScheme, provideRenderer, provideRouter } from '@blotch/angular-lynx';
+import {
+  provideColorScheme,
+  provideRenderer,
+  provideRouter,
+} from '@blotch/angular-lynx';
 
 import { routes } from './app.routes';
 

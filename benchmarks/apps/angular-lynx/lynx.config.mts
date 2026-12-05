@@ -19,7 +19,9 @@ import { defineConfig } from '@blotch/angular-lynx-build';
 export default defineConfig({
   source: {
     define: {
-      FIXTURE_ORIGIN: JSON.stringify(process.env['FIXTURE_ORIGIN'] || 'http://localhost:8787'),
+      FIXTURE_ORIGIN: JSON.stringify(
+        process.env['FIXTURE_ORIGIN'] || 'http://localhost:8787',
+      ),
       BENCH_SCREEN: JSON.stringify(process.env['BENCH_SCREEN'] ?? ''),
     },
   },

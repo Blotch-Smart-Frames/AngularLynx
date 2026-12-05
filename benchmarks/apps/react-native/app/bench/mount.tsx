@@ -6,7 +6,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Colors } from '@/constants/colors';
 import { SPRITE_BASE } from '@/lib/mappers/pokemon';
-import { reportFullyDrawn, reportMountEnd, reportMountStart } from '@/modules/app-startup-module';
+import {
+  reportFullyDrawn,
+  reportMountEnd,
+  reportMountStart,
+} from '@/modules/app-startup-module';
 
 // The benchmark's rendering-throughput screen (benchmarks/SPEC.md, "Mount"),
 // opened by deep link (launchperfrn://bench/mount?kind=view&count=1500), or at
@@ -27,7 +31,9 @@ export default function MountScreen() {
   reportMountStart();
 
   const params = useLocalSearchParams<MountParams>();
-  const kind: Kind = KINDS.includes(params.kind as Kind) ? (params.kind as Kind) : 'view';
+  const kind: Kind = KINDS.includes(params.kind as Kind)
+    ? (params.kind as Kind)
+    : 'view';
   const count = Number(params.count) > 0 ? Number(params.count) : 1500;
   const insets = useSafeAreaInsets();
 

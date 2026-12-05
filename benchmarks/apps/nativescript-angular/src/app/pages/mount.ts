@@ -1,4 +1,9 @@
-import { Component, NO_ERRORS_SCHEMA, afterNextRender, inject } from '@angular/core';
+import {
+  Component,
+  NO_ERRORS_SCHEMA,
+  afterNextRender,
+  inject,
+} from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { Color, Page } from '@nativescript/core';
 import { SPRITES } from '../data/config';
@@ -63,7 +68,9 @@ export class Mount {
     { length: Number(this.#params.get('count') ?? 1500) || 0 },
     (_, i) => i,
   );
-  protected readonly sprites = this.indices.map((i) => `${SPRITES}/${(i % 300) + 1}.png`);
+  protected readonly sprites = this.indices.map(
+    (i) => `${SPRITES}/${(i % 300) + 1}.png`,
+  );
 
   constructor() {
     const page = inject(Page);

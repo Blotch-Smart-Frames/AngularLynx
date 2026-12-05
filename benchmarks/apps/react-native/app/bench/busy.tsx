@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Animated,
+  Easing,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SENTINEL_A, SENTINEL_B, SENTINEL_MOVER } from '@/lib/bench';
@@ -32,20 +39,35 @@ export default function BusyScreen() {
   // that a CSS animation doesn't have.
   useEffect(() => {
     const loop = Animated.loop(
-      Animated.timing(progress, { toValue: 1, duration: 2000, easing: Easing.linear, useNativeDriver: true }),
+      Animated.timing(progress, {
+        toValue: 1,
+        duration: 2000,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
     );
     loop.start();
     return () => loop.stop();
   }, [progress]);
-  const x = progress.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 300, 0] });
+  const x = progress.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: [0, 300, 0],
+  });
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.track}>
-        <Animated.View style={[styles.mover, { transform: [{ translateX: x }] }]} />
+        <Animated.View
+          style={[styles.mover, { transform: [{ translateX: x }] }]}
+        />
       </View>
       <View style={styles.top}>
-        <View style={[styles.box, { backgroundColor: taps % 2 ? SENTINEL_B : SENTINEL_A }]} />
+        <View
+          style={[
+            styles.box,
+            { backgroundColor: taps % 2 ? SENTINEL_B : SENTINEL_A },
+          ]}
+        />
         <Text style={styles.count}>Taps: {taps}</Text>
       </View>
       <Pressable
@@ -54,7 +76,7 @@ export default function BusyScreen() {
         accessibilityLabel="Busy"
         onPress={() => {
           work();
-          setTaps(n => n + 1);
+          setTaps((n) => n + 1);
         }}
       >
         <Text style={styles.label}>Busy</Text>

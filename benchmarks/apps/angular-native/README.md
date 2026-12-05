@@ -17,33 +17,33 @@ Angular 22.2), then ported. The template pins `react-native` 0.88.0, but the `ex
 Every dependency is pinned to an exact version in `package.json`, and `package-lock.json` holds
 the rest. The ones that matter:
 
-| Package | Version |
-| --- | --- |
-| `@ng-native/*` (components, device, expo, fabric, icons, metro, platform, router) | 0.31.0 |
-| `@angular/core`, `@angular/common`, `@angular/router`, `@angular/compiler-cli` | 22.3.0 |
-| `@tanstack/angular-query-experimental` | 5.107.2 |
-| `expo` | 58.0.26 |
-| `react-native` | 0.88.1 |
-| `react-native-safe-area-context` | 5.11.1 |
-| `react` | 19.3.0 |
-| `react-native-screens` | 4.30.1 |
-| `react-native-svg` | 15.16.0 |
-| `expo-image` | 58.0.18 |
-| `@react-native-async-storage/async-storage` | 2.2.0 |
+| Package                                                                           | Version |
+| --------------------------------------------------------------------------------- | ------- |
+| `@ng-native/*` (components, device, expo, fabric, icons, metro, platform, router) | 0.31.0  |
+| `@angular/core`, `@angular/common`, `@angular/router`, `@angular/compiler-cli`    | 22.3.0  |
+| `@tanstack/angular-query-experimental`                                            | 5.107.2 |
+| `expo`                                                                            | 58.0.26 |
+| `react-native`                                                                    | 0.88.1  |
+| `react-native-safe-area-context`                                                  | 5.11.1  |
+| `react`                                                                           | 19.3.0  |
+| `react-native-screens`                                                            | 4.30.1  |
+| `react-native-svg`                                                                | 15.16.0 |
+| `expo-image`                                                                      | 58.0.18 |
+| `@react-native-async-storage/async-storage`                                       | 2.2.0   |
 
 ## How it maps onto the reference
 
-| Reference (React Native) | Here (Angular Native) |
-| --- | --- |
-| expo-router `Stack` + `Tabs` | `@angular/router` with `provideNativeRouter`: `<native-stack-outlet>` at the root, `<native-tabs-outlet>` for the tabs (`src/app/app.routes.ts`, `src/app/pages/tabs.ts`) |
-| `pokemon/[id]` as a `formSheet`, detent 0.75, radius 16 | `NativeNavigation.present(..., { as: 'formSheet', presentation: { sheetAllowedDetents: [0.75], sheetCornerRadius: 16 } })` (`src/app/pages/open-pokemon.ts`) |
-| `FlatList`, `onEndReachedThreshold` 0.5 | `<virtual-list>` with `endReachedThreshold` 0.5 (`src/app/components/pokemon-list.ts`) |
-| React Query (`useInfiniteQuery`, `useQuery`; stale 5 min, retry 2, no refetch on focus) | TanStack Query's Angular adapter (`injectInfiniteQuery`, `injectQuery`) with the same client options (`src/main.ts`, `src/app/data/pokemon-api.ts`) |
-| axios | Angular's `HttpClient` through `provideNativeHttpClient()`, which uses React Native's `XMLHttpRequest`, as axios does on React Native; same 10 s timeout |
-| zustand + AsyncStorage `persist` | `Storage` from `@ng-native/expo/async-storage`, a signal bound to the AsyncStorage key `favourites` (`src/app/data/favourites.ts`) |
-| expo-image with the Pokéball placeholder | the same expo-image view, as `<expo-image>` (`registerExpoViews('expo-image')`) (`src/app/components/pokemon-image.ts`) |
-| SVG icons through react-native-svg-transformer | the same SVGs as markup, drawn by `NgIcon` from `@ng-native/icons` on react-native-svg (`src/app/icons.ts`) |
-| `modules/app-startup-module` | the same module (Swift and Kotlin), reached through an injected `AppStartup` service (`src/app/startup/app-startup.ts`) |
+| Reference (React Native)                                                                | Here (Angular Native)                                                                                                                                                     |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| expo-router `Stack` + `Tabs`                                                            | `@angular/router` with `provideNativeRouter`: `<native-stack-outlet>` at the root, `<native-tabs-outlet>` for the tabs (`src/app/app.routes.ts`, `src/app/pages/tabs.ts`) |
+| `pokemon/[id]` as a `formSheet`, detent 0.75, radius 16                                 | `NativeNavigation.present(..., { as: 'formSheet', presentation: { sheetAllowedDetents: [0.75], sheetCornerRadius: 16 } })` (`src/app/pages/open-pokemon.ts`)              |
+| `FlatList`, `onEndReachedThreshold` 0.5                                                 | `<virtual-list>` with `endReachedThreshold` 0.5 (`src/app/components/pokemon-list.ts`)                                                                                    |
+| React Query (`useInfiniteQuery`, `useQuery`; stale 5 min, retry 2, no refetch on focus) | TanStack Query's Angular adapter (`injectInfiniteQuery`, `injectQuery`) with the same client options (`src/main.ts`, `src/app/data/pokemon-api.ts`)                       |
+| axios                                                                                   | Angular's `HttpClient` through `provideNativeHttpClient()`, which uses React Native's `XMLHttpRequest`, as axios does on React Native; same 10 s timeout                  |
+| zustand + AsyncStorage `persist`                                                        | `Storage` from `@ng-native/expo/async-storage`, a signal bound to the AsyncStorage key `favourites` (`src/app/data/favourites.ts`)                                        |
+| expo-image with the Pokéball placeholder                                                | the same expo-image view, as `<expo-image>` (`registerExpoViews('expo-image')`) (`src/app/components/pokemon-image.ts`)                                                   |
+| SVG icons through react-native-svg-transformer                                          | the same SVGs as markup, drawn by `NgIcon` from `@ng-native/icons` on react-native-svg (`src/app/icons.ts`)                                                               |
+| `modules/app-startup-module`                                                            | the same module (Swift and Kotlin), reached through an injected `AppStartup` service (`src/app/startup/app-startup.ts`)                                                   |
 
 ## Marks
 
@@ -65,12 +65,12 @@ the rest. The ones that matter:
 
 All at build time:
 
-| Variable | Default | What it sets |
-| --- | --- | --- |
-| `EXPO_PUBLIC_FIXTURE_ORIGIN` | `http://localhost:8787` | The fixture server; `API` is `{origin}/api/v2`, `SPRITES` `{origin}/sprites/pokemon`. Inlined into the JavaScript bundle by Metro. |
-| `EXPO_PUBLIC_BENCH_SCREEN` | unset | A screen under `bench/` to launch straight into, such as `mount?kind=view&count=1500`. The tabs, the list and its requests never exist in that build. |
-| `BUNDLE_ID` | `com.angularlynx.bench.angularnative` | iOS bundle ID and Android package (`app.config.js`). Read at prebuild. |
-| `APPLE_TEAM_ID` | `F64LTK85F6` | The iOS signing team. Read at prebuild. |
+| Variable                     | Default                               | What it sets                                                                                                                                          |
+| ---------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EXPO_PUBLIC_FIXTURE_ORIGIN` | `http://localhost:8787`               | The fixture server; `API` is `{origin}/api/v2`, `SPRITES` `{origin}/sprites/pokemon`. Inlined into the JavaScript bundle by Metro.                    |
+| `EXPO_PUBLIC_BENCH_SCREEN`   | unset                                 | A screen under `bench/` to launch straight into, such as `mount?kind=view&count=1500`. The tabs, the list and its requests never exist in that build. |
+| `BUNDLE_ID`                  | `com.angularlynx.bench.angularnative` | iOS bundle ID and Android package (`app.config.js`). Read at prebuild.                                                                                |
+| `APPLE_TEAM_ID`              | `F64LTK85F6`                          | The iOS signing team. Read at prebuild.                                                                                                               |
 
 The URL scheme is `launchperfangularnative`, so the mount screen also opens by deep link:
 `launchperfangularnative://bench/mount?kind=view&count=1500` (`kind` is `view`, `text` or `image`).

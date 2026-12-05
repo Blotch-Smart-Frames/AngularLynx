@@ -18,7 +18,7 @@ export const SPRITES = `${ORIGIN}/sprites/pokemon`;
  * A screen of bench/ to launch straight into, such as `mount?kind=view&count=1500` (BENCH_SCREEN).
  * Instruments launches an app with no URL, so the benchmark's mount runs are a build of their own.
  */
-export const BENCH_SCREEN = ((typeof __BENCH_SCREEN__ === 'string' && __BENCH_SCREEN__) || '').replace(
-  /^\/+/,
-  '',
-);
+export const BENCH_SCREEN = (
+  (typeof __BENCH_SCREEN__ === 'string' && __BENCH_SCREEN__) ||
+  ''
+).replace(/^\/+/, '');

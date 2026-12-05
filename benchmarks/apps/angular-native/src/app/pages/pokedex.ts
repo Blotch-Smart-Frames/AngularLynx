@@ -1,4 +1,11 @@
-import { Component, Injector, afterNextRender, computed, effect, inject } from '@angular/core';
+import {
+  Component,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+} from '@angular/core';
 import { injectInfiniteQuery } from '@tanstack/angular-query-experimental';
 import { PokemonList } from '../components/pokemon-list.ts';
 import { TabScreenFrame } from '../components/tab-screen-frame.ts';
@@ -30,7 +37,9 @@ export class Pokedex {
   readonly #api = inject(PokemonApi);
 
   protected readonly query = injectInfiniteQuery(() => this.#api.listQuery());
-  protected readonly pokemon = computed(() => this.query.data()?.pages.flat() ?? []);
+  protected readonly pokemon = computed(
+    () => this.query.data()?.pages.flat() ?? [],
+  );
 
   constructor() {
     // Fully drawn is the first page's rows on screen, not the data arriving. The effect sees the

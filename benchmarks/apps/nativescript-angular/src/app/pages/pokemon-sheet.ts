@@ -34,7 +34,11 @@ export class PokemonSheetOpener {
   imports: [FavouriteButton, PokemonImage],
   schemas: [NO_ERRORS_SCHEMA],
   template: `
-    <GridLayout rows="auto, *" class="sheet" (showingModally)="onShowing($event)">
+    <GridLayout
+      rows="auto, *"
+      class="sheet"
+      (showingModally)="onShowing($event)"
+    >
       <GridLayout row="0" class="header">
         <StackLayout class="handle"></StackLayout>
         @if (pokemon.data()) {
@@ -46,7 +50,12 @@ export class PokemonSheetOpener {
         }
       </GridLayout>
       @if (pokemon.isLoading()) {
-        <ActivityIndicator row="1" [busy]="true" [height]="halfHeight" verticalAlignment="top"></ActivityIndicator>
+        <ActivityIndicator
+          row="1"
+          [busy]="true"
+          [height]="halfHeight"
+          verticalAlignment="top"
+        ></ActivityIndicator>
       } @else if (pokemon.data(); as data) {
         <ScrollView row="1">
           <StackLayout class="detail">
@@ -54,7 +63,11 @@ export class PokemonSheetOpener {
             <Label class="name" [text]="capitalize(data.name)"></Label>
             <GridLayout columns="auto, *" class="row">
               <Label col="0" class="label" text="Dex №"></Label>
-              <Label col="1" class="value" [text]="'#' + data.id.padStart(3, '0')"></Label>
+              <Label
+                col="1"
+                class="value"
+                [text]="'#' + data.id.padStart(3, '0')"
+              ></Label>
             </GridLayout>
             <StackLayout class="separator"></StackLayout>
             <GridLayout columns="auto, *" class="row">
@@ -64,12 +77,20 @@ export class PokemonSheetOpener {
             <StackLayout class="separator"></StackLayout>
             <GridLayout columns="auto, *" class="row">
               <Label col="0" class="label" text="Height"></Label>
-              <Label col="1" class="value" [text]="(data.height / 10).toFixed(1) + ' m'"></Label>
+              <Label
+                col="1"
+                class="value"
+                [text]="(data.height / 10).toFixed(1) + ' m'"
+              ></Label>
             </GridLayout>
             <StackLayout class="separator"></StackLayout>
             <GridLayout columns="auto, *" class="row">
               <Label col="0" class="label" text="Weight"></Label>
-              <Label col="1" class="value" [text]="(data.weight / 10).toFixed(1) + ' kg'"></Label>
+              <Label
+                col="1"
+                class="value"
+                [text]="(data.weight / 10).toFixed(1) + ' kg'"
+              ></Label>
             </GridLayout>
             <StackLayout class="separator"></StackLayout>
             <GridLayout columns="auto, *" class="row">
@@ -79,14 +100,31 @@ export class PokemonSheetOpener {
             <StackLayout class="separator"></StackLayout>
             <GridLayout columns="auto, *" class="row">
               <Label col="0" class="label" text="Abilities"></Label>
-              <Label col="1" class="value" [text]="list(data.abilities)"></Label>
+              <Label
+                col="1"
+                class="value"
+                [text]="list(data.abilities)"
+              ></Label>
             </GridLayout>
           </StackLayout>
         </ScrollView>
       } @else {
-        <StackLayout row="1" [height]="halfHeight" verticalAlignment="top" class="failed">
-          <Label text="Failed to load the Pokémon" horizontalAlignment="center"></Label>
-          <Label text="Close" class="link" horizontalAlignment="center" (tap)="params.closeCallback()"></Label>
+        <StackLayout
+          row="1"
+          [height]="halfHeight"
+          verticalAlignment="top"
+          class="failed"
+        >
+          <Label
+            text="Failed to load the Pokémon"
+            horizontalAlignment="center"
+          ></Label>
+          <Label
+            text="Close"
+            class="link"
+            horizontalAlignment="center"
+            (tap)="params.closeCallback()"
+          ></Label>
         </StackLayout>
       }
     </GridLayout>
@@ -155,17 +193,21 @@ export class PokemonSheet {
   protected readonly id: string = this.params.context.id;
 
   readonly #api = inject(PokemonApi);
-  protected readonly pokemon = injectQuery(() => this.#api.detailQuery(this.id));
+  protected readonly pokemon = injectQuery(() =>
+    this.#api.detailQuery(this.id),
+  );
   // The reference centers its spinner in half the window's height.
   protected readonly halfHeight = Screen.mainScreen.heightDIPs / 2;
 
   protected readonly capitalize = capitalize;
-  protected readonly list = (values: string[]) => values.map(capitalize).join(', ') || '—';
+  protected readonly list = (values: string[]) =>
+    values.map(capitalize).join(', ') || '—';
 
   /** The reference's sheet: one detent at 75% of the screen, 16pt corners. */
   protected onShowing(event: Event): void {
     // NativeScript's events aren't DOM events, whatever the template's type checking says.
-    const sheet = ((event as unknown as ShownModallyData).object as View).viewController?.sheetPresentationController as
+    const sheet = ((event as unknown as ShownModallyData).object as View)
+      .viewController?.sheetPresentationController as
       | UISheetPresentationController
       | undefined;
     if (!sheet) return;

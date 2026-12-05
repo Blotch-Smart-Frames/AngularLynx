@@ -1,4 +1,10 @@
-import { Component, InjectionToken, computed, inject, input } from '@angular/core';
+import {
+  Component,
+  InjectionToken,
+  computed,
+  inject,
+  input,
+} from '@angular/core';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { capitalize, typeColor, type Pokemon } from '../data/pokemon';
 import { PokemonApi } from '../data/pokemon-api';
@@ -21,7 +27,11 @@ export const ROW_HOST = new InjectionToken<{ rowCreated(): void }>('ROW_HOST');
   selector: 'app-pokemon-item',
   imports: [FavouriteButton, PokemonImage],
   template: `
-    <div class="card ion-activatable" [attr.data-testid]="'pokemon_tile_' + pokemon().id" (click)="open()">
+    <div
+      class="card ion-activatable"
+      [attr.data-testid]="'pokemon_tile_' + pokemon().id"
+      (click)="open()"
+    >
       <div class="image">
         <app-pokemon-image [uri]="pokemon().imageUrl" [size]="56" />
       </div>
@@ -33,7 +43,11 @@ export const ROW_HOST = new InjectionToken<{ rowCreated(): void }>('ROW_HOST');
         @if (detail.data(); as data) {
           <div class="type-dots">
             @for (type of data.types; track type) {
-              <div class="dot" [attr.aria-label]="type" [style.background-color]="color(type)"></div>
+              <div
+                class="dot"
+                [attr.aria-label]="type"
+                [style.background-color]="color(type)"
+              ></div>
             }
           </div>
         }
@@ -122,7 +136,9 @@ export class PokemonItem {
     inject(ROW_HOST, { optional: true })?.rowCreated();
   }
 
-  protected readonly detail = injectQuery(() => this.#api.detailQuery(this.pokemon().id));
+  protected readonly detail = injectQuery(() =>
+    this.#api.detailQuery(this.pokemon().id),
+  );
   // A favourite has no name until its detail arrives.
   protected readonly name = computed(() =>
     capitalize(this.pokemon().name || (this.detail.data()?.name ?? '')),

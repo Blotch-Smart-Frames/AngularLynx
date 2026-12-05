@@ -21,4 +21,5 @@ export const TypeColors: Record<string, string> = {
   fairy: '#D685AD',
 };
 
-export const typeColor = (name: string): string => TypeColors[name] ?? Colors.typeFallback;
+export const typeColor = (name: string): string =>
+  TypeColors[name] ?? Colors.typeFallback;

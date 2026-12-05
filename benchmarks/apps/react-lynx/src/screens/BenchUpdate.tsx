@@ -1,4 +1,9 @@
-import { memo, useGlobalProps, useMainThreadRef, useState } from '@lynx-js/react';
+import {
+  memo,
+  useGlobalProps,
+  useMainThreadRef,
+  useState,
+} from '@lynx-js/react';
 
 import { SENTINEL_A, SENTINEL_B, handlerOf } from '../lib/bench';
 
@@ -20,7 +25,11 @@ const changed = (count: number, every: number) => {
   return rows;
 };
 
-export default function BenchUpdate({ params }: { params: Record<string, string> }) {
+export default function BenchUpdate({
+  params,
+}: {
+  params: Record<string, string>;
+}) {
   const count = Number(params.rows) > 0 ? Number(params.rows) : 1000;
   return handlerOf(params) === 'main-thread' ? (
     <MainThreadUpdate count={count} />
@@ -39,7 +48,7 @@ function DefaultUpdate({ count }: { count: number }) {
   const { safeAreaTop = 0 } = useGlobalProps();
 
   const change = (every: number) => {
-    setValues(previous => {
+    setValues((previous) => {
       const next = previous.slice();
       for (const i of changed(count, every)) next[i] = (next[i] ?? 0) + 1;
       return next;
@@ -57,7 +66,7 @@ function DefaultUpdate({ count }: { count: number }) {
         {rows}
       </scroll-view>
       <view className="update-buttons">
-        {BUTTONS.map(button => (
+        {BUTTONS.map((button) => (
           <view
             key={button.every}
             className="update-button"
@@ -105,7 +114,10 @@ function MainThreadUpdate({ count }: { count: number }) {
     for (let i = 0; i < count; i += step) {
       const value = (values.current[i] ?? 0) + 1;
       values.current[i] = value;
-      boxes[i]?.setStyleProperty('background-color', value % 2 ? SENTINEL_B : SENTINEL_A);
+      boxes[i]?.setStyleProperty(
+        'background-color',
+        value % 2 ? SENTINEL_B : SENTINEL_A,
+      );
       texts[i]?.setAttribute('text', `${value}`);
     }
   };
@@ -129,7 +141,7 @@ function MainThreadUpdate({ count }: { count: number }) {
         {rows}
       </scroll-view>
       <view className="update-buttons">
-        {BUTTONS.map(button => (
+        {BUTTONS.map((button) => (
           <view
             key={button.every}
             className="update-button"

@@ -25,8 +25,8 @@ const START_IN_APP_DELEGATE = `#if os(iOS) || os(tvOS)
 #endif
 `;
 
-const withSceneManifest = config =>
-  withInfoPlist(config, config => {
+const withSceneManifest = (config) =>
+  withInfoPlist(config, (config) => {
     config.modResults.UIApplicationSceneManifest = {
       UIApplicationSupportsMultipleScenes: false,
       UISceneConfigurations: {
@@ -41,8 +41,8 @@ const withSceneManifest = config =>
     return config;
   });
 
-const withoutAppDelegateWindow = config =>
-  withAppDelegate(config, config => {
+const withoutAppDelegateWindow = (config) =>
+  withAppDelegate(config, (config) => {
     const { contents } = config.modResults;
     if (!contents.includes(START_IN_APP_DELEGATE)) {
       throw new Error(
@@ -56,22 +56,30 @@ const withoutAppDelegateWindow = config =>
     return config;
   });
 
-const withSceneDelegateFile = config =>
+const withSceneDelegateFile = (config) =>
   withDangerousMod(config, [
     'ios',
-    config => {
-      const projectName = IOSConfig.XcodeUtils.getProjectName(config.modRequest.projectRoot);
+    (config) => {
+      const projectName = IOSConfig.XcodeUtils.getProjectName(
+        config.modRequest.projectRoot,
+      );
       fs.copyFileSync(
         path.join(__dirname, 'scene-lifecycle', SCENE_DELEGATE),
-        path.join(config.modRequest.platformProjectRoot, projectName, SCENE_DELEGATE),
+        path.join(
+          config.modRequest.platformProjectRoot,
+          projectName,
+          SCENE_DELEGATE,
+        ),
       );
       return config;
     },
   ]);
 
-const withSceneDelegateInProject = config =>
-  withXcodeProject(config, config => {
-    const projectName = IOSConfig.XcodeUtils.getProjectName(config.modRequest.projectRoot);
+const withSceneDelegateInProject = (config) =>
+  withXcodeProject(config, (config) => {
+    const projectName = IOSConfig.XcodeUtils.getProjectName(
+      config.modRequest.projectRoot,
+    );
     const filepath = `${projectName}/${SCENE_DELEGATE}`;
     if (!config.modResults.hasFile(filepath)) {
       IOSConfig.XcodeUtils.addBuildSourceFileToGroup({
@@ -84,7 +92,7 @@ const withSceneDelegateInProject = config =>
   });
 
 /** @type {import('@expo/config-plugins').ConfigPlugin} */
-const withSceneLifecycle = config =>
+const withSceneLifecycle = (config) =>
   withSceneDelegateInProject(
     withSceneDelegateFile(withoutAppDelegateWindow(withSceneManifest(config))),
   );

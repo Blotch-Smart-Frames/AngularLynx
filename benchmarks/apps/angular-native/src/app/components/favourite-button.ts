@@ -12,7 +12,9 @@ import { HEART, HEART_SOLID } from '../icons.ts';
     <pressable
       [hitSlop]="8"
       [testID]="testID()"
-      [accessibilityLabel]="favourite() ? 'Remove from favorites' : 'Add to favorites'"
+      [accessibilityLabel]="
+        favourite() ? 'Remove from favorites' : 'Add to favorites'
+      "
       (press)="favourites.toggle(pokemonId())"
     >
       <ng-icon
@@ -29,7 +31,9 @@ export class FavouriteButton {
   readonly testID = input<string>();
 
   protected readonly favourites = inject(Favourites);
-  protected readonly favourite = computed(() => this.favourites.has(this.pokemonId()));
+  protected readonly favourite = computed(() =>
+    this.favourites.has(this.pokemonId()),
+  );
   protected readonly heart = HEART;
   protected readonly heartSolid = HEART_SOLID;
 }

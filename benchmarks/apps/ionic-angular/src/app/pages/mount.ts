@@ -1,4 +1,11 @@
-import { Component, afterNextRender, computed, inject, input, numberAttribute } from '@angular/core';
+import {
+  Component,
+  afterNextRender,
+  computed,
+  inject,
+  input,
+  numberAttribute,
+} from '@angular/core';
 import { IonContent } from '@ionic/angular';
 import { SPRITES } from '../data/config';
 import { Startup } from '../startup/app-startup';
@@ -67,9 +74,13 @@ export type MountKind = 'view' | 'text' | 'image';
 export class Mount {
   // Query params, bound by withComponentInputBinding.
   readonly kind = input<MountKind>('view');
-  readonly count = input(1500, { transform: (value: unknown) => numberAttribute(value, 1500) });
+  readonly count = input(1500, {
+    transform: (value: unknown) => numberAttribute(value, 1500),
+  });
 
-  protected readonly indices = computed(() => Array.from({ length: this.count() }, (_, i) => i));
+  protected readonly indices = computed(() =>
+    Array.from({ length: this.count() }, (_, i) => i),
+  );
   protected readonly sprites = computed(() =>
     this.indices().map((i) => `${SPRITES}/${(i % 300) + 1}.png`),
   );

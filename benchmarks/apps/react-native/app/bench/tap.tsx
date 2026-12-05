@@ -13,14 +13,19 @@ export default function TapScreen() {
   return (
     <View style={styles.screen}>
       <View style={styles.top}>
-        <View style={[styles.box, { backgroundColor: taps % 2 ? SENTINEL_B : SENTINEL_A }]} />
+        <View
+          style={[
+            styles.box,
+            { backgroundColor: taps % 2 ? SENTINEL_B : SENTINEL_A },
+          ]}
+        />
         <Text style={styles.count}>Taps: {taps}</Text>
       </View>
       <Pressable
         style={styles.button}
         accessibilityRole="button"
         accessibilityLabel="Tap"
-        onPress={() => setTaps(n => n + 1)}
+        onPress={() => setTaps((n) => n + 1)}
       >
         <Text style={styles.label}>Tap</Text>
       </Pressable>

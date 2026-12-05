@@ -1,4 +1,10 @@
-import { Component, NO_ERRORS_SCHEMA, computed, inject, input } from '@angular/core';
+import {
+  Component,
+  NO_ERRORS_SCHEMA,
+  computed,
+  inject,
+  input,
+} from '@angular/core';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { capitalize, typeColor, type Pokemon } from '../data/pokemon';
 import { PokemonApi } from '../data/pokemon-api';
@@ -19,36 +25,43 @@ import { PokemonImage } from './pokemon-image';
   schemas: [NO_ERRORS_SCHEMA],
   template: `
     <GridLayout class="cell">
-    <GridLayout
-      class="card"
-      columns="auto, *, auto"
-      [automationText]="'pokemon_tile_' + pokemon().id"
-      (tap)="open()"
-    >
-      <GridLayout col="0" class="image">
-        <app-pokemon-image [uri]="pokemon().imageUrl" [size]="56" />
-      </GridLayout>
-      <StackLayout col="1" class="info">
-        <Label class="name" [text]="index() + 1 + '. ' + name()"></Label>
-        <Label class="subtitle" [text]="'#' + pokemon().id.padStart(3, '0')"></Label>
-      </StackLayout>
-      <StackLayout col="2" class="trailing" orientation="horizontal">
-        @if (detail.data(); as data) {
-          @for (type of data.types; track type) {
-            <StackLayout class="dot" [accessibilityLabel]="type" [backgroundColor]="color(type)"></StackLayout>
-          }
-        }
-        <!-- A component's host element isn't a view NativeScript lays out, so the margin goes
-             on a layout around it. -->
-        <StackLayout class="heart">
-          <app-favourite-button
-            [pokemonId]="pokemon().id"
-            [size]="20"
-            [testID]="'pokemon_tile_heart_' + pokemon().id"
-          />
+      <GridLayout
+        class="card"
+        columns="auto, *, auto"
+        [automationText]="'pokemon_tile_' + pokemon().id"
+        (tap)="open()"
+      >
+        <GridLayout col="0" class="image">
+          <app-pokemon-image [uri]="pokemon().imageUrl" [size]="56" />
+        </GridLayout>
+        <StackLayout col="1" class="info">
+          <Label class="name" [text]="index() + 1 + '. ' + name()"></Label>
+          <Label
+            class="subtitle"
+            [text]="'#' + pokemon().id.padStart(3, '0')"
+          ></Label>
         </StackLayout>
-      </StackLayout>
-    </GridLayout>
+        <StackLayout col="2" class="trailing" orientation="horizontal">
+          @if (detail.data(); as data) {
+            @for (type of data.types; track type) {
+              <StackLayout
+                class="dot"
+                [accessibilityLabel]="type"
+                [backgroundColor]="color(type)"
+              ></StackLayout>
+            }
+          }
+          <!-- A component's host element isn't a view NativeScript lays out, so the margin goes
+             on a layout around it. -->
+          <StackLayout class="heart">
+            <app-favourite-button
+              [pokemonId]="pokemon().id"
+              [size]="20"
+              [testID]="'pokemon_tile_heart_' + pokemon().id"
+            />
+          </StackLayout>
+        </StackLayout>
+      </GridLayout>
     </GridLayout>
   `,
   styles: `
@@ -107,7 +120,9 @@ export class PokemonItem {
   readonly #api = inject(PokemonApi);
   readonly #sheet = inject(PokemonSheetOpener);
 
-  protected readonly detail = injectQuery(() => this.#api.detailQuery(this.pokemon().id));
+  protected readonly detail = injectQuery(() =>
+    this.#api.detailQuery(this.pokemon().id),
+  );
   // A favourite has no name until its detail arrives.
   protected readonly name = computed(() =>
     capitalize(this.pokemon().name || (this.detail.data()?.name ?? '')),

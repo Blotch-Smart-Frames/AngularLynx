@@ -12,7 +12,7 @@ export const useFavouritesStore = create<FavouritesStore>()(
   persist(
     (set, get) => ({
       favourites: {},
-      toggle: name => {
+      toggle: (name) => {
         const { favourites } = get();
         const next = { ...favourites };
         if (next[name]) {

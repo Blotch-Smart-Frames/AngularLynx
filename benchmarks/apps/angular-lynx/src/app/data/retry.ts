@@ -7,5 +7,6 @@ import { type MonoTypeOperatorFunction, retry, timer } from 'rxjs';
 export const retryTwice = <T>(): MonoTypeOperatorFunction<T> =>
   retry({
     count: 2,
-    delay: (_error, attempt) => timer(Math.min(1000 * 2 ** (attempt - 1), 30_000)),
+    delay: (_error, attempt) =>
+      timer(Math.min(1000 * 2 ** (attempt - 1), 30_000)),
   });

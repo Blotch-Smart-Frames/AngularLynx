@@ -39,7 +39,9 @@ import { FavouriteButton } from './favourite-button';
         />
       </view>
       <view class="info">
-        <text class="name" [text-maxline]="1">{{ index() + 1 }}. {{ name() }}</text>
+        <text class="name" [text-maxline]="1"
+          >{{ index() + 1 }}. {{ name() }}</text
+        >
         <text class="subtitle" [text-maxline]="1">{{ number() }}</text>
       </view>
       <view class="trailing">
@@ -140,13 +142,18 @@ export class PokemonItem {
   // A favourite's row has no name until its detail arrives.
   protected readonly name = computed(() => {
     const detail = this.#detail();
-    return capitalize(this.pokemon().name || (detail.status === 'success' ? detail.data.name : ''));
+    return capitalize(
+      this.pokemon().name ||
+        (detail.status === 'success' ? detail.data.name : ''),
+    );
   });
 
   protected readonly number = computed(() => dexNumber(this.pokemon().id));
 
   /** Opens the detail sheet over the tabs (the `sheet` outlet). */
   protected open(): void {
-    void this.#router.navigate([{ outlets: { sheet: ['pokemon', this.pokemon().id] } }]);
+    void this.#router.navigate([
+      { outlets: { sheet: ['pokemon', this.pokemon().id] } },
+    ]);
   }
 }

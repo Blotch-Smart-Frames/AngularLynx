@@ -16,10 +16,10 @@ type Navigation = {
  * detail form sheet) as state: ReactLynx has no router or navigator of its
  * own, and the app has two tabs and one sheet.
  */
-export const useNavigation = create<Navigation>()(set => ({
+export const useNavigation = create<Navigation>()((set) => ({
   tab: 'index',
   detailId: null,
-  setTab: tab => set({ tab }),
-  openDetail: id => set({ detailId: id }),
+  setTab: (tab) => set({ tab }),
+  openDetail: (id) => set({ detailId: id }),
   closeDetail: () => set({ detailId: null }),
 }));

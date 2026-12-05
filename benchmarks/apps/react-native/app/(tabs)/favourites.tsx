@@ -7,8 +7,13 @@ import { useFavouritesStore } from '@/store/favourites';
 import { pokemonFromId } from '@/lib/mappers/pokemon';
 
 export default function Favourites() {
-  const favouriteIds = useFavouritesStore(useShallow(state => Object.keys(state.favourites)));
-  const favouritePokemon = useMemo(() => favouriteIds.map(pokemonFromId), [favouriteIds]);
+  const favouriteIds = useFavouritesStore(
+    useShallow((state) => Object.keys(state.favourites)),
+  );
+  const favouritePokemon = useMemo(
+    () => favouriteIds.map(pokemonFromId),
+    [favouriteIds],
+  );
 
   return (
     <TabScreenFrame>
@@ -16,7 +21,11 @@ export default function Favourites() {
         data={favouritePokemon}
         headerText="Favourites"
         ListEmptyComponent={
-          <ListEmpty isLoading={false} isError={false} emptyMessage="No favourite Pokémon saved" />
+          <ListEmpty
+            isLoading={false}
+            isError={false}
+            emptyMessage="No favourite Pokémon saved"
+          />
         }
       />
     </TabScreenFrame>

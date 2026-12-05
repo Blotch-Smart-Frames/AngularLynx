@@ -28,14 +28,22 @@ import { PokemonImage } from './pokemon-image.ts';
         <app-pokemon-image [uri]="pokemon().imageUrl" [size]="56" />
       </view>
       <view class="info">
-        <text class="name" [numberOfLines]="1">{{ index() + 1 }}. {{ name() }}</text>
-        <text class="subtitle" [numberOfLines]="1">#{{ pokemon().id.padStart(3, '0') }}</text>
+        <text class="name" [numberOfLines]="1"
+          >{{ index() + 1 }}. {{ name() }}</text
+        >
+        <text class="subtitle" [numberOfLines]="1"
+          >#{{ pokemon().id.padStart(3, '0') }}</text
+        >
       </view>
       <view class="trailing">
         @if (detail.data(); as data) {
           <view class="type-dots">
             @for (type of data.types; track type) {
-              <view class="dot" [accessibilityLabel]="type" [style.backgroundColor]="color(type)"></view>
+              <view
+                class="dot"
+                [accessibilityLabel]="type"
+                [style.backgroundColor]="color(type)"
+              ></view>
             }
           </view>
         }
@@ -110,7 +118,9 @@ export class PokemonItem {
   readonly #api = inject(PokemonApi);
   readonly #nav = inject(NativeNavigation);
 
-  protected readonly detail = injectQuery(() => this.#api.detailQuery(this.pokemon().id));
+  protected readonly detail = injectQuery(() =>
+    this.#api.detailQuery(this.pokemon().id),
+  );
   // A favourite has no name until its detail arrives.
   protected readonly name = computed(() =>
     capitalize(this.pokemon().name || (this.detail.data()?.name ?? '')),

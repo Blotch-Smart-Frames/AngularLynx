@@ -1,6 +1,9 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { infiniteQueryOptions, queryOptions } from '@tanstack/angular-query-experimental';
+import {
+  infiniteQueryOptions,
+  queryOptions,
+} from '@tanstack/angular-query-experimental';
 import { firstValueFrom, timeout } from 'rxjs';
 import { API } from './config';
 import {
@@ -29,7 +32,9 @@ export class PokemonApi {
     const offset = (page - 1) * limit;
     const response = await firstValueFrom(
       this.#http
-        .get<PokemonListResponse>(`${API}/pokemon`, { params: { limit, offset } })
+        .get<PokemonListResponse>(`${API}/pokemon`, {
+          params: { limit, offset },
+        })
         .pipe(timeout(TIMEOUT_MS)),
     );
     return response.results.map(mapPokemonSummary);
@@ -37,7 +42,9 @@ export class PokemonApi {
 
   async detail(id: string): Promise<PokemonDetail> {
     const dto = await firstValueFrom(
-      this.#http.get<PokemonDetailDto>(`${API}/pokemon/${id}`).pipe(timeout(TIMEOUT_MS)),
+      this.#http
+        .get<PokemonDetailDto>(`${API}/pokemon/${id}`)
+        .pipe(timeout(TIMEOUT_MS)),
     );
     return mapPokemonDetail(dto);
   }

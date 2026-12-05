@@ -1,8 +1,15 @@
 import { provideHttpClient } from '@angular/common/http';
 import { bootstrapApplication } from '@angular/platform-browser';
-import { RouteReuseStrategy, provideRouter, withComponentInputBinding } from '@angular/router';
+import {
+  RouteReuseStrategy,
+  provideRouter,
+  withComponentInputBinding,
+} from '@angular/router';
 import { IonicRouteStrategy, provideIonicAngular } from '@ionic/angular';
-import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
+import {
+  QueryClient,
+  provideTanStackQuery,
+} from '@tanstack/angular-query-experimental';
 import { AppComponent } from './app/app.component';
 import { routes } from './app/app.routes';
 
@@ -23,7 +30,11 @@ bootstrapApplication(AppComponent, {
     provideTanStackQuery(
       new QueryClient({
         defaultOptions: {
-          queries: { staleTime: 1000 * 60 * 5, retry: 2, refetchOnWindowFocus: false },
+          queries: {
+            staleTime: 1000 * 60 * 5,
+            retry: 2,
+            refetchOnWindowFocus: false,
+          },
         },
       }),
     ),

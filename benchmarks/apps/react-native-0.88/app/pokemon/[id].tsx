@@ -1,5 +1,12 @@
 import { Link, useLocalSearchParams } from 'expo-router';
-import { StyleSheet, View, Text, ActivityIndicator, Dimensions, Platform } from 'react-native';
+import {
+  StyleSheet,
+  View,
+  Text,
+  ActivityIndicator,
+  Dimensions,
+  Platform,
+} from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { usePokemon } from '@/lib/hooks/usePokemon';
 import { Colors } from '@/constants/colors';

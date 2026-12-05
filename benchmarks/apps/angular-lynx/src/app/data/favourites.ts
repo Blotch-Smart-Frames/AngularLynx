@@ -22,11 +22,14 @@ export class Favourites {
     // Read once, when something first asks about favourites. Storage is
     // asynchronous, as AsyncStorage is, so they show a moment after the
     // screen does, as zustand's persist middleware rehydrates them.
-    void this.#storage.getItem<Record<string, true>>(STORAGE_KEY).then((stored) => {
-      // Merged over what's there, as zustand's persist middleware merges
-      // what it rehydrates over the store's state.
-      if (stored) this.#favourites.update((current) => ({ ...current, ...stored }));
-    });
+    void this.#storage
+      .getItem<Record<string, true>>(STORAGE_KEY)
+      .then((stored) => {
+        // Merged over what's there, as zustand's persist middleware merges
+        // what it rehydrates over the store's state.
+        if (stored)
+          this.#favourites.update((current) => ({ ...current, ...stored }));
+      });
   }
 
   isFavourite(id: string): boolean {

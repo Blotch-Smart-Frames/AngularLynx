@@ -1,8 +1,8 @@
 {
   "name": "launchperf-ionic-angular",
   "version": "1.0.0",
-  "license": "MIT",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",

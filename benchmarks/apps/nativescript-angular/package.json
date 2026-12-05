@@ -1,9 +1,9 @@
 {
   "name": "launchperf-nativescript-angular",
-  "main": "src/main.ts",
   "version": "1.0.0",
   "private": true,
   "license": "MIT",
+  "main": "src/main.ts",
   "scripts": {
     "ios": "ns run ios --release",
     "build:ios": "ns build ios --release"

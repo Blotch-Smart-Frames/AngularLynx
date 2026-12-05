@@ -1,15 +1,12 @@
-import type { Pokemon, PokemonDetail } from "../types/pokemon";
-import type {
-  NamedAPIResource,
-  PokemonDetailDto,
-} from "../types/pokemonDto";
-import { FIXTURE_ORIGIN } from "../fixtureOrigin";
+import type { Pokemon, PokemonDetail } from '../types/pokemon';
+import type { NamedAPIResource, PokemonDetailDto } from '../types/pokemonDto';
+import { FIXTURE_ORIGIN } from '../fixtureOrigin';
 
 export const SPRITE_BASE = `${FIXTURE_ORIGIN}/sprites/pokemon`;
 
 // List result urls look like ".../pokemon/132/" — the last segment is the id.
 export const idFromResourceUrl = (url: string): string => {
-  const segments = url.split("/").filter(Boolean);
+  const segments = url.split('/').filter(Boolean);
   return segments[segments.length - 1];
 };
 
@@ -27,7 +24,7 @@ export const mapPokemonSummary = (dto: NamedAPIResource): Pokemon => {
 // Favourites persist only ids; the row's detail fetch supplies the name.
 export const pokemonFromId = (id: string): Pokemon => ({
   id,
-  name: "",
+  name: '',
   imageUrl: `${SPRITE_BASE}/${id}.png`,
 });
 
@@ -35,7 +32,7 @@ export const mapPokemonDetail = (dto: PokemonDetailDto): PokemonDetail => ({
   id: String(dto.id),
   name: dto.name,
   imageUrl:
-    dto.sprites.other?.["official-artwork"]?.front_default ??
+    dto.sprites.other?.['official-artwork']?.front_default ??
     dto.sprites.front_default,
   types: dto.types.map((t) => t.type.name),
   height: dto.height,

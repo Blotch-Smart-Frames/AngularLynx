@@ -10,7 +10,7 @@ import { PokemonTypeDot } from './PokemonTypeDot';
 
 function PokemonItem({ pokemon, index }: { pokemon: Pokemon; index: number }) {
   const detail = usePokemon(pokemon.id);
-  const openDetail = useNavigation(state => state.openDetail);
+  const openDetail = useNavigation((state) => state.openDetail);
   // TouchableOpacity's press feedback (opacity 0.2 while pressed). Lynx's
   // :active pseudo-class isn't on by default, so the touch events set it.
   const [pressed, setPressed] = useState(false);
@@ -38,7 +38,7 @@ function PokemonItem({ pokemon, index }: { pokemon: Pokemon; index: number }) {
       <view className="card-trailing">
         {detail.data && (
           <view className="type-dots">
-            {detail.data.types.map(type => (
+            {detail.data.types.map((type) => (
               <PokemonTypeDot key={type} name={type} />
             ))}
           </view>

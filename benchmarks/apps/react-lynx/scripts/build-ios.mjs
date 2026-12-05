@@ -47,7 +47,10 @@ import {
 
 import { syncProject } from './sync-project.mjs';
 
-const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const APP_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+);
 const BUILD_DIR = path.join(APP_DIR, 'build');
 // buildNativeApp's "project root": it looks for the ejected project in ios/.
 const PROJECT_ROOT = path.join(BUILD_DIR, 'native');
@@ -69,7 +72,8 @@ const app = {
 const OUTPUT_DIR = path.join(BUILD_DIR, 'ios', app.appId);
 
 // The original's reason (apps/react-native/app.json).
-const LOCAL_NETWORK_REASON = 'Loads the benchmark data from the fixture server on your Mac.';
+const LOCAL_NETWORK_REASON =
+  'Loads the benchmark data from the fixture server on your Mac.';
 
 // The shell's optional native code the bundle uses. Neither app draws on a
 // canvas, so the shell leaves out the canvas, WebGL and video frame code and
@@ -90,7 +94,9 @@ if (flags.has('--project-only')) {
   // XCFrameworks (downloading them the first time); without a build, there's
   // no link for xcodebuild to find them by.
   if (!existsSync(path.join(IOS_DIR, 'Frameworks'))) {
-    console.warn('No Frameworks link yet: run `npm run build:ios` once first, which downloads and links the Lynx frameworks.');
+    console.warn(
+      'No Frameworks link yet: run `npm run build:ios` once first, which downloads and links the Lynx frameworks.',
+    );
   }
   console.log(`Project: ${IOS_DIR}`);
   process.exit(0);
@@ -137,7 +143,8 @@ function renderProject() {
       ),
     );
   }
-  if (!files.has(EJECT_MARKER)) throw new Error('renderEjectedProject() wrote no eject marker');
+  if (!files.has(EJECT_MARKER))
+    throw new Error('renderEjectedProject() wrote no eject marker');
 
   syncProject(IOS_DIR, files);
 }

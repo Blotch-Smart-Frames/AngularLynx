@@ -20,30 +20,30 @@ the rest. Since Capacitor 9, the iOS project's Swift packages are the npm packag
 (`ios/App/CapApp-SPM/Package.swift`, which `cap sync` writes, points at `node_modules`), so the
 lockfile pins them too. The ones that matter:
 
-| Package | Version |
-| --- | --- |
-| `@ionic/angular`, `@ionic/core` | 9.0.14 |
-| `@capacitor/core`, `@capacitor/ios`, `@capacitor/cli` | 9.0.0 |
-| `@capacitor/preferences` | 9.0.2 |
-| `@capacitor/status-bar` | 9.0.2 |
-| `@angular/core`, `@angular/common`, `@angular/router`, `@angular/cdk`, `@angular/build` | 22.3.0 |
-| `@tanstack/angular-query-experimental` | 5.107.2 |
-| `ionicons` | 8.1.1 |
+| Package                                                                                 | Version |
+| --------------------------------------------------------------------------------------- | ------- |
+| `@ionic/angular`, `@ionic/core`                                                         | 9.0.14  |
+| `@capacitor/core`, `@capacitor/ios`, `@capacitor/cli`                                   | 9.0.0   |
+| `@capacitor/preferences`                                                                | 9.0.2   |
+| `@capacitor/status-bar`                                                                 | 9.0.2   |
+| `@angular/core`, `@angular/common`, `@angular/router`, `@angular/cdk`, `@angular/build` | 22.3.0  |
+| `@tanstack/angular-query-experimental`                                                  | 5.107.2 |
+| `ionicons`                                                                              | 8.1.1   |
 
 ## How it maps onto the reference
 
-| Reference (React Native) | Here (Ionic Angular) |
-| --- | --- |
-| expo-router `Stack` | `<ion-router-outlet>` (`src/app/app.component.ts`), Ionic's stack of pages |
-| expo-router `Tabs` | the template's `<ion-tabs>` and `<ion-tab-bar>` (`src/app/pages/tabs.ts`), drawn in the web view in Ionic's iOS look |
-| `pokemon/[id]` as a `formSheet`, detent 0.75, radius 16 | a sheet modal, `ModalController.create()` with breakpoints `[0, 0.75]` and 16px corners (`src/app/pages/pokemon-sheet.ts`) |
-| `FlatList`, `onEndReachedThreshold` 0.5 | the Angular CDK's `<cdk-virtual-scroll-viewport>` inside `<ion-content>`, as Ionic's docs show since Ionic removed its own virtual scroll, with the next page asked for when the end is within half the viewport (`src/app/components/pokemon-list.ts`) |
-| React Query (`useInfiniteQuery`, `useQuery`; stale 5 min, retry 2, no refetch on focus) | TanStack Query's Angular adapter (`injectInfiniteQuery`, `injectQuery`) with the same client options (`src/main.ts`, `src/app/data/pokemon-api.ts`), as the Angular Native port |
-| axios | Angular's `HttpClient`, on the web view's XMLHttpRequest, as axios is in a browser; same 10 s timeout |
-| zustand + AsyncStorage `persist` | `@capacitor/preferences` (UserDefaults) holding the favourites as JSON, in a signal (`src/app/data/favourites.ts`) |
-| expo-image with the Pokéball placeholder | an `<img>`, the logo shown until it fires `load` (`src/app/components/pokemon-image.ts`) |
-| SVG icons through react-native-svg-transformer | the same SVGs (`src/assets/icons`), through `<ion-icon [src]>`, which fills them with the text color |
-| `modules/app-startup-module` | a Capacitor plugin in the app (`ios/App/App/AppStartupPlugin.swift`), registered by the app's bridge view controller (`ios/App/App/ViewController.swift`, which `CapacitorView.swift` returns as the SwiftUI app's root) and called through `registerPlugin()` (`src/app/startup/app-startup.ts`) |
+| Reference (React Native)                                                                | Here (Ionic Angular)                                                                                                                                                                                                                                                                              |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| expo-router `Stack`                                                                     | `<ion-router-outlet>` (`src/app/app.component.ts`), Ionic's stack of pages                                                                                                                                                                                                                        |
+| expo-router `Tabs`                                                                      | the template's `<ion-tabs>` and `<ion-tab-bar>` (`src/app/pages/tabs.ts`), drawn in the web view in Ionic's iOS look                                                                                                                                                                              |
+| `pokemon/[id]` as a `formSheet`, detent 0.75, radius 16                                 | a sheet modal, `ModalController.create()` with breakpoints `[0, 0.75]` and 16px corners (`src/app/pages/pokemon-sheet.ts`)                                                                                                                                                                        |
+| `FlatList`, `onEndReachedThreshold` 0.5                                                 | the Angular CDK's `<cdk-virtual-scroll-viewport>` inside `<ion-content>`, as Ionic's docs show since Ionic removed its own virtual scroll, with the next page asked for when the end is within half the viewport (`src/app/components/pokemon-list.ts`)                                           |
+| React Query (`useInfiniteQuery`, `useQuery`; stale 5 min, retry 2, no refetch on focus) | TanStack Query's Angular adapter (`injectInfiniteQuery`, `injectQuery`) with the same client options (`src/main.ts`, `src/app/data/pokemon-api.ts`), as the Angular Native port                                                                                                                   |
+| axios                                                                                   | Angular's `HttpClient`, on the web view's XMLHttpRequest, as axios is in a browser; same 10 s timeout                                                                                                                                                                                             |
+| zustand + AsyncStorage `persist`                                                        | `@capacitor/preferences` (UserDefaults) holding the favourites as JSON, in a signal (`src/app/data/favourites.ts`)                                                                                                                                                                                |
+| expo-image with the Pokéball placeholder                                                | an `<img>`, the logo shown until it fires `load` (`src/app/components/pokemon-image.ts`)                                                                                                                                                                                                          |
+| SVG icons through react-native-svg-transformer                                          | the same SVGs (`src/assets/icons`), through `<ion-icon [src]>`, which fills them with the text color                                                                                                                                                                                              |
+| `modules/app-startup-module`                                                            | a Capacitor plugin in the app (`ios/App/App/AppStartupPlugin.swift`), registered by the app's bridge view controller (`ios/App/App/ViewController.swift`, which `CapacitorView.swift` returns as the SwiftUI app's root) and called through `registerPlugin()` (`src/app/startup/app-startup.ts`) |
 
 ## Marks
 
@@ -64,10 +64,10 @@ lockfile pins them too. The ones that matter:
 All at build time, by `scripts/build.mjs`, which runs `ng build` with each as a `--define` and
 then `cap sync ios`:
 
-| Variable | Default | What it sets |
-| --- | --- | --- |
-| `FIXTURE_ORIGIN` | `http://localhost:8787` | The fixture server; `API` is `{origin}/api/v2`, `SPRITES` `{origin}/sprites/pokemon`. |
-| `BENCH_SCREEN` | unset | A screen under `bench/` to launch straight into, such as `mount?kind=view&count=1500`. The tabs, the list and its requests never exist in that build. |
+| Variable         | Default                 | What it sets                                                                                                                                          |
+| ---------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FIXTURE_ORIGIN` | `http://localhost:8787` | The fixture server; `API` is `{origin}/api/v2`, `SPRITES` `{origin}/sprites/pokemon`.                                                                 |
+| `BENCH_SCREEN`   | unset                   | A screen under `bench/` to launch straight into, such as `mount?kind=view&count=1500`. The tabs, the list and its requests never exist in that build. |
 
 The bundle ID in the Xcode project is `com.angularlynx.bench.ionic` (`cap add ios` took it from
 `capacitor.config.ts`); `xcodebuild` takes another as `PRODUCT_BUNDLE_IDENTIFIER`.

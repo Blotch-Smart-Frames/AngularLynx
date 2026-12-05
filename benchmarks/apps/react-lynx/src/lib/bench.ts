@@ -18,4 +18,3 @@ export const handlerOf = (params: Record<string, string>): Handler =>
 
 /** The busy screen's moving box, which the probe follows frame by frame. */
 export const SENTINEL_MOVER = '#01fe02';
-

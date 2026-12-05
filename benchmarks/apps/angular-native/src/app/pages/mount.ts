@@ -1,4 +1,11 @@
-import { Component, afterNextRender, computed, inject, input, numberAttribute } from '@angular/core';
+import {
+  Component,
+  afterNextRender,
+  computed,
+  inject,
+  input,
+  numberAttribute,
+} from '@angular/core';
 import { Text, View } from '@ng-native/components';
 import { ExpoImage } from '@ng-native/expo';
 import { NativeHeader } from '@ng-native/router';
@@ -28,7 +35,11 @@ export type MountKind = 'view' | 'text' | 'image';
         }
         @case ('image') {
           @for (i of indices(); track i) {
-            <expo-image class="image" [source]="sprites()[i]" contentFit="contain" />
+            <expo-image
+              class="image"
+              [source]="sprites()[i]"
+              contentFit="contain"
+            />
           }
         }
         @default {
@@ -66,9 +77,13 @@ export type MountKind = 'view' | 'text' | 'image';
 export class Mount {
   // Query params, bound by withComponentInputBinding.
   readonly kind = input<MountKind>('view');
-  readonly count = input(1500, { transform: (value: unknown) => numberAttribute(value, 1500) });
+  readonly count = input(1500, {
+    transform: (value: unknown) => numberAttribute(value, 1500),
+  });
 
-  protected readonly indices = computed(() => Array.from({ length: this.count() }, (_, i) => i));
+  protected readonly indices = computed(() =>
+    Array.from({ length: this.count() }, (_, i) => i),
+  );
   protected readonly sprites = computed(() =>
     this.indices().map((i) => [{ uri: `${SPRITES}/${(i % 300) + 1}.png` }]),
   );

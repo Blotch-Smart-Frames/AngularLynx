@@ -18,8 +18,12 @@ import { networkInterfaces } from 'node:os';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const portFlag = process.argv.indexOf('--port');
-const port = Number(portFlag > 0 ? process.argv[portFlag + 1] : (process.env.PORT ?? 8787));
-const { results, details } = JSON.parse(await readFile(join(here, 'data/pokemon.json'), 'utf8'));
+const port = Number(
+  portFlag > 0 ? process.argv[portFlag + 1] : (process.env.PORT ?? 8787),
+);
+const { results, details } = JSON.parse(
+  await readFile(join(here, 'data/pokemon.json'), 'utf8'),
+);
 
 const json = (response, status, body) => {
   response.writeHead(status, {
@@ -33,7 +37,10 @@ const json = (response, status, body) => {
 };
 
 const rewrite = (url, origin) =>
-  url?.replace('https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites', `${origin}/sprites`) ?? null;
+  url?.replace(
+    'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites',
+    `${origin}/sprites`,
+  ) ?? null;
 
 let requests = 0;
 const server = createServer(async (request, response) => {
@@ -45,31 +52,49 @@ const server = createServer(async (request, response) => {
     const limit = Number(url.searchParams.get('limit') ?? 20);
     const offset = Number(url.searchParams.get('offset') ?? 0);
     const page = results.slice(offset, offset + limit);
-    const next = offset + limit < results.length ? `${origin}/api/v2/pokemon?offset=${offset + limit}&limit=${limit}` : null;
-    const previous = offset > 0 ? `${origin}/api/v2/pokemon?offset=${Math.max(0, offset - limit)}&limit=${limit}` : null;
+    const next =
+      offset + limit < results.length
+        ? `${origin}/api/v2/pokemon?offset=${offset + limit}&limit=${limit}`
+        : null;
+    const previous =
+      offset > 0
+        ? `${origin}/api/v2/pokemon?offset=${Math.max(0, offset - limit)}&limit=${limit}`
+        : null;
     return json(response, 200, {
       count: results.length,
       next,
       previous,
-      results: page.map(({ name, id }) => ({ name, url: `${origin}/api/v2/pokemon/${id}/` })),
+      results: page.map(({ name, id }) => ({
+        name,
+        url: `${origin}/api/v2/pokemon/${id}/`,
+      })),
     });
   }
   const detail = /^\/api\/v2\/pokemon\/([^/]+)$/.exec(path);
   if (detail) {
     const dto =
-      details[detail[1]] ?? Object.values(details).find((entry) => entry.name === detail[1]);
+      details[detail[1]] ??
+      Object.values(details).find((entry) => entry.name === detail[1]);
     if (!dto) return json(response, 404, { detail: 'Not found.' });
     return json(response, 200, {
       ...dto,
       sprites: {
         front_default: rewrite(dto.sprites.front_default, origin),
-        other: { 'official-artwork': { front_default: rewrite(dto.sprites.other['official-artwork'].front_default, origin) } },
+        other: {
+          'official-artwork': {
+            front_default: rewrite(
+              dto.sprites.other['official-artwork'].front_default,
+              origin,
+            ),
+          },
+        },
       },
     });
   }
   if (path.startsWith('/sprites/') && path.endsWith('.png')) {
     const file = normalize(join(here, 'data', path));
-    if (!file.startsWith(join(here, 'data/sprites'))) return json(response, 400, {});
+    if (!file.startsWith(join(here, 'data/sprites')))
+      return json(response, 400, {});
     try {
       const bytes = await readFile(file);
       response.writeHead(200, {
@@ -90,7 +115,9 @@ server.listen(port, '0.0.0.0', () => {
   const lan = Object.values(networkInterfaces())
     .flat()
     .find((entry) => entry?.family === 'IPv4' && !entry.internal)?.address;
-  console.log(`Fixture server on http://localhost:${port}${lan ? ` and http://${lan}:${port}` : ''}`);
+  console.log(
+    `Fixture server on http://localhost:${port}${lan ? ` and http://${lan}:${port}` : ''}`,
+  );
 });
 process.on('SIGINT', () => {
   console.log(`${requests} requests served`);

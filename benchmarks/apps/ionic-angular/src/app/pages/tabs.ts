@@ -1,5 +1,11 @@
 import { Component, signal } from '@angular/core';
-import { IonIcon, IonLabel, IonTabBar, IonTabButton, IonTabs } from '@ionic/angular';
+import {
+  IonIcon,
+  IonLabel,
+  IonTabBar,
+  IonTabButton,
+  IonTabs,
+} from '@ionic/angular';
 
 /**
  * The reference's (tabs)/_layout, on the template's `<ion-tabs>`: Ionic's own tab bar, drawn in
@@ -12,17 +18,33 @@ import { IonIcon, IonLabel, IonTabBar, IonTabButton, IonTabs } from '@ionic/angu
   template: `
     <ion-tabs (ionTabsDidChange)="selected.set($event.tab)">
       <ion-tab-bar slot="bottom">
-        <ion-tab-button tab="pokedex" href="/tabs/pokedex" data-testid="tab_home">
+        <ion-tab-button
+          tab="pokedex"
+          href="/tabs/pokedex"
+          data-testid="tab_home"
+        >
           <ion-icon
             aria-hidden="true"
-            [src]="selected() === 'pokedex' ? 'assets/icons/home-solid.svg' : 'assets/icons/home.svg'"
+            [src]="
+              selected() === 'pokedex'
+                ? 'assets/icons/home-solid.svg'
+                : 'assets/icons/home.svg'
+            "
           />
           <ion-label>Pokédex</ion-label>
         </ion-tab-button>
-        <ion-tab-button tab="favourites" href="/tabs/favourites" data-testid="tab_favorites">
+        <ion-tab-button
+          tab="favourites"
+          href="/tabs/favourites"
+          data-testid="tab_favorites"
+        >
           <ion-icon
             aria-hidden="true"
-            [src]="selected() === 'favourites' ? 'assets/icons/heart-solid.svg' : 'assets/icons/heart.svg'"
+            [src]="
+              selected() === 'favourites'
+                ? 'assets/icons/heart-solid.svg'
+                : 'assets/icons/heart.svg'
+            "
           />
           <ion-label>Favourites</ion-label>
         </ion-tab-button>

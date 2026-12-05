@@ -41,27 +41,53 @@ export class PokemonSheetOpener {
       <div class="header">
         <div class="handle"></div>
         @if (pokemon.data()) {
-          <app-favourite-button class="favourite" [pokemonId]="id()" [size]="30" />
+          <app-favourite-button
+            class="favourite"
+            [pokemonId]="id()"
+            [size]="30"
+          />
         }
       </div>
       @if (pokemon.isLoading()) {
         <div class="center"><ion-spinner name="lines" /></div>
       } @else if (pokemon.data(); as data) {
         <div class="detail">
-          <app-pokemon-image class="artwork" [uri]="data.imageUrl" [size]="200" />
+          <app-pokemon-image
+            class="artwork"
+            [uri]="data.imageUrl"
+            [size]="200"
+          />
           <div class="name">{{ capitalize(data.name) }}</div>
           <div class="rows">
-            <div class="row"><span class="label">Dex №</span><span class="value">#{{ data.id.padStart(3, '0') }}</span></div>
+            <div class="row">
+              <span class="label">Dex №</span
+              ><span class="value">#{{ data.id.padStart(3, '0') }}</span>
+            </div>
             <div class="separator"></div>
-            <div class="row"><span class="label">Type</span><span class="value">{{ list(data.types) }}</span></div>
+            <div class="row">
+              <span class="label">Type</span
+              ><span class="value">{{ list(data.types) }}</span>
+            </div>
             <div class="separator"></div>
-            <div class="row"><span class="label">Height</span><span class="value">{{ (data.height / 10).toFixed(1) }} m</span></div>
+            <div class="row">
+              <span class="label">Height</span
+              ><span class="value">{{ (data.height / 10).toFixed(1) }} m</span>
+            </div>
             <div class="separator"></div>
-            <div class="row"><span class="label">Weight</span><span class="value">{{ (data.weight / 10).toFixed(1) }} kg</span></div>
+            <div class="row">
+              <span class="label">Weight</span
+              ><span class="value">{{ (data.weight / 10).toFixed(1) }} kg</span>
+            </div>
             <div class="separator"></div>
-            <div class="row"><span class="label">Base XP</span><span class="value">{{ data.baseExperience }}</span></div>
+            <div class="row">
+              <span class="label">Base XP</span
+              ><span class="value">{{ data.baseExperience }}</span>
+            </div>
             <div class="separator"></div>
-            <div class="row"><span class="label">Abilities</span><span class="value">{{ list(data.abilities) }}</span></div>
+            <div class="row">
+              <span class="label">Abilities</span
+              ><span class="value">{{ list(data.abilities) }}</span>
+            </div>
           </div>
         </div>
       } @else {
@@ -158,10 +184,13 @@ export class PokemonSheet {
 
   readonly #api = inject(PokemonApi);
   readonly #modals = inject(ModalController);
-  protected readonly pokemon = injectQuery(() => this.#api.detailQuery(this.id()));
+  protected readonly pokemon = injectQuery(() =>
+    this.#api.detailQuery(this.id()),
+  );
 
   protected readonly capitalize = capitalize;
-  protected readonly list = (values: string[]) => values.map(capitalize).join(', ') || '—';
+  protected readonly list = (values: string[]) =>
+    values.map(capitalize).join(', ') || '—';
 
   protected close(): void {
     void this.#modals.dismiss();

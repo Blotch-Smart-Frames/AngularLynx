@@ -34,4 +34,5 @@ const TYPE_COLORS: Readonly<Record<string, string>> = {
   fairy: '#D685AD',
 };
 
-export const typeColor = (name: string): string => TYPE_COLORS[name] ?? Colors.typeFallback;
+export const typeColor = (name: string): string =>
+  TYPE_COLORS[name] ?? Colors.typeFallback;

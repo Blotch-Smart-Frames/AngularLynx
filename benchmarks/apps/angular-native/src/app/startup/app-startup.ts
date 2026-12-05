@@ -15,16 +15,19 @@ export interface NativeAppStartup {
 @Injectable({ providedIn: 'root' })
 export class AppStartup {
   /** The native module, or null where it is not in the build (a test in Node). */
-  static readonly NATIVE = new InjectionToken<NativeAppStartup | null>('AppStartup.native', {
-    // Required lazily, as Angular Native's guide to Expo modules does: a static import of 'expo'
-    // pulls in react-native, which a test in Node cannot load.
-    factory: () =>
-      typeof require === 'function'
-        ? (require('expo') as typeof import('expo')).requireOptionalNativeModule<NativeAppStartup>(
-            'AppStartupModule',
-          )
-        : null,
-  });
+  static readonly NATIVE = new InjectionToken<NativeAppStartup | null>(
+    'AppStartup.native',
+    {
+      // Required lazily, as Angular Native's guide to Expo modules does: a static import of 'expo'
+      // pulls in react-native, which a test in Node cannot load.
+      factory: () =>
+        typeof require === 'function'
+          ? (
+              require('expo') as typeof import('expo')
+            ).requireOptionalNativeModule<NativeAppStartup>('AppStartupModule')
+          : null,
+    },
+  );
 
   readonly #native = inject(AppStartup.NATIVE);
 

@@ -32,7 +32,11 @@ export default function TabLayout() {
           title: 'Pokédex',
           tabBarButtonTestID: 'tab_home',
           tabBarIcon: ({ color, size, focused }) => (
-            <SVGIcon icon={focused ? HomeSolidIcon : HomeIcon} size={size} color={color} />
+            <SVGIcon
+              icon={focused ? HomeSolidIcon : HomeIcon}
+              size={size}
+              color={color}
+            />
           ),
         }}
       />
@@ -42,7 +46,11 @@ export default function TabLayout() {
           title: 'Favourites',
           tabBarButtonTestID: 'tab_favorites',
           tabBarIcon: ({ color, size, focused }) => (
-            <SVGIcon icon={focused ? HeartSolidIcon : HeartIcon} size={size} color={color} />
+            <SVGIcon
+              icon={focused ? HeartSolidIcon : HeartIcon}
+              size={size}
+              color={color}
+            />
           ),
         }}
       />

@@ -23,7 +23,9 @@ const HEART_SOLID = icon('heartSolid', Colors.favourite);
       hit-slop="8px"
       accessibility-element="true"
       accessibility-traits="button"
-      [attr.accessibility-label]="favourite() ? 'Remove from favorites' : 'Add to favorites'"
+      [attr.accessibility-label]="
+        favourite() ? 'Remove from favorites' : 'Add to favorites'
+      "
       (catchtap)="toggle()"
     >
       <svg
@@ -42,7 +44,9 @@ export class FavouriteButton {
 
   protected readonly heart = HEART;
   protected readonly heartSolid = HEART_SOLID;
-  protected readonly favourite = computed(() => this.#favourites.isFavourite(this.pokemonId()));
+  protected readonly favourite = computed(() =>
+    this.#favourites.isFavourite(this.pokemonId()),
+  );
 
   protected toggle(): void {
     this.#favourites.toggle(this.pokemonId());

@@ -1,10 +1,10 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from '@tanstack/react-query';
 
-import { queryPokemon } from "@/lib/services/pokemon";
+import { queryPokemon } from '@/lib/services/pokemon';
 
 export const usePokemonList = (limit = 50) =>
   useInfiniteQuery({
-    queryKey: ["pokemon", "list", limit],
+    queryKey: ['pokemon', 'list', limit],
     queryFn: ({ pageParam }) => queryPokemon(pageParam, limit),
     initialPageParam: 1,
     // The list endpoint has no more data once a page comes back short.

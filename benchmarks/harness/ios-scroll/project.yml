@@ -4,7 +4,7 @@
 name: ScrollBench
 options:
   deploymentTarget:
-    iOS: "17.0"
+    iOS: '17.0'
   createIntermediateGroups: true
 targets:
   ScrollBench:
@@ -20,7 +20,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.angularlynx.bench.scroll
         GENERATE_INFOPLIST_FILE: YES
         CODE_SIGN_STYLE: Automatic
-        SWIFT_VERSION: "5.0"
+        SWIFT_VERSION: '5.0'
 schemes:
   ScrollBench:
     build:

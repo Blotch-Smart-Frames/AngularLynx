@@ -1,4 +1,12 @@
-import { Component, Injector, afterNextRender, computed, effect, inject, viewChild } from '@angular/core';
+import {
+  Component,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  viewChild,
+} from '@angular/core';
 import { IonContent } from '@ionic/angular';
 import { injectInfiniteQuery } from '@tanstack/angular-query-experimental';
 import { PokemonList } from '../components/pokemon-list';
@@ -30,7 +38,9 @@ export class Pokedex {
   readonly list = viewChild.required(PokemonList);
 
   protected readonly query = injectInfiniteQuery(() => this.#api.listQuery());
-  protected readonly pokemon = computed(() => this.query.data()?.pages.flat() ?? []);
+  protected readonly pokemon = computed(
+    () => this.query.data()?.pages.flat() ?? [],
+  );
 
   constructor() {
     // Fully drawn is the first page's rows on screen, not the data arriving. The virtual scroll
@@ -42,9 +52,12 @@ export class Pokedex {
     const shown = effect(() => {
       if (!this.query.isSuccess() || !this.list().rowsShown()) return;
       shown.destroy();
-      afterNextRender(() => requestAnimationFrame(() => this.#startup.reportFullyDrawn()), {
-        injector: this.#injector,
-      });
+      afterNextRender(
+        () => requestAnimationFrame(() => this.#startup.reportFullyDrawn()),
+        {
+          injector: this.#injector,
+        },
+      );
     });
   }
 

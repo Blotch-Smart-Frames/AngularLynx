@@ -4,10 +4,21 @@ import { Colors } from '../constants/colors';
 import { type Tab, useNavigation } from '../navigation';
 import { Icons, SVGIcon } from './SVGIcon';
 
-const TABS: { name: Tab; title: string; icon: string; focusedIcon: string }[] = [
-  { name: 'index', title: 'Pokédex', icon: Icons.home, focusedIcon: Icons.homeSolid },
-  { name: 'favourites', title: 'Favourites', icon: Icons.heart, focusedIcon: Icons.heartSolid },
-];
+const TABS: { name: Tab; title: string; icon: string; focusedIcon: string }[] =
+  [
+    {
+      name: 'index',
+      title: 'Pokédex',
+      icon: Icons.home,
+      focusedIcon: Icons.homeSolid,
+    },
+    {
+      name: 'favourites',
+      title: 'Favourites',
+      icon: Icons.heart,
+      focusedIcon: Icons.heartSolid,
+    },
+  ];
 
 /**
  * React Navigation's bottom tab bar as it draws on an iPhone in portrait
@@ -15,13 +26,16 @@ const TABS: { name: Tab; title: string; icon: string; focusedIcon: string }[] = 
  */
 export function TabBar() {
   const { safeAreaBottom = 0 } = useGlobalProps();
-  const tab = useNavigation(state => state.tab);
-  const setTab = useNavigation(state => state.setTab);
+  const tab = useNavigation((state) => state.tab);
+  const setTab = useNavigation((state) => state.setTab);
 
   return (
     <view
       className="tab-bar"
-      style={{ height: `${49 + safeAreaBottom}px`, paddingBottom: `${safeAreaBottom}px` }}
+      style={{
+        height: `${49 + safeAreaBottom}px`,
+        paddingBottom: `${safeAreaBottom}px`,
+      }}
     >
       {TABS.map(({ name, title, icon, focusedIcon }) => {
         const focused = tab === name;
@@ -35,7 +49,11 @@ export function TabBar() {
             accessibility-label={title}
           >
             <view className="tab-icon">
-              <SVGIcon icon={focused ? focusedIcon : icon} size={25} color={color} />
+              <SVGIcon
+                icon={focused ? focusedIcon : icon}
+                size={25}
+                color={color}
+              />
             </view>
             <text className="tab-label" style={{ color }}>
               {title}

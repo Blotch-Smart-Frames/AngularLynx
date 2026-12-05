@@ -2,7 +2,11 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, type Signal, inject, signal } from '@angular/core';
 
 import { API } from './config';
-import { type PokemonDetail, type PokemonDetailDto, mapPokemonDetail } from './pokemon';
+import {
+  type PokemonDetail,
+  type PokemonDetailDto,
+  mapPokemonDetail,
+} from './pokemon';
 import { retryTwice } from './retry';
 
 /** One Pokémon's detail as a row or the sheet sees it. */
@@ -46,7 +50,11 @@ export class PokemonDetails {
   get(id: string): Signal<DetailState> {
     let entry = this.#entries.get(id);
     if (!entry) {
-      entry = { state: signal<DetailState>({ status: 'loading' }), fetchedAt: 0, fetching: false };
+      entry = {
+        state: signal<DetailState>({ status: 'loading' }),
+        fetchedAt: 0,
+        fetching: false,
+      };
       this.#entries.set(id, entry);
     }
     if (!entry.fetching && Date.now() - entry.fetchedAt > STALE_AFTER) {
@@ -70,7 +78,8 @@ export class PokemonDetails {
           entry.fetching = false;
           // Data already shown stays, as React Query keeps it after a
           // failed refetch.
-          if (entry.state().status !== 'success') entry.state.set({ status: 'error' });
+          if (entry.state().status !== 'success')
+            entry.state.set({ status: 'error' });
         },
       });
   }

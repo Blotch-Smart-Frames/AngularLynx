@@ -1,4 +1,10 @@
-import { Component, NO_ERRORS_SCHEMA, computed, input, output } from '@angular/core';
+import {
+  Component,
+  NO_ERRORS_SCHEMA,
+  computed,
+  input,
+  output,
+} from '@angular/core';
 import { NativeScriptCommonModule } from '@nativescript/angular';
 import { Screen, type ItemEventData } from '@nativescript/core';
 import type { Pokemon } from '../data/pokemon';
@@ -6,7 +12,11 @@ import { PokemonItem } from './pokemon-item';
 
 type Row =
   | { readonly kind: 'header'; readonly text: string }
-  | { readonly kind: 'pokemon'; readonly pokemon: Pokemon; readonly index: number }
+  | {
+      readonly kind: 'pokemon';
+      readonly pokemon: Pokemon;
+      readonly index: number;
+    }
   | { readonly kind: 'footer' };
 
 /** A row is 106pt: the 98pt card and its 8pt margin. */
@@ -41,7 +51,10 @@ const ROW_HEIGHT = 106;
       <ng-template nsTemplateKey="footer">
         <GridLayout [class]="data().length === 0 ? 'empty' : 'footer'">
           @if (data().length === 0 && !loading()) {
-            <Label class="empty-text" [text]="error() ? 'Failed to load' : emptyMessage()"></Label>
+            <Label
+              class="empty-text"
+              [text]="error() ? 'Failed to load' : emptyMessage()"
+            ></Label>
           } @else {
             <ActivityIndicator [busy]="true"></ActivityIndicator>
           }
@@ -83,8 +96,11 @@ export class PokemonList {
 
   protected readonly rows = computed<Row[]>(() => {
     const rows: Row[] = [{ kind: 'header', text: this.headerText() }];
-    this.data().forEach((pokemon, index) => rows.push({ kind: 'pokemon', pokemon, index }));
-    if (this.data().length === 0 || this.fetchingNextPage()) rows.push({ kind: 'footer' });
+    this.data().forEach((pokemon, index) =>
+      rows.push({ kind: 'pokemon', pokemon, index }),
+    );
+    if (this.data().length === 0 || this.fetchingNextPage())
+      rows.push({ kind: 'footer' });
     return rows;
   });
 
@@ -93,7 +109,9 @@ export class PokemonList {
    * (`onEndReachedThreshold` 0.5). ListView says only when its last row loads, so this counts
    * rows: half the screen's height in rows of 106pt.
    */
-  readonly #threshold = Math.ceil(Screen.mainScreen.heightDIPs / 2 / ROW_HEIGHT);
+  readonly #threshold = Math.ceil(
+    Screen.mainScreen.heightDIPs / 2 / ROW_HEIGHT,
+  );
 
   protected readonly templateOf = (row: Row) => row.kind;
 

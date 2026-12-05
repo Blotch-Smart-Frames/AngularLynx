@@ -13,7 +13,9 @@ export const routes: Routes = [
     // lynx.config.mts): the redirect happens before anything is loaded, so
     // the tabs aren't built and the list fetches nothing.
     redirectTo: () =>
-      BENCH_SCREEN ? inject(Router).parseUrl(`/bench/${BENCH_SCREEN}`) : 'pokedex',
+      BENCH_SCREEN
+        ? inject(Router).parseUrl(`/bench/${BENCH_SCREEN}`)
+        : 'pokedex',
   },
   {
     path: 'bench/mount',
@@ -36,7 +38,8 @@ export const routes: Routes = [
     // sheet is over the tabs: `/pokedex(sheet:pokemon/25)`.
     path: 'pokemon/:id',
     outlet: 'sheet',
-    loadComponent: () => import('./screens/pokemon-sheet').then((m) => m.PokemonSheet),
+    loadComponent: () =>
+      import('./screens/pokemon-sheet').then((m) => m.PokemonSheet),
   },
   {
     // The tabs: each route under it is one, which <lynx-tab-outlet> keeps.
@@ -49,7 +52,8 @@ export const routes: Routes = [
       },
       {
         path: 'favourites',
-        loadComponent: () => import('./screens/favourites').then((m) => m.FavouritesScreen),
+        loadComponent: () =>
+          import('./screens/favourites').then((m) => m.FavouritesScreen),
       },
     ],
   },

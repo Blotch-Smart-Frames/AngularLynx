@@ -29,7 +29,13 @@ import { PokemonItem, ROW_HOST } from './pokemon-item';
  */
 @Component({
   selector: 'app-pokemon-list',
-  imports: [CdkFixedSizeVirtualScroll, CdkVirtualForOf, CdkVirtualScrollViewport, IonSpinner, PokemonItem],
+  imports: [
+    CdkFixedSizeVirtualScroll,
+    CdkVirtualForOf,
+    CdkVirtualScrollViewport,
+    IonSpinner,
+    PokemonItem,
+  ],
   providers: [{ provide: ROW_HOST, useExisting: PokemonList }],
   template: `
     <div class="frame">
@@ -41,7 +47,11 @@ import { PokemonItem, ROW_HOST } from './pokemon-item';
       >
         <div class="header">{{ headerText() }}</div>
         <app-pokemon-item
-          *cdkVirtualFor="let pokemon of data(); let index = index; trackBy: keyOf"
+          *cdkVirtualFor="
+            let pokemon of data();
+            let index = index;
+            trackBy: keyOf
+          "
           [pokemon]="pokemon"
           [index]="index"
         />
@@ -50,7 +60,9 @@ import { PokemonItem, ROW_HOST } from './pokemon-item';
             @if (loading()) {
               <ion-spinner name="lines" />
             } @else {
-              <span class="empty-text">{{ error() ? 'Failed to load' : emptyMessage() }}</span>
+              <span class="empty-text">{{
+                error() ? 'Failed to load' : emptyMessage()
+              }}</span>
             }
           </div>
         } @else if (fetchingNextPage()) {
@@ -135,7 +147,8 @@ export class PokemonList {
       const subscription = viewport.elementScrolled().subscribe(() => {
         if (
           this.data().length > 0 &&
-          viewport.measureScrollOffset('bottom') < viewport.getViewportSize() / 2
+          viewport.measureScrollOffset('bottom') <
+            viewport.getViewportSize() / 2
         ) {
           this.endReached.emit();
         }

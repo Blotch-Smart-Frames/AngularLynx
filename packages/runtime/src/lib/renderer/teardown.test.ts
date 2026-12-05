@@ -422,7 +422,6 @@ const flush = (): Promise<void> =>
  */
 @Component({
   selector: 'sheet-like',
-  standalone: true,
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `<overlay
@@ -433,7 +432,6 @@ class SheetLike {}
 
 @Component({
   selector: 'overlay-host',
-  standalone: true,
   imports: [SheetLike],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -463,7 +461,6 @@ let lastSlot: ReprojSlot;
 
 @Component({
   selector: 'reproj-slot',
-  standalone: true,
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `@if (open()) {
@@ -481,7 +478,6 @@ class ReprojSlot {
 
 @Component({
   selector: 'reproj-host',
-  standalone: true,
   imports: [ReprojSlot],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -501,7 +497,6 @@ let lastNestedSlot: ReprojNestedSlot;
 
 @Component({
   selector: 'reproj-nested-slot',
-  standalone: true,
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `@if (open()) {
@@ -518,7 +513,6 @@ class ReprojNestedSlot {
 
 @Component({
   selector: 'reproj-nested-host',
-  standalone: true,
   imports: [ReprojNestedSlot],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -541,7 +535,6 @@ let lastCycleSlot: ReprojCycleSlot;
 
 @Component({
   selector: 'reproj-cycle-slot',
-  standalone: true,
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `@if (open()) {
@@ -558,7 +551,6 @@ class ReprojCycleSlot {
 
 @Component({
   selector: 'reproj-cycle-host',
-  standalone: true,
   imports: [ReprojCycleSlot],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -576,7 +568,6 @@ class ReprojCycleHost {}
  */
 @Component({
   selector: 'block-host',
-  standalone: true,
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
@@ -601,7 +592,6 @@ class BlockHost {
  */
 @Component({
   selector: 'reorder-host',
-  standalone: true,
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `@for (item of items(); track item.id) {
@@ -626,7 +616,6 @@ class ReorderHost {
  */
 @Component({
   selector: 'reproj-event-host',
-  standalone: true,
   imports: [ReprojSlot],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -650,7 +639,6 @@ class ReprojEventHost {
  */
 @Component({
   selector: 'reproj-attr-host',
-  standalone: true,
   imports: [ReprojSlot],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -667,7 +655,6 @@ class ReprojAttrHost {}
  */
 @Component({
   selector: 'reproj-field-host',
-  standalone: true,
   imports: [ReprojSlot],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -685,7 +672,6 @@ class ReprojFieldHost {
  */
 @Component({
   selector: 'reproj-block-host',
-  standalone: true,
   imports: [ReprojNestedSlot],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -702,7 +688,6 @@ class ReprojBlockHost {}
  */
 @Component({
   selector: 'reproj-rawtext-host',
-  standalone: true,
   imports: [ReprojSlot],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -725,7 +710,6 @@ class ReprojRawTextHost {
  */
 @Component({
   selector: 'route-page',
-  standalone: true,
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
@@ -754,7 +738,7 @@ class RoutePage {
  */
 let lastOutletVcr: ViewContainerRef;
 
-@Directive({ selector: '[outletAnchor]', standalone: true })
+@Directive({ selector: '[outletAnchor]' })
 class OutletAnchor {
   constructor() {
     lastOutletVcr = inject(ViewContainerRef);
@@ -767,7 +751,6 @@ class OutletAnchor {
  */
 @Component({
   selector: 'route-outlet-host',
-  standalone: true,
   imports: [OutletAnchor],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -788,7 +771,6 @@ let lastBoundaryReset: (() => void) | null = null;
 
 @Component({
   selector: 'boundary-bomb',
-  standalone: true,
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `<text class="bomb">{{ label() }}</text>`,
@@ -802,7 +784,6 @@ class BoundaryBomb {
 
 @Component({
   selector: 'boundary-card',
-  standalone: true,
   imports: [BoundaryBomb],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -826,7 +807,6 @@ class BoundaryCard {
 
 @Component({
   selector: 'boundary-host',
-  standalone: true,
   imports: [BoundaryCard],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -847,7 +827,6 @@ class BoundaryHost {}
  */
 @Component({
   selector: 'leak-host',
-  standalone: true,
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `@if (show()) {
@@ -862,7 +841,6 @@ class LeakHost {
 
 @Component({
   selector: 'leak-child',
-  standalone: true,
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `<view class="child-view"><text class="child-text">c</text></view>`,
@@ -874,7 +852,7 @@ class LeakChild {}
  * never removed: Angular removes its template listeners when it destroys a
  * view, but knows nothing of this one.
  */
-@Directive({ selector: '[libraryListener]', standalone: true })
+@Directive({ selector: '[libraryListener]' })
 class LibraryListener {
   constructor() {
     const element: BaseLynxElement = inject(ElementRef).nativeElement;
@@ -890,7 +868,6 @@ class LibraryListener {
  */
 @Component({
   selector: 'nested-views-host',
-  standalone: true,
   imports: [LeakChild, LibraryListener],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -921,7 +898,6 @@ class NestedViewsHost {
  */
 @Component({
   selector: 'list-leak-host',
-  standalone: true,
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `@if (show()) {
@@ -949,7 +925,7 @@ class ListLeakHost {
  */
 let portalSource: BaseLynxElement;
 
-@Directive({ selector: '[portalSource]', standalone: true })
+@Directive({ selector: '[portalSource]' })
 class PortalSource {
   constructor() {
     portalSource = inject(ElementRef).nativeElement;
@@ -958,7 +934,6 @@ class PortalSource {
 
 @Component({
   selector: 'portal-borrower',
-  standalone: true,
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `<view class="borrowed-slot"></view>`,
@@ -980,7 +955,6 @@ class PortalBorrower implements OnInit, OnDestroy {
 
 @Component({
   selector: 'portal-host',
-  standalone: true,
   imports: [PortalSource, PortalBorrower],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -1005,14 +979,14 @@ class PortalHost {
  */
 let listItemSource: BaseLynxElement;
 
-@Directive({ selector: '[listItemSource]', standalone: true })
+@Directive({ selector: '[listItemSource]' })
 class ListItemSource {
   constructor() {
     listItemSource = inject(ElementRef).nativeElement;
   }
 }
 
-@Directive({ selector: '[listBorrower]', standalone: true })
+@Directive({ selector: '[listBorrower]' })
 class ListBorrower {
   constructor() {
     const renderer = inject(Renderer2);
@@ -1023,7 +997,6 @@ class ListBorrower {
 
 @Component({
   selector: 'list-move-host',
-  standalone: true,
   imports: [ListItemSource, ListBorrower],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -1050,7 +1023,7 @@ class ListMoveHost {
  */
 const movable = new Map<string, BaseLynxElement>();
 
-@Directive({ selector: '[movable]', standalone: true })
+@Directive({ selector: '[movable]' })
 class Movable {
   constructor() {
     movable.set(
@@ -1062,7 +1035,6 @@ class Movable {
 
 @Component({
   selector: 'cross-parent-move-host',
-  standalone: true,
   imports: [Movable],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -1090,7 +1062,7 @@ class CrossParentMoveHost {}
  * (NgtArgs) hangs its directive's injector on its anchor comment, which it
  * keeps to itself. The injector leads to the view, and so to the screen.
  */
-@Directive({ selector: '[keptOutOfTree]', standalone: true })
+@Directive({ selector: '[keptOutOfTree]' })
 class KeptOutOfTree {
   constructor() {
     const renderer = inject(Renderer2);
@@ -1105,7 +1077,6 @@ const keptOutScreens: WeakRef<object>[] = [];
 
 @Component({
   selector: 'kept-out-screen',
-  standalone: true,
   imports: [KeptOutOfTree],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -1119,7 +1090,6 @@ class KeptOutScreen {
 
 @Component({
   selector: 'kept-out-host',
-  standalone: true,
   imports: [KeptOutScreen],
   encapsulation: ViewEncapsulation.None,
   template: `@if (show()) {

@@ -235,7 +235,6 @@ const flush = (): Promise<void> =>
  */
 @Component({
   selector: 'wrap-text',
-  standalone: true,
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `<text class="wrap"><ng-content /></text>`,
@@ -247,7 +246,6 @@ class WrapText {}
  */
 @Component({
   selector: 'multi-run-host',
-  standalone: true,
   imports: [WrapText],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -263,7 +261,6 @@ class MultiRunHost {}
  */
 @Component({
   selector: 'single-run-host',
-  standalone: true,
   imports: [WrapText],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -276,7 +273,6 @@ class SingleRunHost {}
  */
 @Component({
   selector: 'prose-host',
-  standalone: true,
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: ` <text class="prose"> The quick brown fox </text> `,
@@ -288,7 +284,6 @@ class ProseHost {}
  */
 @Component({
   selector: 'dynamic-runs-host',
-  standalone: true,
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `<text class="dyn">
@@ -306,7 +301,6 @@ class DynamicRunsHost {
  */
 @Component({
   selector: 'interp-host',
-  standalone: true,
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `<text class="interp">{{ label() }}</text>`,
@@ -320,7 +314,6 @@ class InterpHost {
  */
 @Component({
   selector: 'toggle-host',
-  standalone: true,
   imports: [WrapText],
   encapsulation: ViewEncapsulation.None,
   schemas: [CUSTOM_ELEMENTS_SCHEMA],

@@ -155,6 +155,28 @@ await waitForUpdate();
 expect(trackingPrompts()).toBe(1);
 ```
 
+### `setAdvertisingId()`
+
+```typescript
+function setAdvertisingId(id: string | null): void;
+const FAKE_ADVERTISING_ID: string;
+```
+
+Sets the phone's advertising ID. `advertisingId()` resolves with it while the status is `authorized`, and with `null` otherwise, as on a phone. `null` is a phone without one, as an Android phone without Google Play services.
+
+- **Each test starts with `FAKE_ADVERTISING_ID`,** `E621E1F8-C36C-495A-93FC-0C247A3E6E5F`, a made-up IDFA.
+
+```typescript
+setTrackingStatus('authorized');
+setAdvertisingId('38400000-8cf0-11bd-b23e-10b96e40000d');
+await render(InstallAttribution);
+await waitForUpdate();
+
+expect(
+  screen.getByText('Sent 38400000-8cf0-11bd-b23e-10b96e40000d'),
+).toBeInTheDocument();
+```
+
 ## Types
 
 | Type                       | Description                                                                                       |

@@ -13,6 +13,7 @@
     "fileprivate",
     "fract",
     "globaldata",
+    "IDFA",
     "initdata",
     "logcat",
     "lproj",

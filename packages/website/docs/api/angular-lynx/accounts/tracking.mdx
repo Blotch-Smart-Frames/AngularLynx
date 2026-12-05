@@ -68,6 +68,7 @@ export class Feed {
 class LynxTracking {
   readonly status: Signal<TrackingStatus>;
   requestPermission(): Promise<TrackingStatus>;
+  advertisingId(): Promise<string | null>;
 }
 ```
 
@@ -78,6 +79,23 @@ Whether the app may track the person, as a signal. It's read when the service is
 ### `requestPermission()`
 
 Shows App Tracking Transparency's prompt on iOS, if the person hasn't been asked yet, and resolves with their answer, which `status` then holds too. Anywhere else, and once the person has answered, it resolves with the status without showing anything. It never rejects.
+
+### `advertisingId()`
+
+Resolves with the advertising ID, for an install-attribution or ad SDK that runs in your app's JavaScript and sends it, such as an HTTP attribution client. A native SDK reads the ID itself.
+
+- **iOS:** the IDFA (`ASIdentifierManager`), in uppercase.
+- **Android:** Google Play services' advertising ID, in lowercase.
+- **`null` unless the app may track:** until the person allows it, and after they opt out, the phone gives every app zeros, which identify no one. It doesn't ask: call `requestPermission()` first.
+- **`null` without an ID:** the [web preview](/guide/glossary#web-preview), [Lynx Explorer](/guide/glossary#lynx-explorer), an app without `permissions.tracking`, and an Android phone without Google Play services. The iOS Simulator gives zeros even once tracking is allowed, so there it's `null` too: try it on an iPhone.
+- **It never rejects.**
+
+```typescript
+if ((await this.#tracking.requestPermission()) === 'authorized') {
+  const id = await this.#tracking.advertisingId();
+  if (id) this.#attribution.send({ advertisingId: id });
+}
+```
 
 ### `TrackingStatus`
 
@@ -97,11 +115,11 @@ Shows App Tracking Transparency's prompt on iOS, if the person hasn't been asked
 | Unit tests with the testing library            | What [`setTrackingStatus()`](/api/testing-library/fakes/accounts#settrackingstatus) sets, `notDetermined` by default        |
 | [Lynx Explorer](/guide/glossary#lynx-explorer) | `unsupported`                                                                                                               |
 
-`LynxTracking` doesn't read the advertising ID itself: the ad or attribution SDK does, once the status is `authorized`.
+A native ad or attribution SDK reads the advertising ID itself, once the status is `authorized`. One that runs in your app's JavaScript gets it from [`advertisingId()`](#advertisingid).
 
 ## Testing
 
-Each test starts where a fresh install on an iPhone does, `notDetermined`, and the prompt allows tracking. [`setTrackingStatus()`](/api/testing-library/fakes/accounts#settrackingstatus) sets the status, [`setTrackingAnswer()`](/api/testing-library/fakes/accounts#settrackinganswer) what the prompt answers, and [`trackingPrompts()`](/api/testing-library/fakes/accounts#trackingprompts) counts the prompts shown:
+Each test starts where a fresh install on an iPhone does, `notDetermined`, and the prompt allows tracking. [`setTrackingStatus()`](/api/testing-library/fakes/accounts#settrackingstatus) sets the status, [`setTrackingAnswer()`](/api/testing-library/fakes/accounts#settrackinganswer) what the prompt answers, [`trackingPrompts()`](/api/testing-library/fakes/accounts#trackingprompts) counts the prompts shown, and [`setAdvertisingId()`](/api/testing-library/fakes/accounts#setadvertisingid) sets the ID `advertisingId()` gives while the status is `authorized`:
 
 ```typescript
 import {

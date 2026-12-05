@@ -208,4 +208,70 @@ describe('LynxTracking', () => {
     await expect(tracking.requestPermission()).resolves.toBe('unsupported');
     expect(tracking.status()).toBe('unsupported');
   });
+
+  describe('advertisingId()', () => {
+    /**
+     * A module whose advertisingId answers `result`, with a status.
+     */
+    const stubAdvertisingId = (result: unknown) => {
+      const advertisingId = vi.fn((done: (result: unknown) => void) =>
+        done(result),
+      );
+      vi.stubGlobal('NativeModules', {
+        AngularLynxTracking: {
+          status: (done: Done) => done({ status: 'authorized' }),
+          advertisingId,
+        },
+      });
+      return advertisingId;
+    };
+
+    it("resolves with the shell's ID, as the shell writes it", async () => {
+      for (const id of [
+        'E621E1F8-C36C-495A-93FC-0C247A3E6E5F',
+        '38400000-8cf0-11bd-b23e-10b96e40000d',
+      ]) {
+        const advertisingId = stubAdvertisingId({ id });
+        const { tracking } = create();
+        await expect(tracking.advertisingId()).resolves.toBe(id);
+        expect(advertisingId).toHaveBeenCalledTimes(1);
+        TestBed.resetTestingModule();
+      }
+    });
+
+    // The shells answer {} until the person allows tracking.
+    it('resolves with null when the shell gives no ID', async () => {
+      for (const result of [{}, undefined, { id: '' }, { id: 42 }]) {
+        stubAdvertisingId(result);
+        const { tracking } = create();
+        await expect(
+          tracking.advertisingId(),
+          JSON.stringify(result),
+        ).resolves.toBeNull();
+        TestBed.resetTestingModule();
+      }
+    });
+
+    // What iOS and Android give an app that may not track. The shells leave
+    // it out, so this is for a shell that doesn't.
+    it('resolves with null for an ID of zeros, which identifies no one', async () => {
+      stubAdvertisingId({ id: '00000000-0000-0000-0000-000000000000' });
+      const { tracking } = create();
+      await expect(tracking.advertisingId()).resolves.toBeNull();
+    });
+
+    // Lynx Explorer, the web preview, an app built without
+    // permissions.tracking, and an older shell without the method.
+    it('resolves with null without the module or its method, and never rejects', async () => {
+      for (const modules of [
+        {},
+        { AngularLynxTracking: { status: (done: Done) => done({}) } },
+      ]) {
+        vi.stubGlobal('NativeModules', modules);
+        const { tracking } = create();
+        await expect(tracking.advertisingId()).resolves.toBeNull();
+        TestBed.resetTestingModule();
+      }
+    });
+  });
 });

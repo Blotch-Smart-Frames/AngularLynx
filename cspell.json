@@ -678,7 +678,8 @@
     "xcrun",
     "XCTCPU",
     "xctrace",
-    "xelement"
+    "xelement",
+    "IDFA"
   ],
   "patterns": [
     {

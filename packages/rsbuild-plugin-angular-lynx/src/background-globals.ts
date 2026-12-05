@@ -137,10 +137,33 @@ const unwrap = (node: ts.Expression): ts.Expression =>
   ts.isParenthesizedExpression(node) ? unwrap(node.expression) : node;
 
 /**
- * The name `node` reads as a global, if it's a plain identifier or
- * `globalThis.name` and its siblings, and the module doesn't declare that
- * identifier or object itself: a parameter named `__MAIN_THREAD__`, or a
- * `const self = { ... }`, isn't the global.
+ * The property `node` reads from a global object: `globalThis.name` or
+ * `globalThis['name']`, and their siblings, unless the module declares that
+ * object itself (a `const self = { ... }` isn't the global).
+ */
+const globalMember = (
+  node: ts.Node,
+  declared: ReadonlySet<string>,
+): string | undefined => {
+  if (
+    !(
+      ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)
+    ) ||
+    !ts.isIdentifier(node.expression) ||
+    !GLOBAL_OBJECTS.has(node.expression.text) ||
+    declared.has(node.expression.text)
+  ) {
+    return undefined;
+  }
+  if (ts.isPropertyAccessExpression(node)) return node.name.text;
+  const key = unwrap(node.argumentExpression);
+  return ts.isStringLiteralLike(key) ? key.text : undefined;
+};
+
+/**
+ * The name `node` reads as a global, if it's a plain identifier or a
+ * {@link globalMember}, and the module doesn't declare that identifier itself:
+ * a parameter named `__MAIN_THREAD__` isn't the flag.
  */
 const globalName = (
   node: ts.Expression,
@@ -150,15 +173,7 @@ const globalName = (
   if (ts.isIdentifier(expression)) {
     return declared.has(expression.text) ? undefined : expression.text;
   }
-  if (
-    ts.isPropertyAccessExpression(expression) &&
-    ts.isIdentifier(expression.expression) &&
-    GLOBAL_OBJECTS.has(expression.expression.text) &&
-    !declared.has(expression.expression.text)
-  ) {
-    return expression.name.text;
-  }
-  return undefined;
+  return globalMember(expression, declared);
 };
 
 /**
@@ -497,20 +512,20 @@ export const findModuleLevelMainThreadGlobals = (
         return;
       }
     }
-    if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) {
-      const name = readsGlobal(node);
+    if (
+      ts.isIdentifier(node) ||
+      ts.isPropertyAccessExpression(node) ||
+      ts.isElementAccessExpression(node)
+    ) {
+      const name = readsGlobal(node, declared);
       if (
         name !== undefined &&
         MAIN_THREAD_GLOBALS.has(name) &&
-        !checked.has(name) &&
-        // The module's own `__CreateView`, or its own `self` or `window`.
-        !declared.has(
-          ts.isIdentifier(node) ? name : node.expression.getText(sourceFile),
-        )
+        !checked.has(name)
       ) {
         found.add(name);
       }
-      if (ts.isPropertyAccessExpression(node)) visit(node.expression, checked);
+      ts.forEachChild(node, (child) => visit(child, checked));
       return;
     }
     ts.forEachChild(node, (child) => visit(child, checked));
@@ -550,17 +565,17 @@ export const findModuleLevelMainThreadGlobals = (
 
 /**
  * The global `node` reads, if it reads one: an identifier used as a value, or
- * `globalThis.name` and its siblings.
+ * a {@link globalMember}. Not the module's own `__CreateView`, or a property
+ * of its own `self` or `window`.
  */
 const readsGlobal = (
-  node: ts.Identifier | ts.PropertyAccessExpression,
+  node:
+    | ts.Identifier
+    | ts.PropertyAccessExpression
+    | ts.ElementAccessExpression,
+  declared: ReadonlySet<string>,
 ): string | undefined => {
-  if (ts.isPropertyAccessExpression(node)) {
-    return ts.isIdentifier(node.expression) &&
-      GLOBAL_OBJECTS.has(node.expression.text)
-      ? node.name.text
-      : undefined;
-  }
+  if (!ts.isIdentifier(node)) return globalMember(node, declared);
   const parent = node.parent;
   // A property's own name, or an import's or export's, isn't a read.
   if (
@@ -571,7 +586,7 @@ const readsGlobal = (
   ) {
     return undefined;
   }
-  return node.text;
+  return declared.has(node.text) ? undefined : node.text;
 };
 
 /**

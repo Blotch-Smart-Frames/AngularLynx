@@ -42,6 +42,26 @@ describe('findModuleLevelMainThreadGlobals', () => {
     ]);
   });
 
+  it('finds one read with a literal key in brackets, as with a dot', () => {
+    expect(
+      find(`
+        globalThis['__CreateView'](0);
+        window[\`__CreateText\`](0);
+        globalThis[__GetPageElement];
+        globalThis[key];
+        element['__CreateImage'](0);
+      `),
+    ).toEqual(['__CreateView', '__CreateText', '__GetPageElement']);
+    expect(
+      find(`
+        if (typeof globalThis['__CreateView'] === 'function') __CreateView(0);
+        if (globalThis['__MAIN_THREAD__']) __CreateText(0);
+        const self = {};
+        self['__CreateImage'](0);
+      `),
+    ).toEqual([]);
+  });
+
   it('finds one in a function called where it is defined', () => {
     expect(find(`(() => { __CreateView(0); })();`)).toEqual(['__CreateView']);
     expect(find(`(function () { __CreateText(0); })();`)).toEqual([

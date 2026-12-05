@@ -132,6 +132,19 @@ export type NativeAppOptions = {
    * Play asks what the foreground service is for.
    */
   readonly backgroundLocation?: boolean;
+  /**
+   * Whether `LynxAudioRecorder` goes on recording with the app in the
+   * background and the phone locked, as a meeting or a long voice memo is
+   * recorded: iOS's `audio` background mode (Info.plist's
+   * `UIBackgroundModes`), and on Android a foreground service of the
+   * `microphone` type, with `FOREGROUND_SERVICE` and
+   * `FOREGROUND_SERVICE_MICROPHONE`, whose notification shows while it
+   * records. Needs `permissions.microphone`. Off by default, which pauses a
+   * recording as the app leaves the screen. App Review rejects an app with
+   * the `audio` mode that has no use for it (guideline 2.5.4), and Google
+   * Play asks what the foreground service is for.
+   */
+  readonly backgroundRecording?: boolean;
   /** Custom URL schemes that open the app, e.g. `["myapp"]`. */
   readonly deepLinkSchemes?: readonly string[];
   /**
@@ -535,6 +548,7 @@ export type ResolvedApp = {
   readonly motion: boolean;
   readonly backgroundAudio: boolean;
   readonly backgroundLocation: boolean;
+  readonly backgroundRecording: boolean;
   readonly deepLinkSchemes: readonly string[];
   /** {@link NativeAppOptions.appLinkDomains} in lowercase, each once. */
   readonly appLinkDomains: readonly string[];
@@ -781,6 +795,19 @@ export const resolveAppOptions = (
       'backgroundLocation needs permissions.location too: a watch that goes on in the background is a LynxGeolocation watch, which asks for the location while the app is in use. Add the reason iOS shows, e.g. "permissions": { "location": "Follows your run on the map" }.',
     );
   }
+  // As for backgroundAudio.
+  const backgroundRecording = resolveSwitch(
+    'backgroundRecording',
+    rawOptions.backgroundRecording,
+    'to go on recording with LynxAudioRecorder in the background and with the phone locked',
+  );
+  // The recordings are LynxAudioRecorder's, whose module only
+  // `permissions.microphone` keeps.
+  if (backgroundRecording && !permissions.microphone) {
+    throw new NativeConfigError(
+      'backgroundRecording needs permissions.microphone too: the recording that goes on in the background is a LynxAudioRecorder recording, which asks for the microphone. Add the reason iOS shows, e.g. "permissions": { "microphone": "Records your meetings" }.',
+    );
+  }
   if (permissions.locationAlways && !permissions.location) {
     throw new NativeConfigError(
       'permissions.locationAlways needs permissions.location too: iOS asks for the location while the app is in use before it offers "Always", with that reason. Add it, e.g. "permissions": { "location": "Shows the shops near you", "locationAlways": "Tells you when you reach a shop" }.',
@@ -954,6 +981,7 @@ export const resolveAppOptions = (
     motion,
     backgroundAudio,
     backgroundLocation,
+    backgroundRecording,
     deepLinkSchemes,
     appLinkDomains,
     canOpenURLSchemes,

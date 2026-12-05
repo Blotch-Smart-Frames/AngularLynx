@@ -897,6 +897,15 @@ export const FLOWS: readonly Flow[] = [
     deviceFault: stalledMetalCompiler,
   },
   {
+    file: 'record-away.yaml',
+    seconds: 30,
+    description:
+      'records with LynxAudioRecorder on through the home screen, with backgroundRecording',
+    // Only the app's own builds have the audio recorder module. Lynx
+    // Explorer answers unavailable.
+    only: { host: 'shell' },
+  },
+  {
     file: 'play-audio.yaml',
     seconds: 30,
     description:
@@ -946,6 +955,17 @@ export const FLOWS: readonly Flow[] = [
     // thumbnail rebuild could outlast a reboot, which emptying a new
     // simulator's library stopped (see unansweredPhotoSave).
     deviceFault: anyDeviceFault(unansweredPhotoSave, stalledMetalCompiler),
+  },
+  {
+    file: 'share-target.yaml',
+    // A guess near clipboard.yaml's, twice its 12 seconds on a Mac, until
+    // it has run in CI.
+    seconds: 25,
+    description:
+      'receives a link shared to it from the share sheet with LynxShareTarget',
+    // Only the app's own builds have the share target: the harness turns on
+    // angular.json's `shareTarget`. Lynx Explorer is in no share sheet.
+    only: { host: 'shell' },
   },
 ];
 

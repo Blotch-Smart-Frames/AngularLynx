@@ -60,7 +60,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * Sign in with Apple module only in one with `signInWithApple`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
  * only in one with `permissions.nfc`, the audio recorder's module only in one
- * with `permissions.microphone`, the geolocation module only in one with
+ * with `permissions.microphone` (which pauses as the app leaves the screen
+ * unless it has `backgroundRecording`), the geolocation module only in one with
  * `permissions.location` (and its Always and area code only in one with
  * `permissions.locationAlways`), the contacts reading module only in one
  * with `permissions.contacts`, the motion module only in one with `motion`,
@@ -240,6 +241,15 @@ export const iosGenerator: PlatformGenerator = {
     // LynxViewController registers the module by name.
     if (!app.permissions.microphone) {
       removeTemplateFiles(dir, [IOS_AUDIO_RECORDER_SOURCE]);
+    } else if (app.backgroundRecording) {
+      // The recorder pauses as the app leaves the screen, where iOS would
+      // suspend it, unless the app records on in the background: then its
+      // `audio` background mode (infoPlistEntries) keeps it running, and
+      // the pause goes (`// angular-lynx:foreground-recording`).
+      removeMarkedLines(
+        path.join(dir, IOS_AUDIO_RECORDER_SOURCE),
+        'foreground-recording',
+      );
     }
     // App Store Connect flags an app whose code uses CNContactStore without
     // NSContactsUsageDescription (ITMS-90683), which only
@@ -984,11 +994,22 @@ export const infoPlistEntries = (
   // before it lets a watch go on in the background: iOS ends an app that
   // asks for background updates without it). Only with
   // `backgroundLocation`, for the same reason as `audio`.
+  // LynxAudioRecorder recording on in the background takes the same `audio`
+  // mode (`backgroundRecording`): iOS keeps an app with it running while
+  // its audio session records. AudioRecorderModule's pause as the app
+  // leaves the screen is taken out then, so `backgroundAudio` alone doesn't
+  // record on.
   const backgroundModes = [
-    ...(app.backgroundAudio ? ['audio'] : []),
+    ...(app.backgroundAudio || app.backgroundRecording ? ['audio'] : []),
     ...(app.backgroundLocation ? ['location'] : []),
   ];
   if (backgroundModes.length > 0) array('UIBackgroundModes', backgroundModes);
+  // The mode alone can't tell AudioPlayerModule whether the app plays in the
+  // background: `backgroundRecording` writes it too. So `backgroundAudio`
+  // writes a key of the shell's own, which the player reads instead.
+  if (app.backgroundAudio) {
+    lines.push('<key>AngularLynxBackgroundAudio</key>', '<true/>');
+  }
 
   // The schemes LinkingModule's canOpenURL can ask about: iOS answers false
   // for any other. UIApplication.open needs none of them.

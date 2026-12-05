@@ -31,6 +31,7 @@ describe('resolveAppOptions', () => {
       motion: false,
       backgroundAudio: false,
       backgroundLocation: false,
+      backgroundRecording: false,
       deepLinkSchemes: [],
       appLinkDomains: [],
       canOpenURLSchemes: ['http', 'https', 'mailto', 'tel', 'sms'],
@@ -772,6 +773,38 @@ describe('resolveAppOptions', () => {
     expect(() =>
       resolveAppOptions({ backgroundLocation: true }, defaults),
     ).toThrow(/backgroundLocation needs permissions\.location too/);
+  });
+
+  it('records on in the background only when backgroundRecording is true', () => {
+    const backgroundRecording = (value: unknown) =>
+      resolveAppOptions(
+        {
+          backgroundRecording: value,
+          permissions: { microphone: 'Records your meetings' },
+        } as never,
+        defaults,
+      ).backgroundRecording;
+    expect(backgroundRecording(undefined)).toBe(false);
+    expect(backgroundRecording(false)).toBe(false);
+    expect(backgroundRecording(true)).toBe(true);
+  });
+
+  // As for backgroundAudio: the background mode and the service.
+  it.each(['false', 'true', 1, {}])(
+    'rejects backgroundRecording %j',
+    (value) => {
+      expect(() =>
+        resolveAppOptions({ backgroundRecording: value } as never, defaults),
+      ).toThrow(/backgroundRecording .* is not valid/);
+    },
+  );
+
+  // The recording is LynxAudioRecorder's, whose module only
+  // permissions.microphone keeps.
+  it('rejects backgroundRecording without permissions.microphone', () => {
+    expect(() =>
+      resolveAppOptions({ backgroundRecording: true }, defaults),
+    ).toThrow(/backgroundRecording needs permissions\.microphone too/);
   });
 
   it('accepts permissions.locationAlways with permissions.location, and rejects it alone', () => {

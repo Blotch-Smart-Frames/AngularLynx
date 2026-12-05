@@ -1472,6 +1472,7 @@ describe('unit-test builder', () => {
       'motion',
       'backgroundAudio',
       'backgroundLocation',
+      'backgroundRecording',
       'deepLinkSchemes',
       'appLinkDomains',
       'canOpenURLSchemes',

@@ -1,6 +1,12 @@
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
+import { LYNX_ELEMENTS, LynxShare } from '@blotch/angular-lynx';
+
+/**
+ * The link "Share" sends, which share-target.yaml expects the counter's
+ * "Shared" line to show once the app has received it.
+ */
+const SHARE_URL = 'https://example.com/e2e-share';
 
 /**
  * The web platform's globals to look for on the main thread: the ones
@@ -94,28 +100,57 @@ const CHECKS: Readonly<Record<string, () => string>> = {
  * A page of its own, opened from the counter page's "Open globals", like
  * the contacts page: the list is long. "Open list", above it, opens
  * recycled-list.ts, which has no room on the counter page.
+ *
+ * "Share", beside it, opens the system's share sheet with LynxShare for a
+ * link, which share-target.yaml sends to the app itself (issue #986): on iOS
+ * through its Share Extension, which leaves the share in the App Group and
+ * opens the app, and on Android through its activity's intent filter. The
+ * counter's "Shared" line then shows what LynxShareTarget.onShare() received.
+ * Here because the counter page has no room for another button, and this
+ * page is one tap from it.
  */
 @Component({
   selector: 'app-globals',
   imports: [LYNX_ELEMENTS, RouterLink],
   template: `
-    <view
-      [flatten]="false"
-      [accessibility-element]="true"
-      accessibility-label="Open list"
-      accessibility-traits="button"
-      style="margin-top: 16px; padding: 12px; background-color: #e0e0e0; align-self: flex-start;"
-      routerLink="/recycled-list"
-    >
-      <text>Open list</text>
+    <view style="display: flex; flex-direction: row; margin-top: 16px;">
+      <view
+        [flatten]="false"
+        [accessibility-element]="true"
+        accessibility-label="Open list"
+        accessibility-traits="button"
+        style="padding: 12px; background-color: #e0e0e0;"
+        routerLink="/recycled-list"
+      >
+        <text>Open list</text>
+      </view>
+      <view
+        [flatten]="false"
+        [accessibility-element]="true"
+        accessibility-label="Share"
+        accessibility-traits="button"
+        style="margin-left: 8px; padding: 12px; background-color: #e0e0e0;"
+        (bindtap)="share()"
+      >
+        <text>Share</text>
+      </view>
     </view>
     <text flatten="false" style="margin-top: 8px;">Globals: {{ present }}</text>
   `,
 })
 export class GlobalsRoute {
+  readonly #share = inject(LynxShare);
   readonly present = Object.entries(CHECKS)
     .filter(([, check]) => check() !== 'undefined')
     .map(([name]) => name)
     .sort()
     .join(' ');
+
+  /**
+   * Opens the share sheet. How it closes doesn't matter here: the check is
+   * the share arriving.
+   */
+  share() {
+    this.#share.share({ url: SHARE_URL }).catch(() => {});
+  }
 }

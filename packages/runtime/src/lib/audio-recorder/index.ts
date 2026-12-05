@@ -3,6 +3,7 @@ export type {
   AudioClip,
   AudioRecorderErrorCode,
   AudioRecording,
+  AudioRecordingNotification,
   AudioRecordingOptions,
   AudioRecordingState,
   MicrophonePermission,

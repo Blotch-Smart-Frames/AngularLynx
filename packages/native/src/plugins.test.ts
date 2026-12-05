@@ -528,6 +528,22 @@ describe("readNativePlugins' Android dependencies", () => {
     );
   });
 
+  it('takes one library at one version, with or without its artifact type or classifier', () => {
+    plugin('native/one', only('android', { dependencies: ['a.b:c:1.0'] }));
+    plugin(
+      'native/two',
+      only('android', { dependencies: ['a.b:c:1.0@aar', 'a.b:c:1.0:natives'] }),
+    );
+    expect(() => read('native/one', 'native/two')).not.toThrow();
+    plugin(
+      'native/three',
+      only('android', { dependencies: ['a.b:c:1.1@aar'] }),
+    );
+    expect(() => read('native/one', 'native/three')).toThrow(
+      'native/one depends on a.b:c:1.0 and native/three on a.b:c:1.1',
+    );
+  });
+
   it("lists every plugin's, once each, as lines", () => {
     plugin(
       'native/one',

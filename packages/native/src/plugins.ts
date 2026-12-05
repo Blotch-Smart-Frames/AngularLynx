@@ -254,7 +254,8 @@ export const readNativePlugins = (
   for (const [index, plugin] of plugins.entries()) {
     const entry = entries[index]!.path;
     for (const coordinate of plugin.android.dependencies ?? []) {
-      const [group, artifact, version] = coordinate.split(':');
+      // The version alone: `1.0@aar` and `1.0:sources` are both 1.0.
+      const [, group, artifact, version] = COORDINATE.exec(coordinate)!;
       const module = `${group}:${artifact}`;
       const other = versions.get(module);
       if (other !== undefined && other.version !== version) {

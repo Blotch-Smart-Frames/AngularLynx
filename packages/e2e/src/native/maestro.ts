@@ -947,6 +947,17 @@ export const FLOWS: readonly Flow[] = [
     // simulator's library stopped (see unansweredPhotoSave).
     deviceFault: anyDeviceFault(unansweredPhotoSave, stalledMetalCompiler),
   },
+  {
+    file: 'share-target.yaml',
+    // A guess near clipboard.yaml's, twice its 12 seconds on a Mac, until
+    // it has run in CI.
+    seconds: 25,
+    description:
+      'receives a link shared to it from the share sheet with LynxShareTarget',
+    // Only the app's own builds have the share target: the harness turns on
+    // angular.json's `shareTarget`. Lynx Explorer is in no share sheet.
+    only: { host: 'shell' },
+  },
 ];
 
 /**

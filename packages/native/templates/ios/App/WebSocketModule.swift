@@ -65,6 +65,9 @@ final class WebSocketModule: NSObject, LynxContextModule {
   private static let eventName = "angularLynxWebSocket"
   /// OkHttp's limit on what one socket queues, which Android has too.
   private static let maxQueue = 16 * 1024 * 1024
+  private static let normalClosure = 1000
+  /// What a close without a code reports, which no close frame may carry.
+  private static let noStatus = 1005
   private static let abnormalClosure = 1006
   /// How long a close() waits for the server's: the 60 seconds Chromium
   /// gives the closing handshake, long enough for a big send to be written
@@ -76,12 +79,16 @@ final class WebSocketModule: NSObject, LynxContextModule {
 
   /// A socket: its connection, whether it has opened, the bytes it has sent
   /// that the connection hasn't written yet, whether a close() has started
-  /// the closing handshake, and whether it has ended, which it reports once.
+  /// the closing handshake, whether its close frame is written, the server's
+  /// close when it came first, and whether it has ended, which it reports
+  /// once.
   private final class Socket {
     let connection: NWConnection
     var opened = false
     var queued = 0
     var closing = false
+    var closeWritten = false
+    var serverClose: ((WebSocketModule) -> Void)?
     var ended = false
 
     init(connection: NWConnection) {
@@ -244,8 +251,20 @@ final class WebSocketModule: NSObject, LynxContextModule {
     sendClose(
       socket.connection, code: Int(code), reason: reason.isEmpty ? nil : Data(reason.utf8)
     ) { [weak self] error in
+      guard let self else { return }
       if let error {
-        self?.end(id, socket) { $0.fail(id, error.localizedDescription) }
+        self.end(id, socket) { $0.fail(id, error.localizedDescription) }
+        return
+      }
+      // A server whose own close crossed this one waits for it: the socket
+      // ends now that it's written (see closed).
+      self.lock.lock()
+      socket.closeWritten = true
+      let serverClose = socket.serverClose
+      socket.serverClose = nil
+      self.lock.unlock()
+      if let serverClose {
+        self.end(id, socket, serverClose)
       }
     }
     queue.asyncAfter(deadline: .now() + Self.closeWait) { [weak self] in
@@ -382,26 +401,45 @@ final class WebSocketModule: NSObject, LynxContextModule {
 
   /// The server's close: the answer to the app's, or one it started, which
   /// the socket answers with its code, as RFC 6455 has it. Either ends the
-  /// socket cleanly, with the server's code and reason.
+  /// socket cleanly, with the server's code and reason, once the socket's
+  /// own close frame is written.
   private func closed(
     _ id: Int, _ socket: Socket, _ code: NWProtocolWebSocket.CloseCode, reason: Data?
   ) {
-    lock.lock()
-    let answered = socket.closing
-    socket.closing = true
-    lock.unlock()
+    let number = Self.number(code)
     let report: (WebSocketModule) -> Void = {
       $0.emit([
-        "type": "close", "id": id, "code": Self.number(code),
+        "type": "close", "id": id, "code": number,
         "reason": reason.map { String(decoding: $0, as: UTF8.self) } ?? "",
         "wasClean": true,
       ])
     }
+    lock.lock()
+    let answered = socket.closing
+    socket.closing = true
+    // The app's close() has started but its frame isn't written yet: the
+    // two crossed. Ending now would cancel the connection before the
+    // server has the frame it waits for, so close()'s write ends it.
+    let waiting = answered && !socket.closeWritten
+    if waiting {
+      socket.serverClose = report
+    }
+    lock.unlock()
     if answered {
-      end(id, socket, report)
+      if !waiting {
+        end(id, socket, report)
+      }
       return
     }
-    sendClose(socket.connection, code: Self.number(code), reason: nil) { [weak self] _ in
+    // A close without a code is 1005 to the app, which a close frame can't
+    // carry, so the answer has a plain 1000.
+    let reply = number == Self.noStatus ? Self.normalClosure : number
+    sendClose(socket.connection, code: reply, reason: nil) { [weak self] error in
+      // Without the answer written, the closing handshake didn't finish.
+      if let error {
+        self?.end(id, socket) { $0.fail(id, error.localizedDescription) }
+        return
+      }
       self?.end(id, socket, report)
     }
   }

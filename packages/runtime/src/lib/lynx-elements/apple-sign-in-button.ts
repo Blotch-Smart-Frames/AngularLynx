@@ -9,7 +9,8 @@ import { LynxElementBase } from './base';
  * In an iOS app built with angular.json's `"signInWithApple": true` it's
  * iOS's own `ASAuthorizationAppleIDButton`, whose title follows the system's
  * language. Elsewhere (Android, the web preview, Lynx Explorer) the runtime
- * draws the same button, with an English title. Give it a size, as Apple's
+ * draws the same button, with iOS's title in the app's `LOCALE_ID` (English
+ * where iOS has none). Give it a size, as Apple's
  * guidelines ask for (at least 140 × 30, and 44 tall as a rule); it takes no
  * children.
  */

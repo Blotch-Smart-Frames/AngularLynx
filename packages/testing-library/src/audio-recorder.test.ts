@@ -106,6 +106,7 @@ class VoiceNote {
     <view (bindtap)="record()"><text>Record</text></view>
     <view (bindtap)="keep()"><text>Keep</text></view>
     <view (bindtap)="read()"><text>Read</text></view>
+    <view (bindtap)="discard()"><text>Discard</text></view>
     <text>Kept: {{ bytes() }}</text>
   `,
 })
@@ -122,8 +123,16 @@ class KeptNote {
     this.#clip = await this.#recording!.stop();
   };
   read = async () => {
-    const blob = await this.#clip!.blob();
-    this.bytes.set(new Uint8Array(await blob.arrayBuffer()).join(','));
+    try {
+      const blob = await this.#clip!.blob();
+      this.bytes.set(new Uint8Array(await blob.arrayBuffer()).join(','));
+    } catch (error) {
+      this.bytes.set((error as Error).message);
+    }
+  };
+  discard = async () => {
+    await this.#clip!.delete();
+    this.bytes.set('deleted');
   };
 }
 
@@ -288,6 +297,47 @@ describe('LynxAudioRecorder under the testing library', () => {
     expect(answers).toEqual([
       { error: 'failed', message: "The recording couldn't be read." },
       { error: 'failed', message: 'Nothing is recording.' },
+    ]);
+  });
+
+  it("deletes a stopped clip's file", async () => {
+    await render(KeptNote);
+    await tap('Record');
+    await tap('Keep');
+    await tap('Discard');
+    expect(screen.getByText('Kept: deleted')).toBeInTheDocument();
+    await tap('Read');
+    expect(
+      screen.getByText('Kept: recording-1.m4a was deleted.'),
+    ).toBeInTheDocument();
+  });
+
+  it("deletes only the fake phone's own recordings, gone or not", () => {
+    const threadGlobals: { NativeModules?: Record<string, unknown> } = {};
+    installAudioRecorderModule(threadGlobals);
+    const module = threadGlobals.NativeModules!['AngularLynxAudioRecorder'] as {
+      start(options: object, done: (answer: object) => void): void;
+      stop(done: (answer: object) => void): void;
+      read(options: object, done: (answer: object) => void): void;
+      delete(options: object, done: (answer: object) => void): void;
+    };
+    const answers: object[] = [];
+    const push = (answer: object) => answers.push(answer);
+    module.start({ recording: 1 }, push);
+    let uri = '';
+    module.stop((answer) => {
+      uri = (answer as { clip: { uri: string } }).clip.uri;
+    });
+    module.delete({ uri: 'file:///elsewhere.m4a' }, push);
+    module.delete({ uri }, push);
+    module.read({ uri }, push);
+    module.delete({ uri }, push);
+    expect(answers).toEqual([
+      {},
+      { error: 'failed', message: "That isn't one of this app's recordings." },
+      {},
+      { error: 'failed', message: "The recording couldn't be read." },
+      {},
     ]);
   });
 

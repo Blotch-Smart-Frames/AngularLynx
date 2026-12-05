@@ -278,7 +278,9 @@ export class PhotoRoute {
    * maxDuration, which only the shell's meter does, and then the line reads
    * `Rec: auto`, the clip's length and its size in bytes: a file the shell
    * recorded AAC into (native/record-audio.yaml). The simulators record
-   * silence, which still makes a file. Otherwise it has the error's code.
+   * silence, which still makes a file. Then it deletes the clip with
+   * AudioClip.delete() (issue #1040), and the line ends `deleted` once the
+   * shell's module has removed the file. Otherwise it has the error's code.
    */
   async record(): Promise<void> {
     this.recorded.set('…');
@@ -288,7 +290,8 @@ export class PhotoRoute {
       // Read before stop(), which stops it either way.
       const ended = recording.state() === 'stopped' ? 'auto' : 'late';
       const clip = await recording.stop();
-      this.recorded.set(`${ended} ${clip.durationMs}ms ${clip.size}B`);
+      await clip.delete();
+      this.recorded.set(`${ended} ${clip.durationMs}ms ${clip.size}B deleted`);
     } catch (error) {
       this.recorded.set(
         error instanceof AudioRecorderError

@@ -55,6 +55,7 @@ type FakeAudioRecorderModule = {
   stop(done: Done): void;
   cancel(done: Done): void;
   read(options: { uri: string }, done: Done): void;
+  delete(options: { uri: string }, done: Done): void;
 };
 
 type Emitter = { emit(name: string, args: unknown[]): void };
@@ -210,6 +211,16 @@ export const installAudioRecorderModule = (threadGlobals: {
           ? { base64: toBase64(bytes) }
           : failure('failed', "The recording couldn't be read."),
       );
+    },
+    // As the shells do: one of its own recordings, whether or not its file
+    // is still there.
+    delete: ({ uri }, done) => {
+      if (!uri.startsWith('file:///fake/recordings/')) {
+        done(failure('failed', "That isn't one of this app's recordings."));
+        return;
+      }
+      module.files.delete(uri);
+      done({});
     },
   };
   threadGlobals.NativeModules = {

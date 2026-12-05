@@ -21,6 +21,8 @@ let contextsClosed: number;
 let intervals: Map<number, () => void>;
 let nextInterval: number;
 let urls: number;
+/** The blob: URLs the page revoked. */
+let revoked: string[];
 /** What the analyzer hands back as the microphone's samples. */
 let sample: number;
 
@@ -115,7 +117,10 @@ const fakeWindow = (
     },
     ...(!overrides.noMediaRecorder && { MediaRecorder: FakeMediaRecorder }),
     ...(!overrides.noAudioContext && { AudioContext: FakeAudioContext }),
-    URL: { createObjectURL: () => `blob:recording-${++urls}` },
+    URL: {
+      createObjectURL: () => `blob:recording-${++urls}`,
+      revokeObjectURL: (url: string) => revoked.push(url),
+    },
     performance: { now: () => Date.now() },
     ...(!overrides.noDocument && { document: page }),
     setInterval: (handler: () => void) => {
@@ -167,6 +172,7 @@ beforeEach(() => {
   intervals = new Map();
   nextInterval = 0;
   urls = 0;
+  revoked = [];
   sample = 0.1;
   stopRecorder = (recorder) => {
     recorder.ondataavailable?.({
@@ -267,6 +273,18 @@ describe('the web preview recorder', () => {
     await expect(
       host.blob({ ...clip, uri: 'blob:somewhere-else' }),
     ).rejects.toMatchObject({ code: 'failed' });
+  });
+
+  it("deletes a clip's bytes and revokes its URL, once", async () => {
+    const host = browserHost(fakeWindow() as never);
+    await host.start(1, {}, sink().sink);
+    const clip = await host.stop();
+    await host.delete(clip);
+    expect(revoked).toEqual(['blob:recording-1']);
+    await expect(host.blob(clip)).rejects.toMatchObject({ code: 'failed' });
+    // Nothing left to delete, so nothing more to revoke.
+    await host.delete(clip);
+    expect(revoked).toEqual(['blob:recording-1']);
   });
 
   it('leaves the pauses out of the length', async () => {

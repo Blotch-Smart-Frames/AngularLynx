@@ -87,16 +87,28 @@ export class VoiceNote {
       // person may have discarded it and started another meanwhile.
       if (this.recording() === note) this.recording.set(undefined);
       this.status.set('Sent');
+      // The server has it, so the phone needn't keep the file. If that
+      // fails, the system clears it with the rest of the temporary folder.
+      await clip.delete().catch(() => {});
     } catch (error) {
       this.status.set(`Not sent: ${(error as Error).message}`);
     }
   }
 
   async discard() {
-    // Deletes the file of a note that's still open. A stopped note's file
-    // stays in the temporary folder until the system clears it.
-    await this.recording()!.cancel();
+    const note = this.recording()!;
     this.recording.set(undefined);
+    if (note.state() === 'stopped') {
+      // Stopped by maxDuration, or by a Send that failed: delete its clip.
+      // A recording that failed has no clip, and nothing to delete.
+      await note.stop().then(
+        (clip) => clip.delete(),
+        () => {},
+      );
+    } else {
+      // Still open: cancel() ends it and deletes what it recorded.
+      await note.cancel();
+    }
   }
 }
 ```
@@ -130,7 +142,11 @@ async shareNote(recording: AudioRecording) {
 
 `clip.uri` is a `file://` URL in the app's temporary folder, which the system may clear once the app isn't running. To keep it, save `await clip.blob()` with [`LynxFilePicker`](/api/angular-lynx/media/file-picker) or upload it.
 
-`cancel()` deletes the file of a recording that's still open. There's no call yet that deletes a clip's file once it has stopped.
+## Delete a clip
+
+`clip.delete()` deletes a stopped clip's file, such as once it's sent or the person discards it, rather than leaving it until the system clears the temporary folder. In the web preview it lets go of the clip's bytes and its `blob:` URL. After it, `blob()` rejects with `failed`. Calling it again does nothing, and neither does a file the system has already cleared.
+
+`cancel()` ends a recording that's still open and deletes what it recorded, so it has no clip to delete.
 
 ## Methods
 
@@ -173,12 +189,13 @@ async shareNote(recording: AudioRecording) {
 | `mimeType`   | `string`        | `audio/mp4` (AAC) on a phone; the browser's own format in the web preview |
 | `size`       | `number`        | Its size, in bytes                                                        |
 | `blob()`     | `Promise<Blob>` | Its bytes, for `LynxShare` or a `fetch()` body                            |
+| `delete()`   | `Promise<void>` | Deletes its file. `blob()` rejects after it                               |
 
 A phone records AAC in mono at 44.1 kHz, asking the encoder for 64,000 bits a second.
 
 ### `AudioRecorderError`
 
-`start()` and `stop()` reject with an `AudioRecorderError`, whose `code` is one of:
+`start()`, `stop()` and `clip.delete()` reject with an `AudioRecorderError`, whose `code` is one of:
 
 | Code          | When                                                                                                                                                                               |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

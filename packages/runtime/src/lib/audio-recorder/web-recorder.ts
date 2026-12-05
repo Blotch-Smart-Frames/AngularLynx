@@ -69,7 +69,10 @@ type WebWindow = {
     isTypeSupported?(type: string): boolean;
   };
   readonly AudioContext?: new () => WebAudioContext;
-  readonly URL: { createObjectURL(blob: Blob): string };
+  readonly URL: {
+    createObjectURL(blob: Blob): string;
+    revokeObjectURL(url: string): void;
+  };
   /** The page's own document, whose visibility pauses a recording. */
   readonly document?: {
     readonly hidden: boolean;
@@ -527,6 +530,11 @@ export const browserHost = (web: WebWindow): RecorderHost => {
         );
       }
       return blob;
+    },
+    delete: async (clip) => {
+      // The page keeps a clip's bytes for as long as its blob: URL lives,
+      // so both go.
+      if (blobs.delete(clip.uri)) web.URL.revokeObjectURL(clip.uri);
     },
   };
 };

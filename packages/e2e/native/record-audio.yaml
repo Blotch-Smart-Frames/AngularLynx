@@ -5,7 +5,9 @@
 # maxDuration, and reads `Rec: auto`, the clip's length and its size once the
 # shell's module has ended the recording by itself and described the file:
 # its meter, its event and its file all have to work. A simulator records
-# silence, which still makes a file.
+# silence, which still makes a file. It then deletes the clip with
+# AudioClip.delete() (issue #1040), and the line ends `deleted` once the
+# module's delete has answered.
 #
 # The first recording asks for the microphone: the prompt is what proves the
 # module's permission code ran. Maestro grants only the camera
@@ -51,6 +53,6 @@ appId: ${APP_ID}
     timeout: 20000
     label: Wait for the recording to end and LynxAudioRecorder.stop() to answer
 - assertVisible:
-    text: 'Rec: auto 1\d{3}ms [1-9]\d*B'
-    label: 'The recording ended at its maxDuration with a file (on failure the "Rec:" line in the screenshot says why)'
+    text: 'Rec: auto 1\d{3}ms [1-9]\d*B deleted'
+    label: 'The recording ended at its maxDuration with a file, which delete() then deleted (on failure the "Rec:" line in the screenshot says why)'
 - takeScreenshot: record-audio

@@ -65,6 +65,7 @@ const stubModule = (answers: Record<string, object | undefined> = {}) => {
     read: vi.fn(
       answer('read', { base64: bytesToBase64(new Uint8Array([1, 2, 3])) }),
     ),
+    delete: vi.fn(answer('delete')),
   };
   vi.stubGlobal('NativeModules', { AngularLynxAudioRecorder: module });
   return module;
@@ -260,6 +261,53 @@ describe('LynxAudioRecorder', () => {
     stubModule({ read: {} });
     const recorder = await createRecorder();
     const clip = await (await recorder.start()).stop();
+    await expect(clip.blob()).rejects.toMatchObject({ code: 'failed' });
+  });
+
+  it("deletes a clip's file once, after which blob() rejects", async () => {
+    const module = stubModule();
+    const recorder = await createRecorder();
+    const clip = await (await recorder.start()).stop();
+    await Promise.all([clip.delete(), clip.delete()]);
+    expect(module.delete).toHaveBeenCalledOnce();
+    expect(module.delete.mock.calls[0]![0]).toEqual({ uri: CLIP.uri });
+    await expect(clip.blob()).rejects.toMatchObject({
+      code: 'failed',
+      message: 'recording-1.m4a was deleted.',
+    });
+    expect(module.read).not.toHaveBeenCalled();
+    await clip.delete();
+    expect(module.delete).toHaveBeenCalledOnce();
+  });
+
+  it('deletes the clip that maxDuration ended, which every stop() resolves with', async () => {
+    const module = stubModule();
+    const recorder = await createRecorder();
+    const recording = await recorder.start({ maxDuration: 1000 });
+    send({ type: 'ended', clip: CLIP });
+    await (await recording.stop()).delete();
+    await expect((await recording.stop()).blob()).rejects.toMatchObject({
+      code: 'failed',
+    });
+    expect(module.delete).toHaveBeenCalledOnce();
+  });
+
+  it('lets delete() be tried again after the shell refused it, and keeps blob() working meanwhile', async () => {
+    const module = stubModule({
+      delete: { error: 'failed', message: "The file couldn't be deleted." },
+    });
+    const recorder = await createRecorder();
+    const clip = await (await recorder.start()).stop();
+    await expect(clip.delete()).rejects.toMatchObject({
+      code: 'failed',
+      message: "The file couldn't be deleted.",
+    });
+    await expect(clip.blob()).resolves.toBeInstanceOf(Blob);
+    module.delete.mockImplementationOnce((_options: object, done: Done) =>
+      done({}),
+    );
+    await clip.delete();
+    expect(module.delete).toHaveBeenCalledTimes(2);
     await expect(clip.blob()).rejects.toMatchObject({ code: 'failed' });
   });
 

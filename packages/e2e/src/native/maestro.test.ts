@@ -12,9 +12,12 @@ import {
   flowsFor,
   IOS_FIRST_SHARD_SECONDS,
   lateContactsPicker,
+  lostDevice,
   type NativeHost,
+  silentLaunch,
   simulatorFault,
   slowContactsPickerLaunch,
+  slowSettingsLaunch,
   splitIntoShards,
   withoutAndroidSdk,
 } from './maestro.ts';
@@ -493,6 +496,257 @@ describe('driverMissedApp', () => {
 
   it('finds nothing when the flow has no commands', () => {
     expect(driverMissedApp(outputDir, app, explorer)).toBeUndefined();
+  });
+});
+
+describe('slowSettingsLaunch', () => {
+  /**
+   * Lines from Maestro's device-simulator.log for app-settings.yaml, with
+   * their messages cut short: the job on run 47527250038 (issue #1241), whose
+   * Settings never got a process, and a Settings process on run 47532492711,
+   * which got one 0.06s after its job.
+   */
+  const job = (time: string) =>
+    `2026-12-05 ${time}+0000  localhost runningboardd[1672]: (RunningBoard) [com.apple.runningboard:job] Creating and launching job for: app<com.apple.Preferences((null))>`;
+  const settings = (time: string) =>
+    `2026-12-05 ${time}+0000  localhost SpringBoard[1678]: (FrontBoard) [com.apple.FrontBoard:Process] [app<com.apple.Preferences>:19109] Bootstrap success!`;
+  const springboard = (time: string) =>
+    `2026-12-05 ${time}+0000  localhost SpringBoard[1669]: (XCTAutomationSupport) [com.apple.dt.xctest:Default] AX element pid: 1669`;
+
+  it('finds the Settings process the simulator never started on that run, and asks for a restart', () => {
+    const log = [
+      job('14:37:05.480057'),
+      springboard('14:37:30.000000'),
+      springboard('14:38:07.300171'),
+      'Child process terminated with signal 15: Terminated',
+    ].join('\n');
+    expect(slowSettingsLaunch('', undefined, log)).toEqual({
+      reason:
+        "the simulator hadn't started Settings' process 62s after the app opened it",
+      restart: true,
+    });
+  });
+
+  it('finds a Settings process the simulator took 30s or more to start', () => {
+    const log = [job('14:37:05.480057'), settings('14:37:45.500000')].join(
+      '\n',
+    );
+    expect(slowSettingsLaunch('', undefined, log)).toBe(
+      "the simulator took 40s to start Settings' process",
+    );
+  });
+
+  it('finds nothing when Settings started at once, as on passing runs', () => {
+    const log = [
+      job('18:45:30.670812'),
+      settings('18:45:30.734927'),
+      springboard('18:46:30.000000'),
+    ].join('\n');
+    expect(slowSettingsLaunch('', undefined, log)).toBeUndefined();
+  });
+
+  it("doesn't take a Settings process from before the job for its start", () => {
+    const log = [
+      settings('14:37:00.000000'),
+      job('14:37:05.480057'),
+      springboard('14:38:07.300171'),
+    ].join('\n');
+    expect(slowSettingsLaunch('', undefined, log)).toEqual({
+      reason:
+        "the simulator hadn't started Settings' process 62s after the app opened it",
+      restart: true,
+    });
+  });
+
+  it('finds nothing when the flow never opened Settings', () => {
+    expect(
+      slowSettingsLaunch('', undefined, springboard('14:38:07.300171')),
+    ).toBeUndefined();
+  });
+
+  it("finds nothing without the simulator's log, as on Android", () => {
+    expect(slowSettingsLaunch('')).toBeUndefined();
+  });
+});
+
+/**
+ * Saves `commands` as the commands.json of `file`'s flow in a session started
+ * at `session`, as Maestro writes it.
+ */
+const saveCommands = (
+  outputDir: string,
+  file: string,
+  commands: readonly object[],
+  session = '2026-12-05_212018',
+) => {
+  const dir = path.join(outputDir, session, path.basename(file, '.yaml'));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'commands.json'), JSON.stringify(commands));
+};
+
+describe('silentLaunch', () => {
+  let outputDir: string;
+  const storeReview = flow('store-review.yaml');
+
+  beforeEach(() => {
+    outputDir = mkdtempSync(path.join(tmpdir(), 'maestro-output-'));
+  });
+
+  afterEach(() => {
+    rmSync(outputDir, { recursive: true, force: true });
+  });
+
+  /**
+   * store-review.yaml's commands on run 47569472493 (#1242, issue #1249):
+   * launchApp from 21:22:39.521 to 21:22:44.827 UTC, then open-app.yaml's
+   * wait for "Count: 0" failing from 21:22:44.913 to 21:23:05.664 (or
+   * completing).
+   */
+  const ran = (status: 'COMPLETED' | 'FAILED' = 'FAILED', waitMs = 20_751) =>
+    saveCommands(outputDir, storeReview.file, [
+      {
+        command: { launchAppCommand: {} },
+        metadata: {
+          status: 'COMPLETED',
+          timestamp: Date.parse('2026-12-05T21:22:39.521Z'),
+          duration: 5_306,
+        },
+      },
+      {
+        command: { assertConditionCommand: {} },
+        metadata: {
+          status,
+          timestamp: Date.parse('2026-12-05T21:22:44.913Z'),
+          duration: waitMs,
+        },
+      },
+    ]);
+
+  /**
+   * A line from that run's app log: by default from the process storage.yaml
+   * ran just before.
+   */
+  const app = (time: string, pid = '16569') =>
+    `2026-12-05 ${time}+0000 0xd2bd     Activity    0x445de              ${pid}  0    myapp: (UIKitCore) send gesture actions`;
+  const before = app('21:22:38.316303');
+  // The first line of the process apple-sign-in.yaml launched after.
+  const after = app('21:23:32.131472', '18422');
+
+  it('finds the app that logged nothing after its launch on that run', () => {
+    ran();
+    expect(
+      silentLaunch(outputDir, storeReview, [before, after].join('\n')),
+    ).toBe(
+      "the app's process logged nothing for 21s after the simulator launched it",
+    );
+  });
+
+  it('finds nothing when the app logged while the flow waited', () => {
+    ran();
+    const log = [before, app('21:22:45.100000', '17419'), after].join('\n');
+    expect(silentLaunch(outputDir, storeReview, log)).toBeUndefined();
+  });
+
+  it('finds nothing when the command failed less than 15s after the launch', () => {
+    ran('FAILED', 5_000);
+    expect(
+      silentLaunch(outputDir, storeReview, [before, after].join('\n')),
+    ).toBeUndefined();
+  });
+
+  it("finds nothing when the log has no line from before the launch, as when its stream wasn't running", () => {
+    ran();
+    expect(silentLaunch(outputDir, storeReview, after)).toBeUndefined();
+  });
+
+  it('times the silence from the last launch before the failed command', () => {
+    // As storage.yaml does, which launches the app again to see it kept its
+    // values: the app logged after the first launch, and nothing after the
+    // second, 25s before the check gave up.
+    saveCommands(outputDir, storeReview.file, [
+      {
+        command: { launchAppCommand: {} },
+        metadata: {
+          status: 'COMPLETED',
+          timestamp: Date.parse('2026-12-05T21:22:00.000Z'),
+          duration: 2_000,
+        },
+      },
+      {
+        command: { launchAppCommand: {} },
+        metadata: {
+          status: 'COMPLETED',
+          timestamp: Date.parse('2026-12-05T21:22:38.000Z'),
+          duration: 2_000,
+        },
+      },
+      {
+        command: { assertConditionCommand: {} },
+        metadata: {
+          status: 'FAILED',
+          timestamp: Date.parse('2026-12-05T21:22:40.100Z'),
+          duration: 24_900,
+        },
+      },
+    ]);
+    const log = [app('21:22:10.000000'), app('21:22:30.000000')].join('\n');
+    expect(silentLaunch(outputDir, storeReview, log)).toBe(
+      "the app's process logged nothing for 25s after the simulator launched it",
+    );
+  });
+
+  it('finds nothing when no command failed', () => {
+    ran('COMPLETED');
+    expect(
+      silentLaunch(outputDir, storeReview, [before, after].join('\n')),
+    ).toBeUndefined();
+  });
+
+  it('finds nothing when the flow has no commands', () => {
+    expect(silentLaunch(outputDir, storeReview, before)).toBeUndefined();
+  });
+});
+
+describe('lostDevice', () => {
+  let outputDir: string;
+  const webview = flow('webview.yaml');
+
+  beforeEach(() => {
+    outputDir = mkdtempSync(path.join(tmpdir(), 'maestro-output-'));
+  });
+
+  afterEach(() => {
+    rmSync(outputDir, { recursive: true, force: true });
+  });
+
+  const launchApp = (status: string, message?: string) =>
+    saveCommands(outputDir, webview.file, [
+      {
+        command: { launchAppCommand: {} },
+        metadata: { status, ...(message && { error: { message } }) },
+      },
+    ]);
+
+  it("finds the lost device in webview.yaml's launchApp on run 47532492711, which the report called Unknown error", () => {
+    launchApp(
+      'FAILED',
+      'Device became unreachable while processing terminateApp',
+    );
+    expect(lostDevice(outputDir, webview)).toBe(true);
+  });
+
+  it('finds nothing when a command failed for another reason', () => {
+    launchApp('FAILED', 'Assertion is false: "Count: 0" is visible');
+    expect(lostDevice(outputDir, webview)).toBe(false);
+  });
+
+  it('finds nothing when every command completed', () => {
+    launchApp('COMPLETED');
+    expect(lostDevice(outputDir, webview)).toBe(false);
+  });
+
+  it('finds nothing when the flow has no commands', () => {
+    expect(lostDevice(outputDir, webview)).toBe(false);
   });
 });
 

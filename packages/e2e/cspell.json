@@ -9,6 +9,8 @@
     "htpasswd",
     "logcat",
     "noasan",
+    "runningboard",
+    "runningboardd",
     "screencap",
     "sdcard",
     "serialno",

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_FLOW_SECONDS,
+  driverMissedApp,
   type Flow,
   FLOWS,
   flowsFor,
@@ -353,5 +354,133 @@ describe('simulatorFault', () => {
 
   it('finds nothing when the flow has no commands', () => {
     expect(simulatorFault(outputDir, wifi)).toBeUndefined();
+  });
+});
+
+describe('driverMissedApp', () => {
+  let outputDir: string;
+  const app = flow('app.yaml');
+  const explorer = 'com.lynx.LynxExplorer';
+  const session = '2026-12-05_054055';
+
+  beforeEach(() => {
+    outputDir = mkdtempSync(path.join(tmpdir(), 'maestro-output-'));
+  });
+
+  afterEach(() => {
+    rmSync(outputDir, { recursive: true, force: true });
+  });
+
+  /**
+   * Saves app.yaml's commands as on the nightly of 2026-12-05 (issue #1168):
+   * open-app.yaml's runFlow, then its wait for "Count: 0" failing from
+   * 05:42:03.952 to 05:42:24.730 UTC (or completing), and the driver's log
+   * with `lines`.
+   */
+  const ran = (
+    lines: readonly string[],
+    status: 'COMPLETED' | 'FAILED' = 'FAILED',
+  ) => {
+    const dir = path.join(outputDir, session, 'app');
+    mkdirSync(dir, { recursive: true });
+    const assertStart = Date.parse('2026-12-05T05:42:03.952Z');
+    writeFileSync(
+      path.join(dir, 'commands.json'),
+      JSON.stringify([
+        {
+          command: { runFlowCommand: {} },
+          metadata: {
+            status,
+            timestamp: Date.parse('2026-12-05T05:41:47.044Z'),
+            duration: 38_000,
+          },
+        },
+        {
+          command: { assertConditionCommand: {} },
+          metadata: { status, timestamp: assertStart, duration: 20_778 },
+        },
+      ]),
+    );
+    writeFileSync(
+      path.join(outputDir, session, 'xctest_runner_2026-12-05_054108.log'),
+      lines.join('\n'),
+    );
+  };
+
+  /**
+   * A line of the driver's log of that run, logged at `time`.
+   */
+  const driver = (time: string, message: string) =>
+    `2026-12-05 ${time}+0000 maestro-driver-iosUITests-Runner[80232:205863] ${message}`;
+  const running = (time: string, appId = explorer) =>
+    driver(time, `Detected running apps: ["${appId}"]`);
+  const springboard = (time: string) =>
+    driver(time, 'No foreground app found returning springboard app hierarchy');
+  const snapshot = (time: string) =>
+    driver(
+      time,
+      `[Start] View hierarchy snapshot for Application '${explorer}'`,
+    );
+
+  it("finds the driver reading SpringBoard's screen while the app ran, as on that run", () => {
+    ran([
+      running('05:42:03.986842'),
+      running('05:42:04.007121'),
+      springboard('05:42:04.008801'),
+      running('05:42:24.230753'),
+      springboard('05:42:24.231619'),
+    ]);
+    expect(driverMissedApp(outputDir, app, explorer)).toBe(
+      "Maestro's iOS driver read SpringBoard's screen throughout, as XCTest didn't count the running app as in front",
+    );
+  });
+
+  it("finds nothing when the driver read the app's screen during the failed command", () => {
+    ran([
+      running('05:42:04.007121'),
+      springboard('05:42:04.008801'),
+      running('05:42:20.000000'),
+      snapshot('05:42:20.001000'),
+    ]);
+    expect(driverMissedApp(outputDir, app, explorer)).toBeUndefined();
+  });
+
+  it("finds nothing when the app wasn't running", () => {
+    ran([
+      running('05:42:04.007121', 'com.apple.springboard'),
+      springboard('05:42:04.008801'),
+    ]);
+    expect(driverMissedApp(outputDir, app, explorer)).toBeUndefined();
+  });
+
+  // The deep link's prompt is SpringBoard's own, so reading SpringBoard's
+  // screen before the failed command says nothing.
+  it('reads only the failed command, not open-app.yaml before it', () => {
+    ran([
+      running('05:41:54.171750'),
+      springboard('05:41:54.173348'),
+      running('05:42:04.007121'),
+    ]);
+    expect(driverMissedApp(outputDir, app, explorer)).toBeUndefined();
+  });
+
+  it('finds nothing when no command failed', () => {
+    ran(
+      [running('05:42:04.007121'), springboard('05:42:04.008801')],
+      'COMPLETED',
+    );
+    expect(driverMissedApp(outputDir, app, explorer)).toBeUndefined();
+  });
+
+  it("finds nothing without the driver's log, as on Android", () => {
+    ran([]);
+    rmSync(
+      path.join(outputDir, session, 'xctest_runner_2026-12-05_054108.log'),
+    );
+    expect(driverMissedApp(outputDir, app, explorer)).toBeUndefined();
+  });
+
+  it('finds nothing when the flow has no commands', () => {
+    expect(driverMissedApp(outputDir, app, explorer)).toBeUndefined();
   });
 });

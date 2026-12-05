@@ -1447,6 +1447,23 @@ const latestMaestroLog = (outputDir: string): string | undefined => {
   return log && existsSync(log) ? log : undefined;
 };
 
+/**
+ * The folder of Maestro's latest session in `outputDir` that ran `flow`, or
+ * undefined. Maestro names each session's folder by its start time, and gives
+ * every flow the session ran a folder in it.
+ */
+const flowSession = (outputDir: string, flow: Flow): string | undefined => {
+  if (!existsSync(outputDir)) {
+    return undefined;
+  }
+  const name = path.basename(flow.file, '.yaml');
+  const session = readdirSync(outputDir)
+    .filter((entry) => existsSync(path.join(outputDir, entry, name)))
+    .sort()
+    .at(-1);
+  return session && path.join(outputDir, session);
+};
+
 /** One command in a flow's `commands.json`, as far as the harness reads it. */
 type FlowCommand = {
   command?: Record<string, unknown>;
@@ -1468,15 +1485,10 @@ const flowCommands = (
   outputDir: string,
   flow: Flow,
 ): FlowCommand[] | undefined => {
-  if (!existsSync(outputDir)) {
-    return undefined;
-  }
-  const name = path.basename(flow.file, '.yaml');
-  const session = readdirSync(outputDir)
-    .filter((entry) => existsSync(path.join(outputDir, entry, name)))
-    .sort()
-    .at(-1);
-  const file = session && path.join(outputDir, session, name, 'commands.json');
+  const session = flowSession(outputDir, flow);
+  const file =
+    session &&
+    path.join(session, path.basename(flow.file, '.yaml'), 'commands.json');
   if (!file || !existsSync(file)) {
     return undefined;
   }
@@ -1570,6 +1582,101 @@ export const simulatorFault = (
 };
 
 /**
+ * A line of the log Maestro's XCTest driver writes to its session's folder
+ * (`xctest_runner_<time>.log`): the time it was logged, in UTC to the
+ * microsecond, and the message after the process tag.
+ */
+const DRIVER_LOG_LINE =
+  /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d\.\d{3})\d*\+0000 \S+ (.*)$/;
+
+/**
+ * What Maestro's iOS driver logs when it reads the screen and finds no app
+ * in front: it then answers with SpringBoard's hierarchy instead.
+ */
+const DRIVER_NO_FOREGROUND_APP =
+  'No foreground app found returning springboard app hierarchy';
+
+/**
+ * Says so when, during `flow`'s last failed command in Maestro's latest
+ * session in `outputDir`, Maestro's iOS driver read SpringBoard's screen
+ * rather than the app's, every time, while the app was running; otherwise
+ * undefined. Every flow can take it, since each reads the app's screen.
+ *
+ * Maestro 2.10's driver reads the screen of the app XCTest reports as
+ * `runningForeground` (`RunningApp.getForegroundApp()`), and SpringBoard's
+ * when there's none. On the iOS 27 simulators of GitHub's macOS runners,
+ * XCTest sometimes went on reporting Lynx Explorer as running but not in
+ * front for minutes after launchApp started it, with the app on screen and
+ * active (issue #1168: the nightly runs of 2026-12-04 and 2026-12-05). Every
+ * check then read SpringBoard's app switcher, so app.yaml and lazy-route.yaml
+ * failed on "Count: 0" with the counter showing in their screenshots. It
+ * cleared by itself 3 minutes later in the same session, and the 2026-12-04
+ * nightly passed both in a new one, so the flow runs once more.
+ */
+export const driverMissedApp = (
+  outputDir: string,
+  flow: Flow,
+  appId: string,
+): string | undefined => {
+  const session = flowSession(outputDir, flow);
+  const failed = (flowCommands(outputDir, flow) ?? [])
+    .flatMap(({ metadata }) =>
+      metadata?.status === 'FAILED' && metadata.timestamp !== undefined
+        ? [
+            {
+              start: metadata.timestamp,
+              end: metadata.timestamp + (metadata.duration ?? 0),
+            },
+          ]
+        : [],
+    )
+    // The failed command that started last is the one that failed: the
+    // runFlow and retry around it fail with it, and start before it.
+    .sort((a, b) => a.start - b.start)
+    .at(-1);
+  if (!session || !failed) {
+    return undefined;
+  }
+  const driverLog = readdirSync(session).find((entry) =>
+    /^xctest_runner_.*\.log$/.test(entry),
+  );
+  if (!driverLog) {
+    return undefined;
+  }
+  let springboard = 0;
+  let running = false;
+  for (const line of readFileSync(path.join(session, driverLog), 'utf8').split(
+    '\n',
+  )) {
+    const match = DRIVER_LOG_LINE.exec(line);
+    const time = match && Date.parse(`${match[1]}T${match[2]}Z`);
+    if (!match || !time || time < failed.start || time > failed.end) {
+      continue;
+    }
+    const message = match[3]!;
+    if (
+      message.includes(`View hierarchy snapshot for Application '${appId}'`)
+    ) {
+      // The driver read the app's screen at least once, so the check failed
+      // on what the app showed.
+      return undefined;
+    }
+    if (message.includes(DRIVER_NO_FOREGROUND_APP)) {
+      springboard++;
+    }
+    if (
+      message.startsWith('Detected running apps:') &&
+      message.includes(`"${appId}"`)
+    ) {
+      running = true;
+    }
+  }
+  return springboard > 0 && running
+    ? "Maestro's iOS driver read SpringBoard's screen throughout, as XCTest didn't count the running app as in front"
+    : undefined;
+};
+
+/**
  * Saves what a maintainer needs to see why Maestro hung, since the CI log
  * only shows that a flow never finished: a screenshot of the device, and the
  * end of Maestro's output and log, where the last command started is the one
@@ -1614,8 +1721,10 @@ const reportStall = async (
  *
  * A flow that ran and failed an assertion also runs again, up to
  * {@link DEVICE_FAULT_RETRIES} times, when its {@link Flow.deviceFault}
- * finds the device at fault in the app's log, or when the simulator failed
- * one of its commands (see {@link simulatorFault}). And every flow
+ * finds the device at fault in the app's log, when the simulator failed
+ * one of its commands (see {@link simulatorFault}), or when Maestro's iOS
+ * driver read SpringBoard's screen instead of the running app's (see
+ * {@link driverMissedApp}). And every flow
  * that failed in
  * a session where Maestro lost the device runs again, once (see
  * {@link DEVICE_LOST_RETRIES}), after the device is brought back. So does
@@ -1693,6 +1802,7 @@ export const runFlows = async (
           : deviceLost
             ? 'Maestro lost the device in that session'
             : (simulatorFault(options.outputDir, flow) ??
+              driverMissedApp(options.outputDir, flow, options.appId) ??
               flow.deviceFault?.(
                 options.appLog?.().slice(appLogStart) ?? '',
                 flowWindow(options.outputDir, flow),

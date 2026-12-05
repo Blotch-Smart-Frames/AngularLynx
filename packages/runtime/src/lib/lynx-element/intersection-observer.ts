@@ -347,11 +347,9 @@ const exposureEntryFor = (
 };
 
 /**
- * One side of a root or scroll margin, as given: a length in px, or a
- * percentage.
+ * One side of a root or scroll margin: a length in px, or a percentage.
  */
 type MarginSide = {
-  readonly text: string;
   readonly value: number;
   readonly percent: boolean;
 };
@@ -503,37 +501,81 @@ const thresholdsOf = (
 };
 
 /**
- * A root or scroll margin's four sides, in px or %, as the `margin`
- * shorthand spells them: the spec parses both the same way ("parse a
- * margin"). `name` is the option's, for the error.
+ * A root or scroll margin's four sides, as the spec's "parse a margin" reads
+ * them: one to four CSS tokens, each an absolute length (`px`, `in`, `cm`,
+ * `mm`, `Q`, `pt` or `pc`, kept in px) or a percentage, spread over the
+ * sides as the `margin` shorthand spreads them. A number with no unit, `0`
+ * included, is refused, as are lengths that depend on a font or the
+ * viewport, and `calc()`. Chromium reads them the same way; Firefox takes
+ * only px and %, and WebKit also takes a 0 with no unit. `name` is the
+ * option's, for the error.
  */
 const marginOf = (
   margin: string | undefined,
   name: 'rootMargin' | 'scrollMargin',
 ): Margin => {
-  const tokens = String(margin ?? '')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (tokens.length > 4) throw invalidMargin(name);
-  const sides = tokens.map((token): MarginSide => {
-    const match = /^(-?(?:\d+\.?\d*|\.\d+))(px|%)?$/.exec(token);
-    if (!match || (!match[2] && Number(match[1]) !== 0)) {
-      throw invalidMargin(name);
+  const text = String(margin ?? '');
+  const sides: MarginSide[] = [];
+  // Reads the string as CSS's tokenizer would, only as far as the spec
+  // needs: whitespace and comments only part tokens, and anything that
+  // isn't a dimension or a percentage token fails the parse.
+  MARGIN_TOKEN.lastIndex = 0;
+  for (;;) {
+    MARGIN_SPACE.lastIndex = MARGIN_TOKEN.lastIndex;
+    MARGIN_SPACE.exec(text);
+    if (MARGIN_SPACE.lastIndex >= text.length) break;
+    // Browsers report a fifth side only once the first four have parsed.
+    if (sides.length === 4) {
+      throw new SyntaxError(
+        `Failed to construct 'IntersectionObserver': Extra text found at the end of ${name}.`,
+      );
     }
-    return match[2]
-      ? { text: token, value: Number(match[1]), percent: match[2] === '%' }
-      : NO_MARGIN;
-  });
+    MARGIN_TOKEN.lastIndex = MARGIN_SPACE.lastIndex;
+    const match = MARGIN_TOKEN.exec(text);
+    const unit = match?.[2]?.toLowerCase();
+    const percent = unit === '%';
+    const scale = percent ? 1 : unit && PX_PER_UNIT.get(unit);
+    if (!match || !scale) throw invalidMargin(name);
+    // `+ 0` makes -0 read back as 0px, as browsers serialize it.
+    sides.push({ value: Number(match[1]) * scale + 0, percent });
+  }
   const [top = NO_MARGIN, right = top, bottom = top, left = right] = sides;
   return [top, right, bottom, left];
 };
 
-const NO_MARGIN: MarginSide = { text: '0px', value: 0, percent: false };
+/**
+ * Whitespace and comments, which only part CSS tokens: sticky, so it reads
+ * from `lastIndex`.
+ */
+const MARGIN_SPACE = /(?:[ \t\n\r\f]|\/\*[\s\S]*?(?:\*\/|$))*/y;
+
+/**
+ * A CSS number, then `%` or a unit: as CSS tokenizes them, the unit runs on
+ * to the end of the name, so `1px2px` has the unit `px2px`. Sticky, read
+ * from where `MARGIN_SPACE` stopped.
+ */
+const MARGIN_TOKEN =
+  /([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)(%|-?(?:[a-zA-Z_\u0080-\uffff]|-)[\w\u0080-\uffff-]*)?/y;
+
+/**
+ * How many px each absolute unit is, as CSS defines them, by lowercase name.
+ * A map, so a unit such as `constructor` finds nothing.
+ */
+const PX_PER_UNIT: ReadonlyMap<string, number> = new Map([
+  ['px', 1],
+  ['in', 96],
+  ['cm', 96 / 2.54],
+  ['mm', 96 / 25.4],
+  ['q', 96 / 101.6],
+  ['pt', 96 / 72],
+  ['pc', 96 / 6],
+]);
+
+const NO_MARGIN: MarginSide = { value: 0, percent: false };
 
 const invalidMargin = (name: string): SyntaxError =>
   new SyntaxError(
-    `Failed to construct 'IntersectionObserver': ${name} must be specified in pixels or percent.`,
+    `Failed to construct 'IntersectionObserver': ${name} must be specified in absolute length units or percent.`,
   );
 
 /**
@@ -543,10 +585,13 @@ const isZero = (margin: Margin): boolean =>
   margin.every((side) => side.value === 0);
 
 /**
- * A margin as the observer's `rootMargin` and `scrollMargin` spell it.
+ * A margin as the observer's `rootMargin` and `scrollMargin` read it back:
+ * each side's number, then px or %, as the spec has it, rather than as it
+ * was given. Chromium and WebKit round lengths to whole px on the way; the
+ * spec and Firefox keep the fraction, as the measuring does.
  */
 const serialize = (margin: Margin): string =>
-  margin.map((side) => side.text).join(' ');
+  margin.map((side) => `${side.value}${side.percent ? '%' : 'px'}`).join(' ');
 
 /** How often an observer that measures for itself measures while its element scrolls, in ms: as often as exposure checks. */
 const SAMPLE_INTERVAL = 50;

@@ -8,6 +8,8 @@ Curated list of Lynx-vs-web differences that cause bugs. Organized by severity.
 
 Zone.js depends on browser globals that don't exist in Lynx. Using it crashes at bootstrap. **Fix:** Use `provideZonelessChangeDetection()` (mandatory).
 
+`NgZone` still injects, as in any zoneless Angular app: Angular provides a no-op zone, so `run()` and `runOutsideAngular()` just call the function. Its `onStable` never emits, so code that waits on it, or that sets a plain field in a timer or promise and expects the view to update, needs a signal or `markForCheck()` instead.
+
 ### `AbortController` / `queueMicrotask` missing
 
 Angular Router v21+ and the zoneless scheduler use these internally. Without polyfills, navigation silently dies. **Fix:** The build polyfills both automatically.

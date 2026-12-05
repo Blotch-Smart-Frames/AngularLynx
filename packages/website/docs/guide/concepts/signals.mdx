@@ -71,6 +71,8 @@ export const appConfig: ApplicationConfig = {
 
 Zone.js can't run on Lynx, because the APIs it patches don't exist there. Don't add `zone.js` or `provideZoneChangeDetection()`: the app fails at startup.
 
+Code written for Zone.js can still inject `NgZone`. As in any zoneless Angular app, Angular gives it a zone that does nothing: `run()` and `runOutsideAngular()` call the function they're given, and `onStable` and `onMicrotaskEmpty` never emit. So a library that works in a zoneless web app works here too.
+
 Angular 22 also makes `OnPush` the default for every component, so you don't need to set `changeDetection`.
 
 ## Observables
@@ -109,7 +111,7 @@ AngularLynx sends the screen all the changes from one render at once. If a handl
 | ------------------------------------- | ------------------------------- | ------------------------------ |
 | What triggers a re-render             | Zone.js or signals              | Signals (or `markForCheck()`)  |
 | `async` pipe                          | Works                           | Works                          |
-| `NgZone.run()`, `runOutsideAngular()` | Common in older code            | Not available. There's no zone |
+| `NgZone.run()`, `runOutsideAngular()` | Common in older code            | Just run the function, no zone |
 | `ChangeDetectorRef.detectChanges()`   | Sometimes needed                | Rarely needed                  |
 | When changes reach the screen         | Immediately, as the DOM changes | Together, after each render    |
 

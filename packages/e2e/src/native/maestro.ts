@@ -380,68 +380,94 @@ export const lateContactsPicker: DeviceFaultCheck = (appLog) => {
 };
 
 /**
- * What RunningBoard logs when it creates the launch job for Settings, which
- * the app opens on its own page (LynxLinking.openAppSettings()): "Creating and
- * launching job for: app<com.apple.Preferences((null))>". Then, once Settings
- * has a process, FrontBoard names it with its ID in every line about it:
- * "[app<com.apple.Preferences>:19109] Bootstrap success!".
+ * An app iOS runs in a process of its own, outside the app, so the app's log
+ * leaves its start out: Settings, or a sheet iOS shows over the app.
  */
-const SETTINGS_LAUNCH_JOB =
-  /Creating and launching job for: app<com\.apple\.Preferences\b/;
-const SETTINGS_PROCESS = /\bapp<com\.apple\.Preferences>:\d+/;
+type SystemApp = {
+  /** Whose process it is, for the message: "Settings'". */
+  readonly whose: string;
+  readonly bundleId: string;
+};
+
+/** Settings, which the app opens on its own page (openAppSettings()). */
+const SETTINGS: SystemApp = {
+  whose: "Settings'",
+  bundleId: 'com.apple.Preferences',
+};
 
 /**
- * Says so when the simulator took {@link SLOW_SYSTEM_UI_LAUNCH_SECONDS} or
- * more to give Settings a process after RunningBoard created its launch job,
- * in `systemLog`, or hadn't given it one that long after, by the log's last
- * line; otherwise undefined. Settings is a process of its own, which the
- * app's log leaves out, so this reads the simulator's whole log for the flow.
+ * iOS 27's "How do you want to share contacts?" sheet, which comes up after
+ * the app asks for the address book.
+ */
+const CONTACTS_SHARE_SHEET: SystemApp = {
+  whose: "the contacts share sheet's",
+  bundleId: 'com.apple.ContactsUI.LimitedAccessPromptView',
+};
+
+/**
+ * A {@link Flow.deviceFault} that says so when the simulator took
+ * {@link SLOW_SYSTEM_UI_LAUNCH_SECONDS} or more to give `app` a process after
+ * RunningBoard created its launch job, in `systemLog`, or hadn't given it one
+ * that long after, by the log's last line; otherwise undefined. `app` runs in
+ * a process of its own, which the app's log leaves out, so this reads the
+ * simulator's whole log for the flow.
+ *
+ * RunningBoard logs "Creating and launching job for:
+ * app<com.apple.Preferences((null))>" as it starts, and once `app` has a
+ * process, FrontBoard names it with its ID in every line about it:
+ * "[app<com.apple.Preferences>:19109] Bootstrap success!".
  *
  * On GitHub's macOS runners Settings gets its process within a tenth of a
  * second (0.06s on run 47532492711's passing app-settings.yaml), and
  * sometimes much later: over 15s on the runs in #1173, which app-settings.yaml
  * now waits 60s for. On run 47527250038 (#1232, issue #1241) it never got one:
  * RunningBoard created the job at 14:37:05 and no line named a Settings
- * process for the rest of the flow, a minute later. Whether Settings would
- * start in a new session on the same boot isn't known, so that case restarts
- * the simulator, as {@link unansweredPhotoSave} does for a daemon that stays
- * stuck.
+ * process for the rest of the flow, a minute later. The contacts share sheet
+ * started 62s late on the runs in #1212, and on run 47575288191 (#1243, issue
+ * #1251) never: no process 97s after its job. Whether it would start in a new
+ * session on the same boot isn't known, so that case restarts the simulator,
+ * as {@link unansweredPhotoSave} does for a daemon that stays stuck.
  */
-export const slowSettingsLaunch: DeviceFaultCheck = (
-  _appLog,
-  _ran,
-  systemLog = '',
-) => {
-  let asked: number | undefined;
-  let last: number | undefined;
-  for (const line of systemLog.split('\n')) {
-    const time = logLineTime(line);
-    if (time === undefined) {
-      continue;
-    }
-    last = time;
-    if (asked === undefined) {
-      if (SETTINGS_LAUNCH_JOB.test(line)) {
-        asked = time;
+const slowSystemAppLaunch = (app: SystemApp): DeviceFaultCheck => {
+  const id = app.bundleId.replaceAll('.', '\\.');
+  const job = new RegExp(`Creating and launching job for: app<${id}\\b`);
+  const started = new RegExp(`\\bapp<${id}>:\\d+`);
+  return (_appLog, _ran, systemLog = '') => {
+    let asked: number | undefined;
+    let last: number | undefined;
+    for (const line of systemLog.split('\n')) {
+      const time = logLineTime(line);
+      if (time === undefined) {
+        continue;
       }
-    } else if (SETTINGS_PROCESS.test(line)) {
-      const seconds = (time - asked) / 1000;
-      return seconds >= SLOW_SYSTEM_UI_LAUNCH_SECONDS
-        ? `the simulator took ${Math.round(seconds)}s to start Settings' process`
-        : undefined;
-    }
-  }
-  if (asked === undefined || last === undefined) {
-    return undefined;
-  }
-  const seconds = (last - asked) / 1000;
-  return seconds >= SLOW_SYSTEM_UI_LAUNCH_SECONDS
-    ? {
-        reason: `the simulator hadn't started Settings' process ${Math.round(seconds)}s after the app opened it`,
-        restart: true,
+      last = time;
+      if (asked === undefined) {
+        if (job.test(line)) {
+          asked = time;
+        }
+      } else if (started.test(line)) {
+        const seconds = (time - asked) / 1000;
+        return seconds >= SLOW_SYSTEM_UI_LAUNCH_SECONDS
+          ? `the simulator took ${Math.round(seconds)}s to start ${app.whose} process`
+          : undefined;
       }
-    : undefined;
+    }
+    if (asked === undefined || last === undefined) {
+      return undefined;
+    }
+    const seconds = (last - asked) / 1000;
+    return seconds >= SLOW_SYSTEM_UI_LAUNCH_SECONDS
+      ? {
+          reason: `the simulator hadn't started ${app.whose} process ${Math.round(seconds)}s after it was asked for`,
+          restart: true,
+        }
+      : undefined;
+  };
 };
+
+export const slowSettingsLaunch = slowSystemAppLaunch(SETTINGS);
+export const slowContactsShareSheetLaunch =
+  slowSystemAppLaunch(CONTACTS_SHARE_SHEET);
 
 /**
  * A Metal compiler the simulator hadn't started this long after the app
@@ -940,7 +966,12 @@ export const FLOWS: readonly Flow[] = [
     // Only the app's own builds: Lynx Explorer has no contacts modules. The
     // harness adds a contact to the Android emulator's empty address book.
     only: { host: 'shell' },
-    deviceFault: anyDeviceFault(slowContactsPickerLaunch, lateContactsPicker),
+    // And the share sheet after the address book prompt (issue #1251).
+    deviceFault: anyDeviceFault(
+      slowContactsPickerLaunch,
+      lateContactsPicker,
+      slowContactsShareSheetLaunch,
+    ),
   },
   {
     file: 'calendar.yaml',

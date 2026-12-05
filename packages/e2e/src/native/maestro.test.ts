@@ -17,6 +17,7 @@ import {
   silentLaunch,
   simulatorFault,
   slowContactsPickerLaunch,
+  slowContactsShareSheetLaunch,
   slowSettingsLaunch,
   splitIntoShards,
   withoutAndroidSdk,
@@ -522,7 +523,7 @@ describe('slowSettingsLaunch', () => {
     ].join('\n');
     expect(slowSettingsLaunch('', undefined, log)).toEqual({
       reason:
-        "the simulator hadn't started Settings' process 62s after the app opened it",
+        "the simulator hadn't started Settings' process 62s after it was asked for",
       restart: true,
     });
   });
@@ -553,7 +554,7 @@ describe('slowSettingsLaunch', () => {
     ].join('\n');
     expect(slowSettingsLaunch('', undefined, log)).toEqual({
       reason:
-        "the simulator hadn't started Settings' process 62s after the app opened it",
+        "the simulator hadn't started Settings' process 62s after it was asked for",
       restart: true,
     });
   });
@@ -566,6 +567,46 @@ describe('slowSettingsLaunch', () => {
 
   it("finds nothing without the simulator's log, as on Android", () => {
     expect(slowSettingsLaunch('')).toBeUndefined();
+  });
+});
+
+describe('slowContactsShareSheetLaunch', () => {
+  /**
+   * Lines from Maestro's device-simulator.log for contacts.yaml on run
+   * 47575288191 (#1243, issue #1251), with their messages cut short: the share
+   * sheet's job, and SpringBoard's last line, 97s later, with no process for
+   * the sheet in between.
+   */
+  const job =
+    '2026-12-05 22:30:01.316475+0000  localhost runningboardd[4374]: (RunningBoard) [com.apple.runningboard:job] Creating and launching job for: app<com.apple.ContactsUI.LimitedAccessPromptView()>';
+  const last =
+    '2026-12-05 22:31:38.134780+0000  localhost SpringBoard[4371]: (XCTAutomationSupport) [com.apple.dt.xctest:Default] AX element pid: 4371';
+
+  it('finds the share sheet the simulator never started on that run, and asks for a restart', () => {
+    expect(
+      slowContactsShareSheetLaunch('', undefined, [job, last].join('\n')),
+    ).toEqual({
+      reason:
+        "the simulator hadn't started the contacts share sheet's process 97s after it was asked for",
+      restart: true,
+    });
+  });
+
+  it('finds nothing when the share sheet started at once', () => {
+    const log = [
+      job,
+      '2026-12-05 22:30:01.512000+0000  localhost SpringBoard[4371]: (FrontBoard) [com.apple.FrontBoard:Process] [app<com.apple.ContactsUI.LimitedAccessPromptView>:5120] Bootstrap success!',
+      last,
+    ].join('\n');
+    expect(slowContactsShareSheetLaunch('', undefined, log)).toBeUndefined();
+  });
+
+  it("doesn't take Settings' job for the share sheet's", () => {
+    const log = [
+      '2026-12-05 22:30:01.316475+0000  localhost runningboardd[4374]: (RunningBoard) [com.apple.runningboard:job] Creating and launching job for: app<com.apple.Preferences((null))>',
+      last,
+    ].join('\n');
+    expect(slowContactsShareSheetLaunch('', undefined, log)).toBeUndefined();
   });
 });
 

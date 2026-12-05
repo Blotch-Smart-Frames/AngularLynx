@@ -1,7 +1,7 @@
 import {
   Component,
-  Injectable,
   type OnDestroy,
+  Service,
   effect,
   inject,
   input,
@@ -30,9 +30,10 @@ const rowsOf = (round: number): string[] =>
   Array.from({ length: ROWS }, (_, i) => `Row ${round}.${i + 1}`);
 
 /**
- * What the loader watches and the page shows, shared between them.
+ * What the loader watches and the page shows, shared between them. Only
+ * the page provides it, for its own loader.
  */
-@Injectable()
+@Service({ autoProvided: false })
 class OverlaysState {
   /** Counts the replacements asked for; the loader acts on each. */
   readonly requested = signal(0);

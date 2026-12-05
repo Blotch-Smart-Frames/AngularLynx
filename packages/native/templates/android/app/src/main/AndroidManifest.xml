@@ -146,6 +146,13 @@
         <!-- angular-lynx:background-location -->
 
         <!--
+          angular.json's backgroundRecording: the service that keeps
+          LynxAudioRecorder recording in the background, with its
+          notification (RecordingService.kt).
+        -->
+        <!-- angular-lynx:background-recording -->
+
+        <!--
           angular.json's permissions.locationAlways: the receiver that hears
           LynxGeolocation.watchRegion()'s areas
           (GeolocationRegionReceiver.kt).

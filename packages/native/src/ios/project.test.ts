@@ -950,6 +950,42 @@ describe('iosGenerator', () => {
     ).toContain('NSClassFromString("AngularLynxAudioRecorderModule")');
   });
 
+  it("takes the recorder's pause as the app leaves the screen out only with backgroundRecording", () => {
+    const pausesInBackground = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app({
+        permissions: { microphone: 'Records your meetings' },
+        ...options,
+      });
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      const source = readFileSync(
+        path.join(dir, IOS_AUDIO_RECORDER_SOURCE),
+        'utf8',
+      );
+      return source.includes('didEnterBackgroundNotification');
+    };
+    expect(pausesInBackground({})).toBe(true);
+    // backgroundAudio writes the same mode for the player, but the recorder
+    // still pauses.
+    expect(pausesInBackground({ backgroundAudio: true })).toBe(true);
+    expect(pausesInBackground({ backgroundRecording: true })).toBe(false);
+    const source = readFileSync(
+      path.join(dir, IOS_AUDIO_RECORDER_SOURCE),
+      'utf8',
+    );
+    expect(source).not.toMatch(
+      /^\s*\/\/ \/?angular-lynx:foreground-recording$/m,
+    );
+    // The interruption that a call brings still pauses it.
+    expect(source).toContain('AVAudioSession.interruptionNotification');
+  });
+
   it('keeps the contacts reading module and its usage description only in an app with permissions.contacts, and the picker in every app', () => {
     const generate = (options: object) => {
       rmSync(dir, { recursive: true, force: true });
@@ -1534,6 +1570,44 @@ describe('iosGenerator and the file picker', () => {
       '<key>UIBackgroundModes</key>\n<array>\n\t<string>audio</string>\n</array>',
     );
     expect(infoPlistEntries(app())).not.toContain('UIBackgroundModes');
+  });
+
+  it('records in the background with the audio mode, written once beside backgroundAudio', () => {
+    const microphone = { permissions: { microphone: 'Records your meetings' } };
+    const mode =
+      '<key>UIBackgroundModes</key>\n<array>\n\t<string>audio</string>\n</array>';
+    expect(
+      infoPlistEntries(app({ ...microphone, backgroundRecording: true })),
+    ).toContain(mode);
+    expect(
+      infoPlistEntries(
+        app({
+          ...microphone,
+          backgroundRecording: true,
+          backgroundAudio: true,
+        }),
+      ),
+    ).toContain(mode);
+    expect(infoPlistEntries(app(microphone))).not.toContain(
+      'UIBackgroundModes',
+    );
+  });
+
+  it('lets the player play in the background only with backgroundAudio, not with backgroundRecording', () => {
+    const microphone = { permissions: { microphone: 'Records your meetings' } };
+    const flag = '<key>AngularLynxBackgroundAudio</key>\n<true/>';
+    expect(infoPlistEntries(app({ backgroundAudio: true }))).toContain(flag);
+    // The recorder's audio mode mustn't keep a track playing on.
+    expect(
+      infoPlistEntries(app({ ...microphone, backgroundRecording: true })),
+    ).not.toContain('AngularLynxBackgroundAudio');
+    expect(infoPlistEntries(app())).not.toContain('AngularLynxBackgroundAudio');
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios/App/AudioPlayerModule.swift'),
+        'utf8',
+      ),
+    ).toContain('forInfoDictionaryKey: "AngularLynxBackgroundAudio"');
   });
 
   it('follows the phone in the background only with backgroundLocation, in one list with audio', () => {

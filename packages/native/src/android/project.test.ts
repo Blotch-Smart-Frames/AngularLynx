@@ -46,6 +46,8 @@ import {
   propertyValue,
   backgroundAudioEntries,
   backgroundLocationEntries,
+  backgroundRecordingEntries,
+  ANDROID_RECORDING_SERVICE_SOURCES,
   locationRegionEntries,
   ANDROID_LOCATION_REGION_RECEIVER_SOURCE,
   ANDROID_LOCATION_SERVICE_SOURCES,
@@ -1392,6 +1394,71 @@ describe('androidGenerator', () => {
     expect(without).not.toContain('FOREGROUND_SERVICE');
   });
 
+  it('keeps the recording service, its icon and its permissions only in an app with backgroundRecording', () => {
+    const manifestPath = path.join(dir, 'app/src/main/AndroidManifest.xml');
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app({
+        permissions: { microphone: 'Records your meetings' },
+        ...options,
+      });
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+    };
+
+    generate({ backgroundRecording: true });
+    for (const file of ANDROID_RECORDING_SERVICE_SOURCES) {
+      expect(existsSync(path.join(dir, file))).toBe(true);
+    }
+    const manifest = readFileSync(manifestPath, 'utf8');
+    for (const permission of [
+      'FOREGROUND_SERVICE',
+      'FOREGROUND_SERVICE_MICROPHONE',
+      'RECORD_AUDIO',
+    ]) {
+      expect(manifest).toContain(
+        `<uses-permission android:name="android.permission.${permission}" />`,
+      );
+    }
+    expect(
+      manifest.indexOf('android:name=".RecordingService"'),
+    ).toBeGreaterThan(manifest.indexOf('<application'));
+
+    // With the other background services too, FOREGROUND_SERVICE is
+    // declared once.
+    generate({
+      backgroundRecording: true,
+      backgroundAudio: true,
+      backgroundLocation: true,
+      permissions: {
+        microphone: 'Records your meetings',
+        location: 'Follows your run',
+      },
+    });
+    expect(
+      readFileSync(manifestPath, 'utf8').match(
+        /android\.permission\.FOREGROUND_SERVICE"/g,
+      ),
+    ).toHaveLength(1);
+
+    generate({});
+    for (const file of ANDROID_RECORDING_SERVICE_SOURCES) {
+      expect(existsSync(path.join(dir, file))).toBe(false);
+    }
+    const without = readFileSync(manifestPath, 'utf8');
+    expect(without).not.toContain('android:name=".RecordingService"');
+    expect(without).not.toContain('FOREGROUND_SERVICE');
+    // The recorder stays: it records while the app is on the screen.
+    expect(existsSync(path.join(dir, ANDROID_AUDIO_RECORDER_SOURCE))).toBe(
+      true,
+    );
+  });
+
   it('keeps the Always and area code, its receiver and ACCESS_BACKGROUND_LOCATION only in an app with permissions.locationAlways', () => {
     const manifestPath = path.join(dir, 'app/src/main/AndroidManifest.xml');
     const receiver = path.join(dir, ANDROID_LOCATION_REGION_RECEIVER_SOURCE);
@@ -2240,6 +2307,31 @@ describe('backgroundAudioEntries', () => {
         '    android:name=".AudioPlaybackService"',
         '    android:exported="false"',
         '    android:foregroundServiceType="mediaPlayback" />',
+      ].join('\n'),
+    );
+  });
+});
+
+describe('backgroundRecordingEntries', () => {
+  it('writes nothing for an app without backgroundRecording', () => {
+    expect(backgroundRecordingEntries(app())).toBe('');
+  });
+
+  it('declares the recording service, not exported, stopping with the task', () => {
+    expect(
+      backgroundRecordingEntries(
+        app({
+          backgroundRecording: true,
+          permissions: { microphone: 'Records your meetings' },
+        }),
+      ),
+    ).toBe(
+      [
+        '<service',
+        '    android:name=".RecordingService"',
+        '    android:exported="false"',
+        '    android:stopWithTask="true"',
+        '    android:foregroundServiceType="microphone" />',
       ].join('\n'),
     );
   });

@@ -315,6 +315,7 @@ export const iosGenerator: PlatformGenerator = {
         IOS_REQUIRED_REASONS.map(({ file }) => file).filter((file) =>
           existsSync(path.join(dir, file)),
         ),
+        app.trackingDomains,
       ),
     );
   },
@@ -435,15 +436,20 @@ const REQUIRED_REASON_CATEGORIES: readonly RequiredReasonCategory[] = [
 
 /**
  * App/PrivacyInfo.xcprivacy: the reasons for the required-reason APIs that
- * `sources` (the files of {@link IOS_REQUIRED_REASONS} the app keeps) call.
+ * `sources` (the files of {@link IOS_REQUIRED_REASONS} the app keeps) call,
+ * and the app's tracking.
  *
- * It declares no tracking, even with `permissions.tracking`: Apple requires
- * `NSPrivacyTrackingDomains` with `NSPrivacyTracking` true, and the build
- * doesn't know the domains an app tracks with. Nor does it declare collected
- * data. An app that tracks or collects data declares it in an ejected
- * project's manifest, and in App Store Connect.
+ * It declares tracking only with `trackingDomains` (the app's
+ * `trackingDomains`, which need `permissions.tracking`): Apple requires
+ * `NSPrivacyTrackingDomains` with `NSPrivacyTracking` true, and only the app
+ * knows the domains it tracks with. It declares no collected data: an app
+ * that collects data declares it in an ejected project's manifest, and in
+ * App Store Connect.
  */
-export const privacyManifest = (sources: readonly string[]): string => {
+export const privacyManifest = (
+  sources: readonly string[],
+  trackingDomains: readonly string[] = [],
+): string => {
   const kept = IOS_REQUIRED_REASONS.filter(({ file }) =>
     sources.includes(file),
   );
@@ -460,9 +466,19 @@ export const privacyManifest = (sources: readonly string[]): string => {
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
-    "<!-- Written by @blotch/angular-lynx-native on every build: the reasons for the required-reason APIs the shell's code calls. Tracking and its domains, and the data the app collects, are the app's to declare, in an ejected project. -->",
+    "<!-- Written by @blotch/angular-lynx-native on every build: the reasons for the required-reason APIs the shell's code calls, and the tracking domains from angular.json's trackingDomains. The data the app collects is the app's to declare, in an ejected project. -->",
     '<plist version="1.0">',
     '<dict>',
+    ...(trackingDomains.length > 0
+      ? [
+          '\t<key>NSPrivacyTracking</key>',
+          '\t<true/>',
+          '\t<key>NSPrivacyTrackingDomains</key>',
+          '\t<array>',
+          ...trackingDomains.map((domain) => `\t\t<string>${domain}</string>`),
+          '\t</array>',
+        ]
+      : []),
     '\t<key>NSPrivacyAccessedAPITypes</key>',
     '\t<array>',
     ...categories.flatMap(({ category, reasons }) => [

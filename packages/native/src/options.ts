@@ -207,7 +207,8 @@ export type NativeAppOptions = {
  * can't carry. A plugin isn't an Autolink library, so it has no
  * `lynx.lib.json` of its own: its sources are compiled into the app, with no
  * `build.gradle` or podspec, which Lynx's Autolink tools require of a folder
- * with one.
+ * with one. So on Android its Maven libraries are listed here too
+ * (`dependencies`, `repositories`), and the app depends on them.
  */
 export type NativePluginOptions = {
   /** The plugin's folder, relative to the project root: `native/greeter`. */
@@ -227,6 +228,20 @@ export type NativePluginOptions = {
      * Autolink library is a Gradle module with resources of its own.
      */
     readonly resDir?: string;
+    /**
+     * The Maven libraries the plugin's sources use, which the app depends
+     * on, as Gradle's `group:artifact:version` at one version:
+     * `com.squareup.retrofit2:retrofit:2.11.0`. When a plugin brings any, the shell's
+     * own Lynx, Fresco, OkHttp, SoLoader and Media3 stay at their versions,
+     * and a library that needs another fails the build.
+     */
+    readonly dependencies?: readonly string[];
+    /**
+     * The Maven repositories, as https URLs, the dependencies come from when
+     * Google's and Maven Central, which the shell has, don't have them:
+     * `https://maven.example.com/releases`.
+     */
+    readonly repositories?: readonly string[];
   };
 };
 

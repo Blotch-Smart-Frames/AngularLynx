@@ -1099,6 +1099,54 @@ describe('androidGenerator', () => {
     expect(kept).toContain('// angular-lynx:canvas');
   });
 
+  it("keeps only the calendar access code, and declares the calendar's permissions, an app's permissions ask for", () => {
+    const module = path.join(dir, ANDROID_CALENDAR_SOURCE);
+    const generate = (permissions: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app({ calendar: true, permissions });
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      const source = readFileSync(module, 'utf8');
+      const manifest = readFileSync(
+        path.join(dir, 'app/src/main/AndroidManifest.xml'),
+        'utf8',
+      );
+      return {
+        save: source.includes('fun saveEvent('),
+        read: source.includes('fun events('),
+        readsEvents: source.includes('readsEvents = true'),
+        permissions: ['READ_CALENDAR', 'WRITE_CALENDAR'].filter((name) =>
+          manifest.includes(`android.permission.${name}"`),
+        ),
+      };
+    };
+    expect(generate({})).toEqual({
+      save: false,
+      read: false,
+      readsEvents: false,
+      permissions: [],
+    });
+    expect(generate({ calendar: 'Shows your free times' })).toEqual({
+      save: true,
+      read: true,
+      readsEvents: true,
+      permissions: ['READ_CALENDAR', 'WRITE_CALENDAR'],
+    });
+    // Android's provider lets only an app that reads the calendar find one
+    // to save into.
+    expect(generate({ calendarWriteOnly: 'Saves your tickets' })).toEqual({
+      save: true,
+      read: false,
+      readsEvents: false,
+      permissions: ['READ_CALENDAR', 'WRITE_CALENDAR'],
+    });
+  });
+
   it('puts the app in share sheets, with its module and types, only in an app with shareTarget', () => {
     const module = path.join(dir, ANDROID_SHARE_TARGET_SOURCE);
     const strings = path.join(dir, 'app/src/main/res/values/share_target.xml');

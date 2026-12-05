@@ -8,6 +8,7 @@ import {
 import path from 'node:path';
 
 import {
+  leaveOutCalendarAccess,
   leaveOutWifi,
   type NativeFeatures,
   removeMarkedLines,
@@ -207,6 +208,12 @@ export const iosGenerator: PlatformGenerator = {
     // ship EventKit code it never calls.
     if (!app.calendar) {
       removeTemplateFiles(dir, [IOS_CALENDAR_SOURCE]);
+    } else {
+      leaveOutCalendarAccess(
+        path.join(dir, IOS_CALENDAR_SOURCE),
+        app.permissions,
+        { writeOnlyMarkers: true },
+      );
     }
     // Sign in with Apple's sheet goes with its entitlement (see
     // IOS_ENTITLEMENTS): an app that doesn't offer it has neither, and
@@ -925,9 +932,16 @@ export const infoPlistEntries = (
     savePhotos: DEFAULT_SAVE_PHOTOS_REASON,
     ...app.permissions,
   };
+  // Two permissions can share a key (both of the calendar's write
+  // NSCalendarsUsageDescription, which iOS 16 and earlier ask with), and a
+  // plist with a key twice is malformed: the first permission's reason
+  // stands, `calendar`'s, which asks for the more.
+  const written = new Set<string>();
   for (const [permission, reason] of Object.entries(permissions)) {
     for (const key of PERMISSION_MAP[permission as keyof typeof PERMISSION_MAP]
       .ios) {
+      if (written.has(key)) continue;
+      written.add(key);
       lines.push(`<key>${key}</key>`, `<string>${escapeXml(reason!)}</string>`);
     }
   }

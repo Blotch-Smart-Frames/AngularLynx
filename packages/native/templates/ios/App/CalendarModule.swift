@@ -16,6 +16,30 @@ import UIKit
 /// calendars. Before iOS 17 the editor needs full calendar access, which
 /// this module doesn't ask for, so it answers `unavailable` there.
 ///
+/// With angular.json's `permissions.calendar` or
+/// `permissions.calendarWriteOnly`, it reaches the person's calendars too,
+/// once they allow it:
+/// - `permission` answers `{ permission }`: `full`, `writeOnly`, `denied` or
+///   `undetermined`, without asking.
+/// - `requestPermission` takes `{ access }` (`full` or `writeOnly`), asks if
+///   the person hasn't answered, and answers `{ permission }`.
+/// - `events` takes `{ start, end }` in milliseconds, asks for full access
+///   if the app doesn't have it, and answers `{ permission, events }`, each
+///   `{ id, title, start, end, allDay, location?, notes? }`.
+/// - `saveEvent` takes an event as `addEvent` does, asks if it needs to,
+///   saves it in the default calendar for new events, and answers
+///   `{ permission, id }`.
+/// Each answers `{ error, message }` instead when it can't:
+/// `permission-denied`, `unavailable` or `failed`.
+///
+/// That code is between `// angular-lynx:calendar-access` markers, the
+/// parts for full access between `calendar-full` ones and for write-only
+/// access between `calendar-write-only` ones, which the generator takes out
+/// of an app without the permission: App Store Connect flags an app that
+/// links a calendar request without its usage description (ITMS-90683), and
+/// iOS ends one that makes it. Without them, the runtime finds no method and
+/// answers `unavailable` or `unsupported` itself.
+///
 /// The generator leaves this file out of an app whose angular.json doesn't
 /// set `calendar`, and LynxViewController registers the module by its
 /// Objective-C name only when it's there, hence the `@objc` name.
@@ -26,7 +50,17 @@ final class CalendarModule: NSObject, LynxModule, EKEventEditViewDelegate,
   static var name: String { "AngularLynxCalendar" }
 
   static var methodLookup: [String: String] {
-    ["addEvent": NSStringFromSelector(#selector(addEvent(_:callback:)))]
+    var methods = ["addEvent": NSStringFromSelector(#selector(addEvent(_:callback:)))]
+    // angular-lynx:calendar-access
+    methods["permission"] = NSStringFromSelector(#selector(permission(_:)))
+    methods["requestPermission"] = NSStringFromSelector(
+      #selector(requestPermission(_:callback:)))
+    methods["saveEvent"] = NSStringFromSelector(#selector(saveEvent(_:callback:)))
+    // /angular-lynx:calendar-access
+    // angular-lynx:calendar-full
+    methods["events"] = NSStringFromSelector(#selector(events(_:callback:)))
+    // /angular-lynx:calendar-full
+    return methods
   }
 
   /// Who to tell how the open editor closed. The editor keeps its delegate
@@ -55,23 +89,11 @@ final class CalendarModule: NSObject, LynxModule, EKEventEditViewDelegate,
 
   private func present(_ event: [String: Any], _ callback: @escaping LynxCallbackBlock) {
     guard #available(iOS 17.0, *) else {
-      callback([
-        "error": "unavailable",
-        "message":
-          "Adding an event without calendar access needs iOS 17 or later.",
-      ])
+      presentWithAccess(event, callback)
       return
     }
     guard open == nil else {
       callback(["error": "failed", "message": "The event editor is already open."])
-      return
-    }
-    guard
-      let title = event["title"] as? String,
-      let start = (event["start"] as? NSNumber)?.doubleValue,
-      let end = (event["end"] as? NSNumber)?.doubleValue
-    else {
-      callback(["error": "failed", "message": "The event needs a title, a start and an end."])
       return
     }
     guard let presenter = topViewController() else {
@@ -87,9 +109,83 @@ final class CalendarModule: NSObject, LynxModule, EKEventEditViewDelegate,
     }
     // A store with no access is all the editor needs from iOS 17: it saves
     // the event in its own process.
-    let store = EKEventStore()
+    presentEditor(event, in: EKEventStore(), over: presenter, callback)
+  }
+
+  /// iOS 15 and 16 open the editor only for an app with full calendar
+  /// access, which an app with `permissions.calendar` asks for first.
+  private func presentWithAccess(
+    _ event: [String: Any], _ callback: @escaping LynxCallbackBlock
+  ) {
+    var asking = false
+    // angular-lynx:calendar-full
+    asking = true
+    queue.async {
+      self.askFull {
+        guard Self.status() == "full" else {
+          callback([
+            "error": "permission-denied",
+            "message": "iOS 16 and earlier open the event editor only with full calendar access, which the person didn't allow.",
+          ])
+          return
+        }
+        let store = self.store
+        DispatchQueue.main.async {
+          guard self.open == nil else {
+            callback(["error": "failed", "message": "The event editor is already open."])
+            return
+          }
+          guard let presenter = self.topViewController(),
+            !presenter.isBeingPresented, !presenter.isBeingDismissed
+          else {
+            callback(["error": "failed", "message": "There's no screen to open the editor over."])
+            return
+          }
+          self.presentEditor(event, in: store, over: presenter, callback)
+        }
+      }
+    }
+    // /angular-lynx:calendar-full
+    guard !asking else { return }
+    callback([
+      "error": "unavailable",
+      "message":
+        "Adding an event on iOS 16 and earlier needs full calendar access: angular.json's permissions.calendar.",
+    ])
+  }
+
+  /// Fills the editor in with `event` and opens it over `presenter`.
+  private func presentEditor(
+    _ event: [String: Any], in store: EKEventStore, over presenter: UIViewController,
+    _ callback: @escaping LynxCallbackBlock
+  ) {
+    guard
+      let title = event["title"] as? String,
+      let start = (event["start"] as? NSNumber)?.doubleValue,
+      let end = (event["end"] as? NSNumber)?.doubleValue
+    else {
+      callback(["error": "failed", "message": "The event needs a title, a start and an end."])
+      return
+    }
     let draft = EKEvent(eventStore: store)
     draft.title = title
+    Self.fill(draft, from: event, start: start, end: end)
+
+    let editor = EKEventEditViewController()
+    editor.eventStore = store
+    editor.event = draft
+    editor.editViewDelegate = self
+    open = callback
+    presenter.present(editor, animated: true)
+    // Swiping the sheet down closes it without the delegate's answer.
+    editor.presentationController?.delegate = self
+  }
+
+  /// Sets `draft`'s times, all-day flag, location and notes from what the
+  /// runtime sends, with `start` and `end` in milliseconds.
+  private static func fill(
+    _ draft: EKEvent, from event: [String: Any], start: Double, end: Double
+  ) {
     let allDay = (event["allDay"] as? NSNumber)?.boolValue ?? false
     let startDate = Date(timeIntervalSince1970: start / 1000)
     let endDate = Date(timeIntervalSince1970: end / 1000)
@@ -107,15 +203,6 @@ final class CalendarModule: NSObject, LynxModule, EKEventEditViewDelegate,
     draft.isAllDay = allDay
     draft.location = event["location"] as? String
     draft.notes = event["notes"] as? String
-
-    let editor = EKEventEditViewController()
-    editor.eventStore = store
-    editor.event = draft
-    editor.editViewDelegate = self
-    open = callback
-    presenter.present(editor, animated: true)
-    // Swiping the sheet down closes it without the delegate's answer.
-    editor.presentationController?.delegate = self
   }
 
   func eventEditViewController(
@@ -142,6 +229,223 @@ final class CalendarModule: NSObject, LynxModule, EKEventEditViewDelegate,
     open = nil
     callback(["result": result])
   }
+
+  // angular-lynx:calendar-access
+  /// The calendar's work runs here, in order, off the main thread: EventKit
+  /// reads and saves synchronously.
+  private let queue = DispatchQueue(label: "dev.angularlynx.calendar")
+
+  /// The store the module reads and saves with. Made again once the person
+  /// allows access: a store made before can miss the calendars.
+  private lazy var store = EKEventStore()
+
+  /// What the app may do with the calendars, as the runtime names it.
+  private static func status() -> String {
+    switch EKEventStore.authorizationStatus(for: .event) {
+    case .notDetermined: return "undetermined"
+    case .denied, .restricted: return "denied"
+    default:
+      if #available(iOS 17.0, *) {
+        if EKEventStore.authorizationStatus(for: .event) == .writeOnly { return "writeOnly" }
+      }
+      // .fullAccess, and .authorized before iOS 17.
+      return "full"
+    }
+  }
+
+  @objc func permission(_ callback: @escaping LynxCallbackBlock) {
+    callback(["permission": Self.status()])
+  }
+
+  /// Asks for `{ access }` (`full` or `writeOnly`) if the person hasn't
+  /// answered, and answers with the permission.
+  @objc func requestPermission(_ options: [String: Any], callback: @escaping LynxCallbackBlock) {
+    let access = options["access"] as? String ?? "full"
+    queue.async {
+      self.ask(access) { problem in
+        callback(problem ?? ["permission": Self.status()])
+      }
+    }
+  }
+
+  /// Saves `event` in the default calendar for new events, asking first if
+  /// the app may neither read nor save events.
+  @objc func saveEvent(_ event: [String: Any], callback: @escaping LynxCallbackBlock) {
+    queue.async {
+      // Write-only access, where the app has its usage description, is the
+      // least the person can give; ask() asks for full access otherwise.
+      self.ask("writeOnly") { problem in
+        if let problem {
+          callback(problem)
+          return
+        }
+        let permission = Self.status()
+        guard permission == "full" || permission == "writeOnly" else {
+          callback([
+            "error": "permission-denied",
+            "message": "The person didn't allow the app to add events to their calendar.",
+          ])
+          return
+        }
+        guard let calendar = self.store.defaultCalendarForNewEvents else {
+          callback(["error": "failed", "message": "There's no calendar to save the event in."])
+          return
+        }
+        guard let saved = Self.event(from: event, in: self.store) else {
+          callback(["error": "failed", "message": "The event needs a title, a start and an end."])
+          return
+        }
+        saved.calendar = calendar
+        do {
+          try self.store.save(saved, span: .thisEvent, commit: true)
+        } catch {
+          callback(["error": "failed", "message": error.localizedDescription])
+          return
+        }
+        callback(["permission": permission, "id": saved.eventIdentifier ?? ""])
+      }
+    }
+  }
+
+  /// Asks for `access` when the person can still be asked for it, then calls
+  /// `done` on the queue with nil, or with the answer for access the app
+  /// can't ask for.
+  private func ask(_ access: String, _ done: @escaping ([String: Any]?) -> Void) {
+    var asker: ((@escaping () -> Void) -> Void)?
+    // angular-lynx:calendar-full
+    // An app that reads events asks for full access whatever it's for.
+    asker = askFull
+    // /angular-lynx:calendar-full
+    // angular-lynx:calendar-write-only
+    if access == "writeOnly" { asker = askWriteOnly }
+    // /angular-lynx:calendar-write-only
+    guard let asker else {
+      done([
+        "error": "unavailable",
+        "message": "Full calendar access needs angular.json's permissions.calendar.",
+      ])
+      return
+    }
+    asker { done(nil) }
+  }
+
+  /// Calls `done` on the queue once the person has answered, and the store
+  /// sees what they chose.
+  private func answered(_ done: @escaping () -> Void) -> (Bool, Error?) -> Void {
+    return { _, _ in
+      self.queue.async {
+        self.store = EKEventStore()
+        done()
+      }
+    }
+  }
+
+  /// Builds an event from what the runtime sends: `{ title, start, end,
+  /// allDay, location?, notes? }`, with the times in milliseconds.
+  private static func event(from event: [String: Any], in store: EKEventStore) -> EKEvent? {
+    guard
+      let title = event["title"] as? String,
+      let start = (event["start"] as? NSNumber)?.doubleValue,
+      let end = (event["end"] as? NSNumber)?.doubleValue
+    else { return nil }
+    let saved = EKEvent(eventStore: store)
+    saved.title = title
+    fill(saved, from: event, start: start, end: end)
+    return saved
+  }
+  // /angular-lynx:calendar-access
+
+  // angular-lynx:calendar-write-only
+  private func askWriteOnly(_ done: @escaping () -> Void) {
+    // iOS shows its prompt only once; after that the answer stands.
+    guard EKEventStore.authorizationStatus(for: .event) == .notDetermined else {
+      done()
+      return
+    }
+    if #available(iOS 17.0, *) {
+      store.requestWriteOnlyAccessToEvents(completion: answered(done))
+    } else {
+      store.requestAccess(to: .event, completion: answered(done))
+    }
+  }
+  // /angular-lynx:calendar-write-only
+
+  // angular-lynx:calendar-full
+  private func askFull(_ done: @escaping () -> Void) {
+    // iOS 17 asks an app with write-only access again, for full access,
+    // once; otherwise it shows its prompt only while the person hasn't
+    // answered.
+    let status = Self.status()
+    guard status == "undetermined" || status == "writeOnly" else {
+      done()
+      return
+    }
+    if #available(iOS 17.0, *) {
+      store.requestFullAccessToEvents(completion: answered(done))
+    } else {
+      store.requestAccess(to: .event, completion: answered(done))
+    }
+  }
+
+  /// Reads the events between `{ start, end }`, asking for full access first
+  /// if the app doesn't have it.
+  @objc func events(_ range: [String: Any], callback: @escaping LynxCallbackBlock) {
+    guard
+      let start = (range["start"] as? NSNumber)?.doubleValue,
+      let end = (range["end"] as? NSNumber)?.doubleValue
+    else {
+      callback(["error": "failed", "message": "The range needs a start and an end."])
+      return
+    }
+    queue.async {
+      self.askFull {
+        let permission = Self.status()
+        guard permission == "full" else {
+          callback([
+            "error": "permission-denied",
+            "message": "The person didn't allow the app to read their calendar.",
+          ])
+          return
+        }
+        callback(["permission": permission, "events": self.read(from: start, to: end)])
+      }
+    }
+  }
+
+  /// Every event between `start` and `end` (milliseconds), each occurrence
+  /// of a repeating one, from every calendar. EventKit matches only four
+  /// years at a time, so a longer range is read in four-year parts; an
+  /// event across a part's end is found in both and kept once.
+  private func read(from start: Double, to end: Double) -> [[String: Any]] {
+    let span = 4.0 * 365 * 24 * 60 * 60
+    var from = Date(timeIntervalSince1970: start / 1000)
+    let until = Date(timeIntervalSince1970: end / 1000)
+    var seen = Set<String>()
+    var found: [[String: Any]] = []
+    repeat {
+      let to = min(from.addingTimeInterval(span), until)
+      let predicate = store.predicateForEvents(withStart: from, end: to, calendars: nil)
+      for event in store.events(matching: predicate) {
+        let id = event.eventIdentifier ?? ""
+        guard seen.insert("\(id) \(event.startDate.timeIntervalSince1970)").inserted else {
+          continue
+        }
+        var answer: [String: Any] = [
+          "id": id,
+          "title": event.title ?? "",
+          "start": event.startDate.timeIntervalSince1970 * 1000,
+          "end": event.endDate.timeIntervalSince1970 * 1000,
+          "allDay": event.isAllDay,
+        ]
+        if let location = event.location, !location.isEmpty { answer["location"] = location }
+        if let notes = event.notes, !notes.isEmpty { answer["notes"] = notes }
+        found.append(answer)
+      }
+      from = to
+    } while from < until
+    return found
+  }
+  // /angular-lynx:calendar-full
 
   /// The view controller on top, which the editor opens over.
   private func topViewController() -> UIViewController? {

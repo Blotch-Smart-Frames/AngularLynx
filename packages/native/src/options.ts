@@ -68,6 +68,11 @@ export type NativeAppOptions = {
    * iOS 17 and later, and the calendar app's on Android. Neither needs a
    * calendar permission. Off by default, which leaves the native module out
    * of both apps.
+   *
+   * With `permissions.calendar` too, the app can also read the person's
+   * events and save events without the editor (`LynxCalendar.events()` and
+   * `saveEvent()`), and with `permissions.calendarWriteOnly`, only save
+   * them.
    */
   readonly calendar?: boolean;
   /**
@@ -353,6 +358,8 @@ export type Permission =
   | 'photos'
   | 'savePhotos'
   | 'contacts'
+  | 'calendar'
+  | 'calendarWriteOnly'
   | 'notifications'
   | 'localNetwork'
   | 'biometrics'
@@ -602,6 +609,8 @@ const PERMISSIONS: readonly Permission[] = [
   'photos',
   'savePhotos',
   'contacts',
+  'calendar',
+  'calendarWriteOnly',
   'notifications',
   'localNetwork',
   'biometrics',
@@ -746,6 +755,16 @@ export const resolveAppOptions = (
     throw new NativeConfigError(
       'backgroundLocation needs permissions.location too: a watch that goes on in the background is a LynxGeolocation watch, which asks for the location while the app is in use. Add the reason iOS shows, e.g. "permissions": { "location": "Follows your run on the map" }.',
     );
+  }
+  // The calendar's permissions are for LynxCalendar's module, which only
+  // `calendar` keeps: without it they'd ship a usage description, and on
+  // Android a permission, that no code uses, which App Review asks about.
+  for (const permission of ['calendar', 'calendarWriteOnly'] as const) {
+    if (permissions[permission] && !calendar) {
+      throw new NativeConfigError(
+        `permissions.${permission} needs "calendar": true too: LynxCalendar's module, which reads and saves the events, is only in an app that turns it on.`,
+      );
+    }
   }
   if (permissions.locationAlways && !permissions.location) {
     throw new NativeConfigError(

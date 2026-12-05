@@ -293,6 +293,14 @@
           "type": "string",
           "description": "Why the app reads the address book with LynxContacts.getAll(): iOS shows it the first time the app asks (NSContactsUsageDescription), and Android declares READ_CONTACTS, which it asks for with its own message. LynxContacts.pick() needs no permission. Without it, the app has no module that reads the address book."
         },
+        "calendar": {
+          "type": "string",
+          "description": "Why the app reads the person's events and saves events with LynxCalendar.events() and saveEvent(): iOS shows it when the app asks for full calendar access (NSCalendarsFullAccessUsageDescription, and NSCalendarsUsageDescription before iOS 17), and Android declares READ_CALENDAR and WRITE_CALENDAR, which it asks for with its own message. Needs \"calendar\": true. Without it or calendarWriteOnly, the app has no calendar access code; addEvent()'s editor needs neither."
+        },
+        "calendarWriteOnly": {
+          "type": "string",
+          "description": "Why the app saves events with LynxCalendar.saveEvent(), without reading any: iOS 17 and later show it when the app asks for write-only calendar access (NSCalendarsWriteOnlyAccessUsageDescription; earlier versions ask for full access with NSCalendarsUsageDescription). Android has one calendar permission prompt, and declares READ_CALENDAR and WRITE_CALENDAR, since its calendar provider lets only an app that reads it find a calendar to save into; the app still can't read events. Needs \"calendar\": true."
+        },
         "localNetwork": {
           "type": "string",
           "description": "Why the app connects to devices or servers on the local network: iOS asks the first time it does. Android needs no permission."
@@ -336,7 +344,7 @@
     "calendar": {
       "type": "boolean",
       "default": false,
-      "description": "Whether the app adds events to the person's calendar with LynxCalendar, through the system's event editor (EventKitUI's on iOS 17 and later, the calendar app's on Android), which needs no calendar permission. false leaves the native module out of both apps."
+      "description": "Whether the app adds events to the person's calendar with LynxCalendar, through the system's event editor (EventKitUI's on iOS 17 and later, the calendar app's on Android), which needs no calendar permission. false leaves the native module out of both apps. With permissions.calendar or permissions.calendarWriteOnly too, LynxCalendar also reads events or saves them without the editor."
     },
     "signInWithApple": {
       "type": "boolean",

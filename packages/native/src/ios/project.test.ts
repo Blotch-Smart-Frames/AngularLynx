@@ -773,6 +773,78 @@ describe('iosGenerator', () => {
     ).toContain('NSClassFromString("AngularLynxTrackingModule")');
   });
 
+  it("keeps only the calendar access code an app's calendar permissions ask for", () => {
+    const generate = (permissions: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app({ calendar: true, permissions });
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      const source = readFileSync(path.join(dir, IOS_CALENDAR_SOURCE), 'utf8');
+      return {
+        save: source.includes('func saveEvent('),
+        read: source.includes('func events('),
+        full: source.includes('requestFullAccessToEvents'),
+        writeOnly: source.includes('requestWriteOnlyAccessToEvents'),
+      };
+    };
+    const none = { save: false, read: false, full: false, writeOnly: false };
+    expect(generate({})).toEqual(none);
+    expect(generate({ calendar: 'Shows your free times' })).toEqual({
+      ...none,
+      save: true,
+      read: true,
+      full: true,
+    });
+    expect(generate({ calendarWriteOnly: 'Saves your tickets' })).toEqual({
+      ...none,
+      save: true,
+      writeOnly: true,
+    });
+    expect(
+      generate({
+        calendar: 'Shows your free times',
+        calendarWriteOnly: 'Saves your tickets',
+      }),
+    ).toEqual({
+      save: true,
+      read: true,
+      full: true,
+      writeOnly: true,
+    });
+  });
+
+  it("writes each calendar permission's usage descriptions, sharing iOS 16's once", () => {
+    const entries = (permissions: object) =>
+      infoPlistEntries(app({ calendar: true, permissions }));
+    const full = entries({ calendar: 'Shows your free times' });
+    expect(full).toContain(
+      '<key>NSCalendarsFullAccessUsageDescription</key>\n<string>Shows your free times</string>',
+    );
+    expect(full).toContain(
+      '<key>NSCalendarsUsageDescription</key>\n<string>Shows your free times</string>',
+    );
+    expect(full).not.toContain('NSCalendarsWriteOnlyAccessUsageDescription');
+
+    const both = entries({
+      calendar: 'Shows your free times',
+      calendarWriteOnly: 'Saves your tickets',
+    });
+    expect(both).toContain(
+      '<key>NSCalendarsWriteOnlyAccessUsageDescription</key>\n<string>Saves your tickets</string>',
+    );
+    expect(both.match(/<key>NSCalendarsUsageDescription<\/key>/g)).toHaveLength(
+      1,
+    );
+    expect(both).toContain(
+      '<key>NSCalendarsUsageDescription</key>\n<string>Shows your free times</string>',
+    );
+  });
+
   it('keeps the calendar module only in an app with calendar', () => {
     const generate = (options: object) => {
       rmSync(dir, { recursive: true, force: true });

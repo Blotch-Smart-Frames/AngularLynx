@@ -1,6 +1,6 @@
 # Contact and calendar fakes
 
-Pick a contact, fill the address book or answer the calendar's event editor in a unit test. `import { answerContactPicker, addContact, answerCalendarSheet } from '@blotch/angular-lynx-testing-library';`
+Pick a contact, fill the address book, answer the calendar's event editor or fill the calendar in a unit test. `import { answerContactPicker, addContact, answerCalendarSheet, setCalendarEvents } from '@blotch/angular-lynx-testing-library';`
 
 ## Contacts
 
@@ -88,7 +88,7 @@ Sets what the person answered.
 
 ## Calendar
 
-Fakes the event editor [`LynxCalendar.addEvent()`](/api/angular-lynx/media/calendar) opens. Until a spec answers it, the editor stays open.
+Fakes the event editor [`LynxCalendar.addEvent()`](/api/angular-lynx/media/calendar) opens, and the person's calendar its `events()` and `saveEvent()` reach. Until a spec answers the editor, it stays open.
 
 ### `calendarEvents()`
 
@@ -139,6 +139,62 @@ await waitForUpdate();
 expect(screen.getByText('Email me the booking')).toBeInTheDocument();
 ```
 
+### `setCalendarPermission()`
+
+```typescript
+function setCalendarPermission(permission: FakeCalendarPermission): void;
+```
+
+Sets what the app may do with the calendar, as if the person had answered the prompt or changed it in Settings. It's what `permission` reads, and what `events()`, `saveEvent()` and `requestPermission()` find.
+
+- **Each test starts `undetermined`,** where the person allows what the app asks for: `requestPermission()` the access it names, and `events()` and `saveEvent()` full access.
+- **`writeOnly` asking for `full` gets it,** as iOS 17 asks again. To have the person refuse, set `denied`.
+- **`unsupported`** is an app without either calendar permission: `events()` and `saveEvent()` reject with `unavailable`.
+- **Set it before rendering.** `permission` reads it at startup, and each time the app comes back.
+
+### `setCalendarEvents()`
+
+```typescript
+function setCalendarEvents(events: readonly FakeCalendarEvent[]): void;
+```
+
+Fills the person's calendar with `events`, in place of what it held. `events()` resolves with those that overlap its range. Each test starts with none.
+
+Each has `title`, `start` and `end`, and may have `id`, `allDay`, `location` and `notes`. One without an `id` gets one: `event-1` for the first, and so on.
+
+```typescript
+setCalendarPermission('full');
+setCalendarEvents([
+  {
+    title: 'Dentist',
+    start: new Date(2026, 11, 7, 9),
+    end: new Date(2026, 11, 7, 10),
+  },
+]);
+await render(FreeSlots);
+fireEvent.tap(screen.getByText('Check my calendar'));
+await waitForUpdate();
+
+expect(screen.getByText('1 events tomorrow')).toBeInTheDocument();
+```
+
+### `savedCalendarEvents()`
+
+```typescript
+function savedCalendarEvents(): readonly FakeSavedCalendarEvent[];
+```
+
+The events the app saved with `saveEvent()` in this test, oldest first, each with the `id` `saveEvent()` resolved with. They're in the calendar too, for `events()`. Each test starts with none.
+
+```typescript
+fireEvent.tap(screen.getByText('Save the ticket'));
+await waitForUpdate();
+
+expect(savedCalendarEvents()).toEqual([
+  expect.objectContaining({ title: 'Concert' }),
+]);
+```
+
 ## Types
 
 | Type                         | Description                                                 |
@@ -151,6 +207,9 @@ expect(screen.getByText('Email me the booking')).toBeInTheDocument();
 | `CalendarSheetEvent`         | One of `calendarEvents()`                                   |
 | `CalendarSheetAnswer`        | What `answerCalendarSheet()` takes                          |
 | `CalendarSheetFailure`       | The codes `failCalendarSheet()` takes                       |
+| `FakeCalendarPermission`     | What `setCalendarPermission()` takes                        |
+| `FakeCalendarEvent`          | One of the events `setCalendarEvents()` takes               |
+| `FakeSavedCalendarEvent`     | One of `savedCalendarEvents()`                              |
 
 ## Related
 

@@ -1,6 +1,17 @@
+// @vitest-environment jsdom
 import '@angular/compiler';
-import { Injector } from '@angular/core';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  ErrorHandler,
+  provideZonelessChangeDetection,
+  signal,
+} from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import {
+  BrowserTestingModule,
+  platformBrowserTesting,
+} from '@angular/platform-browser/testing';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { LynxAppState } from '../app-state/app-state';
 import {
   CalendarError,
   type CalendarErrorCode,
@@ -18,8 +29,40 @@ type Done = (result: {
   message?: string;
 }) => void;
 
-const createCalendar = () =>
-  Injector.create({ providers: [LynxCalendar] }).get(LynxCalendar);
+const active = signal(true);
+
+/**
+ * A new service, in a fresh injector: each reads the permission as it's
+ * made, as an app's does.
+ */
+const createCalendar = () => {
+  TestBed.resetTestingModule();
+  TestBed.configureTestingModule({
+    providers: [
+      provideZonelessChangeDetection(),
+      { provide: LynxAppState, useValue: { active } },
+      { provide: ErrorHandler, useValue: { handleError: () => {} } },
+    ],
+  });
+  const calendar = TestBed.inject(LynxCalendar);
+  TestBed.tick();
+  return calendar;
+};
+
+/**
+ * Lets the calls to the background thread, and what follows them, settle.
+ */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+beforeAll(() => {
+  TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
+});
+
+afterEach(() => {
+  TestBed.resetTestingModule();
+  active.set(true);
+  vi.unstubAllGlobals();
+});
 
 const dinner: CalendarEvent = {
   title: "Dinner at Luigi's",
@@ -176,6 +219,330 @@ describe('LynxCalendar', () => {
       new TypeError(text),
     );
     expect(addEvent).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Stands in for the shells' module with calendar access: each method calls
+ * back at once with what `answers` holds for it.
+ */
+const stubAccess = (answers: Record<string, unknown> = {}) => {
+  const answer =
+    (method: string, fallback: unknown) =>
+    (...args: unknown[]) =>
+      (args.at(-1) as (value: unknown) => void)(
+        method in answers ? answers[method] : fallback,
+      );
+  const module = {
+    addEvent: vi.fn(answer('addEvent', { result: 'saved' })),
+    permission: vi.fn(answer('permission', { permission: 'undetermined' })),
+    requestPermission: vi.fn(
+      answer('requestPermission', { permission: 'full' }),
+    ),
+    events: vi.fn(answer('events', { permission: 'full', events: [] })),
+    saveEvent: vi.fn(answer('saveEvent', { permission: 'full', id: 'e1' })),
+  };
+  vi.stubGlobal('NativeModules', { AngularLynxCalendar: module });
+  return module;
+};
+
+describe('LynxCalendar.permission', () => {
+  it('reads the permission as the service is made, and again as the app comes back', async () => {
+    const module = stubAccess({ permission: { permission: 'writeOnly' } });
+    const calendar = createCalendar();
+    await settle();
+    expect(calendar.permission()).toBe('writeOnly');
+
+    module.permission.mockImplementation((done: (value: unknown) => void) =>
+      done({ permission: 'denied' }),
+    );
+    active.set(false);
+    TestBed.tick();
+    active.set(true);
+    TestBed.tick();
+    await settle();
+    expect(calendar.permission()).toBe('denied');
+  });
+
+  it("is unsupported without the module, and calls a permission it doesn't know denied", async () => {
+    vi.stubGlobal('NativeModules', {});
+    const calendar = createCalendar();
+    await settle();
+    expect(calendar.permission()).toBe('unsupported');
+
+    stubAccess({ permission: { permission: 'maybe' } });
+    const other = createCalendar();
+    await settle();
+    expect(other.permission()).toBe('denied');
+
+    // A module that can't say is as good as none.
+    stubAccess({ permission: { error: 'failed' } });
+    const failing = createCalendar();
+    await settle();
+    expect(failing.permission()).toBe('unsupported');
+  });
+
+  it('is unsupported in the web preview', async () => {
+    stubPage();
+    const calendar = createCalendar();
+    await settle();
+    expect(calendar.permission()).toBe('unsupported');
+  });
+
+  it("isn't overwritten by a read that started before an answer", async () => {
+    let answerRead: ((value: unknown) => void) | undefined;
+    const module = stubAccess({ requestPermission: { permission: 'full' } });
+    module.permission.mockImplementation((done: (value: unknown) => void) => {
+      answerRead = done;
+    });
+    const calendar = createCalendar();
+    await settle();
+    await expect(calendar.requestPermission('full')).resolves.toBe('full');
+    answerRead!({ permission: 'undetermined' });
+    await settle();
+    expect(calendar.permission()).toBe('full');
+  });
+});
+
+describe('LynxCalendar.requestPermission', () => {
+  it('asks for the access, and resolves with the permission after', async () => {
+    const module = stubAccess({
+      requestPermission: { permission: 'writeOnly' },
+    });
+    const calendar = createCalendar();
+    await expect(calendar.requestPermission('writeOnly')).resolves.toBe(
+      'writeOnly',
+    );
+    expect(module.requestPermission.mock.calls[0]![0]).toEqual({
+      access: 'writeOnly',
+    });
+    expect(calendar.permission()).toBe('writeOnly');
+  });
+
+  it('resolves unsupported without the module, and in the web preview', async () => {
+    vi.stubGlobal('NativeModules', {});
+    await expect(createCalendar().requestPermission('full')).resolves.toBe(
+      'unsupported',
+    );
+    stubPage();
+    await expect(createCalendar().requestPermission('full')).resolves.toBe(
+      'unsupported',
+    );
+  });
+
+  it("rejects with the module's error, and reads the permission again", async () => {
+    const module = stubAccess({
+      permission: { permission: 'writeOnly' },
+      requestPermission: {
+        error: 'unavailable',
+        message: 'Full calendar access needs permissions.calendar.',
+      },
+    });
+    const calendar = createCalendar();
+    const { code, message } = await rejection(
+      calendar.requestPermission('full'),
+    );
+    expect(code).toBe('unavailable');
+    expect(message).toBe('Full calendar access needs permissions.calendar.');
+    expect(module.permission).toHaveBeenCalledTimes(2);
+    expect(calendar.permission()).toBe('writeOnly');
+  });
+
+  it("throws a TypeError for access it doesn't know", async () => {
+    const module = stubAccess();
+    await expect(
+      createCalendar().requestPermission('read' as never),
+    ).rejects.toThrow(
+      new TypeError(
+        "read isn't calendar access to ask for: use full or writeOnly.",
+      ),
+    );
+    expect(module.requestPermission).not.toHaveBeenCalled();
+  });
+});
+
+describe('LynxCalendar.events', () => {
+  const range = {
+    start: new Date(Date.UTC(2026, 11, 24)),
+    end: new Date(Date.UTC(2026, 11, 25)),
+  };
+
+  it('reads the range in milliseconds, and resolves with the events sorted by start, with their dates', async () => {
+    const module = stubAccess({
+      events: {
+        permission: 'full',
+        events: [
+          {
+            id: 'b',
+            title: 'Dinner',
+            start: Date.UTC(2026, 11, 24, 18),
+            end: Date.UTC(2026, 11, 24, 20),
+            allDay: false,
+            location: "Luigi's",
+            notes: '',
+          },
+          {
+            id: 'a',
+            start: Date.UTC(2026, 11, 24),
+            end: Date.UTC(2026, 11, 24),
+            allDay: true,
+            notes: 'Office closed',
+          },
+          { id: 'no times' },
+          { title: 'no id', start: 0, end: 0 },
+        ],
+      },
+    });
+    const calendar = createCalendar();
+    await expect(calendar.events(range)).resolves.toEqual([
+      {
+        id: 'a',
+        title: '',
+        start: new Date(Date.UTC(2026, 11, 24)),
+        end: new Date(Date.UTC(2026, 11, 24)),
+        allDay: true,
+        notes: 'Office closed',
+      },
+      {
+        id: 'b',
+        title: 'Dinner',
+        start: new Date(Date.UTC(2026, 11, 24, 18)),
+        end: new Date(Date.UTC(2026, 11, 24, 20)),
+        allDay: false,
+        location: "Luigi's",
+      },
+    ]);
+    expect(module.events.mock.calls[0]![0]).toEqual({
+      start: range.start.getTime(),
+      end: range.end.getTime(),
+    });
+    expect(calendar.permission()).toBe('full');
+  });
+
+  it('resolves with none when the module sends no list', async () => {
+    stubAccess({ events: { permission: 'full' } });
+    await expect(createCalendar().events(range)).resolves.toEqual([]);
+  });
+
+  it('rejects with permission-denied, keeping the permission the module reads', async () => {
+    stubAccess({
+      permission: { permission: 'writeOnly' },
+      events: { error: 'permission-denied' },
+    });
+    const calendar = createCalendar();
+    const { code, message } = await rejection(calendar.events(range));
+    expect(code).toBe('permission-denied');
+    expect(message).toBe("The person didn't allow the app the calendar.");
+    expect(calendar.permission()).toBe('writeOnly');
+  });
+
+  it('rejects with unavailable without the module, or without its events method, and in the web preview', async () => {
+    vi.stubGlobal('NativeModules', {});
+    const calendar = createCalendar();
+    const { code, message } = await rejection(calendar.events(range));
+    expect(code).toBe('unavailable');
+    expect(message).toContain('permissions.calendar');
+    expect(calendar.permission()).toBe('unsupported');
+
+    // An app with only permissions.calendarWriteOnly.
+    const { events: _, ...writeOnly } = stubAccess({
+      permission: { permission: 'writeOnly' },
+    });
+    vi.stubGlobal('NativeModules', { AngularLynxCalendar: writeOnly });
+    const other = createCalendar();
+    expect((await rejection(other.events(range))).code).toBe('unavailable');
+    expect(other.permission()).toBe('writeOnly');
+
+    stubPage();
+    expect((await rejection(createCalendar().events(range))).code).toBe(
+      'unavailable',
+    );
+  });
+
+  it.each([
+    [
+      { ...range, start: new Date(Number.NaN) },
+      "A range's start must be a valid Date.",
+    ],
+    [{ ...range, end: 0 as never }, "A range's end must be a valid Date."],
+    [
+      { start: range.end, end: range.start },
+      "A range can't end before it starts.",
+    ],
+  ])('throws a TypeError before asking anything: %#', async (bad, text) => {
+    const module = stubAccess();
+    await expect(createCalendar().events(bad)).rejects.toThrow(
+      new TypeError(text),
+    );
+    expect(module.events).not.toHaveBeenCalled();
+  });
+});
+
+describe('LynxCalendar.saveEvent', () => {
+  it('sends the event as addEvent does, and resolves with its id', async () => {
+    const module = stubAccess({
+      saveEvent: { permission: 'writeOnly', id: 'saved-1' },
+    });
+    const calendar = createCalendar();
+    await expect(calendar.saveEvent(dinner)).resolves.toBe('saved-1');
+    expect(module.saveEvent.mock.calls[0]![0]).toEqual({
+      title: "Dinner at Luigi's",
+      start: dinner.start.getTime(),
+      end: dinner.end.getTime(),
+      allDay: false,
+      location: '1 Main St, Springfield',
+      notes: 'Booking ABC123',
+    });
+    expect(calendar.permission()).toBe('writeOnly');
+  });
+
+  it('reads the permission again when the module sends none', async () => {
+    const module = stubAccess({
+      permission: { permission: 'full' },
+      saveEvent: { id: 'saved-1' },
+    });
+    const calendar = createCalendar();
+    await calendar.saveEvent(dinner);
+    await settle();
+    expect(module.permission).toHaveBeenCalledTimes(2);
+    expect(calendar.permission()).toBe('full');
+  });
+
+  it("rejects with failed when the module sends no id, or with the module's error", async () => {
+    stubAccess({ saveEvent: { permission: 'full' } });
+    expect(await rejection(createCalendar().saveEvent(dinner))).toEqual({
+      code: 'failed',
+      message: "The calendar didn't save the event.",
+    });
+    stubAccess({ saveEvent: { error: 'failed' } });
+    expect(await rejection(createCalendar().saveEvent(dinner))).toEqual({
+      code: 'failed',
+      message: "The calendar couldn't read or save the event.",
+    });
+    stubAccess({ saveEvent: { error: 'permission-denied', message: 'No.' } });
+    expect(await rejection(createCalendar().saveEvent(dinner))).toEqual({
+      code: 'permission-denied',
+      message: 'No.',
+    });
+  });
+
+  it('rejects with unavailable without the module, and in the web preview', async () => {
+    vi.stubGlobal('NativeModules', {});
+    expect((await rejection(createCalendar().saveEvent(dinner))).code).toBe(
+      'unavailable',
+    );
+    stubPage();
+    expect((await rejection(createCalendar().saveEvent(dinner))).code).toBe(
+      'unavailable',
+    );
+  });
+
+  it("throws a TypeError for an event the calendar can't take", async () => {
+    const module = stubAccess();
+    await expect(
+      createCalendar().saveEvent({ ...dinner, title: '' }),
+    ).rejects.toThrow(new TypeError('An event needs a title.'));
+    expect(module.saveEvent).not.toHaveBeenCalled();
   });
 });
 

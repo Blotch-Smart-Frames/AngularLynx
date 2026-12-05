@@ -27,22 +27,112 @@ type SentEvent = {
   readonly notes?: string;
 };
 
-/** How the editor closes, as the shells' module calls back. */
+/**
+ * What the app may do with the calendars, as `LynxCalendar.permission`
+ * names it.
+ */
+export type FakeCalendarPermission =
+  | 'full'
+  | 'writeOnly'
+  | 'denied'
+  | 'undetermined'
+  | 'unsupported';
+
+/**
+ * An event in the person's calendar, for {@link setCalendarEvents}. Without
+ * an `id`, it gets one, `event-1` for the first and so on.
+ */
+export type FakeCalendarEvent = {
+  readonly id?: string;
+  readonly title: string;
+  readonly start: Date;
+  readonly end: Date;
+  readonly allDay?: boolean;
+  readonly location?: string;
+  readonly notes?: string;
+};
+
+/**
+ * An event the app saved with `LynxCalendar.saveEvent()`, with the id it
+ * resolved with.
+ */
+export type FakeSavedCalendarEvent = CalendarSheetEvent & {
+  readonly id: string;
+};
+
+/** How the editor closes, or the calendar answers, as the shells' module calls back. */
 type Answer =
   | { readonly result: CalendarSheetAnswer }
-  | { readonly error: string; readonly message?: string };
+  | { readonly error: string; readonly message?: string }
+  | Record<string, unknown>;
 
 type Done = (answer: Answer) => void;
 
 type FakeCalendarModule = {
   /** Every event the app opened the editor with, in this test. */
-  readonly events: CalendarSheetEvent[];
+  readonly sheetEvents: CalendarSheetEvent[];
   /** Answers given before the editor opened, for the next ones in turn. */
   readonly queued: Answer[];
   /** The open editor's callback, until it's answered. */
   open: Done | undefined;
+  /** What the app may do with the calendars. */
+  access: FakeCalendarPermission;
+  /** The person's events, those the app saved included. */
+  calendar: FakeSavedCalendarEvent[];
+  /** The events the app saved, in this test. */
+  readonly saved: FakeSavedCalendarEvent[];
+  /** The ids given so far, for the next `event-<n>`. */
+  ids: number;
   addEvent(event: SentEvent, done: Done): void;
+  permission(done: Done): void;
+  requestPermission(
+    options: { readonly access: 'full' | 'writeOnly' },
+    done: Done,
+  ): void;
+  events(
+    range: { readonly start: number; readonly end: number },
+    done: Done,
+  ): void;
+  saveEvent(event: SentEvent, done: Done): void;
 };
+
+/**
+ * The person allows what the app asks for, as the fake's prompt does.
+ */
+const allow = (
+  module: FakeCalendarModule,
+  access: 'full' | 'writeOnly',
+): void => {
+  if (module.access === 'undetermined') module.access = access;
+  // iOS 17 asks an app with write-only access again for full access.
+  else if (module.access === 'writeOnly' && access === 'full') {
+    module.access = 'full';
+  }
+};
+
+const UNSUPPORTED = {
+  error: 'unavailable',
+  message:
+    "The fake calendar is set to 'unsupported', as an app without a calendar permission.",
+};
+
+const DENIED = {
+  error: 'permission-denied',
+  message: "The person didn't allow the app the calendar.",
+};
+
+/**
+ * An event as the shells send one they read, with its times in milliseconds.
+ */
+const toSent = (event: FakeSavedCalendarEvent) => ({
+  id: event.id,
+  title: event.title,
+  start: event.start.getTime(),
+  end: event.end.getTime(),
+  allDay: event.allDay,
+  ...(event.location !== undefined && { location: event.location }),
+  ...(event.notes !== undefined && { notes: event.notes }),
+});
 
 /** The part of `@lynx-js/testing-environment`'s environment this uses. */
 type TestingEnvironment = {
@@ -71,15 +161,19 @@ export const installCalendarModule = (threadGlobals: {
   NativeModules?: Record<string, unknown>;
 }): void => {
   const module: FakeCalendarModule = {
-    events: [],
+    sheetEvents: [],
     queued: [],
     open: undefined,
+    access: 'undetermined',
+    calendar: [],
+    saved: [],
+    ids: 0,
     addEvent(event, done) {
       if (this.open) {
         done({ error: 'failed', message: 'The event editor is already open.' });
         return;
       }
-      this.events.push({
+      this.sheetEvents.push({
         title: event.title,
         start: new Date(event.start),
         end: new Date(event.end),
@@ -93,6 +187,46 @@ export const installCalendarModule = (threadGlobals: {
         return;
       }
       this.open = done;
+    },
+    permission(done) {
+      done({ permission: this.access });
+    },
+    requestPermission({ access }, done) {
+      if (this.access !== 'unsupported') allow(this, access);
+      done({ permission: this.access });
+    },
+    events({ start, end }, done) {
+      if (this.access === 'unsupported') return done(UNSUPPORTED);
+      allow(this, 'full');
+      if (this.access !== 'full') return done(DENIED);
+      done({
+        permission: this.access,
+        events: this.calendar
+          .filter(
+            (event) =>
+              event.end.getTime() > start && event.start.getTime() < end,
+          )
+          .map(toSent),
+      });
+    },
+    saveEvent(event, done) {
+      if (this.access === 'unsupported') return done(UNSUPPORTED);
+      allow(this, 'full');
+      if (this.access !== 'full' && this.access !== 'writeOnly') {
+        return done(DENIED);
+      }
+      const saved: FakeSavedCalendarEvent = {
+        id: `event-${++this.ids}`,
+        title: event.title,
+        start: new Date(event.start),
+        end: new Date(event.end),
+        allDay: event.allDay,
+        ...(event.location !== undefined && { location: event.location }),
+        ...(event.notes !== undefined && { notes: event.notes }),
+      };
+      this.saved.push(saved);
+      this.calendar.push(saved);
+      done({ permission: this.access, id: saved.id });
     },
   };
   threadGlobals.NativeModules = {
@@ -156,7 +290,7 @@ const answer = (name: string, result: Answer): void => {
  * ```
  */
 export const calendarEvents = (): readonly CalendarSheetEvent[] => [
-  ...fakeModule('calendarEvents').module.events,
+  ...fakeModule('calendarEvents').module.sheetEvents,
 ];
 
 /**
@@ -191,3 +325,82 @@ export const failCalendarSheet = (
     error: code,
     ...(message !== undefined && { message }),
   });
+
+/**
+ * Sets what the app may do with the person's calendars, as if they'd
+ * answered the prompt or changed it in Settings: `LynxCalendar.permission`,
+ * and what `events()`, `saveEvent()` and `requestPermission()` find. Each
+ * test starts `undetermined`, where the person allows what the app asks for:
+ * `requestPermission()` the access it names, and `events()` and
+ * `saveEvent()` full access. An app with write-only access that asks for full
+ * access gets it too, as on iOS 17. `unsupported` is an app without either
+ * calendar permission in angular.json: `events()` and `saveEvent()` reject
+ * with `unavailable`.
+ *
+ * `LynxCalendar` reads it when it's created, and again when the app comes
+ * back to the foreground, so set it before `render()`.
+ *
+ * @example
+ * ```ts
+ * setCalendarPermission('denied');
+ * await render(Booking);
+ *
+ * expect(screen.getByText('Allow the calendar in Settings')).toBeInTheDocument();
+ * ```
+ */
+export const setCalendarPermission = (
+  permission: FakeCalendarPermission,
+): void => {
+  fakeModule('setCalendarPermission').module.access = permission;
+};
+
+/**
+ * Fills the person's calendar with `events`, in place of what it held:
+ * `LynxCalendar.events()` reads those that overlap its range. Each test
+ * starts with none. An event without an `id` gets one, `event-1` for the
+ * first and so on, which `events()` resolves with.
+ *
+ * @example
+ * ```ts
+ * setCalendarPermission('full');
+ * setCalendarEvents([
+ *   { title: 'Dentist', start: new Date(2026, 11, 7, 9), end: new Date(2026, 11, 7, 10) },
+ * ]);
+ * await render(FreeSlots);
+ * await waitForUpdate();
+ *
+ * expect(screen.queryByText('09:00')).toBeNull();
+ * ```
+ */
+export const setCalendarEvents = (
+  events: readonly FakeCalendarEvent[],
+): void => {
+  const { module } = fakeModule('setCalendarEvents');
+  module.calendar = events.map((event) => ({
+    id: event.id ?? `event-${++module.ids}`,
+    title: event.title,
+    start: event.start,
+    end: event.end,
+    allDay: event.allDay ?? false,
+    ...(event.location !== undefined && { location: event.location }),
+    ...(event.notes !== undefined && { notes: event.notes }),
+  }));
+};
+
+/**
+ * The events the app saved with `LynxCalendar.saveEvent()` in this test,
+ * oldest first, each with the id `saveEvent()` resolved with. Each test
+ * starts with none. They're in the calendar too, for `events()`.
+ *
+ * @example
+ * ```ts
+ * fireEvent.tap(screen.getByText('Save ticket'));
+ * await waitForUpdate();
+ * expect(savedCalendarEvents()).toEqual([
+ *   expect.objectContaining({ title: 'Concert' }),
+ * ]);
+ * ```
+ */
+export const savedCalendarEvents = (): readonly FakeSavedCalendarEvent[] => [
+  ...fakeModule('savedCalendarEvents').module.saved,
+];

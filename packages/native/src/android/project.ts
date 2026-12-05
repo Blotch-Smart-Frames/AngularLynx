@@ -10,6 +10,7 @@ import path from 'node:path';
 
 import {
   type NativeFeatures,
+  leaveOutCalendarAccess,
   leaveOutWifi,
   removeMarkedLines,
   removeTemplateFiles,
@@ -221,6 +222,14 @@ export const androidGenerator: PlatformGenerator = {
       removeMarkedLines(
         path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
         'calendar',
+      );
+    } else {
+      // Android has no write-only access of its own (see CalendarModule.kt),
+      // so no write-only markers.
+      leaveOutCalendarAccess(
+        path.join(dir, ANDROID_CALENDAR_SOURCE),
+        app.permissions,
+        { writeOnlyMarkers: false },
       );
     }
     // An app that isn't a share target (angular.json's `shareTarget`) has

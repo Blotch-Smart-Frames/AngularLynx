@@ -1,8 +1,8 @@
 # LynxCalendar
 
-Adds a booking, a ticket or an appointment to the person's calendar, through the phone's own event editor. `import { LynxCalendar } from '@blotch/angular-lynx';`
+Adds a booking, a ticket or an appointment to the person's calendar, through the phone's own event editor, and with their permission reads their events or saves events without the editor. `import { LynxCalendar } from '@blotch/angular-lynx';`
 
-**No calendar permission needed.** The editor opens filled in with your event. The person picks the calendar and saves it, and your app never sees their calendars.
+**The editor needs no calendar permission.** It opens filled in with your event. The person picks the calendar and saves it, and your app never sees their calendars. Reach for [reading and saving](#read-and-save-events) only when the editor won't do, such as to show a booking's free times beside the person's own.
 
 ## Turn it on
 
@@ -20,6 +20,27 @@ What it adds:
 - **Android:** the module, and the lines that open the calendar app's editor. It needs no permission either.
 
 Without it, the native code behind the editor is left out of both apps, and `addEvent()` rejects with `unavailable`.
+
+To read events and save them without the editor, add a calendar permission too, with the reason iOS shows:
+
+```json title="angular.json"
+"options": {
+  "calendar": true,
+  "permissions": {
+    "calendar": "Shows your free times beside our slots"
+  }
+}
+```
+
+| Permission          | The app may                    | iOS                                                                                        | Android                              |
+| ------------------- | ------------------------------ | ------------------------------------------------------------------------------------------ | ------------------------------------ |
+| `calendar`          | Read events, and save new ones | `NSCalendarsFullAccessUsageDescription`, and `NSCalendarsUsageDescription` for iOS 16      | `READ_CALENDAR` and `WRITE_CALENDAR` |
+| `calendarWriteOnly` | Save new events, but read none | `NSCalendarsWriteOnlyAccessUsageDescription`, and `NSCalendarsUsageDescription` for iOS 16 | `READ_CALENDAR` and `WRITE_CALENDAR` |
+
+Each needs `"calendar": true`, and the build fails without it. Without either, the app has no calendar access code at all: App Store Connect flags an app that links a calendar request without its reason.
+
+- **Android has one calendar prompt** for reading and writing, and its calendar provider lets only an app that reads find a calendar to save into. So `calendarWriteOnly` declares both permissions there too, and the app still can't read events.
+- **iOS 16 and earlier have no write-only access.** An app with only `calendarWriteOnly` asks for full access there, with the same reason.
 
 See [Turn on device features](/guide/native-apps/device-features) for every setting.
 
@@ -74,6 +95,56 @@ export class BookingConfirmed {
 
 `Booking` stands for the app's own type.
 
+## Read and save events
+
+With a calendar permission, `events()` reads the person's events, and `saveEvent()` saves one without the editor. Each asks the person first, if they haven't answered:
+
+```typescript
+import { Component, computed, inject, signal } from '@angular/core';
+import {
+  CalendarError,
+  LYNX_ELEMENTS,
+  LynxCalendar,
+  type SavedCalendarEvent,
+} from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-free-slots',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    @if (calendar.permission() === 'denied') {
+      <text>Allow the calendar in Settings to see your free times.</text>
+    }
+    <view (bindtap)="load()"><text>Check my calendar</text></view>
+    <text>{{ busy().length }} events tomorrow</text>
+  `,
+})
+export class FreeSlots {
+  readonly calendar = inject(LynxCalendar);
+  readonly #events = signal<readonly SavedCalendarEvent[]>([]);
+  readonly busy = computed(() =>
+    this.#events().filter((event) => !event.allDay),
+  );
+
+  async load() {
+    const start = new Date();
+    start.setHours(24, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    try {
+      this.#events.set(await this.calendar.events({ start, end }));
+    } catch (error) {
+      // permission() says why: denied, or writeOnly.
+      if (!(error instanceof CalendarError)) throw error;
+    }
+  }
+}
+```
+
+- **`permission` says what the app may do**, and reading it never asks. Show a way to Settings when it's `denied`: the phone won't ask again.
+- **Ask at a moment of your choosing** with `requestPermission()`, such as after a screen that says what the app does with the calendar.
+- **`saveEvent()` always adds a new event,** in the calendar the phone saves new events to. Keep the id it resolves with to find the event in `events()` later.
+
 ## API
 
 ### `LynxCalendar`
@@ -81,7 +152,11 @@ export class BookingConfirmed {
 ```typescript
 @Injectable({ providedIn: 'root' })
 class LynxCalendar {
+  readonly permission: Signal<CalendarPermission>;
   addEvent(event: CalendarEvent): Promise<CalendarSheetResult>;
+  requestPermission(access: CalendarAccess): Promise<CalendarPermission>;
+  events(range: CalendarRange): Promise<readonly SavedCalendarEvent[]>;
+  saveEvent(event: CalendarEvent): Promise<string>;
 }
 ```
 
@@ -97,16 +172,48 @@ Opens the editor with `event`, and resolves with how it closed:
 
 It throws a `TypeError` for an event without a title, with an invalid `Date`, or that ends before it starts. It rejects with a `CalendarError` when there's no editor to open.
 
-| Platform                                       | Editor                                                                                                        |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| iOS 17 and later                               | The system's event editor (EventKitUI). Resolves `saved` or `canceled`                                        |
-| iOS 15 and 16                                  | None: the editor there needs full calendar access. Rejects with `unavailable`                                 |
-| Android                                        | The calendar app's own editor. Resolves `unknown`, or `saved` from a calendar app that says so                |
-| [Web preview](/guide/glossary#web-preview)     | Downloads the event as an `.ics` file, which the browser or the computer's calendar opens. Resolves `unknown` |
-| Unit tests with the testing library            | A fake editor, which [`answerCalendarSheet()`](/api/testing-library/fakes/people#answercalendarsheet) closes  |
-| [Lynx Explorer](/guide/glossary#lynx-explorer) | None. Rejects with `unavailable`                                                                              |
+| Platform                                       | Editor                                                                                                                                                                        |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| iOS 17 and later                               | The system's event editor (EventKitUI). Resolves `saved` or `canceled`                                                                                                        |
+| iOS 15 and 16                                  | Only with full calendar access, which an app with `permissions.calendar` asks for first. Otherwise rejects with `unavailable`, or `permission-denied` when the person refuses |
+| Android                                        | The calendar app's own editor. Resolves `unknown`, or `saved` from a calendar app that says so                                                                                |
+| [Web preview](/guide/glossary#web-preview)     | Downloads the event as an `.ics` file, which the browser or the computer's calendar opens. Resolves `unknown`                                                                 |
+| Unit tests with the testing library            | A fake editor, which [`answerCalendarSheet()`](/api/testing-library/fakes/people#answercalendarsheet) closes                                                                  |
+| [Lynx Explorer](/guide/glossary#lynx-explorer) | None. Rejects with `unavailable`                                                                                                                                              |
 
 **Don't count on `saved` on Android.** Google Calendar answers the same whether or not the person saved. Show what's next as if the event was added, and let the person add it again if they want.
+
+### `permission`
+
+What the app may do with the person's calendars. It's read as `LynxCalendar` is made, and again each time the app comes back to the foreground, since the person can change it in Settings meanwhile.
+
+| Value          | Meaning                                                                                                                                   |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `full`         | Read events and save new ones                                                                                                             |
+| `writeOnly`    | Save new events without reading any: iOS 17's write-only access, or on Android an app with only `permissions.calendarWriteOnly`           |
+| `denied`       | The person refused, or the phone doesn't let them choose. Only Settings can change it                                                     |
+| `undetermined` | They haven't been asked. Android can't tell an app whether it asked before, so there it's `undetermined` until the app asks               |
+| `unsupported`  | The host can't read or save events: an app without a calendar permission, [Lynx Explorer](/guide/glossary#lynx-explorer), the web preview |
+
+### `requestPermission(access)`
+
+Asks for `access`, `full` or `writeOnly`, if the person hasn't answered, and resolves with `permission` after. iOS 17 asks an app with write-only access again when it asks for `full`, once.
+
+- `full` needs `permissions.calendar`. In an app with only `calendarWriteOnly`, it rejects with `unavailable`.
+- `writeOnly` needs either permission. With only `permissions.calendar`, it asks for full access.
+- Where the host can't reach the calendar, it resolves `unsupported`.
+
+### `events(range)`
+
+Reads the events between `range.start` and `range.end` (`Date`s): each that ends after the start and starts before the end, every occurrence of a repeating one, from all the person's calendars, sorted by start. Asks for full access first.
+
+It throws a `TypeError` for an invalid `Date`, or an end before the start. It rejects with `permission-denied` when the person refuses, or allows only `writeOnly`, and with `unavailable` in an app without `permissions.calendar`.
+
+### `saveEvent(event)`
+
+Saves `event` in the calendar the phone saves new events to (on Android, the primary calendar the person can add to), without the editor, and resolves with its id. Asks for access first: write-only, where the app has `permissions.calendarWriteOnly`, full otherwise.
+
+It throws a `TypeError` for an event `addEvent()` would refuse. It rejects with `permission-denied` when the person refuses, `unavailable` in an app without either calendar permission, and `failed` when the phone has no calendar to save to.
 
 ### `CalendarEvent`
 
@@ -119,14 +226,19 @@ It throws a `TypeError` for an event without a title, with an invalid `Date`, or
 | `notes`    | `string`  | Anything else to keep with it, such as a booking reference                                                                     |
 | `allDay`   | `boolean` | Whole days rather than set times, such as a hotel stay: the days of `start` and `end`, both included, in the phone's time zone |
 
+`SavedCalendarEvent`, what `events()` resolves with, is a `CalendarEvent` with its `id` too: the calendar's id for the event, as `saveEvent()` resolves with. Each occurrence of a repeating event has its event's id. A read event leaves out a `location` or `notes` it doesn't have.
+
+`CalendarRange` is `{ start: Date; end: Date }`, and `CalendarAccess` is `'full' | 'writeOnly'`.
+
 ### `CalendarError`
 
-`addEvent()` rejects with it. Its `code` is:
+Every method rejects with it. Its `code` is:
 
-| Code          | When                                                                                                                           |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `unavailable` | No editor to open: an app without `"calendar": true`, iOS before 17, an Android phone without a calendar app, or Lynx Explorer |
-| `failed`      | The editor couldn't open, or one was already open                                                                              |
+| Code                | When                                                                                                                                                                                                                                       |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `unavailable`       | For `addEvent()`, no editor to open: an app without `"calendar": true`, iOS 15 and 16 without `permissions.calendar`, an Android phone without a calendar app, or Lynx Explorer. For the rest, the app lacks the permission the call needs |
+| `permission-denied` | The person refused the calendar access the call needs                                                                                                                                                                                      |
+| `failed`            | Anything else, such as an editor or a permission prompt that's already open. The message says why                                                                                                                                          |
 
 ## Testing
 
@@ -151,6 +263,24 @@ expect(calendarEvents()).toEqual([
   expect.objectContaining({ title: 'Table for 2' }),
 ]);
 expect(screen.getByText('Added to your calendar')).toBeInTheDocument();
+```
+
+[`setCalendarPermission()`](/api/testing-library/fakes/people#setcalendarpermission) and [`setCalendarEvents()`](/api/testing-library/fakes/people#setcalendarevents) set up the person's calendar, and [`savedCalendarEvents()`](/api/testing-library/fakes/people#savedcalendarevents) lists what the app saved:
+
+```typescript
+setCalendarPermission('full');
+setCalendarEvents([
+  {
+    title: 'Dentist',
+    start: new Date(2026, 11, 7, 9),
+    end: new Date(2026, 11, 7, 10),
+  },
+]);
+await render(FreeSlots);
+fireEvent.tap(screen.getByText('Check my calendar'));
+await waitForUpdate();
+
+expect(screen.getByText('1 events tomorrow')).toBeInTheDocument();
 ```
 
 ## Related

@@ -143,9 +143,28 @@ describe('resolveAppOptions', () => {
     const permissions = Object.fromEntries(
       Object.keys(PERMISSION_MAP).map((permission) => [permission, 'Why']),
     );
-    expect(resolveAppOptions({ permissions }, defaults).permissions).toEqual(
-      permissions,
-    );
+    // The calendar's are for LynxCalendar's module, which `calendar` keeps.
+    expect(
+      resolveAppOptions({ permissions, calendar: true }, defaults).permissions,
+    ).toEqual(permissions);
+  });
+
+  it("rejects a calendar permission without calendar, whose module it's for", () => {
+    for (const permission of ['calendar', 'calendarWriteOnly']) {
+      expect(() =>
+        resolveAppOptions({ permissions: { [permission]: 'Why' } }, defaults),
+      ).toThrow(
+        new NativeConfigError(
+          `permissions.${permission} needs "calendar": true too: LynxCalendar's module, which reads and saves the events, is only in an app that turns it on.`,
+        ),
+      );
+      expect(
+        resolveAppOptions(
+          { permissions: { [permission]: 'Why' }, calendar: true },
+          defaults,
+        ).calendar,
+      ).toBe(true);
+    }
   });
 
   it('rejects unknown permissions and permissions without a reason', () => {

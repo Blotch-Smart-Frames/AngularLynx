@@ -22,11 +22,16 @@ import {
 } from '../options.ts';
 import { type AndroidPermission, PERMISSION_MAP } from '../permissions.ts';
 import {
+  ANDROID_PLUGIN_DEPENDENCIES_FILE,
+  ANDROID_PLUGIN_REPOSITORIES_FILE,
+  androidDependencies,
   androidPluginsKotlin,
+  androidRepositories,
   checkAndroidResources,
   checkJvmPackages,
   copyPluginResources,
   copyPluginSources,
+  lines,
   readNativePlugins,
 } from '../plugins.ts';
 import { writeAndroidSplash } from '../splash.ts';
@@ -157,8 +162,11 @@ export const androidGenerator: PlatformGenerator = {
   },
   // The plugins' Kotlin and Java: Gradle compiles everything under
   // src/main/java, whatever its package. Their resources, a resource folder
-  // each, which build.gradle.kts adds to the app module's. The registration
-  // replaces the template's, which registers nothing.
+  // each, which build.gradle.kts adds to the app module's. Their Maven
+  // dependencies and repositories, as lists the Gradle files read, written
+  // every time, empty without any, so a dependency taken out of angular.json
+  // goes from the project too. The registration replaces the template's,
+  // which registers nothing.
   writePlugins: (dir, app, projectRoot) => {
     const plugins = readNativePlugins(app.nativePlugins, projectRoot);
     checkJvmPackages(plugins);
@@ -169,6 +177,14 @@ export const androidGenerator: PlatformGenerator = {
       path.join(dir, ANDROID_PLUGIN_SOURCES),
     );
     copyPluginResources(plugins, path.join(dir, ANDROID_PLUGIN_RESOURCES));
+    writeFileSync(
+      path.join(dir, ANDROID_PLUGIN_DEPENDENCIES_FILE),
+      lines(androidDependencies(plugins)),
+    );
+    writeFileSync(
+      path.join(dir, ANDROID_PLUGIN_REPOSITORIES_FILE),
+      lines(androidRepositories(plugins)),
+    );
     writeFileSync(
       path.join(dir, SHELL_SOURCES, 'AngularLynxPlugins.kt'),
       androidPluginsKotlin(plugins),

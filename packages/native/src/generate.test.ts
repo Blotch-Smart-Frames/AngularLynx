@@ -645,6 +645,50 @@ describe('prepareProject', () => {
       );
     });
 
+    it("lists the plugins' Maven dependencies and repositories for Gradle, and none once they're gone", () => {
+      writePlugin();
+      const withLibraries = {
+        nativePlugins: [
+          {
+            ...greeter,
+            android: {
+              ...greeter.android,
+              dependencies: ['com.squareup.retrofit2:retrofit:2.11.0'],
+              repositories: ['https://maven.example.com/releases'],
+            },
+          },
+        ],
+      };
+      const project = prepare('android', withLibraries);
+      const read = (file: string) =>
+        readFileSync(path.join(project.dir, file), 'utf8');
+      expect(read('app/plugin-dependencies.txt')).toBe(
+        'com.squareup.retrofit2:retrofit:2.11.0\n',
+      );
+      expect(read('plugin-repositories.txt')).toBe(
+        'https://maven.example.com/releases\n',
+      );
+      // The Gradle files read the lists, and hold the shell's own libraries
+      // and the groups it takes at one version when a plugin brings any:
+      // refusing newer versions, as `strictly` would downgrade what a
+      // library asks for through its own dependencies.
+      const gradle = read('app/build.gradle.kts');
+      expect(gradle).toContain('file("plugin-dependencies.txt")');
+      expect(gradle).toContain('reject("(${library.version},)")');
+      expect(gradle).toContain(
+        'belongsTo("${id.group}:angular-lynx-shell-hold:${id.version}", true)',
+      );
+      expect(gradle).not.toContain('strictly(');
+      expect(read('settings.gradle.kts')).toContain(
+        'rootDir.resolve("plugin-repositories.txt")',
+      );
+
+      // Taken out of angular.json, they go from the project too.
+      prepare('android', options);
+      expect(read('app/plugin-dependencies.txt')).toBe('');
+      expect(read('plugin-repositories.txt')).toBe('');
+    });
+
     it("refuses an iOS asset of the same name as one of the shell's", () => {
       writePlugin();
       const color = path.join(

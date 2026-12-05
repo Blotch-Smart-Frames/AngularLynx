@@ -487,6 +487,20 @@
                   "type": "string"
                 },
                 "description": "Each native element to register, from its tag, lowercase with a hyphen as a custom element's, e.g. \"native-switch\", to its LynxUI class, fully qualified or in packageName, e.g. \"NativeSwitch\"."
+              },
+              "dependencies": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The Maven libraries the plugin's sources use, as group:artifact:version at one version, e.g. [\"com.squareup.retrofit2:retrofit:2.11.0\"], which the app depends on. The shell's own Lynx, Fresco, OkHttp, SoLoader and Media3 stay at their versions: a library that needs another fails the build."
+              },
+              "repositories": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The Maven repositories, as https URLs, that the dependencies come from when Google's and Maven Central don't have them, e.g. [\"https://maven.example.com/releases\"]."
               }
             }
           }

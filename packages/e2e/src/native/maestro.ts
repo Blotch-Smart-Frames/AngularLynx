@@ -1188,10 +1188,10 @@ const ANDROID_SDK_VARIABLES = [
 /**
  * `env` without the variables Maestro finds the Android SDK by, for a session
  * on the iOS Simulator (issue #1030). Each `maestro test` lists every device
- * it can see twice before it picks the one `--device` names, and with the SDK
- * found that runs `avdmanager -h` and `avdmanager list avd`, which took 3 to 4
- * seconds a listing on GitHub's macOS runners, whose image sets
- * `ANDROID_HOME`. An iOS session has no use for the Android SDK.
+ * it can see three times as it starts, and with the SDK found each listing
+ * runs `avdmanager -h` and `avdmanager list avd`: 3 to 4.5 seconds a listing
+ * on GitHub's macOS runners, whose image sets `ANDROID_HOME`, so 9 to 14 a
+ * session. An iOS session has no use for the Android SDK.
  */
 export const withoutAndroidSdk = (
   env: NodeJS.ProcessEnv,

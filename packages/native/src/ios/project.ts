@@ -988,6 +988,12 @@ export const infoPlistEntries = (
     ...(app.backgroundLocation ? ['location'] : []),
   ];
   if (backgroundModes.length > 0) array('UIBackgroundModes', backgroundModes);
+  // The mode alone can't tell AudioPlayerModule whether the app plays in the
+  // background: `backgroundRecording` writes it too. So `backgroundAudio`
+  // writes a key of the shell's own, which the player reads instead.
+  if (app.backgroundAudio) {
+    lines.push('<key>AngularLynxBackgroundAudio</key>', '<true/>');
+  }
 
   // The schemes LinkingModule's canOpenURL can ask about: iOS answers false
   // for any other. UIApplication.open needs none of them.

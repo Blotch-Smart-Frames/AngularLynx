@@ -1593,6 +1593,23 @@ describe('iosGenerator and the file picker', () => {
     );
   });
 
+  it('lets the player play in the background only with backgroundAudio, not with backgroundRecording', () => {
+    const microphone = { permissions: { microphone: 'Records your meetings' } };
+    const flag = '<key>AngularLynxBackgroundAudio</key>\n<true/>';
+    expect(infoPlistEntries(app({ backgroundAudio: true }))).toContain(flag);
+    // The recorder's audio mode mustn't keep a track playing on.
+    expect(
+      infoPlistEntries(app({ ...microphone, backgroundRecording: true })),
+    ).not.toContain('AngularLynxBackgroundAudio');
+    expect(infoPlistEntries(app())).not.toContain('AngularLynxBackgroundAudio');
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios/App/AudioPlayerModule.swift'),
+        'utf8',
+      ),
+    ).toContain('forInfoDictionaryKey: "AngularLynxBackgroundAudio"');
+  });
+
   it('follows the phone in the background only with backgroundLocation, in one list with audio', () => {
     const location = { permissions: { location: 'Follows your run' } };
     expect(

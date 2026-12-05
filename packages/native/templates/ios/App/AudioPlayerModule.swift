@@ -37,9 +37,11 @@ import UIKit
 /// command the app takes.
 ///
 /// It plays in the `playback` category, so the silent switch doesn't mute it.
-/// It plays on in the background and with the phone locked only when
-/// Info.plist's `UIBackgroundModes` has `audio`, which the generator writes
-/// for an app whose angular.json sets `backgroundAudio`. Without it, iOS would
+/// It plays on in the background and with the phone locked only in an app
+/// whose angular.json sets `backgroundAudio`, for which the generator writes
+/// `UIBackgroundModes`' `audio` and Info.plist's `AngularLynxBackgroundAudio`.
+/// The mode alone doesn't say: `backgroundRecording` writes it too, for the
+/// recorder. Without `backgroundAudio`, iOS would
 /// suspend the app a moment after it leaves the screen, so the module pauses
 /// it first and says so. Playing needs no permission, so every app has this
 /// module, which LynxViewController registers.
@@ -81,11 +83,11 @@ final class AudioPlayerModule: NSObject, LynxContextModule {
     playingLock.unlock()
   }
 
-  /// Whether Info.plist lets the app play in the background
-  /// (angular.json's `backgroundAudio`).
+  /// Whether the app plays in the background (angular.json's
+  /// `backgroundAudio`). Not `UIBackgroundModes`' `audio`, which an app that
+  /// only records in the background (`backgroundRecording`) has too.
   private static let playsInBackground =
-    (Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String])?.contains(
-      "audio") == true
+    (Bundle.main.object(forInfoDictionaryKey: "AngularLynxBackgroundAudio") as? Bool) == true
 
   private weak var context: LynxContext?
 

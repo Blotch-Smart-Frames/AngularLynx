@@ -5,17 +5,11 @@
       "index.ts": {
         "hash": "8e825d9d1fe8c549"
       },
-      "line-chart.test.ts": {
-        "hash": "ff451af7199e7fd9"
-      },
       "line-chart.ts": {
         "hash": "f6efee52c6dbbf38"
       }
     },
     "area-chart": {
-      "area-chart.test.ts": {
-        "hash": "a321c15b96de86ea"
-      },
       "area-chart.ts": {
         "hash": "74d404565f82093c"
       },
@@ -24,32 +18,17 @@
       }
     },
     "chart": {
-      "chart-focus.test.ts": {
-        "hash": "aa4d2cce4e7b7a9b"
-      },
       "chart-focus.ts": {
         "hash": "69e77412118ba37a"
-      },
-      "chart-presets.test.ts": {
-        "hash": "e6b286bbfd701143"
       },
       "chart-presets.ts": {
         "hash": "499dc3ae03138694"
       },
-      "chart-scene.test.ts": {
-        "hash": "63f0d15f661950de"
-      },
       "chart-scene.ts": {
         "hash": "b82929c15404ae26"
       },
-      "chart-theme.test.ts": {
-        "hash": "a7521f9e5b721e38"
-      },
       "chart-theme.ts": {
         "hash": "26a9fad1a70cf574"
-      },
-      "chart-zoom.test.ts": {
-        "hash": "40bcfd258e5b35f7"
       },
       "chart-zoom.ts": {
         "hash": "eefe6ccf227aaf91"

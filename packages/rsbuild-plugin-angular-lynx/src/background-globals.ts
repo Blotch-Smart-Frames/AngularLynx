@@ -369,12 +369,16 @@ export const findModuleLevelMainThreadGlobals = (
       const callee = unwrap(node.expression);
       if (ts.isFunctionExpression(callee) || ts.isArrowFunction(callee)) {
         for (const argument of node.arguments) visit(argument, checked);
-        // A spread may pass any number of arguments, so any default may not run.
-        const passed = node.arguments.some(ts.isSpreadElement)
-          ? Infinity
-          : node.arguments.length;
+        // A default runs for an argument left out or passed as `undefined`.
+        // From a spread on, any argument may be there, so no default may run.
+        const spread = node.arguments.findIndex(ts.isSpreadElement);
         callee.parameters.forEach((parameter, index) => {
-          if (parameter.initializer && index >= passed) {
+          const argument = node.arguments[index];
+          if (
+            parameter.initializer &&
+            (spread === -1 || index < spread) &&
+            (argument === undefined || isUndefined(argument))
+          ) {
             visit(parameter.initializer, checked);
           }
         });
@@ -460,6 +464,20 @@ export const findModuleLevelMainThreadGlobals = (
       return;
     }
     ts.forEachChild(node, (child) => visit(child, checked));
+  };
+
+  /**
+   * Whether an argument is `undefined` for certain: `void 0`, or the global
+   * `undefined` where the module doesn't declare its own.
+   */
+  const isUndefined = (argument: ts.Expression): boolean => {
+    const expression = unwrap(argument);
+    return (
+      ts.isVoidExpression(expression) ||
+      (ts.isIdentifier(expression) &&
+        expression.text === 'undefined' &&
+        !declared.has('undefined'))
+    );
   };
 
   /**

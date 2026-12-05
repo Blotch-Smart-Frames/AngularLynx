@@ -86,6 +86,24 @@ describe('findModuleLevelMainThreadGlobals', () => {
     ).toEqual(['__CreateView', '__CreateText', '__GetPageElement']);
   });
 
+  it('finds one in the default of a parameter an inline call passes undefined', () => {
+    expect(
+      find(`
+        ((view = __CreateView(0)) => view)(void 0);
+        (function* (view = __CreateText(0)) {})(undefined);
+        ((view, text = __CreateImage(0)) => view)(1, (void 0));
+        ((view = __GetPageElement()) => view)(maybe);
+        ((...views) => views)(...views, void 0);
+      `),
+    ).toEqual(['__CreateView', '__CreateText', '__CreateImage']);
+    expect(
+      find(`
+        const undefined = make();
+        ((view = __CreateView(0)) => view)(undefined);
+      `),
+    ).toEqual([]);
+  });
+
   it("leaves out the body of a generator called where it's defined, which waits for next()", () => {
     expect(
       find(`

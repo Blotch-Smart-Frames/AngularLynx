@@ -3957,6 +3957,7 @@ Zone.js patches browser APIs (`setTimeout`, `Promise`, `addEventListener`, etc.)
 
 - All state that drives templates must use Angular **signals** or call `ChangeDetectorRef.markForCheck()` explicitly.
 - Async operations (HTTP calls, timers) do not automatically trigger change detection — you must update a signal or mark for check.
+- `NgZone` still injects, as in any zoneless Angular app: Angular provides `NoopNgZone`, whose `run()` and `runOutsideAngular()` call the function and whose `onStable` and `onMicrotaskEmpty` never emit. A library written for Zone.js that only calls `run()` works; one that waits on `onStable`, or sets a plain field in a timer or a promise and expects the view to update, doesn't, here or in a zoneless web app.
 
 ---
 

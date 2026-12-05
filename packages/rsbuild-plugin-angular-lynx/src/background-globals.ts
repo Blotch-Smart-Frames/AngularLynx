@@ -187,12 +187,19 @@ const both = (a: Facts, b: Facts): Facts => ({
 });
 
 /**
- * What code knows when either condition did, not knowing which.
+ * What code knows when either condition did, not knowing which. On the
+ * background thread, it's the other one if one can't be:
+ * `__MAIN_THREAD__ || typeof __CreateView === 'function'` true there means
+ * the typeof check passed.
  */
-const either = (a: Facts, b: Facts): Facts => ({
-  notOnBackground: a.notOnBackground && b.notOnBackground,
-  present: new Set([...a.present].filter((name) => b.present.has(name))),
-});
+const either = (a: Facts, b: Facts): Facts => {
+  if (a.notOnBackground) return b;
+  if (b.notOnBackground) return a;
+  return {
+    notOnBackground: false,
+    present: new Set([...a.present].filter((name) => b.present.has(name))),
+  };
+};
 
 const EQUALITY = new Set([
   ts.SyntaxKind.EqualsEqualsEqualsToken,

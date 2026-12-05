@@ -241,6 +241,15 @@ describe('findModuleLevelMainThreadGlobals', () => {
     ).toEqual([]);
   });
 
+  it("keeps a typeof check's finding when the other alternative is main-thread only", () => {
+    expect(
+      find(`
+        if (__MAIN_THREAD__ || typeof __CreateView === 'function') __CreateView(0);
+        if (typeof __CreateText !== 'function' && !__MAIN_THREAD__) {} else { __CreateText(0); }
+      `),
+    ).toEqual([]);
+  });
+
   it("finds one in the branch that runs where a typeof check didn't find it", () => {
     expect(
       find(`

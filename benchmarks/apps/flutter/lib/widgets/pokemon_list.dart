@@ -185,7 +185,7 @@ class _PokemonItemState extends State<PokemonItem> {
                               ),
                           ],
                         ),
-                      FavouriteButton(id: pokemon.id),
+                      FavoriteButton(id: pokemon.id),
                     ],
                   ),
                 ),

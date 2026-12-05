@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:launchperf_flutter/data/favourites.dart';
+import 'package:launchperf_flutter/data/favorites.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:shared_preferences_platform_interface/types.dart';
@@ -25,18 +25,18 @@ final class _SlowReads extends InMemorySharedPreferencesAsync {
 void main() {
   test('a toggle made while the stored ids are read keeps them in storage', () async {
     final storage = _SlowReads({
-      'favourites': ['1'],
+      'favorites': ['1'],
     });
     SharedPreferencesAsyncPlatform.instance = storage;
 
-    final favourites = Favourites.instance;
-    favourites.toggle('2');
-    expect(favourites.ids, ['2']);
+    final favorites = Favorites.instance;
+    favorites.toggle('2');
+    expect(favorites.ids, ['2']);
 
     storage.release();
     await pumpEventQueue();
 
-    expect(favourites.ids, ['1', '2']);
-    expect(await storage.getStringList('favourites', const SharedPreferencesOptions()), unorderedEquals(['1', '2']));
+    expect(favorites.ids, ['1', '2']);
+    expect(await storage.getStringList('favorites', const SharedPreferencesOptions()), unorderedEquals(['1', '2']));
   });
 }

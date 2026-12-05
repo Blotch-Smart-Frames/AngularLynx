@@ -13,7 +13,7 @@ class Pokemon {
     return Pokemon(id: id, name: json['name'] as String, imageUrl: '$sprites/$id.png');
   }
 
-  /// A favourite: only its id is stored, and the row's detail fetch supplies
+  /// A favorite: only its id is stored, and the row's detail fetch supplies
   /// the name (the original's `pokemonFromId`).
   factory Pokemon.fromId(String id) => Pokemon(id: id, name: '', imageUrl: '$sprites/$id.png');
 
@@ -58,7 +58,7 @@ class PokemonDetail {
   final String? imageUrl;
   final List<String> types;
 
-  /// Decimetres, as the API gives it.
+  /// Decimeters, as the API gives it.
   final int height;
 
   /// Hectograms, as the API gives it.

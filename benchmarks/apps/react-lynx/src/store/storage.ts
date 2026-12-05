@@ -3,7 +3,7 @@ import type { StateStorage } from 'zustand/middleware';
 import { shell } from '../lib/shell';
 
 /**
- * The favourites' persistent storage: the shell's `AngularLynxLocalStorage`
+ * The favorites' persistent storage: the shell's `AngularLynxLocalStorage`
  * module, a UserDefaults suite on iOS, which AngularLynx's `LynxLocalStorage`
  * also writes to. Lynx itself only keeps session storage
  * (`lynx.setSessionStorageItem`), which a relaunch empties, so this takes the

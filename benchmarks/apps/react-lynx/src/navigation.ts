@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export type Tab = 'index' | 'favourites';
+export type Tab = 'index' | 'favorites';
 
 type Navigation = {
   tab: Tab;

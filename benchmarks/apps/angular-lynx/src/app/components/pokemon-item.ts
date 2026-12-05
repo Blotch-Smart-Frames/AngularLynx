@@ -6,7 +6,7 @@ import placeholder from '../../assets/pokemon-logo.png';
 import { typeColor } from '../data/colors';
 import { type Pokemon, capitalize, dexNumber } from '../data/pokemon';
 import { PokemonDetails } from '../data/pokemon-details';
-import { FavouriteButton } from './favourite-button';
+import { FavoriteButton } from './favorite-button';
 
 /**
  * A row of the list (PokemonItem in the original): the sprite, the number and
@@ -18,7 +18,7 @@ import { FavouriteButton } from './favourite-button';
  */
 @Component({
   selector: 'app-pokemon-item',
-  imports: [LYNX_ELEMENTS, FavouriteButton],
+  imports: [LYNX_ELEMENTS, FavoriteButton],
   template: `
     <!-- The original's TouchableOpacity: dims to 0.2 while pressed. Lynx has
          no :active, so the press comes from touch events. -->
@@ -56,7 +56,7 @@ import { FavouriteButton } from './favourite-button';
             }
           </view>
         }
-        <app-favourite-button [pokemonId]="pokemon().id" [size]="20" />
+        <app-favorite-button [pokemonId]="pokemon().id" [size]="20" />
       </view>
     </view>
   `,
@@ -139,7 +139,7 @@ export class PokemonItem {
     return detail.status === 'success' ? detail.data.types : null;
   });
 
-  // A favourite's row has no name until its detail arrives.
+  // A favorite's row has no name until its detail arrives.
   protected readonly name = computed(() => {
     const detail = this.#detail();
     return capitalize(

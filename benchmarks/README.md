@@ -28,7 +28,7 @@ frameworks never touch the monorepo's build.
 ## The app
 
 Software Mansion's Pokédex: two tabs, a list that pages in 50 Pokémon at a
-time with each row loading its own types, a detail sheet and favourites. It's
+time with each row loading its own types, a detail sheet and favorites. It's
 the app behind their
 [React Native vs Kotlin Multiplatform study](https://swmansion.com/blog/we-built-the-same-app-in-kmp-and-react-native-here-s-what-we-found),
 which is the most careful published method we found.

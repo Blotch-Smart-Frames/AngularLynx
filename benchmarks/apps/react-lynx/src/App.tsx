@@ -10,7 +10,7 @@ import BenchBusy from './screens/BenchBusy';
 import BenchMount from './screens/BenchMount';
 import BenchTap from './screens/BenchTap';
 import BenchUpdate from './screens/BenchUpdate';
-import Favourites from './screens/Favourites';
+import Favorites from './screens/Favorites';
 import Index from './screens/Index';
 import PokemonScreen from './screens/PokemonScreen';
 
@@ -67,9 +67,9 @@ function Tabs() {
   const detailId = useNavigation((state) => state.detailId);
   // React Navigation's tabs mount a screen the first time it's shown and
   // keep it mounted after, hidden while another tab is shown.
-  const [favouritesMounted, setFavouritesMounted] = useState(false);
-  if (tab === 'favourites' && !favouritesMounted) {
-    setFavouritesMounted(true);
+  const [favoritesMounted, setFavoritesMounted] = useState(false);
+  if (tab === 'favorites' && !favoritesMounted) {
+    setFavoritesMounted(true);
   }
 
   return (
@@ -81,12 +81,12 @@ function Tabs() {
         >
           <Index />
         </view>
-        {(favouritesMounted || tab === 'favourites') && (
+        {(favoritesMounted || tab === 'favorites') && (
           <view
             className="fill"
-            style={tab === 'favourites' ? undefined : { display: 'none' }}
+            style={tab === 'favorites' ? undefined : { display: 'none' }}
           >
-            <Favourites />
+            <Favorites />
           </view>
         )}
       </view>

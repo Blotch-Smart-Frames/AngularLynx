@@ -77,7 +77,7 @@ import { PokemonItem, ROW_HOST } from './pokemon-item';
       display: block;
       height: 100%;
     }
-    /* White under the status bar, the light grey screen below it (the reference's TabScreenFrame). */
+    /* White under the status bar, the light gray screen below it (the reference's TabScreenFrame). */
     .frame {
       box-sizing: border-box;
       padding-top: var(--ion-safe-area-top, 0);

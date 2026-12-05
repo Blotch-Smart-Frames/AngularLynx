@@ -7,7 +7,7 @@ import {
 import type { MainThread } from '@lynx-js/types';
 
 import { ActivityIndicator } from '../components/ActivityIndicator';
-import { FavouriteButton } from '../components/FavouriteButton';
+import { FavoriteButton } from '../components/FavoriteButton';
 import { PokemonDetail } from '../components/PokemonDetail';
 import { usePokemon } from '../lib/hooks/usePokemon';
 import { useNavigation } from '../navigation';
@@ -118,7 +118,7 @@ function SheetContent({
     >
       <view className="sheet-handle" />
       {pokemon.data && (
-        <FavouriteButton name={id} size={30} className="sheet-favourite" />
+        <FavoriteButton name={id} size={30} className="sheet-favorite" />
       )}
     </view>
   );

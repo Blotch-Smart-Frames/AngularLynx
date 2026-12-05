@@ -1,5 +1,5 @@
 import { Colors } from '../constants/colors';
-import { useFavouritesStore } from '../store/favourites';
+import { useFavoritesStore } from '../store/favorites';
 import { Icons, SVGIcon } from './SVGIcon';
 
 interface Props {
@@ -8,9 +8,9 @@ interface Props {
   className?: string;
 }
 
-export function FavouriteButton({ name, size = 20, className }: Props) {
-  const isFavourite = useFavouritesStore((state) => !!state.favourites[name]);
-  const toggle = useFavouritesStore((state) => state.toggle);
+export function FavoriteButton({ name, size = 20, className }: Props) {
+  const isFavorite = useFavoritesStore((state) => !!state.favorites[name]);
+  const toggle = useFavoritesStore((state) => state.toggle);
 
   return (
     // catchtap, not bindtap: inside a row, a tap on the heart mustn't also
@@ -22,13 +22,13 @@ export function FavouriteButton({ name, size = 20, className }: Props) {
       catchtap={() => toggle(name)}
       accessibility-element
       accessibility-label={
-        isFavourite ? 'Remove from favorites' : 'Add to favorites'
+        isFavorite ? 'Remove from favorites' : 'Add to favorites'
       }
     >
       <SVGIcon
         size={size}
-        icon={isFavourite ? Icons.heartSolid : Icons.heart}
-        color={isFavourite ? '#E53935' : Colors.textSecondary}
+        icon={isFavorite ? Icons.heartSolid : Icons.heart}
+        color={isFavorite ? '#E53935' : Colors.textSecondary}
       />
     </view>
   );

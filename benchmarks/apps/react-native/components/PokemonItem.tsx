@@ -1,5 +1,5 @@
 import { BasicPressable } from '@/components/BasicPressable';
-import { FavouriteButton } from '@/components/FavouriteButton';
+import { FavoriteButton } from '@/components/FavoriteButton';
 import { PokemonImage } from '@/components/PokemonImage';
 import { PokemonTypeDot } from '@/components/PokemonTypeDot';
 import { Colors } from '@/constants/colors';
@@ -38,7 +38,7 @@ function PokemonItem({ pokemon, index }: { pokemon: Pokemon; index: number }) {
             ))}
           </View>
         )}
-        <FavouriteButton
+        <FavoriteButton
           name={pokemon.id}
           style={styles.heartButton}
           size={20}

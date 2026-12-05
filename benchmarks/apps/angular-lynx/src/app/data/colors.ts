@@ -10,7 +10,7 @@ export const Colors = {
   typeFallback: '#ccc',
   tabBarActive: '#000000',
   tabBarInactive: '#424242',
-  favourite: '#E53935',
+  favorite: '#E53935',
 } as const;
 
 const TYPE_COLORS: Readonly<Record<string, string>> = {

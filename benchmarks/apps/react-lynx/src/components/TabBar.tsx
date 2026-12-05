@@ -13,8 +13,8 @@ const TABS: { name: Tab; title: string; icon: string; focusedIcon: string }[] =
       focusedIcon: Icons.homeSolid,
     },
     {
-      name: 'favourites',
-      title: 'Favourites',
+      name: 'favorites',
+      title: 'Favorites',
       icon: Icons.heart,
       focusedIcon: Icons.heartSolid,
     },

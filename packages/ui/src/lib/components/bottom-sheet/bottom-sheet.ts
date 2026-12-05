@@ -726,12 +726,24 @@ export class UiBottomSheet implements OnDestroy {
   /**
    * The handle and content fade in once the sheet growing out of its
    * control has room for them, and out as it shrinks back.
+   *
+   * While the sheet draws itself unseen (see #warmUp), they're hidden: the
+   * overlay is a window of its own, and at the backdrop's WARM_UP_OPACITY
+   * TalkBack still finds every row in it, visible and focusable, where
+   * nothing shows. A hidden View takes its subtree out of Android's
+   * accessibility tree and keeps its layout, so the panel's height is the
+   * same, and the backdrop's layer, the panel's corners and its shadow, the
+   * draw the warm-up is for, are still drawn.
    */
   protected readonly contentStyle = computed(() => {
-    if (!this.#grows()) return null;
-    return this.#presented() && this.#sourceFrame() === null
-      ? `opacity: 1; transition: opacity ${DURATION.normal}ms ${EASING.decelerate} ${DURATION.fast}ms;`
-      : `opacity: 0; transition: opacity ${DURATION.fast}ms ${EASING.accelerate};`;
+    const hidden = this.warming() ? 'visibility: hidden;' : '';
+    if (!this.#grows()) return hidden || null;
+    return (
+      hidden +
+      (this.#presented() && this.#sourceFrame() === null
+        ? `opacity: 1; transition: opacity ${DURATION.normal}ms ${EASING.decelerate} ${DURATION.fast}ms;`
+        : `opacity: 0; transition: opacity ${DURATION.fast}ms ${EASING.accelerate};`)
+    );
   });
 
   protected readonly panelClass = computed(() =>

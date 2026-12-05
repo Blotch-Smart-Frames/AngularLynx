@@ -199,6 +199,19 @@ describe('findModuleLevelMainThreadGlobals', () => {
     ).toEqual(['__CreateView']);
   });
 
+  it("doesn't take a guard on a name the module declares for the global or the flag", () => {
+    expect(
+      find(`
+        const self = { __CreateView() {} };
+        if (typeof self.__CreateView === 'function') __CreateView(0);
+        ((__MAIN_THREAD__) => { if (__MAIN_THREAD__) __CreateText(0); })(true);
+      `),
+    ).toEqual(['__CreateView', '__CreateText']);
+    expect(
+      find(`if (typeof self.__CreateView === 'function') __CreateView(0);`),
+    ).toEqual([]);
+  });
+
   it('leaves out the branch that runs where a typeof check found it there', () => {
     expect(
       find(`

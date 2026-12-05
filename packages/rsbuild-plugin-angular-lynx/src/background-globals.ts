@@ -138,15 +138,23 @@ const unwrap = (node: ts.Expression): ts.Expression =>
 
 /**
  * The name `node` reads as a global, if it's a plain identifier or
- * `globalThis.name` and its siblings.
+ * `globalThis.name` and its siblings, and the module doesn't declare that
+ * identifier or object itself: a parameter named `__MAIN_THREAD__`, or a
+ * `const self = { ... }`, isn't the global.
  */
-const globalName = (node: ts.Expression): string | undefined => {
+const globalName = (
+  node: ts.Expression,
+  declared: ReadonlySet<string>,
+): string | undefined => {
   const expression = unwrap(node);
-  if (ts.isIdentifier(expression)) return expression.text;
+  if (ts.isIdentifier(expression)) {
+    return declared.has(expression.text) ? undefined : expression.text;
+  }
   if (
     ts.isPropertyAccessExpression(expression) &&
     ts.isIdentifier(expression.expression) &&
-    GLOBAL_OBJECTS.has(expression.expression.text)
+    GLOBAL_OBJECTS.has(expression.expression.text) &&
+    !declared.has(expression.expression.text)
   ) {
     return expression.name.text;
   }
@@ -200,6 +208,7 @@ const INEQUALITY = new Set([
 const checkedByTypeof = (
   expression: ts.BinaryExpression,
   outcome: boolean,
+  declared: ReadonlySet<string>,
 ): string | undefined => {
   const operator = expression.operatorToken.kind;
   if (!EQUALITY.has(operator) && !INEQUALITY.has(operator)) return undefined;
@@ -212,7 +221,7 @@ const checkedByTypeof = (
   // True for an equality, false for an inequality, says the type is that one.
   const sameType = outcome === EQUALITY.has(operator);
   return sameType === (literal.text !== 'undefined')
-    ? globalName(operand.expression)
+    ? globalName(operand.expression, declared)
     : undefined;
 };
 
@@ -221,19 +230,24 @@ const checkedByTypeof = (
  * true puts it on the main thread, and a `typeof` check that passes finds its
  * global there. Through `!`, `&&` and `||`: `__MAIN_THREAD__ && ready` true
  * is on the main thread, while `__MAIN_THREAD__ || ready` true may not be.
+ * Names the module declares (`declared`) aren't the flag or the globals.
  */
-const factsWhen = (condition: ts.Expression, outcome: boolean): Facts => {
+const factsWhen = (
+  condition: ts.Expression,
+  outcome: boolean,
+  declared: ReadonlySet<string>,
+): Facts => {
   const expression = unwrap(condition);
   if (
     ts.isPrefixUnaryExpression(expression) &&
     expression.operator === ts.SyntaxKind.ExclamationToken
   ) {
-    return factsWhen(expression.operand, !outcome);
+    return factsWhen(expression.operand, !outcome, declared);
   }
   if (ts.isBinaryExpression(expression)) {
     const operator = expression.operatorToken.kind;
-    const left = factsWhen(expression.left, outcome);
-    const right = factsWhen(expression.right, outcome);
+    const left = factsWhen(expression.left, outcome, declared);
+    const right = factsWhen(expression.right, outcome, declared);
     // `a && b` is true when both are, and false when either is.
     if (operator === ts.SyntaxKind.AmpersandAmpersandToken) {
       return outcome ? both(left, right) : either(left, right);
@@ -242,12 +256,12 @@ const factsWhen = (condition: ts.Expression, outcome: boolean): Facts => {
     if (operator === ts.SyntaxKind.BarBarToken) {
       return outcome ? either(left, right) : both(left, right);
     }
-    const checked = checkedByTypeof(expression, outcome);
+    const checked = checkedByTypeof(expression, outcome, declared);
     return checked === undefined
       ? NO_FACTS
       : { mainThread: false, present: new Set([checked]) };
   }
-  return outcome && globalName(expression) === MAIN_THREAD_FLAG
+  return outcome && globalName(expression, declared) === MAIN_THREAD_FLAG
     ? { mainThread: true, present: new Set() }
     : NO_FACTS;
 };
@@ -392,7 +406,7 @@ export const findModuleLevelMainThreadGlobals = (
     // `typeof __CreateView(0)` calls it first.
     if (
       ts.isTypeOfExpression(node) &&
-      globalName(node.expression) !== undefined
+      globalName(node.expression, declared) !== undefined
     ) {
       return;
     }
@@ -423,8 +437,10 @@ export const findModuleLevelMainThreadGlobals = (
         ? node.elseStatement
         : node.whenFalse;
       visit(condition, checked);
-      visitWhen(whenTrue, checked, factsWhen(condition, true));
-      if (whenFalse) visitWhen(whenFalse, checked, factsWhen(condition, false));
+      visitWhen(whenTrue, checked, factsWhen(condition, true, declared));
+      if (whenFalse) {
+        visitWhen(whenFalse, checked, factsWhen(condition, false, declared));
+      }
       return;
     }
     if (ts.isBinaryExpression(node)) {
@@ -442,6 +458,7 @@ export const findModuleLevelMainThreadGlobals = (
           factsWhen(
             node.left,
             operator === ts.SyntaxKind.AmpersandAmpersandToken,
+            declared,
           ),
         );
         return;

@@ -345,6 +345,8 @@ describe('findModuleLevelMainThreadGlobals', () => {
         const api = { __CreateText: 1 };
         export { api as __CreateImage };
         const flags = { __DEV__: true, __MAIN_THREAD__: false };
+        const { __CreateText: createText, __GetPageElement } = api;
+        const methods = { __AppendElement() {} };
       `),
     ).toEqual([]);
   });

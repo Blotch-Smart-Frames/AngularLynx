@@ -577,10 +577,12 @@ const readsGlobal = (
 ): string | undefined => {
   if (!ts.isIdentifier(node)) return globalMember(node, declared);
   const parent = node.parent;
-  // A property's own name, or an import's or export's, isn't a read.
+  // A property's own name, or an import's or export's, isn't a read, and
+  // neither is the key a destructuring takes (`const { __CreateView: x } = api`).
   if (
     (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
     (ts.isPropertyAssignment(parent) && parent.name === node) ||
+    (ts.isBindingElement(parent) && parent.propertyName === node) ||
     ts.isExportSpecifier(parent) ||
     ts.isImportSpecifier(parent)
   ) {

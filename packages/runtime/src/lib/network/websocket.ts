@@ -16,7 +16,7 @@ import { createDOMException } from './dom-exception';
  * release app doesn't register (issue #1106).
  *
  * The sockets are the shells' `AngularLynxWebSocket` module's
- * (`WebSocketModule.swift`, `WebSocketModule.kt`): `URLSessionWebSocketTask`
+ * (`WebSocketModule.swift`, `WebSocketModule.kt`): Network's `NWConnection`
  * on iOS and OkHttp on Android. The main thread calls the module directly,
  * as `lynx.module(name).invoke(...)`, since the shells turn on Lynx's
  * main-thread modules, so a send doesn't wait for the background thread.

@@ -173,7 +173,7 @@ List the Maven libraries your Kotlin uses in `android.dependencies`, as you'd wr
 - **`repositories`:** https URLs, for a library that Google's Maven repository and Maven Central, which the app already searches, don't have. They're searched after those two.
 - **Two plugins can share a library** at the same version. At different versions the build refuses them, rather than let Gradle build both with the higher one.
 
-The shell's own libraries stay at their versions: Lynx, Fresco, OkHttp, SoLoader and Media3. A library that needs another version of one fails the build with Gradle's "Cannot find a version of … that satisfies the version constraints", naming it. Use a version of the library that works with the shell's, which the generated `app/build.gradle.kts` lists.
+The shell's own libraries stay at their versions: Lynx, Fresco, OkHttp, SoLoader and Media3, with every other module of Fresco, OkHttp, SoLoader and Media3. A library that needs a newer one, itself or through its own dependencies, fails the build with Gradle's "Component is the target of multiple version constraints with conflicting requirements", naming the library. Use a version of the library that works with the shell's, which the generated `app/build.gradle.kts` lists. A library that asks for an older one gets the shell's, as Gradle gives any library the highest version asked for.
 
 Swift packages on iOS come next.
 

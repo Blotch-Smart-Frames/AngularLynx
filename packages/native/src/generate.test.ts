@@ -669,13 +669,16 @@ describe('prepareProject', () => {
         'https://maven.example.com/releases\n',
       );
       // The Gradle files read the lists, and hold the shell's own libraries
-      // at their versions when a plugin brings any.
-      expect(read('app/build.gradle.kts')).toContain(
-        'file("plugin-dependencies.txt")',
+      // and the groups it takes at one version when a plugin brings any:
+      // refusing newer versions, as `strictly` would downgrade what a
+      // library asks for through its own dependencies.
+      const gradle = read('app/build.gradle.kts');
+      expect(gradle).toContain('file("plugin-dependencies.txt")');
+      expect(gradle).toContain('reject("(${library.version},)")');
+      expect(gradle).toContain(
+        'belongsTo("${id.group}:angular-lynx-shell-hold:${id.version}", true)',
       );
-      expect(read('app/build.gradle.kts')).toContain(
-        'version { strictly(library.version!!) }',
-      );
+      expect(gradle).not.toContain('strictly(');
       expect(read('settings.gradle.kts')).toContain(
         'rootDir.resolve("plugin-repositories.txt")',
       );

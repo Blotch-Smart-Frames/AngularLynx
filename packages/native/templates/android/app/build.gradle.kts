@@ -294,10 +294,16 @@ if (pluginDependencies.isNotEmpty()) {
     // Gradle builds with the highest version anything asks for, so a
     // plugin's library could move Lynx, Fresco (which lynx-service-image
     // needs at 2.3.0), OkHttp, SoLoader or Media3 without a word. The shell's
-    // own are held at the versions above: a plugin that needs another fails
-    // the build with Gradle's "Cannot find a version … that satisfies the
-    // version constraints", naming the library, rather than run on a
-    // version the shell wasn't built against.
+    // own are held at the versions above, and a library that needs a newer
+    // one, directly or through its own dependencies, fails the build with
+    // Gradle's "Component is the target of multiple version constraints with
+    // conflicting requirements", naming it, rather than run on a version the
+    // shell wasn't built against. A library that asks for an older one gets
+    // the shell's, as Gradle gives any library.
+    //
+    // `require` and `reject` rather than `strictly`: a strict version
+    // overrides what a library asks for through its dependencies, so a
+    // library built for OkHttp 5 would get 4 without a word.
     val held = setOf(
         "org.lynxsdk.lynx",
         "com.facebook.fresco",
@@ -307,11 +313,38 @@ if (pluginDependencies.isNotEmpty()) {
     )
     val shellLibraries = configurations.getByName("implementation").dependencies
         .filter { it.group in held && it.version != null }
+    // A group the shell takes at one version is held whole, so a library
+    // can't bring in another of its modules at a newer version either, such
+    // as Fresco 3's imagepipeline-base beside the shell's Fresco 2 (whose
+    // image classes fail lynx-service-image's with a VerifyError). Gradle
+    // aligns each such group's modules on a platform of their own, and the
+    // platform is held. Lynx's modules have versions of their own, so each
+    // is held alone.
+    val heldGroups = shellLibraries.groupBy { it.group!! }
+        .mapValues { (_, libraries) -> libraries.map { it.version!! }.toSet() }
+        .filterValues { it.size == 1 }
+        .mapValues { (_, versions) -> versions.single() }
     dependencies {
+        components.all {
+            if (id.group in heldGroups) {
+                belongsTo("${id.group}:angular-lynx-shell-hold:${id.version}", true)
+            }
+        }
         constraints {
             shellLibraries.forEach { library ->
                 implementation("${library.group}:${library.name}") {
-                    version { strictly(library.version!!) }
+                    version {
+                        require(library.version!!)
+                        reject("(${library.version},)")
+                    }
+                }
+            }
+            heldGroups.forEach { (group, version) ->
+                implementation("$group:angular-lynx-shell-hold") {
+                    version {
+                        require(version)
+                        reject("($version,)")
+                    }
                 }
             }
         }

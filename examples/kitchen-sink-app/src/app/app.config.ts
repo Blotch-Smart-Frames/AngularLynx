@@ -1,7 +1,4 @@
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import {
   provideLocale,
   provideRenderer,
@@ -17,7 +14,6 @@ export const appConfig: ApplicationConfig = {
     // the ones it draws, with provideIcons({ heartIcon, ... }), so the rest
     // stay out of its scripts.
     provideAllIcons(),
-    provideZonelessChangeDetection(),
     provideRenderer(),
     provideLocale(),
     provideRouter(routes),

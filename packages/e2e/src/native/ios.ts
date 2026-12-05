@@ -23,6 +23,7 @@ import {
   LOG_LINE_PROCESS,
   runFlows,
   type Shard,
+  withoutAndroidSdk,
 } from './maestro.ts';
 
 /** The simulator the E2E tests create and reuse, so a developer's own stays untouched. */
@@ -540,6 +541,7 @@ export const runOnIosSimulator = async ({
       appLog,
       recover,
       deviceOff,
+      env: withoutAndroidSdk(process.env),
     });
     for (const [flow, outcome] of outcomes) {
       const failure = judgeFlow(flow, 'ios', outcome);

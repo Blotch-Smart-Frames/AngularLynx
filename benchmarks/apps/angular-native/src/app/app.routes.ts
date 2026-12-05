@@ -21,7 +21,8 @@ export const routes: Routes = [
         // list and its requests never exist in this build's launch.
         path: '',
         pathMatch: 'full',
-        redirectTo: () => inject(Router).parseUrl(`/bench/${BENCH_SCREEN.replace(/^\/+/, '')}`),
+        redirectTo: () =>
+          inject(Router).parseUrl(`/bench/${BENCH_SCREEN.replace(/^\/+/, '')}`),
       }
     : {
         path: '',

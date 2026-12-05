@@ -63,8 +63,8 @@ export function App() {
 }
 
 function Tabs() {
-  const tab = useNavigation(state => state.tab);
-  const detailId = useNavigation(state => state.detailId);
+  const tab = useNavigation((state) => state.tab);
+  const detailId = useNavigation((state) => state.detailId);
   // React Navigation's tabs mount a screen the first time it's shown and
   // keep it mounted after, hidden while another tab is shown.
   const [favouritesMounted, setFavouritesMounted] = useState(false);
@@ -75,11 +75,17 @@ function Tabs() {
   return (
     <view className="app">
       <view className="screens">
-        <view className="fill" style={tab === 'index' ? undefined : { display: 'none' }}>
+        <view
+          className="fill"
+          style={tab === 'index' ? undefined : { display: 'none' }}
+        >
           <Index />
         </view>
         {(favouritesMounted || tab === 'favourites') && (
-          <view className="fill" style={tab === 'favourites' ? undefined : { display: 'none' }}>
+          <view
+            className="fill"
+            style={tab === 'favourites' ? undefined : { display: 'none' }}
+          >
             <Favourites />
           </view>
         )}

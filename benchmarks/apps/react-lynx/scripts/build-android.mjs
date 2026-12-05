@@ -32,7 +32,10 @@ import { fileURLToPath } from 'node:url';
 
 import { buildNativeApp } from '@blotch/angular-lynx-native';
 
-const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const APP_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+);
 const BUILD_DIR = path.join(APP_DIR, 'build');
 // buildNativeApp's "project root": it would build an ejected project in
 // android/ here as it is. There's none, so it generates the project from its

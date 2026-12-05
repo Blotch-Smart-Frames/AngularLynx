@@ -19,5 +19,10 @@ interface Props {
  */
 export function SVGIcon({ icon, size = 20, color = '#000000' }: Props) {
   const content = icon.replace('<svg ', `<svg fill="${color}" `);
-  return <svg content={content} style={{ width: `${size}px`, height: `${size}px` }} />;
+  return (
+    <svg
+      content={content}
+      style={{ width: `${size}px`, height: `${size}px` }}
+    />
+  );
 }

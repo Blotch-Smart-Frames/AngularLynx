@@ -10,7 +10,10 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { LYNX_ELEMENTS, type LynxListItemAttributes } from '@blotch/angular-lynx';
+import {
+  LYNX_ELEMENTS,
+  type LynxListItemAttributes,
+} from '@blotch/angular-lynx';
 
 import { UiSpinner } from '../../components/ui/spinner';
 import type { Pokemon } from '../data/pokemon';
@@ -52,7 +55,11 @@ const ROW_HEIGHT = 106;
         <text class="header">{{ headerText() }}</text>
       </list-item>
       @if (empty(); as empty) {
-        <list-item item-key="empty" class="empty-item" [style.height.px]="emptyHeight()">
+        <list-item
+          item-key="empty"
+          class="empty-item"
+          [style.height.px]="emptyHeight()"
+        >
           @if (empty === 'loading') {
             <ui-spinner size="lg" color="#999999" />
           } @else if (empty === 'error') {
@@ -154,18 +161,24 @@ export class PokemonList {
     effect((onCleanup) => {
       if (!this.watchLayout()) return;
       onCleanup(
-        renderer.listen(this.list().nativeElement, 'bindlayoutcomplete', () => this.laidOut.emit()),
+        renderer.listen(this.list().nativeElement, 'bindlayoutcomplete', () =>
+          this.laidOut.emit(),
+        ),
       );
     });
   }
 
-  protected readonly empty = computed(() => (this.data().length === 0 ? this.emptyState() : null));
+  protected readonly empty = computed(() =>
+    this.data().length === 0 ? this.emptyState() : null,
+  );
 
   /**
    * The empty state fills the list under the header, as ListEmpty's flex: 1
    * does in the original's growing content container.
    */
-  protected readonly emptyHeight = computed(() => Math.max(this.#height() - 43, 0));
+  protected readonly emptyHeight = computed(() =>
+    Math.max(this.#height() - 43, 0),
+  );
 
   /**
    * How many rows from the end the next page loads: half the list's height,

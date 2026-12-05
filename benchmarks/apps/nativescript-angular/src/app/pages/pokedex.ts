@@ -1,4 +1,12 @@
-import { Component, Injector, NO_ERRORS_SCHEMA, afterNextRender, computed, effect, inject } from '@angular/core';
+import {
+  Component,
+  Injector,
+  NO_ERRORS_SCHEMA,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+} from '@angular/core';
 import { injectInfiniteQuery } from '@tanstack/angular-query-experimental';
 import { PokemonList } from '../components/pokemon-list';
 import { PokemonApi } from '../data/pokemon-api';
@@ -27,7 +35,9 @@ export class Pokedex {
   readonly #api = inject(PokemonApi);
 
   protected readonly query = injectInfiniteQuery(() => this.#api.listQuery());
-  protected readonly pokemon = computed(() => this.query.data()?.pages.flat() ?? []);
+  protected readonly pokemon = computed(
+    () => this.query.data()?.pages.flat() ?? [],
+  );
 
   constructor() {
     // Fully drawn is the first page's rows on screen, not the data arriving. The effect sees the
@@ -40,9 +50,12 @@ export class Pokedex {
     const succeeded = effect(() => {
       if (!this.query.isSuccess()) return;
       succeeded.destroy();
-      afterNextRender(() => requestAnimationFrame(() => this.#startup.reportFullyDrawn()), {
-        injector: this.#injector,
-      });
+      afterNextRender(
+        () => requestAnimationFrame(() => this.#startup.reportFullyDrawn()),
+        {
+          injector: this.#injector,
+        },
+      );
     });
   }
 

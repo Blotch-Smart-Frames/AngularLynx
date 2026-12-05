@@ -1,5 +1,5 @@
 name: launchperf_flutter
-description: "The benchmark Pokédex (benchmarks/SPEC.md) on Flutter"
+description: 'The benchmark Pokédex (benchmarks/SPEC.md) on Flutter'
 # An app, never published to pub.dev.
 publish_to: 'none'
 

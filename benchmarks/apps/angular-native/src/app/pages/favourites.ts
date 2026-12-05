@@ -21,5 +21,7 @@ import { pokemonFromId } from '../data/pokemon.ts';
 })
 export class FavouritesPage {
   readonly #favourites = inject(Favourites);
-  protected readonly pokemon = computed(() => this.#favourites.ids().map(pokemonFromId));
+  protected readonly pokemon = computed(() =>
+    this.#favourites.ids().map(pokemonFromId),
+  );
 }

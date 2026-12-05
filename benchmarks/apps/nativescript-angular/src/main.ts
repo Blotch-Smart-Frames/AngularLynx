@@ -7,7 +7,10 @@ import {
   provideNativeScriptRouter,
   runNativeScriptAngularApp,
 } from '@nativescript/angular';
-import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
+import {
+  QueryClient,
+  provideTanStackQuery,
+} from '@tanstack/angular-query-experimental';
 import { App } from './app/app';
 import { routes } from './app/app.routes';
 
@@ -29,7 +32,11 @@ runNativeScriptAngularApp({
         provideTanStackQuery(
           new QueryClient({
             defaultOptions: {
-              queries: { staleTime: 1000 * 60 * 5, retry: 2, refetchOnWindowFocus: false },
+              queries: {
+                staleTime: 1000 * 60 * 5,
+                retry: 2,
+                refetchOnWindowFocus: false,
+              },
             },
           }),
         ),

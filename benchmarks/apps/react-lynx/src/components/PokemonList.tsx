@@ -70,7 +70,11 @@ export default function PokemonList({
       lower-threshold-item-count={threshold}
       bindscrolltolower={onEndReached}
     >
-      <list-item item-key="header" key="header" className="list-pad-x list-pad-top">
+      <list-item
+        item-key="header"
+        key="header"
+        className="list-pad-x list-pad-top"
+      >
         {header}
       </list-item>
       {data.map((item, index) => (
@@ -83,7 +87,11 @@ export default function PokemonList({
         </list-item>
       ))}
       {isFetchingNextPage && (
-        <list-item item-key="footer" key="footer" className="list-pad-x list-pad-bottom">
+        <list-item
+          item-key="footer"
+          key="footer"
+          className="list-pad-x list-pad-bottom"
+        >
           <view className="list-footer">
             <ActivityIndicator />
           </view>

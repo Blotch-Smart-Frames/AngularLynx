@@ -32,8 +32,8 @@
     "demo": "turbo run start --filter=@angular-lynx-example/kitchen-sink-app",
     "lint": "turbo run lint",
     "lint:fix": "turbo run lint:fix",
-    "format": "turbo run format && oxfmt --write . '!packages/**' '!examples/**' '!benchmarks/**' '!.agents/**'",
-    "format:check": "turbo run format:check && oxfmt --check . '!packages/**' '!examples/**' '!benchmarks/**' '!.agents/**'",
+    "format": "turbo run format && oxfmt --write . '!packages/**' '!examples/**' '!.agents/**'",
+    "format:check": "turbo run format:check && oxfmt --check . '!packages/**' '!examples/**' '!.agents/**'",
     "cspell": "turbo run cspell",
     "publish:local": "turbo run publish:local",
     "dolan:update:force": "turbo run dolan:update:force"

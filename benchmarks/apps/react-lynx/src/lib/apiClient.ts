@@ -19,15 +19,24 @@ export const apiGet = async <T>(
   const query = params
     ? '?' +
       Object.entries(params)
-        .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+        .map(
+          ([key, value]) =>
+            `${encodeURIComponent(key)}=${encodeURIComponent(value)}`,
+        )
         .join('&')
     : '';
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timeout of ${TIMEOUT_MS}ms exceeded`)), TIMEOUT_MS);
+    timer = setTimeout(
+      () => reject(new Error(`timeout of ${TIMEOUT_MS}ms exceeded`)),
+      TIMEOUT_MS,
+    );
   });
   try {
-    const response = await Promise.race([fetch(`${BASE_URL}${path}${query}`), timeout]);
+    const response = await Promise.race([
+      fetch(`${BASE_URL}${path}${query}`),
+      timeout,
+    ]);
     if (!response.ok) {
       throw new Error(`Request failed with status code ${response.status}`);
     }

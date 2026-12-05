@@ -1,6 +1,12 @@
 import { Component, NO_ERRORS_SCHEMA, inject, signal } from '@angular/core';
 import { NativeScriptCommonModule } from '@nativescript/angular';
-import { Color, Page, type EventData, type SelectedIndexChangedEventData, type TabView } from '@nativescript/core';
+import {
+  Color,
+  Page,
+  type EventData,
+  type SelectedIndexChangedEventData,
+  type TabView,
+} from '@nativescript/core';
 import { FavouritesPage } from './favourites';
 import { Pokedex } from './pokedex';
 
@@ -24,12 +30,18 @@ import { Pokedex } from './pokedex';
       (selectedIndexChanged)="onSelected($event)"
     >
       <GridLayout
-        *tabItem="{ title: 'Pokédex', iconSource: selected() === 0 ? 'res://home_solid' : 'res://home' }"
+        *tabItem="{
+          title: 'Pokédex',
+          iconSource: selected() === 0 ? 'res://home_solid' : 'res://home',
+        }"
       >
         <app-pokedex />
       </GridLayout>
       <GridLayout
-        *tabItem="{ title: 'Favourites', iconSource: selected() === 1 ? 'res://heart_solid' : 'res://heart' }"
+        *tabItem="{
+          title: 'Favourites',
+          iconSource: selected() === 1 ? 'res://heart_solid' : 'res://heart',
+        }"
       >
         <app-favourites />
       </GridLayout>
@@ -54,11 +66,14 @@ export class Tabs {
    */
   protected onSelected(event: Event): void {
     // NativeScript's events aren't DOM events, whatever the template's type checking says.
-    this.selected.set((event as unknown as SelectedIndexChangedEventData).newIndex);
+    this.selected.set(
+      (event as unknown as SelectedIndexChangedEventData).newIndex,
+    );
   }
 
   protected tintIcons(event: Event): void {
-    const tabBar = ((event as unknown as EventData).object as TabView).ios?.tabBar as UITabBar | undefined;
+    const tabBar = ((event as unknown as EventData).object as TabView).ios
+      ?.tabBar as UITabBar | undefined;
     if (!tabBar) return;
     const appearance = tabBar.standardAppearance;
     for (const layout of [

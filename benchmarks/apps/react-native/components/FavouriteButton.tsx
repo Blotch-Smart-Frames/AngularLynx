@@ -15,8 +15,8 @@ interface Props {
 }
 
 export function FavouriteButton({ name, size = 20, style, testID }: Props) {
-  const isFavourite = useFavouritesStore(state => !!state.favourites[name]);
-  const toggle = useFavouritesStore(state => state.toggle);
+  const isFavourite = useFavouritesStore((state) => !!state.favourites[name]);
+  const toggle = useFavouritesStore((state) => state.toggle);
 
   const onPress = useCallback(() => {
     toggle(name);
@@ -28,7 +28,9 @@ export function FavouriteButton({ name, size = 20, style, testID }: Props) {
       hitSlop={8}
       style={style}
       testID={testID}
-      accessibilityLabel={isFavourite ? 'Remove from favorites' : 'Add to favorites'}
+      accessibilityLabel={
+        isFavourite ? 'Remove from favorites' : 'Add to favorites'
+      }
     >
       <SVGIcon
         size={size}

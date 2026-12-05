@@ -1,4 +1,10 @@
-import { Component, NO_ERRORS_SCHEMA, computed, inject, input } from '@angular/core';
+import {
+  Component,
+  NO_ERRORS_SCHEMA,
+  computed,
+  inject,
+  input,
+} from '@angular/core';
 import { Favourites } from '../data/favourites';
 
 let lastTap: { readonly pokemonId: string; readonly at: number } | undefined;
@@ -28,8 +34,11 @@ export function heartTappedRecently(pokemonId: string): boolean {
       [width]="size()"
       [height]="size()"
       [automationText]="testID()"
-      [accessibilityLabel]="favourite() ? 'Remove from favorites' : 'Add to favorites'"
-      (tap)="toggle()"></Image>
+      [accessibilityLabel]="
+        favourite() ? 'Remove from favorites' : 'Add to favorites'
+      "
+      (tap)="toggle()"
+    ></Image>
   `,
 })
 export class FavouriteButton {
@@ -38,7 +47,9 @@ export class FavouriteButton {
   readonly testID = input<string>();
 
   protected readonly favourites = inject(Favourites);
-  protected readonly favourite = computed(() => this.favourites.has(this.pokemonId()));
+  protected readonly favourite = computed(() =>
+    this.favourites.has(this.pokemonId()),
+  );
 
   protected toggle(): void {
     lastTap = { pokemonId: this.pokemonId(), at: Date.now() };

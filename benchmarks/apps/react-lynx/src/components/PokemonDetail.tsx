@@ -19,9 +19,15 @@ export function PokemonDetail({ pokemon }: { pokemon: PokemonDetailModel }) {
         <Separator />
         <InfoRow label="Type" value={types} />
         <Separator />
-        <InfoRow label="Height" value={`${(pokemon.height / 10).toFixed(1)} m`} />
+        <InfoRow
+          label="Height"
+          value={`${(pokemon.height / 10).toFixed(1)} m`}
+        />
         <Separator />
-        <InfoRow label="Weight" value={`${(pokemon.weight / 10).toFixed(1)} kg`} />
+        <InfoRow
+          label="Weight"
+          value={`${(pokemon.weight / 10).toFixed(1)} kg`}
+        />
         <Separator />
         <InfoRow label="Base XP" value={`${pokemon.baseExperience}`} />
         <Separator />

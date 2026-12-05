@@ -5,7 +5,16 @@
 // syncProject() leaves the cache alone (issue #1000). The cache is a temporary
 // folder: never point this at ~/.cache/angular-lynx.
 import assert from 'node:assert/strict';
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -20,7 +29,10 @@ beforeEach(() => {
   root = mkdtempSync(path.join(os.tmpdir(), 'react-lynx-sync-'));
   cache = path.join(root, 'cache/LynxFrameworks');
   mkdirSync(path.join(cache, 'Lynx.xcframework'), { recursive: true });
-  writeFileSync(path.join(cache, 'Lynx.xcframework/Info.plist'), 'cached plist');
+  writeFileSync(
+    path.join(cache, 'Lynx.xcframework/Info.plist'),
+    'cached plist',
+  );
   writeFileSync(path.join(cache, 'VERSIONS'), 'lynx=4.1.0\n');
   project = path.join(root, 'ios');
 });
@@ -29,7 +41,13 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 /**
  * Every file in the scratch cache, with its contents.
  */
-const cacheFiles = () => new Map(listFiles(cache).map((file) => [file, readFileSync(path.join(cache, file), 'utf8')]));
+const cacheFiles = () =>
+  new Map(
+    listFiles(cache).map((file) => [
+      file,
+      readFileSync(path.join(cache, file), 'utf8'),
+    ]),
+  );
 
 /**
  * The project build-ios.mjs renders, from the native builder, when the app's
@@ -38,13 +56,18 @@ const cacheFiles = () => new Map(listFiles(cache).map((file) => [file, readFileS
  */
 const renderedProject = async () => {
   try {
-    const { PACKAGE_VERSION, renderEjectedProject } = await import('@blotch/angular-lynx-native');
+    const { PACKAGE_VERSION, renderEjectedProject } =
+      await import('@blotch/angular-lynx-native');
     return renderEjectedProject({
       platform: 'ios',
       projectRoot: root,
       projectName: 'react-lynx',
       packageVersion: '1.0.0',
-      app: { appName: 'LaunchPerfReactLynx', appId: 'com.angularlynx.bench.reactlynx', version: '1.0.0' },
+      app: {
+        appName: 'LaunchPerfReactLynx',
+        appId: 'com.angularlynx.bench.reactlynx',
+        version: '1.0.0',
+      },
       generatorVersion: PACKAGE_VERSION,
       features: { canvas: false, webgl: false },
     });
@@ -71,7 +94,10 @@ test('keeps the frameworks cache that links in the project point at', async () =
   // A file the template has, as a link into the cache: rewriting it mustn't
   // write through the link.
   rmSync(path.join(project, 'App/Info.plist'));
-  symlinkSync(path.join(cache, 'Lynx.xcframework/Info.plist'), path.join(project, 'App/Info.plist'));
+  symlinkSync(
+    path.join(cache, 'Lynx.xcframework/Info.plist'),
+    path.join(project, 'App/Info.plist'),
+  );
   // A file the template no longer has.
   writeFileSync(path.join(project, 'App/Removed.swift'), '// gone');
   const before = cacheFiles();
@@ -80,13 +106,30 @@ test('keeps the frameworks cache that links in the project point at', async () =
 
   assert.deepEqual(cacheFiles(), before);
   assert.ok(lstatSync(path.join(project, 'Frameworks')).isSymbolicLink());
-  assert.equal(readFileSync(path.join(project, 'LynxBundle/main.lynx.bundle'), 'utf8'), 'bundle');
-  for (const link of ['Frameworks.saved', 'App/Frameworks', 'App/Removed.swift']) {
-    assert.equal(lstatSync(path.join(project, link), { throwIfNoEntry: false }), undefined, `${link} is removed`);
+  assert.equal(
+    readFileSync(path.join(project, 'LynxBundle/main.lynx.bundle'), 'utf8'),
+    'bundle',
+  );
+  for (const link of [
+    'Frameworks.saved',
+    'App/Frameworks',
+    'App/Removed.swift',
+  ]) {
+    assert.equal(
+      lstatSync(path.join(project, link), { throwIfNoEntry: false }),
+      undefined,
+      `${link} is removed`,
+    );
   }
   assert.ok(lstatSync(path.join(project, 'App/Info.plist')).isFile());
-  assert.deepEqual(readFileSync(path.join(project, 'App/Info.plist')), files.get('App/Info.plist'));
-  assert.deepEqual(new Set(listFiles(project)), new Set([...files.keys(), 'Frameworks', 'LynxBundle/main.lynx.bundle']));
+  assert.deepEqual(
+    readFileSync(path.join(project, 'App/Info.plist')),
+    files.get('App/Info.plist'),
+  );
+  assert.deepEqual(
+    new Set(listFiles(project)),
+    new Set([...files.keys(), 'Frameworks', 'LynxBundle/main.lynx.bundle']),
+  );
 });
 
 test('lists a link to a folder as the link, without walking it', () => {

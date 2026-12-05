@@ -1,7 +1,11 @@
 import { provideHttpClient } from '@angular/common/http';
 import { type ApplicationConfig } from '@angular/core';
 import { withComponentInputBinding } from '@angular/router';
-import { provideColorScheme, provideRenderer, provideRouter } from '@blotch/angular-lynx';
+import {
+  provideColorScheme,
+  provideRenderer,
+  provideRouter,
+} from '@blotch/angular-lynx';
 
 import { routes } from './app.routes';
 

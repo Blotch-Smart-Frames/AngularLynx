@@ -33,7 +33,7 @@ function PokemonItem({ pokemon, index }: { pokemon: Pokemon; index: number }) {
       <View style={styles.trailing}>
         {detail.data && (
           <View style={styles.typeDots}>
-            {detail.data.types.map(type => (
+            {detail.data.types.map((type) => (
               <PokemonTypeDot key={type} name={type} size={20} />
             ))}
           </View>

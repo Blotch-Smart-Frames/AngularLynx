@@ -1,6 +1,12 @@
 import PokemonItem from '@/components/PokemonItem';
 import type { Pokemon } from '@/lib/types/pokemon';
-import { ActivityIndicator, FlatList, type FlatListProps, StyleSheet, Text } from 'react-native';
+import {
+  ActivityIndicator,
+  FlatList,
+  type FlatListProps,
+  StyleSheet,
+  Text,
+} from 'react-native';
 
 const keyExtractor = (item: Pokemon) => item.id;
 
@@ -8,7 +14,10 @@ const renderItem = ({ item, index }: { item: Pokemon; index: number }) => (
   <PokemonItem pokemon={item} index={index} />
 );
 
-interface PokemonListProps extends Pick<FlatListProps<Pokemon>, 'ListEmptyComponent'> {
+interface PokemonListProps extends Pick<
+  FlatListProps<Pokemon>,
+  'ListEmptyComponent'
+> {
   data: Pokemon[] | undefined;
   headerText: string;
   onEndReached?: () => void;
@@ -35,7 +44,9 @@ export default function PokemonList({
       onEndReachedThreshold={0.5}
       // undefined, not null: React Native 0.88's FlatList types no longer take null here.
       ListFooterComponent={
-        isFetchingNextPage ? <ActivityIndicator style={styles.footer} /> : undefined
+        isFetchingNextPage ? (
+          <ActivityIndicator style={styles.footer} />
+        ) : undefined
       }
     />
   );

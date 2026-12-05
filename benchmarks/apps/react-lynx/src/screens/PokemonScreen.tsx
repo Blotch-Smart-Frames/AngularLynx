@@ -1,4 +1,9 @@
-import { runOnBackground, useEffect, useMainThreadRef, useState } from '@lynx-js/react';
+import {
+  runOnBackground,
+  useEffect,
+  useMainThreadRef,
+  useState,
+} from '@lynx-js/react';
 import type { MainThread } from '@lynx-js/types';
 
 import { ActivityIndicator } from '../components/ActivityIndicator';
@@ -19,7 +24,7 @@ const DISMISS_DISTANCE = 100;
  * follows frame by frame as ReactLynx does gestures.
  */
 export default function PokemonScreen({ id }: { id: string }) {
-  const closeDetail = useNavigation(state => state.closeDetail);
+  const closeDetail = useNavigation((state) => state.closeDetail);
   // Mounted at its starting place, then moved, so the transitions run.
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -44,11 +49,17 @@ export default function PokemonScreen({ id }: { id: string }) {
   const onDragMove = (event: MainThread.TouchEvent) => {
     'main thread';
     dragged.current = Math.max(0, event.touches[0]!.clientY - startY.current);
-    sheetRef.current?.setStyleProperty('transform', `translateY(${dragged.current}px)`);
+    sheetRef.current?.setStyleProperty(
+      'transform',
+      `translateY(${dragged.current}px)`,
+    );
   };
   const onDragEnd = () => {
     'main thread';
-    sheetRef.current?.setStyleProperty('transition', 'transform 0.35s ease-out');
+    sheetRef.current?.setStyleProperty(
+      'transition',
+      'transform 0.35s ease-out',
+    );
     if (dragged.current > DISMISS_DISTANCE) {
       sheetRef.current?.setStyleProperty('transform', 'translateY(100%)');
       runOnBackground(close)();
@@ -63,7 +74,10 @@ export default function PokemonScreen({ id }: { id: string }) {
         className={`sheet-backdrop${shown ? ' sheet-backdrop-shown' : ''}`}
         bindtap={close}
       />
-      <view main-thread:ref={sheetRef} className={`sheet${shown ? ' sheet-shown' : ''}`}>
+      <view
+        main-thread:ref={sheetRef}
+        className={`sheet${shown ? ' sheet-shown' : ''}`}
+      >
         <SheetContent
           id={id}
           close={close}
@@ -103,7 +117,9 @@ function SheetContent({
       main-thread:bindtouchcancel={onDragEnd}
     >
       <view className="sheet-handle" />
-      {pokemon.data && <FavouriteButton name={id} size={30} className="sheet-favourite" />}
+      {pokemon.data && (
+        <FavouriteButton name={id} size={30} className="sheet-favourite" />
+      )}
     </view>
   );
 

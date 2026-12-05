@@ -16,7 +16,9 @@ export default function ListEmpty({ isLoading, isError, emptyMessage }: Props) {
   }
   return (
     <view className="list-empty">
-      <text className="list-empty-text">{isError ? 'Failed to load' : emptyMessage}</text>
+      <text className="list-empty-text">
+        {isError ? 'Failed to load' : emptyMessage}
+      </text>
     </view>
   );
 }

@@ -9,7 +9,10 @@ module.exports = ({ config }) => ({
   ...config,
   ios: {
     ...config.ios,
-    bundleIdentifier: process.env.BENCH_BUNDLE_ID || config.ios.bundleIdentifier,
-    ...(process.env.BENCH_APPLE_TEAM_ID && { appleTeamId: process.env.BENCH_APPLE_TEAM_ID }),
+    bundleIdentifier:
+      process.env.BENCH_BUNDLE_ID || config.ios.bundleIdentifier,
+    ...(process.env.BENCH_APPLE_TEAM_ID && {
+      appleTeamId: process.env.BENCH_APPLE_TEAM_ID,
+    }),
   },
 });

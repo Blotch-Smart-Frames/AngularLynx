@@ -29,4 +29,5 @@ function IosPressable({ onPress, children, style, testID }: Props) {
   );
 }
 
-export const BasicPressable = Platform.OS === 'android' ? AndroidPressable : IosPressable;
+export const BasicPressable =
+  Platform.OS === 'android' ? AndroidPressable : IosPressable;

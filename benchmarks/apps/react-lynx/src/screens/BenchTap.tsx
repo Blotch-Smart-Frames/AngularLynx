@@ -6,8 +6,16 @@ import { SENTINEL_A, SENTINEL_B, handlerOf } from '../lib/bench';
 
 // The benchmark's tap screen (benchmarks/SPEC.md, "Tap"), which a
 // BENCH_SCREEN build opens on: `tap`, or `tap?handler=main-thread`.
-export default function BenchTap({ params }: { params: Record<string, string> }) {
-  return handlerOf(params) === 'main-thread' ? <MainThreadTap /> : <DefaultTap />;
+export default function BenchTap({
+  params,
+}: {
+  params: Record<string, string>;
+}) {
+  return handlerOf(params) === 'main-thread' ? (
+    <MainThreadTap />
+  ) : (
+    <DefaultTap />
+  );
 }
 
 /** ReactLynx's default: bindtap runs on the background thread, sets state, and React's commit reaches the main thread as a patch. */
@@ -27,7 +35,7 @@ function DefaultTap() {
         accessibility-element
         accessibility-traits="button"
         accessibility-label="Tap"
-        bindtap={() => setTaps(n => n + 1)}
+        bindtap={() => setTaps((n) => n + 1)}
       >
         <text className="tap-label">Tap</text>
       </view>

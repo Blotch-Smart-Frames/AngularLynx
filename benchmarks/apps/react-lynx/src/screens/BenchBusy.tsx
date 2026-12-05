@@ -2,7 +2,12 @@ import { useState } from '@lynx-js/react';
 import { useGlobalProps, useMainThreadRef } from '@lynx-js/react';
 import type { MainThread } from '@lynx-js/types';
 
-import { SENTINEL_A, SENTINEL_B, SENTINEL_MOVER, handlerOf } from '../lib/bench';
+import {
+  SENTINEL_A,
+  SENTINEL_B,
+  SENTINEL_MOVER,
+  handlerOf,
+} from '../lib/bench';
 
 // The benchmark's busy screen (benchmarks/SPEC.md, "Busy"), which a
 // BENCH_SCREEN build opens on: `busy`, or `busy?handler=main-thread`. The tap
@@ -28,14 +33,25 @@ const workOnMainThread = () => {
   }
 };
 
-export default function BenchBusy({ params }: { params: Record<string, string> }) {
-  return handlerOf(params) === 'main-thread' ? <MainThreadBusy /> : <DefaultBusy />;
+export default function BenchBusy({
+  params,
+}: {
+  params: Record<string, string>;
+}) {
+  return handlerOf(params) === 'main-thread' ? (
+    <MainThreadBusy />
+  ) : (
+    <DefaultBusy />
+  );
 }
 
 function Mover() {
   return (
     <view className="busy-track">
-      <view className="busy-mover" style={{ backgroundColor: SENTINEL_MOVER }} />
+      <view
+        className="busy-mover"
+        style={{ backgroundColor: SENTINEL_MOVER }}
+      />
     </view>
   );
 }
@@ -61,7 +77,7 @@ function DefaultBusy() {
         accessibility-label="Busy"
         bindtap={() => {
           work();
-          setTaps(n => n + 1);
+          setTaps((n) => n + 1);
         }}
       >
         <text className="tap-label">Busy</text>

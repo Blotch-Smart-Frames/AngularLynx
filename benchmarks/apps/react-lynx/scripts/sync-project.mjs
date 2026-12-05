@@ -1,7 +1,15 @@
 // Writes a generated project into a folder that already holds an earlier
 // render of it, for build-ios.mjs. Its own module, with only Node's built-ins,
 // so sync-project.test.mjs can run it without the app's dependencies.
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 
 /**
@@ -22,14 +30,16 @@ import path from 'node:path';
  */
 export const syncProject = (dir, files) => {
   for (const relative of listFiles(dir)) {
-    if (!files.has(relative) && !keep(relative)) rmSync(path.join(dir, relative), { force: true });
+    if (!files.has(relative) && !keep(relative))
+      rmSync(path.join(dir, relative), { force: true });
   }
   for (const [relative, contents] of files) {
     const target = path.join(dir, relative);
     // A link where the template has a file would be written through, into
     // whatever it points at: replace it with the file.
     if (isSymlink(target)) rmSync(target);
-    else if (existsSync(target) && readFileSync(target).equals(contents)) continue;
+    else if (existsSync(target) && readFileSync(target).equals(contents))
+      continue;
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, contents);
   }
@@ -40,14 +50,16 @@ export const syncProject = (dir, files) => {
  *
  * @param {string} relative
  */
-const keep = (relative) => relative.startsWith('LynxBundle/') || relative === 'Frameworks';
+const keep = (relative) =>
+  relative.startsWith('LynxBundle/') || relative === 'Frameworks';
 
 /**
  * Whether `file` is a symlink, without following it.
  *
  * @param {string} file
  */
-const isSymlink = (file) => lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+const isSymlink = (file) =>
+  lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
 
 /**
  * Every file and symlink under `dir`, relative to it. lstat, not stat, so a
@@ -61,6 +73,8 @@ export const listFiles = (dir, prefix = '') => {
   if (!existsSync(absolute)) return [];
   return readdirSync(absolute).flatMap((name) => {
     const relative = path.posix.join(prefix, name);
-    return lstatSync(path.join(dir, relative)).isDirectory() ? listFiles(dir, relative) : [relative];
+    return lstatSync(path.join(dir, relative)).isDirectory()
+      ? listFiles(dir, relative)
+      : [relative];
   });
 };

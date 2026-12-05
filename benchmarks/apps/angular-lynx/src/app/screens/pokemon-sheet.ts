@@ -20,12 +20,20 @@ import { PokemonDetails } from '../data/pokemon-details';
   selector: 'app-pokemon-sheet',
   imports: [LYNX_ELEMENTS, UiBottomSheet, UiSpinner, FavouriteButton],
   template: `
-    <ui-bottom-sheet class="rounded-t-[16px] bg-white" [(open)]="open" (closed)="close()">
+    <ui-bottom-sheet
+      class="rounded-t-[16px] bg-white"
+      [(open)]="open"
+      (closed)="close()"
+    >
       <view class="body">
         <!-- The sheet draws its own grabber above this; the original's 52px
              header holds its handle and the heart, 11px from the top. -->
         <view class="header">
-          <app-favourite-button class="favourite" [pokemonId]="id()" [size]="30" />
+          <app-favourite-button
+            class="favourite"
+            [pokemonId]="id()"
+            [size]="30"
+          />
         </view>
         @switch (detail().status) {
           @case ('loading') {
@@ -182,7 +190,10 @@ export class PokemonSheet {
       { label: 'Height', value: `${(pokemon.height / 10).toFixed(1)} m` },
       { label: 'Weight', value: `${(pokemon.weight / 10).toFixed(1)} kg` },
       { label: 'Base XP', value: `${pokemon.baseExperience}` },
-      { label: 'Abilities', value: pokemon.abilities.map(capitalize).join(', ') || '—' },
+      {
+        label: 'Abilities',
+        value: pokemon.abilities.map(capitalize).join(', ') || '—',
+      },
     ];
   });
 

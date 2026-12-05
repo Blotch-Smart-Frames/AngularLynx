@@ -15,12 +15,14 @@ import type { PropertyChangeData } from '@nativescript/core';
       <Image
         src="~/assets/pokemon-logo.png"
         stretch="aspectFit"
-        [visibility]="loading() ? 'visible' : 'hidden'"></Image>
+        [visibility]="loading() ? 'visible' : 'hidden'"
+      ></Image>
       <Image
         stretch="aspectFit"
         loadMode="async"
         [src]="uri()"
-        (isLoadingChange)="onLoading($event)"></Image>
+        (isLoadingChange)="onLoading($event)"
+      ></Image>
     </GridLayout>
   `,
 })

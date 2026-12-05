@@ -20,7 +20,10 @@ import { SENTINEL_A, SENTINEL_B, SENTINEL_MOVER, spin } from '../data/bench';
         <view class="mover" [style.background-color]="sentinelMover"></view>
       </view>
       <view class="top">
-        <view class="box" [style.background-color]="taps() % 2 ? sentinelB : sentinelA"></view>
+        <view
+          class="box"
+          [style.background-color]="taps() % 2 ? sentinelB : sentinelA"
+        ></view>
         <text class="count">Taps: {{ taps() }}</text>
       </view>
       <view

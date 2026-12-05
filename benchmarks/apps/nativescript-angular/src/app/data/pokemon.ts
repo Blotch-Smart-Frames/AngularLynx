@@ -71,7 +71,9 @@ export const pokemonFromId = (id: string): Pokemon => ({
 export const mapPokemonDetail = (dto: PokemonDetailDto): PokemonDetail => ({
   id: String(dto.id),
   name: dto.name,
-  imageUrl: dto.sprites.other?.['official-artwork']?.front_default ?? dto.sprites.front_default,
+  imageUrl:
+    dto.sprites.other?.['official-artwork']?.front_default ??
+    dto.sprites.front_default,
   types: dto.types.map((t) => t.type.name),
   height: dto.height,
   weight: dto.weight,

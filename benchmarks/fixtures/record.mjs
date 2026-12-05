@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const API = 'https://pokeapi.co/api/v2';
-const SPRITES = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon';
+const SPRITES =
+  'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon';
 // Six pages of the app's 50: enough for the first screen and a long scripted
 // scroll. The server ends the list here, as the real API ends at its count.
 const COUNT = Number(process.env.COUNT ?? 300);
@@ -41,7 +42,7 @@ const details = {};
 const queue = list.results.map((entry) => entry.url);
 await Promise.all(
   Array.from({ length: 8 }, async () => {
-    for (let url; (url = queue.shift()); ) {
+    for (let url; (url = queue.shift());) {
       const dto = await getJson(url);
       // Only the fields the apps read (PokemonDetailDto in the React Native
       // app). The full response is ~200 KB of moves and game indices no
@@ -56,17 +57,25 @@ await Promise.all(
           front_default: dto.sprites.front_default,
           other: {
             'official-artwork': {
-              front_default: dto.sprites.other?.['official-artwork']?.front_default ?? null,
+              front_default:
+                dto.sprites.other?.['official-artwork']?.front_default ?? null,
             },
           },
         },
         types: dto.types,
         abilities: dto.abilities,
       };
-      await download(`${SPRITES}/${dto.id}.png`, join(here, 'data/sprites/pokemon', `${dto.id}.png`));
+      await download(
+        `${SPRITES}/${dto.id}.png`,
+        join(here, 'data/sprites/pokemon', `${dto.id}.png`),
+      );
       await download(
         `${SPRITES}/other/official-artwork/${dto.id}.png`,
-        join(here, 'data/sprites/pokemon/other/official-artwork', `${dto.id}.png`),
+        join(
+          here,
+          'data/sprites/pokemon/other/official-artwork',
+          `${dto.id}.png`,
+        ),
       );
     }
   }),

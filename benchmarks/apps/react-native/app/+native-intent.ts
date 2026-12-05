@@ -6,7 +6,13 @@
 // anything, so the tabs (and the list's fetch) never mount in that build.
 const BENCH_SCREEN = process.env.EXPO_PUBLIC_BENCH_SCREEN;
 
-export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }) {
+export function redirectSystemPath({
+  path,
+  initial,
+}: {
+  path: string;
+  initial: boolean;
+}) {
   if (initial && BENCH_SCREEN) {
     return `/bench/${BENCH_SCREEN}`;
   }

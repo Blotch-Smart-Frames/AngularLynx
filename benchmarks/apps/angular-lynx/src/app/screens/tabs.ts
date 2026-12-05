@@ -27,7 +27,10 @@ import { icon } from '../data/icons';
     {
       provide: UI_THEME_COLORS,
       useValue: signal({
-        light: { primary: Colors.tabBarActive, 'muted-foreground': Colors.tabBarInactive },
+        light: {
+          primary: Colors.tabBarActive,
+          'muted-foreground': Colors.tabBarInactive,
+        },
       }).asReadonly(),
     },
   ],
@@ -36,7 +39,10 @@ import { icon } from '../data/icons';
   template: `
     <view class="tabs">
       <lynx-tab-outlet />
-      <ui-tab-bar class="bg-white" style="--primary: #000000; --muted-foreground: #424242">
+      <ui-tab-bar
+        class="bg-white"
+        style="--primary: #000000; --muted-foreground: #424242"
+      >
         <ui-tab-bar-item
           route="/pokedex"
           label="Pokédex"

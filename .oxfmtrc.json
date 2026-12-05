@@ -14,12 +14,19 @@
   "sortTailwindcss": {
     "functions": ["cn", "cva", "clsx"]
   },
+  "overrides": [
+    {
+      "files": ["benchmarks/**"],
+      "options": { "sortTailwindcss": false }
+    }
+  ],
   "ignorePatterns": [
     "**/dist/**",
     "**/node_modules/**",
     "**/fesm2022/**",
     "**/esm2022/**",
     "**/schematics/**/*.js",
-    "**/.claude/**"
+    "**/.claude/**",
+    "benchmarks/fixtures/data/**"
   ]
 }

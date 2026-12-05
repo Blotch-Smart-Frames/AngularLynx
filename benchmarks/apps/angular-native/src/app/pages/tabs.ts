@@ -1,5 +1,10 @@
 import { Component } from '@angular/core';
-import { NativeHeader, NativeTab, NativeTabsOutlet, type TabAppearance } from '@ng-native/router';
+import {
+  NativeHeader,
+  NativeTab,
+  NativeTabsOutlet,
+  type TabAppearance,
+} from '@ng-native/router';
 import { HEART, HEART_SOLID, HOME, HOME_SOLID } from '../icons.ts';
 
 /**

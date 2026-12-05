@@ -1,7 +1,8 @@
 {
   "name": "launchperf-poke-rn",
-  "main": "expo-router/entry",
   "version": "1.0.0",
+  "private": true,
+  "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
@@ -53,6 +54,5 @@
     "prettier": "3.10.1",
     "react-native-svg-transformer": "1.5.3",
     "typescript": "5.9.3"
-  },
-  "private": true
+  }
 }

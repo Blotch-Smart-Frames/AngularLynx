@@ -12,7 +12,12 @@ import { Component, computed, input, signal } from '@angular/core';
       <img class="placeholder" src="assets/images/pokemon-logo.png" alt="" />
     }
     @if (uri(); as src) {
-      <img [class.hidden]="!loaded()" [src]="src" alt="" (load)="loadedUri.set(src)" />
+      <img
+        [class.hidden]="!loaded()"
+        [src]="src"
+        alt=""
+        (load)="loadedUri.set(src)"
+      />
     }
   `,
   styles: `
@@ -41,5 +46,7 @@ export class PokemonImage {
 
   /** The source that last finished loading: a reused row shows the logo until its new one does. */
   protected readonly loadedUri = signal<string | null>(null);
-  protected readonly loaded = computed(() => !!this.uri() && this.loadedUri() === this.uri());
+  protected readonly loaded = computed(
+    () => !!this.uri() && this.loadedUri() === this.uri(),
+  );
 }

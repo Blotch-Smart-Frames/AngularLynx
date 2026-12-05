@@ -1,6 +1,12 @@
 import PokemonItem from '@/components/PokemonItem';
 import type { Pokemon } from '@/lib/types/pokemon';
-import { ActivityIndicator, FlatList, type FlatListProps, StyleSheet, Text } from 'react-native';
+import {
+  ActivityIndicator,
+  FlatList,
+  type FlatListProps,
+  StyleSheet,
+  Text,
+} from 'react-native';
 
 const keyExtractor = (item: Pokemon) => item.id;
 
@@ -8,7 +14,10 @@ const renderItem = ({ item, index }: { item: Pokemon; index: number }) => (
   <PokemonItem pokemon={item} index={index} />
 );
 
-interface PokemonListProps extends Pick<FlatListProps<Pokemon>, 'ListEmptyComponent'> {
+interface PokemonListProps extends Pick<
+  FlatListProps<Pokemon>,
+  'ListEmptyComponent'
+> {
   data: Pokemon[] | undefined;
   headerText: string;
   onEndReached?: () => void;
@@ -33,7 +42,9 @@ export default function PokemonList({
       contentInsetAdjustmentBehavior="automatic"
       onEndReached={onEndReached}
       onEndReachedThreshold={0.5}
-      ListFooterComponent={isFetchingNextPage ? <ActivityIndicator style={styles.footer} /> : null}
+      ListFooterComponent={
+        isFetchingNextPage ? <ActivityIndicator style={styles.footer} /> : null
+      }
     />
   );
 }

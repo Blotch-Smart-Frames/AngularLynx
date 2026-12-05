@@ -40,9 +40,14 @@ export type PokemonDetailDto = {
   readonly base_experience: number;
   readonly sprites: {
     readonly front_default: string | null;
-    readonly other?: { readonly 'official-artwork'?: { readonly front_default: string | null } };
+    readonly other?: {
+      readonly 'official-artwork'?: { readonly front_default: string | null };
+    };
   };
-  readonly types: readonly { readonly slot: number; readonly type: NamedApiResource }[];
+  readonly types: readonly {
+    readonly slot: number;
+    readonly type: NamedApiResource;
+  }[];
   readonly abilities: readonly {
     readonly ability: NamedApiResource;
     readonly is_hidden: boolean;
@@ -73,7 +78,9 @@ export const pokemonFromId = (id: string): Pokemon => ({
 export const mapPokemonDetail = (dto: PokemonDetailDto): PokemonDetail => ({
   id: String(dto.id),
   name: dto.name,
-  imageUrl: dto.sprites.other?.['official-artwork']?.front_default ?? dto.sprites.front_default,
+  imageUrl:
+    dto.sprites.other?.['official-artwork']?.front_default ??
+    dto.sprites.front_default,
   types: dto.types.map((t) => t.type.name),
   height: dto.height,
   weight: dto.weight,

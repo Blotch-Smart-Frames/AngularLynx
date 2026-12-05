@@ -17,30 +17,30 @@ themselves.
 Every dependency is pinned to an exact version in `package.json`, and `package-lock.json` holds
 the rest. The ones that matter:
 
-| Package | Version |
-| --- | --- |
-| `@nativescript/core` | 9.1.4 |
-| `@nativescript/ios` (the iOS runtime, V8) | 9.1.1 |
-| `@nativescript/angular` | 22.0.2 |
-| `@nativescript/webpack` | 5.0.42 |
-| `nativescript` (the CLI) | 9.1.2 |
-| `@angular/core`, `@angular/common`, `@angular/router`, `@angular/compiler-cli` | 22.3.0 |
-| `@tanstack/angular-query-experimental` | 5.107.2 |
+| Package                                                                        | Version |
+| ------------------------------------------------------------------------------ | ------- |
+| `@nativescript/core`                                                           | 9.1.4   |
+| `@nativescript/ios` (the iOS runtime, V8)                                      | 9.1.1   |
+| `@nativescript/angular`                                                        | 22.0.2  |
+| `@nativescript/webpack`                                                        | 5.0.42  |
+| `nativescript` (the CLI)                                                       | 9.1.2   |
+| `@angular/core`, `@angular/common`, `@angular/router`, `@angular/compiler-cli` | 22.3.0  |
+| `@tanstack/angular-query-experimental`                                         | 5.107.2 |
 
 ## How it maps onto the reference
 
-| Reference (React Native) | Here (NativeScript Angular) |
-| --- | --- |
-| expo-router `Stack` | `<page-router-outlet>` (`src/app/app.ts`): a UINavigationController, the tabs its first page |
-| expo-router `Tabs` | `<TabView>` with `*tabItem` (`src/app/pages/tabs.ts`): a UITabBarController |
-| `pokemon/[id]` as a `formSheet`, detent 0.75, radius 16 | `ModalDialogService.showModal()` as a page sheet, its `UISheetPresentationController` given one custom detent at 75% and 16pt corners before it's presented (`src/app/pages/pokemon-sheet.ts`) |
-| `FlatList`, `onEndReachedThreshold` 0.5 | `<ListView>` (a UITableView) with a template per kind of row, and the next page asked for when a row within half a screen of the end loads (`src/app/components/pokemon-list.ts`) |
-| React Query (`useInfiniteQuery`, `useQuery`; stale 5 min, retry 2, no refetch on focus) | TanStack Query's Angular adapter (`injectInfiniteQuery`, `injectQuery`) with the same client options (`src/main.ts`, `src/app/data/pokemon-api.ts`), as the Angular Native port |
-| axios | Angular's `HttpClient` through `provideNativeScriptHttpClient()`, on NativeScript's Http module (NSURLSession); same 10 s timeout |
-| zustand + AsyncStorage `persist` | `ApplicationSettings` (NSUserDefaults) holding the favourites as JSON, in a signal (`src/app/data/favourites.ts`) |
-| expo-image with the Pokéball placeholder | NativeScript's `<Image>` with `loadMode="async"`, the logo under it until `isLoading` turns false (`src/app/components/pokemon-image.ts`) |
-| SVG icons through react-native-svg-transformer | the same SVGs in the asset catalog (`App_Resources/iOS/Assets.xcassets`), as template images, which the tab bar and the heart's `tintColor` color |
-| `modules/app-startup-module` | a Swift class in the app (`App_Resources/iOS/src/AppStartup.swift`), which NativeScript compiles in and JavaScript calls directly (`src/app/startup/app-startup.ts`) |
+| Reference (React Native)                                                                | Here (NativeScript Angular)                                                                                                                                                                    |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| expo-router `Stack`                                                                     | `<page-router-outlet>` (`src/app/app.ts`): a UINavigationController, the tabs its first page                                                                                                   |
+| expo-router `Tabs`                                                                      | `<TabView>` with `*tabItem` (`src/app/pages/tabs.ts`): a UITabBarController                                                                                                                    |
+| `pokemon/[id]` as a `formSheet`, detent 0.75, radius 16                                 | `ModalDialogService.showModal()` as a page sheet, its `UISheetPresentationController` given one custom detent at 75% and 16pt corners before it's presented (`src/app/pages/pokemon-sheet.ts`) |
+| `FlatList`, `onEndReachedThreshold` 0.5                                                 | `<ListView>` (a UITableView) with a template per kind of row, and the next page asked for when a row within half a screen of the end loads (`src/app/components/pokemon-list.ts`)              |
+| React Query (`useInfiniteQuery`, `useQuery`; stale 5 min, retry 2, no refetch on focus) | TanStack Query's Angular adapter (`injectInfiniteQuery`, `injectQuery`) with the same client options (`src/main.ts`, `src/app/data/pokemon-api.ts`), as the Angular Native port                |
+| axios                                                                                   | Angular's `HttpClient` through `provideNativeScriptHttpClient()`, on NativeScript's Http module (NSURLSession); same 10 s timeout                                                              |
+| zustand + AsyncStorage `persist`                                                        | `ApplicationSettings` (NSUserDefaults) holding the favourites as JSON, in a signal (`src/app/data/favourites.ts`)                                                                              |
+| expo-image with the Pokéball placeholder                                                | NativeScript's `<Image>` with `loadMode="async"`, the logo under it until `isLoading` turns false (`src/app/components/pokemon-image.ts`)                                                      |
+| SVG icons through react-native-svg-transformer                                          | the same SVGs in the asset catalog (`App_Resources/iOS/Assets.xcassets`), as template images, which the tab bar and the heart's `tintColor` color                                              |
+| `modules/app-startup-module`                                                            | a Swift class in the app (`App_Resources/iOS/src/AppStartup.swift`), which NativeScript compiles in and JavaScript calls directly (`src/app/startup/app-startup.ts`)                           |
 
 ## Marks
 
@@ -59,11 +59,11 @@ the rest. The ones that matter:
 
 All at build time:
 
-| Variable | Default | What it sets |
-| --- | --- | --- |
-| `FIXTURE_ORIGIN` | `http://localhost:8787` | The fixture server; `API` is `{origin}/api/v2`, `SPRITES` `{origin}/sprites/pokemon`. Inlined into the bundle by webpack (`webpack.config.js`). |
-| `BENCH_SCREEN` | unset | A screen under `bench/` to launch straight into, such as `mount?kind=view&count=1500`. The tabs, the list and its requests never exist in that build. |
-| `BUNDLE_ID` | `com.angularlynx.bench.nativescript` | iOS bundle ID and Android package (`nativescript.config.ts`). Read when the app is prepared. |
+| Variable         | Default                              | What it sets                                                                                                                                          |
+| ---------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FIXTURE_ORIGIN` | `http://localhost:8787`              | The fixture server; `API` is `{origin}/api/v2`, `SPRITES` `{origin}/sprites/pokemon`. Inlined into the bundle by webpack (`webpack.config.js`).       |
+| `BENCH_SCREEN`   | unset                                | A screen under `bench/` to launch straight into, such as `mount?kind=view&count=1500`. The tabs, the list and its requests never exist in that build. |
+| `BUNDLE_ID`      | `com.angularlynx.bench.nativescript` | iOS bundle ID and Android package (`nativescript.config.ts`). Read when the app is prepared.                                                          |
 
 `NSLocalNetworkUsageDescription` and `NSAllowsLocalNetworking` are in
 `App_Resources/iOS/Info.plist`, for the phone's local network prompt.

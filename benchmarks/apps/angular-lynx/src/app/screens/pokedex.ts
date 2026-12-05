@@ -5,7 +5,11 @@ import { reportFullyDrawn } from '@blotch/angular-lynx';
 import { type ListEmptyState, PokemonList } from '../components/pokemon-list';
 import { TabScreenFrame } from '../components/tab-screen-frame';
 import { API, PAGE_SIZE } from '../data/config';
-import { type Pokemon, type PokemonListResponse, mapPokemonSummary } from '../data/pokemon';
+import {
+  type Pokemon,
+  type PokemonListResponse,
+  mapPokemonSummary,
+} from '../data/pokemon';
 import { PokemonDetails } from '../data/pokemon-details';
 import { retryTwice } from '../data/retry';
 
@@ -65,7 +69,12 @@ export class Pokedex {
   }
 
   protected loadNextPage(): void {
-    if (this.#status() !== 'success' || !this.#hasNextPage() || this.fetchingNextPage()) return;
+    if (
+      this.#status() !== 'success' ||
+      !this.#hasNextPage() ||
+      this.fetchingNextPage()
+    )
+      return;
     this.fetchingNextPage.set(true);
     this.#fetchPage(this.#pages().length + 1);
   }

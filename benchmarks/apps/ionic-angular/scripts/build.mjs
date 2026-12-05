@@ -8,8 +8,10 @@
 // variables: Instruments launches an app with no URL, so a benchmark screen is a build of its own.
 import { execFileSync } from 'node:child_process';
 
-const define = (name) => `${name}=${JSON.stringify(process.env[name.slice(2, -2)] ?? '')}`;
-const run = (command, args) => execFileSync(command, args, { stdio: 'inherit' });
+const define = (name) =>
+  `${name}=${JSON.stringify(process.env[name.slice(2, -2)] ?? '')}`;
+const run = (command, args) =>
+  execFileSync(command, args, { stdio: 'inherit' });
 
 run('npx', [
   'ng',

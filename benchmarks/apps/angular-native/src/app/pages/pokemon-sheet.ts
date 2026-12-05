@@ -1,5 +1,11 @@
 import { Component, computed, inject, input } from '@angular/core';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from '@ng-native/components';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from '@ng-native/components';
 import { Screen } from '@ng-native/device';
 import { NativeNavigation } from '@ng-native/router';
 import { injectQuery } from '@tanstack/angular-query-experimental';
@@ -14,7 +20,15 @@ import { PokemonApi } from '../data/pokemon-api.ts';
  */
 @Component({
   selector: 'app-pokemon-sheet',
-  imports: [ActivityIndicator, FavouriteButton, PokemonImage, Pressable, ScrollView, Text, View],
+  imports: [
+    ActivityIndicator,
+    FavouriteButton,
+    PokemonImage,
+    Pressable,
+    ScrollView,
+    Text,
+    View,
+  ],
   host: { style: 'flex: 1' },
   template: `
     @if (pokemon.isLoading()) {
@@ -25,7 +39,11 @@ import { PokemonApi } from '../data/pokemon-api.ts';
     } @else if (pokemon.data(); as data) {
       <view class="header" [collapsable]="false">
         <view class="handle"></view>
-        <app-favourite-button class="favourite" [pokemonId]="id()" [size]="30" />
+        <app-favourite-button
+          class="favourite"
+          [pokemonId]="id()"
+          [size]="30"
+        />
       </view>
       <scroll-view class="scroll" [contentContainerStyle]="dataContainer">
         <view class="detail">
@@ -70,7 +88,9 @@ import { PokemonApi } from '../data/pokemon-api.ts';
       <view class="handle"></view>
       <view class="center" [style.height.px]="halfHeight()">
         <text>Failed to load the Pokémon</text>
-        <pressable class="link" (press)="nav.back()"><text>Close</text></pressable>
+        <pressable class="link" (press)="nav.back()"
+          ><text>Close</text></pressable
+        >
       </view>
     }
   `,
@@ -152,12 +172,20 @@ export class PokemonSheet {
 
   readonly #api = inject(PokemonApi);
   protected readonly nav = inject(NativeNavigation);
-  protected readonly pokemon = injectQuery(() => this.#api.detailQuery(this.id()));
+  protected readonly pokemon = injectQuery(() =>
+    this.#api.detailQuery(this.id()),
+  );
   // The reference centers its spinner in half the window's height.
   readonly #screen = inject(Screen);
-  protected readonly halfHeight = computed(() => this.#screen.window().height / 2);
+  protected readonly halfHeight = computed(
+    () => this.#screen.window().height / 2,
+  );
 
-  protected readonly dataContainer = { paddingHorizontal: 16, paddingVertical: 24 };
+  protected readonly dataContainer = {
+    paddingHorizontal: 16,
+    paddingVertical: 24,
+  };
   protected readonly capitalize = capitalize;
-  protected readonly list = (values: string[]) => values.map(capitalize).join(', ') || '—';
+  protected readonly list = (values: string[]) =>
+    values.map(capitalize).join(', ') || '—';
 }

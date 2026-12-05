@@ -8,7 +8,10 @@ import { Storage } from '@ng-native/expo/async-storage';
  */
 @Injectable({ providedIn: 'root' })
 export class Favourites {
-  readonly #favourites = inject(Storage).signal<Record<string, true>>('favourites', {});
+  readonly #favourites = inject(Storage).signal<Record<string, true>>(
+    'favourites',
+    {},
+  );
 
   /** In the order they were added, as `Object.keys` of the reference's record gives them. */
   readonly ids = computed(() => Object.keys(this.#favourites()));

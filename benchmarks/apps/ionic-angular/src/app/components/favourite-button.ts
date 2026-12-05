@@ -10,11 +10,17 @@ import { Favourites } from '../data/favourites';
     <button
       type="button"
       [attr.data-testid]="testID()"
-      [attr.aria-label]="favourite() ? 'Remove from favorites' : 'Add to favorites'"
+      [attr.aria-label]="
+        favourite() ? 'Remove from favorites' : 'Add to favorites'
+      "
       (click)="toggle($event)"
     >
       <ion-icon
-        [src]="favourite() ? 'assets/icons/heart-solid.svg' : 'assets/icons/heart.svg'"
+        [src]="
+          favourite()
+            ? 'assets/icons/heart-solid.svg'
+            : 'assets/icons/heart.svg'
+        "
         [style.font-size.px]="size()"
         [style.color]="favourite() ? '#E53935' : '#9E9E9E'"
       />
@@ -37,7 +43,9 @@ export class FavouriteButton {
   readonly testID = input<string>();
 
   protected readonly favourites = inject(Favourites);
-  protected readonly favourite = computed(() => this.favourites.has(this.pokemonId()));
+  protected readonly favourite = computed(() =>
+    this.favourites.has(this.pokemonId()),
+  );
 
   protected toggle(event: Event): void {
     // The heart sits in the row, whose tap opens the detail.

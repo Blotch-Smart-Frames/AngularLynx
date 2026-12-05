@@ -9,8 +9,8 @@ interface Props {
 }
 
 export function FavouriteButton({ name, size = 20, className }: Props) {
-  const isFavourite = useFavouritesStore(state => !!state.favourites[name]);
-  const toggle = useFavouritesStore(state => state.toggle);
+  const isFavourite = useFavouritesStore((state) => !!state.favourites[name]);
+  const toggle = useFavouritesStore((state) => state.toggle);
 
   return (
     // catchtap, not bindtap: inside a row, a tap on the heart mustn't also
@@ -21,7 +21,9 @@ export function FavouriteButton({ name, size = 20, className }: Props) {
       hit-slop="8px"
       catchtap={() => toggle(name)}
       accessibility-element
-      accessibility-label={isFavourite ? 'Remove from favorites' : 'Add to favorites'}
+      accessibility-label={
+        isFavourite ? 'Remove from favorites' : 'Add to favorites'
+      }
     >
       <SVGIcon
         size={size}

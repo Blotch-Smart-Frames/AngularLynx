@@ -4,14 +4,24 @@
 import 'expo';
 import { AppRegistry, Image, Platform, processColor } from 'react-native';
 import { withComponentInputBinding } from '@angular/router';
-import { currentConditions, deviceTokens, watchConditions } from '@ng-native/device';
+import {
+  currentConditions,
+  deviceTokens,
+  watchConditions,
+} from '@ng-native/device';
 import { registerExpoViews } from '@ng-native/expo';
-import { getFabricUIManager, registerPlatformComponents } from '@ng-native/fabric';
+import {
+  getFabricUIManager,
+  registerPlatformComponents,
+} from '@ng-native/fabric';
 import { SvgImages } from '@ng-native/icons';
 import { mount } from '@ng-native/platform';
 import { provideNativeHttpClient } from '@ng-native/platform/http';
 import { provideNativeRouter, withSvgIcons } from '@ng-native/router';
-import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
+import {
+  QueryClient,
+  provideTanStackQuery,
+} from '@tanstack/angular-query-experimental';
 import { routes } from './app/app.routes.ts';
 import { App } from './app/app.ts';
 
@@ -31,7 +41,11 @@ AppRegistry.registerRunnable('main', ({ rootTag }) => {
     providers: [
       // Route params (`pokemon/:id`) and query params (`bench/mount?kind=`) arrive as inputs.
       // The tab bar cannot draw SVG, so SvgImages draws the reference's icons into images.
-      provideNativeRouter(routes, withComponentInputBinding(), withSvgIcons(SvgImages)),
+      provideNativeRouter(
+        routes,
+        withComponentInputBinding(),
+        withSvgIcons(SvgImages),
+      ),
       // HttpClient on React Native's XMLHttpRequest, whatever the global fetch is.
       provideNativeHttpClient(),
       // The reference's React Query client, on TanStack Query's Angular adapter: a cached answer is
@@ -39,7 +53,11 @@ AppRegistry.registerRunnable('main', ({ rootTag }) => {
       provideTanStackQuery(
         new QueryClient({
           defaultOptions: {
-            queries: { staleTime: 1000 * 60 * 5, retry: 2, refetchOnWindowFocus: false },
+            queries: {
+              staleTime: 1000 * 60 * 5,
+              retry: 2,
+              refetchOnWindowFocus: false,
+            },
           },
         }),
       ),

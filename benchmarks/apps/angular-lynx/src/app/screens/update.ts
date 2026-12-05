@@ -20,7 +20,10 @@ interface Row {
   selector: 'app-update-row',
   imports: [LYNX_ELEMENTS],
   template: `
-    <view class="box" [style.background-color]="row().value() % 2 ? sentinelB : sentinelA"></view>
+    <view
+      class="box"
+      [style.background-color]="row().value() % 2 ? sentinelB : sentinelA"
+    ></view>
     <text class="name">Row {{ row().id }}</text>
     <text class="value">{{ row().value() }}</text>
   `,
@@ -133,7 +136,10 @@ export class Update {
 
   protected readonly rowList = computed<readonly Row[]>(() => {
     const count = Number(this.rowsParam());
-    return Array.from({ length: count > 0 ? count : 1000 }, (_, id) => ({ id, value: signal(0) }));
+    return Array.from({ length: count > 0 ? count : 1000 }, (_, id) => ({
+      id,
+      value: signal(0),
+    }));
   });
 
   protected readonly buttons = [

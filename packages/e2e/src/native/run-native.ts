@@ -12,7 +12,7 @@ import { parseArgs } from 'node:util';
 import { CheckError, check, run, step } from '../process.ts';
 import { HTTP_DATA, serveStatic } from '../static-server.ts';
 import { runOnAndroidEmulator } from './android.ts';
-import { prepareIos, runOnIosSimulator } from './ios.ts';
+import { prepareIos, runOnIosSimulator, warmUpDeviceList } from './ios.ts';
 import {
   flowsFor,
   type NativeHost,
@@ -297,6 +297,8 @@ export const runNative = async ({
     hosts.length > 0,
     `Shard ${shard?.index} of ${shard?.count} holds no flows: use fewer shards.`,
   );
+  // While the shell builds (see warmUpDeviceList).
+  if (platform === 'ios') warmUpDeviceList();
   const requestLog = path.join(artifactsDir, `${platform}-requests.log`);
   const stopServers = await startServers(
     explorer ? bundleDir : undefined,

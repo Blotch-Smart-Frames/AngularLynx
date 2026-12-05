@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -23,6 +24,7 @@ import {
   LOG_LINE_PROCESS,
   runFlows,
   type Shard,
+  withoutAndroidSdk,
 } from './maestro.ts';
 
 /** The simulator the E2E tests create and reuse, so a developer's own stays untouched. */
@@ -212,6 +214,28 @@ export const prepareIos = async (logFile: string) => {
   startAddingLibraryPhoto(udid, logFile);
   await getExplorer('ios', logFile);
   console.log(`${DEVICE_NAME} (${udid}) is booting`);
+};
+
+/**
+ * Starts `xcrun devicectl list devices`, in a process of its own that isn't
+ * waited for, so that Maestro's sessions find CoreDevice already started
+ * (issue #1030). Each `maestro test` runs it twice before picking the
+ * simulator `--device` names, to list any iPhone that's plugged in. The first
+ * run on a GitHub macOS runner took 14 to 33 seconds, starting CoreDevice's
+ * services, and later ones about 2. Started before the shell's build, which
+ * takes minutes, it's done before the first session; a session that comes
+ * first only waits for the same start. Nothing reads its output.
+ */
+export const warmUpDeviceList = () => {
+  const child = spawn('xcrun', ['devicectl', 'list', 'devices'], {
+    stdio: 'ignore',
+    // So a run that ends first doesn't wait on it, and Ctrl+C doesn't
+    // reach it.
+    detached: true,
+  });
+  // A Mac without devicectl (before Xcode 15) has nothing to warm up.
+  child.on('error', () => {});
+  child.unref();
 };
 
 /**
@@ -540,6 +564,7 @@ export const runOnIosSimulator = async ({
       appLog,
       recover,
       deviceOff,
+      env: withoutAndroidSdk(process.env),
     });
     for (const [flow, outcome] of outcomes) {
       const failure = judgeFlow(flow, 'ios', outcome);

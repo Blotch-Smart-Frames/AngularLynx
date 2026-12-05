@@ -627,23 +627,6 @@ jobs:
       # A pull request tests the app's own binary only: it's what users ship,
       # and Explorer's flows added about 4.5 minutes to the run's slowest job.
       # The nightly run, a manual one and the release gate test Explorer too.
-      # TEMPORARY (#1030): times what Maestro runs to list devices, cold and
-      # warm, before the flows start. Removed before the PR merges.
-      - name: Time Maestro's device lookups
-        if: ${{ steps.unpack.outcome == 'success' }}
-        continue-on-error: true
-        run: |
-          env | grep -E '^ANDROID' || true
-          ls "$ANDROID_HOME/cmdline-tools" || true
-          t() { local s; s=$(perl -MTime::HiRes=time -e 'print time'); "$@" >/dev/null 2>&1 || true; perl -MTime::HiRes=time -e "printf qq(%6.1fs  %s\n), time - $s, q($*)"; }
-          for round in cold warm; do
-            echo "-- $round"
-            t xcrun simctl list -j
-            t xcrun devicectl list devices
-            for tools in "$ANDROID_HOME"/cmdline-tools/*/bin/avdmanager; do t "$tools" -h; done
-            t "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" list avd
-            t adb devices
-          done
       - name: 'Layer 6: iOS Simulator'
         # Per shard, the shell's build takes 6 to 11 minutes, starting
         # Maestro 2, the shell's flows about 8 and Explorer's 2 to 5, and a

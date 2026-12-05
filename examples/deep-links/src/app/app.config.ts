@@ -1,14 +1,10 @@
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { withComponentInputBinding } from '@angular/router';
 import { provideRenderer, provideRouter } from '@blotch/angular-lynx';
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideZonelessChangeDetection(),
     provideRenderer(),
     // provideRouter from @blotch/angular-lynx, not @angular/router: it also
     // sends a link with the app's scheme (angular.json's deepLinkSchemes) to

@@ -7,7 +7,7 @@ routes, showcasing both `@blotch/angular-lynx` runtime features and
 ## Patterns
 
 - **Standalone components** importing `LYNX_ELEMENTS` from `@blotch/angular-lynx`, which `ng test` and the editor need. `ng build` would accept Lynx elements without it, but it warns about a component left out of `imports` or a mistyped input (NG8001, NG8002), and this app builds with none of those warnings: keep it that way
-- **Zoneless change detection** via `provideZonelessChangeDetection()`
+- **Zoneless change detection**, Angular's default without Zone.js
 - **Signals** for reactive state
 - **Lazy-loaded routes** — all route components use `loadComponent`
 - Templates use Lynx elements: `<view>`, `<text>`, `<image>`, etc.
@@ -88,7 +88,7 @@ src/
   test-utils/render-once.ts        # Single-tick bootstrap helper for specs (see gotcha above)
   components/ui/                   # Dolan-managed — do not hand-edit
   app/
-    app.config.ts                  # App config (zoneless CD + provideRenderer())
+    app.config.ts                  # App config (provideRenderer() and the rest)
     app.routes.ts                  # Route definitions (all lazy-loaded)
     app.ts                         # Root component — nav-drawer shell
     home/                          # Landing page (logo, inputs, overlay dialog)

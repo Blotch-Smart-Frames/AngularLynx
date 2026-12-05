@@ -1,9 +1,4 @@
-import {
-  type ApplicationConfig,
-  computed,
-  inject,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig, computed, inject } from '@angular/core';
 import { provideRenderer, provideRouter } from '@blotch/angular-lynx';
 import {
   ICON_DARK_COLORS,
@@ -47,7 +42,6 @@ export const appConfig: ApplicationConfig = {
       searchIcon,
       sparklesIcon,
     }),
-    provideZonelessChangeDetection(),
     provideRenderer(),
     // AngularLynx's provideRouter: Angular's router on an in-memory location,
     // since Lynx has no History API.

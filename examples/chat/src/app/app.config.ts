@@ -1,7 +1,4 @@
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { withComponentInputBinding } from '@angular/router';
 import {
   provideColorScheme,
@@ -31,7 +28,6 @@ export const appConfig: ApplicationConfig = {
       sendIcon,
       xIcon,
     }),
-    provideZonelessChangeDetection(),
     provideRenderer(),
     // Airmail is light, as paper is, whatever the phone's setting: its palette
     // (styles.css) has no night. Left to follow the phone, the page would

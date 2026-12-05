@@ -1,8 +1,5 @@
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { withComponentInputBinding } from '@angular/router';
 import {
   provideRenderer,
@@ -14,7 +11,6 @@ import { webCacheKey } from './data/web-cache-key';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideZonelessChangeDetection(),
     provideRenderer(),
     // AngularLynx's provideRouter: Angular's router on an in-memory history,
     // which Back, Android's back button and a swipe all go back through. A

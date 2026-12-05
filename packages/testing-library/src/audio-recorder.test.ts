@@ -106,7 +106,7 @@ class VoiceNote {
     <view (bindtap)="record()"><text>Record</text></view>
     <view (bindtap)="keep()"><text>Keep</text></view>
     <view (bindtap)="read()"><text>Read</text></view>
-    <view (bindtap)="discard()"><text>Discard</text></view>
+    <view (click)="discard()"><text>Discard</text></view>
     <text>Kept: {{ bytes() }}</text>
   `,
 })
@@ -329,11 +329,15 @@ describe('LynxAudioRecorder under the testing library', () => {
       uri = (answer as { clip: { uri: string } }).clip.uri;
     });
     module.delete({ uri: 'file:///elsewhere.m4a' }, push);
+    module.delete({ uri: 'file:///fake/recordings/../outside.m4a' }, push);
+    module.delete({ uri: 'not a url' }, push);
     module.delete({ uri }, push);
     module.read({ uri }, push);
     module.delete({ uri }, push);
     expect(answers).toEqual([
       {},
+      { error: 'failed', message: "That isn't one of this app's recordings." },
+      { error: 'failed', message: "That isn't one of this app's recordings." },
       { error: 'failed', message: "That isn't one of this app's recordings." },
       {},
       { error: 'failed', message: "The recording couldn't be read." },

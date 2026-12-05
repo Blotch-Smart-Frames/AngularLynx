@@ -145,14 +145,14 @@ class KeptNote {
   selector: 'meeting-recorder',
   imports: [LYNX_ELEMENTS],
   template: `
-    <view (bindtap)="record({ title: 'Team meeting', text: 'Recording' })">
+    <view (click)="record({ title: 'Team meeting', text: 'Recording' })">
       <text>Both</text>
     </view>
-    <view (bindtap)="record({ title: 'Team meeting' })">
+    <view (click)="record({ title: 'Team meeting' })">
       <text>Title</text>
     </view>
-    <view (bindtap)="record({ text: 'Recording' })"><text>Text</text></view>
-    <view (bindtap)="cancel()"><text>Cancel</text></view>
+    <view (click)="record({ text: 'Recording' })"><text>Text</text></view>
+    <view (click)="cancel()"><text>Cancel</text></view>
   `,
 })
 class MeetingRecorder {

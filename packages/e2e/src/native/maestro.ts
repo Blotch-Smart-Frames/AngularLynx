@@ -1664,11 +1664,10 @@ export const driverMissedApp = (
     if (message.includes(DRIVER_NO_FOREGROUND_APP)) {
       springboard++;
     }
-    if (
-      message.startsWith('Detected running apps:') &&
-      message.includes(`"${appId}"`)
-    ) {
-      running = true;
+    // The latest report decides: an app that stopped during the command
+    // failed it itself, whatever the driver read before.
+    if (message.startsWith('Detected running apps:')) {
+      running = message.includes(`"${appId}"`);
     }
   }
   return springboard > 0 && running

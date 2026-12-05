@@ -453,6 +453,16 @@ describe('driverMissedApp', () => {
     expect(driverMissedApp(outputDir, app, explorer)).toBeUndefined();
   });
 
+  it('finds nothing when the app stopped during the failed command', () => {
+    ran([
+      running('05:42:04.007121'),
+      springboard('05:42:04.008801'),
+      running('05:42:20.000000', 'com.apple.springboard'),
+      springboard('05:42:20.001000'),
+    ]);
+    expect(driverMissedApp(outputDir, app, explorer)).toBeUndefined();
+  });
+
   // The deep link's prompt is SpringBoard's own, so reading SpringBoard's
   // screen before the failed command says nothing.
   it('reads only the failed command, not open-app.yaml before it', () => {

@@ -58,6 +58,7 @@ final class AudioRecorderModule: NSObject, LynxContextModule, AVAudioRecorderDel
       "stop": NSStringFromSelector(#selector(stop(_:))),
       "cancel": NSStringFromSelector(#selector(cancel(_:))),
       "read": NSStringFromSelector(#selector(read(_:callback:))),
+      "delete": NSStringFromSelector(#selector(delete(_:callback:))),
     ]
   }
 
@@ -288,19 +289,31 @@ final class AudioRecorderModule: NSObject, LynxContextModule, AVAudioRecorderDel
 
   @objc func read(_ options: [String: Any], callback: @escaping LynxCallbackBlock) {
     queue.async {
-      let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "recordings", isDirectory: true
-      ).standardizedFileURL.path
-      // Only this module's own recordings: the runtime gives back the uri it
-      // was handed, and the module reads no other file.
-      guard let text = options["uri"] as? String, let url = URL(string: text), url.isFileURL,
-        url.standardizedFileURL.deletingLastPathComponent().path == folder,
-        let data = try? Data(contentsOf: url)
-      else {
+      guard let url = Self.ownRecording(options), let data = try? Data(contentsOf: url) else {
         callback(Self.failure("failed", "The recording couldn't be read."))
         return
       }
       callback(["base64": data.base64EncodedString()])
+    }
+  }
+
+  /// Deletes a stopped recording's file. A file that's already gone, such as
+  /// one the system cleared from the temporary folder, counts as deleted.
+  @objc func delete(_ options: [String: Any], callback: @escaping LynxCallbackBlock) {
+    queue.async {
+      guard let url = Self.ownRecording(options) else {
+        callback(Self.failure("failed", "That isn't one of this app's recordings."))
+        return
+      }
+      do {
+        try FileManager.default.removeItem(at: url)
+      } catch CocoaError.fileNoSuchFile {
+        // Gone already, which is what was asked.
+      } catch {
+        callback(Self.failure("failed", "The recording couldn't be deleted: \(error.localizedDescription)"))
+        return
+      }
+      callback([:])
     }
   }
 
@@ -446,6 +459,19 @@ final class AudioRecorderModule: NSObject, LynxContextModule, AVAudioRecorderDel
 
   private func send(_ payload: [String: Any]) {
     context?.sendGlobalEvent(Self.eventName, withParams: [payload])
+  }
+
+  /// The file `options["uri"]` names, if it's in this module's recordings
+  /// folder. The runtime gives back the uri it was handed, and the module
+  /// reads and deletes no other file.
+  private static func ownRecording(_ options: [String: Any]) -> URL? {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "recordings", isDirectory: true
+    ).standardizedFileURL.path
+    guard let text = options["uri"] as? String, let url = URL(string: text), url.isFileURL,
+      url.standardizedFileURL.deletingLastPathComponent().path == folder
+    else { return nil }
+    return url
   }
 
   private static func failure(_ code: String, _ message: String) -> [String: Any] {

@@ -159,9 +159,18 @@ export type AudioClip = {
   readonly size: number;
   /**
    * Its bytes, read from the file, as {@link LynxShare}'s `share({ files })`
-   * and an upload (`fetch()`'s body, sent with its type) take them.
+   * and an upload (`fetch()`'s body, sent with its type) take them. Rejects
+   * once {@link delete} has deleted it.
    */
   blob(): Promise<Blob>;
+  /**
+   * Deletes its file, such as once it's sent or the person discards it,
+   * rather than leaving it in the temporary folder until the system clears
+   * it. In the web preview it lets go of the clip's bytes and its `blob:`
+   * URL. After it, {@link blob} rejects. Calling it again does nothing, and
+   * neither does a file the system has already cleared.
+   */
+  delete(): Promise<void>;
 };
 
 /** A recording {@link LynxAudioRecorder.start} started. */
@@ -241,6 +250,8 @@ export type RecorderHost = {
   stop(): Promise<RawClip>;
   cancel(): Promise<void>;
   blob(clip: RawClip): Promise<Blob>;
+  /** Deletes a clip's file. Resolves when there's no file left to delete. */
+  delete(clip: RawClip): Promise<void>;
 };
 
 /** What the shells' module answers with: its result, or `{ error, message }`. */
@@ -399,6 +410,8 @@ const nativeHost = (
       installBlob(globalThis as unknown as Record<string, unknown>);
       return new Blob([base64ToBytes(base64)], { type: clip.mimeType });
     },
+    delete: async (clip) =>
+      void (await callModule('delete', [{ uri: clip.uri }])),
   };
 };
 
@@ -691,13 +704,40 @@ class Recording {
 
   #toClip(raw: RawClip): AudioClip {
     const host = this.#host;
+    /** Set once the host has deleted the file. */
+    let deleted = false;
+    /**
+     * The deletion under way, so a second delete() waits for it rather than
+     * asking again. Cleared when it fails, so the app can try again.
+     */
+    let deleting: Promise<void> | undefined;
     return {
       uri: raw.uri,
       name: raw.name,
       durationMs: raw.durationMs,
       mimeType: raw.mimeType,
       size: raw.size,
-      blob: () => host.blob(raw),
+      // Refused here rather than by the host, which can only say it has no
+      // such file, as it does when the system has cleared it.
+      blob: () =>
+        deleted
+          ? Promise.reject(
+              new AudioRecorderError('failed', `${raw.name} was deleted.`),
+            )
+          : host.blob(raw),
+      delete: () => {
+        if (deleted) return Promise.resolve();
+        deleting ??= host.delete(raw).then(
+          () => {
+            deleted = true;
+          },
+          (error: unknown) => {
+            deleting = undefined;
+            throw error;
+          },
+        );
+        return deleting;
+      },
     };
   }
 

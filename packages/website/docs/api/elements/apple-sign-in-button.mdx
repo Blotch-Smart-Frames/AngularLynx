@@ -2,7 +2,7 @@
 
 The button that starts [Sign in with Apple](/api/angular-lynx/accounts/apple-sign-in), drawn as Apple's [guidelines](https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple) ask: the Apple logo, one of Apple's titles, its colors and its corners. App Review checks the button against them, so use this rather than drawing your own.
 
-- **One gap:** the button the runtime draws off iOS has an English title, where Apple asks for the app's language ([#982](https://github.com/Blotch-Smart-Frames/AngularLynx/issues/982)).
+- **Its title is in the app's language,** as Apple asks. The button the runtime draws off iOS takes it from the app's `LOCALE_ID`, which [`provideLocale()`](/guide/i18n/#set-up) sets from the phone's language, in the words iOS's own button uses. It's English for a language iOS has no title in.
 - **Lynx has no such element.** This one is AngularLynx's.
 
 ## Usage
@@ -56,13 +56,13 @@ Apple asks for a white button on a dark background, and a black one on a light b
 | Where                                                                                                                                                        | What draws it                                                                                                          |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | iOS apps built with [`ng build --platform ios`](/guide/building-for-production) and [`signInWithApple`](/api/angular-lynx/accounts/apple-sign-in#turn-it-on) | iOS's own `ASAuthorizationAppleIDButton`. Its title follows the phone's language, and it highlights while it's pressed |
-| Android apps, the web preview, Lynx Explorer, and iOS apps without `signInWithApple`                                                                         | The runtime, to the same guidelines: the logo, the title in English, the colors and the corners                        |
+| Android apps, the web preview, Lynx Explorer, and iOS apps without `signInWithApple`                                                                         | The runtime, to the same guidelines: the logo, the title in the app's `LOCALE_ID`, the colors and the corners          |
 
 On Android, sign in through Apple's web flow with [`LynxWebAuthSession`](/api/angular-lynx/accounts/web-auth-session), where Apple's guidelines ask for the same button. In the web preview and Lynx Explorer, which have no sign-in, use [`isAvailable()`](/api/angular-lynx/accounts/apple-sign-in#isavailable) to leave the button out.
 
 ## Testing
 
-In the [testing library](/api/testing-library/), the button is iOS's element while the fake Sign in with Apple module is there, as it is by default: `document.querySelector('apple-sign-in-button')` finds it, with its attributes. After [`setAppleSignInAvailable(false)`](/api/testing-library/fakes/accounts#setapplesigninavailable), it's the one the runtime draws, whose title `screen.getByText('Sign in with Apple')` finds. `fireEvent.tap()` taps either.
+In the [testing library](/api/testing-library/), the button is iOS's element while the fake Sign in with Apple module is there, as it is by default: `document.querySelector('apple-sign-in-button')` finds it, with its attributes. After [`setAppleSignInAvailable(false)`](/api/testing-library/fakes/accounts#setapplesigninavailable), it's the one the runtime draws, whose title `screen.getByText('Sign in with Apple')` finds in an English app. A spec that gives `render()` another `LOCALE_ID` in its `providers` finds that language's title. `fireEvent.tap()` taps either.
 
 ## Related
 

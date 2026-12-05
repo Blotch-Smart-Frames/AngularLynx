@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setDocumentLanguage } from '../../lynx-element/quotes';
 import type { ElementRef } from '../../types/lynx';
 import {
   createAppleSignInButtonElement,
@@ -92,6 +93,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  setDocumentLanguage('');
 });
 
 /**
@@ -195,6 +197,43 @@ describe('updateAppleSignInButton', () => {
       'Sign in with Apple',
     );
   });
+
+  // Apple's titles in other languages aren't words cspell knows.
+  // cspell:disable
+  it('draws the title in the app’s locale, in the words iOS’s button uses', () => {
+    const titleIn = (language: string, type = 'signIn') => {
+      setDocumentLanguage(language);
+      const { face, titleText } = draw({ type });
+      expect(face.attributes['accessibility-label']).toBe(
+        titleText.attributes['text'],
+      );
+      return titleText.attributes['text'];
+    };
+    expect(titleIn('fr')).toBe('Se connecter avec Apple');
+    expect(titleIn('ja', 'continue')).toBe('Appleで続ける');
+    expect(titleIn('de', 'signUp')).toBe('Mit Apple anmelden');
+    // A region iOS words its own way, and one it doesn't, which takes the
+    // language's, without case, written with `_` as Android's ids are.
+    expect(titleIn('fr-CA')).toBe('Connexion avec Apple');
+    expect(titleIn('FR_ch')).toBe('Se connecter avec Apple');
+    expect(titleIn('pt-BR', 'signUp')).toBe('Registre-se com a Apple');
+    expect(titleIn('pt-PT', 'signUp')).toBe('Registar\u2011se com a Apple');
+    // Chinese by script or region, and Norwegian by its written forms.
+    expect(titleIn('zh-Hans-CN')).toBe('通过Apple登录');
+    expect(titleIn('zh-Hant-TW', 'continue')).toBe('透過Apple繼續');
+    expect(titleIn('zh-Hant', 'continue')).toBe('透過Apple繼續');
+    expect(titleIn('zh-HK', 'continue')).toBe('使用Apple繼續');
+    expect(titleIn('zh-Hant-MO', 'continue')).toBe('使用Apple繼續');
+    expect(titleIn('nb-NO')).toBe('Logg på med Apple');
+    // English, iOS's other languages, and no locale at all draw English,
+    // as does a tag that's the name of something every object has.
+    expect(titleIn('en-GB', 'continue')).toBe('Continue with Apple');
+    expect(titleIn('xx-YY')).toBe('Sign in with Apple');
+    expect(titleIn('')).toBe('Sign in with Apple');
+    expect(titleIn('constructor')).toBe('Sign in with Apple');
+    expect(titleIn('hasOwnProperty-x')).toBe('Sign in with Apple');
+  });
+  // cspell:enable
 
   it('draws each style’s colors', () => {
     const white = draw({ 'button-style': 'white' });

@@ -1,7 +1,4 @@
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { provideRenderer } from '@blotch/angular-lynx';
 import {
   archiveIcon,
@@ -37,7 +34,6 @@ export const appConfig: ApplicationConfig = {
       trashIcon,
       uploadIcon,
     }),
-    provideZonelessChangeDetection(),
     provideRenderer(),
   ],
 };

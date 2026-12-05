@@ -1,7 +1,4 @@
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { provideRenderer } from '@blotch/angular-lynx';
 import {
   heartIcon,
@@ -25,7 +22,6 @@ export const appConfig: ApplicationConfig = {
       trash2Icon,
       undo2Icon,
     }),
-    provideZonelessChangeDetection(),
     provideRenderer(),
   ],
 };

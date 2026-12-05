@@ -671,6 +671,10 @@ jobs:
           path: |
             ${{ runner.temp }}/e2e-artifacts
             ${{ runner.temp }}/e2e-artifacts-prepare
+          # Maestro writes each session's own log, which times how its iOS
+          # driver started (issue #1030), to .maestro/tests in the output
+          # folder, and upload-artifact leaves hidden folders out by default.
+          include-hidden-files: true
 
   android:
     needs: [setup, build-app]

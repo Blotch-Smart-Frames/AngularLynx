@@ -3,7 +3,7 @@ import { LYNX_ELEMENTS, LynxAppState } from '@blotch/angular-lynx';
 import { webSocket } from 'rxjs/webSocket';
 import { environment } from '../environments/environment';
 
-/** More than the 1 MB a URLSessionWebSocketTask takes by default. */
+/** More than the 1 MB that iOS's sockets took by default, which the module lifts. */
 const BIG_BYTES = 1_500_000;
 
 /**
@@ -29,7 +29,8 @@ const isBigMessage = (bytes: Uint8Array): boolean =>
  *   (more than iOS's default 1 MB, both ways) as an `ArrayBuffer`, and
  *   closes with 4000, through the four ready states, read with `on<type>`
  *   handlers and listeners.
- * - "Server close": the server closes the socket itself with 4001.
+ * - "Server close": the server closes the socket itself with 4001, and
+ *   then says whether the app's answer reached it.
  * - "Blob": a binary message is a `Blob` by default.
  * - "Rx": rxjs's `webSocket()`, which finds the global `WebSocket` itself,
  *   echoes JSON.
@@ -38,9 +39,10 @@ const isBigMessage = (bytes: Uint8Array): boolean =>
  * - "No protocol": a handshake whose server chooses none of the
  *   subprotocols asked for fails.
  * - "Queued": a close() just after 1.5 MB is sent, while the bytes still
- *   wait to be written, closes only once the server has had them all,
- *   which a second socket asks the server, since iOS reports its own close
- *   code and reason rather than the server's.
+ *   wait to be written, closes only once the server has had them all and
+ *   its close frame, which a second socket asks the server: a client's own
+ *   report can't say whether the frame arrived (issue #1235). The line says
+ *   how far it got while it waits.
  * - "Hold" opens a socket the app keeps while the flow sends it to the home
  *   screen; "Back" says what it does once the app is back: it echoes, or it
  *   reports a close that came while it was away, as iOS may end a suspended
@@ -187,10 +189,18 @@ export class WebSocketRoute {
     try {
       const socket = new WebSocket(environment.socketUrl);
       socket.onopen = () => socket.send('close:4001:bye');
-      socket.onclose = (event: CloseEvent) =>
-        this.serverClosed.set(
-          `${event.code} ${event.reason} ${event.wasClean ? 'clean' : 'unclean'}`,
-        );
+      socket.onclose = (event: CloseEvent) => {
+        const closed = `${event.code} ${event.reason} ${event.wasClean ? 'clean' : 'unclean'}`;
+        this.serverClosed.set(closed);
+        // The app's event says what it received; whether its answer reached
+        // the server, which a clean close needs, only the server can say.
+        const asker = new WebSocket(environment.socketUrl);
+        asker.onopen = () => asker.send('answer');
+        asker.onmessage = (answer: MessageEvent) => {
+          this.serverClosed.set(`${closed}, ${String(answer.data)}`);
+          asker.close();
+        };
+      };
     } catch (error) {
       this.serverClosed.set((error as Error).name);
     }
@@ -282,6 +292,7 @@ export class WebSocketRoute {
       };
       socket.onclose = (event: CloseEvent) => {
         const closed = `waiting ${waiting}, closed ${event.code} ${event.wasClean ? 'clean' : 'unclean'}`;
+        this.flushed.set(`${closed}, asking for the tally`);
         const asker = new WebSocket(environment.socketUrl);
         asker.onopen = () => asker.send('tally');
         asker.onmessage = (message: MessageEvent) => {

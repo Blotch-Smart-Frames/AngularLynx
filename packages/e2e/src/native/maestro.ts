@@ -1178,6 +1178,38 @@ export type FlowRunOptions = {
    * down is still unknown.
    */
   readonly deviceOff?: () => Promise<boolean>;
+  /**
+   * The environment Maestro runs in, before the settings runMaestro adds.
+   * Defaults to this process's. iOS gives it {@link withoutAndroidSdk}'s.
+   */
+  readonly env?: NodeJS.ProcessEnv;
+};
+
+/**
+ * The variables Maestro finds the Android SDK by (its `AndroidEnvUtils`).
+ */
+const ANDROID_SDK_VARIABLES = [
+  'ANDROID_HOME',
+  'ANDROID_SDK_ROOT',
+  'ANDROID_SDK_HOME',
+  'ANDROID_SDK',
+  'ANDROID',
+] as const;
+
+/**
+ * `env` without the variables Maestro finds the Android SDK by, for a session
+ * on the iOS Simulator (issue #1030). Each `maestro test` lists every device
+ * it can see three times as it starts, and with the SDK found each listing
+ * runs `avdmanager -h` and `avdmanager list avd`: 3 to 4.5 seconds a listing
+ * on GitHub's macOS runners, whose image sets `ANDROID_HOME`, so 9 to 14 a
+ * session. An iOS session has no use for the Android SDK.
+ */
+export const withoutAndroidSdk = (
+  env: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv => {
+  const ios = { ...env };
+  for (const name of ANDROID_SDK_VARIABLES) delete ios[name];
+  return ios;
 };
 
 /**
@@ -1326,7 +1358,7 @@ const SIMULATOR_OFF_RETRIES = 1;
  */
 const runMaestro = (
   flows: readonly Flow[],
-  { device, appId, host, outputDir, logFile }: FlowRunOptions,
+  { device, appId, host, outputDir, logFile, env }: FlowRunOptions,
   run: number,
 ): Promise<RunResult> => {
   mkdirSync(outputDir, { recursive: true });
@@ -1367,7 +1399,7 @@ const runMaestro = (
       cwd: REPO_ROOT,
       logFile,
       env: {
-        ...process.env,
+        ...(env ?? process.env),
         // Maestro sends usage analytics and prints promotional banners by
         // default; neither belongs in a test run.
         MAESTRO_CLI_NO_ANALYTICS: '1',

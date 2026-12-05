@@ -53,14 +53,16 @@ Then describe it in the build target's `nativePlugins`. Each entry names the plu
 
 ### The keys
 
-| Key           | What it is                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------------- |
-| `path`        | The plugin's folder, relative to the project root                                                 |
-| `sourceDir`   | A folder inside the plugin that holds the platform's sources: `ios` or `android` by default       |
-| `packageName` | Android only: the Java package of the plugin's classes. A class named without a package is in it. |
-| `resDir`      | Android only: the plugin's [resources](#add-resources), laid out as a module's `src/main/res`     |
-| `modules`     | The name your code calls each module by, and its class                                            |
-| `elements`    | The tag your templates use for each element, and its `LynxUI` class                               |
+| Key            | What it is                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------- |
+| `path`         | The plugin's folder, relative to the project root                                                 |
+| `sourceDir`    | A folder inside the plugin that holds the platform's sources: `ios` or `android` by default       |
+| `packageName`  | Android only: the Java package of the plugin's classes. A class named without a package is in it. |
+| `resDir`       | Android only: the plugin's [resources](#add-resources), laid out as a module's `src/main/res`     |
+| `dependencies` | Android only: the [Maven libraries](#use-a-library-on-android) the plugin's sources use           |
+| `repositories` | Android only: the Maven repositories they come from, beyond Google's and Maven Central            |
+| `modules`      | The name your code calls each module by, and its class                                            |
+| `elements`     | The tag your templates use for each element, and its `LynxUI` class                               |
 
 - **`path`:** the folder's name is also the name of the folder its sources go in, in the generated projects. So two plugins need folders of different names.
 - **`sourceDir`:** every file in it goes into the generated project: Swift on iOS, Kotlin and Java on Android.
@@ -149,6 +151,32 @@ An app has one asset catalog, one top folder and one `R`. Some names are already
 - **On iOS, a string catalog** (`Greeter.xcstrings`) can't share its table's name with a `.strings` or `.stringsdict` file.
 - **On Android, name a resource file in lowercase, digits and `_`**, as `R` names it: `greeter_badge.xml`, not `GreeterBadge.xml`.
 
+## Use a library on Android
+
+List the Maven libraries your Kotlin uses in `android.dependencies`, as you'd write them in Gradle's `implementation()`:
+
+```json
+{
+  "path": "native/pay",
+  "android": {
+    "packageName": "com.example.pay",
+    "modules": { "Pay": "PayModule" },
+    "dependencies": ["com.squareup.retrofit2:retrofit:2.11.0"],
+    "repositories": ["https://maven.example.com/releases"]
+  }
+}
+```
+
+- **One version:** `group:artifact:version`, with a `:classifier` if the library needs one. A dynamic version (`3.+`, `latest.release`) or a range is refused, as it would build a different app each time a new version came out.
+- **The app depends on them.** The plugin's sources are compiled into the app, so they see the libraries, and the libraries' own dependencies, as the shell's code sees its own.
+- **Leave out `@aar`** unless the library publishes no metadata. With it, Gradle fetches only that file and none of the library's own dependencies: list each of those yourself.
+- **`repositories`:** https URLs, for a library that Google's Maven repository and Maven Central, which the app already searches, don't have. They're searched after those two.
+- **Two plugins can share a library** at the same version. At different versions the build refuses them, rather than let Gradle build both with the higher one.
+
+The shell's own libraries stay at their versions: Lynx, Fresco, OkHttp, SoLoader and Media3, with every other module of Fresco, OkHttp, SoLoader and Media3. A library that needs a newer one, itself or through its own dependencies, fails the build with Gradle's "Component is the target of multiple version constraints with conflicting requirements", naming the library. Use a version of the library that works with the shell's, which the generated `app/build.gradle.kts` lists. A library that asks for an older one gets the shell's, as Gradle gives any library the highest version asked for.
+
+Swift packages on iOS come next.
+
 ## Build and run
 
 ```bash
@@ -182,7 +210,7 @@ Keep the screens that use your elements to the apps you build.
 
 ## What plugins can't do yet
 
-- Add native dependencies: Gradle libraries, Swift packages or frameworks.
+- Add native dependencies on iOS: Swift packages or frameworks. On Android, [Maven libraries](#use-a-library-on-android) work.
 - Add entries to `Info.plist`, entitlements or `AndroidManifest.xml`. The [`permissions`](/guide/native-apps/permissions) option covers the common permissions.
 - Register Objective-C classes in `modules` or `elements`.
 - Give an element a shadow node, so it measures itself.

@@ -99,12 +99,14 @@ export class Chat {
 
 It has the standard's ready states, `binaryType` (`'blob'` by default, or `'arraybuffer'`), close codes and reasons, `bufferedAmount`, `on<type>` handlers and `addEventListener`. So does rxjs's `webSocket()`, which finds the global itself, and signal-based helpers built on the standard `WebSocket` work unchanged. Rules:
 
-- **Main thread only, in the app's own builds.** It's the runtime's (`network/websocket.ts`), over the shells' `AngularLynxWebSocket` module (`URLSessionWebSocketTask` on iOS, OkHttp on Android). It comes into the bundle, and the module into the shell, where a module of the app or its libraries names `WebSocket` (`ɵenableWebSocket()` where the name is built at runtime). Lynx Explorer has no module: the constructor throws `NotSupportedError`. The web preview keeps the browser's. Don't use `@lynx-js/websocket`: it's text only and talks to DevTool's module, which a release app doesn't have.
+- **Main thread only, in the app's own builds.** It's the runtime's (`network/websocket.ts`), over the shells' `AngularLynxWebSocket` module (Network's `NWConnection` on iOS, OkHttp on Android). It comes into the bundle, and the module into the shell, where a module of the app or its libraries names `WebSocket` (`ɵenableWebSocket()` where the name is built at runtime). Lynx Explorer has no module: the constructor throws `NotSupportedError`. The web preview keeps the browser's. Don't use `@lynx-js/websocket`: it's text only and talks to DevTool's module, which a release app doesn't have.
 - **Absolute `ws:` / `wss:` URLs** (`http:` and `https:` become them).
 - **`close()` without a code sends 1000** (a browser sends none, which the server echoes as 1005).
 - **Messages of any size arrive**; a send that would queue more than 16 MiB fails the socket with an `error` and a `close` of 1006 on both platforms. Keep big uploads in `HttpClient`.
 - **In the background**, the platform may end the connection (iOS suspends the app): the socket reports `error` and `close` (1006) when the app is back, so open a new one then. `LynxAppState.active()` says when the app is back.
-- **`extensions` is empty on iOS** (`URLSessionWebSocketTask` negotiates none).
+- **`extensions` is empty on iOS** (Network's WebSocket negotiates none).
+- **The `close` event has the server's code and reason** on both platforms, as in a browser: a `close()` ends the socket once the server has answered it, or after 60 seconds with an `error` and a `close` of 1006.
+- **iOS sockets aren't URLSession's** (Network's `NWConnection`), unlike iOS's `fetch()`: they send the app's cookies but don't store a `Set-Cookie` from the handshake, don't go through the system's HTTP proxy, and App Transport Security doesn't cover them, so a `ws:` URL connects without an Info.plist exception. Use `wss:` beyond the development machine.
 
 ## Sign in through a web page
 

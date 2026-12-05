@@ -1,4 +1,5 @@
 import type { ElementRef } from '../../types/lynx';
+import { getDocumentLanguage } from '../../lynx-element/quotes';
 
 /**
  * The iOS shell's Sign in with Apple module (`AppleSignInModule.swift`), the
@@ -15,14 +16,211 @@ export type AppleSignInButtonType = 'signIn' | 'continue' | 'signUp';
 export type AppleSignInButtonStyle = 'black' | 'white' | 'whiteOutline';
 
 /**
- * The titles Apple's guidelines allow, by `type`, in English: the drawn
- * button has no copy of the system's translations (see
- * createAppleSignInButtonElement).
+ * The titles Apple's guidelines allow, by `type`, in English, which a
+ * language {@link TRANSLATED_TITLES} lacks draws.
  */
 const TITLES: Readonly<Record<AppleSignInButtonType, string>> = {
   signIn: 'Sign in with Apple',
   continue: 'Continue with Apple',
   signUp: 'Sign up with Apple',
+};
+
+/**
+ * The titles in every other language iOS's own button has, in `type`'s
+ * order (`signIn`, `continue`, `signUp`), as iOS 27's AuthenticationServices
+ * framework words them (its `Localizable.strings`). Apple's guidelines ask
+ * for the title in the app's language, and an app shows the drawn button
+ * beside iOS's: the same words keep them alike. Keyed by lowercase BCP 47
+ * tag; a variant whose titles are its language's is left out (English's,
+ * `es-419`), as {@link titlesFor} falls back to the language. `pt` is
+ * Brazilian Portuguese, as on iOS, and `zh` Simplified Chinese.
+ */
+// The titles aren't words cspell knows.
+// cspell:disable
+const TRANSLATED_TITLES: Readonly<
+  Record<
+    string,
+    readonly [signIn: string, continueWith: string, signUp: string]
+  >
+> = {
+  ar: [
+    'تسجيل الدخول باستخدام Apple',
+    'الاستمرار باستخدام Apple',
+    'التسجيل باستخدام Apple',
+  ],
+  bg: ['Вход с Apple', 'Продължете с Apple', 'Регистрирайте се с Apple'],
+  bn: ['Apple দিয়ে সাইন ইন করুন', 'Apple দিয়ে চালিয়ে যান', 'Apple দিয়ে সাইন আপ করুন'],
+  ca: [
+    'Inicia la sessió amb Apple',
+    'Continua amb Apple',
+    'Registra\u2011t’hi amb Apple',
+  ],
+  cs: [
+    'Přihlášení přes Apple',
+    'Pokračovat přes Apple',
+    'Zaregistrovat se přes Apple',
+  ],
+  da: ['Log ind med Apple', 'Fortsæt med Apple', 'Tilmeld dig med Apple'],
+  de: ['Mit Apple anmelden', 'Mit Apple fortfahren', 'Mit Apple anmelden'],
+  el: ['Σύνδεση μέσω Apple', 'Συνέχεια μέσω Apple', 'Εγγραφή μέσω Apple'],
+  es: [
+    'Iniciar sesión con Apple',
+    'Continuar con Apple',
+    'Registrarse con Apple',
+  ],
+  fi: ['Kirjaudu sisään Applella', 'Jatka Applella', 'Rekisteröidy Applella'],
+  fr: [
+    'Se connecter avec Apple',
+    'Continuer avec Apple',
+    'S’inscrire avec Apple',
+  ],
+  'fr-ca': [
+    'Connexion avec Apple',
+    'Continuer avec Apple',
+    'Inscription avec Apple',
+  ],
+  gu: [
+    'Apple દ્વારા સાઇન ઇન કરો',
+    'Apple સાથે આગળ વધો',
+    'Apple દ્વારા સાઇન અપ કરો',
+  ],
+  he: ['התחברות באמצעות Apple', 'המשך עם Apple', 'הרשמה באמצעות Apple'],
+  hi: ['Apple से साइन इन करें', 'Apple से जारी रखें', 'Apple से साइन अप करें'],
+  hr: [
+    'Prijava s Appleom',
+    'Nastavi koristeći Apple',
+    'Registracija s Appleom',
+  ],
+  hu: [
+    'Bejelentkezés az Apple-lel',
+    'Folytatás az Apple-lel',
+    'Regisztráció az Apple-lel',
+  ],
+  id: ['Masuk dengan Apple', 'Lanjutkan dengan Apple', 'Daftar dengan Apple'],
+  it: ['Accedi con Apple', 'Continua con Apple', 'Iscriviti con Apple'],
+  ja: ['Appleでサインイン', 'Appleで続ける', 'Appleで登録'],
+  kk: [
+    'Apple арқылы жүйеге кіру',
+    'Apple арқылы жалғастыру',
+    'Apple арқылы жүйеге кіру',
+  ],
+  kn: ['Apple ಮೂಲಕ ಸೈನ್ ಇನ್ ಮಾಡಿ', 'Apple ಮೂಲಕ ಮುಂದುವರಿಯಿರಿ', 'Apple ಮೂಲಕ ಸೈನ್ ಇನ್ ಮಾಡಿ'],
+  ko: ['Apple로 로그인', 'Apple로 계속하기', 'Apple로 등록'],
+  lt: [
+    'Prisijungti naudojant „Apple“',
+    'Tęsti naudojant „Apple“',
+    'Užsiregistruoti naudojant „Apple“',
+  ],
+  ml: [
+    'Apple ഉപയോഗിച്ച് സൈൻ ഇൻ ചെയ്യൂ',
+    'Apple ഉപയോഗിച്ച് തുടരൂ',
+    'Apple ഉപയോഗിച്ച് സൈൻ-അപ്പ് ചെയ്യൂ',
+  ],
+  mr: ['Apple सह साइन इन करा', 'Apple सह चालू ठेवा', 'Apple सह साइन अप करा'],
+  ms: [
+    'Daftar masuk dengan Apple',
+    'Teruskan dengan Apple',
+    'Daftar dengan Apple',
+  ],
+  nl: ['Log in met Apple', 'Ga door met Apple', 'Meld je aan met Apple'],
+  no: ['Logg på med Apple', 'Fortsett med Apple', 'Registrer deg med Apple'],
+  or: ['Apple ସହ ସାଇନ୍ ଇନ୍ କରନ୍ତୁ', 'Apple ସହିତ ଜାରି ରଖନ୍ତୁ', 'Apple ରେ ସାଇନ୍ ଅପ୍ କରନ୍ତୁ'],
+  pa: ['Apple ਨਾਲ ਸਾਈਨ ਇਨ ਕਰੋ', 'Apple ਨਾਲ ਜਾਰੀ ਰੱਖੋ', 'Apple ਨਾਲ ਸਾਈਨ ਅੱਪ ਕਰੋ'],
+  pl: [
+    'Zaloguj się, używając konta Apple',
+    'Kontynuuj, używając konta Apple',
+    'Zarejestruj się, używając konta Apple',
+  ],
+  pt: [
+    'Iniciar Sessão com a Apple',
+    'Continuar com a Apple',
+    'Registre-se com a Apple',
+  ],
+  'pt-pt': [
+    'Iniciar sessão com a Apple',
+    'Continuar com a Apple',
+    'Registar\u2011se com a Apple',
+  ],
+  ro: [
+    'Autentificare cu Apple',
+    'Continuați cu Apple',
+    'Înscrieți\u2011vă cu Apple',
+  ],
+  ru: [
+    'Вход с\u00a0Apple',
+    'Продолжить с\u00a0Apple',
+    'Зарегистрироваться с Apple',
+  ],
+  sk: [
+    'Prihlásenie cez Apple',
+    'Pokračovať cez Apple',
+    'Registrácia cez Apple',
+  ],
+  sl: [
+    'Vpis z računom\u00a0Apple',
+    'Nadaljuj z računom\u00a0Apple',
+    'Prijavi se za Apple',
+  ],
+  sv: ['Logga in med Apple', 'Fortsätt med Apple', 'Registrera dig med Apple'],
+  ta: ['Apple மூலம் உள்நுழையவும்', 'Apple மூலம் தொடர்க', 'Apple மூலம் பதிவு பெறுக'],
+  te: ['Appleతో సైన్ ఇన్ చేయండి', 'Appleతో కొనసాగించండి', 'Appleతో సైన్ అప్ చేయండి'],
+  th: ['ลงชื่อเข้าด้วย Apple', 'ดำเนินการต่อด้วย Apple', 'สมัครใช้ด้วย Apple'],
+  tr: ['Apple ile Giriş Yapın', 'Apple ile Devam Et', 'Apple ile Kaydol'],
+  uk: ['Вхід з\u00a0Apple', 'Використати Apple', 'Реєстрація з Apple'],
+  ur: [
+    '\u200fApple سے سائن اِن کریں',
+    '\u200fApple سے جاری رکھیں',
+    '\u200fApple سے سائن اپ کریں',
+  ],
+  vi: ['Đăng nhập bằng Apple', 'Tiếp tục bằng Apple', 'Đăng ký bằng Apple'],
+  zh: ['通过Apple登录', '通过Apple继续', '通过Apple注册'],
+  'zh-hk': ['使用Apple登入', '使用Apple繼續', '使用Apple註冊'],
+  'zh-tw': ['使用Apple登入', '透過Apple繼續', '使用Apple註冊'],
+};
+// cspell:enable
+
+/**
+ * Tags written for a language {@link TRANSLATED_TITLES} keys under another:
+ * Norwegian's two written forms (`nb`, `nn`), which iOS has as `no`, and
+ * Traditional Chinese by its script, which iOS has by region.
+ */
+const TITLE_ALIASES: Readonly<Record<string, string>> = {
+  nb: 'no',
+  nn: 'no',
+  'zh-hant': 'zh-tw',
+  'zh-mo': 'zh-hk',
+  'zh-hant-hk': 'zh-hk',
+  'zh-hant-mo': 'zh-hk',
+};
+
+const TYPE_INDEX: Readonly<Record<AppleSignInButtonType, 0 | 1 | 2>> = {
+  signIn: 0,
+  continue: 1,
+  signUp: 2,
+};
+
+const hasOwn = (object: object, key: string): boolean =>
+  Object.prototype.hasOwnProperty.call(object, key);
+
+/**
+ * `type`'s title in `language`, a BCP 47 tag such as `fr`, `fr-CA` or
+ * `zh-Hant-TW`, matched without case: its own entry, or the nearest with
+ * fewer parts (`de-CH` draws `de`'s), or English, as quotesFor matches a
+ * `<q>`'s language.
+ */
+const titlesFor = (language: string, type: AppleSignInButtonType): string => {
+  // Locale ids sometimes use `_` (`fr_CA`), as Android's and ICU's do.
+  let tag = language.trim().toLowerCase().replace(/_/g, '-');
+  while (tag) {
+    // Own keys only: a tag such as `constructor` must not find Object's.
+    const key = hasOwn(TITLE_ALIASES, tag) ? TITLE_ALIASES[tag]! : tag;
+    if (hasOwn(TRANSLATED_TITLES, key)) {
+      return TRANSLATED_TITLES[key]![TYPE_INDEX[type]];
+    }
+    const end = tag.lastIndexOf('-');
+    tag = end < 0 ? '' : tag.slice(0, end);
+  }
+  return TITLES[type];
 };
 
 /**
@@ -123,8 +321,8 @@ const shellHasButton = (): boolean => {
  * the runtime draws the button itself, with the same titles, colors, logo
  * and corners: a view holding a face that fills it, the logo and the title.
  * Android's sign-in goes through Apple's web flow, where Apple's guidelines
- * ask for the same button. Its title is English, since the runtime has no
- * copy of Apple's translations.
+ * ask for the same button. Its title is in the app's `LOCALE_ID`, in the
+ * words iOS's button uses (see TRANSLATED_TITLES).
  *
  * Like the native button, it has no size of its own: the app gives it one,
  * and it takes no children.
@@ -210,6 +408,9 @@ export const updateAppleSignInButton = (
     drawn.title,
     `color:${foreground};font-size:17px;font-weight:600;`,
   );
-  __SetAttribute(drawn.titleText, 'text', TITLES[type]);
-  __SetAttribute(drawn.face, 'accessibility-label', TITLES[type]);
+  // The app's LOCALE_ID, which the renderer factory records before any
+  // element is made, and which doesn't change while the app runs.
+  const title = titlesFor(getDocumentLanguage(), type);
+  __SetAttribute(drawn.titleText, 'text', title);
+  __SetAttribute(drawn.face, 'accessibility-label', title);
 };

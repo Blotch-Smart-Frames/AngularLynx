@@ -77,7 +77,7 @@ Call it from any of your Angular code, a main-thread function or a template even
 
 - **`runOnBackground` exists only on the main thread.** A background function can't call another one with it.
 - **Define `backgroundFn` at module scope.** The background thread loads each file that calls it there, with that file's imports, and none of your other code. So a function created in a class or another function never registers.
-- **The file's other top-level code runs on both threads,** unless you [shrink the background thread's script](/guide/main-thread/#shrink-the-background-threads-script).
+- **The file's other top-level code runs on both threads,** unless you [shrink the background thread's script](/guide/main-thread/#shrink-the-background-threads-script). So does its imports'. Top-level code there can't call a main-thread-only element function such as `__CreateView()`: the build warns that the file `uses __CreateView at module level, which only exists on the main thread`, and on the device the file fails to load on the background thread. Call it from a function, or behind `if (__MAIN_THREAD__)`. A build with Rsbuild's persistent cache (`performance.buildCache`) doesn't warn, since it doesn't read cached modules again.
 - **A file that loads lazily works,** such as a lazy route's. The background thread loads it at startup.
 - **Arguments and the return value are copied as JSON.** A [`MainThreadRef`](/api/main-thread/main-thread-ref) argument arrives as the background thread's copy of the ref, which only refs created at module scope have.
 - **The function can be `async`.** It can `await fetch()`, for example (see [Network requests](/guide/concepts/javascript-environment#network-requests)).

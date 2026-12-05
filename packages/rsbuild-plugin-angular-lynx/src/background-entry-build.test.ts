@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { createRspeedy } from '@lynx-js/rspeedy';
+import { createRspeedy, type RsbuildPlugin } from '@lynx-js/rspeedy';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pluginAngularCliContext } from './angular-cli-context.js';
 import { keyForFile } from './cross-thread-transform.js';
@@ -37,7 +37,8 @@ export const ɵloadBackgroundModules = (modules) => {
 /**
  * Builds an app with two modules that define a background function, the first
  * of which imports a module calling the main-thread-only `__CreateView()` at
- * top level, and runs its background bundle (issue #1169).
+ * top level, and runs its background bundle (issue #1169). The build warns
+ * about that module first (issue #1172).
  */
 describe('a build whose background module throws as it loads', () => {
   let root: string;
@@ -145,6 +146,8 @@ export const second = backgroundFn(() => 'second');
   };
 
   it('starts the background thread, and registers the background functions after the module that throws', async () => {
+    // The build's warnings, from each environment's compile.
+    const warnings: string[] = [];
     const rspeedy = await createRspeedy({
       cwd: appDir,
       rspeedyConfig: {
@@ -180,11 +183,31 @@ export const second = backgroundFn(() => 'second');
             },
           }),
           pluginAngularLynx(),
+          {
+            name: 'test:warnings',
+            setup: (api: Parameters<RsbuildPlugin['setup']>[0]) => {
+              api.onAfterEnvironmentCompile(({ stats }) => {
+                for (const warning of stats?.compilation.warnings ?? []) {
+                  warnings.push(warning.message);
+                }
+              });
+            },
+          },
         ],
       },
     });
     const { close } = await rspeedy.build();
     await close();
+
+    // The build says so before the device does (issue #1172).
+    const backgroundGlobals = warnings.filter((warning) =>
+      warning.includes('only exists on the main thread'),
+    );
+    expect(backgroundGlobals).toEqual([
+      expect.stringContaining(
+        'src/element.ts uses __CreateView at module level, which only exists on the main thread, but the background thread loads it, as src/a-first.ts imports it',
+      ),
+    ]);
 
     const events = await runBackgroundThread(
       fs.readFileSync(

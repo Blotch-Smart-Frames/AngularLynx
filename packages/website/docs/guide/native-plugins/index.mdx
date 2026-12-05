@@ -167,8 +167,9 @@ List the Maven libraries your Kotlin uses in `android.dependencies`, as you'd wr
 }
 ```
 
-- **One version:** `group:artifact:version`, with a `:classifier` or `@aar` if the library needs one. A dynamic version (`3.+`, `latest.release`) or a range is refused, as it would build a different app each time a new version came out.
+- **One version:** `group:artifact:version`, with a `:classifier` if the library needs one. A dynamic version (`3.+`, `latest.release`) or a range is refused, as it would build a different app each time a new version came out.
 - **The app depends on them.** The plugin's sources are compiled into the app, so they see the libraries, and the libraries' own dependencies, as the shell's code sees its own.
+- **Leave out `@aar`** unless the library publishes no metadata. With it, Gradle fetches only that file and none of the library's own dependencies: list each of those yourself.
 - **`repositories`:** https URLs, for a library that Google's Maven repository and Maven Central, which the app already searches, don't have. They're searched after those two.
 - **Two plugins can share a library** at the same version. At different versions the build refuses them, rather than let Gradle build both with the higher one.
 

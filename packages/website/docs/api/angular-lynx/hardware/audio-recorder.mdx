@@ -129,7 +129,39 @@ The note keeps its Send button once `maxDuration` stops it, and once the system 
 - **iOS:** a phone call, FaceTime or Siri taking the microphone, or the app going to the background.
 - **Android:** the app going to the background.
 
-A recording runs only while the app is in the foreground. Android gives an app in the background only silence, and iOS stops it without the background audio mode. Show a Resume button while it's `paused`.
+Show a Resume button while it's `paused`. To go on recording in the background, turn on `backgroundRecording`.
+
+## Record in the background
+
+A meeting or a long voice memo goes on with the screen off. Add `"backgroundRecording": true` to the `build` target's options, beside `permissions.microphone`:
+
+```json title="angular.json"
+"options": {
+  "permissions": { "microphone": "Records your meetings" },
+  "backgroundRecording": true
+}
+```
+
+A recording then goes on when the app goes to the background or the phone locks. What it adds:
+
+- **iOS:** the `audio` background mode (`UIBackgroundModes`). iOS keeps the app running while it records, and shows its recording indicator in the status bar.
+- **Android:** a foreground service of the `microphone` type, with the `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_MICROPHONE` permissions. It runs while a recording is open, and shows a notification. Tapping the notification brings the app back. Android gives an app in the background only silence from the microphone without it.
+
+`notification` words Android's notification. It has the app's name as its title by default, and no text:
+
+```typescript
+await this.#recorder.start({
+  notification: { title: 'Team meeting', text: 'Recording' },
+});
+```
+
+- **Start it on the screen.** Android starts the service only for an app on the screen. A recording started in the background may not pause there, and gets only silence from the microphone, with the setting or without it: it pauses only when Android starts the service and then refuses it the foreground. Don't count on a pause for it.
+- **A call pauses it on iOS**, as without the setting. On Android, a call while the service holds the recording doesn't pause it: the recording gets silence until the call ends.
+- **The stores ask about it.** App Review rejects an app with the `audio` mode that has no use for it (guideline 2.5.4), and Google Play asks what the foreground service is for. Turn it on only for an app that records with the screen off.
+- **Android 13 and later show the notification only to an app allowed notifications.** The setting doesn't ask for `POST_NOTIFICATIONS`. The recording goes on either way, and Android lists the service in the notification drawer's active apps.
+- **The web preview** records on in a background tab, setting or not.
+
+`backgroundAudio` writes the same iOS mode for [`LynxAudioPlayer`](/api/angular-lynx/hardware/audio-player#play-in-the-background), but it doesn't keep a recording going: only `backgroundRecording` does.
 
 ## Share or upload a clip
 
@@ -165,9 +197,10 @@ async shareNote(recording: AudioRecording) {
 
 ### `AudioRecordingOptions`
 
-| Option        | Type     | Description                                                                                                                    |
-| ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `maxDuration` | `number` | The longest the recording may be, in milliseconds, not counting pauses. It stops by itself at this, within a tenth of a second |
+| Option         | Type                         | Description                                                                                                                                       |
+| -------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maxDuration`  | `number`                     | The longest the recording may be, in milliseconds, not counting pauses. It stops by itself at this, within a tenth of a second                    |
+| `notification` | `AudioRecordingNotification` | `{ title?, text? }`: the notification Android shows while it records in the background. See [Record in the background](#record-in-the-background) |
 
 ### `AudioRecording`
 
@@ -236,5 +269,5 @@ expect(screen.getByText('Sending 4 s')).toBeInTheDocument();
 ## Related
 
 - [Permission reasons](/guide/native-apps/permissions): the `microphone` reason and the other `permissions`
-- [Turn on device features](/guide/native-apps/device-features): every opt-in build option
+- [Turn on device features](/guide/native-apps/device-features): every opt-in build option, `backgroundRecording` among them
 - [`LynxShare`](/api/angular-lynx/sharing/share): share a clip

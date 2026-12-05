@@ -5,7 +5,7 @@
  * and the web, the runtime draws the button itself.
  */
 
-import { Component, signal } from '@angular/core';
+import { Component, LOCALE_ID, signal } from '@angular/core';
 import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
 import { describe, expect, it, vi } from 'vitest';
 import { answerAppleSignInButtonOnMainThread } from './apple-sign-in.js';
@@ -115,6 +115,25 @@ describe('<apple-sign-in-button>', () => {
       ).getAttribute('style'),
     ).not.toContain('border-color');
   });
+
+  // Apple's titles in other languages aren't words cspell knows.
+  // cspell:disable
+  it("draws Apple's title in the app's locale, as iOS's button has it", async () => {
+    setAppleSignInAvailable(false);
+    const { componentRef } = await render(AppleButtonScreen, {
+      providers: [{ provide: LOCALE_ID, useValue: 'fr-FR' }],
+    });
+
+    const title = screen.getByText('Se connecter avec Apple');
+    expect(title.parentElement!.getAttribute('accessibility-label')).toBe(
+      'Se connecter avec Apple',
+    );
+
+    componentRef.instance.type.set('signUp');
+    await waitForUpdate();
+    expect(screen.getByText('S’inscrire avec Apple')).toBeInTheDocument();
+  });
+  // cspell:enable
 
   it('taps through the drawn button', async () => {
     setAppleSignInAvailable(false);

@@ -8,6 +8,10 @@ import {
   createAngularRebuildCoordinator,
 } from './angular-rebuild-coordinator.js';
 import type { BackgroundEntries } from './background-entry.js';
+import {
+  applyBackgroundGlobalsCheck,
+  createBackgroundGlobalsCollector,
+} from './background-globals.js';
 import type { NativeFeaturesCollector } from './native-features.js';
 import {
   scanCompiledOutputForAnimateClasses,
@@ -235,6 +239,14 @@ export const applyAngularRules = async (
       collector: intlUsage,
     });
   }
+  // A module the background thread loads that names a main-thread-only global
+  // as it loads builds fine and fails only on the device, so the build warns
+  // (see background-globals.ts). The transform below records each module.
+  const backgroundGlobals = createBackgroundGlobalsCollector();
+  applyBackgroundGlobalsCheck(api, {
+    collector: backgroundGlobals,
+    backgroundEntries,
+  });
   applyFileReplacements(api, buildOptions.fileReplacements);
   // The compiled size of each component stylesheet, which `transformStylesheet`
   // records on every compile, for `anyComponentStyle` budgets.
@@ -1157,6 +1169,11 @@ export const applyAngularRules = async (
         background ? LAYERS.BACKGROUND : LAYERS.MAIN_THREAD,
         code,
       );
+    }
+    // The main-thread-only globals the background thread's copy reads as it
+    // loads, from the device bundle.
+    if (background && context.environment.name === 'lynx') {
+      backgroundGlobals.record(context.resourcePath, code);
     }
     return map ? { code, map: JSON.stringify(map) } : { code };
   };

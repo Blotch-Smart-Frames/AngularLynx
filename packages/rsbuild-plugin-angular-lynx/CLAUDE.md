@@ -62,6 +62,7 @@ src/
   angular-rebuild-coordinator.ts       # Keeps the Angular compilation in sync with watch rebuilds
   angular-webpack-plugin.ts            # Webpack plugin: banners, defines, async chunk wrapping
   cross-thread-transform.ts            # Cross-thread IDs for module-level backgroundFn/MainThreadRef
+  background-globals.ts                # Warns about a module the background thread loads that names an element function (__CreateView…) at module level
   hot-updates.ts                       # Hot update accept code for entries and component modules
   client/                              # Hot update clients the dev bundles run (see Hot Updates)
   web-preview-reload.ts                # Reloads the web preview's page after each rebuild (see Hot Updates)

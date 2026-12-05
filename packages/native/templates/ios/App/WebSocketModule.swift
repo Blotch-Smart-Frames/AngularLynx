@@ -101,7 +101,10 @@ final class WebSocketModule: NSObject, LynxContextModule {
 
   private weak var context: LynxContext?
   private var sockets: [Int: Socket] = [:]
-  private let lock = NSLock()
+  /// Held while a frame goes to its connection too (see send), and a
+  /// write's completion takes it: recursive, in case Network reports one
+  /// on the thread that wrote it.
+  private let lock = NSRecursiveLock()
   /// Every connection's callbacks, one at a time, so a socket's events go
   /// out in the order they happened.
   private let queue = DispatchQueue(label: "dev.angularlynx.websocket")
@@ -218,7 +221,10 @@ final class WebSocketModule: NSObject, LynxContextModule {
       return
     }
     socket.queued += size
-    lock.unlock()
+    // Written under the lock, as every close frame is: a close can't slip
+    // in between the check above and this write, so no message follows the
+    // socket's close frame, which RFC 6455 forbids.
+    defer { lock.unlock() }
     let metadata = NWProtocolWebSocket.Metadata(opcode: opcode)
     let context = NWConnection.ContentContext(identifier: "message", metadata: [metadata])
     socket.connection.send(
@@ -250,7 +256,7 @@ final class WebSocketModule: NSObject, LynxContextModule {
       return
     }
     socket.closing = true
-    lock.unlock()
+    defer { lock.unlock() }
     // After the messages sent before it, as a send keeps its order. The
     // socket ends when the server's close comes (see receive), or when it
     // doesn't come in time.
@@ -429,23 +435,24 @@ final class WebSocketModule: NSObject, LynxContextModule {
     // Kept for the socket's other ends too: from here, however it ends, it
     // ends with the server's close (see end).
     socket.serverClose = report
-    lock.unlock()
-    if answered {
-      if !waiting {
-        end(id, socket, report)
+    if !answered {
+      // A close without a code is 1005 to the app, which a close frame
+      // can't carry, so the answer has a plain 1000. Written under the
+      // lock, so no message the app sends from here follows it (see send).
+      let reply = number == Self.noStatus ? Self.normalClosure : number
+      // The server gets this answer, and the handshake completes (the
+      // websocket E2E flow asks the server), but Network fails the
+      // connection ("Socket is not connected") as the server's close frame
+      // arrives, so the write may never report that it's done: the socket
+      // then ends a moment later, with the server's close all the same (see
+      // changed and end).
+      sendClose(socket.connection, code: reply, reason: nil) { [weak self] _ in
+        self?.end(id, socket, report)
       }
-      return
     }
-    // A close without a code is 1005 to the app, which a close frame can't
-    // carry, so the answer has a plain 1000.
-    let reply = number == Self.noStatus ? Self.normalClosure : number
-    // The close is clean whether or not the answer is written: the server
-    // has closed with its code, as a browser reports it. A server that ends
-    // the connection after its close frame leaves nothing to write to, and
-    // Network has failed the connection ("Socket is not connected") by the
-    // time the frame reaches the receive, so the write fails then.
-    sendClose(socket.connection, code: reply, reason: nil) { [weak self] _ in
-      self?.end(id, socket, report)
+    lock.unlock()
+    if answered && !waiting {
+      end(id, socket, report)
     }
   }
 

@@ -434,12 +434,12 @@ final class WebSocketModule: NSObject, LynxContextModule {
     // A close without a code is 1005 to the app, which a close frame can't
     // carry, so the answer has a plain 1000.
     let reply = number == Self.noStatus ? Self.normalClosure : number
-    sendClose(socket.connection, code: reply, reason: nil) { [weak self] error in
-      // Without the answer written, the closing handshake didn't finish.
-      if let error {
-        self?.end(id, socket) { $0.fail(id, error.localizedDescription) }
-        return
-      }
+    // The close is clean whether or not the answer is written: the server
+    // has closed with its code, as a browser reports it. A server that ends
+    // the connection after its close frame leaves nothing to write to, and
+    // Network has failed the connection ("Socket is not connected") by the
+    // time the frame reaches the receive, so the write fails then.
+    sendClose(socket.connection, code: reply, reason: nil) { [weak self] _ in
       self?.end(id, socket, report)
     }
   }

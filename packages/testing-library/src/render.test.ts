@@ -3,7 +3,13 @@
  * Angular component → LynxRenderer → PAPI → JSDOM
  */
 
-import { Component, InjectionToken, inject, signal } from '@angular/core';
+import {
+  Component,
+  InjectionToken,
+  inject,
+  signal,
+  ɵZONELESS_ENABLED as ZONELESS_ENABLED,
+} from '@angular/core';
 import { describe, it, expect } from 'vitest';
 import { render, cleanup, waitForUpdate } from './index.js';
 
@@ -149,6 +155,30 @@ describe('render', () => {
         </page>
       </DocumentFragment>
     `);
+  });
+
+  it("refreshes on a signal change by itself, as Angular's default zoneless app does", async () => {
+    // render() provides no change detection, as an app's config written by
+    // Angular 22's `ng new` and `ng add` doesn't: Angular schedules the
+    // refresh itself, with no Zone.js and no waitForUpdate() tick.
+    const label = signal('initial');
+
+    @Component({
+      selector: 'test-zoneless-update',
+      template: `<text>{{ label() }}</text>`,
+    })
+    class ZonelessUpdate {
+      label = label;
+      zoneless = inject(ZONELESS_ENABLED);
+    }
+
+    const { container, componentRef } = await render(ZonelessUpdate);
+    expect(componentRef.instance.zoneless).toBe(true);
+
+    label.set('updated');
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+
+    expect(container.querySelector('text')!.textContent).toBe('updated');
   });
 });
 

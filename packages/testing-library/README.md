@@ -84,7 +84,7 @@ await rerender({ inputs: { name: 'Angular' } });
 
 `rerender({ inputs })` can change only inputs `render()` set: Angular sets them through `inputBinding()`, and a component with input bindings refuses other inputs (and `componentRef.setInput()`). Give `render()` the starting value of any input a test changes later.
 
-`provideZonelessChangeDetection()` and `provideRenderer()` are always included — you do not need to provide them.
+`provideRenderer()` is always included — you do not need to provide it. Change detection is zoneless, Angular's default without Zone.js, as in an app.
 
 **Return value:**
 
@@ -453,7 +453,6 @@ In tests, this means Angular stays on the main thread, where PAPI functions (`__
 ```
 render(Component)
   └─ bootstrapApplication(Component, {
-       provideZonelessChangeDetection(),
        provideRenderer(),
        ...TestBed's environment providers (providersFile),
        ...providers

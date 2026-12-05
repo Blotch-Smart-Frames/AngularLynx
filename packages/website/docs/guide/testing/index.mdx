@@ -55,7 +55,7 @@ it('renders a greeting', async () => {
 
 - **`render()` is async.** Await it. The first render has finished when it resolves.
 - **Lynx elements are real elements in the test.** A `<view>` renders as a `<view>` element and a `<text>` as a `<text>` element, so `querySelector('text')` works.
-- **Change detection and the renderer are set up for you.** You don't add `provideZonelessChangeDetection()` or `provideRenderer()`.
+- **Change detection and the renderer are set up for you.** You don't add `provideRenderer()`, and change detection is zoneless, as in your app.
 - **To test a directive on its own**, render it on a Lynx element with `renderDirective()`, as `TestBed.createDirective()` does on the web. See [Test a directive](./patterns#test-a-directive).
 
 Pass `providers` to swap in test values for your app's dependencies:

@@ -378,6 +378,10 @@ export const browserHost = (web: WebWindow): RecorderHost => {
       }
       const type = baseType(recorder.mimeType || s.chunks[0]?.type || '');
       const blob = new Blob(s.chunks, { type });
+      // The clip's Blob holds the bytes now. The session stays until the
+      // next start(), so letting go of the pieces here is what lets
+      // AudioClip.delete() free them.
+      s.chunks.length = 0;
       const uri = web.URL.createObjectURL(blob);
       // blob() hands back the bytes themselves: they're the page's already.
       blobs.set(uri, blob);

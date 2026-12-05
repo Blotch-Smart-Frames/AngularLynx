@@ -1,7 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
-import '../data/favourites.dart';
+import '../data/favorites.dart';
 import '../theme.dart';
 
 /// One of the original's SVG icons (`assets/icons`), in one color: what its
@@ -47,33 +47,33 @@ class PokemonImage extends StatelessWidget {
   }
 }
 
-/// The heart that adds a Pokémon to the favourites or takes it off (the
-/// original's `FavouriteButton`). The original's 8px hit slop has no
+/// The heart that adds a Pokémon to the favorites or takes it off (the
+/// original's `FavoriteButton`). The original's 8px hit slop has no
 /// counterpart that leaves the layout alone (a widget only takes touches
 /// inside its own box), so the heart takes them on its own size.
-class FavouriteButton extends StatelessWidget {
-  const FavouriteButton({super.key, required this.id, this.size = 20});
+class FavoriteButton extends StatelessWidget {
+  const FavoriteButton({super.key, required this.id, this.size = 20});
 
   final String id;
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    final favourites = Favourites.instance;
+    final favorites = Favorites.instance;
     return ListenableBuilder(
-      listenable: favourites,
+      listenable: favorites,
       builder: (context, _) {
-        final isFavourite = favourites.contains(id);
+        final isFavorite = favorites.contains(id);
         return Semantics(
           button: true,
-          label: isFavourite ? 'Remove from favorites' : 'Add to favorites',
+          label: isFavorite ? 'Remove from favorites' : 'Add to favorites',
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => favourites.toggle(id),
+            onTap: () => favorites.toggle(id),
             child: SvgIcon(
-              isFavourite ? 'heart-solid' : 'heart',
+              isFavorite ? 'heart-solid' : 'heart',
               size: size,
-              color: isFavourite ? AppColors.favourite : AppColors.textSecondary,
+              color: isFavorite ? AppColors.favorite : AppColors.textSecondary,
             ),
           ),
         );

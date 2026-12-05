@@ -41,9 +41,9 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="favourites"
+        name="favorites"
         options={{
-          title: 'Favourites',
+          title: 'Favorites',
           tabBarButtonTestID: 'tab_favorites',
           tabBarIcon: ({ color, size, focused }) => (
             <SVGIcon

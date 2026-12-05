@@ -2,12 +2,12 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../theme.dart';
 import '../widgets/common.dart';
-import 'favourites.dart';
+import 'favorites.dart';
 import 'pokedex.dart';
 
 /// The two tabs over a tab bar (the original's expo-router `Tabs`, React
 /// Navigation's bottom tabs). Like those, a tab is built the first time it's
-/// shown and kept after, so the Favourites tab costs nothing at launch.
+/// shown and kept after, so the Favorites tab costs nothing at launch.
 class TabsScreen extends StatefulWidget {
   const TabsScreen({super.key});
 
@@ -27,7 +27,7 @@ class _TabsScreenState extends State<TabsScreen> {
           index: _index,
           children: [
             const PokedexScreen(),
-            if (_shown.contains(1)) const FavouritesScreen() else const SizedBox.shrink(),
+            if (_shown.contains(1)) const FavoritesScreen() else const SizedBox.shrink(),
           ],
         ),
       ),
@@ -50,7 +50,7 @@ class _TabsScreenState extends State<TabsScreen> {
           iconSize: 25,
           items: [
             _item('Pokédex', 'home', active: _index == 0),
-            _item('Favourites', 'heart', active: _index == 1),
+            _item('Favorites', 'heart', active: _index == 1),
           ],
         ),
       ),

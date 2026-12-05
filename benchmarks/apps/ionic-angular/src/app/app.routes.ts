@@ -1,6 +1,6 @@
 import type { Routes } from '@angular/router';
 import { BENCH_SCREEN } from './data/config';
-import { FavouritesPage } from './pages/favourites';
+import { FavoritesPage } from './pages/favorites';
 import { Mount } from './pages/mount';
 import { Pokedex } from './pages/pokedex';
 import { Tabs } from './pages/tabs';
@@ -20,7 +20,7 @@ export const routes: Routes = [
     component: Tabs,
     children: [
       { path: 'pokedex', component: Pokedex },
-      { path: 'favourites', component: FavouritesPage },
+      { path: 'favorites', component: FavoritesPage },
     ],
   },
   { path: 'bench/mount', component: Mount },

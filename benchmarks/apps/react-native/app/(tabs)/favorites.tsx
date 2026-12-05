@@ -3,28 +3,28 @@ import { useShallow } from 'zustand/react/shallow';
 import PokemonList from '@/components/PokemonList';
 import ListEmpty from '@/components/ListEmpty';
 import TabScreenFrame from '@/components/TabScreenFrame';
-import { useFavouritesStore } from '@/store/favourites';
+import { useFavoritesStore } from '@/store/favorites';
 import { pokemonFromId } from '@/lib/mappers/pokemon';
 
-export default function Favourites() {
-  const favouriteIds = useFavouritesStore(
-    useShallow((state) => Object.keys(state.favourites)),
+export default function Favorites() {
+  const favoriteIds = useFavoritesStore(
+    useShallow((state) => Object.keys(state.favorites)),
   );
-  const favouritePokemon = useMemo(
-    () => favouriteIds.map(pokemonFromId),
-    [favouriteIds],
+  const favoritePokemon = useMemo(
+    () => favoriteIds.map(pokemonFromId),
+    [favoriteIds],
   );
 
   return (
     <TabScreenFrame>
       <PokemonList
-        data={favouritePokemon}
-        headerText="Favourites"
+        data={favoritePokemon}
+        headerText="Favorites"
         ListEmptyComponent={
           <ListEmpty
             isLoading={false}
             isError={false}
-            emptyMessage="No favourite Pokémon saved"
+            emptyMessage="No favorite Pokémon saved"
           />
         }
       />

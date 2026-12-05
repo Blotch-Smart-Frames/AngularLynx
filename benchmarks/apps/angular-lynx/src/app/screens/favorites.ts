@@ -2,22 +2,22 @@ import { Component, computed, inject } from '@angular/core';
 
 import { PokemonList } from '../components/pokemon-list';
 import { TabScreenFrame } from '../components/tab-screen-frame';
-import { Favourites } from '../data/favourites';
+import { Favorites } from '../data/favorites';
 import { pokemonFromId } from '../data/pokemon';
 
 /**
- * The Favourites tab: the favourited Pokémon, each row fetching its detail
+ * The Favorites tab: the favorited Pokémon, each row fetching its detail
  * for its name.
  */
 @Component({
-  selector: 'app-favourites',
+  selector: 'app-favorites',
   imports: [PokemonList, TabScreenFrame],
   template: `
     <app-tab-screen-frame>
       <app-pokemon-list
-        headerText="Favourites"
+        headerText="Favorites"
         [data]="pokemon()"
-        [emptyState]="{ message: 'No favourite Pokémon saved' }"
+        [emptyState]="{ message: 'No favorite Pokémon saved' }"
       />
     </app-tab-screen-frame>
   `,
@@ -29,9 +29,9 @@ import { pokemonFromId } from '../data/pokemon';
     }
   `,
 })
-export class FavouritesScreen {
-  readonly #favourites = inject(Favourites);
+export class FavoritesScreen {
+  readonly #favorites = inject(Favorites);
   protected readonly pokemon = computed(() =>
-    this.#favourites.ids().map(pokemonFromId),
+    this.#favorites.ids().map(pokemonFromId),
   );
 }

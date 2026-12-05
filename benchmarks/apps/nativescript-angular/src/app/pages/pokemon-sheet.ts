@@ -2,7 +2,7 @@ import { Component, Injectable, NO_ERRORS_SCHEMA, inject } from '@angular/core';
 import { ModalDialogParams, ModalDialogService } from '@nativescript/angular';
 import { Screen, type ShownModallyData, type View } from '@nativescript/core';
 import { injectQuery } from '@tanstack/angular-query-experimental';
-import { FavouriteButton } from '../components/favourite-button';
+import { FavoriteButton } from '../components/favorite-button';
 import { PokemonImage } from '../components/pokemon-image';
 import { capitalize } from '../data/pokemon';
 import { PokemonApi } from '../data/pokemon-api';
@@ -31,7 +31,7 @@ export class PokemonSheetOpener {
  */
 @Component({
   selector: 'app-pokemon-sheet',
-  imports: [FavouriteButton, PokemonImage],
+  imports: [FavoriteButton, PokemonImage],
   schemas: [NO_ERRORS_SCHEMA],
   template: `
     <GridLayout
@@ -44,8 +44,8 @@ export class PokemonSheetOpener {
         @if (pokemon.data()) {
           <!-- A component's host element isn't a view NativeScript lays out, so the position goes
                on a layout around it. -->
-          <StackLayout class="favourite">
-            <app-favourite-button [pokemonId]="id" [size]="30" />
+          <StackLayout class="favorite">
+            <app-favorite-button [pokemonId]="id" [size]="30" />
           </StackLayout>
         }
       </GridLayout>
@@ -145,7 +145,7 @@ export class PokemonSheetOpener {
       horizontal-align: center;
       vertical-align: top;
     }
-    .favourite {
+    .favorite {
       horizontal-align: right;
       vertical-align: top;
       margin: 11 16 0 0;

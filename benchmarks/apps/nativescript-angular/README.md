@@ -37,7 +37,7 @@ the rest. The ones that matter:
 | `FlatList`, `onEndReachedThreshold` 0.5                                                 | `<ListView>` (a UITableView) with a template per kind of row, and the next page asked for when a row within half a screen of the end loads (`src/app/components/pokemon-list.ts`)              |
 | React Query (`useInfiniteQuery`, `useQuery`; stale 5 min, retry 2, no refetch on focus) | TanStack Query's Angular adapter (`injectInfiniteQuery`, `injectQuery`) with the same client options (`src/main.ts`, `src/app/data/pokemon-api.ts`), as the Angular Native port                |
 | axios                                                                                   | Angular's `HttpClient` through `provideNativeScriptHttpClient()`, on NativeScript's Http module (NSURLSession); same 10 s timeout                                                              |
-| zustand + AsyncStorage `persist`                                                        | `ApplicationSettings` (NSUserDefaults) holding the favourites as JSON, in a signal (`src/app/data/favourites.ts`)                                                                              |
+| zustand + AsyncStorage `persist`                                                        | `ApplicationSettings` (NSUserDefaults) holding the favorites as JSON, in a signal (`src/app/data/favorites.ts`)                                                                                |
 | expo-image with the Pokéball placeholder                                                | NativeScript's `<Image>` with `loadMode="async"`, the logo under it until `isLoading` turns false (`src/app/components/pokemon-image.ts`)                                                      |
 | SVG icons through react-native-svg-transformer                                          | the same SVGs in the asset catalog (`App_Resources/iOS/Assets.xcassets`), as template images, which the tab bar and the heart's `tintColor` color                                              |
 | `modules/app-startup-module`                                                            | a Swift class in the app (`App_Resources/iOS/src/AppStartup.swift`), which NativeScript compiles in and JavaScript calls directly (`src/app/startup/app-startup.ts`)                           |
@@ -141,8 +141,8 @@ app hasn't been checked there.
 - **Images.** NativeScript's `<Image>` loads a URL with NSURLSession, whose URL cache keeps each
   sprite for the fixture server's `max-age=300`; expo-image keeps its own memory and disk cache.
   The placeholder is the Pokéball logo, shown under the sprite until it has loaded.
-- **Persistence**: favourites are a JSON object of ids under the `ApplicationSettings` key
-  `favourites`; zustand's `persist` wraps the same object in `{ state, version }` in AsyncStorage.
+- **Persistence**: favorites are a JSON object of ids under the `ApplicationSettings` key
+  `favorites`; zustand's `persist` wraps the same object in `{ state, version }` in AsyncStorage.
 - **The heart's tap is kept from the card.** NativeScript lets every gesture recognizer under a
   finger fire (its iOS delegate recognizes them all at once), so a tap on a row's heart is also a
   tap on the row. The heart notes which Pokémon's heart was tapped and when, and the row opens

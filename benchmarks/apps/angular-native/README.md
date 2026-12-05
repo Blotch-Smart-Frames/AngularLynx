@@ -40,7 +40,7 @@ the rest. The ones that matter:
 | `FlatList`, `onEndReachedThreshold` 0.5                                                 | `<virtual-list>` with `endReachedThreshold` 0.5 (`src/app/components/pokemon-list.ts`)                                                                                    |
 | React Query (`useInfiniteQuery`, `useQuery`; stale 5 min, retry 2, no refetch on focus) | TanStack Query's Angular adapter (`injectInfiniteQuery`, `injectQuery`) with the same client options (`src/main.ts`, `src/app/data/pokemon-api.ts`)                       |
 | axios                                                                                   | Angular's `HttpClient` through `provideNativeHttpClient()`, which uses React Native's `XMLHttpRequest`, as axios does on React Native; same 10 s timeout                  |
-| zustand + AsyncStorage `persist`                                                        | `Storage` from `@ng-native/expo/async-storage`, a signal bound to the AsyncStorage key `favourites` (`src/app/data/favourites.ts`)                                        |
+| zustand + AsyncStorage `persist`                                                        | `Storage` from `@ng-native/expo/async-storage`, a signal bound to the AsyncStorage key `favorites` (`src/app/data/favorites.ts`)                                          |
 | expo-image with the Pokéball placeholder                                                | the same expo-image view, as `<expo-image>` (`registerExpoViews('expo-image')`) (`src/app/components/pokemon-image.ts`)                                                   |
 | SVG icons through react-native-svg-transformer                                          | the same SVGs as markup, drawn by `NgIcon` from `@ng-native/icons` on react-native-svg (`src/app/icons.ts`)                                                               |
 | `modules/app-startup-module`                                                            | the same module (Swift and Kotlin), reached through an injected `AppStartup` service (`src/app/startup/app-startup.ts`)                                                   |
@@ -181,7 +181,7 @@ reference (`expo-build-properties`, `plugins/withProfileable.js`).
   `XMLHttpRequest`.
 - **Rows dim when pressed on Android too.** The reference uses `TouchableOpacity` on iOS and a
   ripple `Pressable` on Android; this uses `<touchable-opacity>` on both.
-- **Persistence**: favourites are a JSON object of ids under the AsyncStorage key `favourites`;
+- **Persistence**: favorites are a JSON object of ids under the AsyncStorage key `favorites`;
   zustand's `persist` wraps the same object in `{ state, version }`. Nothing reads one app's data
   from the other.
 - **The splash screen is hidden by the app**, after the first commit (`src/app/app.ts`).

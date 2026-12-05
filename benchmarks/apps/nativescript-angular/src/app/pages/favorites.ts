@@ -1,24 +1,24 @@
 import { Component, NO_ERRORS_SCHEMA, computed, inject } from '@angular/core';
 import { PokemonList } from '../components/pokemon-list';
-import { Favourites } from '../data/favourites';
+import { Favorites } from '../data/favorites';
 import { pokemonFromId } from '../data/pokemon';
 
-/** The reference's (tabs)/favourites: the saved ids, each row fetching its own name. */
+/** The reference's (tabs)/favorites: the saved ids, each row fetching its own name. */
 @Component({
-  selector: 'app-favourites',
+  selector: 'app-favorites',
   imports: [PokemonList],
   schemas: [NO_ERRORS_SCHEMA],
   template: `
     <app-pokemon-list
-      headerText="Favourites"
-      emptyMessage="No favourite Pokémon saved"
+      headerText="Favorites"
+      emptyMessage="No favorite Pokémon saved"
       [data]="pokemon()"
     />
   `,
 })
-export class FavouritesPage {
-  readonly #favourites = inject(Favourites);
+export class FavoritesPage {
+  readonly #favorites = inject(Favorites);
   protected readonly pokemon = computed(() =>
-    this.#favourites.ids().map(pokemonFromId),
+    this.#favorites.ids().map(pokemonFromId),
   );
 }

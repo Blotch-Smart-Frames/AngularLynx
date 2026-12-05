@@ -60,7 +60,7 @@ class PokemonSheet extends StatelessWidget {
             child: Stack(
               children: [
                 const Center(child: _Handle()),
-                Positioned(right: 16, top: 11, child: FavouriteButton(id: id, size: 30)),
+                Positioned(right: 16, top: 11, child: FavoriteButton(id: id, size: 30)),
               ],
             ),
           ),

@@ -204,6 +204,7 @@ class FullyDrawnWatcher:
         self.process = subprocess.Popen(
             # -e matches each line's message, so the shell's lines are told
             # from the system's by their tag below.
+            # cspell:ignore rawn
             [device.adb, "-s", device.serial, "logcat", "-v", "brief", "-e", "Fully [dD]rawn|Mark .+ at [0-9]+ ns"],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,

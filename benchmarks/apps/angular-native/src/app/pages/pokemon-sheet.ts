@@ -9,7 +9,7 @@ import {
 import { Screen } from '@ng-native/device';
 import { NativeNavigation } from '@ng-native/router';
 import { injectQuery } from '@tanstack/angular-query-experimental';
-import { FavouriteButton } from '../components/favourite-button.ts';
+import { FavoriteButton } from '../components/favorite-button.ts';
 import { PokemonImage } from '../components/pokemon-image.ts';
 import { capitalize } from '../data/pokemon.ts';
 import { PokemonApi } from '../data/pokemon-api.ts';
@@ -22,7 +22,7 @@ import { PokemonApi } from '../data/pokemon-api.ts';
   selector: 'app-pokemon-sheet',
   imports: [
     ActivityIndicator,
-    FavouriteButton,
+    FavoriteButton,
     PokemonImage,
     Pressable,
     ScrollView,
@@ -39,11 +39,7 @@ import { PokemonApi } from '../data/pokemon-api.ts';
     } @else if (pokemon.data(); as data) {
       <view class="header" [collapsable]="false">
         <view class="handle"></view>
-        <app-favourite-button
-          class="favourite"
-          [pokemonId]="id()"
-          [size]="30"
-        />
+        <app-favorite-button class="favorite" [pokemonId]="id()" [size]="30" />
       </view>
       <scroll-view class="scroll" [contentContainerStyle]="dataContainer">
         <view class="detail">
@@ -114,7 +110,7 @@ import { PokemonApi } from '../data/pokemon-api.ts';
       height: 52px;
       justify-content: center;
     }
-    .favourite {
+    .favorite {
       position: absolute;
       right: 16px;
       top: 11px;

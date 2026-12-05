@@ -24,7 +24,7 @@ export const mapPokemonSummary = (dto: NamedAPIResource): Pokemon => {
   };
 };
 
-// Favourites persist only ids; the row's detail fetch supplies the name.
+// Favorites persist only ids; the row's detail fetch supplies the name.
 export const pokemonFromId = (id: string): Pokemon => ({
   id,
   name: '',

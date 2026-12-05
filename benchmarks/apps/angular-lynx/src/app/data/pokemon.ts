@@ -12,7 +12,7 @@ export type PokemonDetail = {
   readonly name: string;
   readonly imageUrl: string | null;
   readonly types: readonly string[];
-  /** Decimetres, as the API returns it. */
+  /** Decimeters, as the API returns it. */
   readonly height: number;
   /** Hectograms, as the API returns it. */
   readonly weight: number;
@@ -68,7 +68,7 @@ export const mapPokemonSummary = (dto: NamedApiResource): Pokemon => {
   return { id, name: dto.name, imageUrl: `${SPRITE_BASE}/${id}.png` };
 };
 
-// Favourites keep only ids; the row's detail fetch gives the name.
+// Favorites keep only ids; the row's detail fetch gives the name.
 export const pokemonFromId = (id: string): Pokemon => ({
   id,
   name: '',

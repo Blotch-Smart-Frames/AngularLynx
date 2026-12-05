@@ -3,7 +3,7 @@
 
     <!-- Application theme -->
     <style name="AppThemeBase21" parent="AppThemeBase">
-        <!-- Uncomment this to make the app show underneat the status bar -->
+        <!-- Uncomment this to make the app show underneath the status bar -->
         <!-- <item name="android:windowTranslucentStatus">true</item> -->
 
         <item name="android:datePickerStyle">@style/SpinnerDatePicker</item>

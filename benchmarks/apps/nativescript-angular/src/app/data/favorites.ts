@@ -1,7 +1,7 @@
 import { Injectable, computed, signal } from '@angular/core';
 import { ApplicationSettings } from '@nativescript/core';
 
-const KEY = 'favourites';
+const KEY = 'favorites';
 
 /**
  * The reference app's zustand store, persisted as it is there, in NativeScript's own key-value
@@ -10,24 +10,24 @@ const KEY = 'favourites';
  * which is all zustand's `persist` middleware did.
  */
 @Injectable({ providedIn: 'root' })
-export class Favourites {
-  readonly #favourites = signal<Record<string, true>>(read());
+export class Favorites {
+  readonly #favorites = signal<Record<string, true>>(read());
 
   /** In the order they were added, as `Object.keys` of the reference's record gives them. */
-  readonly ids = computed(() => Object.keys(this.#favourites()));
+  readonly ids = computed(() => Object.keys(this.#favorites()));
 
   has(id: string): boolean {
-    return !!this.#favourites()[id];
+    return !!this.#favorites()[id];
   }
 
   toggle(id: string): void {
-    const next = { ...this.#favourites() };
+    const next = { ...this.#favorites() };
     if (next[id]) {
       delete next[id];
     } else {
       next[id] = true;
     }
-    this.#favourites.set(next);
+    this.#favorites.set(next);
     ApplicationSettings.setString(KEY, JSON.stringify(next));
   }
 }

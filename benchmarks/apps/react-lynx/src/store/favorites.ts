@@ -3,28 +3,28 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 
 import { lynxLocalStorage } from './storage';
 
-type FavouritesStore = {
-  favourites: Record<string, true>;
+type FavoritesStore = {
+  favorites: Record<string, true>;
   toggle: (name: string) => void;
 };
 
-export const useFavouritesStore = create<FavouritesStore>()(
+export const useFavoritesStore = create<FavoritesStore>()(
   persist(
     (set, get) => ({
-      favourites: {},
+      favorites: {},
       toggle: (name) => {
-        const { favourites } = get();
-        const next = { ...favourites };
+        const { favorites } = get();
+        const next = { ...favorites };
         if (next[name]) {
           delete next[name];
         } else {
           next[name] = true;
         }
-        set({ favourites: next });
+        set({ favorites: next });
       },
     }),
     {
-      name: 'favourites',
+      name: 'favorites',
       storage: createJSONStorage(() => lynxLocalStorage),
     },
   ),

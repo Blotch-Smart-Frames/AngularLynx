@@ -4,7 +4,7 @@ import { usePokemon } from '../lib/hooks/usePokemon';
 import type { Pokemon } from '../lib/types/pokemon';
 import { capitalize } from '../lib/utils/capitalize';
 import { useNavigation } from '../navigation';
-import { FavouriteButton } from './FavouriteButton';
+import { FavoriteButton } from './FavoriteButton';
 import { PokemonImage } from './PokemonImage';
 import { PokemonTypeDot } from './PokemonTypeDot';
 
@@ -43,7 +43,7 @@ function PokemonItem({ pokemon, index }: { pokemon: Pokemon; index: number }) {
             ))}
           </view>
         )}
-        <FavouriteButton name={pokemon.id} size={20} />
+        <FavoriteButton name={pokemon.id} size={20} />
       </view>
     </view>
   );

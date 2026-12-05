@@ -7,7 +7,7 @@ import {
   type SelectedIndexChangedEventData,
   type TabView,
 } from '@nativescript/core';
-import { FavouritesPage } from './favourites';
+import { FavoritesPage } from './favorites';
 import { Pokedex } from './pokedex';
 
 /**
@@ -18,7 +18,7 @@ import { Pokedex } from './pokedex';
  */
 @Component({
   selector: 'app-tabs',
-  imports: [NativeScriptCommonModule, FavouritesPage, Pokedex],
+  imports: [NativeScriptCommonModule, FavoritesPage, Pokedex],
   schemas: [NO_ERRORS_SCHEMA],
   template: `
     <TabView
@@ -39,11 +39,11 @@ import { Pokedex } from './pokedex';
       </GridLayout>
       <GridLayout
         *tabItem="{
-          title: 'Favourites',
+          title: 'Favorites',
           iconSource: selected() === 1 ? 'res://heart_solid' : 'res://heart',
         }"
       >
-        <app-favourites />
+        <app-favorites />
       </GridLayout>
     </TabView>
   `,
@@ -62,7 +62,7 @@ export class Tabs {
 
   /**
    * TabView sets the titles' colors through the bar's appearance and the selected tint through
-   * `tintColor`, but leaves an unselected icon the system's grey: the reference's is #424242.
+   * `tintColor`, but leaves an unselected icon the system's gray: the reference's is #424242.
    */
   protected onSelected(event: Event): void {
     // NativeScript's events aren't DOM events, whatever the template's type checking says.

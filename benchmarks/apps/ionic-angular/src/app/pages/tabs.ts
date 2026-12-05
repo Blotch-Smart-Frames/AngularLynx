@@ -34,19 +34,19 @@ import {
           <ion-label>Pokédex</ion-label>
         </ion-tab-button>
         <ion-tab-button
-          tab="favourites"
-          href="/tabs/favourites"
+          tab="favorites"
+          href="/tabs/favorites"
           data-testid="tab_favorites"
         >
           <ion-icon
             aria-hidden="true"
             [src]="
-              selected() === 'favourites'
+              selected() === 'favorites'
                 ? 'assets/icons/heart-solid.svg'
                 : 'assets/icons/heart.svg'
             "
           />
-          <ion-label>Favourites</ion-label>
+          <ion-label>Favorites</ion-label>
         </ion-tab-button>
       </ion-tab-bar>
     </ion-tabs>

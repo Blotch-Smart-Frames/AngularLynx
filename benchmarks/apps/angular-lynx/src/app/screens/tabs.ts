@@ -10,10 +10,10 @@ import { Colors } from '../data/colors';
 import { icon } from '../data/icons';
 
 /**
- * The two tabs, Pokédex and Favourites, over @blotch/ui's tab bar (the
+ * The two tabs, Pokédex and Favorites, over @blotch/ui's tab bar (the
  * original's expo-router Tabs). `<lynx-tab-outlet>` keeps each tab once it's
  * shown, as a native tab bar does, so the Pokédex keeps its pages and scroll
- * position while Favourites shows.
+ * position while Favorites shows.
  */
 @Component({
   selector: 'app-tabs',
@@ -50,8 +50,8 @@ import { icon } from '../data/icons';
           [svg]="onPokedex() ? homeSolid : home"
         />
         <ui-tab-bar-item
-          route="/favourites"
-          label="Favourites"
+          route="/favorites"
+          label="Favorites"
           class="pb-0 pt-[5px]"
           [svg]="onPokedex() ? heart : heartSolid"
         />
@@ -86,7 +86,7 @@ export class Tabs {
   protected readonly onPokedex = toSignal(
     this.#router.events.pipe(
       filter((event) => event instanceof NavigationEnd),
-      map(() => !this.#router.url.startsWith('/favourites')),
+      map(() => !this.#router.url.startsWith('/favorites')),
     ),
     { initialValue: true },
   );

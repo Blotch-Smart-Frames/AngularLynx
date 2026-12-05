@@ -5,7 +5,7 @@ Software Mansion's [`launchperf-poke-rn`](https://github.com/software-mansion-la
 [KMP vs React Native study](https://swmansion.com/blog/we-built-the-same-app-in-kmp-and-react-native-here-s-what-we-found)
 measured, and the reference every other app in `benchmarks/apps/` copies
 (`benchmarks/SPEC.md`). It's a Pokédex list with two tabs, a detail sheet and
-favourites, built with Expo Router, React Query, `FlatList`, `expo-image` and
+favorites, built with Expo Router, React Query, `FlatList`, `expo-image` and
 Zustand. Its `modules/app-startup-module` emits the `TTID` and `TTFD`
 signposts the harness reads.
 

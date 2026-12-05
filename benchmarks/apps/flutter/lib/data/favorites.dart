@@ -1,18 +1,18 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// The favourited ids, kept across launches: zustand's `persist` over
+/// The favorited ids, kept across launches: zustand's `persist` over
 /// AsyncStorage in the original, `shared_preferences` (`NSUserDefaults` on
 /// iOS) here, under the same key. Like the original's store, it starts empty
 /// and fills in once storage has been read.
-class Favourites extends ChangeNotifier {
-  Favourites._() {
+class Favorites extends ChangeNotifier {
+  Favorites._() {
     _loaded = _load();
   }
 
-  static final instance = Favourites._();
+  static final instance = Favorites._();
 
-  static const _key = 'favourites';
+  static const _key = 'favorites';
 
   final _ids = <String>{};
 
@@ -55,7 +55,7 @@ class Favourites extends ChangeNotifier {
       stored = await SharedPreferencesAsync().getStringList(_key);
     } catch (_) {
       // A value that can't be read (one of another type, say) counts as no
-      // favourites, so the next toggle's save replaces it rather than waiting
+      // favorites, so the next toggle's save replaces it rather than waiting
       // on a read that failed.
     }
     _read = true;

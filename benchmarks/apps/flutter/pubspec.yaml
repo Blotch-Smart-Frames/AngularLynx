@@ -27,7 +27,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: 6.0.0
-  # Its in-memory store, for testing Favourites against storage.
+  # Its in-memory store, for testing Favorites against storage.
   shared_preferences_platform_interface: 2.4.2
 
 flutter:

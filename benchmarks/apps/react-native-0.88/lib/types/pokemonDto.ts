@@ -16,7 +16,7 @@ export interface PokemonListResponse {
 export interface PokemonDetailDto {
   id: number;
   name: string;
-  height: number; // decimetres
+  height: number; // decimeters
   weight: number; // hectograms
   base_experience: number;
   sprites: {

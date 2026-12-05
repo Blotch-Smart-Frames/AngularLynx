@@ -1,28 +1,26 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { IonIcon } from '@ionic/angular';
-import { Favourites } from '../data/favourites';
+import { Favorites } from '../data/favorites';
 
-/** The reference's FavouriteButton: a heart that toggles the Pokémon in the favourites store. */
+/** The reference's FavoriteButton: a heart that toggles the Pokémon in the favorites store. */
 @Component({
-  selector: 'app-favourite-button',
+  selector: 'app-favorite-button',
   imports: [IonIcon],
   template: `
     <button
       type="button"
       [attr.data-testid]="testID()"
       [attr.aria-label]="
-        favourite() ? 'Remove from favorites' : 'Add to favorites'
+        favorite() ? 'Remove from favorites' : 'Add to favorites'
       "
       (click)="toggle($event)"
     >
       <ion-icon
         [src]="
-          favourite()
-            ? 'assets/icons/heart-solid.svg'
-            : 'assets/icons/heart.svg'
+          favorite() ? 'assets/icons/heart-solid.svg' : 'assets/icons/heart.svg'
         "
         [style.font-size.px]="size()"
-        [style.color]="favourite() ? '#E53935' : '#9E9E9E'"
+        [style.color]="favorite() ? '#E53935' : '#9E9E9E'"
       />
     </button>
   `,
@@ -37,19 +35,19 @@ import { Favourites } from '../data/favourites';
     }
   `,
 })
-export class FavouriteButton {
+export class FavoriteButton {
   readonly pokemonId = input.required<string>();
   readonly size = input(20);
   readonly testID = input<string>();
 
-  protected readonly favourites = inject(Favourites);
-  protected readonly favourite = computed(() =>
-    this.favourites.has(this.pokemonId()),
+  protected readonly favorites = inject(Favorites);
+  protected readonly favorite = computed(() =>
+    this.favorites.has(this.pokemonId()),
   );
 
   protected toggle(event: Event): void {
     // The heart sits in the row, whose tap opens the detail.
     event.stopPropagation();
-    this.favourites.toggle(this.pokemonId());
+    this.favorites.toggle(this.pokemonId());
   }
 }

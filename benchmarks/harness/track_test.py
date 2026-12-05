@@ -156,7 +156,7 @@ class DayTest(unittest.TestCase):
         self.assertEqual(result["metrics"]["launch.fully_drawn_ms"], {"angular-lynx": 1100, "react-lynx": 950})
         self.assertEqual(result["failed"], 2)
 
-    def test_a_value_that_isnt_a_finite_number_is_no_measurement(self):
+    def test_a_value_that_is_not_a_finite_number_is_no_measurement(self):
         launch = rows({"angular-lynx": ["nan", "inf"], "react-lynx": [900, "x"]})
         result = track.day(launch, {}, "2026-11-28", "", "")
         self.assertEqual(result["metrics"]["launch.fully_drawn_ms"], {"angular-lynx": None, "react-lynx": 900})

@@ -13,7 +13,7 @@ export interface PokemonDetail {
   name: string;
   imageUrl: string | null;
   types: string[];
-  height: number; // decimetres, as returned by the API
+  height: number; // decimeters, as returned by the API
   weight: number; // hectograms, as returned by the API
   baseExperience: number;
   abilities: string[];
@@ -61,7 +61,7 @@ export const mapPokemonSummary = (dto: NamedAPIResource): Pokemon => {
   return { id, name: dto.name, imageUrl: `${SPRITES}/${id}.png` };
 };
 
-// Favourites persist only ids; the row's detail fetch supplies the name.
+// Favorites persist only ids; the row's detail fetch supplies the name.
 export const pokemonFromId = (id: string): Pokemon => ({
   id,
   name: '',

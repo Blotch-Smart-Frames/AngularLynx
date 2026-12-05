@@ -164,6 +164,8 @@ const FAKE_ADVERTISING_ID: string;
 
 Sets the phone's advertising ID. `advertisingId()` resolves with it while the status is `authorized`, and with `null` otherwise, as on a phone. `null` is a phone without one, as an Android phone without Google Play services.
 
+- **An empty or all-zero ID resolves `null` too,** even while `authorized`: `LynxTracking` treats it as no ID, as it does a phone's zeros.
+
 - **Each test starts with `FAKE_ADVERTISING_ID`,** `E621E1F8-C36C-495A-93FC-0C247A3E6E5F`, a made-up IDFA.
 
 ```typescript

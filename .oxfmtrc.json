@@ -20,6 +20,7 @@
     "**/fesm2022/**",
     "**/esm2022/**",
     "**/schematics/**/*.js",
-    "**/.claude/**"
+    "**/.claude/**",
+    "benchmarks/fixtures/data/**"
   ]
 }

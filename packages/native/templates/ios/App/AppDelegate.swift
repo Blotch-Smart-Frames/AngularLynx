@@ -25,6 +25,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     #if !DEBUG
       SetMinimumLoggingLevel(.warning)
     #endif
+    // Before Lynx starts, so its first lookups find them.
+    AngularLynxPlugins.registerServices()
     XElementRegistry.register()
     // Before any LynxView, so its first transition already asks for 120 fps.
     AnimationFrameRate.install()

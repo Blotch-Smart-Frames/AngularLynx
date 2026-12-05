@@ -48,6 +48,17 @@ export type SwiftPackage = {
 export type ResolvedIosPlatform = ResolvedPluginPlatform & {
   /** The Swift packages its sources use, when it names any. */
   readonly packages?: readonly SwiftPackage[];
+  /**
+   * The Lynx services it adds, when it names any: each the protocol Lynx
+   * looks the service up by and the Swift class that implements it.
+   */
+  readonly services?: readonly PluginService[];
+};
+
+/** A Lynx service a plugin adds: what Lynx looks it up by, and its class. */
+export type PluginService = {
+  readonly protocol: string;
+  readonly className: string;
 };
 
 /** A plugin's Android platform, checked, with its folders as absolute paths. */
@@ -62,10 +73,7 @@ export type ResolvedAndroidPlatform = ResolvedPluginPlatform & {
    * looks the service up by and the class that implements it, both fully
    * qualified.
    */
-  readonly services?: readonly {
-    readonly protocol: string;
-    readonly className: string;
-  }[];
+  readonly services?: readonly PluginService[];
 };
 
 /** A plugin as the generators use it. */
@@ -89,7 +97,7 @@ const PLATFORM_LABEL: Record<PlatformName, string> = {
 };
 
 const PLATFORM_KEYS: Record<PlatformName, readonly string[]> = {
-  ios: ['sourceDir', 'modules', 'elements', 'packages'],
+  ios: ['sourceDir', 'modules', 'elements', 'packages', 'services'],
   android: [
     'packageName',
     'sourceDir',
@@ -115,6 +123,18 @@ export const SHELL_ANDROID_SERVICES: ReadonlySet<string> = new Set([
   `${LYNX_SERVICE_PACKAGE}.ILynxImageService`,
   `${LYNX_SERVICE_PACKAGE}.ILynxLogService`,
   `${LYNX_SERVICE_PACKAGE}.ILynxHttpService`,
+]);
+
+/**
+ * The Lynx services the iOS app has from Lynx's LynxService framework, which
+ * registers them itself: `<image>` through SDWebImage, console logging and
+ * `fetch()` through URLSession. As on Android, a plugin adds services and
+ * can't replace these.
+ */
+export const SHELL_IOS_SERVICES: ReadonlySet<string> = new Set([
+  'LynxServiceImageProtocol',
+  'LynxServiceLogProtocol',
+  'LynxServiceHttpProtocol',
 ]);
 
 /**
@@ -319,18 +339,21 @@ export const readNativePlugins = (
     }
   }
 
-  // Lynx keeps one service for each interface, the one registered last.
-  const services = new Map<string, string>();
-  for (const [index, plugin] of plugins.entries()) {
-    const entry = entries[index]!.path;
-    for (const { protocol } of plugin.android.services ?? []) {
-      const other = services.get(protocol);
-      if (other !== undefined) {
-        throw new NativeConfigError(
-          `Both ${other} and ${entry} register an Android service for ${protocol}. Lynx keeps one service for each interface.`,
-        );
+  // Lynx keeps one service for each interface or protocol, the one
+  // registered last.
+  for (const platform of ['ios', 'android'] as const) {
+    const services = new Map<string, string>();
+    for (const [index, plugin] of plugins.entries()) {
+      const entry = entries[index]!.path;
+      for (const { protocol } of plugin[platform].services ?? []) {
+        const other = services.get(protocol);
+        if (other !== undefined) {
+          throw new NativeConfigError(
+            `Both ${other} and ${entry} register ${platform === 'ios' ? 'an iOS' : 'an Android'} service for ${protocol}. Lynx keeps one service for each ${platform === 'ios' ? 'protocol' : 'interface'}.`,
+          );
+        }
+        services.set(protocol, entry);
       }
-      services.set(protocol, entry);
     }
   }
 
@@ -535,31 +558,52 @@ const readPlatform = (
   );
 
   // A service is looked up by its interface: Lynx's own are in
-  // com.lynx.tasm.service, so a name alone is one of those.
+  // com.lynx.tasm.service, so a name alone is one of those. On iOS, by its
+  // Objective-C protocol, which has no package.
   const services =
-    platform === 'android' && value['services'] !== undefined
-      ? readMap(value['services'], 'android.services', label).map(
-          ([protocol, serviceClass]) => {
-            const qualified = SWIFT_CLASS.test(protocol)
-              ? `${LYNX_SERVICE_PACKAGE}.${protocol}`
-              : protocol;
-            if (!JVM_CLASS.test(qualified)) {
-              throw new NativeConfigError(
-                `${label}: android.services "${protocol}" is not a Lynx service's interface, e.g. "ILynxTrailService", or a fully qualified one.`,
-              );
-            }
-            if (SHELL_ANDROID_SERVICES.has(qualified)) {
-              throw new NativeConfigError(
-                `${label}: android.services "${protocol}" is a service the shell registers itself, which a plugin can't replace. A plugin adds services Lynx doesn't have yet.`,
-              );
-            }
-            return {
-              protocol: qualified,
-              className: classOf('services', protocol, serviceClass),
-            };
-          },
-        )
-      : undefined;
+    value['services'] === undefined
+      ? undefined
+      : platform === 'ios'
+        ? readMap(value['services'], 'ios.services', label).map(
+            ([protocol, serviceClass]) => {
+              // An Objective-C protocol's name, as Swift imports it.
+              if (!SWIFT_CLASS.test(protocol)) {
+                throw new NativeConfigError(
+                  `${label}: ios.services "${protocol}" is not a Lynx service's protocol, e.g. "LynxServiceTrailProtocol".`,
+                );
+              }
+              if (SHELL_IOS_SERVICES.has(protocol)) {
+                throw new NativeConfigError(
+                  `${label}: ios.services "${protocol}" is a service the app has from Lynx already, which a plugin can't replace. A plugin adds services Lynx doesn't have yet.`,
+                );
+              }
+              return {
+                protocol,
+                className: classOf('services', protocol, serviceClass),
+              };
+            },
+          )
+        : readMap(value['services'], 'android.services', label).map(
+            ([protocol, serviceClass]) => {
+              const qualified = SWIFT_CLASS.test(protocol)
+                ? `${LYNX_SERVICE_PACKAGE}.${protocol}`
+                : protocol;
+              if (!JVM_CLASS.test(qualified)) {
+                throw new NativeConfigError(
+                  `${label}: android.services "${protocol}" is not a Lynx service's interface, e.g. "ILynxTrailService", or a fully qualified one.`,
+                );
+              }
+              if (SHELL_ANDROID_SERVICES.has(qualified)) {
+                throw new NativeConfigError(
+                  `${label}: android.services "${protocol}" is a service the shell registers itself, which a plugin can't replace. A plugin adds services Lynx doesn't have yet.`,
+                );
+              }
+              return {
+                protocol: qualified,
+                className: classOf('services', protocol, serviceClass),
+              };
+            },
+          );
 
   const packages =
     platform === 'ios' ? readPackages(value['packages'], label) : undefined;
@@ -1780,12 +1824,23 @@ export const iosPluginsSwift = (plugins: readonly NativePlugin[]): string => {
   const hasModules = plugins.some(({ ios }) => ios.modules.length > 0);
   const signature =
     '  static func register(in config: LynxConfig, host: UIViewController)';
+  // Each class is checked against its protocol as it compiles, so a service
+  // that doesn't conform fails the build, naming both, rather than leaving
+  // Lynx with an object it can't use.
+  const services = plugins.flatMap(({ ios }) =>
+    (ios.services ?? []).flatMap(({ protocol, className }) => [
+      `    let _: any ${swiftName(protocol)}.Type = ${swiftName(className)}.self`,
+      `    LynxServices.registerService(withProtocol: ${swiftName(className)}.self, protocol: ${swiftName(protocol)}.self)`,
+    ]),
+  );
+  const servicesSignature = '  static func registerServices()';
   return [
     ...generatedHeader('//'),
     'import Lynx',
+    ...(services.length === 0 ? [] : ['import LynxServiceAPI']),
     'import UIKit',
     '',
-    "/// The app's native plugins' modules and elements.",
+    "/// The app's native plugins' modules, elements and services.",
     'enum AngularLynxPlugins {',
     ...(lines.length === 0
       ? [`${signature} {}`]
@@ -1797,6 +1852,11 @@ export const iosPluginsSwift = (plugins: readonly NativePlugin[]): string => {
           ...lines,
           '  }',
         ]),
+    '',
+    '  /// Called once, from AppDelegate, before Lynx starts.',
+    ...(services.length === 0
+      ? [`${servicesSignature} {}`]
+      : [`${servicesSignature} {`, ...services, '  }']),
     '}',
     '',
     "/// A plugin module's param: the view controller showing the app, for a",

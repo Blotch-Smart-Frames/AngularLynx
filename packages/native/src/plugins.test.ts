@@ -215,7 +215,7 @@ describe('readNativePlugins', () => {
     );
     plugin('native/typo', only('ios', { modlues: {} }));
     expect(() => read('native/typo')).toThrow(
-      'nativePlugins entry "native/typo": ios has no "modlues". It takes "sourceDir", "modules", "elements", "packages".',
+      'nativePlugins entry "native/typo": ios has no "modlues". It takes "sourceDir", "modules", "elements", "packages", "services".',
     );
     // packageName is Android's alone, as in lynx.lib.json.
     plugin('native/package', only('ios', { packageName: 'com.example' }));
@@ -706,6 +706,114 @@ describe("readNativePlugins' Swift packages", () => {
   });
 });
 
+describe("readNativePlugins' iOS services", () => {
+  it('reads each protocol and class', () => {
+    plugin(
+      'native/flags',
+      only('ios', {
+        services: {
+          LynxServiceTrailProtocol: 'FlagsService',
+          LynxServiceSecurityProtocol: 'Guard',
+        },
+      }),
+    );
+    expect(read('native/flags')[0]!.ios.services).toEqual([
+      { protocol: 'LynxServiceTrailProtocol', className: 'FlagsService' },
+      { protocol: 'LynxServiceSecurityProtocol', className: 'Guard' },
+    ]);
+  });
+
+  it('has none when the entry names none', () => {
+    plugin('native/plain', only('ios', {}));
+    expect(read('native/plain')[0]!.ios).not.toHaveProperty('services');
+  });
+
+  it.each([
+    'LynxServiceImageProtocol',
+    'LynxServiceLogProtocol',
+    'LynxServiceHttpProtocol',
+  ])('refuses %s, a service the app has from Lynx', (protocol) => {
+    plugin('native/http', only('ios', { services: { [protocol]: 'Pinned' } }));
+    expect(() => read('native/http')).toThrow(
+      `nativePlugins entry "native/http": ios.services "${protocol}" is a service the app has from Lynx already, which a plugin can't replace. A plugin adds services Lynx doesn't have yet.`,
+    );
+  });
+
+  it.each([
+    '1Protocol',
+    'Lynx.Trail',
+    'com.lynx.tasm.service.ILynxTrailService',
+  ])('refuses %j, which is not a protocol name', (protocol) => {
+    plugin('native/flags', only('ios', { services: { [protocol]: 'Flags' } }));
+    expect(() => read('native/flags')).toThrow(
+      `nativePlugins entry "native/flags": ios.services "${protocol}" is not a Lynx service's protocol, e.g. "LynxServiceTrailProtocol".`,
+    );
+  });
+
+  it('refuses a class that is not a Swift class name, as for modules', () => {
+    plugin(
+      'native/flags',
+      only('ios', {
+        services: { LynxServiceTrailProtocol: 'com.example.Flags' },
+      }),
+    );
+    expect(() => read('native/flags')).toThrow(
+      'nativePlugins entry "native/flags": ios.services.LynxServiceTrailProtocol "com.example.Flags" is not a Swift class name.',
+    );
+  });
+
+  it('refuses two plugins that register a service for one protocol', () => {
+    for (const folder of ['native/a', 'native/b']) {
+      plugin(
+        folder,
+        only('ios', {
+          services: { LynxServiceTrailProtocol: `Flags${folder.slice(-1)}` },
+        }),
+      );
+    }
+    expect(() => read('native/a', 'native/b')).toThrow(
+      'Both native/a and native/b register an iOS service for LynxServiceTrailProtocol. Lynx keeps one service for each protocol.',
+    );
+  });
+
+  it('lets one protocol be an iOS and an Android service of different plugins', () => {
+    plugin(
+      'native/a',
+      only('ios', { services: { LynxServiceTrailProtocol: 'Flags' } }),
+    );
+    plugin(
+      'native/b',
+      only('android', {
+        services: { ILynxTrailService: 'com.example.b.Flags' },
+      }),
+    );
+    expect(read('native/a', 'native/b')).toHaveLength(2);
+  });
+
+  it('registers each service before Lynx starts, checked against its protocol as it compiles', () => {
+    plugin(
+      'native/flags',
+      only('ios', { services: { LynxServiceTrailProtocol: 'FlagsService' } }),
+    );
+    const swift = iosPluginsSwift(read('native/flags'));
+    expect(swift).toContain('import LynxServiceAPI');
+    expect(swift).toContain(
+      [
+        '  static func registerServices() {',
+        '    let _: any LynxServiceTrailProtocol.Type = FlagsService.self',
+        '    LynxServices.registerService(withProtocol: FlagsService.self, protocol: LynxServiceTrailProtocol.self)',
+        '  }',
+      ].join('\n'),
+    );
+  });
+
+  it('registers no services without any, and imports nothing for them', () => {
+    const swift = iosPluginsSwift([]);
+    expect(swift).toContain('  static func registerServices() {}');
+    expect(swift).not.toContain('LynxServiceAPI');
+  });
+});
+
 describe("readNativePlugins' Android services", () => {
   it('reads each interface and class, fully qualified', () => {
     plugin(
@@ -784,13 +892,6 @@ describe("readNativePlugins' Android services", () => {
     plugin('native/flags', only('android', { services: ['FlagsService'] }));
     expect(() => read('native/flags')).toThrow(
       'nativePlugins entry "native/flags": android.services must map each name to a class name',
-    );
-  });
-
-  it('refuses services on iOS, which come in a later step', () => {
-    plugin('native/flags', only('ios', { services: {} }));
-    expect(() => read('native/flags')).toThrow(
-      'nativePlugins entry "native/flags": ios has no "services".',
     );
   });
 

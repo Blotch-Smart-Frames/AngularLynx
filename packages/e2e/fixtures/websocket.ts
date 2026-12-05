@@ -29,7 +29,8 @@ const isBigMessage = (bytes: Uint8Array): boolean =>
  *   (more than iOS's default 1 MB, both ways) as an `ArrayBuffer`, and
  *   closes with 4000, through the four ready states, read with `on<type>`
  *   handlers and listeners.
- * - "Server close": the server closes the socket itself with 4001.
+ * - "Server close": the server closes the socket itself with 4001, and
+ *   then says whether the app's answer reached it.
  * - "Blob": a binary message is a `Blob` by default.
  * - "Rx": rxjs's `webSocket()`, which finds the global `WebSocket` itself,
  *   echoes JSON.
@@ -188,10 +189,18 @@ export class WebSocketRoute {
     try {
       const socket = new WebSocket(environment.socketUrl);
       socket.onopen = () => socket.send('close:4001:bye');
-      socket.onclose = (event: CloseEvent) =>
-        this.serverClosed.set(
-          `${event.code} ${event.reason} ${event.wasClean ? 'clean' : 'unclean'}`,
-        );
+      socket.onclose = (event: CloseEvent) => {
+        const closed = `${event.code} ${event.reason} ${event.wasClean ? 'clean' : 'unclean'}`;
+        this.serverClosed.set(closed);
+        // The app's event says what it received; whether its answer reached
+        // the server, which a clean close needs, only the server can say.
+        const asker = new WebSocket(environment.socketUrl);
+        asker.onopen = () => asker.send('answer');
+        asker.onmessage = (answer: MessageEvent) => {
+          this.serverClosed.set(`${closed}, ${String(answer.data)}`);
+          asker.close();
+        };
+      };
     } catch (error) {
       this.serverClosed.set((error as Error).name);
     }

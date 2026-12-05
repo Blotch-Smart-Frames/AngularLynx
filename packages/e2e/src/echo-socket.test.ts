@@ -1,5 +1,6 @@
 import type { Server } from 'node:http';
-import type { AddressInfo, Socket } from 'node:net';
+import { once } from 'node:events';
+import { type AddressInfo, createConnection, type Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { decodeFrame, encodeFrame } from './echo-socket.ts';
@@ -100,6 +101,49 @@ describe('the echo socket', () => {
       reason: 'bye',
       wasClean: true,
     });
+  });
+
+  it("says how the client answered the server's close", async () => {
+    const socket = await connect();
+    const end = closed(socket);
+    socket.send('close:4001:bye');
+    await end;
+    const asker = await connect();
+    const reply = next(asker);
+    asker.send('answer');
+    // Node's WebSocket answers with the server's code, as RFC 6455 has it.
+    expect((await reply).data).toBe('server close answered 4001');
+    asker.close();
+  });
+
+  it("says when the server's close got no close frame back", async () => {
+    await connect();
+    const { port } = server!.address() as AddressInfo;
+    // A client that reads the server's close and hangs up without answering
+    // it, as an iOS app whose answer was never written would.
+    const raw = createConnection(port, '127.0.0.1');
+    raw.write(
+      [
+        'GET /e2e-socket HTTP/1.1',
+        'Host: 127.0.0.1',
+        'Upgrade: websocket',
+        'Connection: Upgrade',
+        `Sec-WebSocket-Key: ${Buffer.alloc(16).toString('base64')}`,
+        'Sec-WebSocket-Version: 13',
+        '',
+        '',
+      ].join('\r\n'),
+    );
+    await once(raw, 'data');
+    raw.write(encodeFrame(0x1, Buffer.from('close:4002:gone')));
+    const [frame] = (await once(raw, 'data')) as [Buffer];
+    expect(decodeFrame(frame)?.opcode).toBe(0x8);
+    raw.destroy();
+    const asker = await connect();
+    const reply = next(asker);
+    asker.send('answer');
+    expect((await reply).data).toBe('server close no close frame');
+    asker.close();
   });
 
   it('redirects the handshake, which a standard client fails', async () => {

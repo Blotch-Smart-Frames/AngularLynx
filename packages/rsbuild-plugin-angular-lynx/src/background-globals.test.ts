@@ -261,6 +261,22 @@ describe('findModuleLevelMainThreadGlobals', () => {
     ).toEqual([]);
   });
 
+  it("keeps a guard outside a function called where it's defined that declares the same name", () => {
+    expect(
+      find(`
+        if (__MAIN_THREAD__) __CreateView(0);
+        ((__MAIN_THREAD__) => { if (__MAIN_THREAD__) __CreateText(0); })(true);
+        (function (self) { return self.__CreateImage; })(make());
+        if (typeof self.__GetPageElement === 'function') __GetPageElement();
+      `),
+    ).toEqual(['__CreateText']);
+    expect(
+      find(
+        `((__MAIN_THREAD__) => __MAIN_THREAD__)(__MAIN_THREAD__ && __CreateView(0));`,
+      ),
+    ).toEqual([]);
+  });
+
   it('leaves out the branch that runs where a typeof check found it there', () => {
     expect(
       find(`

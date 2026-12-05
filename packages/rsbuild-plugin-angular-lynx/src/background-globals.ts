@@ -302,17 +302,17 @@ const factsWhen = (
 };
 
 /**
- * The names the module declares where its reads are counted: at module level,
- * in its blocks and static blocks, and in a function called where it's
- * defined (its name and parameters too). These aren't the globals. A name
- * declared in a function that only runs later can't hide a module-level read,
- * so those are left out, other than a function declaration's own name, which
- * belongs to the scope around it.
+ * The names `root` declares where its reads are counted: at its top level, in
+ * its blocks and static blocks. These aren't the globals. A name declared in
+ * a function that only runs later can't hide a read here, so those are left
+ * out, other than a function declaration's own name, which belongs to the
+ * scope around it. A function called where it's defined has a scope of its
+ * own ({@link inlineScope}), so only its arguments count here.
  *
  * Blocks aren't told apart, so a `let` in one block hides the global in
  * another. That only misses a warning, rather than giving a wrong one.
  */
-const declaredNames = (sourceFile: ts.SourceFile): Set<string> => {
+const declaredNames = (root: ts.Node): Set<string> => {
   const names = new Set<string>();
   const add = (name: ts.Node | undefined): void => {
     if (name !== undefined && ts.isIdentifier(name)) names.add(name.text);
@@ -325,9 +325,6 @@ const declaredNames = (sourceFile: ts.SourceFile): Set<string> => {
     if (ts.isCallExpression(node)) {
       const callee = unwrap(node.expression);
       if (ts.isFunctionExpression(callee) || ts.isArrowFunction(callee)) {
-        if (ts.isFunctionExpression(callee)) add(callee.name);
-        for (const parameter of callee.parameters) visit(parameter);
-        visit(callee.body);
         for (const argument of node.arguments) visit(argument);
         return;
       }
@@ -347,7 +344,25 @@ const declaredNames = (sourceFile: ts.SourceFile): Set<string> => {
     }
     ts.forEachChild(node, visit);
   };
-  visit(sourceFile);
+  visit(root);
+  return names;
+};
+
+/**
+ * The names declared where a function called where it's defined runs: those
+ * around it, its own name, and what its parameters and body declare. A
+ * parameter named `__MAIN_THREAD__` hides the flag in that function, not in
+ * the rest of the module.
+ */
+const inlineScope = (
+  callee: ts.FunctionExpression | ts.ArrowFunction,
+  outer: ReadonlySet<string>,
+): Set<string> => {
+  const names = new Set(outer);
+  if (callee.name) names.add(callee.name.text);
+  for (const node of [...callee.parameters, callee.body]) {
+    for (const name of declaredNames(node)) names.add(name);
+  }
   return names;
 };
 
@@ -407,10 +422,13 @@ export const findModuleLevelMainThreadGlobals = (
     true,
     ts.ScriptKind.JS,
   );
-  const declared = declaredNames(sourceFile);
   const found = new Set<string>();
 
-  const visit = (node: ts.Node, checked: ReadonlySet<string>): void => {
+  const visit = (
+    node: ts.Node,
+    checked: ReadonlySet<string>,
+    declared: ReadonlySet<string>,
+  ): void => {
     // An object literal's method runs when it's called, but its computed key
     // is worked out as the object is made. (A class's members are visited
     // with the class, below.)
@@ -420,7 +438,7 @@ export const findModuleLevelMainThreadGlobals = (
         ts.isSetAccessorDeclaration(node)) &&
       ts.isComputedPropertyName(node.name)
     ) {
-      visit(node.name, checked);
+      visit(node.name, checked, declared);
       return;
     }
     if (isDeferred(node)) return;
@@ -430,7 +448,10 @@ export const findModuleLevelMainThreadGlobals = (
     if (ts.isCallExpression(node)) {
       const callee = unwrap(node.expression);
       if (ts.isFunctionExpression(callee) || ts.isArrowFunction(callee)) {
-        for (const argument of node.arguments) visit(argument, checked);
+        for (const argument of node.arguments)
+          visit(argument, checked, declared);
+        // Its parameters and body see what they declare.
+        const inner = inlineScope(callee, declared);
         // A default runs for an argument left out or passed as `undefined`.
         // From a spread on, any argument may be there, so no default may run.
         const spread = node.arguments.findIndex(ts.isSpreadElement);
@@ -439,13 +460,13 @@ export const findModuleLevelMainThreadGlobals = (
           if (
             parameter.initializer &&
             (spread === -1 || index < spread) &&
-            (argument === undefined || isUndefined(argument))
+            (argument === undefined || isUndefined(argument, declared))
           ) {
-            visit(parameter.initializer, checked);
+            visit(parameter.initializer, checked, inner);
           }
         });
         if (!(ts.isFunctionExpression(callee) && callee.asteriskToken)) {
-          visit(callee.body, checked);
+          visit(callee.body, checked, inner);
         }
         return;
       }
@@ -459,16 +480,17 @@ export const findModuleLevelMainThreadGlobals = (
       return;
     }
     if (ts.isClassDeclaration(node) || ts.isClassExpression(node)) {
-      for (const clause of node.heritageClauses ?? []) visit(clause, checked);
+      for (const clause of node.heritageClauses ?? [])
+        visit(clause, checked, declared);
       for (const member of node.members) {
         if (member.name && ts.isComputedPropertyName(member.name)) {
-          visit(member.name, checked);
+          visit(member.name, checked, declared);
         }
         if (runsWithClass(member)) {
           if (ts.isClassStaticBlockDeclaration(member)) {
-            visit(member.body, checked);
+            visit(member.body, checked, declared);
           } else if (ts.isPropertyDeclaration(member) && member.initializer) {
-            visit(member.initializer, checked);
+            visit(member.initializer, checked, declared);
           }
         }
       }
@@ -484,10 +506,20 @@ export const findModuleLevelMainThreadGlobals = (
       const whenFalse = ts.isIfStatement(node)
         ? node.elseStatement
         : node.whenFalse;
-      visit(condition, checked);
-      visitWhen(whenTrue, checked, factsWhen(condition, true, declared));
+      visit(condition, checked, declared);
+      visitWhen(
+        whenTrue,
+        checked,
+        declared,
+        factsWhen(condition, true, declared),
+      );
       if (whenFalse) {
-        visitWhen(whenFalse, checked, factsWhen(condition, false, declared));
+        visitWhen(
+          whenFalse,
+          checked,
+          declared,
+          factsWhen(condition, false, declared),
+        );
       }
       return;
     }
@@ -499,10 +531,11 @@ export const findModuleLevelMainThreadGlobals = (
         operator === ts.SyntaxKind.AmpersandAmpersandToken ||
         operator === ts.SyntaxKind.BarBarToken
       ) {
-        visit(node.left, checked);
+        visit(node.left, checked, declared);
         visitWhen(
           node.right,
           checked,
+          declared,
           factsWhen(
             node.left,
             operator === ts.SyntaxKind.AmpersandAmpersandToken,
@@ -525,17 +558,20 @@ export const findModuleLevelMainThreadGlobals = (
       ) {
         found.add(name);
       }
-      ts.forEachChild(node, (child) => visit(child, checked));
+      ts.forEachChild(node, (child) => visit(child, checked, declared));
       return;
     }
-    ts.forEachChild(node, (child) => visit(child, checked));
+    ts.forEachChild(node, (child) => visit(child, checked, declared));
   };
 
   /**
    * Whether an argument is `undefined` for certain: `void 0`, or the global
    * `undefined` where the module doesn't declare its own.
    */
-  const isUndefined = (argument: ts.Expression): boolean => {
+  const isUndefined = (
+    argument: ts.Expression,
+    declared: ReadonlySet<string>,
+  ): boolean => {
     const expression = unwrap(argument);
     return (
       ts.isVoidExpression(expression) ||
@@ -553,13 +589,14 @@ export const findModuleLevelMainThreadGlobals = (
   const visitWhen = (
     node: ts.Node,
     checked: ReadonlySet<string>,
+    declared: ReadonlySet<string>,
     facts: Facts,
   ): void => {
     if (facts.notOnBackground) return;
-    visit(node, new Set([...checked, ...facts.present]));
+    visit(node, new Set([...checked, ...facts.present]), declared);
   };
 
-  visit(sourceFile, new Set());
+  visit(sourceFile, new Set(), declaredNames(sourceFile));
   return [...found];
 };
 

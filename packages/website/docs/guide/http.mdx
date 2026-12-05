@@ -206,6 +206,10 @@ What's different on a device:
 - **Messages of any size arrive, but don't queue more than 16 MiB.** A send that would leave more than 16 MiB waiting to be written closes the socket, with an `error` and then a `close` with code 1006, on both platforms. Keep large uploads in `HttpClient`.
 - **In the background**, the phone may end the connection: iOS suspends an app soon after it leaves the screen. The socket then reports an `error` and a `close` (1006) when the app is back, so open a new one then. [`LynxAppState`](/api/angular-lynx/device/app-state) tells you when the app is back.
 - **`extensions` is always empty on iOS**, which negotiates none.
+- **On iOS, a socket isn't `fetch()`'s URLSession** but Network's `NWConnection`, so three things differ from requests:
+  - It sends the app's cookies for the host, but doesn't store a `Set-Cookie` the handshake answers with. Set cookies with a request.
+  - It connects to the server itself, not through the HTTP proxy the Wi-Fi settings or a configuration profile set.
+  - App Transport Security doesn't cover it, so a `ws:` URL connects without an `Info.plist` exception. Still use `wss://` beyond your own machine.
 - **Only on the main thread**, where your Angular code runs. The [background thread](/guide/concepts/threads) has no `WebSocket`.
 
 ## Test it

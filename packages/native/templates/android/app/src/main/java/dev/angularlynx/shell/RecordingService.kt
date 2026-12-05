@@ -80,8 +80,12 @@ class RecordingService : Service() {
             // without the service, rather than recording silence or the
             // exception ending the app.
             Log.w(TAG, "The recording service couldn't go to the foreground", error)
-            AudioRecorderModule.foregroundRefused()
-            stopSelf()
+            AudioRecorderModule.foregroundRefused(
+                intent?.getIntExtra(AudioRecorderModule.SERVICE_ATTEMPT, 0) ?: 0,
+            )
+            // Only if no later start has come meanwhile, for a recording
+            // that may hold the foreground.
+            stopSelf(startId)
         }
         // Not restarted on its own: the page that held the recording has
         // gone with the process.

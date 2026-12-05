@@ -133,6 +133,10 @@ class AudioRecorderModule : LynxContextModule {
     // the recording only while it doesn't.
     private var held = false
 
+    // The start that [held] is for: a refusal that comes for an earlier one,
+    // after this one started, mustn't clear it.
+    private var attempt = 0
+
     // Whether the activity is on the screen. The module is made for a page
     // the activity is showing.
     private var onScreen = true
@@ -516,9 +520,11 @@ class AudioRecorderModule : LynxContextModule {
      */
     private fun startService(options: ReadableMap?) {
         val service = serviceClass ?: return
+        attempt = attempts.incrementAndGet()
         val start = Intent(appContext, service)
             .putExtra(SERVICE_TITLE, options?.getString("title", null))
             .putExtra(SERVICE_TEXT, options?.getString("text", null))
+            .putExtra(SERVICE_ATTEMPT, attempt)
         held = try {
             appContext.startService(start)
             true
@@ -534,12 +540,13 @@ class AudioRecorderModule : LynxContextModule {
     }
 
     /**
-     * Android refused [RecordingService] the foreground: the recording now
-     * gets only silence once the app leaves the screen, so it pauses there,
-     * and now if the app already has.
+     * Android refused [RecordingService] the foreground for start [start]:
+     * the recording now gets only silence once the app leaves the screen, so
+     * it pauses there, and now if the app already has. A refusal of an
+     * earlier start, which can come after this one, leaves it alone.
      */
-    private fun refused() {
-        if (!held) return
+    private fun refused(start: Int) {
+        if (!held || start != attempt) return
         held = false
         if (!onScreen) systemPaused()
     }
@@ -624,17 +631,23 @@ class AudioRecorderModule : LynxContextModule {
         // them.
         const val SERVICE_TITLE = "title"
         const val SERVICE_TEXT = "text"
+        const val SERVICE_ATTEMPT = "attempt"
+
+        // Numbers each start of the service, across the modules alive, which
+        // all hear a refusal.
+        private val attempts = java.util.concurrent.atomic.AtomicInteger()
 
         // The modules alive.
         private val modules = ConcurrentHashMap.newKeySet<AudioRecorderModule>()
 
         /**
          * Tells every module, from [RecordingService] on the main thread,
-         * that Android refused it the foreground: Android 14 does once the
-         * app has lost RECORD_AUDIO, and 12 for a start from the background.
+         * that Android refused it the foreground for start [attempt]: Android
+         * 14 does once the app has lost RECORD_AUDIO, and 12 for a start from
+         * the background. Only the module that made that start acts on it.
          */
-        fun foregroundRefused() {
-            modules.forEach { module -> module.handler.post { module.refused() } }
+        fun foregroundRefused(attempt: Int) {
+            modules.forEach { module -> module.handler.post { module.refused(attempt) } }
         }
     }
 }

@@ -97,18 +97,23 @@ export class VoiceNote {
 
   async discard() {
     const note = this.recording()!;
-    this.recording.set(undefined);
-    if (note.state() === 'stopped') {
-      // Stopped by maxDuration, or by a Send that failed: delete its clip.
-      // A recording that failed has no clip, and nothing to delete.
-      await note.stop().then(
-        (clip) => clip.delete(),
-        () => {},
-      );
-    } else {
+    if (note.state() !== 'stopped') {
       // Still open: cancel() ends it and deletes what it recorded.
       await note.cancel();
+    } else {
+      // Stopped by maxDuration, or by a Send that failed: delete its clip.
+      // A recording that failed has no clip, and nothing to delete.
+      const clip = await note.stop().catch(() => undefined);
+      try {
+        await clip?.delete();
+      } catch (error) {
+        // Kept, so Discard can try again.
+        this.status.set(`Not discarded: ${(error as Error).message}`);
+        return;
+      }
     }
+    // Only this note: the person may have started another meanwhile.
+    if (this.recording() === note) this.recording.set(undefined);
   }
 }
 ```

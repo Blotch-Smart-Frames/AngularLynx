@@ -13,17 +13,13 @@ The rest of the routing exports have pages of their own:
 ## Usage
 
 ```typescript title="src/app/app.config.ts"
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { withComponentInputBinding } from '@angular/router';
 import { provideRenderer, provideRouter } from '@blotch/angular-lynx';
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideZonelessChangeDetection(),
     provideRenderer(),
     provideRouter(routes, withComponentInputBinding()),
   ],

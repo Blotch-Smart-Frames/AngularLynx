@@ -152,15 +152,11 @@ export class AppearanceSetting {
 An app with no dark design yet can stay light on every phone. Set it in your app config, and it applies from the first frame:
 
 ```typescript title="src/app/app.config.ts"
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { provideColorScheme, provideRenderer } from '@blotch/angular-lynx';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideZonelessChangeDetection(),
     provideRenderer(),
     provideColorScheme('light'), // [!code highlight]
   ],

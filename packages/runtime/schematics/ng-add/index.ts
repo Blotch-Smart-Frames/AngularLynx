@@ -138,30 +138,22 @@ bootstrapApplication(App, appConfig);
 
 const replaceAppConfig = (sourceRoot: string): Rule => {
   return (tree: Tree) => {
-    // Two providers are required for any AngularLynx app:
-    //   1. provideZonelessChangeDetection() — Lynx doesn't carry zone.js, so
-    //      Angular must run in zoneless mode (signals + manual change detection
-    //      triggers are the only reactivity path).
-    //   2. provideRenderer() — registers the Lynx RendererFactory2 over
-    //      Angular's default DOM renderer so element creation calls go to
-    //      __CreateElement/__SetAttribute instead of document.createElement.
+    // provideRenderer() is the one provider every AngularLynx app needs: it
+    // registers the Lynx RendererFactory2 over Angular's default DOM renderer
+    // so element creation calls go to __CreateElement/__SetAttribute instead
+    // of document.createElement. There's no provideZonelessChangeDetection():
+    // zoneless is Angular's default without Zone.js, on Lynx as on the web,
+    // and Angular 22's `ng new` doesn't write it either.
     // provideRouter is included by default so the generated App has a working
     // <router-outlet> for the user to hang their routes off.
     const configPath = `${sourceRoot}/app/app.config.ts`;
-    const content = `import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+    const content = `import { type ApplicationConfig } from '@angular/core';
 import { provideRenderer, provideRouter } from '@blotch/angular-lynx';
 
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
-  providers: [
-    provideZonelessChangeDetection(),
-    provideRenderer(),
-    provideRouter(routes),
-  ],
+  providers: [provideRenderer(), provideRouter(routes)],
 };
 `;
     tree.overwrite(configPath, content);

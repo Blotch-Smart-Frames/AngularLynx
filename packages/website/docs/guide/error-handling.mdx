@@ -47,17 +47,12 @@ export class AppErrorHandler extends LynxErrorHandler {
 Provide it after `provideRenderer()`, so it replaces the default:
 
 ```typescript title="src/app/app.config.ts"
-import {
-  type ApplicationConfig,
-  ErrorHandler,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig, ErrorHandler } from '@angular/core';
 import { provideRenderer } from '@blotch/angular-lynx';
 import { AppErrorHandler } from './app-error-handler';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideZonelessChangeDetection(),
     provideRenderer(),
     { provide: ErrorHandler, useClass: AppErrorHandler }, // [!code highlight]
   ],

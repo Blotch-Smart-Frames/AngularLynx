@@ -51,7 +51,6 @@ import { provideGlass } from '../components/ui/glass';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideZonelessChangeDetection(),
     provideRenderer(),
     provideGlass({ android: 'glass' }), // [!code highlight]
   ],

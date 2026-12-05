@@ -1,5 +1,5 @@
 import { provideHttpClient } from '@angular/common/http';
-import { type ApplicationConfig, provideZonelessChangeDetection } from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { withComponentInputBinding } from '@angular/router';
 import { provideColorScheme, provideRenderer, provideRouter } from '@blotch/angular-lynx';
 
@@ -7,7 +7,6 @@ import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideZonelessChangeDetection(),
     provideRenderer(),
     // Route params and the query bind to the screens' inputs.
     provideRouter(routes, withComponentInputBinding()),

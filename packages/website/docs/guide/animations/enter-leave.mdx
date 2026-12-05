@@ -155,10 +155,7 @@ Angular runs a view's leave animations when it's detached, and again when it's d
 Add `provideAnimateEnterLeaveDisabled()` to keep `animate.enter` and `animate.leave` doing nothing on a phone, as before AngularLynx supported them. You might want that for templates shared with a web app:
 
 ```typescript title="src/app/app.config.ts"
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import {
   provideAnimateEnterLeaveDisabled,
   provideRenderer,
@@ -166,7 +163,6 @@ import {
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideZonelessChangeDetection(),
     provideRenderer(),
     provideAnimateEnterLeaveDisabled(), // [!code highlight]
   ],

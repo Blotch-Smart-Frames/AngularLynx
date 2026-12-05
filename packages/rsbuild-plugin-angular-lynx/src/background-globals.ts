@@ -154,45 +154,102 @@ const globalName = (node: ts.Expression): string | undefined => {
 };
 
 /**
- * What a condition says about the thread that runs the code it guards:
- * `'main'` for `__MAIN_THREAD__`, which is true only on the main thread,
- * `'background'` for `!__MAIN_THREAD__`, and `undefined` for anything else.
+ * What code knows when a condition comes out a given way: that it runs on
+ * the main thread, or that some of the globals are there.
  */
-const threadOf = (
-  condition: ts.Expression,
-): 'main' | 'background' | undefined => {
+type Facts = {
+  /** It's on the main thread: `__MAIN_THREAD__` was true. */
+  readonly mainThread: boolean;
+  /** The globals a `typeof` check found there (`typeof __CreateView === 'function'`). */
+  readonly present: ReadonlySet<string>;
+};
+
+const NO_FACTS: Facts = { mainThread: false, present: new Set() };
+
+/**
+ * What code knows when both conditions came out as it needs them to.
+ */
+const both = (a: Facts, b: Facts): Facts => ({
+  mainThread: a.mainThread || b.mainThread,
+  present: new Set([...a.present, ...b.present]),
+});
+
+/**
+ * What code knows when either condition did, not knowing which.
+ */
+const either = (a: Facts, b: Facts): Facts => ({
+  mainThread: a.mainThread && b.mainThread,
+  present: new Set([...a.present].filter((name) => b.present.has(name))),
+});
+
+const EQUALITY = new Set([
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.EqualsEqualsToken,
+]);
+const INEQUALITY = new Set([
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+]);
+
+/**
+ * The global a `typeof` comparison finds there when it comes out as
+ * `outcome`: `typeof __CreateView === 'function'` when true,
+ * `typeof __CreateView === 'undefined'` when false, and the same with `!==`
+ * the other way round.
+ */
+const checkedByTypeof = (
+  expression: ts.BinaryExpression,
+  outcome: boolean,
+): string | undefined => {
+  const operator = expression.operatorToken.kind;
+  if (!EQUALITY.has(operator) && !INEQUALITY.has(operator)) return undefined;
+  const [operand, literal] = ts.isTypeOfExpression(unwrap(expression.left))
+    ? [unwrap(expression.left), unwrap(expression.right)]
+    : [unwrap(expression.right), unwrap(expression.left)];
+  if (!ts.isTypeOfExpression(operand) || !ts.isStringLiteralLike(literal)) {
+    return undefined;
+  }
+  // True for an equality, false for an inequality, says the type is that one.
+  const sameType = outcome === EQUALITY.has(operator);
+  return sameType === (literal.text !== 'undefined')
+    ? globalName(operand.expression)
+    : undefined;
+};
+
+/**
+ * What code knows when `condition` comes out as `outcome`: `__MAIN_THREAD__`
+ * true puts it on the main thread, and a `typeof` check that passes finds its
+ * global there. Through `!`, `&&` and `||`: `__MAIN_THREAD__ && ready` true
+ * is on the main thread, while `__MAIN_THREAD__ || ready` true may not be.
+ */
+const factsWhen = (condition: ts.Expression, outcome: boolean): Facts => {
   const expression = unwrap(condition);
   if (
     ts.isPrefixUnaryExpression(expression) &&
     expression.operator === ts.SyntaxKind.ExclamationToken
   ) {
-    const inner = threadOf(expression.operand);
-    return inner === 'main'
-      ? 'background'
-      : inner === 'background'
-        ? 'main'
-        : undefined;
+    return factsWhen(expression.operand, !outcome);
   }
-  return globalName(expression) === MAIN_THREAD_FLAG ? 'main' : undefined;
-};
-
-/**
- * The globals a condition checks with `typeof`, such as `__CreateView` in
- * `typeof __CreateView === 'function'`: the code it guards runs only where
- * the check passes, so it reads them only where they're there.
- */
-const checkedWithTypeof = (condition: ts.Node): Set<string> => {
-  const names = new Set<string>();
-  const visit = (node: ts.Node): void => {
-    if (ts.isTypeOfExpression(node)) {
-      const name = globalName(node.expression);
-      if (name !== undefined) names.add(name);
-      return;
+  if (ts.isBinaryExpression(expression)) {
+    const operator = expression.operatorToken.kind;
+    const left = factsWhen(expression.left, outcome);
+    const right = factsWhen(expression.right, outcome);
+    // `a && b` is true when both are, and false when either is.
+    if (operator === ts.SyntaxKind.AmpersandAmpersandToken) {
+      return outcome ? both(left, right) : either(left, right);
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(condition);
-  return names;
+    // `a || b` is true when either is, and false when both are.
+    if (operator === ts.SyntaxKind.BarBarToken) {
+      return outcome ? either(left, right) : both(left, right);
+    }
+    const checked = checkedByTypeof(expression, outcome);
+    return checked === undefined
+      ? NO_FACTS
+      : { mainThread: false, present: new Set([checked]) };
+  }
+  return outcome && globalName(expression) === MAIN_THREAD_FLAG
+    ? { mainThread: true, present: new Set() }
+    : NO_FACTS;
 };
 
 /**
@@ -256,10 +313,11 @@ const runsWithClass = (member: ts.ClassElement): boolean =>
  *
  * - a function's body, which runs only if something calls it there;
  * - a branch that runs only on the main thread: `if (__MAIN_THREAD__)`,
- *   `__MAIN_THREAD__ && ...`, the `else` of `if (!__MAIN_THREAD__)`;
- * - a branch behind `typeof` of the same global
- *   (`typeof __CreateView === 'function' && __CreateView(0)`), and `typeof`
- *   itself, which doesn't throw;
+ *   `__MAIN_THREAD__ && ready && ...`, the `else` of `if (!__MAIN_THREAD__)`;
+ * - a branch that runs only where a `typeof` check found the global
+ *   (`typeof __CreateView === 'function' && __CreateView(0)`, the `else` of
+ *   `typeof __CreateView === 'undefined'`), and `typeof __CreateView` itself,
+ *   which doesn't throw;
  * - a name the module declares itself.
  *
  * @param code - The module's code, as the background thread gets it.
@@ -319,29 +377,28 @@ export const findModuleLevelMainThreadGlobals = (
       const whenFalse = ts.isIfStatement(node)
         ? node.elseStatement
         : node.whenFalse;
-      const thread = threadOf(condition);
       visit(condition, checked);
-      if (thread !== 'main') {
-        visit(whenTrue, new Set([...checked, ...checkedWithTypeof(condition)]));
-      }
-      if (whenFalse && thread !== 'background') visit(whenFalse, checked);
+      visitWhen(whenTrue, checked, factsWhen(condition, true));
+      if (whenFalse) visitWhen(whenFalse, checked, factsWhen(condition, false));
       return;
     }
     if (ts.isBinaryExpression(node)) {
       const operator = node.operatorToken.kind;
-      if (operator === ts.SyntaxKind.AmpersandAmpersandToken) {
+      // The right side runs only when the left comes out true for `&&`, and
+      // false for `||`.
+      if (
+        operator === ts.SyntaxKind.AmpersandAmpersandToken ||
+        operator === ts.SyntaxKind.BarBarToken
+      ) {
         visit(node.left, checked);
-        if (threadOf(node.left) !== 'main') {
-          visit(
-            node.right,
-            new Set([...checked, ...checkedWithTypeof(node.left)]),
-          );
-        }
-        return;
-      }
-      if (operator === ts.SyntaxKind.BarBarToken) {
-        visit(node.left, checked);
-        if (threadOf(node.left) !== 'background') visit(node.right, checked);
+        visitWhen(
+          node.right,
+          checked,
+          factsWhen(
+            node.left,
+            operator === ts.SyntaxKind.AmpersandAmpersandToken,
+          ),
+        );
         return;
       }
     }
@@ -359,6 +416,20 @@ export const findModuleLevelMainThreadGlobals = (
       return;
     }
     ts.forEachChild(node, (child) => visit(child, checked));
+  };
+
+  /**
+   * Visits code that runs only when a condition came out a certain way:
+   * not at all if that puts it on the main thread, and otherwise knowing the
+   * globals the condition found there.
+   */
+  const visitWhen = (
+    node: ts.Node,
+    checked: ReadonlySet<string>,
+    facts: Facts,
+  ): void => {
+    if (facts.mainThread) return;
+    visit(node, new Set([...checked, ...facts.present]));
   };
 
   visit(sourceFile, new Set());

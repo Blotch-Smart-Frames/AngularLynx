@@ -86,6 +86,24 @@ describe('findModuleLevelMainThreadGlobals', () => {
     ]);
   });
 
+  it('reads a main-thread guard through && and ||', () => {
+    expect(
+      find(`
+        if (__MAIN_THREAD__ && ready) __CreateView(0);
+        if (ready && (__MAIN_THREAD__ && other)) __CreateText(0);
+        if (!__MAIN_THREAD__ && ready) {} else { __CreateImage(0); }
+        if (__MAIN_THREAD__ || __MAIN_THREAD__) __GetPageElement();
+        if (!__MAIN_THREAD__ || ready) {} else { __AppendElement(); }
+      `),
+    ).toEqual(['__CreateImage']);
+    expect(find(`if (__MAIN_THREAD__ || ready) __CreateView(0);`)).toEqual([
+      '__CreateView',
+    ]);
+    expect(find(`if (ready && other) __CreateView(0);`)).toEqual([
+      '__CreateView',
+    ]);
+  });
+
   it('reads a condition by its negations', () => {
     expect(find(`if (!!__MAIN_THREAD__) __CreateView(0);`)).toEqual([]);
     expect(find(`if (!ready) __CreateText(0);`)).toEqual(['__CreateText']);
@@ -133,6 +151,36 @@ describe('findModuleLevelMainThreadGlobals', () => {
     expect(
       find(`if (typeof __CreateText === 'function') __CreateView(0);`),
     ).toEqual(['__CreateView']);
+  });
+
+  it('leaves out the branch that runs where a typeof check found it there', () => {
+    expect(
+      find(`
+        if (typeof __CreateView !== 'function') {} else { __CreateView(0); }
+        typeof __CreateText !== 'function' || __CreateText(0);
+        'function' === typeof __CreateImage && __CreateImage(0);
+        typeof __GetPageElement === 'undefined' ? null : __GetPageElement();
+        if (typeof __AppendElement == 'function' && ready) __AppendElement();
+      `),
+    ).toEqual([]);
+  });
+
+  it("finds one in the branch that runs where a typeof check didn't find it", () => {
+    expect(
+      find(`
+        if (typeof __CreateView === 'undefined') __CreateView(0);
+        typeof __CreateText === 'function' || __CreateText(0);
+        if (typeof __CreateImage === 'function' || ready) __CreateImage(0);
+        if (typeof __GetPageElement === kind) __GetPageElement();
+        if (typeof __AppendElement < 'function') __AppendElement();
+      `),
+    ).toEqual([
+      '__CreateView',
+      '__CreateText',
+      '__CreateImage',
+      '__GetPageElement',
+      '__AppendElement',
+    ]);
   });
 
   it('leaves out a name the module declares itself', () => {

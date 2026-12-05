@@ -15,12 +15,26 @@ pluginManagement {
     }
 }
 
+// The app's native plugins' Maven repositories (angular.json's
+// nativePlugins), which the generator writes into plugin-repositories.txt,
+// one URL to a line. Here rather than in a plugin's own build file, as
+// FAIL_ON_PROJECT_REPOS refuses a repository a module declares.
+val pluginRepositories = rootDir.resolve("plugin-repositories.txt")
+    .takeIf { it.isFile }
+    ?.readLines()
+    .orEmpty()
+    .map { it.trim() }
+    .filter { it.isNotEmpty() }
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
         // Lynx publishes its Android AARs (org.lynxsdk.lynx) to Maven Central.
         mavenCentral()
+        // After Google's and Maven Central, so a library they have comes from
+        // them.
+        pluginRepositories.forEach { repository -> maven { url = uri(repository) } }
     }
 }
 

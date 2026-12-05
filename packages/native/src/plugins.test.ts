@@ -16,7 +16,9 @@ import { NativeConfigError, type NativePluginOptions } from './options.ts';
 import {
   LEGACY_PLUGIN_MANIFEST,
   RESERVED_TAGS,
+  androidDependencies,
   androidPluginsKotlin,
+  androidRepositories,
   androidResources,
   checkAndroidResources,
   checkIosResources,
@@ -26,6 +28,7 @@ import {
   copyPluginResources,
   copyPluginSources,
   iosPluginsSwift,
+  lines,
   pluginInputFiles,
   readNativePlugins,
   swiftTypes,
@@ -442,6 +445,114 @@ describe("readNativePlugins' Android resources", () => {
     // iOS has no res folder: its resources are compiled from the sources.
     plugin('native/ios', only('ios', { resDir: 'res' }));
     expect(() => read('native/ios')).toThrow(/ios has no "resDir"/);
+  });
+});
+
+describe("readNativePlugins' Android dependencies", () => {
+  it('reads Maven coordinates and https repositories, once each', () => {
+    plugin(
+      'native/pay',
+      only('android', {
+        dependencies: [
+          'com.squareup.retrofit2:retrofit:2.11.0',
+          'com.example:sdk:2.0.0:release@aar',
+          'com.squareup.retrofit2:retrofit:2.11.0',
+        ],
+        repositories: [
+          'https://maven.example.com/releases',
+          'https://maven.example.com/releases',
+        ],
+      }),
+    );
+    const [pay] = read('native/pay');
+    expect(pay!.android.dependencies).toEqual([
+      'com.squareup.retrofit2:retrofit:2.11.0',
+      'com.example:sdk:2.0.0:release@aar',
+    ]);
+    expect(pay!.android.repositories).toEqual([
+      'https://maven.example.com/releases',
+    ]);
+  });
+
+  it('has none when the entry names none', () => {
+    plugin('native/plain', only('android', {}));
+    expect(read('native/plain')[0]!.android).not.toHaveProperty('dependencies');
+  });
+
+  it.each([
+    'retrofit',
+    'com.squareup.retrofit2:retrofit',
+    'com.squareup.retrofit2:retrofit:2.+',
+    'com.squareup.retrofit2:retrofit:[2.0,3.0)',
+    'com.squareup.retrofit2:retrofit:latest.release',
+    'com.squareup.retrofit2:retrofit:2.11.0 ',
+  ])('rejects %j, which is not a coordinate at one version', (coordinate) => {
+    plugin('native/pay', only('android', { dependencies: [coordinate] }));
+    expect(() => read('native/pay')).toThrow(
+      `android.dependencies "${coordinate}" is not a Maven coordinate at one version`,
+    );
+  });
+
+  it('rejects dependencies or repositories that are not lists of strings', () => {
+    plugin('native/pay', only('android', { dependencies: 'retrofit' }));
+    expect(() => read('native/pay')).toThrow(
+      /android\.dependencies must list Maven coordinates/,
+    );
+    plugin('native/repo', only('android', { repositories: [1] }));
+    expect(() => read('native/repo')).toThrow(
+      /android\.repositories must list Maven repositories' URLs/,
+    );
+  });
+
+  it.each([
+    'http://maven.example.com/releases',
+    'maven.example.com/releases',
+    'file:///tmp/maven',
+  ])('rejects the repository %j, which is not an https URL', (url) => {
+    plugin('native/repo', only('android', { repositories: [url] }));
+    expect(() => read('native/repo')).toThrow(
+      `android.repositories "${url}" is not an https URL`,
+    );
+  });
+
+  it("rejects them on iOS, which isn't Gradle", () => {
+    plugin('native/ios', only('ios', { dependencies: ['a:b:1'] }));
+    expect(() => read('native/ios')).toThrow(/ios has no "dependencies"/);
+  });
+
+  it('rejects two plugins that need one library at different versions', () => {
+    plugin('native/one', only('android', { dependencies: ['a.b:c:1.0'] }));
+    plugin('native/two', only('android', { dependencies: ['a.b:c:1.1'] }));
+    expect(() => read('native/one', 'native/two')).toThrow(
+      'native/one depends on a.b:c:1.0 and native/two on a.b:c:1.1',
+    );
+  });
+
+  it("lists every plugin's, once each, as lines", () => {
+    plugin(
+      'native/one',
+      only('android', {
+        dependencies: ['a.b:c:1.0', 'd.e:f:2.0'],
+        repositories: ['https://one.example/maven'],
+      }),
+    );
+    plugin(
+      'native/two',
+      only('android', {
+        dependencies: ['a.b:c:1.0'],
+        repositories: [
+          'https://one.example/maven',
+          'https://maven.example.com/releases',
+        ],
+      }),
+    );
+    const plugins = read('native/one', 'native/two');
+    expect(lines(androidDependencies(plugins))).toBe('a.b:c:1.0\nd.e:f:2.0\n');
+    expect(androidRepositories(plugins)).toEqual([
+      'https://one.example/maven',
+      'https://maven.example.com/releases',
+    ]);
+    expect(lines([])).toBe('');
   });
 });
 

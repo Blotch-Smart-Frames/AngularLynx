@@ -277,3 +277,44 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("com.google.android.material:material:1.14.0")
 }
+
+// The app's native plugins' Maven dependencies (angular.json's
+// nativePlugins), which the generator writes into plugin-dependencies.txt,
+// one coordinate to a line. The plugins' sources are compiled into this
+// module, so they compile against these as the shell's code does against
+// the dependencies above.
+val pluginDependencies = file("plugin-dependencies.txt")
+    .takeIf { it.isFile }
+    ?.readLines()
+    .orEmpty()
+    .map { it.trim() }
+    .filter { it.isNotEmpty() }
+
+if (pluginDependencies.isNotEmpty()) {
+    // Gradle builds with the highest version anything asks for, so a
+    // plugin's library could move Lynx, Fresco (which lynx-service-image
+    // needs at 2.3.0), OkHttp, SoLoader or Media3 without a word. The shell's
+    // own are held at the versions above: a plugin that needs another fails
+    // the build with Gradle's "Cannot find a version … that satisfies the
+    // version constraints", naming the library, rather than run on a
+    // version the shell wasn't built against.
+    val held = setOf(
+        "org.lynxsdk.lynx",
+        "com.facebook.fresco",
+        "com.facebook.soloader",
+        "com.squareup.okhttp3",
+        "androidx.media3",
+    )
+    val shellLibraries = configurations.getByName("implementation").dependencies
+        .filter { it.group in held && it.version != null }
+    dependencies {
+        constraints {
+            shellLibraries.forEach { library ->
+                implementation("${library.group}:${library.name}") {
+                    version { strictly(library.version!!) }
+                }
+            }
+        }
+        pluginDependencies.forEach { implementation(it) }
+    }
+}

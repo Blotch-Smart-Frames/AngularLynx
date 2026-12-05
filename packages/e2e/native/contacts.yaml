@@ -123,9 +123,16 @@ appId: ${APP_ID}
 # The sheet runs in a process of its own,
 # com.apple.ContactsUI.LimitedAccessPromptView, which SpringBoard starts once
 # Continue is tapped, and on GitHub's macOS runners that took 28 seconds, and
-# 23 to 38 in another run, on 2026-12-02: longer than the 20 seconds each
-# pass used to wait. A pass ends as soon as the sheet or the answer shows, so
-# the minute costs a passing run nothing.
+# 23 to 38 in another run, on 2026-12-02, then 62 and over 61 on 2026-12-04
+# (issue #1212). A pass ends as soon as the sheet or the answer shows, so its
+# minute costs a passing run nothing.
+#
+# The wait is optional because a wait that fails inside a repeat fails the
+# whole flow (Maestro 2.10), so the passes after it never got to catch a
+# sheet slower than one pass. A pass that finds nothing now hands over to the
+# next: after the pass that taps Continue, the other three give the sheet up
+# to three minutes, and the wait after the repeat catches getAll()'s answer.
+# That wait still fails the flow, with its screenshot, when nothing came.
 - repeat:
     while:
       notVisible: 'Contacts: \d+ read.*|Contacts: (permission-denied|unavailable|failed)'
@@ -134,6 +141,7 @@ appId: ${APP_ID}
       - extendedWaitUntil:
           visible: 'Share All \d+ Contacts|Allow Full Access|Allow|OK|Continue|Contacts: \d+ read.*|Contacts: (permission-denied|unavailable|failed)'
           timeout: 60000
+          optional: true
           label: Wait for the next contacts prompt or getAll()'s answer
       - runFlow:
           when:

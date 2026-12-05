@@ -74,6 +74,26 @@ describe('findModuleLevelMainThreadGlobals', () => {
     ]);
   });
 
+  it('finds one in the default of a parameter a function called where it is defined leaves out', () => {
+    expect(
+      find(`
+        ((view = __CreateView(0)) => view)();
+        (function (view, text = __CreateText(0)) {})(1);
+        (function (view = __CreateImage(0)) {})(1);
+        ((...views) => views)(__GetPageElement());
+        ((view = __AppendElement()) => view)(...views);
+      `),
+    ).toEqual(['__CreateView', '__CreateText', '__GetPageElement']);
+  });
+
+  it("leaves out the body of a generator called where it's defined, which waits for next()", () => {
+    expect(
+      find(`
+        const views = (function* (view = __CreateView(0)) { __CreateText(0); })();
+      `),
+    ).toEqual(['__CreateView']);
+  });
+
   it("finds one in a class's computed member name, which runs with the class", () => {
     expect(find(`class A { static ready; [__CreateView(0)]() {} }`)).toEqual([
       '__CreateView',
@@ -145,6 +165,14 @@ describe('findModuleLevelMainThreadGlobals', () => {
         typeof __FlushElementTree !== 'undefined' && __FlushElementTree();
       `),
     ).toEqual([]);
+  });
+
+  it('finds one in what typeof has to work out first', () => {
+    expect(
+      find(
+        `const kind = typeof __CreateView(0), other = typeof (__CreateText);`,
+      ),
+    ).toEqual(['__CreateView']);
   });
 
   it("counts a guard's typeof only for the global it checks", () => {

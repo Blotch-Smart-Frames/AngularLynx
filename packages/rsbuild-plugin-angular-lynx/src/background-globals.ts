@@ -341,16 +341,36 @@ export const findModuleLevelMainThreadGlobals = (
 
   const visit = (node: ts.Node, checked: ReadonlySet<string>): void => {
     if (isDeferred(node)) return;
-    // A function called where it's defined runs at module level.
+    // A function called where it's defined runs at module level: its
+    // arguments, then the defaults of the parameters they leave out, then its
+    // body. A generator's body waits for the first next(), so it isn't counted.
     if (ts.isCallExpression(node)) {
       const callee = unwrap(node.expression);
       if (ts.isFunctionExpression(callee) || ts.isArrowFunction(callee)) {
-        visit(callee.body, checked);
         for (const argument of node.arguments) visit(argument, checked);
+        // A spread may pass any number of arguments, so any default may not run.
+        const passed = node.arguments.some(ts.isSpreadElement)
+          ? Infinity
+          : node.arguments.length;
+        callee.parameters.forEach((parameter, index) => {
+          if (parameter.initializer && index >= passed) {
+            visit(parameter.initializer, checked);
+          }
+        });
+        if (!(ts.isFunctionExpression(callee) && callee.asteriskToken)) {
+          visit(callee.body, checked);
+        }
         return;
       }
     }
-    if (ts.isTypeOfExpression(node)) return;
+    // `typeof __CreateView` doesn't throw where it's missing, but
+    // `typeof __CreateView(0)` calls it first.
+    if (
+      ts.isTypeOfExpression(node) &&
+      globalName(node.expression) !== undefined
+    ) {
+      return;
+    }
     if (ts.isClassDeclaration(node) || ts.isClassExpression(node)) {
       for (const clause of node.heritageClauses ?? []) visit(clause, checked);
       for (const member of node.members) {

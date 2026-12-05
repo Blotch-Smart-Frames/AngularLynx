@@ -72,6 +72,7 @@ const { container, getByText, queryByRole } = await render(MyComponent);
 | `providers` | `(Provider \| EnvironmentProviders)[]` | Additional providers injected into the app (services, tokens, mocks), after the `providersFile` ones, so they override them.             |
 | `queries`   | `Queries`                              | Custom queries to bind to `container`, next to the library's.                                                                            |
 | `inputs`    | `RenderInputs<C>`                      | Values for the component's inputs, keyed by the name a template binds (an aliased input's alias). Set before the first change detection. |
+| `bindings`  | `Binding[]`                            | Angular's `outputBinding()`, `twoWayBinding()` and `inputBinding()`, as `TestBed.createComponent()` takes them.                          |
 
 ```ts
 const { getByText, rerender } = await render(Greeting, {
@@ -83,6 +84,15 @@ await rerender({ inputs: { name: 'Angular' } });
 ```
 
 `rerender({ inputs })` can change only inputs `render()` set: Angular sets them through `inputBinding()`, and a component with input bindings refuses other inputs (and `componentRef.setInput()`). Give `render()` the starting value of any input a test changes later.
+
+`bindings` hears outputs and binds a `model()` two ways, as Angular's own APIs do. An output binding listens from creation, so it hears an output emitted in `ngOnInit`, which subscribing on `componentRef.instance` afterwards misses:
+
+```ts
+const picked: string[] = [];
+await render(Picker, {
+  bindings: [outputBinding<string>('picked', (label) => picked.push(label))],
+});
+```
 
 `provideRenderer()` is always included — you do not need to provide it. Change detection is zoneless, Angular's default without Zone.js, as in an app.
 
@@ -111,7 +121,7 @@ const view = container.firstElementChild!;
 await rerender({ inputs: { color: 'blue' } });
 ```
 
-`tagName` is the element it goes on. Left out, it's the one the selector names (`text[appBold]` goes on a `<text>`); a selector that names none or several throws Angular's error. The element is the only child of the `<page>`, `container`. `inputs`, `providers`, `queries`, `initialURL`, `rerender({ inputs })` and the queries work as with `render()`, and the result has `directiveInstance` and the element's `injector` instead of `componentRef`.
+`tagName` is the element it goes on. Left out, it's the one the selector names (`text[appBold]` goes on a `<text>`); a selector that names none or several throws Angular's error. The element is the only child of the `<page>`, `container`. `inputs`, `bindings`, `providers`, `queries`, `initialURL`, `rerender({ inputs })` and the queries work as with `render()`, and the result has `directiveInstance` and the element's `injector` instead of `componentRef`.
 
 ### `cleanup()`
 

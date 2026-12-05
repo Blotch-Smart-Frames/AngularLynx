@@ -250,6 +250,8 @@ Sets what the clips hold:
 - **`mimeType`**: `audio/mp4` by default.
 - **`durationMs`**: without it, a clip is as long as it recorded by the clock, pauses left out. `vi.useFakeTimers()` moves that clock.
 
+`clip.delete()` deletes the fake phone's file, as a phone does, and `blob()` rejects after it.
+
 ### `emitAudioLevel()`
 
 ```typescript

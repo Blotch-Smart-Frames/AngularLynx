@@ -10,7 +10,7 @@ import { devStats } from '../devtools/stats';
 // here would form an import cycle. These two files import only element-creators
 // and types, so this path is cycle-free.
 import { createNativeRefByTag } from '../lynx-document/create-native-ref';
-import { updateAppleSignInButton } from '../lynx-document/element-creators/create-apple-sign-in-button-element';
+import { appleSignInButton } from '../lynx-document/optional-elements';
 import { isAndroid } from '../lynx-document/android-blur-capture';
 import {
   androidBlurMaterialStyle,
@@ -2925,7 +2925,7 @@ export class LynxElement implements BaseLynxElement {
       // Where the runtime draws the button, it draws what the attribute
       // asks (see create-apple-sign-in-button-element.ts).
       if (this.tagName === 'apple-sign-in-button') {
-        updateAppleSignInButton(this.element, this.#attrs);
+        appleSignInButton()?.update(this.element, this.#attrs);
       }
     }
   }
@@ -7114,7 +7114,7 @@ export class LynxElement implements BaseLynxElement {
     }
     // A drawn Apple button's new parts, drawn as its attributes ask.
     if (this.tagName === 'apple-sign-in-button') {
-      updateAppleSignInButton(fresh, this.#attrs);
+      appleSignInButton()?.update(fresh, this.#attrs);
     }
     // A field's text, which the destroyed UI took with it.
     if (this.#fieldText !== null) this.#sendFieldText(fresh);

@@ -1,0 +1,24 @@
+import { beforeAll } from 'vitest';
+
+// An app's build brings in <list> and the drawn <apple-sign-in-button> only
+// where a module names them (see lynx-document/optional-elements.ts), and
+// the testing library gives every spec both. The runtime's own specs get
+// them too, so a spec that makes a list through LynxDocument makes a
+// LynxListElement, as an app's template does. The specs of what happens
+// without them unset them.
+//
+// Imported once the spec's own imports have loaded, with its vi.mock()s in
+// place: imported here at the top, the element modules would load before a
+// spec could mock what they import. A spec that mocks LynxElement's module
+// away (fully-drawn's, splash-screen's) can't load the list's, and makes
+// neither element, so it goes without them.
+beforeAll(async () => {
+  try {
+    const { ɵenableAppleSignInButton, ɵenableList } =
+      await import('../lynx-document/enable-elements');
+    ɵenableList();
+    ɵenableAppleSignInButton();
+  } catch {
+    // Its mocks leave the element modules out (see above).
+  }
+});

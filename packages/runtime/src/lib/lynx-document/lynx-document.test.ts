@@ -21,9 +21,15 @@ import {
   resetCanvasWarningForTesting,
   setCanvasElementFactory,
 } from './canvas-element-factory';
+import { ɵenableAppleSignInButton, ɵenableList } from './enable-elements';
 import { registerHostElement } from './host-elements';
 import { LynxDocument } from './lynx-document';
 import { registerNativeElement } from './native-elements';
+import {
+  resetOptionalElementWarningsForTesting,
+  setAppleSignInButtonParts,
+  setListElementFactory,
+} from './optional-elements';
 import {
   __pageElementRef,
   handOverPageToNextApp,
@@ -537,6 +543,46 @@ describe('LynxDocument', () => {
         expect(canvas.tagName).toBe('canvas');
       } finally {
         setCanvasElementFactory(null);
+      }
+    });
+
+    it('makes a plain view of a <list> in a build without the list, and says so once', () => {
+      resetOptionalElementWarningsForTesting();
+      setListElementFactory(null);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const list = doc.createElement('list');
+        expect(list).not.toBeInstanceOf(LynxListElement);
+        expect(list).toBeInstanceOf(LynxElement);
+        expect(list.tagName).toBe('list');
+        expect(asMock(globalThis.__CreateView)).toHaveBeenCalled();
+        doc.createElement('list');
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0]![0]).toContain('ɵenableList()');
+      } finally {
+        warn.mockRestore();
+        ɵenableList();
+      }
+    });
+
+    it('makes a plain view of an <apple-sign-in-button> in a build without the drawn button, and says so once', () => {
+      resetOptionalElementWarningsForTesting();
+      setAppleSignInButtonParts(null);
+      vi.stubGlobal('lynx', {});
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const button = doc.createElement('apple-sign-in-button');
+        expect(button.tagName).toBe('apple-sign-in-button');
+        expect(asMock(globalThis.__CreateView)).toHaveBeenCalled();
+        // Nothing to draw: its attributes are a plain view's.
+        button.setAttribute('type', 'continue');
+        doc.createElement('apple-sign-in-button');
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0]![0]).toContain('ɵenableAppleSignInButton()');
+      } finally {
+        warn.mockRestore();
+        vi.unstubAllGlobals();
+        ɵenableAppleSignInButton();
       }
     });
 

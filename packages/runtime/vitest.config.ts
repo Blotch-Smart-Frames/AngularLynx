@@ -22,6 +22,10 @@ export default defineConfig({
   },
   test: {
     include: ['src/**/*.test.ts', 'schematics/**/*.test.ts'],
+    // Every spec gets <list> and the drawn Apple button, as the testing
+    // library's do: an app's build brings each in only where a module names
+    // it (see lynx-document/optional-elements.ts).
+    setupFiles: ['src/lib/testing/enable-optional-elements.ts'],
     coverage: {
       // V8 is the built-in provider (@vitest/coverage-v8, installed at the repo
       // root). `all` defaults to true when `include` is set, so EVERY source

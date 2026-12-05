@@ -3,7 +3,6 @@ import type { ElementRef } from '../types/lynx';
 // The barrel re-exports createListElement/createPageElement, which import
 // LynxElement — routing through it would form a cycle (LynxElement imports this
 // module). The individual creators below import only PAPI globals and types.
-import { createAppleSignInButtonElement } from './element-creators/create-apple-sign-in-button-element';
 import { createBlockElement } from './element-creators/create-block-element';
 import { createBlurViewElement } from './element-creators/create-blur-view-element';
 import { createCanvasElement } from './element-creators/create-canvas-element';
@@ -36,6 +35,7 @@ import { createTextElement } from './element-creators/create-text-element';
 import { createTitleBarViewElement } from './element-creators/create-title-bar-view-element';
 import { createVideoElement } from './element-creators/create-video-element';
 import { createViewElement } from './element-creators/create-view-element';
+import { appleSignInButton } from './optional-elements';
 import {
   createViewPagerElement,
   createViewPagerItemElement,
@@ -126,8 +126,18 @@ export const createNativeRefByTag = (
       return createCoverViewElement(pageId);
     case 'canvas':
       return createCanvasElement(pageId);
+    // A <list> is a LynxListElement (see LynxDocument.createElement): it
+    // gets here only without the list's code, which already said so, as the
+    // view an unknown tag is.
+    case 'list':
+      return createViewElement(pageId);
+    // Drawn by the runtime where the build includes it (see
+    // optional-elements.ts), or a plain view.
     case 'apple-sign-in-button':
-      return createAppleSignInButtonElement(pageId);
+      return (
+        appleSignInButton(true)?.create(pageId) ??
+        createDefaultElement(tag, pageId)
+      );
     case 'comment':
       return createCommentElement(pageId);
     // Unknown tags become views rather than passing straight through to

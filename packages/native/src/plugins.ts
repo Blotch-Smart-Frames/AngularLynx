@@ -485,7 +485,14 @@ const readRepositories = (
     );
   }
   for (const url of value as string[]) {
-    if (!URL.canParse(url) || new URL(url).protocol !== 'https:') {
+    // The URL parser drops line breaks, but plugin-repositories.txt keeps
+    // them, and Gradle would read the rest as a repository of its own,
+    // unchecked.
+    if (
+      /[\r\n]/.test(url) ||
+      !URL.canParse(url) ||
+      new URL(url).protocol !== 'https:'
+    ) {
       throw new NativeConfigError(
         `${label}: android.repositories "${url}" is not an https URL, e.g. "https://maven.example.com/releases". Gradle downloads only over https.`,
       );

@@ -508,6 +508,8 @@ describe("readNativePlugins' Android dependencies", () => {
     'http://maven.example.com/releases',
     'maven.example.com/releases',
     'file:///tmp/maven',
+    // One line of plugin-repositories.txt each: the second, unchecked.
+    'https://maven.example.com/releases\nhttp://maven.example.com/other',
   ])('rejects the repository %j, which is not an https URL', (url) => {
     plugin('native/repo', only('android', { repositories: [url] }));
     expect(() => read('native/repo')).toThrow(

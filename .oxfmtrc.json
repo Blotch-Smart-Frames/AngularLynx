@@ -14,6 +14,12 @@
   "sortTailwindcss": {
     "functions": ["cn", "cva", "clsx"]
   },
+  "overrides": [
+    {
+      "files": ["benchmarks/**"],
+      "options": { "sortTailwindcss": false }
+    }
+  ],
   "ignorePatterns": [
     "**/dist/**",
     "**/node_modules/**",

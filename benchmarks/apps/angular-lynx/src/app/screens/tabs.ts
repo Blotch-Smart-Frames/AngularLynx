@@ -46,13 +46,13 @@ import { icon } from '../data/icons';
         <ui-tab-bar-item
           route="/pokedex"
           label="Pokédex"
-          class="pt-[5px] pb-0"
+          class="pb-0 pt-[5px]"
           [svg]="onPokedex() ? homeSolid : home"
         />
         <ui-tab-bar-item
           route="/favourites"
           label="Favourites"
-          class="pt-[5px] pb-0"
+          class="pb-0 pt-[5px]"
           [svg]="onPokedex() ? heart : heartSolid"
         />
       </ui-tab-bar>

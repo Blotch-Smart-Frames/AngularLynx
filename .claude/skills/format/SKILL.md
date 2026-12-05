@@ -19,7 +19,10 @@ root's own files. turbo only reaches packages, so without that second run nothin
 checked those folders, and the public skill drifted (#1104). It covers `benchmarks/` too (#1178).
 The root run leaves out `packages/` and `examples/` (turbo covers them) and `.agents/` (skills copied
 from other repositories, which `skills-lock.json` tracks by hash). `.oxfmtrc.json` also ignores
-`benchmarks/fixtures/data`, the API responses `benchmarks/fixtures/record.mjs` records and rewrites.
+`benchmarks/fixtures/data`, the API responses `benchmarks/fixtures/record.mjs` records and rewrites,
+and doesn't sort Tailwind classes in `benchmarks/`: the apps there aren't workspace packages, so CI
+doesn't install their Tailwind, and the order would depend on whether an app's own `node_modules` is
+installed (Tailwind 4 there, the root's Tailwind 3 otherwise).
 
 ## Check mode
 

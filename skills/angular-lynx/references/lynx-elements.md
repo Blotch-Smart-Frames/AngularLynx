@@ -152,7 +152,7 @@ In the apps `ng build --platform` makes, an overlay covers the whole screen, und
 
 ### The Sign in with Apple button
 
-`<apple-sign-in-button>` is the button that starts `LynxAppleSignIn.signIn()`, drawn as Apple's guidelines (which App Review checks) ask, so don't draw one by hand; only the drawn one's title (below) stays English:
+`<apple-sign-in-button>` is the button that starts `LynxAppleSignIn.signIn()`, drawn as Apple's guidelines (which App Review checks) ask, so don't draw one by hand:
 
 ```html
 <apple-sign-in-button

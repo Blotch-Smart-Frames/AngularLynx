@@ -501,6 +501,13 @@
                   "type": "string"
                 },
                 "description": "The Maven repositories, as https URLs, that the dependencies come from when Google's and Maven Central don't have them, e.g. [\"https://maven.example.com/releases\"]."
+              },
+              "services": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Lynx services the plugin adds, from the interface Lynx looks each up by, as a name in com.lynx.tasm.service or fully qualified, to the class that implements it: a Kotlin object or a class with a no-argument constructor, fully qualified or in packageName, e.g. { \"ILynxTrailService\": \"FlagsService\" }. The image, log and HTTP services the shell registers can't be replaced."
               }
             }
           }

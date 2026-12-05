@@ -28,6 +28,9 @@ class ShellApplication : Application() {
         LynxServiceCenter.inst().registerService(LynxImageService.getInstance())
         LynxServiceCenter.inst().registerService(LynxLogService)
         LynxServiceCenter.inst().registerService(LynxHttpService)
+        // The app's native plugins' services, after the shell's: the build
+        // refuses one for an interface the shell registers above.
+        AngularLynxPlugins.registerServices()
 
         // No global template provider or custom elements: MainActivity passes
         // its loaders to the LynxView it builds.

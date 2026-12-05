@@ -1,7 +1,4 @@
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { withComponentInputBinding } from '@angular/router';
 import { provideRenderer, provideRouter } from '@blotch/angular-lynx';
 import { routes } from './app.routes';
@@ -16,7 +13,6 @@ import {
 export const appConfig: ApplicationConfig = {
   providers: [
     provideIcons({ homeIcon, inboxIcon, searchIcon, userIcon }),
-    provideZonelessChangeDetection(),
     provideRenderer(),
     // provideRouter from @blotch/angular-lynx, not @angular/router: it keeps
     // the URL in memory, and lets the active tab be marked selected for

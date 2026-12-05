@@ -1,7 +1,4 @@
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { provideRenderer } from '@blotch/angular-lynx';
 import {
   arrowRightIcon,
@@ -35,7 +32,6 @@ export const appConfig: ApplicationConfig = {
       share2Icon,
       xIcon,
     }),
-    provideZonelessChangeDetection(),
     provideRenderer(),
   ],
 };

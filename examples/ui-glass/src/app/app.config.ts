@@ -1,7 +1,4 @@
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { provideRenderer } from '@blotch/angular-lynx';
 import {
   circleIcon,
@@ -33,7 +30,6 @@ export const appConfig: ApplicationConfig = {
       sunIcon,
       userIcon,
     }),
-    provideZonelessChangeDetection(),
     provideRenderer(),
   ],
 };

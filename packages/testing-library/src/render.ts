@@ -29,7 +29,6 @@ import {
   type InputSignalWithTransform,
   type Provider,
   inputBinding,
-  provideZonelessChangeDetection,
   reflectComponentType,
   RendererFactory2,
   signal,
@@ -593,8 +592,9 @@ const renderApp = async (
   // throw (NG0950). createApplication() plus appRef.bootstrap() is the same
   // bootstrap, split so the bindings can go in.
   const appRef = await createApplication({
+    // No provideZonelessChangeDetection(): zoneless is Angular's default
+    // without Zone.js, so the app boots as an app's config boots it.
     providers: [
-      provideZonelessChangeDetection(),
       provideRenderer(),
       // After render()'s own, as an app's config follows them, and ahead of
       // the spec's, so a spec can override one.

@@ -24,7 +24,7 @@ expect(getByText('Hello, Angular')).toBeTruthy();
 ```
 
 - **It starts clean.** It first destroys the app a previous `render()` left, and clears `document.body`.
-- **Providers:** the app gets `provideZonelessChangeDetection()`, `provideRenderer()` and your `options.providers`.
+- **Providers:** the app gets `provideRenderer()` and your `options.providers`. Change detection is zoneless, Angular's default, as in your app.
 - **The tree:** elements render under a `<page>` element, the result's `container`.
 - **The splash screen:** like `bootstrapApplication()`, it hides the [splash screen](/api/angular-lynx/host/splash-screen) once the component is rendered.
   - It doesn't when `options.providers` has `provideSplashScreen()`.

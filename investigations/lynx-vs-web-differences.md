@@ -3945,15 +3945,15 @@ Lynx's elements (`view`, `text`, `image`, `scroll-view`, `list`, …) aren't in 
 
 ---
 
-## Zone.js is incompatible with Lynx — `provideZonelessChangeDetection()` is required
+## Zone.js is incompatible with Lynx — apps must stay zoneless
 
 ### What you'd expect (Angular web)
 
-Angular uses Zone.js by default to automatically detect changes and trigger rendering after asynchronous operations.
+An app can opt back into Zone.js (`zone.js` in its polyfills and `provideZoneChangeDetection()`) to detect changes after asynchronous operations. Without it, Angular has been zoneless by default since Angular 21, and Angular 22's `ng new` writes no change detection provider.
 
 ### What Lynx does
 
-Zone.js patches browser APIs (`setTimeout`, `Promise`, `addEventListener`, etc.) that either don't exist or work differently in Lynx's dual-thread runtime. Using Zone.js causes crashes or silent failures. The AngularLynx renderer requires **`provideZonelessChangeDetection()`** in the application config. This means:
+Zone.js patches browser APIs (`setTimeout`, `Promise`, `addEventListener`, etc.) that either don't exist or work differently in Lynx's dual-thread runtime. Using Zone.js causes crashes or silent failures, so an AngularLynx app stays on Angular's default: zoneless, with no change detection provider. The runtime's `bootstrapApplication()` goes through Angular's own, which provides the zoneless scheduler itself; `provideZonelessChangeDetection()` adds nothing but a development-mode warning when Zone.js is loaded, so `ng add` and the examples leave it out. This means:
 
 - All state that drives templates must use Angular **signals** or call `ChangeDetectorRef.markForCheck()` explicitly.
 - Async operations (HTTP calls, timers) do not automatically trigger change detection — you must update a signal or mark for check.

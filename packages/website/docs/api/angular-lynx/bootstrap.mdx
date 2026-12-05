@@ -13,14 +13,11 @@ bootstrapApplication(App, appConfig);
 ```
 
 ```typescript title="src/app/app.config.ts"
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { provideRenderer } from '@blotch/angular-lynx';
 
 export const appConfig: ApplicationConfig = {
-  providers: [provideZonelessChangeDetection(), provideRenderer()],
+  providers: [provideRenderer()],
 };
 ```
 
@@ -50,7 +47,7 @@ Starts your app on Lynx. Use it instead of the `bootstrapApplication` from `@ang
 function provideRenderer(): EnvironmentProviders;
 ```
 
-Registers the renderer that turns your templates into Lynx [elements](/guide/glossary#element). Every app needs it, together with `provideZonelessChangeDetection()`.
+Registers the renderer that turns your templates into Lynx [elements](/guide/glossary#element). Every app needs it. Change detection needs no provider: without Zone.js, Angular is zoneless by default.
 
 It also provides these Angular tokens:
 

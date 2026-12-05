@@ -27,10 +27,7 @@ This command:
 - sets up `ng extract-i18n` to write your messages as JSON to `src/locale`
 
 ```typescript title="src/app/app.config.ts"
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import {
   provideLocale,
   provideRenderer,
@@ -41,7 +38,6 @@ import { routes } from './app.routes';
 export const appConfig: ApplicationConfig = {
   providers: [
     provideLocale(), // [!code highlight]
-    provideZonelessChangeDetection(),
     provideRenderer(),
     provideRouter(routes),
   ],

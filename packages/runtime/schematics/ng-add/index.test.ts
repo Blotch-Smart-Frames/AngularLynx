@@ -103,6 +103,23 @@ describe('the ng-add schematic', () => {
     expect(spec).not.toContain('h1');
   });
 
+  it("writes an app config with the Lynx renderer and the router, and no change detection provider, as ng new's", async () => {
+    await ngNew('npm@11.6.0');
+    expect(tree.readText('src/app/app.config.ts')).not.toContain(
+      'ChangeDetection',
+    );
+
+    await ngAdd();
+
+    // Zoneless is Angular's default without Zone.js, on Lynx as on the web,
+    // so the app needs no provider for it.
+    const config = tree.readText('src/app/app.config.ts');
+    expect(config).toContain(
+      'providers: [provideRenderer(), provideRouter(routes)],',
+    );
+    expect(config).not.toContain('ChangeDetection');
+  });
+
   it("keeps ng new's protected readonly title in the Lynx root component", async () => {
     await ngNew('npm@11.6.0');
     const title = "protected readonly title = signal('my-app');";

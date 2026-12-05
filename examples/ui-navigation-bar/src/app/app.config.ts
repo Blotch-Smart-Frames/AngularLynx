@@ -1,7 +1,4 @@
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { withComponentInputBinding } from '@angular/router';
 import { provideRenderer, provideRouter } from '@blotch/angular-lynx';
 import { routes } from './app.routes';
@@ -31,7 +28,6 @@ export const appConfig: ApplicationConfig = {
       share2Icon,
       trashIcon,
     }),
-    provideZonelessChangeDetection(),
     provideRenderer(),
     // provideRouter from @blotch/angular-lynx, not @angular/router: it keeps
     // the history in memory, which the navigation bar's Back button goes

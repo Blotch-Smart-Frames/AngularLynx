@@ -1,7 +1,4 @@
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { provideRenderer } from '@blotch/angular-lynx';
 import {
   boldIcon,
@@ -14,7 +11,6 @@ import {
 export const appConfig: ApplicationConfig = {
   providers: [
     provideIcons({ boldIcon, codeIcon, listIcon, quoteIcon }),
-    provideZonelessChangeDetection(),
     provideRenderer(),
   ],
 };

@@ -1,7 +1,4 @@
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { provideRenderer } from '@blotch/angular-lynx';
 import {
   bellIcon,
@@ -23,7 +20,6 @@ export const appConfig: ApplicationConfig = {
       plusIcon,
       userPlusIcon,
     }),
-    provideZonelessChangeDetection(),
     provideRenderer(),
   ],
 };

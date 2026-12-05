@@ -16,7 +16,7 @@ metadata:
 
 # AngularLynx Development
 
-Build Angular apps that render natively on mobile via the Lynx runtime. Uses Angular's Renderer2 to map component templates to Lynx native elements (`view`, `text`, `image`, etc.) instead of browser DOM. Requires zoneless change detection — Zone.js is not available in Lynx.
+Build Angular apps that render natively on mobile via the Lynx runtime. Uses Angular's Renderer2 to map component templates to Lynx native elements (`view`, `text`, `image`, etc.) instead of browser DOM. Change detection is zoneless, Angular's default without Zone.js — Zone.js is not available in Lynx.
 
 ## Critical Rules
 
@@ -28,7 +28,7 @@ These prevent crashes and silent failures. Violating any will break your app on-
 
 3. **`scroll-view` requires an explicit height.** Without `height: 100vh` or a flex constraint, scroll-view expands to fit content and never scrolls.
 
-4. **Use `provideZonelessChangeDetection()`.** Zone.js crashes in the Lynx runtime. Zoneless change detection is mandatory.
+4. **Leave Zone.js out.** Zoneless change detection is Angular's default without it, so the app config needs no change detection provider (Angular 22's `ng new` and `ng add` write none). Zone.js and `provideZoneChangeDetection()` crash in the Lynx runtime.
 
 5. **Import `LYNX_ELEMENTS` in components.** Without the element directives, `ng build` still accepts Lynx elements and their declared attributes, but types none of them, and `ng test` and the editor reject them. `ng build` warns about a component left out of `imports` or a mistyped input (NG8001, NG8002); the `elementChecks` build option makes those errors.
 

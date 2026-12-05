@@ -49,23 +49,16 @@ export class Card {
 
 ## Zoneless only
 
-Every AngularLynx app uses zoneless change detection. `ng add` sets it up in `app.config.ts`:
+Every AngularLynx app uses zoneless change detection. It's Angular's default without Zone.js, so `app.config.ts` has no provider for it, as Angular 22's `ng new` writes it:
 
 ```typescript title="src/app/app.config.ts"
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { provideRenderer, provideRouter } from '@blotch/angular-lynx';
 
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
-  providers: [
-    provideZonelessChangeDetection(),
-    provideRenderer(),
-    provideRouter(routes),
-  ],
+  providers: [provideRenderer(), provideRouter(routes)],
 };
 ```
 

@@ -1,7 +1,4 @@
-import {
-  type ApplicationConfig,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig } from '@angular/core';
 import { provideRenderer } from '@blotch/angular-lynx';
 import {
   heartIcon,
@@ -15,7 +12,6 @@ import {
 export const appConfig: ApplicationConfig = {
   providers: [
     provideIcons({ heartIcon, searchIcon, settingsIcon, starIcon, xIcon }),
-    provideZonelessChangeDetection(),
     provideRenderer(),
   ],
 };

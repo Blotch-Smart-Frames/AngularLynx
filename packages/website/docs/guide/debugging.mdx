@@ -126,17 +126,12 @@ export class ShowErrorsHandler extends LynxErrorHandler {
 Register it after `provideRenderer()`, which registers the default handler:
 
 ```typescript title="src/app/app.config.ts"
-import {
-  type ApplicationConfig,
-  ErrorHandler,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import { type ApplicationConfig, ErrorHandler } from '@angular/core';
 import { provideRenderer } from '@blotch/angular-lynx';
 import { ShowErrorsHandler } from './error-log';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideZonelessChangeDetection(),
     provideRenderer(),
     { provide: ErrorHandler, useClass: ShowErrorsHandler }, // [!code highlight]
   ],

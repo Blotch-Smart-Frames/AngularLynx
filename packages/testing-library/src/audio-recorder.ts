@@ -212,10 +212,15 @@ export const installAudioRecorderModule = (threadGlobals: {
           : failure('failed', "The recording couldn't be read."),
       );
     },
-    // As the shells do: one of its own recordings, whether or not its file
-    // is still there.
+    // As the shells do: a file whose resolved folder is its recordings
+    // folder, whether or not the file is still there.
     delete: ({ uri }, done) => {
-      if (!uri.startsWith('file:///fake/recordings/')) {
+      const url = URL.canParse(uri) ? new URL(uri) : undefined;
+      if (
+        url?.protocol !== 'file:' ||
+        url.pathname.slice(0, url.pathname.lastIndexOf('/')) !==
+          '/fake/recordings'
+      ) {
         done(failure('failed', "That isn't one of this app's recordings."));
         return;
       }

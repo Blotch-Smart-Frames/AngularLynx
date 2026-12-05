@@ -629,7 +629,8 @@ jobs:
       # The nightly run, a manual one and the release gate test Explorer too.
       # TEMPORARY (#1030): logs each xcrun and adb command and how long it
       # took, to see what Maestro's device lookup waits on. Removed before
-      # the PR merges.
+      # the PR merges. Its times are UTC, from Perl's gmtime.
+      # cspell:words gmtime
       - name: Log the commands Maestro runs
         run: |
           shims="$RUNNER_TEMP/command-shims"

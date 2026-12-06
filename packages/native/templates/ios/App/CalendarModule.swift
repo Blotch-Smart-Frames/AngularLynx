@@ -330,14 +330,34 @@ final class CalendarModule: NSObject, LynxModule, EKEventEditViewDelegate,
   }
 
   /// Calls `done` on the queue once the person has answered, and the store
-  /// sees what they chose.
-  private func answered(_ done: @escaping () -> Void) -> (Bool, Error?) -> Void {
-    return { _, _ in
-      self.queue.async {
-        self.store = EKEventStore()
-        done()
-      }
+  /// sees what they chose. `before` is the permission when the prompt
+  /// showed.
+  private func answered(
+    from before: String, _ done: @escaping () -> Void
+  ) -> (Bool, Error?) -> Void {
+    return { granted, _ in
+      self.queue.async { self.settle(granted, from: before, done) }
     }
+  }
+
+  /// iOS can call a request's completion with `granted` before
+  /// `authorizationStatus(for:)` says so: on GitHub's macOS runners the
+  /// status still read as before the prompt, and the read after it failed
+  /// with `permission-denied` while the person had allowed full access. So
+  /// after an allow, this waits (up to 2 seconds) for the status to change,
+  /// and makes the store again only then, since a store made before can miss
+  /// the calendars.
+  private func settle(
+    _ granted: Bool, from before: String, _ done: @escaping () -> Void, tries: Int = 40
+  ) {
+    if granted && Self.status() == before && tries > 0 {
+      queue.asyncAfter(deadline: .now() + 0.05) {
+        self.settle(granted, from: before, done, tries: tries - 1)
+      }
+      return
+    }
+    store = EKEventStore()
+    done()
   }
 
   /// Builds an event from what the runtime sends: `{ title, start, end,
@@ -363,9 +383,9 @@ final class CalendarModule: NSObject, LynxModule, EKEventEditViewDelegate,
       return
     }
     if #available(iOS 17.0, *) {
-      store.requestWriteOnlyAccessToEvents(completion: answered(done))
+      store.requestWriteOnlyAccessToEvents(completion: answered(from: "undetermined", done))
     } else {
-      store.requestAccess(to: .event, completion: answered(done))
+      store.requestAccess(to: .event, completion: answered(from: "undetermined", done))
     }
   }
   // /angular-lynx:calendar-write-only
@@ -381,9 +401,9 @@ final class CalendarModule: NSObject, LynxModule, EKEventEditViewDelegate,
       return
     }
     if #available(iOS 17.0, *) {
-      store.requestFullAccessToEvents(completion: answered(done))
+      store.requestFullAccessToEvents(completion: answered(from: status, done))
     } else {
-      store.requestAccess(to: .event, completion: answered(done))
+      store.requestAccess(to: .event, completion: answered(from: status, done))
     }
   }
 

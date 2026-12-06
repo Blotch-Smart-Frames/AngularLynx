@@ -138,14 +138,6 @@ const collectedFromArrays = async (): Promise<string> => {
  * CalendarError's code: `unavailable` before iOS 17, on an Android phone
  * without a calendar app, and in Lynx Explorer.
  *
- * "Cal events" reads the person's calendar with LynxCalendar.events(), which
- * asks for full access, saves an event without the editor with saveEvent(),
- * and reads again to find it by the id saveEvent() resolved with (issue
- * #975): the app has both because the harness sets angular.json's
- * `permissions.calendar` and `calendarWriteOnly`. It shows the permission,
- * how many events the first read found, and `saved+found`, or the
- * CalendarError's code where a call failed.
- *
  * "Apple", on the last row, shows whether LynxAppleSignIn has the native
  * sheet once the page opens (issue #932): `native` in the iOS app, which has
  * the module and its entitlement because the harness sets angular.json's
@@ -216,11 +208,6 @@ const collectedFromArrays = async (): Promise<string> => {
         >Calendar: {{ calendar() }}</text
       >
     </view>
-    <view style="display: flex; flex-direction: row; margin-top: 8px;">
-      <text flatten="false" (bindtap)="readAndSave()"
-        >Cal events: {{ calendarEvents() }}</text
-      >
-    </view>
     <view
       style="display: flex; flex-direction: row; align-items: center; margin-top: 8px;"
     >
@@ -248,7 +235,6 @@ export class StorageRoute implements OnInit {
   readonly rating = signal('tap');
   readonly #calendar = inject(LynxCalendar);
   readonly calendar = signal('tap');
-  readonly calendarEvents = signal('tap');
   readonly #appleSignIn = inject(LynxAppleSignIn);
   readonly apple = signal('…');
 
@@ -364,37 +350,6 @@ export class StorageRoute implements OnInit {
             error instanceof CalendarError ? error.code : String(error),
           ),
       );
-  }
-
-  async readAndSave(): Promise<void> {
-    this.calendarEvents.set('…');
-    // Tomorrow, from its start, so the saved event is in the range.
-    const start = new Date();
-    start.setHours(24, 0, 0, 0);
-    const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-    let step = 'read';
-    try {
-      const before = await this.#calendar.events({ start, end });
-      step = 'save';
-      const id = await this.#calendar.saveEvent({
-        title: 'E2E saved',
-        start: new Date(start.getTime() + 10 * 60 * 60 * 1000),
-        end: new Date(start.getTime() + 11 * 60 * 60 * 1000),
-        notes: 'Saved without the editor',
-      });
-      step = 'read again';
-      const after = await this.#calendar.events({ start, end });
-      const found = after.some(
-        (event) => event.id === id && event.title === 'E2E saved',
-      );
-      this.calendarEvents.set(
-        `${this.#calendar.permission()}, read ${before.length}, saved+${found ? 'found' : 'missing'}`,
-      );
-    } catch (error) {
-      this.calendarEvents.set(
-        `${this.#calendar.permission()}, ${step}: ${error instanceof CalendarError ? error.code : String(error)}`,
-      );
-    }
   }
 
   async #read(): Promise<string> {

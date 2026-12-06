@@ -194,7 +194,7 @@ List the Swift packages your Swift uses in `ios.packages`: each one's Git reposi
 }
 ```
 
-- **One version:** an exact release, such as `4.2.2`. Xcode resolves nothing newer by itself, so the app you build next month is the one you built today.
+- **One version:** an exact release, such as `4.2.2`, so a package you list doesn't move when it releases another. The packages it depends on itself resolve to the newest their own `Package.swift` allows each time the build generates the Xcode project afresh: on another Mac or CI, and after a change to the app's options, icon or splash screen.
 - **The app links them.** The build adds each package to the generated Xcode project, as Xcode's **Add Package Dependencies** does, and your Swift imports its products. Xcode fetches them when it first builds, and keeps them with its build state.
 - **Two plugins can share a package** at the same version. At different versions, or with a product of one name from two packages, the build refuses them.
 - **No CocoaPods:** the app stays without Ruby, as it is today. A library only on CocoaPods can't be a plugin's yet.

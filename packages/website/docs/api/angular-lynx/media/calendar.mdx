@@ -238,7 +238,7 @@ Every method rejects with it. Its `code` is:
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `unavailable`       | For `addEvent()`, no editor to open: an app without `"calendar": true`, iOS 15 and 16 without `permissions.calendar`, an Android phone without a calendar app, or Lynx Explorer. For the rest, the app lacks the permission the call needs |
 | `permission-denied` | The person refused the calendar access the call needs                                                                                                                                                                                      |
-| `failed`            | Anything else, such as an editor or a permission prompt that's already open. The message says why                                                                                                                                          |
+| `failed`            | Anything else, such as an editor that's already open, or another permission prompt open on Android. The message says why                                                                                                                   |
 
 ## Testing
 

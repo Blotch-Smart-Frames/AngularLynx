@@ -51,9 +51,16 @@ const STATUSES: readonly TrackingStatus[] = [
 ];
 
 /**
+ * The ID a phone gives an app that may not track: the advertising ID with
+ * every digit zero, which identifies no one.
+ */
+const ZERO_ID = /^[0-]+$/;
+
+/**
  * Asks the person whether the app may track them, and says what they
  * answered, so an ad or install-attribution SDK only reads the advertising
- * ID once they've allowed it.
+ * ID once they've allowed it. {@link LynxTracking.advertisingId} reads the
+ * ID itself, for an SDK that runs in the app's JavaScript.
  *
  * - **iOS:** App Tracking Transparency (`ATTrackingManager`). Since iOS 14.5
  *   the advertising ID reads as zeros until the person allows tracking in its prompt,
@@ -153,6 +160,48 @@ export class LynxTracking {
       return status;
     });
     return this.#request;
+  }
+
+  /**
+   * The advertising ID, for an install-attribution or ad SDK that runs in
+   * the app's JavaScript and sends it: the IDFA on iOS, and Google Play's
+   * advertising ID on Android. A native SDK reads it itself.
+   *
+   * Resolves with `null` unless the app may track the person (see
+   * {@link status}): until they allow it, and after they opt out, the
+   * phone gives every app zeros, which identify no one. Also `null` in Lynx
+   * Explorer, the web preview, an app built without `permissions.tracking`,
+   * and an Android phone without Google Play services. It doesn't ask: call
+   * {@link requestPermission} first. iOS writes the ID in uppercase, and
+   * Android in lowercase, each as its attribution services expect it.
+   * Never rejects.
+   *
+   * @usageNotes
+   * ```typescript
+   * if ((await this.#tracking.requestPermission()) === 'authorized') {
+   *   const id = await this.#tracking.advertisingId();
+   *   if (id) this.#attribution.send({ advertisingId: id });
+   * }
+   * ```
+   */
+  async advertisingId(): Promise<string | null> {
+    try {
+      const result = (await callOnBackground(
+        'callNativeModuleAsync',
+        TRACKING_MODULE,
+        'advertisingId',
+        [],
+      )) as { readonly id?: unknown } | undefined;
+      // The shells leave zeros out already; a shell that didn't still mustn't
+      // hand the app an ID that identifies no one.
+      const id = result?.id;
+      return typeof id === 'string' && id !== '' && !ZERO_ID.test(id)
+        ? id
+        : null;
+    } catch {
+      // The host has no module, or an older shell's has no such method.
+      return null;
+    }
   }
 
   async #read(): Promise<void> {

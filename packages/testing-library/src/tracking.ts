@@ -21,19 +21,30 @@ type FakeTrackingState = {
   answer: 'authorized' | 'denied';
   /** How many times the prompt has shown. */
   prompts: number;
+  /** The phone's advertising ID, which the app reads once it may track. */
+  advertisingId: string | null;
 };
+
+/**
+ * The advertising ID the fake phone has until a spec sets another: Apple's
+ * example of an IDFA, a made-up one.
+ */
+export const FAKE_ADVERTISING_ID = 'E621E1F8-C36C-495A-93FC-0C247A3E6E5F';
 
 type FakeTrackingModule = {
   readonly state: FakeTrackingState;
   status(done: (result: object) => void): void;
   request(done: (result: object) => void): void;
+  advertisingId(done: (result: object) => void): void;
 };
 
 /**
  * Gives the environment's background thread an `AngularLynxTracking` module,
  * as the apps `ng build --platform` makes with `permissions.tracking` have.
  * It starts where a fresh install on an iPhone does, `notDetermined`, and
- * the person allows tracking when the app asks. `LynxTracking` reaches it
+ * the person allows tracking when the app asks. The phone's advertising ID
+ * is {@link FAKE_ADVERTISING_ID}, which `advertisingId()` reads only while
+ * the status is `authorized`, as on a phone. `LynxTracking` reaches it
  * through the background thread, as it reaches the shells' module.
  *
  * It runs each time the environment injects the background thread's
@@ -47,6 +58,7 @@ export const installTrackingModule = (threadGlobals: {
     status: 'notDetermined',
     answer: 'authorized',
     prompts: 0,
+    advertisingId: FAKE_ADVERTISING_ID,
   };
   const module: FakeTrackingModule = {
     state,
@@ -61,6 +73,15 @@ export const installTrackingModule = (threadGlobals: {
         state.status = state.answer;
       }
       done({ status: state.status });
+    },
+    // Until the person allows tracking, and after they opt out, the phone
+    // gives zeros, which the shells answer as no ID.
+    advertisingId(done) {
+      done(
+        state.status === 'authorized' && state.advertisingId !== null
+          ? { id: state.advertisingId }
+          : {},
+      );
     },
   };
   threadGlobals.NativeModules = {
@@ -125,3 +146,30 @@ export const setTrackingAnswer = (answer: 'authorized' | 'denied'): void => {
  * a spec can check the app asks at the right moment, and only once.
  */
 export const trackingPrompts = (): number => fakeState()?.prompts ?? 0;
+
+/**
+ * Sets the phone's advertising ID, which `LynxTracking.advertisingId()`
+ * resolves with while the status is `authorized`, or `null` for a phone
+ * that has none, as an Android phone without Google Play services. Each
+ * test starts with {@link FAKE_ADVERTISING_ID}.
+ *
+ * @example
+ * ```ts
+ * setTrackingStatus('authorized');
+ * setAdvertisingId('38400000-8cf0-11bd-b23e-10b96e40000d');
+ * const { componentRef } = await render(InstallAttribution, {
+ *   providers: [provideHttpClient(), provideHttpClientTesting()],
+ * });
+ * await waitForUpdate();
+ * // render() starts an app of its own, so the controller is that app's,
+ * // not TestBed's.
+ * const http = componentRef.injector.get(HttpTestingController);
+ * expect(http.expectOne('/attribution').request.body).toEqual({
+ *   advertisingId: '38400000-8cf0-11bd-b23e-10b96e40000d',
+ * });
+ * ```
+ */
+export const setAdvertisingId = (id: string | null): void => {
+  const state = fakeState();
+  if (state) state.advertisingId = id;
+};

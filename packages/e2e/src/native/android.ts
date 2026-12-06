@@ -327,6 +327,24 @@ const addSampleCalendar = async (
       'calendar_timezone:s:UTC',
     ].flatMap((bind) => ['--bind', bind]),
   ]);
+  // `content insert` prints the provider's refusal and still exits 0, so
+  // the calendar is looked for, as the sample contact is: without it the
+  // flow would fail later, at saveEvent(), for a reason that isn't the app's.
+  const found = await adb([
+    'shell',
+    'content',
+    'query',
+    '--uri',
+    `"${calendars}"`,
+    '--projection',
+    '_id',
+    '--where',
+    `"account_name='${SAMPLE_CALENDAR_ACCOUNT}' AND calendar_access_level>=700"`,
+  ]);
+  check(
+    /_id=\d+/.test(found.output),
+    "The emulator didn't keep the sample calendar.",
+  );
 };
 
 /**

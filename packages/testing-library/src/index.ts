@@ -80,6 +80,8 @@ export { receiveShare } from './share-target.js';
 export type { FakeShare } from './share-target.js';
 export { reviewRequests } from './store-review.js';
 export {
+  FAKE_ADVERTISING_ID,
+  setAdvertisingId,
   setTrackingAnswer,
   setTrackingStatus,
   trackingPrompts,

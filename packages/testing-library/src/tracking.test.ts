@@ -5,13 +5,15 @@
  * spec can check what the app does with each answer.
  */
 
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { LYNX_ELEMENTS, LynxTracking } from '@blotch/angular-lynx';
 import { describe, expect, it } from 'vitest';
 import {
   fireEvent,
+  FAKE_ADVERTISING_ID,
   render,
   screen,
+  setAdvertisingId,
   setAppState,
   setTrackingAnswer,
   setTrackingStatus,
@@ -40,6 +42,20 @@ class AdConsent {
 
   async ask() {
     await this.tracking.requestPermission();
+  }
+}
+
+@Component({
+  selector: 'install-attribution',
+  imports: [LYNX_ELEMENTS],
+  template: `<text>ID: {{ id() ?? 'none' }}</text>`,
+})
+class InstallAttribution {
+  readonly #tracking = inject(LynxTracking);
+  readonly id = signal<string | null | undefined>(undefined);
+
+  async ngOnInit() {
+    this.id.set(await this.#tracking.advertisingId());
   }
 }
 
@@ -93,12 +109,47 @@ describe('LynxTracking under the testing library', () => {
     expect(screen.getByText('Tracking: denied')).toBeInTheDocument();
   });
 
+  it('gives the advertising ID only while the app may track', async () => {
+    setTrackingStatus('authorized');
+    await render(InstallAttribution);
+    await settle();
+    expect(screen.getByText(`ID: ${FAKE_ADVERTISING_ID}`)).toBeInTheDocument();
+  });
+
+  it('gives no advertising ID before the person allows tracking, or after they decline', async () => {
+    for (const status of ['notDetermined', 'denied'] as const) {
+      setTrackingStatus(status);
+      const { unmount } = await render(InstallAttribution);
+      await settle();
+      expect(screen.getByText('ID: none'), status).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('gives the ID setAdvertisingId() sets, or none', async () => {
+    setTrackingStatus('authorized');
+    setAdvertisingId('38400000-8cf0-11bd-b23e-10b96e40000d');
+    const { unmount } = await render(InstallAttribution);
+    await settle();
+    expect(
+      screen.getByText('ID: 38400000-8cf0-11bd-b23e-10b96e40000d'),
+    ).toBeInTheDocument();
+    unmount();
+
+    // An Android phone without Google Play services.
+    setAdvertisingId(null);
+    await render(InstallAttribution);
+    await settle();
+    expect(screen.getByText('ID: none')).toBeInTheDocument();
+  });
+
   it('does nothing outside the environment', () => {
     const env = (globalThis as any).lynxTestingEnv;
     try {
       (globalThis as any).lynxTestingEnv = undefined;
       setTrackingStatus('denied');
       setTrackingAnswer('denied');
+      setAdvertisingId(null);
       expect(trackingPrompts()).toBe(0);
     } finally {
       (globalThis as any).lynxTestingEnv = env;

@@ -59,7 +59,7 @@ import type { Booking } from './booking';
   selector: 'app-booking-confirmed',
   imports: [LYNX_ELEMENTS],
   template: `
-    <view (bindtap)="addToCalendar()"><text>Add to calendar</text></view>
+    <view (click)="addToCalendar()"><text>Add to calendar</text></view>
     @if (added()) {
       <text>Added to your calendar</text>
     }
@@ -115,7 +115,7 @@ import {
     @if (calendar.permission() === 'denied') {
       <text>Allow the calendar in Settings to see your free times.</text>
     }
-    <view (bindtap)="load()"><text>Check my calendar</text></view>
+    <view (click)="load()"><text>Check my calendar</text></view>
     <text>{{ busy().length }} events tomorrow</text>
   `,
 })

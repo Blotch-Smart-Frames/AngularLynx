@@ -76,6 +76,10 @@ Data the [host app](#host-app) shares with every bundle it shows, and can change
 
 A Lynx library that provides some elements, including `<input>`, `<textarea>`, `<overlay>`, `<svg>` and `<video>`. Lynx Explorer and the generated apps include it. Your own native app must add it, or those elements render nothing. See [Embedding](/guide/embedding/).
 
+### Lynx service
+
+Native code Lynx asks for some of what it does itself, such as loading images, logging and carrying `fetch()`. The app registers each when it starts, and Lynx finds it by the interface it implements. It isn't an Angular service: nothing in your Angular code injects or calls it. See [Add a Lynx service on Android](/guide/native-plugins/#add-a-lynx-service-on-android).
+
 ### RSpeedy
 
 Lynx's build tool, based on Rspack. The AngularLynx builders run it for you when you run `ng build` or `ng serve`. You only configure it directly to [customize the build](/guide/building-for-production).

@@ -594,6 +594,13 @@ describe("readNativePlugins' Swift packages", () => {
     ]);
   });
 
+  it("reads a pre-release's version", () => {
+    for (const version of ['1.0.0-rc.1', '2.1.0-beta.0', '1.0.0-x-y.7z']) {
+      plugin('native/kit', only('ios', { packages: [{ ...kit, version }] }));
+      expect(read('native/kit')[0]!.ios.packages![0]!.version).toBe(version);
+    }
+  });
+
   it('has none when the entry names none', () => {
     plugin('native/plain', only('ios', {}));
     expect(read('native/plain')[0]!.ios).not.toHaveProperty('packages');
@@ -613,6 +620,12 @@ describe("readNativePlugins' Swift packages", () => {
       'has version "1.2", which is not one release\'s version',
     ],
     [{ ...kit, version: 'from: 1.2.0' }, 'has version "from: 1.2.0"'],
+    // Each of a pre-release's identifiers has something in it.
+    [{ ...kit, version: '1.2.3-beta..1' }, 'has version "1.2.3-beta..1"'],
+    [{ ...kit, version: '1.2.3-' }, 'has version "1.2.3-"'],
+    // Nor do semantic versions' numbers have leading zeros.
+    [{ ...kit, version: '01.2.0' }, 'has version "01.2.0"'],
+    [{ ...kit, version: '1.2.3-beta.01' }, 'has version "1.2.3-beta.01"'],
     [
       { ...kit, products: [] },
       'must name the libraries the app links in "products"',

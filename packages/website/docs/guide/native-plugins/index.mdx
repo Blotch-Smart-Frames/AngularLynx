@@ -195,11 +195,11 @@ List the Swift packages your Swift uses in `ios.packages`: each one's Git reposi
 ```
 
 - **One version:** an exact release, such as `4.2.2`, so a package you list doesn't move when it releases another. The packages it depends on itself resolve to the newest their own `Package.swift` allows each time the build generates the Xcode project afresh: on another Mac or CI, and after a change to the app's options, icon or splash screen.
-- **The app links them.** The build adds each package to the generated Xcode project, as Xcode's **Add Package Dependencies** does, and your Swift imports its products. Xcode fetches them when it first builds, and keeps them with its build state.
+- **The app links them.** The build adds each package to the generated Xcode project, as Xcode's **Add Package Dependencies** does, and your Swift imports its products. A product its package builds as a dynamic library (`.library(type: .dynamic)`) is also embedded in the app, as Xcode's **Embed & Sign** does. Xcode fetches the packages when it first builds, and keeps them with its build state.
 - **Two plugins can share a package** at the same version. At different versions, or with a product of one name from two packages, the build refuses them.
 - **No CocoaPods:** the app stays without Ruby, as it is today. A library only on CocoaPods can't be a plugin's yet.
 
-The shell already links Lynx's frameworks, SDWebImage, SDWebImageWebPCoder, its WebP library and MJRefresh, as XCFrameworks. A package can't link one of them as a product, and the build refuses a package that depends on one after Xcode resolves it, naming the library: the package would be compiled against one copy and run with the shell's. Import the shell's copy in your Swift instead.
+The shell already links Lynx's frameworks, SDWebImage, SDWebImageWebPCoder, its WebP library and MJRefresh, as XCFrameworks. A package can't link one of them as a product, and the build refuses a package that depends on one after Xcode resolves it, or on a fork that builds a module of the same name, naming the library: the package would be compiled against one copy and run with the shell's. Import the shell's copy in your Swift instead.
 
 ## Add a Lynx service on Android
 

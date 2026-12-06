@@ -14,7 +14,9 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { buildAndroid } from './android/build.ts';
+import { TEMPLATES_DIR } from './generate.ts';
 import { buildIos, missingTeamMessage, signingTeams } from './ios/build.ts';
+import { withSwiftPackages } from './ios/project.ts';
 import { resolveAppOptions } from './options.ts';
 
 /**
@@ -143,6 +145,103 @@ esac`,
     ).rejects.toThrow(
       "A plugin's Swift package depends on SDWebImage (SwiftPM picked 5.21.7)",
     );
+  });
+
+  describe("a package's dynamic products", () => {
+    /**
+     * A project linking Net's dynamic product and Kit's static one,
+     * and their checkouts, which `swift package dump-package` reads.
+     */
+    const withPackages = (ejected = false) => {
+      const options = setup();
+      const projectFile = path.join(
+        options.project.dir,
+        'App.xcodeproj/project.pbxproj',
+      );
+      mkdirSync(path.dirname(projectFile));
+      writeFileSync(
+        projectFile,
+        withSwiftPackages(
+          readFileSync(
+            path.join(TEMPLATES_DIR, 'ios/App.xcodeproj/project.pbxproj'),
+            'utf8',
+          ),
+          [
+            {
+              url: 'https://github.com/example/Net',
+              version: '5.12.2',
+              products: ['NetDynamic'],
+            },
+            {
+              url: 'https://github.com/example/Kit',
+              version: '1.0.0',
+              products: ['Kit'],
+            },
+          ],
+        ),
+      );
+      const checkouts = path.join(options.buildDir, 'SourcePackages/checkouts');
+      for (const name of ['Net', 'Kit']) {
+        mkdirSync(path.join(checkouts, name), { recursive: true });
+        writeFileSync(path.join(checkouts, name, 'Package.swift'), '');
+      }
+      // Not a package: SwiftPM's own files sit beside the checkouts.
+      mkdirSync(path.join(checkouts, '.build'));
+      script(
+        path.join(dir, 'bin/swift'),
+        `echo "$@" >> "${calls}"
+[ -n "$SWIFT_FAILS" ] && exit 1
+case "$4" in
+  */Net) echo '{"products":[{"name":"Net","type":{"library":["automatic"]}},{"name":"NetDynamic","type":{"library":["dynamic"]}}],"targets":[{"name":"Net","type":"regular"}]}' ;;
+  *) echo '{"products":[{"name":"Kit","type":{"library":["automatic"]}}],"targets":[{"name":"Kit","type":"regular"}]}' ;;
+esac`,
+      );
+      return {
+        options: {
+          ...options,
+          project: { ...options.project, ejected },
+          app: app(),
+          signing: undefined,
+        },
+        projectFile,
+      };
+    };
+    afterEach(() => {
+      delete process.env['SWIFT_FAILS'];
+    });
+
+    it('embeds them in the app, once resolved', async () => {
+      const { options, projectFile } = withPackages();
+      await buildIos(options);
+      const project = readFileSync(projectFile, 'utf8');
+      expect(project).toContain('/* NetDynamic in Embed Frameworks */,');
+      expect(project).not.toContain('Kit in Embed Frameworks');
+      const swift = readFileSync(calls, 'utf8')
+        .split('\n')
+        .filter((line) => line.startsWith('package dump-package'));
+      expect(swift).toEqual([
+        `package dump-package --package-path ${path.join(options.buildDir, 'SourcePackages/checkouts/Kit')}`,
+        `package dump-package --package-path ${path.join(options.buildDir, 'SourcePackages/checkouts/Net')}`,
+      ]);
+      // A second build leaves the project as it is.
+      await buildIos(options);
+      expect(readFileSync(projectFile, 'utf8')).toBe(project);
+    });
+
+    it('leaves an ejected project to its owner', async () => {
+      const { options, projectFile } = withPackages(true);
+      const before = readFileSync(projectFile, 'utf8');
+      await buildIos(options);
+      expect(readFileSync(projectFile, 'utf8')).toBe(before);
+    });
+
+    it("fails when a package's manifest can't be read", async () => {
+      const { options } = withPackages();
+      process.env['SWIFT_FAILS'] = '1';
+      await expect(buildIos(options)).rejects.toThrow(
+        "Couldn't read the Swift package Kit's Package.swift with `swift package dump-package`",
+      );
+    });
   });
 
   it('builds the simulator app and links the frameworks', async () => {

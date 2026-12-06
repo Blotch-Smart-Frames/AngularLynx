@@ -34,6 +34,7 @@ import {
   iosPackages,
   iosPluginsSwift,
   readNativePlugins,
+  SHELL_IOS_FRAMEWORKS,
   type SwiftPackage,
 } from '../plugins.ts';
 import { IOS_IMAGE_SET, writeIosSplash } from '../splash.ts';
@@ -866,7 +867,10 @@ export const SHELL_PACKAGE_IDENTITIES: ReadonlyMap<string, string> = new Map([
  * @throws NativeConfigError naming the library and the version SwiftPM
  *   picked.
  */
-export const checkResolvedPackages = (dir: string): void => {
+export const checkResolvedPackages = (
+  dir: string,
+  manifests: ReadonlyMap<string, SwiftPackageManifest> = new Map(),
+): void => {
   const file = path.join(dir, IOS_PACKAGE_RESOLVED);
   if (!existsSync(file)) return;
   const { pins = [] } = JSON.parse(readFileSync(file, 'utf8')) as {
@@ -880,6 +884,131 @@ export const checkResolvedPackages = (dir: string): void => {
       );
     }
   }
+  // A fork of one of those libraries has another identity, so it's found by
+  // the modules its package builds: a target's name is its module's.
+  for (const [checkout, manifest] of manifests) {
+    const library = manifest.targets.find(
+      ({ name, type }) => type !== 'test' && SHELL_IOS_FRAMEWORKS.has(name),
+    )?.name;
+    if (library !== undefined) {
+      throw new NativeConfigError(
+        `A plugin's Swift package brings the Swift package ${checkout}, which builds a module named ${library}. The app has ${library} already, as the shell's XCFramework, and can have one module of a name: use a package that doesn't bring it, or the shell's ${library} directly.`,
+      );
+    }
+  }
+};
+
+/**
+ * Where SwiftPM checks out the packages it resolved, under the build's
+ * derived data: one folder for each, named after its repository.
+ */
+export const IOS_PACKAGE_CHECKOUTS = 'SourcePackages/checkouts';
+
+/**
+ * What the build reads of a resolved package, from `swift package
+ * dump-package`: its products, with the kind of library each is, and its
+ * targets, each a module the package builds.
+ */
+export type SwiftPackageManifest = {
+  readonly products: readonly {
+    readonly name: string;
+    readonly type: { readonly library?: readonly string[] };
+  }[];
+  readonly targets: readonly { readonly name: string; readonly type: string }[];
+};
+
+/**
+ * The products the project links that a resolved package declares as
+ * dynamic libraries (`.library(type: .dynamic)`), which the app has to
+ * embed. A product's package says what it is, and angular.json doesn't, so
+ * the build asks once Xcode has resolved the packages.
+ */
+export const dynamicProducts = (
+  project: string,
+  manifests: ReadonlyMap<string, SwiftPackageManifest>,
+): string[] => {
+  const linked = new Set(
+    [...project.matchAll(/^\t\t\tproductName = "([^"]+)";$/gm)].map(
+      ([, name]) => name!,
+    ),
+  );
+  return [
+    ...new Set(
+      [...manifests.values()].flatMap(({ products }) =>
+        products
+          .filter(
+            ({ name, type }) =>
+              linked.has(name) && type.library?.includes('dynamic') === true,
+          )
+          .map(({ name }) => name),
+      ),
+    ),
+  ].sort();
+};
+
+/**
+ * The project with each of `products` embedded in the app, as Xcode's
+ * **Embed & Sign** does: a build file for the product in the app's Embed
+ * Frameworks phase, signed as it's copied. Xcode links a package's dynamic
+ * product but doesn't copy it into the app by itself, so the app couldn't
+ * load it on a phone. A static one can't be embedded: Xcode fails the build
+ * looking for its framework. Adding a product the project embeds already
+ * changes nothing, so the build can call it on each run.
+ */
+export const withEmbeddedProducts = (
+  project: string,
+  products: readonly string[],
+): string => {
+  const lines = project.split('\n');
+  const added = products.flatMap((product) => {
+    const dependency = new RegExp(
+      `^\\t\\t([0-9A-F]{24}) /\\* ${product.replaceAll('.', '\\.')} \\*/ = \\{$`,
+    );
+    const index = lines.findIndex(
+      (line, at) =>
+        dependency.test(line) &&
+        lines[at + 1]?.trim() === 'isa = XCSwiftPackageProductDependency;',
+    );
+    if (index === -1) {
+      throw new Error(`The project links no Swift package product ${product}.`);
+    }
+    const buildFile = objectId('embedded build file', product);
+    return project.includes(buildFile)
+      ? []
+      : [
+          {
+            product,
+            buildFile,
+            dependency: dependency.exec(lines[index]!)![1]!,
+          },
+        ];
+  });
+  if (added.length === 0) return project;
+  lines.splice(
+    lines.indexOf('/* End PBXBuildFile section */'),
+    0,
+    ...added.map(
+      ({ product, buildFile, dependency }) =>
+        `\t\t${buildFile} /* ${product} in Embed Frameworks */ = {isa = PBXBuildFile; productRef = ${dependency} /* ${product} */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };`,
+    ),
+  );
+  const phase = lines.findIndex(
+    (line) =>
+      line.trim() ===
+      `${TEMPLATE_IDS.embedFrameworksPhase} /* Embed Frameworks */ = {`,
+  );
+  const files = lines.findIndex(
+    (line, index) => index > phase && line.trim() === ');',
+  );
+  lines.splice(
+    files,
+    0,
+    ...added.map(
+      ({ product, buildFile }) =>
+        `\t\t\t\t${buildFile} /* ${product} in Embed Frameworks */,`,
+    ),
+  );
+  return lines.join('\n');
 };
 
 /** The app's entitlements, from the project folder (see xcconfig). */
@@ -1561,6 +1690,7 @@ const TEMPLATE_IDS = {
   appTarget: 'FAC36A2364C8DD5EE47C8F83',
   xcconfig: '33520879069FA35A78AACE2A',
   frameworksPhase: '5AA9C02D0658383168B86040',
+  embedFrameworksPhase: '60782C70CAE3611E1ABED20A',
 } as const;
 
 /**

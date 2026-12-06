@@ -56,7 +56,10 @@ import {
   withSwiftPackages,
   withoutFrameworks,
   checkResolvedPackages,
+  dynamicProducts,
   IOS_PACKAGE_RESOLVED,
+  type SwiftPackageManifest,
+  withEmbeddedProducts,
   xcconfig,
 } from './project.ts';
 
@@ -1971,6 +1974,77 @@ describe('withSwiftPackages', () => {
   });
 });
 
+describe('the dynamic products of Swift packages', () => {
+  const template = readFileSync(
+    path.join(TEMPLATES_DIR, 'ios/App.xcodeproj/project.pbxproj'),
+    'utf8',
+  );
+  const project = withSwiftPackages(template, [
+    {
+      url: 'https://github.com/example/Net',
+      version: '5.12.2',
+      products: ['NetDynamic'],
+    },
+    {
+      url: 'https://github.com/example/Kit',
+      version: '1.0.0',
+      products: ['Kit'],
+    },
+  ]);
+  const manifests = new Map<string, SwiftPackageManifest>([
+    [
+      'Net',
+      {
+        products: [
+          { name: 'Net', type: { library: ['automatic'] } },
+          { name: 'NetDynamic', type: { library: ['dynamic'] } },
+        ],
+        targets: [{ name: 'Net', type: 'regular' }],
+      },
+    ],
+    [
+      'Kit',
+      {
+        products: [
+          { name: 'Kit', type: { library: ['static'] } },
+          { name: 'kit-tool', type: { executable: null } as never },
+        ],
+        targets: [{ name: 'Kit', type: 'regular' }],
+      },
+    ],
+  ]);
+
+  it('finds the dynamic libraries among the products the project links', () => {
+    expect(dynamicProducts(project, manifests)).toEqual(['NetDynamic']);
+    expect(dynamicProducts(template, manifests)).toEqual([]);
+  });
+
+  it('embeds each dynamic product in the app, signed, once', () => {
+    const embedded = withEmbeddedProducts(project, ['NetDynamic']);
+    const buildFile = embedded.match(
+      /\t\t([0-9A-F]{24}) \/\* NetDynamic in Embed Frameworks \*\/ = \{isa = PBXBuildFile; productRef = ([0-9A-F]{24}) \/\* NetDynamic \*\/; settings = \{ATTRIBUTES = \(CodeSignOnCopy, \); \}; \};/,
+    );
+    expect(buildFile).not.toBeNull();
+    // The product the app links, in the Embed Frameworks phase.
+    expect(project).toContain(`\t\t${buildFile![2]} /* NetDynamic */ = {`);
+    const phase = embedded.slice(
+      embedded.indexOf('/* Embed Frameworks */ = {'),
+    );
+    expect(phase.slice(0, phase.indexOf(');'))).toContain(
+      `${buildFile![1]} /* NetDynamic in Embed Frameworks */,`,
+    );
+    expect(embedded).not.toContain('Kit in Embed Frameworks');
+    expect(withEmbeddedProducts(embedded, ['NetDynamic'])).toBe(embedded);
+    expect(withEmbeddedProducts(project, [])).toBe(project);
+  });
+
+  it("fails for a product the project doesn't link", () => {
+    expect(() => withEmbeddedProducts(project, ['Other'])).toThrow(
+      'The project links no Swift package product Other.',
+    );
+  });
+});
+
 describe('checkResolvedPackages', () => {
   let dir: string;
   beforeEach(() => {
@@ -2006,6 +2080,46 @@ describe('checkResolvedPackages', () => {
     ]);
     expect(() => checkResolvedPackages(dir)).toThrow(
       "A plugin's Swift package depends on SDWebImage (SwiftPM picked 5.21.7), which the app has already, as the shell's XCFramework.",
+    );
+  });
+
+  it("refuses a fork of one of the shell's libraries, by the module it builds", () => {
+    resolved([
+      { identity: 'my-sdwebimage', state: { version: '5.0.0' } },
+      { identity: 'kit', state: { version: '1.0.0' } },
+    ]);
+    const manifest = (targets: SwiftPackageManifest['targets']) => ({
+      products: [],
+      targets,
+    });
+    // Its tests don't count: they're no module the app builds.
+    expect(() =>
+      checkResolvedPackages(
+        dir,
+        new Map([
+          [
+            'Kit',
+            manifest([
+              { name: 'Kit', type: 'regular' },
+              { name: 'SDWebImage', type: 'test' },
+            ]),
+          ],
+        ]),
+      ),
+    ).not.toThrow();
+    expect(() =>
+      checkResolvedPackages(
+        dir,
+        new Map([
+          ['Kit', manifest([{ name: 'Kit', type: 'regular' }])],
+          [
+            'my-SDWebImage',
+            manifest([{ name: 'SDWebImage', type: 'regular' }]),
+          ],
+        ]),
+      ),
+    ).toThrow(
+      "A plugin's Swift package brings the Swift package my-SDWebImage, which builds a module named SDWebImage. The app has SDWebImage already, as the shell's XCFramework",
     );
   });
 

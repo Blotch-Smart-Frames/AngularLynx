@@ -212,11 +212,13 @@ describe('runFlows after a device fault', () => {
   let options: FlowRunOptions;
   let recover: ReturnType<typeof vi.fn<() => Promise<void>>>;
   let appLog: string;
+  let appLogLive: boolean;
 
   beforeEach(() => {
     recover = vi.fn(async () => {});
     outputDir = mkdtempSync(path.join(tmpdir(), 'maestro-output-'));
     appLog = '';
+    appLogLive = true;
     options = {
       device: '71778C17-57BD-4191-8B57-B2666A8CC0BA',
       appId: 'com.example.app',
@@ -230,6 +232,7 @@ describe('runFlows after a device fault', () => {
       logFile: path.join(outputDir, 'commands.log'),
       screenshot: async () => {},
       appLog: () => appLog,
+      appLogLive: () => appLogLive,
       recover,
       deviceOff: async () => false,
     };
@@ -380,38 +383,43 @@ describe('runFlows after a device fault', () => {
     expect(recover).toHaveBeenCalledOnce();
   });
 
-  it('runs a flow again without a restart when the app it launched never logged', async () => {
-    appLog =
-      '2026-12-05 21:22:38.316303+0000 0xd2bd     Activity    0x445de              16569  0    myapp: (UIKitCore) send gesture actions';
-    maestro
-      .mockImplementationOnce(
-        session(
-          1,
-          '2026-12-05_212018',
-          app,
-          '[Failed] app (28s) (Assertion is false: "Count: 0" is visible)',
-          {
-            commands: [
-              {
-                command: { launchAppCommand: {} },
-                metadata: {
-                  status: 'COMPLETED',
-                  timestamp: Date.parse('2026-12-05T21:22:39.521Z'),
-                  duration: 5_306,
-                },
-              },
-              {
-                command: { assertConditionCommand: {} },
-                metadata: {
-                  status: 'FAILED',
-                  timestamp: Date.parse('2026-12-05T21:22:44.913Z'),
-                  duration: 20_751,
-                },
-              },
-            ],
+  /**
+   * store-review.yaml's session on run 47569472493 (#1242, issue #1249), as
+   * app.yaml: the launch the simulator never ran, and the wait that failed.
+   */
+  const silent = session(
+    1,
+    '2026-12-05_212018',
+    app,
+    '[Failed] app (28s) (Assertion is false: "Count: 0" is visible)',
+    {
+      commands: [
+        {
+          command: { launchAppCommand: {} },
+          metadata: {
+            status: 'COMPLETED',
+            timestamp: Date.parse('2026-12-05T21:22:39.521Z'),
+            duration: 5_306,
           },
-        ),
-      )
+        },
+        {
+          command: { assertConditionCommand: {} },
+          metadata: {
+            status: 'FAILED',
+            timestamp: Date.parse('2026-12-05T21:22:44.913Z'),
+            duration: 20_751,
+          },
+        },
+      ],
+    },
+  );
+  const beforeLaunch =
+    '2026-12-05 21:22:38.316303+0000 0xd2bd     Activity    0x445de              16569  0    myapp: (UIKitCore) send gesture actions';
+
+  it('runs a flow again without a restart when the app it launched never logged', async () => {
+    appLog = beforeLaunch;
+    maestro
+      .mockImplementationOnce(silent)
       .mockImplementationOnce(
         session(2, '2026-12-05_213000', app, '[Passed] app (16s)'),
       );
@@ -420,5 +428,42 @@ describe('runFlows after a device fault', () => {
 
     expect(outcomes.get(app)).toEqual({ status: 'passed' });
     expect(recover).not.toHaveBeenCalled();
+  });
+
+  it("doesn't take the app's silence for a launch that never ran once the log's stream has stopped", async () => {
+    appLog = beforeLaunch;
+    appLogLive = false;
+    maestro.mockImplementationOnce(silent);
+
+    const outcomes = await runFlows([app], options);
+
+    expect(maestro).toHaveBeenCalledOnce();
+    expect(outcomes.get(app)).toEqual({
+      status: 'failed',
+      reason: 'Assertion is false: "Count: 0" is visible',
+    });
+  });
+
+  it('runs the flows Maestro never reported on in the new session, with the one it lost the device in', async () => {
+    const http: Flow = { file: 'http.yaml', description: 'fetches' };
+    maestro.mockImplementationOnce(lost(1, '2026-12-05_185351'));
+    maestro.mockImplementationOnce(
+      session(
+        2,
+        '2026-12-05_190500',
+        webview,
+        '[Passed] webview (27s)\n[Passed] http (3s)',
+      ),
+    );
+
+    const outcomes = await runFlows([webview, http], options);
+
+    expect(sessions()).toEqual([
+      ['webview.yaml', 'http.yaml'],
+      ['webview.yaml', 'http.yaml'],
+    ]);
+    expect(outcomes.get(webview)).toEqual({ status: 'passed' });
+    expect(outcomes.get(http)).toEqual({ status: 'passed' });
+    expect(recover).toHaveBeenCalledOnce();
   });
 });

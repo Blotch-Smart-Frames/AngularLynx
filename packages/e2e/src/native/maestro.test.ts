@@ -729,6 +729,20 @@ describe('silentLaunch', () => {
     expect(silentLaunch(outputDir, storeReview, log)).toBeUndefined();
   });
 
+  it("counts the new process's lines from the launch's start, before Maestro reports it done", () => {
+    ran();
+    const log = [before, app('21:22:42.000000', '17419'), after].join('\n');
+    expect(silentLaunch(outputDir, storeReview, log)).toBeUndefined();
+  });
+
+  it("doesn't count the lines the replaced app logged as the launch closed it", () => {
+    ran();
+    const log = [before, app('21:22:40.000000'), after].join('\n');
+    expect(silentLaunch(outputDir, storeReview, log)).toBe(
+      "the app's process logged nothing for 21s after the simulator launched it",
+    );
+  });
+
   it('finds nothing when the command failed less than 15s after the launch', () => {
     ran('FAILED', 5_000);
     expect(

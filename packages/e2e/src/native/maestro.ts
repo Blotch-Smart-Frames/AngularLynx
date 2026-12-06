@@ -1291,6 +1291,12 @@ export type FlowRunOptions = {
    */
   readonly appLog?: () => string;
   /**
+   * Whether {@link appLog}'s stream still runs. {@link silentLaunch} reads the
+   * app's silence as a launch the simulator never ran only while it does: a
+   * stream that stopped leaves its earlier lines, and then logs nothing.
+   */
+  readonly appLogLive?: () => boolean;
+  /**
    * Brings the device back after Maestro lost it (see
    * {@link DEVICE_LOST_RETRIES}), or after a device fault that lasts until
    * it restarts (see {@link DeviceFault}), before the flows that failed run
@@ -1813,9 +1819,13 @@ const SILENT_LAUNCH_SECONDS = 15;
  * #1041 saw the same blank, silent launch.
  *
  * An app that breaks on launch logs as it does (UIKit's setup, Lynx's errors),
- * so silence says the simulator never ran it. The log has to have lines from
- * before the launch, so a log stream that stopped can't look like a silent
- * app.
+ * so silence says the simulator never ran it. A line counts from the launch's
+ * start when a process that hadn't logged before it wrote it (the new app,
+ * which can log before Maestro reports the launch done), and from the
+ * launch's end from any process. The log has to have lines from before the
+ * launch, and runFlows asks only while the log's stream still runs
+ * ({@link RunFlowsOptions.appLogLive}), so a stream that stopped can't look
+ * like a silent app.
  */
 export const silentLaunch = (
   outputDir: string,
@@ -1823,39 +1833,56 @@ export const silentLaunch = (
   appLog: string,
 ): string | undefined => {
   const commands = flowCommands(outputDir, flow) ?? [];
-  const ends = (status: string, name?: string) =>
+  const spans = (status: string, name?: string) =>
     commands.flatMap(({ command, metadata }) =>
       metadata?.status === status &&
       metadata.timestamp !== undefined &&
       (name === undefined || command?.[name] !== undefined)
-        ? [metadata.timestamp + (metadata.duration ?? 0)]
+        ? [
+            {
+              start: metadata.timestamp,
+              end: metadata.timestamp + (metadata.duration ?? 0),
+            },
+          ]
         : [],
     );
-  const gaveUp = Math.max(...ends('FAILED'));
-  const launched = Math.max(
-    ...ends('COMPLETED', 'launchAppCommand').filter((end) => end <= gaveUp),
-  );
+  const gaveUp = Math.max(...spans('FAILED').map(({ end }) => end));
+  const launch = spans('COMPLETED', 'launchAppCommand')
+    .filter(({ end }) => end <= gaveUp)
+    .reduce<{ start: number; end: number } | undefined>(
+      (last, span) => (last === undefined || span.end > last.end ? span : last),
+      undefined,
+    );
   if (
     !Number.isFinite(gaveUp) ||
-    !Number.isFinite(launched) ||
-    gaveUp - launched < SILENT_LAUNCH_SECONDS * 1000
+    launch === undefined ||
+    gaveUp - launch.end < SILENT_LAUNCH_SECONDS * 1000
   ) {
     return undefined;
   }
+  // The processes that logged before the launch: the app the launch replaced.
+  const earlier = new Set<string>();
   let logging = false;
   for (const line of appLog.split('\n')) {
     const time = logLineTime(line);
     if (time === undefined) {
       continue;
     }
-    if (time < launched) {
+    // log stream's columns: date, time, thread, type, activity, then the pid.
+    const pid = line.split(/\s+/)[5] ?? '';
+    if (time < launch.start) {
       logging = true;
+      earlier.add(pid);
+    } else if (time < launch.end) {
+      if (!earlier.has(pid)) {
+        return undefined;
+      }
     } else if (time <= gaveUp) {
       return undefined;
     }
   }
   return logging
-    ? `the app's process logged nothing for ${Math.round((gaveUp - launched) / 1000)}s after the simulator launched it`
+    ? `the app's process logged nothing for ${Math.round((gaveUp - launch.end) / 1000)}s after the simulator launched it`
     : undefined;
 };
 
@@ -2125,8 +2152,9 @@ export const runFlows = async (
                 flowWindow(options.outputDir, flow),
                 flowSystemLog(options.outputDir, flow),
               ) ??
-              (options.appLog &&
-                silentLaunch(options.outputDir, flow, options.appLog())) ??
+              (options.appLog && options.appLogLive?.() === true
+                ? silentLaunch(options.outputDir, flow, options.appLog())
+                : undefined) ??
               driverMissedApp(options.outputDir, flow, options.appId));
         if (fault) {
           const reason = typeof fault === 'string' ? fault : fault.reason;
@@ -2178,6 +2206,11 @@ export const runFlows = async (
     const names = unfinished.map((flow) => `native/${flow.file}`).join(', ');
     const [first] = unfinished as [Flow, ...Flow[]];
     if (restartOff) {
+      continue;
+    }
+    // The device is back (recover above) and these flows never reached it, so
+    // they run in the new session with the ones Maestro lost.
+    if (deviceLost && deviceFaulted.length > 0) {
       continue;
     }
     let reason: (flow: Flow) => string;

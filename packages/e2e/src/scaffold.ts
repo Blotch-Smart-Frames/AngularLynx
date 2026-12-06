@@ -1685,8 +1685,10 @@ const addStoreReview = (appDir: string) => {
 /**
  * Turns on angular.json's `calendar`, so the native builds keep the calendar
  * module, which only a build shows still compiles. native/calendar.yaml opens
- * the event editor. compile-features.ts builds the shells without it, as most
- * apps get them.
+ * the event editor. Both calendar permissions too, so the builds keep all of
+ * the module's access code (issue #975), which calendar-events.yaml reads and
+ * saves events with. compile-features.ts builds the shells without them, as
+ * most apps get them.
  */
 const addCalendar = (appDir: string) => {
   step('Layer 2: add events to the calendar, for the native builds');
@@ -1704,6 +1706,11 @@ const addCalendar = (appDir: string) => {
     "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addCalendar() in packages/e2e/src/scaffold.ts.",
   );
   options['calendar'] = true;
+  options['permissions'] = {
+    ...(options['permissions'] as Record<string, string> | undefined),
+    calendar: 'E2E reads your calendar to check the booking',
+    calendarWriteOnly: 'E2E saves its tickets to your calendar',
+  };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 

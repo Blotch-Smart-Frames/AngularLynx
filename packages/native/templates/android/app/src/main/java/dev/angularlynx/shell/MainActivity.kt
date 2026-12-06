@@ -374,7 +374,9 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         calendarEditorClosed = null
         done(result.resultCode)
     }
-    private val calendarHost = object : CalendarModule.Host {
+    // It lends the module the permission prompt too, which LynxCalendar's
+    // calendar access asks with.
+    private val calendarHost = object : CalendarModule.Host, PermissionHost by permissionHost {
         override fun openCalendarEditor(intent: Intent, done: (Int) -> Unit): Boolean {
             if (calendarEditorClosed != null) return false
             // Throws ActivityNotFoundException before anything is kept, so a

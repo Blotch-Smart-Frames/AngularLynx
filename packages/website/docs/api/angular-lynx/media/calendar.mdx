@@ -143,7 +143,7 @@ export class FreeSlots {
 
 - **`permission` says what the app may do**, and reading it never asks. Show a way to Settings when it's `denied`: the phone won't ask again.
 - **Ask at a moment of your choosing** with `requestPermission()`, such as after a screen that says what the app does with the calendar.
-- **`saveEvent()` always adds a new event,** in the calendar the phone saves new events to. Keep the id it resolves with to find the event in `events()` later.
+- **`saveEvent()` always adds a new event,** in a calendar the app doesn't choose: [`saveEvent(event)`](#saveeventevent) says which on each platform. Keep the id it resolves with to find the event in `events()` later.
 
 ## API
 
@@ -211,7 +211,7 @@ It throws a `TypeError` for an invalid `Date`, or an end before the start. It re
 
 ### `saveEvent(event)`
 
-Saves `event` in the calendar the phone saves new events to, without the editor, and resolves with its id. Asks for access first: write-only, where the app has `permissions.calendarWriteOnly`, full otherwise. On iOS that's the calendar the person chose for new events. Android's calendar provider has no default calendar to read, so there it's the first calendar the calendar app shows that the person can add to, a primary one first, then the one with the lowest id; a calendar app's own choice of default doesn't count.
+Saves `event` without the editor, and resolves with its id. Asks for access first: write-only, where the app has `permissions.calendarWriteOnly`, full otherwise. On iOS it saves in the calendar the person chose for new events. Android's calendar provider has no default calendar to read, so there it's the first calendar the calendar app shows that the person can add to, a primary one first, then the one with the lowest id; a calendar app's own choice of default doesn't count.
 
 It throws a `TypeError` for an event `addEvent()` would refuse. It rejects with `permission-denied` when the person refuses, `unavailable` in an app without either calendar permission, and `failed` when the phone has no calendar to save to.
 

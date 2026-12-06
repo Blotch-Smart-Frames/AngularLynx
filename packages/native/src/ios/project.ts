@@ -682,9 +682,13 @@ export const withoutFrameworks = (
       throw new Error(`The project has no ${name} to leave out.`);
     }
   }
+  // Only the shell's own objects, which Xcode names in a comment that starts
+  // with the framework ("/* libEGL.xcframework in Frameworks */"): a plugin's
+  // Swift package names its repository and products in quotes, and its URL
+  // could hold the same text.
   return project
     .split('\n')
-    .filter((line) => !names.some((name) => line.includes(name)))
+    .filter((line) => !names.some((name) => line.includes(`/* ${name}`)))
     .join('\n');
 };
 

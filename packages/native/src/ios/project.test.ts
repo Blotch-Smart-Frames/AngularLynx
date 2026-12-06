@@ -1892,6 +1892,28 @@ describe('withoutFrameworks', () => {
       'The project has no libEGL.xcframework to leave out.',
     );
   });
+
+  it("keeps a plugin's Swift package whose URL holds a framework's name", () => {
+    const template = readFileSync(
+      path.join(TEMPLATES_DIR, 'ios/App.xcodeproj/project.pbxproj'),
+      'utf8',
+    );
+    const tools = {
+      url: 'https://example.com/libEGL.xcframework-tools.git',
+      version: '1.0.0',
+      products: ['Tools'],
+    };
+    const project = withoutFrameworks(withSwiftPackages(template, [tools]), [
+      'libEGL',
+      'libGLESv2',
+    ]);
+    expect(project).not.toContain('/* libEGL.xcframework');
+    expect(project).toBe(
+      withSwiftPackages(withoutFrameworks(template, ['libEGL', 'libGLESv2']), [
+        tools,
+      ]),
+    );
+  });
 });
 
 describe('withSwiftPackages', () => {

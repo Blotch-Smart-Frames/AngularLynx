@@ -250,6 +250,10 @@ The name Objective-C gives a method, which Swift writes as `#selector(greet(_:))
 
 The object Lynx lays an element out with, beside its native view. An element whose size comes from its content, such as an `<input>` or an overlay's screen, has a shadow node that measures it. [Native plugins](/guide/native-plugins/) can't add one yet.
 
+### Swift package
+
+A Swift library shared as a Git repository, whose `Package.swift` names the libraries it offers (its products) and the packages it needs. Xcode fetches and builds it, as npm installs a JavaScript package. A [native plugin](/guide/native-plugins/) lists the ones its Swift uses in `ios.packages`. See [Use a Swift package on iOS](/guide/native-plugins/#use-a-swift-package-on-ios).
+
 ### URLSession
 
 Apple's API for HTTP requests. Lynx's iOS HTTP service, behind `fetch()` and `HttpClient`, uses it: it sends and stores the app's cookies, goes through the proxy the device's settings give, and follows [App Transport Security](#app-transport-security).
@@ -260,4 +264,4 @@ An iOS object (`UIViewController`) that owns a screen's views and presents other
 
 ### XCFramework
 
-A library built ahead of time for each Apple platform it runs on (iPhone, the Simulator), in one folder an Xcode project links. The shell links Lynx and the libraries it needs as XCFrameworks, which `ng build --platform ios` downloads once per Lynx version, rather than building them from source. A Swift package your plugin lists can't bring a second copy of one. See [Use a Swift package on iOS](/guide/native-plugins/#use-a-swift-package-on-ios).
+A library built ahead of time for each Apple platform it runs on (iPhone, the Simulator), in one folder an Xcode project links. The shell links Lynx and the libraries it needs as XCFrameworks, which `ng build --platform ios` downloads once per Lynx version, rather than building them from source. A [Swift package](#swift-package) your plugin lists can't bring a second copy of one. See [Use a Swift package on iOS](/guide/native-plugins/#use-a-swift-package-on-ios).

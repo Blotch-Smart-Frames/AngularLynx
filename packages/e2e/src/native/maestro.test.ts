@@ -743,6 +743,30 @@ describe('silentLaunch', () => {
     );
   });
 
+  it('finds nothing after a launch that brings back the running process, as app-state.yaml does', () => {
+    saveCommands(outputDir, storeReview.file, [
+      {
+        command: { launchAppCommand: { stopApp: false } },
+        metadata: {
+          status: 'COMPLETED',
+          timestamp: Date.parse('2026-12-05T21:22:39.521Z'),
+          duration: 5_306,
+        },
+      },
+      {
+        command: { assertConditionCommand: {} },
+        metadata: {
+          status: 'FAILED',
+          timestamp: Date.parse('2026-12-05T21:22:44.913Z'),
+          duration: 20_751,
+        },
+      },
+    ]);
+    expect(
+      silentLaunch(outputDir, storeReview, [before, after].join('\n')),
+    ).toBeUndefined();
+  });
+
   it('finds nothing when the command failed less than 15s after the launch', () => {
     ran('FAILED', 5_000);
     expect(

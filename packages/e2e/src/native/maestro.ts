@@ -1825,7 +1825,9 @@ const SILENT_LAUNCH_SECONDS = 15;
  * launch's end from any process. The log has to have lines from before the
  * launch, and runFlows asks only while the log's stream still runs
  * ({@link RunFlowsOptions.appLogLive}), so a stream that stopped can't look
- * like a silent app.
+ * like a silent app. A launch with `stopApp: false` (app-state.yaml's)
+ * brings back the process that was running rather than starting one, so
+ * silence after it says nothing about the simulator, and it finds nothing.
  */
 export const silentLaunch = (
   outputDir: string,
@@ -1842,6 +1844,9 @@ export const silentLaunch = (
             {
               start: metadata.timestamp,
               end: metadata.timestamp + (metadata.duration ?? 0),
+              resumes:
+                (command?.[name ?? ''] as { stopApp?: boolean } | undefined)
+                  ?.stopApp === false,
             },
           ]
         : [],
@@ -1849,13 +1854,14 @@ export const silentLaunch = (
   const gaveUp = Math.max(...spans('FAILED').map(({ end }) => end));
   const launch = spans('COMPLETED', 'launchAppCommand')
     .filter(({ end }) => end <= gaveUp)
-    .reduce<{ start: number; end: number } | undefined>(
+    .reduce<{ start: number; end: number; resumes: boolean } | undefined>(
       (last, span) => (last === undefined || span.end > last.end ? span : last),
       undefined,
     );
   if (
     !Number.isFinite(gaveUp) ||
     launch === undefined ||
+    launch.resumes ||
     gaveUp - launch.end < SILENT_LAUNCH_SECONDS * 1000
   ) {
     return undefined;
@@ -2138,7 +2144,15 @@ export const runFlows = async (
       // ends before the flow runs again.)
       const retries = deviceFaultRetries.get(flow) ?? 0;
       const allowed = flow.deviceFaultRetries ?? DEVICE_FAULT_RETRIES;
-      if (outcome.status === 'failed' && retries < allowed) {
+      // A flow Maestro lost the device in, once DEVICE_LOST_RETRIES is spent,
+      // doesn't run again on the strength of a check of its log, which says
+      // nothing about a session that never reached the app: that would be a
+      // way around the limit. A simulator that shut down still restarts it.
+      if (
+        outcome.status === 'failed' &&
+        retries < allowed &&
+        (!lostIn.has(flow) || restartOff)
+      ) {
         const fault = restartOff
           ? 'the simulator shut down in that session'
           : deviceLost

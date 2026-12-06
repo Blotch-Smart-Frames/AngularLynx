@@ -351,6 +351,19 @@ describe('runFlows after a device fault', () => {
     });
   });
 
+  it("doesn't run a flow again on its own check once Maestro has lost the device as often as runFlows allows", async () => {
+    maestro
+      .mockImplementationOnce(lost(1, '2026-12-05_185351'))
+      .mockImplementationOnce(lost(2, '2026-12-05_190500'));
+
+    const outcomes = await runFlows([webview], options);
+
+    // webview's own check would have run it again in a third session.
+    expect(maestro).toHaveBeenCalledTimes(2);
+    expect(outcomes.get(webview)).toMatchObject({ status: 'failed' });
+    expect(recover).toHaveBeenCalledOnce();
+  });
+
   it('restarts the simulator before app-settings.yaml runs again when Settings never got a process', async () => {
     const appSettings = FLOWS.find(({ file }) => file === 'app-settings.yaml')!;
     maestro

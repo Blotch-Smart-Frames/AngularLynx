@@ -1896,7 +1896,7 @@ describe('withoutFrameworks', () => {
     );
   });
 
-  it("keeps a plugin's Swift package whose URL holds a framework's name", () => {
+  it("keeps a plugin's Swift package whose URL or product holds a framework's name", () => {
     const template = readFileSync(
       path.join(TEMPLATES_DIR, 'ios/App.xcodeproj/project.pbxproj'),
       'utf8',
@@ -1904,13 +1904,15 @@ describe('withoutFrameworks', () => {
     const tools = {
       url: 'https://example.com/libEGL.xcframework-tools.git',
       version: '1.0.0',
-      products: ['Tools'],
+      products: ['libEGL.xcframework-tools'],
     };
     const project = withoutFrameworks(withSwiftPackages(template, [tools]), [
       'libEGL',
       'libGLESv2',
     ]);
-    expect(project).not.toContain('/* libEGL.xcframework');
+    expect(project).not.toContain('path = libEGL.xcframework;');
+    expect(project).not.toContain('/* libEGL.xcframework in ');
+    expect(project).toContain('productName = "libEGL.xcframework-tools";');
     expect(project).toBe(
       withSwiftPackages(withoutFrameworks(template, ['libEGL', 'libGLESv2']), [
         tools,

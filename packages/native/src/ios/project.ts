@@ -676,20 +676,38 @@ export const withoutFrameworks = (
   project: string,
   frameworks: readonly string[],
 ): string => {
-  const names = frameworks.map((name) => `${name}.xcframework`);
-  // A renamed framework would otherwise stay in every app unnoticed.
-  for (const name of names) {
-    if (!project.includes(name)) {
-      throw new Error(`The project has no ${name} to leave out.`);
+  // The shell's objects for each framework, by their IDs: its file
+  // reference, and the build files that link and embed it. A plugin's Swift
+  // package can hold a framework's name in its URL or a product's name, so
+  // matching the text would take its lines too; its objects never use these
+  // IDs.
+  const ids = frameworks.flatMap((framework) => {
+    const name = `${framework}.xcframework`.replaceAll('.', '\\.');
+    const reference = new RegExp(
+      `^\\t\\t([0-9A-F]{24}) /\\* ${name} \\*/ = \\{isa = PBXFileReference;`,
+      'm',
+    ).exec(project)?.[1];
+    // A renamed framework would otherwise stay in every app unnoticed.
+    if (reference === undefined) {
+      throw new Error(
+        `The project has no ${framework}.xcframework to leave out.`,
+      );
     }
-  }
-  // Only the shell's own objects, which Xcode names in a comment that starts
-  // with the framework ("/* libEGL.xcframework in Frameworks */"): a plugin's
-  // Swift package names its repository and products in quotes, and its URL
-  // could hold the same text.
+    return [
+      reference,
+      ...[
+        ...project.matchAll(
+          new RegExp(
+            `^\\t\\t([0-9A-F]{24}) /\\* [^*]+ \\*/ = \\{isa = PBXBuildFile; fileRef = ${reference} `,
+            'gm',
+          ),
+        ),
+      ].map(([, buildFile]) => buildFile!),
+    ];
+  });
   return project
     .split('\n')
-    .filter((line) => !names.some((name) => line.includes(`/* ${name}`)))
+    .filter((line) => !ids.some((id) => line.includes(id)))
     .join('\n');
 };
 

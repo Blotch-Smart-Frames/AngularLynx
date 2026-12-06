@@ -387,6 +387,11 @@ type SystemApp = {
   /** Whose process it is, for the message: "Settings'". */
   readonly whose: string;
   readonly bundleId: string;
+  /**
+   * What RunningBoard calls it: `app` for an app, `osservice` for a system
+   * service with a UI, as the share sheet's. Defaults to `app`.
+   */
+  readonly kind?: 'app' | 'osservice';
 };
 
 /** Settings, which the app opens on its own page (openAppSettings()). */
@@ -402,6 +407,13 @@ const SETTINGS: SystemApp = {
 const CONTACTS_SHARE_SHEET: SystemApp = {
   whose: "the contacts share sheet's",
   bundleId: 'com.apple.ContactsUI.LimitedAccessPromptView',
+};
+
+/** The share sheet LynxShare.share() shows, a system service of its own. */
+const SHARE_SHEET: SystemApp = {
+  whose: "the share sheet's",
+  bundleId: 'com.apple.sharinguiservice',
+  kind: 'osservice',
 };
 
 /**
@@ -424,14 +436,17 @@ const CONTACTS_SHARE_SHEET: SystemApp = {
  * RunningBoard created the job at 14:37:05 and no line named a Settings
  * process for the rest of the flow, a minute later. The contacts share sheet
  * started 62s late on the runs in #1212, and on run 47575288191 (#1243, issue
- * #1251) never: no process 97s after its job. Whether it would start in a new
+ * #1251) never: no process 97s after its job. The share sheet's service got
+ * its process 0.05s after its job on run 47572468365 (#1242), and none in the
+ * 21s share-target.yaml then waited on run 47583904854 (#1243, issue #1253).
+ * Whether it would start in a new
  * session on the same boot isn't known, so that case restarts the simulator,
  * as {@link unansweredPhotoSave} does for a daemon that stays stuck.
  */
 const slowSystemAppLaunch = (app: SystemApp): DeviceFaultCheck => {
-  const id = app.bundleId.replaceAll('.', '\\.');
-  const job = new RegExp(`Creating and launching job for: app<${id}\\b`);
-  const started = new RegExp(`\\bapp<${id}>:\\d+`);
+  const id = `${app.kind ?? 'app'}<${app.bundleId.replaceAll('.', '\\.')}`;
+  const job = new RegExp(`Creating and launching job for: ${id}\\b`);
+  const started = new RegExp(`\\b${id}>:\\d+`);
   return (_appLog, _ran, systemLog = '') => {
     let asked: number | undefined;
     let last: number | undefined;
@@ -468,6 +483,7 @@ const slowSystemAppLaunch = (app: SystemApp): DeviceFaultCheck => {
 export const slowSettingsLaunch = slowSystemAppLaunch(SETTINGS);
 export const slowContactsShareSheetLaunch =
   slowSystemAppLaunch(CONTACTS_SHARE_SHEET);
+export const slowShareSheetLaunch = slowSystemAppLaunch(SHARE_SHEET);
 
 /**
  * A Metal compiler the simulator hadn't started this long after the app
@@ -1065,6 +1081,8 @@ export const FLOWS: readonly Flow[] = [
     // Only the app's own builds have the share target: the harness turns on
     // angular.json's `shareTarget`. Lynx Explorer is in no share sheet.
     only: { host: 'shell' },
+    // The share sheet's service once never started (issue #1253).
+    deviceFault: slowShareSheetLaunch,
   },
 ];
 

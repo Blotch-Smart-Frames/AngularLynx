@@ -19,6 +19,7 @@ import {
   slowContactsPickerLaunch,
   slowContactsShareSheetLaunch,
   slowSettingsLaunch,
+  slowShareSheetLaunch,
   splitIntoShards,
   withoutAndroidSdk,
 } from './maestro.ts';
@@ -607,6 +608,46 @@ describe('slowContactsShareSheetLaunch', () => {
       last,
     ].join('\n');
     expect(slowContactsShareSheetLaunch('', undefined, log)).toBeUndefined();
+  });
+});
+
+describe('slowShareSheetLaunch', () => {
+  /**
+   * Lines from Maestro's device-simulator.log for share-target.yaml on run
+   * 47583904854 (#1243, issue #1253), with their messages cut short: the
+   * share sheet service's job, and the log's last line, 21s later, with no
+   * process for it in between.
+   */
+  const job =
+    '2026-12-06 00:00:40.160467+0000  localhost runningboardd[22622]: (RunningBoard) [com.apple.runningboard:job] Creating and launching job for: osservice<com.apple.sharinguiservice>';
+  const last =
+    '2026-12-06 00:01:00.879000+0000  localhost SpringBoard[22619]: (XCTAutomationSupport) [com.apple.dt.xctest:Default] AX element pid: 22619';
+
+  it("finds nothing within the 30s that would mean the simulator stalled, as that run's 21s", () => {
+    expect(
+      slowShareSheetLaunch('', undefined, [job, last].join('\n')),
+    ).toBeUndefined();
+  });
+
+  it('asks for a restart when the service still had no process a minute after its job', () => {
+    const minuteLater =
+      '2026-12-06 00:01:41.000000+0000  localhost SpringBoard[22619]: (XCTAutomationSupport) [com.apple.dt.xctest:Default] AX element pid: 22619';
+    expect(
+      slowShareSheetLaunch('', undefined, [job, minuteLater].join('\n')),
+    ).toEqual({
+      reason:
+        "the simulator hadn't started the share sheet's process 61s after it was asked for",
+      restart: true,
+    });
+  });
+
+  it('finds nothing when the service started at once, as on run 47572468365', () => {
+    const log = [
+      job,
+      '2026-12-06 00:00:40.213000+0000  localhost runningboardd[22622]: (RunningBoard) [com.apple.runningboard:process] [osservice<com.apple.sharinguiservice>:54410] Bootstrap success!',
+      last,
+    ].join('\n');
+    expect(slowShareSheetLaunch('', undefined, log)).toBeUndefined();
   });
 });
 

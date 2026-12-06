@@ -20,12 +20,17 @@ appId: ${APP_ID}
       platform: iOS
     commands:
       # The activation rule lists the app: its cell in the sheet's row of
-      # apps, named for the app.
+      # apps, named for the app. The sheet runs in a system service that
+      # starts in a twentieth of a second, and on a busy runner sometimes not
+      # in the 20 seconds this waited (issue #1253): a minute, as
+      # app-settings.yaml waits for Settings, and when it still hasn't
+      # started, the harness runs the flow again on a restarted simulator
+      # (slowShareSheetLaunch in src/native/maestro.ts).
       - extendedWaitUntil:
           visible:
             id: shareCell
             text: my-app
-          timeout: 20000
+          timeout: 60000
       # The cell is there before the sheet has finished sliding in: wait for
       # it, so the screenshot shows the row and the tap lands where it ends.
       - waitForAnimationToEnd

@@ -205,13 +205,13 @@ Asks for `access`, `full` or `writeOnly`, if the person hasn't answered, and res
 
 ### `events(range)`
 
-Reads the events between `range.start` and `range.end` (`Date`s): each that ends after the start and starts before the end, every occurrence of a repeating one, from all the person's calendars, sorted by start. Asks for full access first.
+Reads the events between `range.start` and `range.end` (`Date`s): each that ends after the start and starts before the end, every occurrence of a repeating one, sorted by start: from all the person's calendars on iOS, and on Android from those the calendar app shows (a calendar the person hid there is left out). Asks for full access first.
 
 It throws a `TypeError` for an invalid `Date`, or an end before the start. It rejects with `permission-denied` when the person refuses, or allows only `writeOnly`, and with `unavailable` in an app without `permissions.calendar`.
 
 ### `saveEvent(event)`
 
-Saves `event` in the calendar the phone saves new events to (on Android, the primary calendar the person can add to), without the editor, and resolves with its id. Asks for access first: write-only, where the app has `permissions.calendarWriteOnly`, full otherwise.
+Saves `event` in the calendar the phone saves new events to, without the editor, and resolves with its id. Asks for access first: write-only, where the app has `permissions.calendarWriteOnly`, full otherwise. On iOS that's the calendar the person chose for new events. Android's calendar provider has no default calendar to read, so there it's the first calendar the calendar app shows that the person can add to, a primary one first, then the oldest; a calendar app's own choice of default doesn't count.
 
 It throws a `TypeError` for an event `addEvent()` would refuse. It rejects with `permission-denied` when the person refuses, `unavailable` in an app without either calendar permission, and `failed` when the phone has no calendar to save to.
 

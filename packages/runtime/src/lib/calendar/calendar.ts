@@ -59,8 +59,10 @@ export type SavedCalendarEvent = CalendarEvent & {
  * What the app may do with the person's calendars:
  * - `full`: read their events and save new ones.
  * - `writeOnly`: save new events, without reading any. iOS 17 and later
- *   offer it to an app that asks for it; on Android, the app has
- *   `WRITE_CALENDAR` without `READ_CALENDAR`.
+ *   offer it to an app that asks for it. On Android it's the app's own
+ *   limit, not the phone's: Android has one prompt for the whole calendar,
+ *   so an app with only `permissions.calendarWriteOnly` holds
+ *   `READ_CALENDAR` too, but its module has no way to read events.
  * - `denied`: the person refused, or the phone doesn't let them choose (iOS
  *   under parental controls). Only Settings can change it now.
  * - `undetermined`: they haven't been asked. Android can't tell an app
@@ -689,8 +691,9 @@ export class LynxCalendar {
 
   /**
    * Reads the person's events between `range.start` and `range.end`: each
-   * that overlaps it, every occurrence of a repeating one, from all their
-   * calendars, sorted by start. Asks the person for `full` access first if
+   * that overlaps it, every occurrence of a repeating one, sorted by start.
+   * From all their calendars on iOS, and on Android from those the calendar
+   * app shows (a calendar the person hid there is left out). Asks the person for `full` access first if
    * the app doesn't have it.
    *
    * Rejects with a {@link CalendarError}: `permission-denied` when the
@@ -718,8 +721,11 @@ export class LynxCalendar {
   }
 
   /**
-   * Saves `event` in the person's default calendar for new events, without
-   * the editor, and resolves with its id. Asks the person first if the app
+   * Saves `event` without the editor, and resolves with its id: on iOS in
+   * the calendar the person chose for new events, and on Android in the
+   * first calendar the calendar app shows that they can add to, a primary
+   * one first, then the oldest: the calendar provider has no default calendar
+   * to read, so a calendar app's own choice of one doesn't count. Asks the person first if the app
    * may neither read nor save events: for `writeOnly` access when the app
    * has angular.json's `permissions.calendarWriteOnly`, `full` otherwise.
    * It always adds a new event.

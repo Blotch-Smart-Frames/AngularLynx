@@ -91,11 +91,17 @@ export {
   answerCalendarSheet,
   calendarEvents,
   failCalendarSheet,
+  savedCalendarEvents,
+  setCalendarEvents,
+  setCalendarPermission,
 } from './calendar.js';
 export type {
   CalendarSheetAnswer,
   CalendarSheetEvent,
   CalendarSheetFailure,
+  FakeCalendarEvent,
+  FakeCalendarPermission,
+  FakeSavedCalendarEvent,
 } from './calendar.js';
 export {
   addContact,

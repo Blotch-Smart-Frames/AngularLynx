@@ -1000,6 +1000,16 @@ export const FLOWS: readonly Flow[] = [
     deviceFault: slowEventEditorLaunch,
   },
   {
+    file: 'calendar-events.yaml',
+    seconds: 20,
+    description:
+      'reads the calendar and saves an event with LynxCalendar, after asking for it',
+    // Only the app's own builds have the calendar module, and its access
+    // code only with angular.json's calendar permissions, which the harness
+    // sets. Lynx Explorer answers unavailable.
+    only: { host: 'shell' },
+  },
+  {
     file: 'record-audio.yaml',
     seconds: 24,
     description:

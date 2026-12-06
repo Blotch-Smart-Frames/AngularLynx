@@ -1,0 +1,36 @@
+# Layer 6, the app's own builds: LynxCalendar's calendar access (issue #975).
+# The harness sets angular.json's `calendar`, `permissions.calendar` and
+# `permissions.calendarWriteOnly` (addCalendar in src/scaffold.ts), which keep
+# all of the calendar module's access code in the shells. The contacts page's
+# "Cal events" line (fixtures/contacts.ts) reads tomorrow's events with events(), which asks for full
+# access, saves "E2E saved" without the editor with saveEvent(), and reads
+# again to find it by the id saveEvent() resolved with. The Simulator has a
+# calendar of its own; on Android the harness adds a local one to the
+# emulator, which has none (addSampleCalendar in src/native/android.ts), and
+# revokes the app's calendar permissions so the prompt shows.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: 'Cal events: tap'
+# iOS 17 and later ask for full access with angular.json's reason ("Allow Full
+# Access"); Android's dialog says Allow. A Simulator that allowed it before
+# doesn't ask again.
+- extendedWaitUntil:
+    visible: 'Allow Full Access|Allow|Cal events: (full|writeOnly|denied|undetermined|unsupported), .+'
+    timeout: 15000
+- takeScreenshot: calendar-events-prompt
+- runFlow:
+    when:
+      visible: 'Allow Full Access|Allow'
+    commands:
+      - tapOn:
+          text: 'Allow Full Access|Allow'
+- extendedWaitUntil:
+    visible: 'Cal events: (full|writeOnly|denied|undetermined|unsupported), .+'
+    timeout: 20000
+    label: Wait for the reads and the save to answer
+- assertVisible:
+    text: 'Cal events: full, read \d+, saved\+found'
+    label: 'events() read the calendar, and saveEvent() saved an event the next read found (on failure the "Cal events:" line in the screenshot says which call failed, and why)'
+- takeScreenshot: calendar-events

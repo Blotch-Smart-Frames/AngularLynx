@@ -21,7 +21,10 @@ import {
   failCalendarSheet,
   fireEvent,
   render,
+  savedCalendarEvents,
   screen,
+  setCalendarEvents,
+  setCalendarPermission,
   waitForUpdate,
 } from './index.js';
 
@@ -32,8 +35,8 @@ const settle = async () => {
   for (let i = 0; i < 5; i++) await waitForUpdate();
 };
 
-const START = new Date(Date.UTC(2026, 11, 24, 18, 30));
-const END = new Date(Date.UTC(2026, 11, 24, 20, 0));
+const START = new Date(2026, 11, 24, 18, 30);
+const END = new Date(2026, 11, 24, 20, 0);
 
 @Component({
   selector: 'booking-confirmed',
@@ -160,5 +163,228 @@ describe('LynxCalendar under the testing library', () => {
         /calendarEvents\(\) needs the testing library/,
       );
     });
+  });
+});
+
+@Component({
+  selector: 'day-planner',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <text>Permission: {{ calendar.permission() }}</text>
+    <view (bindtap)="ask('writeOnly')"><text>Allow saving</text></view>
+    <view (bindtap)="ask('full')"><text>Allow reading</text></view>
+    <view (bindtap)="read()"><text>Read the day</text></view>
+    <view (bindtap)="save()"><text>Save the ticket</text></view>
+    <text>{{ status() }}</text>
+  `,
+})
+class DayPlanner {
+  readonly calendar = inject(LynxCalendar);
+  readonly status = signal('Idle');
+
+  async ask(access: 'full' | 'writeOnly'): Promise<void> {
+    this.status.set(`Asked: ${await this.calendar.requestPermission(access)}`);
+  }
+
+  async read(): Promise<void> {
+    try {
+      const events = await this.calendar.events({
+        start: new Date(2026, 11, 24),
+        end: new Date(2026, 11, 25),
+      });
+      this.status.set(
+        `Events: ${events.map((event) => `${event.id} ${event.title}`).join(', ')}`,
+      );
+    } catch (error) {
+      this.status.set(`Error: ${(error as CalendarError).code}`);
+    }
+  }
+
+  async save(): Promise<void> {
+    try {
+      const id = await this.calendar.saveEvent({
+        title: 'Concert',
+        start: START,
+        end: END,
+        location: 'Town Hall',
+        notes: 'Row F',
+      });
+      this.status.set(`Saved: ${id}`);
+    } catch (error) {
+      this.status.set(`Error: ${(error as CalendarError).code}`);
+    }
+  }
+}
+
+describe("LynxCalendar's calendar access under the testing library", () => {
+  it('starts undetermined, and the person allows what the app asks for', async () => {
+    await render(DayPlanner);
+    await settle();
+    expect(screen.getByText('Permission: undetermined')).toBeInTheDocument();
+
+    fireEvent.tap(screen.getByText('Allow saving'));
+    await settle();
+    expect(screen.getByText('Asked: writeOnly')).toBeInTheDocument();
+
+    // iOS 17 asks an app with write-only access again, for full access.
+    fireEvent.tap(screen.getByText('Allow reading'));
+    await settle();
+    expect(screen.getByText('Asked: full')).toBeInTheDocument();
+    expect(screen.getByText('Permission: full')).toBeInTheDocument();
+  });
+
+  it('reads the events that overlap the range, with their ids', async () => {
+    setCalendarEvents([
+      {
+        title: 'Dentist',
+        start: new Date(2026, 11, 24, 9),
+        end: new Date(2026, 11, 24, 10),
+      },
+      {
+        id: 'xmas',
+        title: 'Christmas',
+        start: new Date(2026, 11, 25),
+        end: new Date(2026, 11, 26),
+        allDay: true,
+      },
+      {
+        id: 'eve',
+        title: 'Eve',
+        start: new Date(2026, 11, 23, 12),
+        end: new Date(2026, 11, 24, 1),
+        location: 'Home',
+        notes: 'Bring wine',
+      },
+    ]);
+    await render(DayPlanner);
+    fireEvent.tap(screen.getByText('Read the day'));
+    await settle();
+    expect(
+      screen.getByText('Events: eve Eve, event-1 Dentist'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Permission: full')).toBeInTheDocument();
+  });
+
+  it('finds an all-day event on any part of its days, as the shells do', async () => {
+    // One day, from midnight to midnight, as an app may give it: the read
+    // still finds it, as it does an afternoon's read of that day.
+    setCalendarEvents([
+      {
+        title: 'Holiday',
+        start: new Date(2026, 11, 24),
+        end: new Date(2026, 11, 24),
+        allDay: true,
+      },
+    ]);
+    await render(DayPlanner);
+    fireEvent.tap(screen.getByText('Read the day'));
+    await settle();
+    expect(screen.getByText('Events: event-1 Holiday')).toBeInTheDocument();
+  });
+
+  it("doesn't give an event an id a spec gave another", async () => {
+    setCalendarEvents([
+      {
+        id: 'event-1',
+        title: 'Dentist',
+        start: new Date(2026, 11, 24, 9),
+        end: new Date(2026, 11, 24, 10),
+      },
+      {
+        title: 'Lunch',
+        start: new Date(2026, 11, 24, 12),
+        end: new Date(2026, 11, 24, 13),
+      },
+    ]);
+    setCalendarPermission('full');
+    await render(DayPlanner);
+    fireEvent.tap(screen.getByText('Save the ticket'));
+    await settle();
+    expect(screen.getByText('Saved: event-3')).toBeInTheDocument();
+    fireEvent.tap(screen.getByText('Read the day'));
+    await settle();
+    expect(
+      screen.getByText(
+        'Events: event-1 Dentist, event-2 Lunch, event-3 Concert',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('saves an event, which the calendar then holds, and lists it', async () => {
+    setCalendarPermission('writeOnly');
+    await render(DayPlanner);
+    fireEvent.tap(screen.getByText('Save the ticket'));
+    await settle();
+    expect(screen.getByText('Saved: event-1')).toBeInTheDocument();
+    // Saving doesn't turn write-only access into full access.
+    expect(screen.getByText('Permission: writeOnly')).toBeInTheDocument();
+    expect(savedCalendarEvents()).toEqual([
+      {
+        id: 'event-1',
+        title: 'Concert',
+        start: START,
+        end: END,
+        allDay: false,
+        location: 'Town Hall',
+        notes: 'Row F',
+      },
+    ]);
+
+    fireEvent.tap(screen.getByText('Read the day'));
+    await settle();
+    expect(screen.getByText('Events: event-1 Concert')).toBeInTheDocument();
+  });
+
+  it('asks a person who has not answered when the app saves, and they allow it', async () => {
+    await render(DayPlanner);
+    fireEvent.tap(screen.getByText('Save the ticket'));
+    await settle();
+    expect(screen.getByText('Saved: event-1')).toBeInTheDocument();
+    expect(screen.getByText('Permission: full')).toBeInTheDocument();
+  });
+
+  it('refuses a person who said no, and an app without the permission', async () => {
+    setCalendarPermission('denied');
+    await render(DayPlanner);
+    await settle();
+    expect(screen.getByText('Permission: denied')).toBeInTheDocument();
+    fireEvent.tap(screen.getByText('Save the ticket'));
+    await settle();
+    expect(screen.getByText('Error: permission-denied')).toBeInTheDocument();
+    fireEvent.tap(screen.getByText('Read the day'));
+    await settle();
+    expect(screen.getByText('Error: permission-denied')).toBeInTheDocument();
+    expect(savedCalendarEvents()).toEqual([]);
+  });
+
+  it('is unsupported as an app without a calendar permission', async () => {
+    setCalendarPermission('unsupported');
+    await render(DayPlanner);
+    await settle();
+    expect(screen.getByText('Permission: unsupported')).toBeInTheDocument();
+    fireEvent.tap(screen.getByText('Allow reading'));
+    await settle();
+    expect(screen.getByText('Asked: unsupported')).toBeInTheDocument();
+    fireEvent.tap(screen.getByText('Save the ticket'));
+    await settle();
+    expect(screen.getByText('Error: unavailable')).toBeInTheDocument();
+    fireEvent.tap(screen.getByText('Read the day'));
+    await settle();
+    expect(screen.getByText('Error: unavailable')).toBeInTheDocument();
+  });
+
+  it('refuses reading to an app the person allowed only saving, once they turn down full access', async () => {
+    setCalendarPermission('writeOnly');
+    await render(DayPlanner);
+    // The fake's person allows full access when asked; a refusal is one
+    // the spec sets.
+    setCalendarPermission('denied');
+    fireEvent.tap(screen.getByText('Read the day'));
+    await settle();
+    expect(screen.getByText('Error: permission-denied')).toBeInTheDocument();
+  });
+
+  it('starts each test with no events and nothing saved', () => {
+    expect(savedCalendarEvents()).toEqual([]);
   });
 });

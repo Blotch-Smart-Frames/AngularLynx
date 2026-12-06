@@ -469,6 +469,9 @@ export const compileFeatureVariants = async ({
                   permission !== 'nfc' &&
                   permission !== 'microphone' &&
                   permission !== 'contacts' &&
+                  // Each needs `calendar`, which the variants leave out.
+                  permission !== 'calendar' &&
+                  permission !== 'calendarWriteOnly' &&
                   permission !== 'locationAlways' &&
                   (location || permission !== 'location') &&
                   (biometrics || permission !== 'biometrics') &&

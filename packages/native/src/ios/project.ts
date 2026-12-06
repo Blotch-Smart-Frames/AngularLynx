@@ -8,6 +8,7 @@ import {
 import path from 'node:path';
 
 import {
+  leaveOutCalendarAccess,
   leaveOutWifi,
   type NativeFeatures,
   removeMarkedLines,
@@ -208,6 +209,12 @@ export const iosGenerator: PlatformGenerator = {
     // ship EventKit code it never calls.
     if (!app.calendar) {
       removeTemplateFiles(dir, [IOS_CALENDAR_SOURCE]);
+    } else {
+      leaveOutCalendarAccess(
+        path.join(dir, IOS_CALENDAR_SOURCE),
+        app.permissions,
+        { writeOnlyMarkers: true },
+      );
     }
     // Sign in with Apple's sheet goes with its entitlement (see
     // IOS_ENTITLEMENTS): an app that doesn't offer it has neither, and
@@ -951,11 +958,23 @@ export const infoPlistEntries = (
     savePhotos: DEFAULT_SAVE_PHOTOS_REASON,
     ...app.permissions,
   };
+  // Two permissions can share a key (both of the calendar's write
+  // NSCalendarsUsageDescription, which iOS 16 and earlier ask with), and a
+  // plist with a key twice is malformed. `calendar`'s reason stands, which
+  // asks for the more: iOS 16 has only full access to ask for. angular.json
+  // may list `calendarWriteOnly` first, so it can't simply be the first
+  // permission's.
+  const reasons = new Map<string, string>();
   for (const [permission, reason] of Object.entries(permissions)) {
     for (const key of PERMISSION_MAP[permission as keyof typeof PERMISSION_MAP]
       .ios) {
-      lines.push(`<key>${key}</key>`, `<string>${escapeXml(reason!)}</string>`);
+      if (!reasons.has(key) || permission === 'calendar') {
+        reasons.set(key, reason!);
+      }
     }
+  }
+  for (const [key, reason] of reasons) {
+    lines.push(`<key>${key}</key>`, `<string>${escapeXml(reason)}</string>`);
   }
 
   // `ng serve --platform ios`'s development app loads from the dev server at

@@ -574,6 +574,139 @@ describe("readNativePlugins' Android dependencies", () => {
   });
 });
 
+describe("readNativePlugins' Android services", () => {
+  it('reads each interface and class, fully qualified', () => {
+    plugin(
+      'native/flags',
+      only('android', {
+        packageName: 'com.example.flags',
+        services: {
+          ILynxTrailService: 'FlagsService',
+          'com.lynx.tasm.service.security.ILynxSecurityService':
+            'com.example.flags.security.Guard',
+        },
+      }),
+    );
+    expect(read('native/flags')[0]!.android.services).toEqual([
+      {
+        protocol: 'com.lynx.tasm.service.ILynxTrailService',
+        className: 'com.example.flags.FlagsService',
+      },
+      {
+        protocol: 'com.lynx.tasm.service.security.ILynxSecurityService',
+        className: 'com.example.flags.security.Guard',
+      },
+    ]);
+  });
+
+  it('has none when the entry names none', () => {
+    plugin('native/plain', only('android', {}));
+    expect(read('native/plain')[0]!.android).not.toHaveProperty('services');
+  });
+
+  it.each([
+    'ILynxImageService',
+    'ILynxLogService',
+    'ILynxHttpService',
+    'com.lynx.tasm.service.ILynxHttpService',
+  ])('refuses %s, a service the shell registers', (protocol) => {
+    plugin(
+      'native/http',
+      only('android', {
+        packageName: 'com.example.http',
+        services: { [protocol]: 'PinnedHttp' },
+      }),
+    );
+    expect(() => read('native/http')).toThrow(
+      `nativePlugins entry "native/http": android.services "${protocol}" is a service the shell registers itself, which a plugin can't replace. A plugin adds services Lynx doesn't have yet.`,
+    );
+  });
+
+  it.each(['1Service', 'com.lynx.', 'com..Service'])(
+    'refuses %j, which is not an interface name',
+    (protocol) => {
+      plugin(
+        'native/flags',
+        only('android', {
+          packageName: 'com.example.flags',
+          services: { [protocol]: 'FlagsService' },
+        }),
+      );
+      expect(() => read('native/flags')).toThrow(
+        `nativePlugins entry "native/flags": android.services "${protocol}" is not a Lynx service's interface, e.g. "ILynxTrailService", or a fully qualified one.`,
+      );
+    },
+  );
+
+  it('refuses a class that is not a JVM class, as for modules', () => {
+    plugin(
+      'native/flags',
+      only('android', { services: { ILynxTrailService: 'FlagsService' } }),
+    );
+    expect(() => read('native/flags')).toThrow(
+      'nativePlugins entry "native/flags": android.services.ILynxTrailService "FlagsService" is not a fully qualified class name',
+    );
+  });
+
+  it('refuses a services value that is not a map of class names', () => {
+    plugin('native/flags', only('android', { services: ['FlagsService'] }));
+    expect(() => read('native/flags')).toThrow(
+      'nativePlugins entry "native/flags": android.services must map each name to a class name',
+    );
+  });
+
+  it('refuses services on iOS, which come in a later step', () => {
+    plugin('native/flags', only('ios', { services: {} }));
+    expect(() => read('native/flags')).toThrow(
+      'nativePlugins entry "native/flags": ios has no "services".',
+    );
+  });
+
+  it('refuses two plugins that register a service for one interface', () => {
+    for (const folder of ['native/a', 'native/b']) {
+      plugin(
+        folder,
+        only('android', {
+          services: {
+            ILynxTrailService: `com.example.${folder.slice(-1)}.Flags`,
+          },
+        }),
+      );
+    }
+    expect(() => read('native/a', 'native/b')).toThrow(
+      'Both native/a and native/b register an Android service for com.lynx.tasm.service.ILynxTrailService. Lynx keeps one service for each interface.',
+    );
+  });
+
+  it("registers each service in Kotlin, made as Lynx makes an Autolink library's", () => {
+    plugin(
+      'native/flags',
+      only('android', {
+        packageName: 'com.example.in',
+        services: { ILynxTrailService: 'FlagsService' },
+      }),
+    );
+    const kotlin = androidPluginsKotlin(read('native/flags'));
+    expect(kotlin).toContain('import com.lynx.tasm.service.LynxServiceCenter');
+    expect(kotlin).toContain(
+      [
+        '    fun registerServices() {',
+        '        service(com.lynx.tasm.service.ILynxTrailService::class.java, com.example.`in`.FlagsService::class.java, "com.example.in.FlagsService")',
+        '    }',
+      ].join('\n'),
+    );
+    expect(kotlin).toContain('type.getField("INSTANCE")');
+    expect(kotlin).toContain('check(service.serviceClass == key)');
+  });
+
+  it('registers no services, with no imports for them, without any', () => {
+    plugin('native/plain', only('android', {}));
+    const kotlin = androidPluginsKotlin(read('native/plain'));
+    expect(kotlin).toContain('    fun registerServices() {}');
+    expect(kotlin).not.toContain('LynxServiceCenter');
+  });
+});
+
 describe('androidResources', () => {
   let count = 0;
   /**

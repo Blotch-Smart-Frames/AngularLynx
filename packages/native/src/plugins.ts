@@ -41,6 +41,15 @@ export type ResolvedAndroidPlatform = ResolvedPluginPlatform & {
   readonly dependencies?: readonly string[];
   /** The Maven repositories they come from, when it names any. */
   readonly repositories?: readonly string[];
+  /**
+   * The Lynx services it adds, when it names any: each the interface Lynx
+   * looks the service up by and the class that implements it, both fully
+   * qualified.
+   */
+  readonly services?: readonly {
+    readonly protocol: string;
+    readonly className: string;
+  }[];
 };
 
 /** A plugin as the generators use it. */
@@ -73,8 +82,24 @@ const PLATFORM_KEYS: Record<PlatformName, readonly string[]> = {
     'elements',
     'dependencies',
     'repositories',
+    'services',
   ],
 };
+
+/** The package of Lynx's own Android service interfaces. */
+const LYNX_SERVICE_PACKAGE = 'com.lynx.tasm.service';
+
+/**
+ * The Lynx services the Android shell registers itself (ShellApplication.kt):
+ * `<image>` through Fresco, console logging and `fetch()` through OkHttp. A
+ * plugin adds services and can't replace these: the runtime and the E2E tests
+ * count on what they do (following redirects, bundled `asset:///` images).
+ */
+export const SHELL_ANDROID_SERVICES: ReadonlySet<string> = new Set([
+  `${LYNX_SERVICE_PACKAGE}.ILynxImageService`,
+  `${LYNX_SERVICE_PACKAGE}.ILynxLogService`,
+  `${LYNX_SERVICE_PACKAGE}.ILynxHttpService`,
+]);
 
 /**
  * A Maven coordinate as Gradle's `implementation()` takes it,
@@ -244,6 +269,21 @@ export const readNativePlugins = (
         }
         elements.set(tag, entry);
       }
+    }
+  }
+
+  // Lynx keeps one service for each interface, the one registered last.
+  const services = new Map<string, string>();
+  for (const [index, plugin] of plugins.entries()) {
+    const entry = entries[index]!.path;
+    for (const { protocol } of plugin.android.services ?? []) {
+      const other = services.get(protocol);
+      if (other !== undefined) {
+        throw new NativeConfigError(
+          `Both ${other} and ${entry} register an Android service for ${protocol}. Lynx keeps one service for each interface.`,
+        );
+      }
+      services.set(protocol, entry);
     }
   }
 
@@ -419,6 +459,33 @@ const readPlatform = (
     },
   );
 
+  // A service is looked up by its interface: Lynx's own are in
+  // com.lynx.tasm.service, so a name alone is one of those.
+  const services =
+    platform === 'android' && value['services'] !== undefined
+      ? readMap(value['services'], 'android.services', label).map(
+          ([protocol, serviceClass]) => {
+            const qualified = SWIFT_CLASS.test(protocol)
+              ? `${LYNX_SERVICE_PACKAGE}.${protocol}`
+              : protocol;
+            if (!JVM_CLASS.test(qualified)) {
+              throw new NativeConfigError(
+                `${label}: android.services "${protocol}" is not a Lynx service's interface, e.g. "ILynxTrailService", or a fully qualified one.`,
+              );
+            }
+            if (SHELL_ANDROID_SERVICES.has(qualified)) {
+              throw new NativeConfigError(
+                `${label}: android.services "${protocol}" is a service the shell registers itself, which a plugin can't replace. A plugin adds services Lynx doesn't have yet.`,
+              );
+            }
+            return {
+              protocol: qualified,
+              className: classOf('services', protocol, serviceClass),
+            };
+          },
+        )
+      : undefined;
+
   const dependencies =
     platform === 'android'
       ? readDependencies(value['dependencies'], label)
@@ -435,6 +502,7 @@ const readPlatform = (
     elements,
     ...(dependencies !== undefined && { dependencies }),
     ...(repositories !== undefined && { repositories }),
+    ...(services !== undefined && { services }),
   };
 };
 
@@ -1592,8 +1660,15 @@ export const androidPluginsKotlin = (
       ].join('\n'),
     ),
   );
+  const services = plugins.flatMap(({ android }) =>
+    (android.services ?? []).map(
+      ({ protocol, className }) =>
+        `        service(${kotlinName(protocol)}::class.java, ${kotlinName(className)}::class.java, ${kotlinString(className)})`,
+    ),
+  );
   const signature =
     '    fun register(builder: LynxViewBuilder, activity: ComponentActivity)';
+  const servicesSignature = '    fun registerServices()';
   const body = [...modules, ...elements];
   return [
     ...generatedHeader('//'),
@@ -1609,12 +1684,43 @@ export const androidPluginsKotlin = (
           'import com.lynx.tasm.behavior.LynxContext',
           'import com.lynx.tasm.behavior.ui.LynxUI',
         ]),
+    ...(services.length === 0
+      ? []
+      : [
+          'import com.lynx.tasm.service.IServiceProvider',
+          'import com.lynx.tasm.service.LynxServiceCenter',
+        ]),
     '',
-    "/** The app's native plugins' modules and elements. */",
+    "/** The app's native plugins' modules, elements and services. */",
     'internal object AngularLynxPlugins {',
     ...(body.length === 0
       ? [`${signature} {}`]
       : [`${signature} {`, ...body, '    }']),
+    '',
+    "    /** Called once, from ShellApplication, after the shell's own services. */",
+    ...(services.length === 0
+      ? [`${servicesSignature} {}`]
+      : [
+          `${servicesSignature} {`,
+          ...services,
+          '    }',
+          '',
+          // As Lynx's LynxLibraryRegistry makes an Autolink library's
+          // service: a Kotlin object's instance, or else a new one. The type
+          // bound checks at compile time that the class implements the
+          // interface, and the check that the service names it as its key
+          // keeps a plugin from replacing one of the shell's. The message
+          // names the class as angular.json does, as R8 renames it.
+          '    private fun <T : IServiceProvider> service(key: Class<T>, type: Class<out T>, name: String) {',
+          '        val service: T =',
+          '            runCatching { key.cast(type.getField("INSTANCE").get(null)) }.getOrNull()',
+          '                ?: type.getDeclaredConstructor().apply { isAccessible = true }.newInstance()',
+          '        check(service.serviceClass == key) {',
+          '            "$name registers itself for ${service.serviceClass.name}, not ${key.name}, which angular.json gives it"',
+          '        }',
+          '        LynxServiceCenter.inst().registerService(service)',
+          '    }',
+        ]),
     '}',
     '',
   ].join('\n');

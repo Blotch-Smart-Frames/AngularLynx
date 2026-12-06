@@ -257,6 +257,16 @@ export type NativePluginOptions = {
      * `https://maven.example.com/releases`.
      */
     readonly repositories?: readonly string[];
+    /**
+     * The Lynx services the plugin adds, from the interface Lynx looks each
+     * up by (a name in `com.lynx.tasm.service`, such as `ILynxTrailService`,
+     * or a fully qualified one) to the class that implements it: a Kotlin
+     * `object` or a class with a no-argument constructor, fully qualified or
+     * in `packageName`. They're registered when the app starts, after the
+     * shell's own image, log and HTTP services, which a plugin can't
+     * replace.
+     */
+    readonly services?: Readonly<Record<string, string>>;
   };
 };
 

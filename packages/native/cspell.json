@@ -213,7 +213,8 @@
     "xxxhdpi",
     "yoffset",
     "zfail",
-    "zoffset"
+    "zoffset",
+    "IDFA"
   ],
   "ignorePaths": [
     "coverage",

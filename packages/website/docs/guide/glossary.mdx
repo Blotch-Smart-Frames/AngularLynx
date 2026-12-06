@@ -260,4 +260,4 @@ An iOS object (`UIViewController`) that owns a screen's views and presents other
 
 ### XCFramework
 
-A library built ahead of time for each Apple platform it runs on (iPhone, the Simulator), in one `.xcframework` folder an Xcode project links. The shell links Lynx and the libraries it needs as XCFrameworks, which `ng build --platform ios` downloads once per Lynx version, rather than building them from source. A Swift package your plugin lists can't bring a second copy of one. See [Use a Swift package on iOS](/guide/native-plugins/#use-a-swift-package-on-ios).
+A library built ahead of time for each Apple platform it runs on (iPhone, the Simulator), in one folder an Xcode project links. The shell links Lynx and the libraries it needs as XCFrameworks, which `ng build --platform ios` downloads once per Lynx version, rather than building them from source. A Swift package your plugin lists can't bring a second copy of one. See [Use a Swift package on iOS](/guide/native-plugins/#use-a-swift-package-on-ios).

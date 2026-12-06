@@ -199,7 +199,7 @@ List the Swift packages your Swift uses in `ios.packages`: each one's Git reposi
 - **Two plugins can share a package** at the same version. At different versions, or with a product of one name from two packages, the build refuses them.
 - **No CocoaPods:** the app stays without Ruby, as it is today. A library only on CocoaPods can't be a plugin's yet.
 
-The shell already links Lynx's frameworks, SDWebImage, SDWebImageWebPCoder, its WebP library and MJRefresh, as XCFrameworks. A package can't link one of them as a product, and the build refuses a package that depends on one after Xcode resolves it, or on a fork that builds a module of the same name, naming the library: the package would be compiled against one copy and run with the shell's. Import the shell's copy in your Swift instead.
+The shell already links Lynx's frameworks, SDWebImage, SDWebImageWebPCoder, its WebP library and MJRefresh, as [XCFrameworks](/guide/glossary#xcframework): prebuilt libraries. A package can't link one of them as a product, and the build refuses a package that depends on one after Xcode resolves it, or on a fork that builds a module of the same name, naming the library: the package would be compiled against one copy and run with the shell's. Import the shell's copy in your Swift instead.
 
 ## Add a Lynx service on Android
 

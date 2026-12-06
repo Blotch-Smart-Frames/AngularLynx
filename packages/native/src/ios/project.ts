@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 import {
+  leaveOutCalendarAccess,
   leaveOutWifi,
   type NativeFeatures,
   removeMarkedLines,
@@ -33,6 +34,7 @@ import {
   iosPackages,
   iosPluginsSwift,
   readNativePlugins,
+  SHELL_IOS_FRAMEWORKS,
   type SwiftPackage,
 } from '../plugins.ts';
 import { IOS_IMAGE_SET, writeIosSplash } from '../splash.ts';
@@ -64,7 +66,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * Sign in with Apple module only in one with `signInWithApple`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
  * only in one with `permissions.nfc`, the audio recorder's module only in one
- * with `permissions.microphone`, the geolocation module only in one with
+ * with `permissions.microphone` (which pauses as the app leaves the screen
+ * unless it has `backgroundRecording`), the geolocation module only in one with
  * `permissions.location` (and its Always and area code only in one with
  * `permissions.locationAlways`), the contacts reading module only in one
  * with `permissions.contacts`, the motion module only in one with `motion`,
@@ -226,6 +229,12 @@ export const iosGenerator: PlatformGenerator = {
     // ship EventKit code it never calls.
     if (!app.calendar) {
       removeTemplateFiles(dir, [IOS_CALENDAR_SOURCE]);
+    } else {
+      leaveOutCalendarAccess(
+        path.join(dir, IOS_CALENDAR_SOURCE),
+        app.permissions,
+        { writeOnlyMarkers: true },
+      );
     }
     // Sign in with Apple's sheet goes with its entitlement (see
     // IOS_ENTITLEMENTS): an app that doesn't offer it has neither, and
@@ -259,6 +268,15 @@ export const iosGenerator: PlatformGenerator = {
     // LynxViewController registers the module by name.
     if (!app.permissions.microphone) {
       removeTemplateFiles(dir, [IOS_AUDIO_RECORDER_SOURCE]);
+    } else if (app.backgroundRecording) {
+      // The recorder pauses as the app leaves the screen, where iOS would
+      // suspend it, unless the app records on in the background: then its
+      // `audio` background mode (infoPlistEntries) keeps it running, and
+      // the pause goes (`// angular-lynx:foreground-recording`).
+      removeMarkedLines(
+        path.join(dir, IOS_AUDIO_RECORDER_SOURCE),
+        'foreground-recording',
+      );
     }
     // App Store Connect flags an app whose code uses CNContactStore without
     // NSContactsUsageDescription (ITMS-90683), which only
@@ -334,6 +352,7 @@ export const iosGenerator: PlatformGenerator = {
         IOS_REQUIRED_REASONS.map(({ file }) => file).filter((file) =>
           existsSync(path.join(dir, file)),
         ),
+        app.trackingDomains,
       ),
     );
   },
@@ -454,15 +473,20 @@ const REQUIRED_REASON_CATEGORIES: readonly RequiredReasonCategory[] = [
 
 /**
  * App/PrivacyInfo.xcprivacy: the reasons for the required-reason APIs that
- * `sources` (the files of {@link IOS_REQUIRED_REASONS} the app keeps) call.
+ * `sources` (the files of {@link IOS_REQUIRED_REASONS} the app keeps) call,
+ * and the app's tracking.
  *
- * It declares no tracking, even with `permissions.tracking`: Apple requires
- * `NSPrivacyTrackingDomains` with `NSPrivacyTracking` true, and the build
- * doesn't know the domains an app tracks with. Nor does it declare collected
- * data. An app that tracks or collects data declares it in an ejected
- * project's manifest, and in App Store Connect.
+ * It declares tracking only with `trackingDomains` (the app's
+ * `trackingDomains`, which need `permissions.tracking`): Apple requires
+ * `NSPrivacyTrackingDomains` with `NSPrivacyTracking` true, and only the app
+ * knows the domains it tracks with. It declares no collected data: an app
+ * that collects data declares it in an ejected project's manifest, and in
+ * App Store Connect.
  */
-export const privacyManifest = (sources: readonly string[]): string => {
+export const privacyManifest = (
+  sources: readonly string[],
+  trackingDomains: readonly string[] = [],
+): string => {
   const kept = IOS_REQUIRED_REASONS.filter(({ file }) =>
     sources.includes(file),
   );
@@ -479,9 +503,19 @@ export const privacyManifest = (sources: readonly string[]): string => {
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
-    "<!-- Written by @blotch/angular-lynx-native on every build: the reasons for the required-reason APIs the shell's code calls. Tracking and its domains, and the data the app collects, are the app's to declare, in an ejected project. -->",
+    "<!-- Written by @blotch/angular-lynx-native on every build: the reasons for the required-reason APIs the shell's code calls, and the tracking domains from angular.json's trackingDomains. The data the app collects is the app's to declare, in an ejected project. -->",
     '<plist version="1.0">',
     '<dict>',
+    ...(trackingDomains.length > 0
+      ? [
+          '\t<key>NSPrivacyTracking</key>',
+          '\t<true/>',
+          '\t<key>NSPrivacyTrackingDomains</key>',
+          '\t<array>',
+          ...trackingDomains.map((domain) => `\t\t<string>${domain}</string>`),
+          '\t</array>',
+        ]
+      : []),
     '\t<key>NSPrivacyAccessedAPITypes</key>',
     '\t<array>',
     ...categories.flatMap(({ category, reasons }) => [
@@ -642,16 +676,48 @@ export const withoutFrameworks = (
   project: string,
   frameworks: readonly string[],
 ): string => {
-  const names = frameworks.map((name) => `${name}.xcframework`);
-  // A renamed framework would otherwise stay in every app unnoticed.
-  for (const name of names) {
-    if (!project.includes(name)) {
-      throw new Error(`The project has no ${name} to leave out.`);
+  // The shell's objects for each framework, by their IDs: its file
+  // reference, and the build files that link and embed it. A plugin's Swift
+  // package can hold a framework's name in its URL or a product's name, so
+  // matching the text would take its lines too; its objects never use these
+  // IDs.
+  const ids = frameworks.flatMap((framework) => {
+    const name = `${framework}.xcframework`.replaceAll('.', '\\.');
+    const reference = new RegExp(
+      `^\\t\\t([0-9A-F]{24}) /\\* ${name} \\*/ = \\{isa = PBXFileReference;`,
+      'm',
+    ).exec(project)?.[1];
+    // A renamed framework would otherwise stay in every app unnoticed.
+    if (reference === undefined) {
+      throw new Error(
+        `The project has no ${framework}.xcframework to leave out.`,
+      );
     }
-  }
+    return [
+      reference,
+      ...[
+        ...project.matchAll(
+          new RegExp(
+            `^\\t\\t([0-9A-F]{24}) /\\* [^*]+ \\*/ = \\{isa = PBXBuildFile; fileRef = ${reference} `,
+            'gm',
+          ),
+        ),
+      ].map(([, buildFile]) => buildFile!),
+    ];
+  });
+  /**
+   * The object IDs a line refers to: outside its quoted values (a package's
+   * URL, a product's name) and its comments (which name the products), as a
+   * whole word.
+   */
+  const references = (line: string): string[] =>
+    line
+      .replaceAll(/"(?:[^"\\]|\\.)*"/g, '""')
+      .replaceAll(/\/\*.*?\*\//g, '')
+      .match(/\b[0-9A-F]{24}\b/g) ?? [];
   return project
     .split('\n')
-    .filter((line) => !names.some((name) => line.includes(name)))
+    .filter((line) => !references(line).some((id) => ids.includes(id)))
     .join('\n');
 };
 
@@ -829,7 +895,10 @@ export const SHELL_PACKAGE_IDENTITIES: ReadonlyMap<string, string> = new Map([
  * @throws NativeConfigError naming the library and the version SwiftPM
  *   picked.
  */
-export const checkResolvedPackages = (dir: string): void => {
+export const checkResolvedPackages = (
+  dir: string,
+  manifests: ReadonlyMap<string, SwiftPackageManifest> = new Map(),
+): void => {
   const file = path.join(dir, IOS_PACKAGE_RESOLVED);
   if (!existsSync(file)) return;
   const { pins = [] } = JSON.parse(readFileSync(file, 'utf8')) as {
@@ -843,6 +912,131 @@ export const checkResolvedPackages = (dir: string): void => {
       );
     }
   }
+  // A fork of one of those libraries has another identity, so it's found by
+  // the modules its package builds: a target's name is its module's.
+  for (const [checkout, manifest] of manifests) {
+    const library = manifest.targets.find(
+      ({ name, type }) => type !== 'test' && SHELL_IOS_FRAMEWORKS.has(name),
+    )?.name;
+    if (library !== undefined) {
+      throw new NativeConfigError(
+        `A plugin's Swift package brings the Swift package ${checkout}, which builds a module named ${library}. The app has ${library} already, as the shell's XCFramework, and can have one module of a name: use a package that doesn't bring it, or the shell's ${library} directly.`,
+      );
+    }
+  }
+};
+
+/**
+ * Where SwiftPM checks out the packages it resolved, under the build's
+ * derived data: one folder for each, named after its repository.
+ */
+export const IOS_PACKAGE_CHECKOUTS = 'SourcePackages/checkouts';
+
+/**
+ * What the build reads of a resolved package, from `swift package
+ * dump-package`: its products, with the kind of library each is, and its
+ * targets, each a module the package builds.
+ */
+export type SwiftPackageManifest = {
+  readonly products: readonly {
+    readonly name: string;
+    readonly type: { readonly library?: readonly string[] };
+  }[];
+  readonly targets: readonly { readonly name: string; readonly type: string }[];
+};
+
+/**
+ * The products the project links that a resolved package declares as
+ * dynamic libraries (`.library(type: .dynamic)`), which the app has to
+ * embed. A product's package says what it is, and angular.json doesn't, so
+ * the build asks once Xcode has resolved the packages.
+ */
+export const dynamicProducts = (
+  project: string,
+  manifests: ReadonlyMap<string, SwiftPackageManifest>,
+): string[] => {
+  const linked = new Set(
+    [...project.matchAll(/^\t\t\tproductName = "([^"]+)";$/gm)].map(
+      ([, name]) => name!,
+    ),
+  );
+  return [
+    ...new Set(
+      [...manifests.values()].flatMap(({ products }) =>
+        products
+          .filter(
+            ({ name, type }) =>
+              linked.has(name) && type.library?.includes('dynamic') === true,
+          )
+          .map(({ name }) => name),
+      ),
+    ),
+  ].sort();
+};
+
+/**
+ * The project with each of `products` embedded in the app, as Xcode's
+ * **Embed & Sign** does: a build file for the product in the app's Embed
+ * Frameworks phase, signed as it's copied. Xcode links a package's dynamic
+ * product but doesn't copy it into the app by itself, so the app couldn't
+ * load it on a phone. A static one can't be embedded: Xcode fails the build
+ * looking for its framework. Adding a product the project embeds already
+ * changes nothing, so the build can call it on each run.
+ */
+export const withEmbeddedProducts = (
+  project: string,
+  products: readonly string[],
+): string => {
+  const lines = project.split('\n');
+  const added = products.flatMap((product) => {
+    const dependency = new RegExp(
+      `^\\t\\t([0-9A-F]{24}) /\\* ${product.replaceAll('.', '\\.')} \\*/ = \\{$`,
+    );
+    const index = lines.findIndex(
+      (line, at) =>
+        dependency.test(line) &&
+        lines[at + 1]?.trim() === 'isa = XCSwiftPackageProductDependency;',
+    );
+    if (index === -1) {
+      throw new Error(`The project links no Swift package product ${product}.`);
+    }
+    const buildFile = objectId('embedded build file', product);
+    return project.includes(buildFile)
+      ? []
+      : [
+          {
+            product,
+            buildFile,
+            dependency: dependency.exec(lines[index]!)![1]!,
+          },
+        ];
+  });
+  if (added.length === 0) return project;
+  lines.splice(
+    lines.indexOf('/* End PBXBuildFile section */'),
+    0,
+    ...added.map(
+      ({ product, buildFile, dependency }) =>
+        `\t\t${buildFile} /* ${product} in Embed Frameworks */ = {isa = PBXBuildFile; productRef = ${dependency} /* ${product} */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };`,
+    ),
+  );
+  const phase = lines.findIndex(
+    (line) =>
+      line.trim() ===
+      `${TEMPLATE_IDS.embedFrameworksPhase} /* Embed Frameworks */ = {`,
+  );
+  const files = lines.findIndex(
+    (line, index) => index > phase && line.trim() === ');',
+  );
+  lines.splice(
+    files,
+    0,
+    ...added.map(
+      ({ product, buildFile }) =>
+        `\t\t\t\t${buildFile} /* ${product} in Embed Frameworks */,`,
+    ),
+  );
+  return lines.join('\n');
 };
 
 /** The app's entitlements, from the project folder (see xcconfig). */
@@ -1134,11 +1328,23 @@ export const infoPlistEntries = (
     savePhotos: DEFAULT_SAVE_PHOTOS_REASON,
     ...app.permissions,
   };
+  // Two permissions can share a key (both of the calendar's write
+  // NSCalendarsUsageDescription, which iOS 16 and earlier ask with), and a
+  // plist with a key twice is malformed. `calendar`'s reason stands, which
+  // asks for the more: iOS 16 has only full access to ask for. angular.json
+  // may list `calendarWriteOnly` first, so it can't simply be the first
+  // permission's.
+  const reasons = new Map<string, string>();
   for (const [permission, reason] of Object.entries(permissions)) {
     for (const key of PERMISSION_MAP[permission as keyof typeof PERMISSION_MAP]
       .ios) {
-      lines.push(`<key>${key}</key>`, `<string>${escapeXml(reason!)}</string>`);
+      if (!reasons.has(key) || permission === 'calendar') {
+        reasons.set(key, reason!);
+      }
     }
+  }
+  for (const [key, reason] of reasons) {
+    lines.push(`<key>${key}</key>`, `<string>${escapeXml(reason)}</string>`);
   }
 
   // `ng serve --platform ios`'s development app loads from the dev server at
@@ -1177,11 +1383,22 @@ export const infoPlistEntries = (
   // before it lets a watch go on in the background: iOS ends an app that
   // asks for background updates without it). Only with
   // `backgroundLocation`, for the same reason as `audio`.
+  // LynxAudioRecorder recording on in the background takes the same `audio`
+  // mode (`backgroundRecording`): iOS keeps an app with it running while
+  // its audio session records. AudioRecorderModule's pause as the app
+  // leaves the screen is taken out then, so `backgroundAudio` alone doesn't
+  // record on.
   const backgroundModes = [
-    ...(app.backgroundAudio ? ['audio'] : []),
+    ...(app.backgroundAudio || app.backgroundRecording ? ['audio'] : []),
     ...(app.backgroundLocation ? ['location'] : []),
   ];
   if (backgroundModes.length > 0) array('UIBackgroundModes', backgroundModes);
+  // The mode alone can't tell AudioPlayerModule whether the app plays in the
+  // background: `backgroundRecording` writes it too. So `backgroundAudio`
+  // writes a key of the shell's own, which the player reads instead.
+  if (app.backgroundAudio) {
+    lines.push('<key>AngularLynxBackgroundAudio</key>', '<true/>');
+  }
 
   // The schemes LinkingModule's canOpenURL can ask about: iOS answers false
   // for any other. UIApplication.open needs none of them.
@@ -1501,6 +1718,7 @@ const TEMPLATE_IDS = {
   appTarget: 'FAC36A2364C8DD5EE47C8F83',
   xcconfig: '33520879069FA35A78AACE2A',
   frameworksPhase: '5AA9C02D0658383168B86040',
+  embedFrameworksPhase: '60782C70CAE3611E1ABED20A',
 } as const;
 
 /**

@@ -116,6 +116,35 @@ export const PERMISSION_MAP: Record<
     ios: ['NSContactsUsageDescription'],
     android: ['android.permission.READ_CONTACTS'],
   },
+  // Reading the person's events and saving events without the editor, with
+  // LynxCalendar (`addEvent()`'s editor needs neither). iOS 17 asks with the
+  // full-access reason, and earlier versions with NSCalendarsUsageDescription,
+  // which gets the same reason. Android shows one prompt for the calendar,
+  // and its provider lets only an app that reads it find a calendar to save
+  // into, so both permissions declare both of its permissions.
+  calendar: {
+    ios: [
+      'NSCalendarsFullAccessUsageDescription',
+      'NSCalendarsUsageDescription',
+    ],
+    android: [
+      'android.permission.READ_CALENDAR',
+      'android.permission.WRITE_CALENDAR',
+    ],
+  },
+  // Saving events without the editor and without reading any. iOS 17 asks
+  // with the write-only reason; earlier versions have no write-only access
+  // and ask with NSCalendarsUsageDescription, for full access.
+  calendarWriteOnly: {
+    ios: [
+      'NSCalendarsWriteOnlyAccessUsageDescription',
+      'NSCalendarsUsageDescription',
+    ],
+    android: [
+      'android.permission.READ_CALENDAR',
+      'android.permission.WRITE_CALENDAR',
+    ],
+  },
   // Connecting to a device or server on the local network, such as a printer,
   // a TV or a server on the Mac during development: iOS (14 and later) asks
   // first, with this reason. Android needs no permission for it.

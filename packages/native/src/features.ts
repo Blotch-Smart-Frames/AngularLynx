@@ -150,6 +150,35 @@ export const removeMarkedLines = (file: string, name: string): void => {
 };
 
 /**
+ * Takes out of the calendar module (`file`, the Swift or Kotlin file) the
+ * code for calendar access the app doesn't ask for in angular.json: all of
+ * it, between `// angular-lynx:calendar-access` markers, without
+ * `permissions.calendar` or `permissions.calendarWriteOnly`; reading events
+ * and asking for full access (`calendar-full`) without
+ * `permissions.calendar`; and on iOS, asking for write-only access
+ * (`calendar-write-only`) without `permissions.calendarWriteOnly`. App Store
+ * Connect flags an app that links a calendar request without its usage
+ * description (ITMS-90683), and iOS ends one that makes it. The methods are
+ * in those lines too, so the runtime answers for one that's left out.
+ */
+export const leaveOutCalendarAccess = (
+  file: string,
+  permissions: {
+    readonly calendar?: string;
+    readonly calendarWriteOnly?: string;
+  },
+  { writeOnlyMarkers }: { readonly writeOnlyMarkers: boolean },
+): void => {
+  if (!permissions.calendar && !permissions.calendarWriteOnly) {
+    removeMarkedLines(file, 'calendar-access');
+  }
+  if (!permissions.calendar) removeMarkedLines(file, 'calendar-full');
+  if (writeOnlyMarkers && !permissions.calendarWriteOnly) {
+    removeMarkedLines(file, 'calendar-write-only');
+  }
+};
+
+/**
  * Takes out of the Wi-Fi module (`source`, the Swift or Kotlin file) what
  * angular.json's `wifi` doesn't turn on: the whole file without either part,
  * or the lines of the part that's off, between `// angular-lynx:wifi-read`

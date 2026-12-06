@@ -242,6 +242,27 @@ describe('LynxAudioRecorder', () => {
     expect(module.stop).toHaveBeenCalledOnce();
   });
 
+  // The text of Android's notification while it records in the background,
+  // which RecordingService reads from the start's title and text.
+  it("hands the shell the notification's title and text, each only when given", async () => {
+    const module = stubModule();
+    const recorder = await createRecorder();
+    await (
+      await recorder.start({
+        notification: { title: 'Team meeting', text: 'Recording' },
+      })
+    ).cancel();
+    await (
+      await recorder.start({ notification: { text: 'Recording' } })
+    ).cancel();
+    await (await recorder.start({ notification: {} })).cancel();
+    expect(module.start.mock.calls.map(([options]) => options)).toEqual([
+      { title: 'Team meeting', text: 'Recording', recording: 1 },
+      { text: 'Recording', recording: 2 },
+      { recording: 3 },
+    ]);
+  });
+
   it("reads a clip's bytes with blob()", async () => {
     const module = stubModule();
     const recorder = await createRecorder();

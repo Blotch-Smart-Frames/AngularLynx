@@ -148,9 +148,15 @@ const COORDINATE =
 
 /**
  * A Swift package's version as Swift Package Manager takes an exact one: a
- * semantic version, with a pre-release's suffix if it has one.
+ * semantic version (semver.org's grammar), with a pre-release's suffix if it
+ * has one. Numbers have no leading zeros, and each of the suffix's
+ * dot-separated identifiers has something in it, so `1.2.3-beta..1` isn't one.
  */
-const SEMANTIC_VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+const VERSION_NUMBER = '(0|[1-9]\\d*)';
+const PRERELEASE_IDENTIFIER = '(0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)';
+const SEMANTIC_VERSION = new RegExp(
+  `^${VERSION_NUMBER}\\.${VERSION_NUMBER}\\.${VERSION_NUMBER}(-${PRERELEASE_IDENTIFIER}(\\.${PRERELEASE_IDENTIFIER})*)?$`,
+);
 
 /** A Swift package's product: a library's name, as Package.swift gives it. */
 const PRODUCT_NAME = /^[A-Za-z_][A-Za-z0-9_.-]*$/;

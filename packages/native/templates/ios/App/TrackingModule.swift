@@ -1,3 +1,4 @@
+import AdSupport
 import AppTrackingTransparency
 import Lynx
 import UIKit
@@ -12,7 +13,9 @@ import UIKit
 /// NSUserTrackingUsageDescription (angular.json's `permissions.tracking`),
 /// and calls back with the answer. iOS shows the prompt once per install:
 /// after that, and when the person has turned off "Allow Apps to Request to
-/// Track", it answers at once without showing anything.
+/// Track", it answers at once without showing anything. `advertisingId`
+/// calls back with `{ id }`, the IDFA, once the person has allowed tracking,
+/// and with `{}` otherwise.
 ///
 /// The generator leaves this file out of an app whose angular.json doesn't
 /// set `permissions.tracking`, since iOS ends an app that asks without the
@@ -27,6 +30,7 @@ final class TrackingModule: NSObject, LynxModule {
     [
       "status": NSStringFromSelector(#selector(status(_:))),
       "request": NSStringFromSelector(#selector(request(_:))),
+      "advertisingId": NSStringFromSelector(#selector(advertisingId(_:))),
     ]
   }
 
@@ -44,6 +48,24 @@ final class TrackingModule: NSObject, LynxModule {
   @objc func status(_ callback: @escaping LynxCallbackBlock) {
     callback(["status": Self.name(of: ATTrackingManager.trackingAuthorizationStatus)])
   }
+
+  /// The advertising ID (IDFA), only while the person allows tracking:
+  /// until then iOS gives every app zeros, which identify no one, so they
+  /// call back as no ID. Uppercase, as iOS writes a UUID and attribution
+  /// services expect the IDFA.
+  @objc func advertisingId(_ callback: @escaping LynxCallbackBlock) {
+    let id = ASIdentifierManager.shared().advertisingIdentifier
+    guard ATTrackingManager.trackingAuthorizationStatus == .authorized,
+      id != Self.zeros
+    else {
+      callback([String: Any]())
+      return
+    }
+    callback(["id": id.uuidString])
+  }
+
+  /// The ID iOS gives an app the person hasn't allowed to track.
+  private static let zeros = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
 
   // Lynx calls modules off the main thread, and the application's state and
   // the prompt belong to the main actor.

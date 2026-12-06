@@ -26,6 +26,10 @@ import java.util.concurrent.Executors
  * - `denied`: they have opted out, or deleted it.
  * - `unsupported`: the phone has no Google Play services, so there's no ID.
  *
+ * `advertisingId` calls back with `{ id }`, the advertising ID, when the
+ * status would be `authorized`, and with `{}` otherwise: an opted-out or
+ * deleted ID reads as zeros, which identify no one.
+ *
  * Asking Play services blocks on a binder call, so it runs on a worker
  * thread of the module's own, not on Lynx's.
  *
@@ -44,6 +48,23 @@ class TrackingModule(context: Context, @Suppress("UNUSED_PARAMETER") param: Any?
     // what status does.
     @LynxMethod
     fun request(callback: Callback) = answer(callback)
+
+    @LynxMethod
+    fun advertisingId(callback: Callback) {
+        worker.execute {
+            val id = try {
+                val info = AdvertisingIdClient.getAdvertisingIdInfo(appContext)
+                info.id.takeUnless { info.isLimitAdTrackingEnabled || it == null || it == ZEROS }
+            } catch (error: GooglePlayServicesNotAvailableException) {
+                null
+            } catch (error: Exception) {
+                // Play services couldn't answer, as in answer().
+                Log.w(TAG, "Couldn't read the advertising ID", error)
+                null
+            }
+            callback.invoke(JavaOnlyMap().apply { if (id != null) putString("id", id) })
+        }
+    }
 
     private fun answer(callback: Callback) {
         worker.execute {
@@ -69,6 +90,8 @@ class TrackingModule(context: Context, @Suppress("UNUSED_PARAMETER") param: Any?
     companion object {
         const val NAME = "AngularLynxTracking"
         private const val TAG = "AngularLynxTracking"
+        /** The ID Play services gives once the person opts out or deletes it. */
+        private const val ZEROS = "00000000-0000-0000-0000-000000000000"
         private val worker = Executors.newSingleThreadExecutor()
     }
 }

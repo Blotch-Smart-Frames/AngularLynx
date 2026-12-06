@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
 import android.net.Uri
@@ -24,6 +25,7 @@ import com.lynx.react.bridge.ReadableMap
 import com.lynx.tasm.behavior.LynxContext
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.log10
 
 /**
@@ -41,7 +43,7 @@ import kotlin.math.log10
  * - `requestPermission` asks for `RECORD_AUDIO` through MainActivity's
  *   prompt (the [PermissionHost] MainActivity registers the module with),
  *   and answers `{ permission }` once the person has chosen.
- * - `start` takes `{ recording, maxDuration? }`, asks first if it needs to,
+ * - `start` takes `{ recording, maxDuration?, title?, text? }`, asks first if it needs to,
  *   and answers `{}` once it records, or `{ error, message }`: `denied`,
  *   `busy` while another recording is open or the microphone is taken, or
  *   `failed`.
@@ -57,9 +59,15 @@ import kotlin.math.log10
  * `angularLynxAudioRecorder` global event, carrying the `recording` id
  * `start` was given: `level` about ten times a second while it records
  * (`{ level, durationMs }`), `paused` when the app went to the background
- * (Android gives an app in the background only silence from the microphone,
- * so it records in the foreground only), and `ended` once it reached
- * `maxDuration` (`{ clip }`) or failed (`{ error, message }`).
+ * (Android gives an app in the background only silence from the microphone),
+ * and `ended` once it reached `maxDuration` (`{ clip }`) or failed (`{ error,
+ * message }`).
+ *
+ * An app whose angular.json sets `backgroundRecording` has [RecordingService],
+ * a foreground service of the `microphone` type: this module starts it as a
+ * recording starts, with `title` and `text` for its notification, and the
+ * recording goes on as the app leaves the screen. Without it, or when
+ * Android refuses it the foreground, the recording pauses there.
  *
  * The generator keeps this file, and the lines in MainActivity that register
  * it, only in an app whose angular.json sets `permissions.microphone`, which
@@ -113,6 +121,26 @@ class AudioRecorderModule : LynxContextModule {
 
     private var recording: Recording? = null
 
+    /** The service that keeps a recording going in the background, or null without `backgroundRecording`. */
+    private val serviceClass: Class<*>? = try {
+        Class.forName(RECORDING_SERVICE)
+    } catch (_: ClassNotFoundException) {
+        null
+    }
+
+    // Whether [RecordingService] holds the open recording in the foreground:
+    // started for it, and not refused. The app leaving the screen pauses
+    // the recording only while it doesn't.
+    private var held = false
+
+    // The start that [held] is for: a refusal that comes for an earlier one,
+    // after this one started, mustn't clear it.
+    private var attempt = 0
+
+    // Whether the activity is on the screen. The module is made for a page
+    // the activity is showing.
+    private var onScreen = true
+
     // The clip of the recording that ended by itself, for the stop after it.
     private var ended: JavaOnlyMap? = null
 
@@ -123,17 +151,23 @@ class AudioRecorderModule : LynxContextModule {
         }
     }
 
-    // The app going to the background, where Android gives it only silence.
+    // The app going to the background, where Android gives it only silence
+    // unless [RecordingService] holds it in the foreground.
     // onActivityStopped rather than paused: Android's own permission prompt
     // pauses the activity.
     private val lifecycle = object : Application.ActivityLifecycleCallbacks {
         override fun onActivityStopped(stopped: Activity) {
-            handler.post { systemPaused() }
+            handler.post {
+                onScreen = false
+                if (!held) systemPaused()
+            }
         }
 
         override fun onActivityCreated(created: Activity, state: Bundle?) = Unit
 
-        override fun onActivityStarted(started: Activity) = Unit
+        override fun onActivityStarted(started: Activity) {
+            handler.post { onScreen = true }
+        }
 
         override fun onActivityResumed(resumed: Activity) = Unit
 
@@ -145,11 +179,13 @@ class AudioRecorderModule : LynxContextModule {
     }
 
     init {
+        modules += this
         (appContext as? Application)?.registerActivityLifecycleCallbacks(lifecycle)
     }
 
     override fun destroy() {
         destroyed = true
+        modules -= this
         (appContext as? Application)?.unregisterActivityLifecycleCallbacks(lifecycle)
         handler.post {
             // Nobody can stop it into a clip now, so its file goes too.
@@ -158,6 +194,7 @@ class AudioRecorderModule : LynxContextModule {
                 it.file.delete()
             }
             recording = null
+            stopService()
             answerAll(Answer.CLOSED)
             thread.quitSafely()
         }
@@ -247,6 +284,7 @@ class AudioRecorderModule : LynxContextModule {
                 release(it)
                 it.file.delete()
             }
+            stopService()
             ended = null
             callback.invoke(JavaOnlyMap())
         }
@@ -402,6 +440,7 @@ class AudioRecorderModule : LynxContextModule {
                 if (recording !== current) return@post
                 recording = null
                 release(current)
+                stopService()
                 // It ended without a clip the app can have, so its file goes.
                 current.file.delete()
                 emit("ended", current.id) {
@@ -412,6 +451,7 @@ class AudioRecorderModule : LynxContextModule {
         }
         recording = current
         ended = null
+        startService(options)
         // getMaxAmplitude() is the loudest sample since it was last read, so
         // the first tick reads from here.
         recorder.maxAmplitude.let { }
@@ -446,6 +486,7 @@ class AudioRecorderModule : LynxContextModule {
         val current = recording ?: return null
         val durationMs = current.elapsed
         recording = null
+        stopService()
         val stopped = try {
             current.recorder.stop()
             true
@@ -469,6 +510,45 @@ class AudioRecorderModule : LynxContextModule {
             },
             null,
         )
+    }
+
+    /**
+     * Starts [RecordingService] for the recording that just started, with
+     * the notification `options` gives, so it records on in the background.
+     * Android refuses to start it from the background, where the recording
+     * then pauses as it would without the service.
+     */
+    private fun startService(options: ReadableMap?) {
+        val service = serviceClass ?: return
+        attempt = attempts.incrementAndGet()
+        val start = Intent(appContext, service)
+            .putExtra(SERVICE_TITLE, options?.getString("title", null))
+            .putExtra(SERVICE_TEXT, options?.getString("text", null))
+            .putExtra(SERVICE_ATTEMPT, attempt)
+        held = try {
+            appContext.startService(start)
+            true
+        } catch (_: IllegalStateException) {
+            false
+        }
+    }
+
+    private fun stopService() {
+        if (!held) return
+        held = false
+        serviceClass?.let { appContext.stopService(Intent(appContext, it)) }
+    }
+
+    /**
+     * Android refused [RecordingService] the foreground for start [start]:
+     * the recording now gets only silence once the app leaves the screen, so
+     * it pauses there, and now if the app already has. A refusal of an
+     * earlier start, which can come after this one, leaves it alone.
+     */
+    private fun refused(start: Int) {
+        if (!held || start != attempt) return
+        held = false
+        if (!onScreen) systemPaused()
     }
 
     private fun release(current: Recording) {
@@ -541,5 +621,33 @@ class AudioRecorderModule : LynxContextModule {
         private const val FAILED = "failed"
         private const val PAGE_CLOSED = "The page closed before the person answered."
         private const val PROMPT_OPEN = "Another permission prompt is open: try again once it's answered."
+
+        /** The service that keeps a recording going in the background, which only `backgroundRecording` keeps. */
+        private const val RECORDING_SERVICE = "dev.angularlynx.shell.RecordingService"
+
+        // What the service's notification shows, as its start's extras. Here
+        // rather than in RecordingService, which an app without
+        // `backgroundRecording` doesn't have, though this module still names
+        // them.
+        const val SERVICE_TITLE = "title"
+        const val SERVICE_TEXT = "text"
+        const val SERVICE_ATTEMPT = "attempt"
+
+        // Numbers each start of the service, across the modules alive, which
+        // all hear a refusal.
+        private val attempts = java.util.concurrent.atomic.AtomicInteger()
+
+        // The modules alive.
+        private val modules = ConcurrentHashMap.newKeySet<AudioRecorderModule>()
+
+        /**
+         * Tells every module, from [RecordingService] on the main thread,
+         * that Android refused it the foreground for start [attempt]: Android
+         * 14 does once the app has lost RECORD_AUDIO, and 12 for a start from
+         * the background. Only the module that made that start acts on it.
+         */
+        fun foregroundRefused(attempt: Int) {
+            modules.forEach { module -> module.handler.post { module.refused(attempt) } }
+        }
     }
 }

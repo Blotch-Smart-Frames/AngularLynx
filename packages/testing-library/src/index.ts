@@ -80,6 +80,8 @@ export { receiveShare } from './share-target.js';
 export type { FakeShare } from './share-target.js';
 export { reviewRequests } from './store-review.js';
 export {
+  FAKE_ADVERTISING_ID,
+  setAdvertisingId,
   setTrackingAnswer,
   setTrackingStatus,
   trackingPrompts,
@@ -89,11 +91,17 @@ export {
   answerCalendarSheet,
   calendarEvents,
   failCalendarSheet,
+  savedCalendarEvents,
+  setCalendarEvents,
+  setCalendarPermission,
 } from './calendar.js';
 export type {
   CalendarSheetAnswer,
   CalendarSheetEvent,
   CalendarSheetFailure,
+  FakeCalendarEvent,
+  FakeCalendarPermission,
+  FakeSavedCalendarEvent,
 } from './calendar.js';
 export {
   addContact,

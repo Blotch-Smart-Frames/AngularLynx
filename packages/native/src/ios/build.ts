@@ -4,6 +4,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -16,7 +17,14 @@ import type { PreparedProject } from '../generate.ts';
 import type { IosExportMethod, ResolvedApp } from '../options.ts';
 import { NativeBuildError, capture, run } from '../process.ts';
 import { escapeXml } from '../xml.ts';
-import { IOS_ENTITLEMENTS, checkResolvedPackages } from './project.ts';
+import {
+  IOS_ENTITLEMENTS,
+  IOS_PACKAGE_CHECKOUTS,
+  type SwiftPackageManifest,
+  checkResolvedPackages,
+  dynamicProducts,
+  withEmbeddedProducts,
+} from './project.ts';
 
 export type IosSigning = {
   readonly teamId: string;
@@ -157,7 +165,20 @@ export const buildIos = async ({
       '-derivedDataPath',
       buildDir,
     ]);
-    checkResolvedPackages(project.dir);
+    const manifests = await packageManifests(
+      path.join(buildDir, IOS_PACKAGE_CHECKOUTS),
+    );
+    checkResolvedPackages(project.dir, manifests);
+    // A generated project embeds the dynamic products it links. An ejected
+    // project is the user's to edit, in Xcode.
+    if (!project.ejected) {
+      const text = readFileSync(projectFile, 'utf8');
+      const embedded = withEmbeddedProducts(
+        text,
+        dynamicProducts(text, manifests),
+      );
+      if (embedded !== text) writeFileSync(projectFile, embedded);
+    }
   }
 
   /**
@@ -396,6 +417,38 @@ export const signingTeams = async ({
     }
   }
   return [...teams].map(([id, name]) => ({ id, name }));
+};
+
+/**
+ * The manifest of each package SwiftPM checked out in `checkouts`, by its
+ * folder's name, from `swift package dump-package`, which reads a
+ * `Package.swift` without building anything.
+ *
+ * @throws NativeBuildError when a manifest can't be read: without it, the
+ *   build can't tell which products to embed.
+ */
+const packageManifests = async (
+  checkouts: string,
+): Promise<Map<string, SwiftPackageManifest>> => {
+  const manifests = new Map<string, SwiftPackageManifest>();
+  if (!existsSync(checkouts)) return manifests;
+  for (const name of readdirSync(checkouts).sort()) {
+    const packagePath = path.join(checkouts, name);
+    if (!existsSync(path.join(packagePath, 'Package.swift'))) continue;
+    const output = await capture('swift', [
+      'package',
+      'dump-package',
+      '--package-path',
+      packagePath,
+    ]);
+    if (output === undefined) {
+      throw new NativeBuildError(
+        `Couldn't read the Swift package ${name}'s Package.swift with \`swift package dump-package\`, in ${packagePath}.`,
+      );
+    }
+    manifests.set(name, JSON.parse(output) as SwiftPackageManifest);
+  }
+  return manifests;
 };
 
 /**

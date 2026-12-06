@@ -75,3 +75,14 @@
 # the .aab for Google Play) turns the renamed classes and methods back.
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# The app's native plugins' Lynx services (nativePlugins' android.services).
+# AngularLynxPlugins.kt makes each as Lynx's LynxLibraryRegistry makes an
+# Autolink library's, by reflection: a Kotlin object's INSTANCE, or else its
+# no-argument constructor, which R8 can't see used. Lynx's own rule keeps only
+# the services marked @LynxService, and a plugin names its classes in
+# angular.json instead.
+-keepclassmembers class * implements com.lynx.tasm.service.IServiceProvider {
+    public static ** INSTANCE;
+    <init>();
+}

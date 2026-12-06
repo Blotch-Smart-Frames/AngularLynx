@@ -61,6 +61,7 @@ Then describe it in the build target's `nativePlugins`. Each entry names the plu
 | `resDir`       | Android only: the plugin's [resources](#add-resources), laid out as a module's `src/main/res`     |
 | `dependencies` | Android only: the [Maven libraries](#use-a-library-on-android) the plugin's sources use           |
 | `repositories` | Android only: the Maven repositories they come from, beyond Google's and Maven Central            |
+| `services`     | Android only: the [Lynx services](#add-a-lynx-service-on-android) the plugin adds                 |
 | `modules`      | The name your code calls each module by, and its class                                            |
 | `elements`     | The tag your templates use for each element, and its `LynxUI` class                               |
 
@@ -77,7 +78,7 @@ Autolink finds a library's modules and elements from markers in its sources (`@L
 ### Leave out what you don't need
 
 - **An entry can leave out a platform.** That platform then gets nothing from the plugin.
-- **Without `modules` or `elements`,** nothing is registered.
+- **Without `modules`, `elements` or `services`,** nothing is registered.
 - **Without `sourceDir` or `resDir`,** they take their defaults.
 - **Without `packageName`,** every Android class needs its package.
 
@@ -176,6 +177,35 @@ List the Maven libraries your Kotlin uses in `android.dependencies`, as you'd wr
 The shell's own libraries stay at their versions: Lynx, Fresco, OkHttp, SoLoader and Media3, with every other module of Fresco, OkHttp, SoLoader and Media3. A library that needs a newer one, itself or through its own dependencies, fails the build with Gradle's "Component is the target of multiple version constraints with conflicting requirements", naming the library. Use a version of the library that works with the shell's, which the generated `app/build.gradle.kts` lists. A library that asks for an older one gets the shell's, as Gradle gives any library the highest version asked for.
 
 Swift packages on iOS come next.
+
+## Add a Lynx service on Android
+
+Lynx asks [services](/guide/glossary#lynx-service) for some of what it does ([Lynx's own docs](https://lynxjs.org/api/lynx-native-api/lynx-service)). A plugin adds one in `android.services`, from the interface Lynx looks it up by to the plugin's class:
+
+```json
+"android": {
+  "packageName": "com.example.flags",
+  "services": { "ILynxTrailService": "FlagsService" }
+}
+```
+
+```kotlin
+package com.example.flags
+
+import com.lynx.tasm.service.ILynxTrailService
+
+object FlagsService : ILynxTrailService {
+    override fun stringValueForTrailKey(key: String): String? = null
+    override fun objectValueForTrailKey(key: String): Any? = null
+    override fun getAllValues(): Map<String, Any> = emptyMap()
+}
+```
+
+- **The interface:** a name alone is one of Lynx's, in `com.lynx.tasm.service`. Give another fully qualified.
+- **The class:** a Kotlin `object`, or a class with a constructor that takes nothing, as Lynx makes an [Autolink](https://lynxjs.org/guide/autolink) library's services. It's registered when the app starts, after the shell's own.
+- **The shell's services stay:** `ILynxImageService`, `ILynxLogService` and `ILynxHttpService`, which draw `<image>`, log and carry `fetch()`, are refused, and so are two plugins with a service for one interface.
+
+Services on iOS come later.
 
 ## Build and run
 

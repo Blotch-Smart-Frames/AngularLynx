@@ -1,0 +1,63 @@
+# Layer 6, the app's own builds only: the app receives a share from the
+# system's share sheet (issue #986). The harness turns on angular.json's
+# `shareTarget`, so the iOS app has a Share Extension with an App Group, and
+# the Android app intent filters for ACTION_SEND. The globals page's "Share"
+# (fixtures/globals.ts) shares a link with LynxShare, the flow picks the app
+# itself in the sheet, and the counter's "Shared" line (fixtures/counter.ts)
+# shows what LynxShareTarget.onShare() received.
+#
+# On iOS that proves the extension's activation rule lists the app, the
+# extension leaves the share in the App Group, and opens the app through its
+# `angularlynx-share` scheme, which SceneDelegate tells from a deep link. On
+# Android, that the chooser lists the app and its activity takes the intent.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open globals
+- tapOn: Share
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # The activation rule lists the app: its cell in the sheet's row of
+      # apps, named for the app. The sheet runs in a system service that
+      # starts in a twentieth of a second, and on a busy runner sometimes not
+      # in the 20 seconds this waited (issue #1253): a minute, as
+      # app-settings.yaml waits for Settings, and when it still hasn't
+      # started, the harness runs the flow again on a restarted simulator
+      # (slowShareSheetLaunch in src/native/maestro.ts).
+      - extendedWaitUntil:
+          visible:
+            id: shareCell
+            text: my-app
+          timeout: 60000
+      # The cell is there before the sheet has finished sliding in: wait for
+      # it, so the screenshot shows the row and the tap lands where it ends.
+      - waitForAnimationToEnd
+      - takeScreenshot: share-sheet
+      # Tapped by its place in the sheet, not by its cell: the sheet runs in
+      # another process, and Maestro reads its cells' bounds in the sheet's
+      # own space, from its top left corner. A tap on the cell lands that far
+      # up and left of it, on the app behind the sheet. The sheet itself,
+      # ActivityListView, has its bounds on the screen, so the tap goes there,
+      # at the center of the row's third cell, which is the app's: on a new
+      # simulator the row is Reminders, Safari, the app and More, on an iPhone
+      # 18 Pro and an iPhone Air alike, and stays so after the app has been
+      # picked. The share then not arriving fails the wait below, with the
+      # screenshot above showing the row.
+      - tapOn:
+          id: ActivityListView
+          point: 61%,47%
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      # Android's chooser lists the app that opened it, too: an app leaves
+      # itself out only with EXTRA_EXCLUDE_COMPONENTS.
+      - tapOn:
+          id: android:id/text1
+          text: my-app
+- extendedWaitUntil:
+    visible: 'Shared: url https://example.com/e2e-share'
+    timeout: 20000
+- takeScreenshot: share-target

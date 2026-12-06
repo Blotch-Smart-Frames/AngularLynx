@@ -29,6 +29,11 @@ export type FakeAudioRecordingInfo = {
   readonly state: 'recording' | 'paused';
   /** The `maxDuration` the app started it with, in milliseconds. */
   readonly maxDuration?: number;
+  /**
+   * The `notification` the app started it with, which Android shows while
+   * it records in the background.
+   */
+  readonly notification?: { readonly title?: string; readonly text?: string };
 };
 
 type Done = (answer: object) => void;
@@ -36,6 +41,8 @@ type Done = (answer: object) => void;
 type Open = {
   readonly id: number;
   readonly maxDuration?: number;
+  readonly title?: string;
+  readonly text?: string;
   recorded: number;
   since: number | undefined;
 };
@@ -49,7 +56,15 @@ type FakeAudioRecorderModule = {
   readonly files: Map<string, Uint8Array>;
   permission(done: Done): void;
   requestPermission(done: Done): void;
-  start(options: { recording: number; maxDuration?: number }, done: Done): void;
+  start(
+    options: {
+      recording: number;
+      maxDuration?: number;
+      title?: string;
+      text?: string;
+    },
+    done: Done,
+  ): void;
   pause(done: Done): void;
   resume(done: Done): void;
   stop(done: Done): void;
@@ -177,6 +192,8 @@ export const installAudioRecorderModule = (threadGlobals: {
         ...(options.maxDuration !== undefined && {
           maxDuration: options.maxDuration,
         }),
+        ...(options.title !== undefined && { title: options.title }),
+        ...(options.text !== undefined && { text: options.text }),
         recorded: 0,
         since: Date.now(),
       };
@@ -293,6 +310,12 @@ export const audioRecording = (): FakeAudioRecordingInfo | undefined => {
   return {
     state: open.since === undefined ? 'paused' : 'recording',
     ...(open.maxDuration !== undefined && { maxDuration: open.maxDuration }),
+    ...((open.title !== undefined || open.text !== undefined) && {
+      notification: {
+        ...(open.title !== undefined && { title: open.title }),
+        ...(open.text !== undefined && { text: open.text }),
+      },
+    }),
   };
 };
 
@@ -316,9 +339,10 @@ export const emitAudioLevel = (level: number): void => {
 };
 
 /**
- * Pauses the open recording as the system does for a phone call or the app
- * going to the background: the app's recording turns `paused`, and its
- * `resume()` carries on. Does nothing while none records.
+ * Pauses the open recording as the system does for a phone call, or for the
+ * app going to the background without angular.json's `backgroundRecording`:
+ * the app's recording turns `paused`, and its `resume()` carries on. Does
+ * nothing while none records.
  */
 export const interruptAudioRecording = (): void => {
   const module = fakeModule('interruptAudioRecording');

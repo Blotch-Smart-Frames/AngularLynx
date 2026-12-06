@@ -71,7 +71,8 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * with `permissions.microphone`, the geolocation module only in one with
  * `permissions.location` (its Always and area code and receiver only in one
  * with `permissions.locationAlways`, and its foreground service only in one
- * with `backgroundLocation`), the contacts reading module only in one with
+ * with `backgroundLocation`), the audio recorder's foreground service only in
+ * one with `backgroundRecording`, the contacts reading module only in one with
  * `permissions.contacts`, the motion module only in one with `motion`, the
  * audio player's background service only in one with `backgroundAudio`, and
  * the Wi-Fi module only in one with `wifi`, with only the parts it turns on.
@@ -98,6 +99,11 @@ export const androidGenerator: PlatformGenerator = {
       manifest,
       'background-location',
       backgroundLocationEntries(app),
+    );
+    manifest = replaceMarker(
+      manifest,
+      'background-recording',
+      backgroundRecordingEntries(app),
     );
     manifest = replaceMarker(
       manifest,
@@ -284,6 +290,13 @@ export const androidGenerator: PlatformGenerator = {
         path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
         'audio-recorder',
       );
+    }
+    // As the location service: only an app with `backgroundRecording` has
+    // the foreground service that keeps a recording going in the
+    // background, and its notification's icon. AudioRecorderModule finds the
+    // service by name, and pauses as the app leaves the screen without it.
+    if (!app.backgroundRecording) {
+      removeTemplateFiles(dir, ANDROID_RECORDING_SERVICE_SOURCES);
     }
     // As on iOS, reading the address book is only for an app that says why
     // (`permissions.contacts`, which also declares READ_CONTACTS): the module
@@ -495,6 +508,27 @@ export const ANDROID_LOCATION_REGION_RECEIVER_SOURCE = `${SHELL_SOURCES}/Geoloca
 export const ANDROID_LOCATION_SERVICE_SOURCES = [
   `${SHELL_SOURCES}/LocationService.kt`,
   'app/src/main/res/drawable/ic_location_notification.xml',
+] as const;
+
+/**
+ * The foreground service that keeps `LynxAudioRecorder` recording in the
+ * background, and its notification's icon, which only `backgroundRecording`
+ * keeps.
+ */
+export const ANDROID_RECORDING_SERVICE_SOURCES = [
+  `${SHELL_SOURCES}/RecordingService.kt`,
+  'app/src/main/res/drawable/ic_recording_notification.xml',
+] as const;
+
+/**
+ * The permissions the recording service needs, both granted at install:
+ * running in the foreground (API 28), and as a microphone service (API 34,
+ * which older versions ignore). The microphone itself is `RECORD_AUDIO`,
+ * which `permissions.microphone` declares and the recorder asks for.
+ */
+const BACKGROUND_RECORDING_PERMISSIONS = [
+  'android.permission.FOREGROUND_SERVICE',
+  'android.permission.FOREGROUND_SERVICE_MICROPHONE',
 ] as const;
 
 /**
@@ -723,6 +757,7 @@ export const permissionEntries = (app: ResolvedApp): string => {
       ...wifiPermissions(app),
       ...(app.backgroundAudio ? BACKGROUND_AUDIO_PERMISSIONS : []),
       ...(app.backgroundLocation ? BACKGROUND_LOCATION_PERMISSIONS : []),
+      ...(app.backgroundRecording ? BACKGROUND_RECORDING_PERMISSIONS : []),
     ]),
     ...features.map(
       (name) =>
@@ -883,6 +918,24 @@ export const backgroundLocationEntries = (app: ResolvedApp): string =>
         '    android:exported="false"',
         '    android:stopWithTask="true"',
         '    android:foregroundServiceType="location" />',
+      ].join('\n')
+    : '';
+
+/**
+ * angular.json's `backgroundRecording`: the foreground service of the
+ * `microphone` type that keeps `LynxAudioRecorder` recording with the app in
+ * the background (RecordingService.kt). Not exported: only
+ * AudioRecorderModule starts it. It stops with the task, as the page whose
+ * recording it holds goes with it.
+ */
+export const backgroundRecordingEntries = (app: ResolvedApp): string =>
+  app.backgroundRecording
+    ? [
+        '<service',
+        '    android:name=".RecordingService"',
+        '    android:exported="false"',
+        '    android:stopWithTask="true"',
+        '    android:foregroundServiceType="microphone" />',
       ].join('\n')
     : '';
 

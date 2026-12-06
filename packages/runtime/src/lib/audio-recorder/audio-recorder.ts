@@ -123,6 +123,25 @@ export type AudioRecordingOptions = {
    * out.
    */
   readonly maxDuration?: number;
+  /**
+   * The notification Android shows while the recording goes on in the
+   * background, in an app whose angular.json sets `backgroundRecording`
+   * (see {@link LynxAudioRecorder}). iOS shows none: its status bar shows
+   * the recording indicator instead. Android 13 and later show it only to
+   * an app allowed notifications, but the recording goes on either way.
+   */
+  readonly notification?: AudioRecordingNotification;
+};
+
+/**
+ * The notification Android shows while a recording goes on in the
+ * background (see {@link AudioRecordingOptions.notification}).
+ */
+export type AudioRecordingNotification = {
+  /** Its title. The app's name by default. */
+  readonly title?: string;
+  /** Its text, under the title. None by default. */
+  readonly text?: string;
 };
 
 /**
@@ -130,7 +149,8 @@ export type AudioRecordingOptions = {
  * - `recording`: taking sound from the microphone.
  * - `paused`: by {@link AudioRecording.pause}, or by the system: a phone call
  *   or another app taking the microphone, or the app going to the
- *   background, since a recording only runs in the foreground.
+ *   background, unless angular.json's `backgroundRecording` keeps it
+ *   recording there.
  *   {@link AudioRecording.resume} carries on into the same clip.
  * - `stopped`: ended, by {@link AudioRecording.stop},
  *   {@link AudioRecording.cancel}, its `maxDuration` or an error.
@@ -242,7 +262,7 @@ export type RecorderHost = {
   requestPermission(): Promise<MicrophonePermission>;
   start(
     id: number,
-    options: { maxDuration?: number },
+    options: { maxDuration?: number; title?: string; text?: string },
     sink: RecordingSink,
   ): Promise<void>;
   pause(): Promise<void>;
@@ -433,9 +453,12 @@ const nativeHost = (
  *   {@link permission} is `unsupported`, and {@link start} rejects with
  *   `unavailable`.
  *
- * A recording only runs while the app is in the foreground: the system
- * pauses it when the app goes to the background, and the app can
- * {@link AudioRecording.resume} it once it's back.
+ * A recording pauses when the app goes to the background, and the app can
+ * {@link AudioRecording.resume} it once it's back. With angular.json's
+ * `backgroundRecording`, it goes on recording there and with the phone
+ * locked, as a meeting or a long voice memo is: iOS shows its recording
+ * indicator meanwhile, and Android a notification, which
+ * {@link AudioRecordingOptions.notification} words. A call still pauses it.
  *
  * The native module is in an app only when angular.json's build options set
  * `permissions.microphone`, the reason iOS shows
@@ -446,7 +469,9 @@ const nativeHost = (
  * @usageNotes
  * ```jsonc
  * // angular.json, in the build target's options
- * "permissions": { "microphone": "Records your voice notes" }
+ * "permissions": { "microphone": "Records your voice notes" },
+ * // Only to go on recording in the background and with the phone locked.
+ * "backgroundRecording": true
  * ```
  *
  * ```typescript
@@ -557,7 +582,7 @@ export class LynxAudioRecorder {
    *   milliseconds.
    */
   async start(options: AudioRecordingOptions = {}): Promise<AudioRecording> {
-    const { maxDuration } = options;
+    const { maxDuration, notification = {} } = options;
     if (
       maxDuration !== undefined &&
       !(Number.isFinite(maxDuration) && maxDuration > 0)
@@ -577,9 +602,15 @@ export class LynxAudioRecorder {
     try {
       await this.#host.start(
         ++this.#recordings,
-        maxDuration === undefined
-          ? {}
-          : { maxDuration: Math.ceil(maxDuration) },
+        {
+          ...(maxDuration !== undefined && {
+            maxDuration: Math.ceil(maxDuration),
+          }),
+          ...(notification.title !== undefined && {
+            title: notification.title,
+          }),
+          ...(notification.text !== undefined && { text: notification.text }),
+        },
         recording.sink,
       );
     } catch (error) {

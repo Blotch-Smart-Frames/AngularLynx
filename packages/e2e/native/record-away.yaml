@@ -1,0 +1,70 @@
+# Layer 6, the app's own builds only: LynxAudioRecorder recording on with the
+# app on the home screen (issue #1038). The harness sets angular.json's
+# backgroundRecording (addMicrophone in src/scaffold.ts): iOS's audio
+# background mode, and Android's foreground service of the microphone type.
+# The audio page's "Rec away" (fixtures/audio.ts) records, and its line
+# follows the recording's state. After six seconds on the home screen, it
+# still reads `Rec away: recording`. Without the switch, the shells pause it
+# as the app leaves, and it reads `Rec away: paused`. A tap then stops it,
+# and the clip is at least the six seconds the app was away. Lynx Explorer
+# has no module, and reads `unavailable`.
+#
+# The first recording asks for the microphone, as in record-audio.yaml.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: Open audio
+- tapOn: 'Rec away: tap'
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: 'Allow|OK|Rec away: (recording|denied|busy|failed|unavailable).*'
+          timeout: 15000
+      - runFlow:
+          when:
+            visible: 'Allow|OK'
+          commands:
+            - tapOn: 'Allow|OK'
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: '(Allow only while|While) using the app|Rec away: (recording|denied|busy|failed|unavailable).*'
+          timeout: 15000
+      - runFlow:
+          when:
+            visible: '(Allow only while|While) using the app'
+          commands:
+            - tapOn: '(Allow only while|While) using the app'
+- extendedWaitUntil:
+    visible: 'Rec away: recording'
+    timeout: 15000
+    label: Wait for the recording to start (on failure the "Rec away:" line in the screenshot says why)
+- takeScreenshot: record-away
+- pressKey: Home
+# Six seconds on the home screen: a wait for text that never shows.
+- extendedWaitUntil:
+    visible: 'Rec away: never shown'
+    timeout: 6000
+    optional: true
+- takeScreenshot: record-away-home
+# Back to the same process, as play-audio.yaml.
+- launchApp:
+    stopApp: false
+    permissions:
+      camera: allow
+- extendedWaitUntil:
+    visible: 'Rec away: (recording|paused|stopped)'
+    timeout: 15000
+- assertVisible:
+    text: 'Rec away: recording'
+    label: 'The recording went on with the app on the home screen (one the shell paused as the app left reads "Rec away: paused")'
+- tapOn: 'Rec away: recording'
+- assertVisible:
+    text: 'Rec away: ([6-9]|[1-9]\d)\d{3}ms deleted'
+    label: The clip holds at least the six seconds the app was away
+- takeScreenshot: record-away-back

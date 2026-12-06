@@ -132,6 +132,19 @@ export type NativeAppOptions = {
    * Play asks what the foreground service is for.
    */
   readonly backgroundLocation?: boolean;
+  /**
+   * Whether `LynxAudioRecorder` goes on recording with the app in the
+   * background and the phone locked, as a meeting or a long voice memo is
+   * recorded: iOS's `audio` background mode (Info.plist's
+   * `UIBackgroundModes`), and on Android a foreground service of the
+   * `microphone` type, with `FOREGROUND_SERVICE` and
+   * `FOREGROUND_SERVICE_MICROPHONE`, whose notification shows while it
+   * records. Needs `permissions.microphone`. Off by default, which pauses a
+   * recording as the app leaves the screen. App Review rejects an app with
+   * the `audio` mode that has no use for it (guideline 2.5.4), and Google
+   * Play asks what the foreground service is for.
+   */
+  readonly backgroundRecording?: boolean;
   /** Custom URL schemes that open the app, e.g. `["myapp"]`. */
   readonly deepLinkSchemes?: readonly string[];
   /**
@@ -150,6 +163,16 @@ export type NativeAppOptions = {
    * `mailto`, `tel` and `sms` are always there.
    */
   readonly canOpenURLSchemes?: readonly string[];
+  /**
+   * The internet domains the app connects to that track the person, e.g.
+   * `["ads.example.com"]`, for an app with `permissions.tracking`. The iOS
+   * app's privacy manifest then declares that it tracks (`NSPrivacyTracking`)
+   * and lists them (`NSPrivacyTrackingDomains`), which Apple requires
+   * together. On iOS 17 and later, every request to a listed domain fails
+   * until the person allows tracking. Without it, the manifest declares no
+   * tracking, even with `permissions.tracking`. Android has nothing like it.
+   */
+  readonly trackingDomains?: readonly string[];
   /**
    * Things the app does that the phone offers outside it (see
    * {@link AppShortcut}): on iOS through Siri, Spotlight and the Shortcuts
@@ -535,6 +558,7 @@ export type ResolvedApp = {
   readonly motion: boolean;
   readonly backgroundAudio: boolean;
   readonly backgroundLocation: boolean;
+  readonly backgroundRecording: boolean;
   readonly deepLinkSchemes: readonly string[];
   /** {@link NativeAppOptions.appLinkDomains} in lowercase, each once. */
   readonly appLinkDomains: readonly string[];
@@ -543,6 +567,8 @@ export type ResolvedApp = {
    * {@link ALWAYS_QUERIED_SCHEMES}, in lowercase, each once.
    */
   readonly canOpenURLSchemes: readonly string[];
+  /** {@link NativeAppOptions.trackingDomains} in lowercase, each once. */
+  readonly trackingDomains: readonly string[];
   readonly shortcuts: readonly ResolvedShortcut[];
   readonly icon?: string;
   readonly splash: ResolvedSplash;
@@ -579,6 +605,13 @@ const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*$/;
  */
 const APP_LINK_DOMAIN =
   /^(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$/;
+/**
+ * A tracking domain: a host name, as {@link APP_LINK_DOMAIN} without the
+ * `*.` it allows. Apple's documentation for NSPrivacyTrackingDomains lists
+ * domains and says nothing of wildcards.
+ */
+const TRACKING_DOMAIN =
+  /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$/;
 /**
  * The colors both CSS and Android resources read the same way. Android also
  * takes `#ARGB` and `#AARRGGBB`, but CSS reads 4 and 8 digits with the alpha
@@ -772,6 +805,19 @@ export const resolveAppOptions = (
       'backgroundLocation needs permissions.location too: a watch that goes on in the background is a LynxGeolocation watch, which asks for the location while the app is in use. Add the reason iOS shows, e.g. "permissions": { "location": "Follows your run on the map" }.',
     );
   }
+  // As for backgroundAudio.
+  const backgroundRecording = resolveSwitch(
+    'backgroundRecording',
+    rawOptions.backgroundRecording,
+    'to go on recording with LynxAudioRecorder in the background and with the phone locked',
+  );
+  // The recordings are LynxAudioRecorder's, whose module only
+  // `permissions.microphone` keeps.
+  if (backgroundRecording && !permissions.microphone) {
+    throw new NativeConfigError(
+      'backgroundRecording needs permissions.microphone too: the recording that goes on in the background is a LynxAudioRecorder recording, which asks for the microphone. Add the reason iOS shows, e.g. "permissions": { "microphone": "Records your meetings" }.',
+    );
+  }
   if (permissions.locationAlways && !permissions.location) {
     throw new NativeConfigError(
       'permissions.locationAlways needs permissions.location too: iOS asks for the location while the app is in use before it offers "Always", with that reason. Add it, e.g. "permissions": { "location": "Shows the shops near you", "locationAlways": "Tells you when you reach a shop" }.',
@@ -800,6 +846,29 @@ export const resolveAppOptions = (
         `appLinkDomains entry "${domain}" is not a domain. Give the host name alone, without https:// or a path, e.g. "example.com", or "*.example.com" for its subdomains.`,
       );
     }
+  }
+
+  // Host names are case-insensitive, as for appLinkDomains.
+  const trackingDomains = [
+    ...new Set(
+      (options.trackingDomains ?? []).map((domain) => domain.toLowerCase()),
+    ),
+  ];
+  for (const domain of trackingDomains) {
+    if (!TRACKING_DOMAIN.test(domain)) {
+      throw new NativeConfigError(
+        `trackingDomains entry "${domain}" is not a domain. Give the host name alone, without https://, a path or "*.", e.g. "ads.example.com".`,
+      );
+    }
+  }
+  // A manifest that declares tracking is for an app that asks to track: on
+  // iOS 17 and later, requests to these domains fail until the person
+  // allows tracking, which only App Tracking Transparency's prompt asks, and
+  // only an app with NSUserTrackingUsageDescription can show it.
+  if (trackingDomains.length > 0 && !permissions.tracking) {
+    throw new NativeConfigError(
+      'trackingDomains needs permissions.tracking too: iOS blocks requests to these domains until the person allows tracking, which the app asks with LynxTracking. Add the reason iOS shows, e.g. "permissions": { "tracking": "Shows you ads that match your interests" }.',
+    );
   }
 
   const userQueriedSchemes = options.canOpenURLSchemes ?? [];
@@ -922,9 +991,11 @@ export const resolveAppOptions = (
     motion,
     backgroundAudio,
     backgroundLocation,
+    backgroundRecording,
     deepLinkSchemes,
     appLinkDomains,
     canOpenURLSchemes,
+    trackingDomains,
     shortcuts,
     icon: options.icon,
     splash,

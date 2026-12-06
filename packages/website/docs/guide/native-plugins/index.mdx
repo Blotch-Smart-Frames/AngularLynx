@@ -79,7 +79,7 @@ Autolink finds a library's modules and elements from markers in its sources (`@L
 ### Leave out what you don't need
 
 - **An entry can leave out a platform.** That platform then gets nothing from the plugin.
-- **Without `modules` or `elements`,** nothing is registered.
+- **Without `modules`, `elements` or `services`,** nothing is registered.
 - **Without `sourceDir` or `resDir`,** they take their defaults.
 - **Without `packageName`,** every Android class needs its package.
 
@@ -203,7 +203,7 @@ The shell already links Lynx's frameworks, SDWebImage, SDWebImageWebPCoder, its 
 
 ## Add a Lynx service on Android
 
-Lynx asks [services](https://lynxjs.org/api/lynx-native-api/lynx-service) for some of what it does. A plugin adds one in `android.services`, from the interface Lynx looks it up by to the plugin's class:
+Lynx asks [services](/guide/glossary#lynx-service) for some of what it does ([Lynx's own docs](https://lynxjs.org/api/lynx-native-api/lynx-service)). A plugin adds one in `android.services`, from the interface Lynx looks it up by to the plugin's class:
 
 ```json
 "android": {

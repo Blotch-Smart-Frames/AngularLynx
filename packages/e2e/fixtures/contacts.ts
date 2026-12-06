@@ -1,9 +1,11 @@
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
+  CalendarError,
   ContactsError,
   type ContactSelection,
   LYNX_ELEMENTS,
+  LynxCalendar,
   LynxContacts,
 } from '@blotch/angular-lynx';
 
@@ -26,6 +28,18 @@ import {
  *
  * "Open audio", beside "Read contacts", opens audio.ts, a page of its own
  * for the same reason.
+ *
+ * "Cal events" (issue #975), which native/calendar-events.yaml checks, reads
+ * the person's calendar with LynxCalendar.events(), which asks for full
+ * access, saves an event without the editor with saveEvent(), and reads
+ * again to find it by the id saveEvent() resolved with: the app has both
+ * because the harness sets angular.json's `permissions.calendar` and
+ * `calendarWriteOnly`. It shows the permission, how many events the first
+ * read found, and `saved+found`, or the CalendarError's code where a call
+ * failed. It's here rather than beside the storage page's "Calendar" for the
+ * same reason as the contacts: there it was past the bottom of CI's Android
+ * screen, and the line has a row of its own, as an error's code makes it
+ * wrap.
  */
 @Component({
   selector: 'app-contacts',
@@ -49,11 +63,16 @@ import {
     <text flatten="false" style="margin-top: 8px;"
       >Contacts: {{ contacts() }}</text
     >
+    <text flatten="false" style="margin-top: 8px;" (bindtap)="readAndSave()"
+      >Cal events: {{ calendarEvents() }}</text
+    >
   `,
 })
 export class ContactsRoute {
   readonly #contacts = inject(LynxContacts);
   readonly contacts = signal('tap');
+  readonly #calendar = inject(LynxCalendar);
+  readonly calendarEvents = signal('tap');
 
   pick(select: ContactSelection): void {
     this.contacts.set('…');
@@ -88,5 +107,36 @@ export class ContactsRoute {
     this.contacts.set(
       error instanceof ContactsError ? error.code : String(error),
     );
+  }
+
+  async readAndSave(): Promise<void> {
+    this.calendarEvents.set('…');
+    // Tomorrow, from its start, so the saved event is in the range.
+    const start = new Date();
+    start.setHours(24, 0, 0, 0);
+    const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+    let step = 'read';
+    try {
+      const before = await this.#calendar.events({ start, end });
+      step = 'save';
+      const id = await this.#calendar.saveEvent({
+        title: 'E2E saved',
+        start: new Date(start.getTime() + 10 * 60 * 60 * 1000),
+        end: new Date(start.getTime() + 11 * 60 * 60 * 1000),
+        notes: 'Saved without the editor',
+      });
+      step = 'read again';
+      const after = await this.#calendar.events({ start, end });
+      const found = after.some(
+        (event) => event.id === id && event.title === 'E2E saved',
+      );
+      this.calendarEvents.set(
+        `${this.#calendar.permission()}, read ${before.length}, saved+${found ? 'found' : 'missing'}`,
+      );
+    } catch (error) {
+      this.calendarEvents.set(
+        `${this.#calendar.permission()}, ${step}: ${error instanceof CalendarError ? error.code : String(error)}`,
+      );
+    }
   }
 }

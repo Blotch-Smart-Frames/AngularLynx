@@ -64,7 +64,9 @@ export type Flow = {
    * {@link runFlows}), or as many times as {@link deviceFaultRetries} says,
    * and fails the run only if it fails every time. The log is
    * the session's, so it can hold other flows' lines; `ran` is when this
-   * flow ran, for a check that has to tell them apart.
+   * flow ran, for a check that has to tell them apart. `systemLog` is the
+   * simulator's whole log while this flow ran, as Maestro saves it, for a
+   * check on another process, such as Settings, that the app's log leaves out.
    */
   readonly deviceFault?: DeviceFaultCheck;
   /**
@@ -90,6 +92,7 @@ export type DeviceFault =
 export type DeviceFaultCheck = (
   appLog: string,
   ran?: FlowWindow,
+  systemLog?: string,
 ) => DeviceFault | undefined;
 
 /**
@@ -377,6 +380,112 @@ export const lateContactsPicker: DeviceFaultCheck = (appLog) => {
 };
 
 /**
+ * An app iOS runs in a process of its own, outside the app, so the app's log
+ * leaves its start out: Settings, or a sheet iOS shows over the app.
+ */
+type SystemApp = {
+  /** Whose process it is, for the message: "Settings'". */
+  readonly whose: string;
+  readonly bundleId: string;
+  /**
+   * What RunningBoard calls it: `app` for an app, `osservice` for a system
+   * service with a UI, as the share sheet's. Defaults to `app`.
+   */
+  readonly kind?: 'app' | 'osservice';
+};
+
+/** Settings, which the app opens on its own page (openAppSettings()). */
+const SETTINGS: SystemApp = {
+  whose: "Settings'",
+  bundleId: 'com.apple.Preferences',
+};
+
+/**
+ * iOS 27's "How do you want to share contacts?" sheet, which comes up after
+ * the app asks for the address book.
+ */
+const CONTACTS_SHARE_SHEET: SystemApp = {
+  whose: "the contacts share sheet's",
+  bundleId: 'com.apple.ContactsUI.LimitedAccessPromptView',
+};
+
+/** The share sheet LynxShare.share() shows, a system service of its own. */
+const SHARE_SHEET: SystemApp = {
+  whose: "the share sheet's",
+  bundleId: 'com.apple.sharinguiservice',
+  kind: 'osservice',
+};
+
+/**
+ * A {@link Flow.deviceFault} that says so when the simulator took
+ * {@link SLOW_SYSTEM_UI_LAUNCH_SECONDS} or more to give `app` a process after
+ * RunningBoard created its launch job, in `systemLog`, or hadn't given it one
+ * that long after, by the log's last line; otherwise undefined. `app` runs in
+ * a process of its own, which the app's log leaves out, so this reads the
+ * simulator's whole log for the flow.
+ *
+ * RunningBoard logs "Creating and launching job for:
+ * app<com.apple.Preferences((null))>" as it starts, and once `app` has a
+ * process, FrontBoard names it with its ID in every line about it:
+ * "[app<com.apple.Preferences>:19109] Bootstrap success!".
+ *
+ * On GitHub's macOS runners Settings gets its process within a tenth of a
+ * second (0.06s on run 47532492711's passing app-settings.yaml), and
+ * sometimes much later: over 15s on the runs in #1173, which app-settings.yaml
+ * now waits 60s for. On run 47527250038 (#1232, issue #1241) it never got one:
+ * RunningBoard created the job at 14:37:05 and no line named a Settings
+ * process for the rest of the flow, a minute later. The contacts share sheet
+ * started 62s late on the runs in #1212, and on run 47575288191 (#1243, issue
+ * #1251) never: no process 97s after its job. The share sheet's service got
+ * its process 0.05s after its job on run 47572468365 (#1242), and none in the
+ * 21s share-target.yaml then waited on run 47583904854 (#1243, issue #1253).
+ * Whether it would start in a new
+ * session on the same boot isn't known, so that case restarts the simulator,
+ * as {@link unansweredPhotoSave} does for a daemon that stays stuck.
+ */
+const slowSystemAppLaunch = (app: SystemApp): DeviceFaultCheck => {
+  const id = `${app.kind ?? 'app'}<${app.bundleId.replaceAll('.', '\\.')}`;
+  const job = new RegExp(`Creating and launching job for: ${id}\\b`);
+  const started = new RegExp(`\\b${id}>:\\d+`);
+  return (_appLog, _ran, systemLog = '') => {
+    let asked: number | undefined;
+    let last: number | undefined;
+    for (const line of systemLog.split('\n')) {
+      const time = logLineTime(line);
+      if (time === undefined) {
+        continue;
+      }
+      last = time;
+      if (asked === undefined) {
+        if (job.test(line)) {
+          asked = time;
+        }
+      } else if (started.test(line)) {
+        const seconds = (time - asked) / 1000;
+        return seconds >= SLOW_SYSTEM_UI_LAUNCH_SECONDS
+          ? `the simulator took ${Math.round(seconds)}s to start ${app.whose} process`
+          : undefined;
+      }
+    }
+    if (asked === undefined || last === undefined) {
+      return undefined;
+    }
+    const seconds = (last - asked) / 1000;
+    return seconds >= SLOW_SYSTEM_UI_LAUNCH_SECONDS
+      ? {
+          reason: `the simulator hadn't started ${app.whose} process ${Math.round(seconds)}s after it was asked for`,
+          restart: true,
+        }
+      : undefined;
+  };
+};
+
+export const slowSettingsLaunch = slowSystemAppLaunch(SETTINGS);
+export const slowContactsShareSheetLaunch =
+  slowSystemAppLaunch(CONTACTS_SHARE_SHEET);
+export const slowShareSheetLaunch = slowSystemAppLaunch(SHARE_SHEET);
+
+/**
  * A Metal compiler the simulator hadn't started this long after the app
  * asked for it was held up by the simulator rather than the app. It starts
  * in about a second on GitHub's macOS runners (1.1 to 1.4s on the passing
@@ -573,9 +682,9 @@ export const unansweredPhotoSave: DeviceFaultCheck = (appLog, ran) => {
  */
 const anyDeviceFault =
   (...checks: DeviceFaultCheck[]): DeviceFaultCheck =>
-  (appLog, ran) => {
+  (appLog, ran, systemLog) => {
     for (const check of checks) {
-      const fault = check(appLog, ran);
+      const fault = check(appLog, ran, systemLog);
       if (fault) {
         return fault;
       }
@@ -758,8 +867,9 @@ export const FLOWS: readonly Flow[] = [
     // Only the app's own builds have the linking module. In Lynx Explorer,
     // openAppSettings() rejects with unavailable.
     only: { host: 'shell' },
-    // Through the canvas page, as linking.yaml.
-    deviceFault: stalledMetalCompiler,
+    // Through the canvas page, as linking.yaml, and then Settings, which the
+    // simulator can be slow to start, or never start (issue #1241).
+    deviceFault: anyDeviceFault(stalledMetalCompiler, slowSettingsLaunch),
   },
   {
     file: 'app-state.yaml',
@@ -872,7 +982,12 @@ export const FLOWS: readonly Flow[] = [
     // Only the app's own builds: Lynx Explorer has no contacts modules. The
     // harness adds a contact to the Android emulator's empty address book.
     only: { host: 'shell' },
-    deviceFault: anyDeviceFault(slowContactsPickerLaunch, lateContactsPicker),
+    // And the share sheet after the address book prompt (issue #1251).
+    deviceFault: anyDeviceFault(
+      slowContactsPickerLaunch,
+      lateContactsPicker,
+      slowContactsShareSheetLaunch,
+    ),
   },
   {
     file: 'calendar.yaml',
@@ -885,6 +1000,16 @@ export const FLOWS: readonly Flow[] = [
     deviceFault: slowEventEditorLaunch,
   },
   {
+    file: 'calendar-events.yaml',
+    seconds: 20,
+    description:
+      'reads the calendar and saves an event with LynxCalendar, after asking for it',
+    // Only the app's own builds have the calendar module, and its access
+    // code only with angular.json's calendar permissions, which the harness
+    // sets. Lynx Explorer answers unavailable.
+    only: { host: 'shell' },
+  },
+  {
     file: 'record-audio.yaml',
     seconds: 24,
     description:
@@ -895,6 +1020,15 @@ export const FLOWS: readonly Flow[] = [
     only: { host: 'shell' },
     // Through the canvas page, as motion.yaml.
     deviceFault: stalledMetalCompiler,
+  },
+  {
+    file: 'record-away.yaml',
+    seconds: 30,
+    description:
+      'records with LynxAudioRecorder on through the home screen, with backgroundRecording',
+    // Only the app's own builds have the audio recorder module. Lynx
+    // Explorer answers unavailable.
+    only: { host: 'shell' },
   },
   {
     file: 'play-audio.yaml',
@@ -946,6 +1080,19 @@ export const FLOWS: readonly Flow[] = [
     // thumbnail rebuild could outlast a reboot, which emptying a new
     // simulator's library stopped (see unansweredPhotoSave).
     deviceFault: anyDeviceFault(unansweredPhotoSave, stalledMetalCompiler),
+  },
+  {
+    file: 'share-target.yaml',
+    // A guess near clipboard.yaml's, twice its 12 seconds on a Mac, until
+    // it has run in CI.
+    seconds: 25,
+    description:
+      'receives a link shared to it from the share sheet with LynxShareTarget',
+    // Only the app's own builds have the share target: the harness turns on
+    // angular.json's `shareTarget`. Lynx Explorer is in no share sheet.
+    only: { host: 'shell' },
+    // The share sheet's service once never started (issue #1253).
+    deviceFault: slowShareSheetLaunch,
   },
 ];
 
@@ -1154,6 +1301,12 @@ export type FlowRunOptions = {
    */
   readonly appLog?: () => string;
   /**
+   * Whether {@link appLog}'s stream still runs. {@link silentLaunch} reads the
+   * app's silence as a launch the simulator never ran only while it does: a
+   * stream that stopped leaves its earlier lines, and then logs nothing.
+   */
+  readonly appLogLive?: () => boolean;
+  /**
    * Brings the device back after Maestro lost it (see
    * {@link DEVICE_LOST_RETRIES}), or after a device fault that lasts until
    * it restarts (see {@link DeviceFault}), before the flows that failed run
@@ -1167,6 +1320,38 @@ export type FlowRunOptions = {
    * down is still unknown.
    */
   readonly deviceOff?: () => Promise<boolean>;
+  /**
+   * The environment Maestro runs in, before the settings runMaestro adds.
+   * Defaults to this process's. iOS gives it {@link withoutAndroidSdk}'s.
+   */
+  readonly env?: NodeJS.ProcessEnv;
+};
+
+/**
+ * The variables Maestro finds the Android SDK by (its `AndroidEnvUtils`).
+ */
+const ANDROID_SDK_VARIABLES = [
+  'ANDROID_HOME',
+  'ANDROID_SDK_ROOT',
+  'ANDROID_SDK_HOME',
+  'ANDROID_SDK',
+  'ANDROID',
+] as const;
+
+/**
+ * `env` without the variables Maestro finds the Android SDK by, for a session
+ * on the iOS Simulator (issue #1030). Each `maestro test` lists every device
+ * it can see three times as it starts, and with the SDK found each listing
+ * runs `avdmanager -h` and `avdmanager list avd`: 3 to 4.5 seconds a listing
+ * on GitHub's macOS runners, whose image sets `ANDROID_HOME`, so 9 to 14 a
+ * session. An iOS session has no use for the Android SDK.
+ */
+export const withoutAndroidSdk = (
+  env: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv => {
+  const ios = { ...env };
+  for (const name of ANDROID_SDK_VARIABLES) delete ios[name];
+  return ios;
 };
 
 /**
@@ -1258,7 +1443,8 @@ const DEVICE_FAULT_RETRIES = 1;
  * What Maestro reports for a flow when it lost the device: its XCTest driver
  * stopped answering, so the command it was running, and every flow after it,
  * failed without reaching the app. Maestro prints no reason for these on its
- * result lines, only in the JUnit report.
+ * result lines, only in the JUnit report, and sometimes only in the flow's
+ * commands (see {@link lostDevice}).
  */
 const DEVICE_LOST = /DeviceUnreachableException|Device became unreachable/;
 
@@ -1272,10 +1458,11 @@ const DEVICE_LOST = /DeviceUnreachableException|Device became unreachable/;
  * the next one, and every flow after it failed in a second, so 18 of 18
  * failed. The same commit passed on a re-run. That counts every failure of
  * the session, not just the ones Maestro blamed on the device: the flows
- * before it can have failed on the same stall, as app.yaml did. A flow still
- * runs again at most {@link DEVICE_FAULT_RETRIES} times (or its own
- * {@link Flow.deviceFaultRetries}) for either kind of
- * device fault.
+ * before it can have failed on the same stall, as app.yaml did. Those run
+ * again at most {@link DEVICE_FAULT_RETRIES} times (or their own
+ * {@link Flow.deviceFaultRetries}) for either kind of device fault. A flow
+ * that failed because Maestro lost the device never reached the app, so its
+ * run again doesn't count toward that (issue #1246).
  */
 const DEVICE_LOST_RETRIES = 1;
 
@@ -1315,7 +1502,7 @@ const SIMULATOR_OFF_RETRIES = 1;
  */
 const runMaestro = (
   flows: readonly Flow[],
-  { device, appId, host, outputDir, logFile }: FlowRunOptions,
+  { device, appId, host, outputDir, logFile, env }: FlowRunOptions,
   run: number,
 ): Promise<RunResult> => {
   mkdirSync(outputDir, { recursive: true });
@@ -1356,7 +1543,7 @@ const runMaestro = (
       cwd: REPO_ROOT,
       logFile,
       env: {
-        ...process.env,
+        ...(env ?? process.env),
         // Maestro sends usage analytics and prints promotional banners by
         // default; neither belongs in a test run.
         MAESTRO_CLI_NO_ANALYTICS: '1',
@@ -1517,6 +1704,24 @@ const flowWindow = (outputDir: string, flow: Flow): FlowWindow | undefined => {
 };
 
 /**
+ * The simulator's log while `flow` ran in Maestro's latest session in
+ * `outputDir`, which Maestro saves as the flow's `logs/device-simulator.log`,
+ * or undefined. It has every process's lines, where the app's log has only
+ * the app's.
+ */
+const flowSystemLog = (outputDir: string, flow: Flow): string | undefined => {
+  const session = flowSession(outputDir, flow);
+  const file =
+    session &&
+    path.join(
+      session,
+      path.basename(flow.file, '.yaml'),
+      'logs/device-simulator.log',
+    );
+  return file && existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+};
+
+/**
  * What simctl prints when the simulator didn't start the app it was asked to
  * launch, and said nothing about why.
  */
@@ -1531,6 +1736,23 @@ const SIMULATOR_LAUNCH_FAULT =
  * CoreSimulator.
  */
 const SIMCTL_CRASH = /uncaught exception[\s\S]*\bCoreSimulator\b/;
+
+/**
+ * Whether Maestro lost the device during `flow` in its latest session in
+ * `outputDir`: one of its commands failed with {@link DEVICE_LOST}.
+ *
+ * Maestro's JUnit report doesn't always say so. On run 47532492711 (#1232,
+ * issue #1246), webview.yaml's retry failed with "Unknown error" in the report,
+ * while its commands.json had launchApp failing with "Device became
+ * unreachable while processing terminateApp", so the flow never reached the
+ * app.
+ */
+export const lostDevice = (outputDir: string, flow: Flow): boolean =>
+  (flowCommands(outputDir, flow) ?? []).some(
+    ({ metadata }) =>
+      metadata?.status === 'FAILED' &&
+      DEVICE_LOST.test(metadata.error?.message ?? ''),
+  );
 
 /**
  * Says so when the simulator, rather than the app, failed one of `flow`'s
@@ -1578,6 +1800,105 @@ export const simulatorFault = (
   }
   return failed.some((command) => SIMCTL_CRASH.test(message(command)))
     ? 'simctl crashed in CoreSimulator'
+    : undefined;
+};
+
+/**
+ * How long an app process the simulator has launched may go without logging a
+ * line before it counts as never having run. A launched app logs UIKit's
+ * setup within a second, and the first launch of an app installed moments
+ * before took 25s at worst (see warmUpLaunch in ios.ts). The flows wait 20s
+ * for the app's first screen (open-app.yaml).
+ */
+const SILENT_LAUNCH_SECONDS = 15;
+
+/**
+ * Says so when the app process the simulator launched for `flow`, in its last
+ * launchApp before the command that failed, logged nothing in `appLog` from
+ * then until that command gave up, at least {@link SILENT_LAUNCH_SECONDS};
+ * otherwise undefined. Every flow can take it, since every flow opens the app
+ * (open-app.yaml), and it needs the app's log, which only the iOS hosts give.
+ *
+ * On GitHub's macOS runners the simulator sometimes launches the app and then
+ * doesn't run it: on run 47569472493 (#1242, issue #1249), store-review.yaml's
+ * launchApp ended at 21:22:44.8 with FrontBoard reporting "Bootstrap success"
+ * for the new process, which then logged no line at all, and drew nothing,
+ * until open-app.yaml's wait for "Count: 0" failed at 21:23:05.7. The
+ * simulator was swamped (its push service logged about 72,000 lines in those
+ * 22 seconds), and the next flow's app process logged as usual. #862 and
+ * #1041 saw the same blank, silent launch.
+ *
+ * An app that breaks on launch logs as it does (UIKit's setup, Lynx's errors),
+ * so silence says the simulator never ran it. A line counts from the launch's
+ * start when a process that hadn't logged before it wrote it (the new app,
+ * which can log before Maestro reports the launch done), and from the
+ * launch's end from any process. The log has to have lines from before the
+ * launch, and runFlows asks only while the log's stream still runs
+ * ({@link RunFlowsOptions.appLogLive}), so a stream that stopped can't look
+ * like a silent app. A launch with `stopApp: false` (app-state.yaml's)
+ * brings back the process that was running rather than starting one, so
+ * silence after it says nothing about the simulator, and it finds nothing.
+ */
+export const silentLaunch = (
+  outputDir: string,
+  flow: Flow,
+  appLog: string,
+): string | undefined => {
+  const commands = flowCommands(outputDir, flow) ?? [];
+  const spans = (status: string, name?: string) =>
+    commands.flatMap(({ command, metadata }) =>
+      metadata?.status === status &&
+      metadata.timestamp !== undefined &&
+      (name === undefined || command?.[name] !== undefined)
+        ? [
+            {
+              start: metadata.timestamp,
+              end: metadata.timestamp + (metadata.duration ?? 0),
+              resumes:
+                (command?.[name ?? ''] as { stopApp?: boolean } | undefined)
+                  ?.stopApp === false,
+            },
+          ]
+        : [],
+    );
+  const gaveUp = Math.max(...spans('FAILED').map(({ end }) => end));
+  const launch = spans('COMPLETED', 'launchAppCommand')
+    .filter(({ end }) => end <= gaveUp)
+    .reduce<{ start: number; end: number; resumes: boolean } | undefined>(
+      (last, span) => (last === undefined || span.end > last.end ? span : last),
+      undefined,
+    );
+  if (
+    !Number.isFinite(gaveUp) ||
+    launch === undefined ||
+    launch.resumes ||
+    gaveUp - launch.end < SILENT_LAUNCH_SECONDS * 1000
+  ) {
+    return undefined;
+  }
+  // The processes that logged before the launch: the app the launch replaced.
+  const earlier = new Set<string>();
+  let logging = false;
+  for (const line of appLog.split('\n')) {
+    const time = logLineTime(line);
+    if (time === undefined) {
+      continue;
+    }
+    // log stream's columns: date, time, thread, type, activity, then the pid.
+    const pid = line.split(/\s+/)[5] ?? '';
+    if (time < launch.start) {
+      logging = true;
+      earlier.add(pid);
+    } else if (time < launch.end) {
+      if (!earlier.has(pid)) {
+        return undefined;
+      }
+    } else if (time <= gaveUp) {
+      return undefined;
+    }
+  }
+  return logging
+    ? `the app's process logged nothing for ${Math.round((gaveUp - launch.end) / 1000)}s after the simulator launched it`
     : undefined;
 };
 
@@ -1721,8 +2042,9 @@ const reportStall = async (
  * A flow that ran and failed an assertion also runs again, up to
  * {@link DEVICE_FAULT_RETRIES} times, when its {@link Flow.deviceFault}
  * finds the device at fault in the app's log, when the simulator failed
- * one of its commands (see {@link simulatorFault}), or when Maestro's iOS
- * driver read SpringBoard's screen instead of the running app's (see
+ * one of its commands (see {@link simulatorFault}), when the app the
+ * simulator launched never ran (see {@link silentLaunch}), or when Maestro's
+ * iOS driver read SpringBoard's screen instead of the running app's (see
  * {@link driverMissedApp}). And every flow
  * that failed in
  * a session where Maestro lost the device runs again, once (see
@@ -1758,9 +2080,26 @@ export const runFlows = async (
     const reported = reportFailures(
       path.join(options.outputDir, `report-${run}.xml`),
     );
+    const results = parseResults(output, pending, reported);
+    // The flows that failed because Maestro lost the device, by the report or
+    // by their own commands, which say so when the report doesn't (see
+    // lostDevice).
+    const lostIn = new Set(
+      [...results]
+        .filter(
+          ([flow, outcome]) =>
+            outcome.status === 'failed' &&
+            (DEVICE_LOST.test(
+              reported.get(path.basename(flow.file, '.yaml')) ?? '',
+            ) ||
+              lostDevice(options.outputDir, flow)),
+        )
+        .map(([flow]) => flow),
+    );
     const deviceLost =
       deviceLostRetries < DEVICE_LOST_RETRIES &&
-      [...reported.values()].some((message) => DEVICE_LOST.test(message));
+      ([...reported.values()].some((message) => DEVICE_LOST.test(message)) ||
+        lostIn.size > 0);
     // Asked only after a session that didn't pass every flow. deviceOff comes
     // first so that the iOS Simulator saves its logs even when Maestro's
     // output already says it was off.
@@ -1777,7 +2116,7 @@ export const runFlows = async (
     const deviceFaulted: Flow[] = [];
     // Whether a device fault this session lasts until the device restarts.
     let restart = false;
-    for (const [flow, outcome] of parseResults(output, pending, reported)) {
+    for (const [flow, outcome] of results) {
       // Failed before touching the app, so it runs again.
       if (
         outcome.status === 'failed' &&
@@ -1785,17 +2124,45 @@ export const runFlows = async (
       ) {
         continue;
       }
+      // Failed because Maestro lost the device, so its failure says nothing
+      // about the app, and it runs again without spending its allowance below.
+      // A flow's device-fault retry can be the session that loses the device:
+      // on run 47532492711 (#1232, issue #1246) webview.yaml ran again after
+      // a slow WebKit launch, and Maestro lost the device in its launchApp.
+      // The session's own limit (DEVICE_LOST_RETRIES) still stops a device
+      // that keeps dropping Maestro. If the flow doesn't run again, the
+      // failure that stands is an earlier one that reached the app, when it
+      // had one (see below).
+      if (outcome.status === 'failed' && deviceLost && lostIn.has(flow)) {
+        if (!deviceFaultFailures.has(flow)) {
+          deviceFaultFailures.set(flow, outcome);
+        }
+        console.warn(
+          `! native/${flow.file} failed (${outcome.reason}) because Maestro lost the device; running it again.`,
+        );
+        deviceFaulted.push(flow);
+        continue;
+      }
       // One allowance per flow (DEVICE_FAULT_RETRIES, or the flow's own
-      // deviceFaultRetries) for both kinds of device fault, so a flow
-      // run again because Maestro lost the device doesn't get another run
-      // when its log then shows a slow launch: a flow that fails twice
-      // fails the run. The second failure is the one reported, as for any
-      // device fault: it happened on a device that answered, where the
-      // first can be only Maestro's DeviceUnreachableException. (The first
-      // stands only when the session ends before the flow runs again.)
+      // deviceFaultRetries) for both kinds of device fault, so a flow that
+      // failed in a session where Maestro lost the device, before the loss,
+      // doesn't get another run when its log then shows a slow launch: a flow
+      // that fails twice on the app fails the run. The second failure is the
+      // one reported, as for any device fault: it happened on a device that
+      // answered, where the first can be only Maestro's
+      // DeviceUnreachableException. (The first stands only when the session
+      // ends before the flow runs again.)
       const retries = deviceFaultRetries.get(flow) ?? 0;
       const allowed = flow.deviceFaultRetries ?? DEVICE_FAULT_RETRIES;
-      if (outcome.status === 'failed' && retries < allowed) {
+      // A flow Maestro lost the device in, once DEVICE_LOST_RETRIES is spent,
+      // doesn't run again on the strength of a check of its log, which says
+      // nothing about a session that never reached the app: that would be a
+      // way around the limit. A simulator that shut down still restarts it.
+      if (
+        outcome.status === 'failed' &&
+        retries < allowed &&
+        (!lostIn.has(flow) || restartOff)
+      ) {
         const fault = restartOff
           ? 'the simulator shut down in that session'
           : deviceLost
@@ -1807,7 +2174,11 @@ export const runFlows = async (
               flow.deviceFault?.(
                 options.appLog?.().slice(appLogStart) ?? '',
                 flowWindow(options.outputDir, flow),
+                flowSystemLog(options.outputDir, flow),
               ) ??
+              (options.appLog && options.appLogLive?.() === true
+                ? silentLaunch(options.outputDir, flow, options.appLog())
+                : undefined) ??
               driverMissedApp(options.outputDir, flow, options.appId));
         if (fault) {
           const reason = typeof fault === 'string' ? fault : fault.reason;
@@ -1821,7 +2192,13 @@ export const runFlows = async (
           continue;
         }
       }
-      outcomes.set(flow, outcome);
+      // A flow that failed because Maestro lost the device, with no run left,
+      // keeps the failure it had on the app before, if any, which says more
+      // than the "Unknown error" Maestro can report for a lost device.
+      outcomes.set(
+        flow,
+        (lostIn.has(flow) && deviceFaultFailures.get(flow)) || outcome,
+      );
     }
     if (restartOff) {
       simulatorOffRetries++;
@@ -1853,6 +2230,11 @@ export const runFlows = async (
     const names = unfinished.map((flow) => `native/${flow.file}`).join(', ');
     const [first] = unfinished as [Flow, ...Flow[]];
     if (restartOff) {
+      continue;
+    }
+    // The device is back (recover above) and these flows never reached it, so
+    // they run in the new session with the ones Maestro lost.
+    if (deviceLost && deviceFaulted.length > 0) {
       continue;
     }
     let reason: (flow: Flow) => string;

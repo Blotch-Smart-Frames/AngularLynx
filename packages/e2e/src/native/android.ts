@@ -65,17 +65,21 @@ export const runOnAndroidEmulator = async ({
   // permissions.location); revoking one that isn't granted does nothing.
   // The contacts permission is revoked for the same reason: contacts.yaml
   // picks a whole contact before getAll() asks for it, and checks that the
-  // picker alone gives only the name.
+  // picker alone gives only the name. And the calendar's, so
+  // calendar-events.yaml sees LynxCalendar ask.
   if (host.kind === 'shell') {
     for (const permission of [
       'android.permission.ACCESS_FINE_LOCATION',
       'android.permission.ACCESS_COARSE_LOCATION',
       'android.permission.READ_CONTACTS',
+      'android.permission.READ_CALENDAR',
+      'android.permission.WRITE_CALENDAR',
     ]) {
       await adb(['shell', 'pm', 'revoke', appId, permission]);
     }
   }
   await addSampleContact(adb);
+  await addSampleCalendar(adb);
   // The emulator's library is empty. MediaProvider indexes a file pushed to
   // shared storage when it's written; the broadcast covers older Androids.
   const photo = '/sdcard/Pictures/angular-lynx-e2e.jpg';
@@ -280,6 +284,68 @@ const addSampleContact = async (
       ...more.flatMap((bind) => ['--bind', bind]),
     ]);
   }
+};
+
+/**
+ * The account {@link addSampleCalendar}'s calendar is in, so a local run on
+ * the same emulator replaces it rather than adding a second.
+ */
+const SAMPLE_CALENDAR_ACCOUNT = 'angular-lynx-e2e';
+
+/**
+ * Adds a local calendar (no account to sync, as a phone's own calendar is)
+ * to the emulator, which has none, for calendar-events.yaml's
+ * LynxCalendar.saveEvent() to save into: it saves in the first visible
+ * calendar the person can add to, a primary one first, and fails without
+ * one. Added as a sync adapter,
+ * which only may make a calendar; the shell user may, as it may write the
+ * contacts.
+ */
+const addSampleCalendar = async (
+  adb: (args: string[]) => Promise<RunResult>,
+) => {
+  const calendars = `content://com.android.calendar/calendars?caller_is_syncadapter=true&account_name=${SAMPLE_CALENDAR_ACCOUNT}&account_type=LOCAL`;
+  // Deleted as its sync adapter, which removes it and its events rather
+  // than marking them deleted.
+  await adb(['shell', 'content', 'delete', '--uri', `"${calendars}"`]);
+  await adb([
+    'shell',
+    'content',
+    'insert',
+    '--uri',
+    `"${calendars}"`,
+    ...[
+      `account_name:s:${SAMPLE_CALENDAR_ACCOUNT}`,
+      'account_type:s:LOCAL',
+      'name:s:E2E',
+      'calendar_displayName:s:E2E',
+      // CAL_ACCESS_OWNER: the person can add events to it.
+      'calendar_access_level:i:700',
+      'visible:i:1',
+      'sync_events:i:1',
+      'isPrimary:i:1',
+      `ownerAccount:s:${SAMPLE_CALENDAR_ACCOUNT}`,
+      'calendar_timezone:s:UTC',
+    ].flatMap((bind) => ['--bind', bind]),
+  ]);
+  // `content insert` prints the provider's refusal and still exits 0, so
+  // the calendar is looked for, as the sample contact is: without it the
+  // flow would fail later, at saveEvent(), for a reason that isn't the app's.
+  const found = await adb([
+    'shell',
+    'content',
+    'query',
+    '--uri',
+    `"${calendars}"`,
+    '--projection',
+    '_id',
+    '--where',
+    `"account_name='${SAMPLE_CALENDAR_ACCOUNT}' AND calendar_access_level>=700"`,
+  ]);
+  check(
+    /_id=\d+/.test(found.output),
+    "The emulator didn't keep the sample calendar.",
+  );
 };
 
 /**

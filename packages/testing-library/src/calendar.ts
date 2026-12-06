@@ -122,6 +122,35 @@ const DENIED = {
 };
 
 /**
+ * What an event covers, for a read to compare with its range, in
+ * milliseconds: its times, or for an all-day event its days, from the start
+ * of the first to the end of the last, as the shells read one.
+ */
+const covered = (event: FakeSavedCalendarEvent): readonly [number, number] => {
+  if (!event.allDay) return [event.start.getTime(), event.end.getTime()];
+  const first = new Date(event.start);
+  first.setHours(0, 0, 0, 0);
+  const after = new Date(event.end);
+  after.setHours(24, 0, 0, 0);
+  return [first.getTime(), after.getTime()];
+};
+
+/**
+ * The next `event-<n>` id that none of `taken` is, so an id a spec gave an
+ * event isn't given to another.
+ */
+const nextId = (
+  module: FakeCalendarModule,
+  taken: ReadonlySet<string>,
+): string => {
+  let id: string;
+  do {
+    id = `event-${++module.ids}`;
+  } while (taken.has(id));
+  return id;
+};
+
+/**
  * An event as the shells send one they read, with its times in milliseconds.
  */
 const toSent = (event: FakeSavedCalendarEvent) => ({
@@ -202,10 +231,10 @@ export const installCalendarModule = (threadGlobals: {
       done({
         permission: this.access,
         events: this.calendar
-          .filter(
-            (event) =>
-              event.end.getTime() > start && event.start.getTime() < end,
-          )
+          .filter((event) => {
+            const [from, to] = covered(event);
+            return to > start && from < end;
+          })
           .map(toSent),
       });
     },
@@ -216,7 +245,7 @@ export const installCalendarModule = (threadGlobals: {
         return done(DENIED);
       }
       const saved: FakeSavedCalendarEvent = {
-        id: `event-${++this.ids}`,
+        id: nextId(this, new Set(this.calendar.map((held) => held.id))),
         title: event.title,
         start: new Date(event.start),
         end: new Date(event.end),
@@ -358,7 +387,9 @@ export const setCalendarPermission = (
  * Fills the person's calendar with `events`, in place of what it held:
  * `LynxCalendar.events()` reads those that overlap its range. Each test
  * starts with none. An event without an `id` gets one, `event-1` for the
- * first and so on, which `events()` resolves with.
+ * first and so on, skipping any id another event has, which `events()`
+ * resolves with. An all-day event covers its days, as on a phone: a read of
+ * any part of one of them finds it.
  *
  * @example
  * ```ts
@@ -376,8 +407,11 @@ export const setCalendarEvents = (
   events: readonly FakeCalendarEvent[],
 ): void => {
   const { module } = fakeModule('setCalendarEvents');
+  const given = new Set(
+    events.flatMap((event) => (event.id === undefined ? [] : [event.id])),
+  );
   module.calendar = events.map((event) => ({
-    id: event.id ?? `event-${++module.ids}`,
+    id: event.id ?? nextId(module, given),
     title: event.title,
     start: event.start,
     end: event.end,

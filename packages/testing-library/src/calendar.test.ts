@@ -35,8 +35,8 @@ const settle = async () => {
   for (let i = 0; i < 5; i++) await waitForUpdate();
 };
 
-const START = new Date(Date.UTC(2026, 11, 24, 18, 30));
-const END = new Date(Date.UTC(2026, 11, 24, 20, 0));
+const START = new Date(2026, 11, 24, 18, 30);
+const END = new Date(2026, 11, 24, 20, 0);
 
 @Component({
   selector: 'booking-confirmed',
@@ -189,8 +189,8 @@ class DayPlanner {
   async read(): Promise<void> {
     try {
       const events = await this.calendar.events({
-        start: new Date(Date.UTC(2026, 11, 24)),
-        end: new Date(Date.UTC(2026, 11, 25)),
+        start: new Date(2026, 11, 24),
+        end: new Date(2026, 11, 25),
       });
       this.status.set(
         `Events: ${events.map((event) => `${event.id} ${event.title}`).join(', ')}`,
@@ -237,21 +237,21 @@ describe("LynxCalendar's calendar access under the testing library", () => {
     setCalendarEvents([
       {
         title: 'Dentist',
-        start: new Date(Date.UTC(2026, 11, 24, 9)),
-        end: new Date(Date.UTC(2026, 11, 24, 10)),
+        start: new Date(2026, 11, 24, 9),
+        end: new Date(2026, 11, 24, 10),
       },
       {
         id: 'xmas',
         title: 'Christmas',
-        start: new Date(Date.UTC(2026, 11, 25)),
-        end: new Date(Date.UTC(2026, 11, 26)),
+        start: new Date(2026, 11, 25),
+        end: new Date(2026, 11, 26),
         allDay: true,
       },
       {
         id: 'eve',
         title: 'Eve',
-        start: new Date(Date.UTC(2026, 11, 23, 12)),
-        end: new Date(Date.UTC(2026, 11, 24, 1)),
+        start: new Date(2026, 11, 23, 12),
+        end: new Date(2026, 11, 24, 1),
         location: 'Home',
         notes: 'Bring wine',
       },
@@ -263,6 +263,51 @@ describe("LynxCalendar's calendar access under the testing library", () => {
       screen.getByText('Events: eve Eve, event-1 Dentist'),
     ).toBeInTheDocument();
     expect(screen.getByText('Permission: full')).toBeInTheDocument();
+  });
+
+  it('finds an all-day event on any part of its days, as the shells do', async () => {
+    // One day, from midnight to midnight, as an app may give it: the read
+    // still finds it, as it does an afternoon's read of that day.
+    setCalendarEvents([
+      {
+        title: 'Holiday',
+        start: new Date(2026, 11, 24),
+        end: new Date(2026, 11, 24),
+        allDay: true,
+      },
+    ]);
+    await render(DayPlanner);
+    fireEvent.tap(screen.getByText('Read the day'));
+    await settle();
+    expect(screen.getByText('Events: event-1 Holiday')).toBeInTheDocument();
+  });
+
+  it("doesn't give an event an id a spec gave another", async () => {
+    setCalendarEvents([
+      {
+        id: 'event-1',
+        title: 'Dentist',
+        start: new Date(2026, 11, 24, 9),
+        end: new Date(2026, 11, 24, 10),
+      },
+      {
+        title: 'Lunch',
+        start: new Date(2026, 11, 24, 12),
+        end: new Date(2026, 11, 24, 13),
+      },
+    ]);
+    setCalendarPermission('full');
+    await render(DayPlanner);
+    fireEvent.tap(screen.getByText('Save the ticket'));
+    await settle();
+    expect(screen.getByText('Saved: event-3')).toBeInTheDocument();
+    fireEvent.tap(screen.getByText('Read the day'));
+    await settle();
+    expect(
+      screen.getByText(
+        'Events: event-1 Dentist, event-2 Lunch, event-3 Concert',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('saves an event, which the calendar then holds, and lists it', async () => {

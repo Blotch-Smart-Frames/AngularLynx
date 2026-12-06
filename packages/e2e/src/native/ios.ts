@@ -539,6 +539,11 @@ export const runOnIosSimulator = async ({
       logFile,
       screenshot,
       appLog,
+      // The last stream is the one running: recover() starts a new one.
+      appLogLive: () => {
+        const { child } = logStreams.at(-1)!;
+        return child.exitCode === null && child.signalCode === null;
+      },
       recover,
       deviceOff,
       env: withoutAndroidSdk(process.env),

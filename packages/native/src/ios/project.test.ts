@@ -2133,7 +2133,7 @@ describe('the privacy manifest', () => {
       [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
-        "<!-- Written by @blotch/angular-lynx-native on every build: the reasons for the required-reason APIs the shell's code calls. Tracking and its domains, and the data the app collects, are the app's to declare, in an ejected project. -->",
+        "<!-- Written by @blotch/angular-lynx-native on every build: the reasons for the required-reason APIs the shell's code calls, and the tracking domains from angular.json's trackingDomains. The data the app collects is the app's to declare, in an ejected project. -->",
         '<plist version="1.0">',
         '<dict>',
         '\t<key>NSPrivacyAccessedAPITypes</key>',
@@ -2177,15 +2177,36 @@ describe('the privacy manifest', () => {
     }
   });
 
-  it('leaves tracking out, even with permissions.tracking, as it has no domains to list', () => {
+  it('leaves tracking out with permissions.tracking alone, as it has no domains to list', () => {
     // Apple: with NSPrivacyTracking true "you need to provide a list of
-    // internet domains in NSPrivacyTrackingDomains", which the build can't
-    // know. A tracking app declares both in an ejected project.
+    // internet domains in NSPrivacyTrackingDomains", which only
+    // trackingDomains gives.
     expect(
       generate({
         permissions: { tracking: 'Shows you ads that match your interests' },
       }),
     ).not.toContain('NSPrivacyTracking');
+  });
+
+  it('declares tracking and its domains with trackingDomains, before the required reasons', () => {
+    const manifest = generate({
+      permissions: { tracking: 'Shows you ads that match your interests' },
+      trackingDomains: ['Ads.example.com', 'metrics.example.net'],
+    });
+    expect(manifest).toContain(
+      [
+        '<dict>',
+        '\t<key>NSPrivacyTracking</key>',
+        '\t<true/>',
+        '\t<key>NSPrivacyTrackingDomains</key>',
+        '\t<array>',
+        '\t\t<string>ads.example.com</string>',
+        '\t\t<string>metrics.example.net</string>',
+        '\t</array>',
+        '\t<key>NSPrivacyAccessedAPITypes</key>',
+      ].join('\n'),
+    );
+    expect(reasons(manifest, 'UserDefaults')).toEqual(['CA92.1']);
   });
 
   it('lists every shell source that calls a required-reason API, with its category', () => {

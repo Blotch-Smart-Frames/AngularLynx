@@ -843,6 +843,21 @@ describe('iosGenerator', () => {
     expect(both).toContain(
       '<key>NSCalendarsUsageDescription</key>\n<string>Shows your free times</string>',
     );
+
+    // angular.json's order doesn't change which reason iOS 16 shows.
+    const reversed = entries({
+      calendarWriteOnly: 'Saves your tickets',
+      calendar: 'Shows your free times',
+    });
+    expect(
+      reversed.match(/<key>NSCalendarsUsageDescription<\/key>/g),
+    ).toHaveLength(1);
+    expect(reversed).toContain(
+      '<key>NSCalendarsUsageDescription</key>\n<string>Shows your free times</string>',
+    );
+    expect(reversed).toContain(
+      '<key>NSCalendarsWriteOnlyAccessUsageDescription</key>\n<string>Saves your tickets</string>',
+    );
   });
 
   it('keeps the calendar module only in an app with calendar', () => {

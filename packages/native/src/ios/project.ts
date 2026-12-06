@@ -960,16 +960,21 @@ export const infoPlistEntries = (
   };
   // Two permissions can share a key (both of the calendar's write
   // NSCalendarsUsageDescription, which iOS 16 and earlier ask with), and a
-  // plist with a key twice is malformed: the first permission's reason
-  // stands, `calendar`'s, which asks for the more.
-  const written = new Set<string>();
+  // plist with a key twice is malformed. `calendar`'s reason stands, which
+  // asks for the more: iOS 16 has only full access to ask for. angular.json
+  // may list `calendarWriteOnly` first, so it can't simply be the first
+  // permission's.
+  const reasons = new Map<string, string>();
   for (const [permission, reason] of Object.entries(permissions)) {
     for (const key of PERMISSION_MAP[permission as keyof typeof PERMISSION_MAP]
       .ios) {
-      if (written.has(key)) continue;
-      written.add(key);
-      lines.push(`<key>${key}</key>`, `<string>${escapeXml(reason!)}</string>`);
+      if (!reasons.has(key) || permission === 'calendar') {
+        reasons.set(key, reason!);
+      }
     }
+  }
+  for (const [key, reason] of reasons) {
+    lines.push(`<key>${key}</key>`, `<string>${escapeXml(reason)}</string>`);
   }
 
   // `ng serve --platform ios`'s development app loads from the dev server at

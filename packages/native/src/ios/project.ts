@@ -705,9 +705,19 @@ export const withoutFrameworks = (
       ].map(([, buildFile]) => buildFile!),
     ];
   });
+  /**
+   * The object IDs a line refers to: outside its quoted values (a package's
+   * URL, a product's name) and its comments (which name the products), as a
+   * whole word.
+   */
+  const references = (line: string): string[] =>
+    line
+      .replaceAll(/"(?:[^"\\]|\\.)*"/g, '""')
+      .replaceAll(/\/\*.*?\*\//g, '')
+      .match(/\b[0-9A-F]{24}\b/g) ?? [];
   return project
     .split('\n')
-    .filter((line) => !ids.some((id) => line.includes(id)))
+    .filter((line) => !references(line).some((id) => ids.includes(id)))
     .join('\n');
 };
 

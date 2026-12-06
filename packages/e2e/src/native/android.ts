@@ -295,8 +295,9 @@ const SAMPLE_CALENDAR_ACCOUNT = 'angular-lynx-e2e';
 /**
  * Adds a local calendar (no account to sync, as a phone's own calendar is)
  * to the emulator, which has none, for calendar-events.yaml's
- * LynxCalendar.saveEvent() to save into: it saves in the primary calendar
- * the person can add to, and fails without one. Added as a sync adapter,
+ * LynxCalendar.saveEvent() to save into: it saves in the first visible
+ * calendar the person can add to, a primary one first, and fails without
+ * one. Added as a sync adapter,
  * which only may make a calendar; the shell user may, as it may write the
  * contacts.
  */

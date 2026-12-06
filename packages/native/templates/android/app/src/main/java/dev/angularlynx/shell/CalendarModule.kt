@@ -55,7 +55,8 @@ import java.util.TimeZone
  *   answers `{ permission, events }`, each occurrence of every visible
  *   calendar's events as `{ id, title, start, end, allDay, location?, notes? }`.
  * - `saveEvent` takes an event as `addEvent` does, asks if it needs to,
- *   saves it in the primary calendar the person can write to, and answers
+ *   saves it in the first visible calendar the person can write to, a
+ *   primary one first, and answers
  *   `{ permission, id }`.
  * Each answers `{ error, message }` instead when it can't:
  * `permission-denied`, `unavailable` or `failed`.
@@ -152,7 +153,10 @@ class CalendarModule(context: Context, param: Any?) : LynxModule(context, param)
         }
     }
 
-    /** Saves [event] in the primary calendar the person can write to. */
+    /**
+     * Saves [event] in the first visible calendar the person can write to,
+     * a primary one first.
+     */
     @LynxMethod
     fun saveEvent(event: ReadableMap, callback: Callback) {
         val title = event.text("title")
@@ -209,8 +213,9 @@ class CalendarModule(context: Context, param: Any?) : LynxModule(context, param)
     }
 
     /**
-     * The primary calendar the person can add events to, or the first such,
-     * of those the calendar app shows.
+     * The first calendar the calendar app shows that the person can add
+     * events to: a primary one first, then the one with the lowest id. The
+     * provider has no default calendar to read.
      */
     private fun writableCalendar(): Long? =
         appContext.contentResolver.query(

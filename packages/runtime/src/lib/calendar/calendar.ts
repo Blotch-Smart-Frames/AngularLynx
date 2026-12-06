@@ -724,7 +724,7 @@ export class LynxCalendar {
    * Saves `event` without the editor, and resolves with its id: on iOS in
    * the calendar the person chose for new events, and on Android in the
    * first calendar the calendar app shows that they can add to, a primary
-   * one first, then the oldest: the calendar provider has no default calendar
+   * one first, then the one with the lowest id: the calendar provider has no default calendar
    * to read, so a calendar app's own choice of one doesn't count. Asks the person first if the app
    * may neither read nor save events: for `writeOnly` access when the app
    * has angular.json's `permissions.calendarWriteOnly`, `full` otherwise.

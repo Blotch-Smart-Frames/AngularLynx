@@ -163,12 +163,15 @@ Fills the person's calendar with `events`, in place of what it held. `events()` 
 Each has `title`, `start` and `end`, and may have `id`, `allDay`, `location` and `notes`. One without an `id` gets one: `event-1` for the first, and so on.
 
 ```typescript
+// Tomorrow, which FreeSlots reads.
+const tomorrow = new Date();
+tomorrow.setDate(tomorrow.getDate() + 1);
 setCalendarPermission('full');
 setCalendarEvents([
   {
     title: 'Dentist',
-    start: new Date(2026, 11, 7, 9),
-    end: new Date(2026, 11, 7, 10),
+    start: new Date(tomorrow.setHours(9, 0, 0, 0)),
+    end: new Date(tomorrow.setHours(10, 0, 0, 0)),
   },
 ]);
 await render(FreeSlots);

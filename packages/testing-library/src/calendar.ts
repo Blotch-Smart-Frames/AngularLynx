@@ -393,9 +393,16 @@ export const setCalendarPermission = (
  *
  * @example
  * ```ts
+ * // Tomorrow, which FreeSlots reads.
+ * const tomorrow = new Date();
+ * tomorrow.setDate(tomorrow.getDate() + 1);
  * setCalendarPermission('full');
  * setCalendarEvents([
- *   { title: 'Dentist', start: new Date(2026, 11, 7, 9), end: new Date(2026, 11, 7, 10) },
+ *   {
+ *     title: 'Dentist',
+ *     start: new Date(tomorrow.setHours(9, 0, 0, 0)),
+ *     end: new Date(tomorrow.setHours(10, 0, 0, 0)),
+ *   },
  * ]);
  * await render(FreeSlots);
  * await waitForUpdate();

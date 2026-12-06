@@ -316,6 +316,8 @@ describe("LynxCalendar's calendar access under the testing library", () => {
     fireEvent.tap(screen.getByText('Save the ticket'));
     await settle();
     expect(screen.getByText('Saved: event-1')).toBeInTheDocument();
+    // Saving doesn't turn write-only access into full access.
+    expect(screen.getByText('Permission: writeOnly')).toBeInTheDocument();
     expect(savedCalendarEvents()).toEqual([
       {
         id: 'event-1',
@@ -331,6 +333,14 @@ describe("LynxCalendar's calendar access under the testing library", () => {
     fireEvent.tap(screen.getByText('Read the day'));
     await settle();
     expect(screen.getByText('Events: event-1 Concert')).toBeInTheDocument();
+  });
+
+  it('asks a person who has not answered when the app saves, and they allow it', async () => {
+    await render(DayPlanner);
+    fireEvent.tap(screen.getByText('Save the ticket'));
+    await settle();
+    expect(screen.getByText('Saved: event-1')).toBeInTheDocument();
+    expect(screen.getByText('Permission: full')).toBeInTheDocument();
   });
 
   it('refuses a person who said no, and an app without the permission', async () => {

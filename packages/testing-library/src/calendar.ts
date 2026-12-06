@@ -240,7 +240,9 @@ export const installCalendarModule = (threadGlobals: {
     },
     saveEvent(event, done) {
       if (this.access === 'unsupported') return done(UNSUPPORTED);
-      allow(this, 'full');
+      // Saving asks only while the person hasn't answered: write-only access
+      // already lets the app save, and stays write-only, as on a phone.
+      if (this.access === 'undetermined') allow(this, 'full');
       if (this.access !== 'full' && this.access !== 'writeOnly') {
         return done(DENIED);
       }

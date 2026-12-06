@@ -247,6 +247,10 @@ class CalendarModule(context: Context, param: Any?) : LynxModule(context, param)
      */
     private fun whenAnswered(done: (JavaOnlyMap?) -> Unit) {
         if (granted()) return done(null)
+        // Once the person has refused, the answer stands, as iOS's does and
+        // as LynxCalendar promises: Android would show the prompt once more.
+        // Allowing it in Settings meanwhile passes the check above.
+        if (refused) return done(null)
         askers += done
         if (askers.size > 1) return
         val permissions = host as? PermissionHost

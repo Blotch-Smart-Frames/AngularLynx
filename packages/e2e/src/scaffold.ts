@@ -1745,8 +1745,9 @@ const addSignInWithApple = (appDir: string) => {
  * target module, Android's intent filters and the iOS Share Extension with
  * its App Group (#936): only a build shows that the extension's target
  * compiles, is embedded in the app and signs with the App Group and no team
- * on the Simulator. compile-features.ts builds the shells without it, as
- * most apps get them.
+ * on the Simulator. share-target.yaml then shares a link to the app from the
+ * share sheet and checks LynxShareTarget.onShare() receives it (#986).
+ * compile-features.ts builds the shells without it, as most apps get them.
  */
 const addShareTarget = (appDir: string) => {
   step('Layer 2: receive shares from other apps, for the native builds');
@@ -1801,14 +1802,16 @@ const addContacts = (appDir: string) => {
 
 /**
  * Asks for the microphone (`permissions.microphone`), so the native builds
- * keep the shells' audio recorder module (#922): only a build shows the
- * modules compile. No flow records, since a recording needs the microphone's
- * prompt answered: the runtime's and the testing library's specs cover it.
- * compile-features.ts builds the shells without it, as most apps get them.
+ * keep the shells' audio recorder module (#922), and turns on
+ * `backgroundRecording`, so they keep recording in the background: iOS's
+ * audio background mode and Android's microphone foreground service
+ * (#1038). native/record-audio.yaml records with them, and
+ * native/record-away.yaml through the home screen. compile-features.ts
+ * builds the shells without either, as most apps get them.
  */
 const addMicrophone = (appDir: string) => {
   step(
-    'Layer 2: ask for the microphone, so the native builds keep the recorder',
+    'Layer 2: ask for the microphone and record in the background, so the native builds keep the recorder and its background mode and service',
   );
   const workspacePath = path.join(appDir, 'angular.json');
   const workspace = readJson<{
@@ -1827,6 +1830,7 @@ const addMicrophone = (appDir: string) => {
     ...(options['permissions'] as Record<string, string> | undefined),
     microphone: 'Records voice notes in the end-to-end tests',
   };
+  options['backgroundRecording'] = true;
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 

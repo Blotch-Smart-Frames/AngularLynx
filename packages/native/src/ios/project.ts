@@ -61,7 +61,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * Sign in with Apple module only in one with `signInWithApple`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
  * only in one with `permissions.nfc`, the audio recorder's module only in one
- * with `permissions.microphone`, the geolocation module only in one with
+ * with `permissions.microphone` (which pauses as the app leaves the screen
+ * unless it has `backgroundRecording`), the geolocation module only in one with
  * `permissions.location` (and its Always and area code only in one with
  * `permissions.locationAlways`), the contacts reading module only in one
  * with `permissions.contacts`, the motion module only in one with `motion`,
@@ -247,6 +248,15 @@ export const iosGenerator: PlatformGenerator = {
     // LynxViewController registers the module by name.
     if (!app.permissions.microphone) {
       removeTemplateFiles(dir, [IOS_AUDIO_RECORDER_SOURCE]);
+    } else if (app.backgroundRecording) {
+      // The recorder pauses as the app leaves the screen, where iOS would
+      // suspend it, unless the app records on in the background: then its
+      // `audio` background mode (infoPlistEntries) keeps it running, and
+      // the pause goes (`// angular-lynx:foreground-recording`).
+      removeMarkedLines(
+        path.join(dir, IOS_AUDIO_RECORDER_SOURCE),
+        'foreground-recording',
+      );
     }
     // App Store Connect flags an app whose code uses CNContactStore without
     // NSContactsUsageDescription (ITMS-90683), which only
@@ -322,6 +332,7 @@ export const iosGenerator: PlatformGenerator = {
         IOS_REQUIRED_REASONS.map(({ file }) => file).filter((file) =>
           existsSync(path.join(dir, file)),
         ),
+        app.trackingDomains,
       ),
     );
   },
@@ -442,15 +453,20 @@ const REQUIRED_REASON_CATEGORIES: readonly RequiredReasonCategory[] = [
 
 /**
  * App/PrivacyInfo.xcprivacy: the reasons for the required-reason APIs that
- * `sources` (the files of {@link IOS_REQUIRED_REASONS} the app keeps) call.
+ * `sources` (the files of {@link IOS_REQUIRED_REASONS} the app keeps) call,
+ * and the app's tracking.
  *
- * It declares no tracking, even with `permissions.tracking`: Apple requires
- * `NSPrivacyTrackingDomains` with `NSPrivacyTracking` true, and the build
- * doesn't know the domains an app tracks with. Nor does it declare collected
- * data. An app that tracks or collects data declares it in an ejected
- * project's manifest, and in App Store Connect.
+ * It declares tracking only with `trackingDomains` (the app's
+ * `trackingDomains`, which need `permissions.tracking`): Apple requires
+ * `NSPrivacyTrackingDomains` with `NSPrivacyTracking` true, and only the app
+ * knows the domains it tracks with. It declares no collected data: an app
+ * that collects data declares it in an ejected project's manifest, and in
+ * App Store Connect.
  */
-export const privacyManifest = (sources: readonly string[]): string => {
+export const privacyManifest = (
+  sources: readonly string[],
+  trackingDomains: readonly string[] = [],
+): string => {
   const kept = IOS_REQUIRED_REASONS.filter(({ file }) =>
     sources.includes(file),
   );
@@ -467,9 +483,19 @@ export const privacyManifest = (sources: readonly string[]): string => {
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
-    "<!-- Written by @blotch/angular-lynx-native on every build: the reasons for the required-reason APIs the shell's code calls. Tracking and its domains, and the data the app collects, are the app's to declare, in an ejected project. -->",
+    "<!-- Written by @blotch/angular-lynx-native on every build: the reasons for the required-reason APIs the shell's code calls, and the tracking domains from angular.json's trackingDomains. The data the app collects is the app's to declare, in an ejected project. -->",
     '<plist version="1.0">',
     '<dict>',
+    ...(trackingDomains.length > 0
+      ? [
+          '\t<key>NSPrivacyTracking</key>',
+          '\t<true/>',
+          '\t<key>NSPrivacyTrackingDomains</key>',
+          '\t<array>',
+          ...trackingDomains.map((domain) => `\t\t<string>${domain}</string>`),
+          '\t</array>',
+        ]
+      : []),
     '\t<key>NSPrivacyAccessedAPITypes</key>',
     '\t<array>',
     ...categories.flatMap(({ category, reasons }) => [
@@ -982,11 +1008,22 @@ export const infoPlistEntries = (
   // before it lets a watch go on in the background: iOS ends an app that
   // asks for background updates without it). Only with
   // `backgroundLocation`, for the same reason as `audio`.
+  // LynxAudioRecorder recording on in the background takes the same `audio`
+  // mode (`backgroundRecording`): iOS keeps an app with it running while
+  // its audio session records. AudioRecorderModule's pause as the app
+  // leaves the screen is taken out then, so `backgroundAudio` alone doesn't
+  // record on.
   const backgroundModes = [
-    ...(app.backgroundAudio ? ['audio'] : []),
+    ...(app.backgroundAudio || app.backgroundRecording ? ['audio'] : []),
     ...(app.backgroundLocation ? ['location'] : []),
   ];
   if (backgroundModes.length > 0) array('UIBackgroundModes', backgroundModes);
+  // The mode alone can't tell AudioPlayerModule whether the app plays in the
+  // background: `backgroundRecording` writes it too. So `backgroundAudio`
+  // writes a key of the shell's own, which the player reads instead.
+  if (app.backgroundAudio) {
+    lines.push('<key>AngularLynxBackgroundAudio</key>', '<true/>');
+  }
 
   // The schemes LinkingModule's canOpenURL can ask about: iOS answers false
   // for any other. UIApplication.open needs none of them.

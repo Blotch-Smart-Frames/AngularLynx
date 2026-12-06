@@ -1,10 +1,12 @@
 import Foundation
 import Lynx
+import Network
 
 /// The sockets behind the runtime's `WebSocket` on Lynx's main thread
 /// (network/websocket.ts), which calls this module as
 /// `lynx.module("AngularLynxWebSocket")`, through main-thread modules: Lynx
-/// has no socket in a release app (issue #1106). `URLSessionWebSocketTask`'s.
+/// has no socket in a release app (issue #1106). Network's `NWConnection`,
+/// with its WebSocket protocol.
 ///
 /// Each method takes the socket's id, which the runtime numbers: `connect`,
 /// `sendText`, `sendBinary` (base64, as Lynx's bridge carries no binary),
@@ -16,30 +18,38 @@ import Lynx
 /// (DevWebSocketModule) uses: @lynx-js/websocket tells its sockets apart only
 /// by an id it numbers from 1 too.
 ///
-/// The web has no limits these tasks have by default, so the module lifts
-/// or matches them: a received message may be of any size, where a task
-/// fails one over 1 MB (`maximumMessageSize`), and a send that would queue
-/// more than 16 MiB closes the socket without the closing handshake, with an
-/// `error` and a `close` of 1006, as OkHttp's limit does on Android and the
-/// standard says of a socket whose buffer is full.
+/// Not `URLSessionWebSocketTask`, which this module used until issue #1235:
+/// its `cancel(with:reason:)` is the only way it sends a close frame, and it
+/// cancels the connection as it writes the frame. Now and then the cancel
+/// came first and dropped the frame, so the server saw the connection end
+/// with no close (1006) while the app reported a clean one. Here a close()
+/// writes its frame after the messages sent before it, in order, and the
+/// connection ends only once the server has answered with its own, as on
+/// the web and as OkHttp does on Android. The close event has the server's
+/// code and reason, as a browser's has.
 ///
-/// As the standard has it, a handshake the server answers with a redirect
-/// fails rather than follow it, and a close() starts the closing handshake
-/// only once the messages sent before it have reached the server.
-/// `cancel(with:reason:)` drops a message the task hasn't written yet, even
-/// one whose `send` has completed, so a close() after a send first sends a
-/// ping: its pong comes back only after the server has read every frame
-/// before it, as RFC 6455 has every server answer a ping. A ping that
-/// fails, or a pong that hasn't come in 60 seconds, ends the socket without
-/// the closing handshake, with an `error` and a `close` of 1006, rather than
-/// a clean close that would say the messages arrived, or a socket left
-/// closing for good.
+/// The web has no limit on a message's size, so the module lifts
+/// Network's, and a send that would queue more than 16 MiB closes the
+/// socket without the closing handshake, with an `error` and a `close` of
+/// 1006, as OkHttp's limit does on Android and the standard says of a socket
+/// whose buffer is full. A handshake the server answers with anything but
+/// 101, a redirect among them, fails, as the standard has it. A server that
+/// doesn't answer a close in 60 seconds, the time Chromium gives the closing
+/// handshake, has the socket end without it, with an `error` and a `close`
+/// of 1006.
+///
+/// URLSession sent the app's cookies for the socket's host and Network
+/// doesn't, so the handshake carries them from `HTTPCookieStorage`, as a
+/// browser's does. A `Set-Cookie` the handshake answers with isn't stored,
+/// as URLSession stored it. Nor does a socket go through the system's HTTP
+/// proxy, or come under App Transport Security, which cover URLSession: a
+/// `ws:` socket to a remote host connects without an Info.plist exception.
 ///
 /// Only an app whose code names `WebSocket` has it: the generator deletes
 /// this file from the others (`webSocket` in @blotch/angular-lynx-native's
 /// features.ts), and LynxViewController registers it by name.
 @objc(AngularLynxWebSocketModule)
-final class WebSocketModule: NSObject, LynxContextModule, URLSessionWebSocketDelegate {
+final class WebSocketModule: NSObject, LynxContextModule {
   static var name: String { "AngularLynxWebSocket" }
 
   static var methodLookup: [String: String] {
@@ -55,46 +65,49 @@ final class WebSocketModule: NSObject, LynxContextModule, URLSessionWebSocketDel
   private static let eventName = "angularLynxWebSocket"
   /// OkHttp's limit on what one socket queues, which Android has too.
   private static let maxQueue = 16 * 1024 * 1024
+  private static let normalClosure = 1000
+  /// What a close without a code reports, which no close frame may carry.
+  private static let noStatus = 1005
   private static let abnormalClosure = 1006
-  /// How long a close() waits for its pong: the 60 seconds Chromium gives
-  /// a closing handshake, long enough for a big send on a slow network.
-  private static let pongWait: TimeInterval = 60
+  /// How long a close() waits for the server's: the 60 seconds Chromium
+  /// gives the closing handshake, long enough for a big send to be written
+  /// before it on a slow network.
+  private static let closeWait: TimeInterval = 60
+  /// How long a socket whose connection failed waits for its receive to
+  /// say how it ended (see changed), before it fails.
+  private static let endWait: TimeInterval = 1
+  /// How long a page's sockets have to write their close frames once the
+  /// page has gone (see destroy).
+  private static let goneWait: TimeInterval = 1
 
-  /// Whether a close()'s wait for its pong has ended, by the pong or by
-  /// pongWait running out, so only the first of them acts.
-  private final class PongWait {
-    private let lock = NSLock()
-    private var ended = false
-
-    /// Ends the wait, and says whether it was still going.
-    func end() -> Bool {
-      lock.lock()
-      defer { lock.unlock() }
-      guard !ended else { return false }
-      ended = true
-      return true
-    }
-  }
-
-  /// A socket: its task, whether it has opened, the bytes it has sent that
-  /// the task hasn't written yet, and whether it has sent a message since
-  /// it opened.
+  /// A socket: its connection, whether it has opened, the bytes it has sent
+  /// that the connection hasn't written yet, whether a close() has started
+  /// the closing handshake, whether its close frame is written, the server's
+  /// close when it came first, and whether it has ended, which it reports
+  /// once.
   private final class Socket {
-    let task: URLSessionWebSocketTask
+    let connection: NWConnection
     var opened = false
     var queued = 0
-    var sent = false
+    var closing = false
+    var closeWritten = false
+    var serverClose: ((WebSocketModule) -> Void)?
+    var ended = false
 
-    init(task: URLSessionWebSocketTask) {
-      self.task = task
+    init(connection: NWConnection) {
+      self.connection = connection
     }
   }
 
   private weak var context: LynxContext?
   private var sockets: [Int: Socket] = [:]
-  private let lock = NSLock()
-  private lazy var session = URLSession(
-    configuration: .default, delegate: self, delegateQueue: nil)
+  /// Held while a frame goes to its connection too (see send), and a
+  /// write's completion takes it: recursive, in case Network reports one
+  /// on the thread that wrote it.
+  private let lock = NSRecursiveLock()
+  /// Every connection's callbacks, one at a time, so a socket's events go
+  /// out in the order they happened.
+  private let queue = DispatchQueue(label: "dev.angularlynx.websocket")
 
   override init() {
     super.init()
@@ -116,74 +129,115 @@ final class WebSocketModule: NSObject, LynxContextModule, URLSessionWebSocketDel
     super.init()
   }
 
-  // The page went: its sockets go with it.
+  // The page went: its sockets go with it, each with a close of 1001
+  // ("going away") written first if it can be.
   func destroy() {
     lock.lock()
-    let open = sockets.values.map(\.task)
+    let open = sockets.values.map { (connection: $0.connection, opened: $0.opened) }
+    sockets.values.forEach { $0.ended = true }
     sockets.removeAll()
     lock.unlock()
-    open.forEach { $0.cancel(with: .goingAway, reason: nil) }
-    session.invalidateAndCancel()
+    for (connection, opened) in open {
+      // The handler holds its socket, which holds the connection: the page's
+      // sockets have ended, so nothing is left for it to report.
+      connection.stateUpdateHandler = nil
+      guard opened else {
+        connection.cancel()
+        continue
+      }
+      sendClose(connection, code: 1001, reason: nil) { _ in connection.cancel() }
+      // A server that stops reading leaves the write waiting, with nothing
+      // left to wait for it: the connection goes regardless.
+      queue.asyncAfter(deadline: .now() + Self.goneWait) { connection.cancel() }
+    }
   }
 
   @objc func connect(_ socketID: Double, url: String, protocols: [String]?) {
     let id = Int(socketID)
-    guard let target = URL(string: url) else {
+    guard let target = URL(string: url), let scheme = target.scheme?.lowercased(),
+      scheme == "ws" || scheme == "wss"
+    else {
       fail(id, "\(url) is not a valid URL.")
       return
     }
-    // With an empty list, URLSession still sends an empty
-    // Sec-WebSocket-Protocol header, which servers reject.
+    let options = NWProtocolWebSocket.Options()
+    // Any size, as on the web and on Android.
+    options.maximumMessageSize = Int.max
+    options.autoReplyPing = true
     let names = protocols ?? []
-    let task =
-      names.isEmpty
-      ? session.webSocketTask(with: target)
-      : session.webSocketTask(with: target, protocols: names)
-    // Any size, as on the web and on Android: the default fails a message
-    // over 1 MB.
-    task.maximumMessageSize = Int.max
-    task.taskDescription = String(id)
+    if !names.isEmpty {
+      options.setSubprotocols(names)
+    }
+    let cookies = Self.cookieHeaders(for: target)
+    if !cookies.isEmpty {
+      options.setAdditionalHeaders(cookies)
+    }
+    let parameters: NWParameters = scheme == "wss" ? .tls : .tcp
+    parameters.defaultProtocolStack.applicationProtocols.insert(options, at: 0)
+    let connection = NWConnection(to: .url(target), using: parameters)
+    let socket = Socket(connection: connection)
     lock.lock()
-    sockets[id] = Socket(task: task)
+    sockets[id] = socket
     lock.unlock()
-    task.resume()
-    receive(task, id: id)
+    connection.stateUpdateHandler = { [weak self] state in
+      self?.changed(id, socket, state)
+    }
+    connection.start(queue: queue)
+  }
+
+  /// The cookies the app has for the socket's host, as a `Cookie` header:
+  /// stored for its `http:` or `https:` URL, as a browser matches them.
+  private static func cookieHeaders(for target: URL) -> [(name: String, value: String)] {
+    guard var components = URLComponents(url: target, resolvingAgainstBaseURL: false) else {
+      return []
+    }
+    components.scheme = components.scheme?.lowercased() == "wss" ? "https" : "http"
+    guard let httpURL = components.url,
+      let cookies = HTTPCookieStorage.shared.cookies(for: httpURL), !cookies.isEmpty
+    else { return [] }
+    return HTTPCookie.requestHeaderFields(with: cookies).map { (name: $0.key, value: $0.value) }
   }
 
   @objc func sendText(_ socketID: Double, text: String) {
-    send(Int(socketID), .string(text), size: text.utf8.count)
+    send(Int(socketID), Data(text.utf8), opcode: .text)
   }
 
   @objc func sendBinary(_ socketID: Double, base64: String) {
-    let data = Data(base64Encoded: base64) ?? Data()
-    send(Int(socketID), .data(data), size: data.count)
+    send(Int(socketID), Data(base64Encoded: base64) ?? Data(), opcode: .binary)
   }
 
   /// Queues a message, or fails the socket when the message would take its
   /// queue past maxQueue (see the description).
-  private func send(_ id: Int, _ message: URLSessionWebSocketTask.Message, size: Int) {
+  private func send(_ id: Int, _ data: Data, opcode: NWProtocolWebSocket.Opcode) {
     lock.lock()
-    guard let socket = sockets[id] else {
+    guard let socket = sockets[id], socket.opened, !socket.closing else {
       lock.unlock()
       return
     }
+    let size = data.count
     if socket.queued + size > Self.maxQueue {
-      sockets.removeValue(forKey: id)
       lock.unlock()
-      socket.task.cancel()
-      fail(id, "The socket's send queue is full: more than 16 MiB waits to be written.")
+      end(id, socket) { $0.fail(id, "The socket's send queue is full: more than 16 MiB waits to be written.") }
       return
     }
     socket.queued += size
-    socket.sent = true
-    lock.unlock()
-    // A failed send ends the task, which the delegate reports.
-    socket.task.send(message) { [weak self] _ in
-      guard let self else { return }
-      self.lock.lock()
-      socket.queued -= size
-      self.lock.unlock()
-    }
+    // Written under the lock, as every close frame is: a close can't slip
+    // in between the check above and this write, so no message follows the
+    // socket's close frame, which RFC 6455 forbids.
+    defer { lock.unlock() }
+    let metadata = NWProtocolWebSocket.Metadata(opcode: opcode)
+    let context = NWConnection.ContentContext(identifier: "message", metadata: [metadata])
+    socket.connection.send(
+      content: data, contentContext: context, isComplete: true,
+      completion: .contentProcessed { [weak self] error in
+        guard let self else { return }
+        self.lock.lock()
+        socket.queued -= size
+        self.lock.unlock()
+        if let error {
+          self.end(id, socket) { $0.fail(id, error.localizedDescription) }
+        }
+      })
   }
 
   /// Starts the closing handshake, or before the socket has opened, gives
@@ -192,41 +246,79 @@ final class WebSocketModule: NSObject, LynxContextModule, URLSessionWebSocketDel
   @objc func close(_ socketID: Double, code: Double, reason: String) {
     let id = Int(socketID)
     lock.lock()
-    guard let socket = sockets[id] else {
+    guard let socket = sockets[id], !socket.closing else {
       lock.unlock()
       return
     }
-    if !socket.opened {
-      sockets.removeValue(forKey: id)
+    guard socket.opened else {
       lock.unlock()
-      socket.task.cancel()
-      fail(id, "The connection was closed before it opened.")
+      end(id, socket) { $0.fail(id, "The connection was closed before it opened.") }
       return
     }
-    // An imported NS_ENUM takes any raw value, so the 3000 to 4999 an app
-    // uses reach the server too.
-    let closeCode = URLSessionWebSocketTask.CloseCode(rawValue: Int(code)) ?? .normalClosure
-    let closeReason = reason.isEmpty ? nil : reason.data(using: .utf8)
-    let sent = socket.sent
-    lock.unlock()
-    guard sent else {
-      socket.task.cancel(with: closeCode, reason: closeReason)
-      return
-    }
-    // See the description: the pong starts the closing handshake; a failed
-    // ping, or no pong in time, ends the task, which the delegate reports as
-    // a failure.
-    let wait = PongWait()
-    socket.task.sendPing { error in
-      guard wait.end() else { return }
-      if error == nil {
-        socket.task.cancel(with: closeCode, reason: closeReason)
-      } else {
-        socket.task.cancel()
+    socket.closing = true
+    defer { lock.unlock() }
+    // After the messages sent before it, as a send keeps its order. The
+    // socket ends when the server's close comes (see receive), or when it
+    // doesn't come in time.
+    sendClose(
+      socket.connection, code: Int(code), reason: reason.isEmpty ? nil : Data(reason.utf8)
+    ) { [weak self] error in
+      guard let self else { return }
+      if let error {
+        self.end(id, socket) { $0.fail(id, error.localizedDescription) }
+        return
+      }
+      // A server whose own close crossed this one waits for it: the socket
+      // ends now that it's written (see closed).
+      self.lock.lock()
+      socket.closeWritten = true
+      let serverClose = socket.serverClose
+      self.lock.unlock()
+      if let serverClose {
+        self.end(id, socket, serverClose)
       }
     }
-    DispatchQueue.global().asyncAfter(deadline: .now() + Self.pongWait) {
-      if wait.end() { socket.task.cancel() }
+    queue.asyncAfter(deadline: .now() + Self.closeWait) { [weak self] in
+      self?.end(id, socket) {
+        $0.fail(id, "The server didn't answer the close in \(Int(Self.closeWait)) seconds.")
+      }
+    }
+  }
+
+  /// Writes a close frame with `code` and `reason`, then calls `done` once
+  /// it's written, or with why it couldn't be.
+  private func sendClose(
+    _ connection: NWConnection, code: Int, reason: Data?,
+    done: @escaping (NWError?) -> Void
+  ) {
+    let metadata = NWProtocolWebSocket.Metadata(opcode: .close)
+    metadata.closeCode = Self.closeCode(code)
+    let context = NWConnection.ContentContext(identifier: "close", metadata: [metadata])
+    connection.send(
+      content: reason, contentContext: context, isComplete: true,
+      completion: .contentProcessed(done))
+  }
+
+  /// A close code as Network has them: RFC 6455's own, the 3000s that
+  /// libraries and frameworks register, or the 4000s an app keeps for
+  /// itself.
+  private static func closeCode(_ code: Int) -> NWProtocolWebSocket.CloseCode {
+    if let defined = NWProtocolWebSocket.CloseCode.Defined(rawValue: UInt16(clamping: code)) {
+      return .protocolCode(defined)
+    }
+    if (3000..<4000).contains(code) {
+      return .applicationCode(UInt16(code))
+    }
+    return .privateCode(UInt16(clamping: code))
+  }
+
+  /// A close code's number, whichever kind it is.
+  private static func number(_ code: NWProtocolWebSocket.CloseCode) -> Int {
+    switch code {
+    case .protocolCode(let defined): return Int(defined.rawValue)
+    case .applicationCode(let value): return Int(value)
+    case .privateCode(let value): return Int(value)
+    @unknown default: return abnormalClosure
     }
   }
 
@@ -237,44 +329,159 @@ final class WebSocketModule: NSObject, LynxContextModule, URLSessionWebSocketDel
     return NSNumber(value: sockets[Int(socketID)]?.queued ?? 0)
   }
 
-  private func socket(for task: URLSessionTask) -> (Int, Socket)? {
-    guard let id = task.taskDescription.flatMap(Int.init) else { return nil }
-    lock.lock()
-    defer { lock.unlock() }
-    guard let socket = sockets[id], socket.task === task else { return nil }
-    return (id, socket)
-  }
-
-  /// Lets go of the socket, if `task` is still its task.
-  private func remove(_ task: URLSessionTask) -> Int? {
-    guard let id = task.taskDescription.flatMap(Int.init) else { return nil }
-    lock.lock()
-    defer { lock.unlock() }
-    guard sockets[id]?.task === task else { return nil }
-    sockets.removeValue(forKey: id)
-    return id
-  }
-
-  /// Reads one message, sends it on, and waits for the next, for as long as
-  /// the socket is open.
-  private func receive(_ task: URLSessionWebSocketTask, id: Int) {
-    task.receive { [weak self] result in
-      guard let self, self.socket(for: task) != nil else { return }
-      switch result {
-      case .success(.string(let text)):
-        self.emit(["type": "message", "id": id, "data": text])
-      case .success(.data(let data)):
-        self.emit([
-          "type": "message", "id": id, "binary": true, "data": data.base64EncodedString(),
-        ])
-      case .success:
-        break
-      case .failure:
-        // The delegate reports why the socket ended.
+  /// The connection opened, or failed before or after it did.
+  private func changed(_ id: Int, _ socket: Socket, _ state: NWConnection.State) {
+    switch state {
+    case .ready:
+      lock.lock()
+      guard sockets[id] === socket, !socket.ended else {
+        lock.unlock()
         return
       }
-      self.receive(task, id: id)
+      socket.opened = true
+      lock.unlock()
+      let metadata =
+        socket.connection.metadata(definition: NWProtocolWebSocket.definition)
+        as? NWProtocolWebSocket.Metadata
+      // Network's WebSocket negotiates no extensions.
+      emit([
+        "type": "open", "id": id, "protocol": metadata?.selectedSubprotocol ?? "",
+        "extensions": "",
+      ])
+      receive(id, socket)
+    case .failed(let error), .waiting(let error):
+      lock.lock()
+      let opened = socket.opened
+      lock.unlock()
+      guard opened else {
+        // Network waits for a better network before trying a connection
+        // again; a socket fails at once, as a browser's does.
+        end(id, socket) { $0.fail(id, error.localizedDescription) }
+        return
+      }
+      // An open socket's receive says how it ended: a server that closes it
+      // has the connection fail ("Socket is not connected") as its close
+      // frame arrives, and the frame comes to the receive after this does.
+      // In case no receive comes, the socket fails a moment later.
+      queue.asyncAfter(deadline: .now() + Self.endWait) { [weak self] in
+        self?.end(id, socket) { $0.fail(id, error.localizedDescription) }
+      }
+    default:
+      break
     }
+  }
+
+  /// Reads one message, sends it on, and waits for the next, until the
+  /// closing handshake or the connection ends.
+  private func receive(_ id: Int, _ socket: Socket) {
+    socket.connection.receiveMessage { [weak self] content, context, _, error in
+      guard let self else { return }
+      let metadata =
+        context?.protocolMetadata(definition: NWProtocolWebSocket.definition)
+        as? NWProtocolWebSocket.Metadata
+      // A close frame counts even when the connection's error comes with it:
+      // the server did close, with its code and reason.
+      if let error, metadata?.opcode != .close {
+        self.end(id, socket) { $0.fail(id, error.localizedDescription) }
+        return
+      }
+      switch metadata?.opcode {
+      case .text?:
+        self.emit([
+          "type": "message", "id": id, "data": String(decoding: content ?? Data(), as: UTF8.self),
+        ])
+      case .binary?:
+        self.emit([
+          "type": "message", "id": id, "binary": true,
+          "data": (content ?? Data()).base64EncodedString(),
+        ])
+      case .close?:
+        self.closed(id, socket, metadata!.closeCode, reason: content)
+        return
+      case nil:
+        // No frame: the connection ended without a close frame.
+        self.end(id, socket) { $0.fail(id, "The connection closed.") }
+        return
+      default:
+        // Pings and pongs, which Network answers itself.
+        break
+      }
+      self.receive(id, socket)
+    }
+  }
+
+  /// The server's close: the answer to the app's, or one it started, which
+  /// the socket answers with its code, as RFC 6455 has it. Either ends the
+  /// socket cleanly, with the server's code and reason, once the socket's
+  /// own close frame is written.
+  private func closed(
+    _ id: Int, _ socket: Socket, _ code: NWProtocolWebSocket.CloseCode, reason: Data?
+  ) {
+    let number = Self.number(code)
+    let report: (WebSocketModule) -> Void = {
+      $0.emit([
+        "type": "close", "id": id, "code": number,
+        "reason": reason.map { String(decoding: $0, as: UTF8.self) } ?? "",
+        "wasClean": true,
+      ])
+    }
+    lock.lock()
+    let answered = socket.closing
+    socket.closing = true
+    // The app's close() has started but its frame isn't written yet: the
+    // two crossed. Ending now would cancel the connection before the
+    // server has the frame it waits for, so close()'s write ends it.
+    let waiting = answered && !socket.closeWritten
+    // Kept for the socket's other ends too: from here, however it ends, it
+    // ends with the server's close (see end).
+    socket.serverClose = report
+    if !answered {
+      // A close without a code is 1005 to the app, which a close frame
+      // can't carry, so the answer has a plain 1000. Written under the
+      // lock, so no message the app sends from here follows it (see send).
+      let reply = number == Self.noStatus ? Self.normalClosure : number
+      // The server gets this answer, and the handshake completes (the
+      // websocket E2E flow asks the server), but Network fails the
+      // connection ("Socket is not connected") as the server's close frame
+      // arrives, so the write may never report that it's done: the socket
+      // then ends a moment later, with the server's close all the same (see
+      // changed and end).
+      sendClose(socket.connection, code: reply, reason: nil) { [weak self] _ in
+        self?.end(id, socket, report)
+      }
+    }
+    lock.unlock()
+    if answered && !waiting {
+      end(id, socket, report)
+    }
+  }
+
+  /// Ends the socket once: lets go of it, cancels its connection, and
+  /// reports how it ended, with `report`, or once the server's close has
+  /// come, with that, however the socket ends: a failed write, a full
+  /// queue or a handshake that didn't finish in time. Network fails the
+  /// connection as a server's close frame arrives, so the socket's answer
+  /// to it may never be written, and a browser reports the server's close
+  /// all the same.
+  private func end(
+    _ id: Int, _ socket: Socket, _ report: @escaping (WebSocketModule) -> Void
+  ) {
+    lock.lock()
+    guard !socket.ended else {
+      lock.unlock()
+      return
+    }
+    socket.ended = true
+    // Read with the end claimed, so a close the receive records in the
+    // meantime can't be lost to a failure decided before it.
+    let report = socket.serverClose ?? report
+    if sockets[id] === socket {
+      sockets.removeValue(forKey: id)
+    }
+    lock.unlock()
+    socket.connection.stateUpdateHandler = nil
+    socket.connection.cancel()
+    report(self)
   }
 
   /// A socket that ended without the closing handshake: `error`, then
@@ -288,46 +495,5 @@ final class WebSocketModule: NSObject, LynxContextModule, URLSessionWebSocketDel
 
   private func emit(_ payload: [String: Any]) {
     context?.sendGlobalEvent(Self.eventName, withParams: [payload])
-  }
-
-  /// Refuses a redirect, so the handshake fails as the standard has it,
-  /// rather than open a socket on wherever the redirect leads.
-  func urlSession(
-    _ session: URLSession, task: URLSessionTask,
-    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-    completionHandler: @escaping (URLRequest?) -> Void
-  ) {
-    completionHandler(nil)
-  }
-
-  func urlSession(
-    _ session: URLSession, webSocketTask: URLSessionWebSocketTask,
-    didOpenWithProtocol protocolName: String?
-  ) {
-    guard let (id, socket) = self.socket(for: webSocketTask) else { return }
-    lock.lock()
-    socket.opened = true
-    lock.unlock()
-    // URLSessionWebSocketTask negotiates no extensions.
-    emit(["type": "open", "id": id, "protocol": protocolName ?? "", "extensions": ""])
-  }
-
-  func urlSession(
-    _ session: URLSession, webSocketTask: URLSessionWebSocketTask,
-    didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?
-  ) {
-    guard let id = remove(webSocketTask) else { return }
-    emit([
-      "type": "close", "id": id, "code": closeCode.rawValue,
-      "reason": reason.flatMap { String(data: $0, encoding: .utf8) } ?? "",
-      "wasClean": true,
-    ])
-  }
-
-  /// The connection failed or dropped, such as while iOS suspended the app:
-  /// the task ends without the closing handshake.
-  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-    guard let id = remove(task) else { return }
-    fail(id, error?.localizedDescription ?? "The connection closed.")
   }
 }

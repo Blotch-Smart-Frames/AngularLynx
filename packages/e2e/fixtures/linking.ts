@@ -50,7 +50,11 @@ const UNDECLARED_URL = 'angularlynx-e2e-undeclared://x';
  * services: `authorized`, or `denied` once the person opted out. Lynx
  * Explorer has no module: `unsupported`. It's on this page because the
  * storage page fills the Android emulator's screen: a line more there pushed
- * its Biometrics row off it.
+ * its Biometrics row off it. After the answer it reads the advertising ID
+ * with advertisingId() (issue #980) and adds whether there was one,
+ * `ID: yes` or `ID: no`: there's one only while the app may track, and the
+ * shells answer no ID until then, so a module without the method shows
+ * `authorized, ID: no`.
  *
  * "Wi-Fi" reads the phone's network with LynxWifi (issue #923), which the
  * app has because the harness turns on angular.json's `wifi`: the network's
@@ -155,9 +159,10 @@ export class LinkingRoute implements OnInit {
 
   requestTracking(): void {
     this.tracking.set('…');
-    void this.#tracking
-      .requestPermission()
-      .then((status) => this.tracking.set(status));
+    void this.#tracking.requestPermission().then(async (status) => {
+      const id = await this.#tracking.advertisingId();
+      this.tracking.set(`${status}, ID: ${id ? 'yes' : 'no'}`);
+    });
   }
 
   readWifi(): void {

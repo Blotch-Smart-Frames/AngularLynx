@@ -31,9 +31,11 @@ describe('resolveAppOptions', () => {
       motion: false,
       backgroundAudio: false,
       backgroundLocation: false,
+      backgroundRecording: false,
       deepLinkSchemes: [],
       appLinkDomains: [],
       canOpenURLSchemes: ['http', 'https', 'mailto', 'tel', 'sms'],
+      trackingDomains: [],
       shortcuts: [],
       icon: undefined,
       splash: { light: {}, dark: {} },
@@ -255,6 +257,54 @@ describe('resolveAppOptions', () => {
     ).toThrow(
       `appLinkDomains entry "${domain}" is not a domain. Give the host name alone, without https:// or a path, e.g. "example.com", or "*.example.com" for its subdomains.`,
     );
+  });
+
+  it('keeps each tracking domain once, in lowercase', () => {
+    expect(
+      resolveAppOptions(
+        {
+          permissions: { tracking: 'Shows you ads that match your interests' },
+          trackingDomains: [
+            'Ads.example.com',
+            'ads.example.com',
+            'metrics.example.co.uk',
+          ],
+        },
+        defaults,
+      ).trackingDomains,
+    ).toEqual(['ads.example.com', 'metrics.example.co.uk']);
+  });
+
+  it.each([
+    'https://ads.example.com',
+    'ads.example.com/track',
+    'ads.example.com:8443',
+    '*.example.com',
+    'localhost',
+    'example..com',
+  ])('rejects the tracking domain %s', (domain) => {
+    expect(() =>
+      resolveAppOptions(
+        {
+          permissions: { tracking: 'Shows you ads that match your interests' },
+          trackingDomains: [domain],
+        },
+        defaults,
+      ),
+    ).toThrow(
+      `trackingDomains entry "${domain}" is not a domain. Give the host name alone, without https://, a path or "*.", e.g. "ads.example.com".`,
+    );
+  });
+
+  it('needs permissions.tracking for trackingDomains, but not for an empty list', () => {
+    expect(() =>
+      resolveAppOptions({ trackingDomains: ['ads.example.com'] }, defaults),
+    ).toThrow(
+      'trackingDomains needs permissions.tracking too: iOS blocks requests to these domains until the person allows tracking, which the app asks with LynxTracking. Add the reason iOS shows, e.g. "permissions": { "tracking": "Shows you ads that match your interests" }.',
+    );
+    expect(
+      resolveAppOptions({ trackingDomains: [] }, defaults).trackingDomains,
+    ).toEqual([]);
   });
 
   it('gives a shortcut a phrase from its title, and keeps the ones it has', () => {
@@ -742,6 +792,38 @@ describe('resolveAppOptions', () => {
     expect(() =>
       resolveAppOptions({ backgroundLocation: true }, defaults),
     ).toThrow(/backgroundLocation needs permissions\.location too/);
+  });
+
+  it('records on in the background only when backgroundRecording is true', () => {
+    const backgroundRecording = (value: unknown) =>
+      resolveAppOptions(
+        {
+          backgroundRecording: value,
+          permissions: { microphone: 'Records your meetings' },
+        } as never,
+        defaults,
+      ).backgroundRecording;
+    expect(backgroundRecording(undefined)).toBe(false);
+    expect(backgroundRecording(false)).toBe(false);
+    expect(backgroundRecording(true)).toBe(true);
+  });
+
+  // As for backgroundAudio: the background mode and the service.
+  it.each(['false', 'true', 1, {}])(
+    'rejects backgroundRecording %j',
+    (value) => {
+      expect(() =>
+        resolveAppOptions({ backgroundRecording: value } as never, defaults),
+      ).toThrow(/backgroundRecording .* is not valid/);
+    },
+  );
+
+  // The recording is LynxAudioRecorder's, whose module only
+  // permissions.microphone keeps.
+  it('rejects backgroundRecording without permissions.microphone', () => {
+    expect(() =>
+      resolveAppOptions({ backgroundRecording: true }, defaults),
+    ).toThrow(/backgroundRecording needs permissions\.microphone too/);
   });
 
   it('accepts permissions.locationAlways with permissions.location, and rejects it alone', () => {

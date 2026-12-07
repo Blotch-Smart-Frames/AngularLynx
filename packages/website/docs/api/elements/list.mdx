@@ -193,9 +193,9 @@ A reused view keeps everything that isn't bound to its item: a component's own s
 
 ## Making one at runtime
 
-The build includes `<list>`'s code only in an app with a module that names `'list'` in quotes, as a template with a `<list>` does. An app without one leaves it out of its main-thread script, about 6 kB smaller.
+The build includes `<list>`'s code only in an app with a module that names `'list'` in quotes, as a template with a `<list>` does. An app without one leaves it out of its main-thread script, about 7 kB smaller.
 
-If your app makes its list from a tag it builds at runtime (`renderer.createElement(tag)`), and no module names `'list'`, it gets a plain `<view>` and a console warning. Call `ɵenableList()` from `@blotch/angular-lynx` before you make it.
+If your app makes its list from a tag it builds at runtime (`renderer.createElement(tag)`), it gets a plain `<view>` and a console warning unless a module that names `'list'` has already run: the code comes in as that module runs, so one in a lazy route that hasn't loaded yet doesn't count. Call `ɵenableList()` from `@blotch/angular-lynx` before you make it.
 
 ## Attributes
 

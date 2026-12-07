@@ -19,6 +19,7 @@ import {
   slowContactsPickerLaunch,
   slowContactsShareSheetLaunch,
   slowSettingsLaunch,
+  slowShareExtensionLaunch,
   slowShareSheetLaunch,
   splitIntoShards,
   withoutAndroidSdk,
@@ -648,6 +649,62 @@ describe('slowShareSheetLaunch', () => {
       last,
     ].join('\n');
     expect(slowShareSheetLaunch('', undefined, log)).toBeUndefined();
+  });
+});
+
+describe('slowShareExtensionLaunch', () => {
+  /**
+   * Lines from Maestro's device-simulator.log for share-target.yaml on run
+   * 47830799664 (#1266, issue #1267), with their messages cut short: the
+   * job for the app's Share Extension, and the last line of the flow, 24s
+   * later, with no process for it in between.
+   */
+  const job =
+    '2026-12-07 13:56:22.828900+0000  localhost runningboardd[1770]: (RunningBoard) [com.apple.runningboard:job] Creating and launching job for: xpcservice<com.example.myapp.ShareExtension([app<com.example.myapp((null))>:30611])>{vt hash: 0}{definition:com.example.myapp.ShareExtension[extension][client]}';
+  const launch =
+    '2026-12-07 13:56:22.828423+0000  localhost runningboardd[1770]: (RunningBoard) [com.apple.runningboard:ttl] Executing launch request for xpcservice<com.example.myapp.ShareExtension([app<com.example.myapp((null))>:30611])>{vt hash: 0}{definition:com.example.myapp.ShareExtension[extension][client]} (Launching extension com.example.myapp.ShareExtension for host 30611)';
+  const last =
+    '2026-12-07 13:56:46.950000+0000  localhost SpringBoard[1768]: (XCTAutomationSupport) [com.apple.dt.xctest:Default] AX element pid: 1768';
+
+  it("finds nothing within the 30s that would mean the simulator stalled, as that run's 24s", () => {
+    expect(
+      slowShareExtensionLaunch('', undefined, [launch, job, last].join('\n')),
+    ).toBeUndefined();
+  });
+
+  it('asks for a restart when the extension still had no process a minute after its job', () => {
+    const minuteLater =
+      '2026-12-07 13:57:23.000000+0000  localhost SpringBoard[1768]: (XCTAutomationSupport) [com.apple.dt.xctest:Default] AX element pid: 1768';
+    expect(
+      slowShareExtensionLaunch(
+        '',
+        undefined,
+        [launch, job, minuteLater].join('\n'),
+      ),
+    ).toEqual({
+      reason:
+        "the simulator hadn't started the app's Share Extension's process 60s after it was asked for",
+      restart: true,
+    });
+  });
+
+  it('finds nothing when the extension started at once, as on run 47780432561', () => {
+    const log = [
+      job,
+      '2026-12-07 13:56:22.895000+0000  localhost runningboardd[1770]: (RunningBoard) [com.apple.runningboard:process] [xpcservice<com.example.myapp.ShareExtension([app<com.example.myapp((null))>:30611])>{vt hash: 0}{definition:com.example.myapp.ShareExtension[extension][client]}:30515] This process will be managed.',
+      last,
+    ].join('\n');
+    expect(slowShareExtensionLaunch('', undefined, log)).toBeUndefined();
+  });
+
+  it("doesn't take the share sheet's job for the extension's", () => {
+    const sheet =
+      '2026-12-07 13:56:22.828900+0000  localhost runningboardd[1770]: (RunningBoard) [com.apple.runningboard:job] Creating and launching job for: osservice<com.apple.sharinguiservice>';
+    const minuteLater =
+      '2026-12-07 13:57:23.000000+0000  localhost SpringBoard[1768]: (XCTAutomationSupport) [com.apple.dt.xctest:Default] AX element pid: 1768';
+    expect(
+      slowShareExtensionLaunch('', undefined, [sheet, minuteLater].join('\n')),
+    ).toBeUndefined();
   });
 });
 

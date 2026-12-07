@@ -22,7 +22,8 @@
     "USERCONFIG",
     "xcrun",
     "xctest",
-    "xelement"
+    "xelement",
+    "xpcservice"
   ],
   "ignorePaths": ["artifacts"]
 }

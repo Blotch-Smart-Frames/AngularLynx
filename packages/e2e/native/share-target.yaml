@@ -57,7 +57,13 @@ appId: ${APP_ID}
       - tapOn:
           id: android:id/text1
           text: my-app
+# On iOS the app's Share Extension takes the share, in a process of its own
+# that starts in a tenth of a second, and on a busy runner once didn't start
+# in the 20 seconds this waited (issue #1267): a minute, as for the sheet,
+# and when it still hasn't started, the harness runs the flow again on a
+# restarted simulator (slowShareExtensionLaunch in src/native/maestro.ts).
+# The wait ends as soon as the share shows, so a passing run loses nothing.
 - extendedWaitUntil:
     visible: 'Shared: url https://example.com/e2e-share'
-    timeout: 20000
+    timeout: 60000
 - takeScreenshot: share-target

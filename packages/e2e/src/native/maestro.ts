@@ -386,12 +386,14 @@ export const lateContactsPicker: DeviceFaultCheck = (appLog) => {
 type SystemApp = {
   /** Whose process it is, for the message: "Settings'". */
   readonly whose: string;
+  /** Its bundle ID, where `*` stands for any part of one. */
   readonly bundleId: string;
   /**
    * What RunningBoard calls it: `app` for an app, `osservice` for a system
-   * service with a UI, as the share sheet's. Defaults to `app`.
+   * service with a UI, as the share sheet's, and `xpcservice` for an app
+   * extension, as the app's Share Extension. Defaults to `app`.
    */
-  readonly kind?: 'app' | 'osservice';
+  readonly kind?: 'app' | 'osservice' | 'xpcservice';
 };
 
 /** Settings, which the app opens on its own page (openAppSettings()). */
@@ -417,6 +419,17 @@ const SHARE_SHEET: SystemApp = {
 };
 
 /**
+ * The app's Share Extension, which iOS starts when the person picks the app
+ * in the share sheet. Its bundle ID is the app's with `.ShareExtension` after
+ * it, and a device fault isn't told the app's.
+ */
+const SHARE_EXTENSION: SystemApp = {
+  whose: "the app's Share Extension's",
+  bundleId: '*.ShareExtension',
+  kind: 'xpcservice',
+};
+
+/**
  * A {@link Flow.deviceFault} that says so when the simulator took
  * {@link SLOW_SYSTEM_UI_LAUNCH_SECONDS} or more to give `app` a process after
  * RunningBoard created its launch job, in `systemLog`, or hadn't given it one
@@ -439,14 +452,30 @@ const SHARE_SHEET: SystemApp = {
  * #1251) never: no process 97s after its job. The share sheet's service got
  * its process 0.05s after its job on run 47572468365 (#1242), and none in the
  * 21s share-target.yaml then waited on run 47583904854 (#1243, issue #1253).
+ * The app's Share Extension got its process 0.07s after its job on run
+ * 47780432561 (#1266), and none in the 24s to the end of share-target.yaml
+ * on run 47830799664 (#1266, issue #1267).
+ *
+ * An extension's identity also names the app it runs for, and RunningBoard
+ * writes its pid after the whole identity: "[xpcservice<com.example.myapp.
+ * ShareExtension([app<com.example.myapp((null))>:30253])>{vt hash: 0}
+ * {definition:com.example.myapp.ShareExtension[extension][client]}:30515]".
+ *
  * Whether it would start in a new
  * session on the same boot isn't known, so that case restarts the simulator,
  * as {@link unansweredPhotoSave} does for a daemon that stays stuck.
  */
 const slowSystemAppLaunch = (app: SystemApp): DeviceFaultCheck => {
-  const id = `${app.kind ?? 'app'}<${app.bundleId.replaceAll('.', '\\.')}`;
+  const kind = app.kind ?? 'app';
+  const bundleId = app.bundleId
+    .replaceAll('.', '\\.')
+    .replaceAll('*', '[\\w.-]+');
+  const id = `${kind}<${bundleId}`;
   const job = new RegExp(`Creating and launching job for: ${id}\\b`);
-  const started = new RegExp(`\\b${id}>:\\d+`);
+  const started =
+    kind === 'xpcservice'
+      ? new RegExp(`\\[${id}\\(.*\\}:\\d+\\]`)
+      : new RegExp(`\\b${id}>:\\d+`);
   return (_appLog, _ran, systemLog = '') => {
     let asked: number | undefined;
     let last: number | undefined;
@@ -484,6 +513,7 @@ export const slowSettingsLaunch = slowSystemAppLaunch(SETTINGS);
 export const slowContactsShareSheetLaunch =
   slowSystemAppLaunch(CONTACTS_SHARE_SHEET);
 export const slowShareSheetLaunch = slowSystemAppLaunch(SHARE_SHEET);
+export const slowShareExtensionLaunch = slowSystemAppLaunch(SHARE_EXTENSION);
 
 /**
  * A Metal compiler the simulator hadn't started this long after the app
@@ -1091,8 +1121,9 @@ export const FLOWS: readonly Flow[] = [
     // Only the app's own builds have the share target: the harness turns on
     // angular.json's `shareTarget`. Lynx Explorer is in no share sheet.
     only: { host: 'shell' },
-    // The share sheet's service once never started (issue #1253).
-    deviceFault: slowShareSheetLaunch,
+    // The share sheet's service once never started (issue #1253), and the
+    // app's Share Extension once never did either (issue #1267).
+    deviceFault: anyDeviceFault(slowShareSheetLaunch, slowShareExtensionLaunch),
   },
 ];
 

@@ -61,6 +61,8 @@ Then describe it in the build target's `nativePlugins`. Each entry names the plu
 | `resDir`       | Android only: the plugin's [resources](#add-resources), laid out as a module's `src/main/res`     |
 | `dependencies` | Android only: the [Maven libraries](#use-a-library-on-android) the plugin's sources use           |
 | `repositories` | Android only: the Maven repositories they come from, beyond Google's and Maven Central            |
+| `services`     | Android only: the [Lynx services](#add-a-lynx-service-on-android) the plugin adds                 |
+| `packages`     | iOS only: the [Swift packages](#use-a-swift-package-on-ios) the plugin's Swift uses               |
 | `modules`      | The name your code calls each module by, and its class                                            |
 | `elements`     | The tag your templates use for each element, and its `LynxUI` class                               |
 
@@ -77,7 +79,7 @@ Autolink finds a library's modules and elements from markers in its sources (`@L
 ### Leave out what you don't need
 
 - **An entry can leave out a platform.** That platform then gets nothing from the plugin.
-- **Without `modules` or `elements`,** nothing is registered.
+- **Without `modules`, `elements` or `services`,** nothing is registered.
 - **Without `sourceDir` or `resDir`,** they take their defaults.
 - **Without `packageName`,** every Android class needs its package.
 
@@ -175,7 +177,58 @@ List the Maven libraries your Kotlin uses in `android.dependencies`, as you'd wr
 
 The shell's own libraries stay at their versions: Lynx, Fresco, OkHttp, SoLoader and Media3, with every other module of Fresco, OkHttp, SoLoader and Media3. A library that needs a newer one, itself or through its own dependencies, fails the build with Gradle's "Component is the target of multiple version constraints with conflicting requirements", naming the library. Use a version of the library that works with the shell's, which the generated `app/build.gradle.kts` lists. A library that asks for an older one gets the shell's, as Gradle gives any library the highest version asked for.
 
-Swift packages on iOS come next.
+## Use a Swift package on iOS
+
+List the [Swift packages](/guide/glossary#swift-package) your Swift uses in `ios.packages`: each one's Git repository, the release the app builds with, and the libraries it links, as its `Package.swift` names them:
+
+```json
+"ios": {
+  "modules": { "Pay": "PayModule" },
+  "packages": [
+    {
+      "url": "https://github.com/kishikawakatsumi/KeychainAccess",
+      "version": "4.2.2",
+      "products": ["KeychainAccess"]
+    }
+  ]
+}
+```
+
+- **One version:** an exact release, such as `4.2.2`, so a package you list doesn't move when it releases another. The packages it depends on itself resolve to the newest their own `Package.swift` allows each time the build generates the Xcode project afresh: on another Mac or CI, and after a change to the app's options, icon or splash screen.
+- **The app links them.** The build adds each package to the generated Xcode project, as Xcode's **Add Package Dependencies** does, and your Swift imports its products. A product its package builds as a dynamic library (`.library(type: .dynamic)`) is also embedded in the app, as Xcode's **Embed & Sign** does. Xcode fetches the packages when it first builds, and keeps them with its build state.
+- **Two plugins can share a package** at the same version. At different versions, or with a product of one name from two packages, the build refuses them.
+- **No CocoaPods:** the app stays without Ruby, as it is today. A library only on CocoaPods can't be a plugin's yet.
+
+The shell already links Lynx's frameworks, SDWebImage, SDWebImageWebPCoder, its WebP library and MJRefresh, as [XCFrameworks](/guide/glossary#xcframework): prebuilt libraries. A package can't link one of them as a product, and the build refuses a package that depends on one after Xcode resolves it, or on a fork that builds a module of the same name, naming the library: the package would be compiled against one copy and run with the shell's. Import the shell's copy in your Swift instead.
+
+## Add a Lynx service on Android
+
+Lynx asks [services](/guide/glossary#lynx-service) for some of what it does ([Lynx's own docs](https://lynxjs.org/api/lynx-native-api/lynx-service)). A plugin adds one in `android.services`, from the interface Lynx looks it up by to the plugin's class:
+
+```json
+"android": {
+  "packageName": "com.example.flags",
+  "services": { "ILynxTrailService": "FlagsService" }
+}
+```
+
+```kotlin
+package com.example.flags
+
+import com.lynx.tasm.service.ILynxTrailService
+
+object FlagsService : ILynxTrailService {
+    override fun stringValueForTrailKey(key: String): String? = null
+    override fun objectValueForTrailKey(key: String): Any? = null
+    override fun getAllValues(): Map<String, Any> = emptyMap()
+}
+```
+
+- **The interface:** a name alone is one of Lynx's, in `com.lynx.tasm.service`. Give another fully qualified.
+- **The class:** a Kotlin `object`, or a class with a constructor that takes nothing, as Lynx makes an [Autolink](https://lynxjs.org/guide/autolink) library's services. It's registered when the app starts, after the shell's own.
+- **The shell's services stay:** `ILynxImageService`, `ILynxLogService` and `ILynxHttpService`, which draw `<image>`, log and carry `fetch()`, are refused, and so are two plugins with a service for one interface.
+
+Services on iOS come later.
 
 ## Build and run
 
@@ -210,7 +263,7 @@ Keep the screens that use your elements to the apps you build.
 
 ## What plugins can't do yet
 
-- Add native dependencies on iOS: Swift packages or frameworks. On Android, [Maven libraries](#use-a-library-on-android) work.
+- Add CocoaPods or prebuilt frameworks. [Swift packages](#use-a-swift-package-on-ios) and [Maven libraries](#use-a-library-on-android) work.
 - Add entries to `Info.plist`, entitlements or `AndroidManifest.xml`. The [`permissions`](/guide/native-apps/permissions) option covers the common permissions.
 - Register Objective-C classes in `modules` or `elements`.
 - Give an element a shadow node, so it measures itself.

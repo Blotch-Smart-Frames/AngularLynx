@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as processModule from '../process.ts';
 import { runAllowFailure, type RunResult } from '../process.ts';
-import { type Flow, type FlowRunOptions, runFlows } from './maestro.ts';
+import { FLOWS, type Flow, type FlowRunOptions, runFlows } from './maestro.ts';
 
 // runFlows starts Maestro through runAllowFailure. Each test answers its
 // sessions in turn, as Maestro would have printed them, so no simulator or
@@ -204,5 +204,279 @@ describe('runFlows when the simulator shuts down', () => {
       status: 'not-run',
       reason: "the device shut down during Maestro's session",
     });
+  });
+});
+
+describe('runFlows after a device fault', () => {
+  let outputDir: string;
+  let options: FlowRunOptions;
+  let recover: ReturnType<typeof vi.fn<() => Promise<void>>>;
+  let appLog: string;
+  let appLogLive: boolean;
+
+  beforeEach(() => {
+    recover = vi.fn(async () => {});
+    outputDir = mkdtempSync(path.join(tmpdir(), 'maestro-output-'));
+    appLog = '';
+    appLogLive = true;
+    options = {
+      device: '71778C17-57BD-4191-8B57-B2666A8CC0BA',
+      appId: 'com.example.app',
+      host: {
+        kind: 'shell',
+        binary: 'App.app',
+        appId: 'com.example.app',
+        processName: 'App',
+      },
+      outputDir,
+      logFile: path.join(outputDir, 'commands.log'),
+      screenshot: async () => {},
+      appLog: () => appLog,
+      appLogLive: () => appLogLive,
+      recover,
+      deviceOff: async () => false,
+    };
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    rmSync(outputDir, { recursive: true, force: true });
+    vi.resetAllMocks();
+    vi.restoreAllMocks();
+  });
+
+  /**
+   * A Maestro session started at `session` (a folder name, which sorts by
+   * time) that printed `output` and saved `flow`'s commands, its JUnit
+   * failure and its device-simulator.log, as Maestro does.
+   */
+  const session =
+    (
+      run: number,
+      session: string,
+      flow: Flow,
+      output: string,
+      saved: {
+        commands?: readonly object[];
+        failure?: string;
+        systemLog?: string;
+      } = {},
+    ) =>
+    async (): Promise<RunResult> => {
+      const name = path.basename(flow.file, '.yaml');
+      const dir = path.join(outputDir, session, name);
+      mkdirSync(path.join(dir, 'logs'), { recursive: true });
+      writeFileSync(
+        path.join(dir, 'commands.json'),
+        JSON.stringify(saved.commands ?? []),
+      );
+      if (saved.systemLog !== undefined) {
+        writeFileSync(
+          path.join(dir, 'logs/device-simulator.log'),
+          saved.systemLog,
+        );
+      }
+      if (saved.failure !== undefined) {
+        writeFileSync(
+          path.join(outputDir, `report-${run}.xml`),
+          `<testsuites><testsuite><testcase id="${name}" name="${name}"><failure>${saved.failure}</failure></testcase></testsuite></testsuites>`,
+        );
+      }
+      return { code: output.startsWith('[Passed]') ? 0 : 1, output };
+    };
+
+  // webview.yaml on run 47532492711 (#1232, issue #1246): it failed on a slow
+  // WebKit launch, and in its retry Maestro lost the device in launchApp,
+  // which the JUnit report called only "Unknown error".
+  const webview: Flow = {
+    file: 'webview.yaml',
+    description: 'loads and draws a page',
+    deviceFault: () => "the simulator took 124s to start WebKit's GPU process",
+  };
+  const slowWebKit = session(
+    1,
+    '2026-12-05_183920',
+    webview,
+    '[Failed] webview (2m 29s) (Assertion is false: "Web view: loaded" is visible)',
+  );
+  const lost = (run: number, folder: string) =>
+    session(run, folder, webview, '[Failed] webview (1m 14s)', {
+      failure: 'Unknown error',
+      commands: [
+        {
+          command: { launchAppCommand: {} },
+          metadata: {
+            status: 'FAILED',
+            error: {
+              message:
+                'Device became unreachable while processing terminateApp',
+            },
+          },
+        },
+      ],
+    });
+
+  it('runs a flow again after its device-fault retry lost the device, without spending its allowance', async () => {
+    maestro
+      .mockImplementationOnce(slowWebKit)
+      .mockImplementationOnce(lost(2, '2026-12-05_185351'))
+      .mockImplementationOnce(
+        session(3, '2026-12-05_190500', webview, '[Passed] webview (27s)'),
+      );
+
+    const outcomes = await runFlows([webview], options);
+
+    expect(outcomes.get(webview)).toEqual({ status: 'passed' });
+    expect(sessions()).toEqual([
+      ['webview.yaml'],
+      ['webview.yaml'],
+      ['webview.yaml'],
+    ]);
+    // Brought back once, after the session that lost it.
+    expect(recover).toHaveBeenCalledOnce();
+  });
+
+  it('reports the failure that reached the app when Maestro loses the device again', async () => {
+    maestro
+      .mockImplementationOnce(slowWebKit)
+      .mockImplementationOnce(lost(2, '2026-12-05_185351'))
+      .mockImplementationOnce(lost(3, '2026-12-05_190500'));
+
+    const outcomes = await runFlows([webview], options);
+
+    expect(maestro).toHaveBeenCalledTimes(3);
+    expect(outcomes.get(webview)).toEqual({
+      status: 'failed',
+      reason: 'Assertion is false: "Web view: loaded" is visible',
+    });
+  });
+
+  it("doesn't run a flow again on its own check once Maestro has lost the device as often as runFlows allows", async () => {
+    maestro
+      .mockImplementationOnce(lost(1, '2026-12-05_185351'))
+      .mockImplementationOnce(lost(2, '2026-12-05_190500'));
+
+    const outcomes = await runFlows([webview], options);
+
+    // webview's own check would have run it again in a third session.
+    expect(maestro).toHaveBeenCalledTimes(2);
+    expect(outcomes.get(webview)).toMatchObject({ status: 'failed' });
+    expect(recover).toHaveBeenCalledOnce();
+  });
+
+  it('restarts the simulator before app-settings.yaml runs again when Settings never got a process', async () => {
+    const appSettings = FLOWS.find(({ file }) => file === 'app-settings.yaml')!;
+    maestro
+      .mockImplementationOnce(
+        session(
+          1,
+          '2026-12-05_143013',
+          appSettings,
+          '[Failed] app-settings (1m 27s) (Assertion is false: "(?i)(General|Allow .* to Access)" is visible)',
+          {
+            systemLog: [
+              '2026-12-05 14:37:05.480057+0000  localhost runningboardd[1672]: (RunningBoard) [com.apple.runningboard:job] Creating and launching job for: app<com.apple.Preferences((null))>',
+              '2026-12-05 14:38:07.300171+0000  localhost SpringBoard[1669]: (XCTAutomationSupport) [com.apple.dt.xctest:Default] AX element pid: 1669',
+            ].join('\n'),
+          },
+        ),
+      )
+      .mockImplementationOnce(
+        session(
+          2,
+          '2026-12-05_145000',
+          appSettings,
+          '[Passed] app-settings (22s)',
+        ),
+      );
+
+    const outcomes = await runFlows([appSettings], options);
+
+    expect(outcomes.get(appSettings)).toEqual({ status: 'passed' });
+    expect(recover).toHaveBeenCalledOnce();
+  });
+
+  /**
+   * store-review.yaml's session on run 47569472493 (#1242, issue #1249), as
+   * app.yaml: the launch the simulator never ran, and the wait that failed.
+   */
+  const silent = session(
+    1,
+    '2026-12-05_212018',
+    app,
+    '[Failed] app (28s) (Assertion is false: "Count: 0" is visible)',
+    {
+      commands: [
+        {
+          command: { launchAppCommand: {} },
+          metadata: {
+            status: 'COMPLETED',
+            timestamp: Date.parse('2026-12-05T21:22:39.521Z'),
+            duration: 5_306,
+          },
+        },
+        {
+          command: { assertConditionCommand: {} },
+          metadata: {
+            status: 'FAILED',
+            timestamp: Date.parse('2026-12-05T21:22:44.913Z'),
+            duration: 20_751,
+          },
+        },
+      ],
+    },
+  );
+  const beforeLaunch =
+    '2026-12-05 21:22:38.316303+0000 0xd2bd     Activity    0x445de              16569  0    myapp: (UIKitCore) send gesture actions';
+
+  it('runs a flow again without a restart when the app it launched never logged', async () => {
+    appLog = beforeLaunch;
+    maestro
+      .mockImplementationOnce(silent)
+      .mockImplementationOnce(
+        session(2, '2026-12-05_213000', app, '[Passed] app (16s)'),
+      );
+
+    const outcomes = await runFlows([app], options);
+
+    expect(outcomes.get(app)).toEqual({ status: 'passed' });
+    expect(recover).not.toHaveBeenCalled();
+  });
+
+  it("doesn't take the app's silence for a launch that never ran once the log's stream has stopped", async () => {
+    appLog = beforeLaunch;
+    appLogLive = false;
+    maestro.mockImplementationOnce(silent);
+
+    const outcomes = await runFlows([app], options);
+
+    expect(maestro).toHaveBeenCalledOnce();
+    expect(outcomes.get(app)).toEqual({
+      status: 'failed',
+      reason: 'Assertion is false: "Count: 0" is visible',
+    });
+  });
+
+  it('runs the flows Maestro never reported on in the new session, with the one it lost the device in', async () => {
+    const http: Flow = { file: 'http.yaml', description: 'fetches' };
+    maestro.mockImplementationOnce(lost(1, '2026-12-05_185351'));
+    maestro.mockImplementationOnce(
+      session(
+        2,
+        '2026-12-05_190500',
+        webview,
+        '[Passed] webview (27s)\n[Passed] http (3s)',
+      ),
+    );
+
+    const outcomes = await runFlows([webview, http], options);
+
+    expect(sessions()).toEqual([
+      ['webview.yaml', 'http.yaml'],
+      ['webview.yaml', 'http.yaml'],
+    ]);
+    expect(outcomes.get(webview)).toEqual({ status: 'passed' });
+    expect(outcomes.get(http)).toEqual({ status: 'passed' });
+    expect(recover).toHaveBeenCalledOnce();
   });
 });

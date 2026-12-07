@@ -3,6 +3,8 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -15,7 +17,14 @@ import type { PreparedProject } from '../generate.ts';
 import type { IosExportMethod, ResolvedApp } from '../options.ts';
 import { NativeBuildError, capture, run } from '../process.ts';
 import { escapeXml } from '../xml.ts';
-import { IOS_ENTITLEMENTS } from './project.ts';
+import {
+  IOS_ENTITLEMENTS,
+  IOS_PACKAGE_CHECKOUTS,
+  type SwiftPackageManifest,
+  checkResolvedPackages,
+  dynamicProducts,
+  withEmbeddedProducts,
+} from './project.ts';
 
 export type IosSigning = {
   readonly teamId: string;
@@ -138,6 +147,39 @@ export const buildIos = async ({
     run('xcodebuild', args, { cwd: project.dir, logFile });
   const common = ['-project', 'App.xcodeproj', '-scheme', 'App'];
   mkdirSync(outputDir, { recursive: true });
+
+  // The plugins' Swift packages, resolved first so the build refuses a
+  // package that brings one of the shell's libraries before compiling
+  // anything. The build then uses what this fetched, in the derived data.
+  const projectFile = path.join(project.dir, 'App.xcodeproj/project.pbxproj');
+  if (
+    existsSync(projectFile) &&
+    readFileSync(projectFile, 'utf8').includes(
+      'isa = XCRemoteSwiftPackageReference;',
+    )
+  ) {
+    log("Resolving the plugins' Swift packages");
+    await xcodebuild([
+      '-resolvePackageDependencies',
+      ...common,
+      '-derivedDataPath',
+      buildDir,
+    ]);
+    const manifests = await packageManifests(
+      path.join(buildDir, IOS_PACKAGE_CHECKOUTS),
+    );
+    checkResolvedPackages(project.dir, manifests);
+    // A generated project embeds the dynamic products it links. An ejected
+    // project is the user's to edit, in Xcode.
+    if (!project.ejected) {
+      const text = readFileSync(projectFile, 'utf8');
+      const embedded = withEmbeddedProducts(
+        text,
+        dynamicProducts(text, manifests),
+      );
+      if (embedded !== text) writeFileSync(projectFile, embedded);
+    }
+  }
 
   /**
    * -allowProvisioningUpdates lets xcodebuild create the certificate and the
@@ -375,6 +417,38 @@ export const signingTeams = async ({
     }
   }
   return [...teams].map(([id, name]) => ({ id, name }));
+};
+
+/**
+ * The manifest of each package SwiftPM checked out in `checkouts`, by its
+ * folder's name, from `swift package dump-package`, which reads a
+ * `Package.swift` without building anything.
+ *
+ * @throws NativeBuildError when a manifest can't be read: without it, the
+ *   build can't tell which products to embed.
+ */
+const packageManifests = async (
+  checkouts: string,
+): Promise<Map<string, SwiftPackageManifest>> => {
+  const manifests = new Map<string, SwiftPackageManifest>();
+  if (!existsSync(checkouts)) return manifests;
+  for (const name of readdirSync(checkouts).sort()) {
+    const packagePath = path.join(checkouts, name);
+    if (!existsSync(path.join(packagePath, 'Package.swift'))) continue;
+    const output = await capture('swift', [
+      'package',
+      'dump-package',
+      '--package-path',
+      packagePath,
+    ]);
+    if (output === undefined) {
+      throw new NativeBuildError(
+        `Couldn't read the Swift package ${name}'s Package.swift with \`swift package dump-package\`, in ${packagePath}.`,
+      );
+    }
+    manifests.set(name, JSON.parse(output) as SwiftPackageManifest);
+  }
+  return manifests;
 };
 
 /**

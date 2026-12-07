@@ -200,6 +200,7 @@
     "xcscheme",
     "xcschemes",
     "xcshareddata",
+    "swiftpm",
     "xcstrings",
     "xcuserdata",
     "xcuserstate",
@@ -213,7 +214,8 @@
     "xxxhdpi",
     "yoffset",
     "zfail",
-    "zoffset"
+    "zoffset",
+    "IDFA"
   ],
   "ignorePaths": [
     "coverage",

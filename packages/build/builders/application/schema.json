@@ -293,6 +293,14 @@
           "type": "string",
           "description": "Why the app reads the address book with LynxContacts.getAll(): iOS shows it the first time the app asks (NSContactsUsageDescription), and Android declares READ_CONTACTS, which it asks for with its own message. LynxContacts.pick() needs no permission. Without it, the app has no module that reads the address book."
         },
+        "calendar": {
+          "type": "string",
+          "description": "Why the app reads the person's events and saves events with LynxCalendar.events() and saveEvent(): iOS shows it when the app asks for full calendar access (NSCalendarsFullAccessUsageDescription, and NSCalendarsUsageDescription before iOS 17), and Android declares READ_CALENDAR and WRITE_CALENDAR, which it asks for with its own message. Needs \"calendar\": true. Without it or calendarWriteOnly, the app has no calendar access code; addEvent()'s editor needs neither."
+        },
+        "calendarWriteOnly": {
+          "type": "string",
+          "description": "Why the app saves events with LynxCalendar.saveEvent(), without reading any: iOS 17 and later show it when the app asks for write-only calendar access (NSCalendarsWriteOnlyAccessUsageDescription; earlier versions ask for full access with NSCalendarsUsageDescription). Android has one calendar permission prompt, and declares READ_CALENDAR and WRITE_CALENDAR, since its calendar provider lets only an app that reads it find a calendar to save into; the app still can't read events. Needs \"calendar\": true."
+        },
         "localNetwork": {
           "type": "string",
           "description": "Why the app connects to devices or servers on the local network: iOS asks the first time it does. Android needs no permission."
@@ -336,7 +344,7 @@
     "calendar": {
       "type": "boolean",
       "default": false,
-      "description": "Whether the app adds events to the person's calendar with LynxCalendar, through the system's event editor (EventKitUI's on iOS 17 and later, the calendar app's on Android), which needs no calendar permission. false leaves the native module out of both apps."
+      "description": "Whether the app adds events to the person's calendar with LynxCalendar, through the system's event editor (EventKitUI's on iOS 17 and later, the calendar app's on Android), which needs no calendar permission. false leaves the native module out of both apps. With permissions.calendar or permissions.calendarWriteOnly too, LynxCalendar also reads events or saves them without the editor."
     },
     "signInWithApple": {
       "type": "boolean",
@@ -399,6 +407,11 @@
       "default": false,
       "description": "Whether LynxGeolocation's watchPosition({ background: true }) goes on finding the phone with the app in the background and the phone locked, as a run tracker's does: iOS's location background mode (UIBackgroundModes), and on Android a foreground service of the location type, whose notification shows while the watch runs, with FOREGROUND_SERVICE and FOREGROUND_SERVICE_LOCATION. Needs permissions.location, and only its \"while using the app\" permission. App Review rejects an app with the location mode that has no use for it (guideline 2.5.4)."
     },
+    "backgroundRecording": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether LynxAudioRecorder goes on recording with the app in the background and the phone locked, as a meeting or a long voice memo is recorded: iOS's audio background mode (UIBackgroundModes), and on Android a foreground service of the microphone type, whose notification shows while it records, with FOREGROUND_SERVICE and FOREGROUND_SERVICE_MICROPHONE. Needs permissions.microphone. false pauses a recording as the app leaves the screen. App Review rejects an app with the audio mode that has no use for it (guideline 2.5.4)."
+    },
     "deepLinkSchemes": {
       "type": "array",
       "items": {
@@ -419,6 +432,13 @@
         "type": "string"
       },
       "description": "Other apps' URL schemes LynxLinking.canOpenURL() can ask about, e.g. [\"whatsapp\"]. iOS and Android 11+ answer only for the schemes an app declares. http, https, mailto, tel and sms are always there."
+    },
+    "trackingDomains": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The internet domains the app connects to that track the person, e.g. [\"ads.example.com\"]. Needs permissions.tracking. The iOS app's privacy manifest then declares NSPrivacyTracking with these as NSPrivacyTrackingDomains, and on iOS 17+ every request to them fails until the person allows tracking. Android has nothing like it."
     },
     "nativePlugins": {
       "type": "array",
@@ -454,6 +474,32 @@
                   "type": "string"
                 },
                 "description": "Each native element to register, from its tag, lowercase with a hyphen as a custom element's, e.g. \"native-switch\", to its LynxUI class's name, e.g. \"NativeSwitch\"."
+              },
+              "packages": {
+                "type": "array",
+                "description": "The Swift packages the plugin's Swift uses, which the app's target links: each a Git repository's https url, the one release version the app builds with, and the libraries it links, as the package's Package.swift names them, e.g. [{ \"url\": \"https://github.com/example/kit\", \"version\": \"1.2.0\", \"products\": [\"Kit\"] }].",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["url", "version", "products"],
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "description": "The package's Git repository, as an https URL."
+                    },
+                    "version": {
+                      "type": "string",
+                      "description": "The one release the app builds with, e.g. \"1.2.0\". A range isn't taken."
+                    },
+                    "products": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The package's libraries the app links, by their product names."
+                    }
+                  }
+                }
               }
             }
           },
@@ -501,6 +547,13 @@
                   "type": "string"
                 },
                 "description": "The Maven repositories, as https URLs, that the dependencies come from when Google's and Maven Central don't have them, e.g. [\"https://maven.example.com/releases\"]."
+              },
+              "services": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Lynx services the plugin adds, from the interface Lynx looks each up by, as a name in com.lynx.tasm.service or fully qualified, to the class that implements it: a Kotlin object or a class with a no-argument constructor, fully qualified or in packageName, e.g. { \"ILynxTrailService\": \"FlagsService\" }. The image, log and HTTP services the shell registers can't be replaced."
               }
             }
           }

@@ -43,7 +43,9 @@ import {
  * `shareTarget`, which leaves the share target module out of both shells,
  * with the iOS Share Extension and its App Group (#936), and without
  * `backgroundAudio`, which leaves Android's playback service and iOS's audio
- * background mode out (#928). `no-canvas` is
+ * background mode out (#928), and without `backgroundRecording`, which goes
+ * with the microphone and leaves Android's recording service out (#1038).
+ * `no-canvas` is
  * built without angular.json's `filePicker` too, which leaves the file picker
  * module and MainActivity's launcher for it out (#924), while the E2E app
  * sets it. It's also built as an app that never calls
@@ -444,7 +446,8 @@ export const compileFeatureVariants = async ({
           log,
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
           // microphone, contacts, motion, backgroundAudio,
-          // backgroundLocation and locationAlways, which the E2E app sets
+          // backgroundLocation, backgroundRecording and locationAlways,
+          // which the E2E app sets
           // and most apps don't, and the app's permissions without the ones
           // the variant leaves out (location among them). The plugin is
           // relative to the project's root, as angular.json would list it.
@@ -457,6 +460,8 @@ export const compileFeatureVariants = async ({
             motion: false,
             backgroundAudio: false,
             backgroundLocation: false,
+            // Off with the microphone, which it needs.
+            backgroundRecording: false,
             permissions: Object.fromEntries(
               Object.entries(appPermissions).filter(
                 ([permission]) =>
@@ -464,6 +469,9 @@ export const compileFeatureVariants = async ({
                   permission !== 'nfc' &&
                   permission !== 'microphone' &&
                   permission !== 'contacts' &&
+                  // Each needs `calendar`, which the variants leave out.
+                  permission !== 'calendar' &&
+                  permission !== 'calendarWriteOnly' &&
                   permission !== 'locationAlways' &&
                   (location || permission !== 'location') &&
                   (biometrics || permission !== 'biometrics') &&

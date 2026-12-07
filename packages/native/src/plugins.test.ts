@@ -20,6 +20,7 @@ import {
   androidPluginsKotlin,
   androidRepositories,
   androidResources,
+  iosPackages,
   checkAndroidResources,
   checkIosResources,
   checkJvmPackages,
@@ -214,7 +215,7 @@ describe('readNativePlugins', () => {
     );
     plugin('native/typo', only('ios', { modlues: {} }));
     expect(() => read('native/typo')).toThrow(
-      'nativePlugins entry "native/typo": ios has no "modlues". It takes "sourceDir", "modules", "elements".',
+      'nativePlugins entry "native/typo": ios has no "modlues". It takes "sourceDir", "modules", "elements", "packages".',
     );
     // packageName is Android's alone, as in lynx.lib.json.
     plugin('native/package', only('ios', { packageName: 'com.example' }));
@@ -571,6 +572,283 @@ describe("readNativePlugins' Android dependencies", () => {
       'https://maven.example.com/releases',
     ]);
     expect(lines([])).toBe('');
+  });
+});
+
+describe("readNativePlugins' Swift packages", () => {
+  const kit = {
+    url: 'https://github.com/example/Kit',
+    version: '1.2.0',
+    products: ['Kit'],
+  };
+
+  it('reads each package, with its products once each', () => {
+    plugin(
+      'native/kit',
+      only('ios', {
+        packages: [{ ...kit, products: ['Kit', 'KitUI', 'Kit'] }],
+      }),
+    );
+    expect(read('native/kit')[0]!.ios.packages).toEqual([
+      { ...kit, products: ['Kit', 'KitUI'] },
+    ]);
+  });
+
+  it("reads a pre-release's version", () => {
+    for (const version of ['1.0.0-rc.1', '2.1.0-beta.0', '1.0.0-x-y.7z']) {
+      plugin('native/kit', only('ios', { packages: [{ ...kit, version }] }));
+      expect(read('native/kit')[0]!.ios.packages![0]!.version).toBe(version);
+    }
+  });
+
+  it('has none when the entry names none', () => {
+    plugin('native/plain', only('ios', {}));
+    expect(read('native/plain')[0]!.ios).not.toHaveProperty('packages');
+  });
+
+  it.each([
+    [
+      { ...kit, url: 'http://github.com/example/Kit' },
+      'url "http://github.com/example/Kit" is not the https URL of a Git repository',
+    ],
+    [
+      { ...kit, url: 'git@github.com:example/Kit.git' },
+      'url "git@github.com:example/Kit.git" is not the https URL',
+    ],
+    [
+      { ...kit, version: '1.2' },
+      'has version "1.2", which is not one release\'s version',
+    ],
+    [{ ...kit, version: 'from: 1.2.0' }, 'has version "from: 1.2.0"'],
+    // Each of a pre-release's identifiers has something in it.
+    [{ ...kit, version: '1.2.3-beta..1' }, 'has version "1.2.3-beta..1"'],
+    [{ ...kit, version: '1.2.3-' }, 'has version "1.2.3-"'],
+    // Nor do semantic versions' numbers have leading zeros.
+    [{ ...kit, version: '01.2.0' }, 'has version "01.2.0"'],
+    [{ ...kit, version: '1.2.3-beta.01' }, 'has version "1.2.3-beta.01"'],
+    [
+      { ...kit, products: [] },
+      'must name the libraries the app links in "products"',
+    ],
+    [
+      { ...kit, products: ['Kit UI'] },
+      'must name the libraries the app links in "products"',
+    ],
+    [{ ...kit, branch: 'main' }, 'an ios.packages entry has "branch"'],
+  ])('refuses %j', (entry, message) => {
+    plugin('native/kit', only('ios', { packages: [entry] }));
+    expect(() => read('native/kit')).toThrow(message);
+  });
+
+  it('refuses a list that is not of packages', () => {
+    plugin('native/kit', only('ios', { packages: ['Kit'] }));
+    expect(() => read('native/kit')).toThrow(
+      'nativePlugins entry "native/kit": ios.packages must list Swift packages',
+    );
+    plugin('native/kit', only('ios', { packages: kit }));
+    expect(() => read('native/kit')).toThrow(
+      'nativePlugins entry "native/kit": ios.packages must list Swift packages',
+    );
+  });
+
+  it.each(['SDWebImage', 'Lynx', 'MJRefresh'])(
+    'refuses a product the shell links already, %s',
+    (product) => {
+      plugin(
+        'native/kit',
+        only('ios', { packages: [{ ...kit, products: [product] }] }),
+      );
+      expect(() => read('native/kit')).toThrow(
+        `ios.packages https://github.com/example/Kit links ${product}, which the app has already, as an XCFramework of the shell's.`,
+      );
+    },
+  );
+
+  it('refuses packages on Android', () => {
+    plugin('native/kit', only('android', { packages: [kit] }));
+    expect(() => read('native/kit')).toThrow(
+      'nativePlugins entry "native/kit": android has no "packages".',
+    );
+  });
+
+  it('merges one package two plugins use, at one version', () => {
+    plugin('native/a', only('ios', { packages: [kit] }));
+    plugin(
+      'native/b',
+      only('ios', {
+        packages: [
+          {
+            ...kit,
+            url: 'https://github.com/Example/Kit.git/',
+            products: ['KitUI'],
+          },
+        ],
+      }),
+    );
+    expect(iosPackages(read('native/a', 'native/b'))).toEqual([
+      { ...kit, products: ['Kit', 'KitUI'] },
+    ]);
+  });
+
+  it('refuses one package at two versions', () => {
+    plugin('native/a', only('ios', { packages: [kit] }));
+    plugin(
+      'native/b',
+      only('ios', { packages: [{ ...kit, version: '1.3.0' }] }),
+    );
+    expect(() => read('native/a', 'native/b')).toThrow(
+      'native/a uses the Swift package https://github.com/example/Kit at 1.2.0 and native/b at 1.3.0. Xcode builds a package at one version: give both the same.',
+    );
+  });
+
+  it('refuses one product name from two packages', () => {
+    plugin('native/a', only('ios', { packages: [kit] }));
+    plugin(
+      'native/b',
+      only('ios', {
+        packages: [{ ...kit, url: 'https://github.com/other/Kit' }],
+      }),
+    );
+    expect(() => read('native/a', 'native/b')).toThrow(
+      'native/a and native/b both link a Swift package product named Kit, from different packages.',
+    );
+  });
+
+  it('has no packages without plugins', () => {
+    expect(iosPackages([])).toEqual([]);
+  });
+});
+
+describe("readNativePlugins' Android services", () => {
+  it('reads each interface and class, fully qualified', () => {
+    plugin(
+      'native/flags',
+      only('android', {
+        packageName: 'com.example.flags',
+        services: {
+          ILynxTrailService: 'FlagsService',
+          'com.lynx.tasm.service.security.ILynxSecurityService':
+            'com.example.flags.security.Guard',
+        },
+      }),
+    );
+    expect(read('native/flags')[0]!.android.services).toEqual([
+      {
+        protocol: 'com.lynx.tasm.service.ILynxTrailService',
+        className: 'com.example.flags.FlagsService',
+      },
+      {
+        protocol: 'com.lynx.tasm.service.security.ILynxSecurityService',
+        className: 'com.example.flags.security.Guard',
+      },
+    ]);
+  });
+
+  it('has none when the entry names none', () => {
+    plugin('native/plain', only('android', {}));
+    expect(read('native/plain')[0]!.android).not.toHaveProperty('services');
+  });
+
+  it.each([
+    'ILynxImageService',
+    'ILynxLogService',
+    'ILynxHttpService',
+    'com.lynx.tasm.service.ILynxHttpService',
+  ])('refuses %s, a service the shell registers', (protocol) => {
+    plugin(
+      'native/http',
+      only('android', {
+        packageName: 'com.example.http',
+        services: { [protocol]: 'PinnedHttp' },
+      }),
+    );
+    expect(() => read('native/http')).toThrow(
+      `nativePlugins entry "native/http": android.services "${protocol}" is a service the shell registers itself, which a plugin can't replace. A plugin adds services Lynx doesn't have yet.`,
+    );
+  });
+
+  it.each(['1Service', 'com.lynx.', 'com..Service'])(
+    'refuses %j, which is not an interface name',
+    (protocol) => {
+      plugin(
+        'native/flags',
+        only('android', {
+          packageName: 'com.example.flags',
+          services: { [protocol]: 'FlagsService' },
+        }),
+      );
+      expect(() => read('native/flags')).toThrow(
+        `nativePlugins entry "native/flags": android.services "${protocol}" is not a Lynx service's interface, e.g. "ILynxTrailService", or a fully qualified one.`,
+      );
+    },
+  );
+
+  it('refuses a class that is not a JVM class, as for modules', () => {
+    plugin(
+      'native/flags',
+      only('android', { services: { ILynxTrailService: 'FlagsService' } }),
+    );
+    expect(() => read('native/flags')).toThrow(
+      'nativePlugins entry "native/flags": android.services.ILynxTrailService "FlagsService" is not a fully qualified class name',
+    );
+  });
+
+  it('refuses a services value that is not a map of class names', () => {
+    plugin('native/flags', only('android', { services: ['FlagsService'] }));
+    expect(() => read('native/flags')).toThrow(
+      'nativePlugins entry "native/flags": android.services must map each name to a class name',
+    );
+  });
+
+  it('refuses services on iOS, which come in a later step', () => {
+    plugin('native/flags', only('ios', { services: {} }));
+    expect(() => read('native/flags')).toThrow(
+      'nativePlugins entry "native/flags": ios has no "services".',
+    );
+  });
+
+  it('refuses two plugins that register a service for one interface', () => {
+    for (const folder of ['native/a', 'native/b']) {
+      plugin(
+        folder,
+        only('android', {
+          services: {
+            ILynxTrailService: `com.example.${folder.slice(-1)}.Flags`,
+          },
+        }),
+      );
+    }
+    expect(() => read('native/a', 'native/b')).toThrow(
+      'Both native/a and native/b register an Android service for com.lynx.tasm.service.ILynxTrailService. Lynx keeps one service for each interface.',
+    );
+  });
+
+  it("registers each service in Kotlin, made as Lynx makes an Autolink library's", () => {
+    plugin(
+      'native/flags',
+      only('android', {
+        packageName: 'com.example.in',
+        services: { ILynxTrailService: 'FlagsService' },
+      }),
+    );
+    const kotlin = androidPluginsKotlin(read('native/flags'));
+    expect(kotlin).toContain('import com.lynx.tasm.service.LynxServiceCenter');
+    expect(kotlin).toContain(
+      [
+        '    fun registerServices() {',
+        '        service(com.lynx.tasm.service.ILynxTrailService::class.java, com.example.`in`.FlagsService::class.java, "com.example.in.FlagsService")',
+        '    }',
+      ].join('\n'),
+    );
+    expect(kotlin).toContain('type.getField("INSTANCE")');
+    expect(kotlin).toContain('check(service.serviceClass == key)');
+  });
+
+  it('registers no services, with no imports for them, without any', () => {
+    plugin('native/plain', only('android', {}));
+    const kotlin = androidPluginsKotlin(read('native/plain'));
+    expect(kotlin).toContain('    fun registerServices() {}');
+    expect(kotlin).not.toContain('LynxServiceCenter');
   });
 });
 

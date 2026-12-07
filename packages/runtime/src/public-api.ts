@@ -32,6 +32,7 @@ export type {
   AudioClip,
   AudioRecorderErrorCode,
   AudioRecording,
+  AudioRecordingNotification,
   AudioRecordingOptions,
   AudioRecordingState,
   MicrophonePermission,
@@ -387,9 +388,13 @@ export { LynxTracking } from './lib/tracking';
 export type { TrackingStatus } from './lib/tracking';
 export { CalendarError, LynxCalendar } from './lib/calendar';
 export type {
+  CalendarAccess,
   CalendarErrorCode,
   CalendarEvent,
+  CalendarPermission,
+  CalendarRange,
   CalendarSheetResult,
+  SavedCalendarEvent,
 } from './lib/calendar';
 export { ContactsError, LynxContacts } from './lib/contacts';
 export type {

@@ -5,7 +5,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import {
   check,
-  run,
   runAllowFailure,
   type RunResult,
   start,
@@ -13,6 +12,7 @@ import {
   stop,
 } from '../process.ts';
 import { HTTP_DATA } from '../static-server.ts';
+import { retryAdbForkFailure } from './adb.ts';
 import { watchAnrDialogs } from './anr-dialogs.ts';
 import { EXPLORER, getExplorer } from './explorer.ts';
 import {
@@ -53,8 +53,25 @@ export const runOnAndroidEmulator = async ({
     host.kind === 'shell' ? host.binary : await getExplorer('android', logFile);
   const appId =
     host.kind === 'shell' ? host.appId : EXPLORER.android.packageName;
-  const adb = (args: string[]) =>
-    run('adb', args, { cwd: process.cwd(), logFile, echo: false });
+  /**
+   * Runs `adb` with `args`, failing the host if it fails. Every setup command
+   * goes through adb's daemon on the emulator, which can fail to start one
+   * when the emulator is short of memory (see retryAdbForkFailure).
+   */
+  const adb = async (args: string[]) => {
+    const result = await retryAdbForkFailure(() =>
+      runAllowFailure('adb', args, {
+        cwd: process.cwd(),
+        logFile,
+        echo: false,
+      }),
+    );
+    check(
+      result.code === 0,
+      `\`adb ${args.join(' ')}\` exited with code ${result.code}. Its output is above.`,
+    );
+    return result;
+  };
   await adb(['wait-for-device']);
   await adb(['install', '-r', apk]);
   // An install over an earlier run's app keeps the runtime permissions it

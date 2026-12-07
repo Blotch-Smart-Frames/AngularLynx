@@ -62,6 +62,23 @@ export type RunResult = {
 // shell. Everywhere else, skipping the shell keeps arguments unmangled.
 const useShell = process.platform === 'win32';
 
+/** What cmd.exe leaves alone in an argument: no operator, escape or space. */
+const PLAIN_CMD_ARGUMENT = /^[\w@/\\.:=+,-]+$/;
+
+/**
+ * `arg` as cmd.exe has to see it to pass it on whole. Node joins a shell
+ * command's arguments with spaces and leaves the quoting to the caller, and
+ * cmd.exe reads `|`, `&`, `<` and `>` as operators and `^` as its escape
+ * character. An install of a peer range such as `^3.3.0 || ^4.0.0` lost
+ * `^4.0.0` and every package after it to a second command, which failed the
+ * nightly E2E run on Windows (issue #1257). Inside double quotes they're
+ * plain characters, and the `.cmd` shims hand `%*` on with the quotes, which
+ * the program's own argument parsing then takes off. A quote inside is
+ * doubled, which keeps cmd.exe inside the quotes.
+ */
+export const quoteForCmd = (arg: string): string =>
+  PLAIN_CMD_ARGUMENT.test(arg) ? arg : `"${arg.replaceAll('"', '""')}"`;
+
 /** Starts a command without waiting for it, teeing its output to the log. */
 export const start = (
   command: string,
@@ -74,7 +91,7 @@ export const start = (
   }
   console.log(`$ ${display}`);
 
-  const child = spawn(command, args, {
+  const child = spawn(command, useShell ? args.map(quoteForCmd) : args, {
     cwd: options.cwd,
     env: options.env ?? process.env,
     shell: useShell,

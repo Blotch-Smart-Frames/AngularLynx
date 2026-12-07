@@ -205,7 +205,9 @@ The shell already links Lynx's frameworks, SDWebImage, SDWebImageWebPCoder, its 
 
 Lynx asks [services](/guide/glossary#lynx-service) for some of what it does ([Lynx's own docs](https://lynxjs.org/api/lynx-native-api/lynx-service)). A plugin adds one in `services`, from what Lynx looks it up by to the plugin's class: an interface on Android, a protocol on iOS.
 
-### On Android
+{/* The section was Android's alone before iOS had services: this keeps its old links working. */}
+
+### On Android {#add-a-lynx-service-on-android}
 
 ```json
 "android": {

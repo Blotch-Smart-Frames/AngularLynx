@@ -78,7 +78,7 @@ A Lynx library that provides some elements, including `<input>`, `<textarea>`, `
 
 ### Lynx service
 
-Native code Lynx asks for some of what it does itself, such as loading images, logging and carrying `fetch()`. The app registers each when it starts, and Lynx finds it by the interface it implements. It isn't an Angular service: nothing in your Angular code injects or calls it. See [Add a Lynx service on Android](/guide/native-plugins/#add-a-lynx-service-on-android).
+Native code Lynx asks for some of what it does itself, such as loading images, logging and carrying `fetch()`. The app registers each when it starts, and Lynx finds it by what it implements: an interface on Android, a protocol on iOS. It isn't an Angular service: nothing in your Angular code injects or calls it. See [Add a Lynx service](/guide/native-plugins/#add-a-lynx-service).
 
 ### RSpeedy
 

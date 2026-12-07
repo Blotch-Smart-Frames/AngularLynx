@@ -665,6 +665,9 @@ describe('slowShareExtensionLaunch', () => {
     '2026-12-07 13:56:22.828423+0000  localhost runningboardd[1770]: (RunningBoard) [com.apple.runningboard:ttl] Executing launch request for xpcservice<com.example.myapp.ShareExtension([app<com.example.myapp((null))>:30611])>{vt hash: 0}{definition:com.example.myapp.ShareExtension[extension][client]} (Launching extension com.example.myapp.ShareExtension for host 30611)';
   const last =
     '2026-12-07 13:56:46.950000+0000  localhost SpringBoard[1768]: (XCTAutomationSupport) [com.apple.dt.xctest:Default] AX element pid: 1768';
+  /** A line a minute after the job, past the 30s that mean a stall. */
+  const minuteLater =
+    '2026-12-07 13:57:23.000000+0000  localhost SpringBoard[1768]: (XCTAutomationSupport) [com.apple.dt.xctest:Default] AX element pid: 1768';
 
   it("finds nothing within the 30s that would mean the simulator stalled, as that run's 24s", () => {
     expect(
@@ -673,8 +676,6 @@ describe('slowShareExtensionLaunch', () => {
   });
 
   it('asks for a restart when the extension still had no process a minute after its job', () => {
-    const minuteLater =
-      '2026-12-07 13:57:23.000000+0000  localhost SpringBoard[1768]: (XCTAutomationSupport) [com.apple.dt.xctest:Default] AX element pid: 1768';
     expect(
       slowShareExtensionLaunch(
         '',
@@ -692,7 +693,9 @@ describe('slowShareExtensionLaunch', () => {
     const log = [
       job,
       '2026-12-07 13:56:22.895000+0000  localhost runningboardd[1770]: (RunningBoard) [com.apple.runningboard:process] [xpcservice<com.example.myapp.ShareExtension([app<com.example.myapp((null))>:30611])>{vt hash: 0}{definition:com.example.myapp.ShareExtension[extension][client]}:30515] This process will be managed.',
-      last,
+      // Past the 30s, so the check can only find nothing by having read the
+      // line above as the extension's process.
+      minuteLater,
     ].join('\n');
     expect(slowShareExtensionLaunch('', undefined, log)).toBeUndefined();
   });
@@ -700,8 +703,6 @@ describe('slowShareExtensionLaunch', () => {
   it("doesn't take the share sheet's job for the extension's", () => {
     const sheet =
       '2026-12-07 13:56:22.828900+0000  localhost runningboardd[1770]: (RunningBoard) [com.apple.runningboard:job] Creating and launching job for: osservice<com.apple.sharinguiservice>';
-    const minuteLater =
-      '2026-12-07 13:57:23.000000+0000  localhost SpringBoard[1768]: (XCTAutomationSupport) [com.apple.dt.xctest:Default] AX element pid: 1768';
     expect(
       slowShareExtensionLaunch('', undefined, [sheet, minuteLater].join('\n')),
     ).toBeUndefined();

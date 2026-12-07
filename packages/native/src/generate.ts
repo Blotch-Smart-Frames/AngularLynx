@@ -266,12 +266,16 @@ const inputHash = ({
   readonly features: NativeFeatures;
 }): string => {
   const hash = createHash('sha256');
-  // The plugins by their folders alone: what each registers is in
-  // pluginsHash, so an edit to it updates only the plugins, as an edit to
-  // their sources does.
+  // The plugins by their folders, and their Swift packages, which are in
+  // the Xcode project's own file: what each registers is in pluginsHash, so
+  // an edit to it updates only the plugins, as an edit to their sources
+  // does.
   const options = {
     ...app,
-    nativePlugins: app.nativePlugins.map((plugin) => plugin.path),
+    nativePlugins: app.nativePlugins.map((plugin) => ({
+      path: plugin.path,
+      packages: plugin.ios?.packages,
+    })),
   };
   hash.update(
     `${packageVersion}\n${platform}\n${JSON.stringify(options)}\n${JSON.stringify(features)}\n`,

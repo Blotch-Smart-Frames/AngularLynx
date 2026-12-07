@@ -34,6 +34,22 @@ export type ResolvedPluginPlatform = {
   }[];
 };
 
+/** A Swift package a plugin's iOS sources use, checked. */
+export type SwiftPackage = {
+  /** Its Git repository, as an https URL. */
+  readonly url: string;
+  /** The one version the app builds with, a release's semantic version. */
+  readonly version: string;
+  /** The package's libraries the app links, by their product names. */
+  readonly products: readonly string[];
+};
+
+/** A plugin's iOS platform, checked, with its sources as an absolute path. */
+export type ResolvedIosPlatform = ResolvedPluginPlatform & {
+  /** The Swift packages its sources use, when it names any. */
+  readonly packages?: readonly SwiftPackage[];
+};
+
 /** A plugin's Android platform, checked, with its folders as absolute paths. */
 export type ResolvedAndroidPlatform = ResolvedPluginPlatform & {
   readonly resDir?: string;
@@ -61,7 +77,7 @@ export type NativePlugin = {
   readonly name: string;
   /** The plugin's folder. */
   readonly dir: string;
-  readonly ios: ResolvedPluginPlatform;
+  readonly ios: ResolvedIosPlatform;
   readonly android: ResolvedAndroidPlatform;
 };
 
@@ -73,7 +89,7 @@ const PLATFORM_LABEL: Record<PlatformName, string> = {
 };
 
 const PLATFORM_KEYS: Record<PlatformName, readonly string[]> = {
-  ios: ['sourceDir', 'modules', 'elements'],
+  ios: ['sourceDir', 'modules', 'elements', 'packages'],
   android: [
     'packageName',
     'sourceDir',
@@ -109,6 +125,43 @@ export const SHELL_ANDROID_SERVICES: ReadonlySet<string> = new Set([
  */
 const COORDINATE =
   /^([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+)(:[A-Za-z0-9_.-]+)?(@[A-Za-z0-9]+)?$/;
+
+/**
+ * A Swift package's version as Swift Package Manager takes an exact one: a
+ * semantic version (semver.org's grammar), with a pre-release's suffix if it
+ * has one. Numbers have no leading zeros, and each of the suffix's
+ * dot-separated identifiers has something in it, so `1.2.3-beta..1` isn't one.
+ */
+const VERSION_NUMBER = '(0|[1-9]\\d*)';
+const PRERELEASE_IDENTIFIER = '(0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)';
+const SEMANTIC_VERSION = new RegExp(
+  `^${VERSION_NUMBER}\\.${VERSION_NUMBER}\\.${VERSION_NUMBER}(-${PRERELEASE_IDENTIFIER}(\\.${PRERELEASE_IDENTIFIER})*)?$`,
+);
+
+/** A Swift package's product: a library's name, as Package.swift gives it. */
+const PRODUCT_NAME = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
+
+/**
+ * The XCFrameworks the iOS shell links and embeds (the template's
+ * Frameworks group), which a package's product of the same name would
+ * duplicate: two copies of a module in one app, which Xcode refuses or
+ * links twice.
+ */
+export const SHELL_IOS_FRAMEWORKS: ReadonlySet<string> = new Set([
+  'Lynx',
+  'LynxBase',
+  'LynxServiceAPI',
+  'LynxService',
+  'PrimJS',
+  'SDWebImage',
+  'SDWebImageWebPCoder',
+  'libwebp',
+  'XElement',
+  'ServalSVG',
+  'MJRefresh',
+  'libEGL',
+  'libGLESv2',
+]);
 
 /** A Gradle version that moves: `latest.release`, `latest.integration`. */
 const MOVING_VERSION = /^latest\./;
@@ -287,6 +340,34 @@ export const readNativePlugins = (
     }
   }
 
+  // A Swift package at one version too, and a product from one package:
+  // Xcode resolves a package once, and two products of one name are one
+  // module too many.
+  const packages = new Map<string, { version: string; entry: string }>();
+  const products = new Map<string, { identity: string; entry: string }>();
+  for (const [index, plugin] of plugins.entries()) {
+    const entry = entries[index]!.path;
+    for (const { url, version, products: names } of plugin.ios.packages ?? []) {
+      const identity = packageIdentity(url);
+      const other = packages.get(identity);
+      if (other !== undefined && other.version !== version) {
+        throw new NativeConfigError(
+          `${other.entry} uses the Swift package ${url} at ${other.version} and ${entry} at ${version}. Xcode builds a package at one version: give both the same.`,
+        );
+      }
+      packages.set(identity, { version, entry });
+      for (const name of names) {
+        const owner = products.get(name);
+        if (owner !== undefined && owner.identity !== identity) {
+          throw new NativeConfigError(
+            `${owner.entry} and ${entry} both link a Swift package product named ${name}, from different packages. An app can have one module of a name.`,
+          );
+        }
+        products.set(name, { identity, entry });
+      }
+    }
+  }
+
   // Two plugins may need the same library, but at one version: Gradle would
   // build both with the higher one without a word, which the plugin that
   // asked for the lower one wasn't written against.
@@ -363,7 +444,7 @@ const readPlatform = (
   value: unknown,
   dir: string,
   label: string,
-): ResolvedAndroidPlatform => {
+): ResolvedAndroidPlatform & ResolvedIosPlatform => {
   if (value === undefined) return { modules: [], elements: [] };
   const field: string = platform;
   if (!isObject(value)) {
@@ -486,6 +567,9 @@ const readPlatform = (
         )
       : undefined;
 
+  const packages =
+    platform === 'ios' ? readPackages(value['packages'], label) : undefined;
+
   const dependencies =
     platform === 'android'
       ? readDependencies(value['dependencies'], label)
@@ -503,7 +587,109 @@ const readPlatform = (
     ...(dependencies !== undefined && { dependencies }),
     ...(repositories !== undefined && { repositories }),
     ...(services !== undefined && { services }),
+    ...(packages !== undefined && { packages }),
   };
+};
+
+/**
+ * The Swift packages the plugin's iOS sources use, which the app's target
+ * links (see withSwiftPackages).
+ */
+const readPackages = (
+  value: unknown,
+  label: string,
+): readonly SwiftPackage[] | undefined => {
+  if (value === undefined) return undefined;
+  const example =
+    '{ "url": "https://github.com/example/kit", "version": "1.2.0", "products": ["Kit"] }';
+  if (!Array.isArray(value)) {
+    throw new NativeConfigError(
+      `${label}: ios.packages must list Swift packages, e.g. [${example}].`,
+    );
+  }
+  return value.map((entry: unknown): SwiftPackage => {
+    if (!isObject(entry)) {
+      throw new NativeConfigError(
+        `${label}: ios.packages must list Swift packages, e.g. [${example}].`,
+      );
+    }
+    for (const key of Object.keys(entry)) {
+      if (!['url', 'version', 'products'].includes(key)) {
+        throw new NativeConfigError(
+          `${label}: an ios.packages entry has "${key}". It takes "url", "version" and "products", e.g. ${example}.`,
+        );
+      }
+    }
+    const { url, version, products } = entry;
+    if (
+      typeof url !== 'string' ||
+      !URL.canParse(url) ||
+      new URL(url).protocol !== 'https:'
+    ) {
+      throw new NativeConfigError(
+        `${label}: ios.packages url "${String(url)}" is not the https URL of a Git repository, e.g. "https://github.com/example/kit".`,
+      );
+    }
+    // One version, as Gradle's dependencies have: a range would build a
+    // different app as the package released new versions.
+    if (typeof version !== 'string' || !SEMANTIC_VERSION.test(version)) {
+      throw new NativeConfigError(
+        `${label}: ios.packages ${url} has version "${String(version)}", which is not one release's version, e.g. "1.2.0". A range would build a different app as new versions came out.`,
+      );
+    }
+    if (
+      !Array.isArray(products) ||
+      products.length === 0 ||
+      !products.every(
+        (product) => typeof product === 'string' && PRODUCT_NAME.test(product),
+      )
+    ) {
+      throw new NativeConfigError(
+        `${label}: ios.packages ${url} must name the libraries the app links in "products", as the package's Package.swift names them, e.g. ["Kit"].`,
+      );
+    }
+    for (const product of products as string[]) {
+      if (SHELL_IOS_FRAMEWORKS.has(product)) {
+        throw new NativeConfigError(
+          `${label}: ios.packages ${url} links ${product}, which the app has already, as an XCFramework of the shell's. Use the shell's: import ${product} in the plugin's Swift.`,
+        );
+      }
+    }
+    return { url, version, products: [...new Set(products as string[])] };
+  });
+};
+
+/**
+ * A package's URL as Swift Package Manager tells packages apart: without
+ * capitals, `.git` or a trailing slash.
+ */
+const packageIdentity = (url: string): string =>
+  url
+    .toLowerCase()
+    .replace(/\/+$/, '')
+    .replace(/\.git$/, '');
+
+/**
+ * Every plugin's Swift packages, a package once at its one version, with
+ * the products any plugin links from it, in the order the plugins list them:
+ * what the app's target links (see withSwiftPackages).
+ */
+export const iosPackages = (
+  plugins: readonly NativePlugin[],
+): readonly SwiftPackage[] => {
+  const merged = new Map<string, SwiftPackage>();
+  for (const plugin of plugins) {
+    for (const entry of plugin.ios.packages ?? []) {
+      const identity = packageIdentity(entry.url);
+      const other = merged.get(identity);
+      merged.set(identity, {
+        url: other?.url ?? entry.url,
+        version: entry.version,
+        products: [...new Set([...(other?.products ?? []), ...entry.products])],
+      });
+    }
+  }
+  return [...merged.values()];
 };
 
 /**

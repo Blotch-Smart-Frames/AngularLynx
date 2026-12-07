@@ -1,6 +1,7 @@
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -52,7 +53,13 @@ import {
   shareGroup,
   shareScheme,
   withShareExtension,
+  withSwiftPackages,
   withoutFrameworks,
+  checkResolvedPackages,
+  dynamicProducts,
+  IOS_PACKAGE_RESOLVED,
+  type SwiftPackageManifest,
+  withEmbeddedProducts,
   xcconfig,
 } from './project.ts';
 
@@ -1886,6 +1893,259 @@ describe('withoutFrameworks', () => {
   it('fails for a framework the project doesn’t have', () => {
     expect(() => withoutFrameworks('a\nb', ['libEGL'])).toThrow(
       'The project has no libEGL.xcframework to leave out.',
+    );
+  });
+
+  it("keeps a plugin's Swift package whose URL or product holds a framework's name or ID", () => {
+    const template = readFileSync(
+      path.join(TEMPLATES_DIR, 'ios/App.xcodeproj/project.pbxproj'),
+      'utf8',
+    );
+    // The ID of libEGL's file reference, which the shell's build files for
+    // it refer to.
+    const id =
+      /^\t\t([0-9A-F]{24}) \/\* libEGL\.xcframework \*\/ = \{isa = PBXFileReference;/m.exec(
+        template,
+      )![1]!;
+    const packages = [
+      {
+        url: 'https://example.com/libEGL.xcframework-tools.git',
+        version: '1.0.0',
+        products: ['libEGL.xcframework-tools'],
+      },
+      {
+        url: `https://example.com/${id} /* tools.git`,
+        version: '1.0.0',
+        products: [`Tools.${id}`],
+      },
+    ];
+    const project = withoutFrameworks(withSwiftPackages(template, packages), [
+      'libEGL',
+      'libGLESv2',
+    ]);
+    expect(project).not.toContain('path = libEGL.xcframework;');
+    expect(project).not.toContain('/* libEGL.xcframework in ');
+    expect(project).toContain('productName = "libEGL.xcframework-tools";');
+    expect(project).toContain(`productName = "Tools.${id}";`);
+    expect(project).toBe(
+      withSwiftPackages(
+        withoutFrameworks(template, ['libEGL', 'libGLESv2']),
+        packages,
+      ),
+    );
+  });
+});
+
+describe('withSwiftPackages', () => {
+  const template = readFileSync(
+    path.join(TEMPLATES_DIR, 'ios/App.xcodeproj/project.pbxproj'),
+    'utf8',
+  );
+  const kit = {
+    url: 'https://github.com/example/Kit.git',
+    version: '1.2.0',
+    products: ['Kit', 'KitUI'],
+  };
+
+  it('adds each package at its version, and links its products into the app', () => {
+    const project = withSwiftPackages(template, [kit]);
+    expect(project).toContain('isa = XCRemoteSwiftPackageReference;');
+    expect(project).toContain(
+      'repositoryURL = "https://github.com/example/Kit.git";',
+    );
+    expect(project).toMatch(
+      /requirement = \{\n\t+kind = exactVersion;\n\t+version = "1\.2\.0";/,
+    );
+    expect(project).toContain('/* XCRemoteSwiftPackageReference "Kit" */');
+    for (const product of ['Kit', 'KitUI']) {
+      expect(project).toContain(`productName = "${product}";`);
+      expect(project).toMatch(
+        new RegExp(
+          `\\{isa = PBXBuildFile; productRef = [0-9A-F]{24} /\\* ${product} \\*/; \\};`,
+        ),
+      );
+    }
+    // In the app's link phase, its target's products and the project's
+    // packages: one list each.
+    expect(project.match(/packageProductDependencies = \(/g)).toHaveLength(1);
+    expect(project.match(/packageReferences = \(/g)).toHaveLength(1);
+    expect(project.match(/ in Frameworks \*\/,/g)!.length).toBe(
+      template.match(/ in Frameworks \*\/,/g)!.length + 2,
+    );
+    // The sections close before the objects do.
+    expect(
+      project.indexOf('/* End XCSwiftPackageProductDependency section */'),
+    ).toBeLessThan(project.indexOf('\trootObject = '));
+  });
+
+  it('gives the same project each time', () => {
+    expect(withSwiftPackages(template, [kit])).toBe(
+      withSwiftPackages(template, [kit]),
+    );
+  });
+
+  it("fails on a project that isn't the template's", () => {
+    expect(() => withSwiftPackages('// !$*UTF8*$!\n{\n}\n', [kit])).toThrow(
+      "The project template has 0 PBXBuildFile sections, where the plugins' Swift packages need one.",
+    );
+  });
+});
+
+describe('the dynamic products of Swift packages', () => {
+  const template = readFileSync(
+    path.join(TEMPLATES_DIR, 'ios/App.xcodeproj/project.pbxproj'),
+    'utf8',
+  );
+  const project = withSwiftPackages(template, [
+    {
+      url: 'https://github.com/example/Net',
+      version: '5.12.2',
+      products: ['NetDynamic'],
+    },
+    {
+      url: 'https://github.com/example/Kit',
+      version: '1.0.0',
+      products: ['Kit'],
+    },
+  ]);
+  const manifests = new Map<string, SwiftPackageManifest>([
+    [
+      'Net',
+      {
+        products: [
+          { name: 'Net', type: { library: ['automatic'] } },
+          { name: 'NetDynamic', type: { library: ['dynamic'] } },
+        ],
+        targets: [{ name: 'Net', type: 'regular' }],
+      },
+    ],
+    [
+      'Kit',
+      {
+        products: [
+          { name: 'Kit', type: { library: ['static'] } },
+          { name: 'kit-tool', type: { executable: null } as never },
+        ],
+        targets: [{ name: 'Kit', type: 'regular' }],
+      },
+    ],
+  ]);
+
+  it('finds the dynamic libraries among the products the project links', () => {
+    expect(dynamicProducts(project, manifests)).toEqual(['NetDynamic']);
+    expect(dynamicProducts(template, manifests)).toEqual([]);
+  });
+
+  it('embeds each dynamic product in the app, signed, once', () => {
+    const embedded = withEmbeddedProducts(project, ['NetDynamic']);
+    const buildFile = embedded.match(
+      /\t\t([0-9A-F]{24}) \/\* NetDynamic in Embed Frameworks \*\/ = \{isa = PBXBuildFile; productRef = ([0-9A-F]{24}) \/\* NetDynamic \*\/; settings = \{ATTRIBUTES = \(CodeSignOnCopy, \); \}; \};/,
+    );
+    expect(buildFile).not.toBeNull();
+    // The product the app links, in the Embed Frameworks phase.
+    expect(project).toContain(`\t\t${buildFile![2]} /* NetDynamic */ = {`);
+    const phase = embedded.slice(
+      embedded.indexOf('/* Embed Frameworks */ = {'),
+    );
+    expect(phase.slice(0, phase.indexOf(');'))).toContain(
+      `${buildFile![1]} /* NetDynamic in Embed Frameworks */,`,
+    );
+    expect(embedded).not.toContain('Kit in Embed Frameworks');
+    expect(withEmbeddedProducts(embedded, ['NetDynamic'])).toBe(embedded);
+    expect(withEmbeddedProducts(project, [])).toBe(project);
+  });
+
+  it("fails for a product the project doesn't link", () => {
+    expect(() => withEmbeddedProducts(project, ['Other'])).toThrow(
+      'The project links no Swift package product Other.',
+    );
+  });
+});
+
+describe('checkResolvedPackages', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(os.tmpdir(), 'resolved-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const resolved = (pins: object[]) => {
+    const file = path.join(dir, IOS_PACKAGE_RESOLVED);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ pins, version: 3 }));
+  };
+
+  it('accepts packages the shell has no copy of', () => {
+    resolved([
+      { identity: 'KeychainAccess'.toLowerCase(), state: { version: '4.2.2' } },
+    ]);
+    expect(() => checkResolvedPackages(dir)).not.toThrow();
+  });
+
+  it('does nothing before Xcode has resolved anything', () => {
+    expect(() => checkResolvedPackages(dir)).not.toThrow();
+  });
+
+  it("refuses a package that brings one of the shell's libraries", () => {
+    resolved([
+      {
+        identity: 'SDWebImageSwiftUI'.toLowerCase(),
+        state: { version: '3.1.3' },
+      },
+      { identity: 'SDWebImage'.toLowerCase(), state: { version: '5.21.7' } },
+    ]);
+    expect(() => checkResolvedPackages(dir)).toThrow(
+      "A plugin's Swift package depends on SDWebImage (SwiftPM picked 5.21.7), which the app has already, as the shell's XCFramework.",
+    );
+  });
+
+  it("refuses a fork of one of the shell's libraries, by the module it builds", () => {
+    resolved([
+      { identity: 'my-sdwebimage', state: { version: '5.0.0' } },
+      { identity: 'kit', state: { version: '1.0.0' } },
+    ]);
+    const manifest = (targets: SwiftPackageManifest['targets']) => ({
+      products: [],
+      targets,
+    });
+    // Its tests don't count: they're no module the app builds.
+    expect(() =>
+      checkResolvedPackages(
+        dir,
+        new Map([
+          [
+            'Kit',
+            manifest([
+              { name: 'Kit', type: 'regular' },
+              { name: 'SDWebImage', type: 'test' },
+            ]),
+          ],
+        ]),
+      ),
+    ).not.toThrow();
+    expect(() =>
+      checkResolvedPackages(
+        dir,
+        new Map([
+          ['Kit', manifest([{ name: 'Kit', type: 'regular' }])],
+          [
+            'my-SDWebImage',
+            manifest([{ name: 'SDWebImage', type: 'regular' }]),
+          ],
+        ]),
+      ),
+    ).toThrow(
+      "A plugin's Swift package brings the Swift package my-SDWebImage, which builds a module named SDWebImage. The app has SDWebImage already, as the shell's XCFramework",
+    );
+  });
+
+  it('names the library without a version when the pin has none', () => {
+    resolved([
+      { identity: 'MJRefresh'.toLowerCase(), state: { branch: 'main' } },
+    ]);
+    expect(() => checkResolvedPackages(dir)).toThrow(
+      "A plugin's Swift package depends on MJRefresh, which the app has already",
     );
   });
 });

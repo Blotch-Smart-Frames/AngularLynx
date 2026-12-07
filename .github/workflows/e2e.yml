@@ -731,6 +731,30 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # The emulator action downloads the latest emulator and the system image
+      # on every run, with no retry: on 2026-12-07 the emulator's download
+      # ended early twice ("Premature EOF"), and the job failed before the
+      # emulator started (issue #1273). sdkmanager skips a package that's
+      # already installed and current, so installing both here, with retries,
+      # leaves the action nothing to download. Keep the system image in step
+      # with the action's api-level, target and arch below.
+      - name: Install the Android emulator and system image
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          # yes fails once sdkmanager stops reading its answers, and pipefail
+          # (on in GitHub's bash) would count that as the step failing.
+          { yes || true; } | "$sdkmanager" --licenses > /dev/null
+          for attempt in 1 2 3; do
+            if "$sdkmanager" --install emulator 'system-images;android-34;google_apis;x86_64' > /dev/null; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "::warning::sdkmanager failed on attempt $attempt; trying again in 15s."
+              sleep 15
+            fi
+          done
+          echo "::error::sdkmanager couldn't install the emulator and system image in 3 attempts."
+          exit 1
       - name: 'Layer 6: Android emulator'
         timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@v2

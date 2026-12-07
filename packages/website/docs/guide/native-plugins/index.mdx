@@ -61,7 +61,7 @@ Then describe it in the build target's `nativePlugins`. Each entry names the plu
 | `resDir`       | Android only: the plugin's [resources](#add-resources), laid out as a module's `src/main/res`     |
 | `dependencies` | Android only: the [Maven libraries](#use-a-library-on-android) the plugin's sources use           |
 | `repositories` | Android only: the Maven repositories they come from, beyond Google's and Maven Central            |
-| `services`     | Android only: the [Lynx services](#add-a-lynx-service-on-android) the plugin adds                 |
+| `services`     | The [Lynx services](#add-a-lynx-service) the plugin adds                                          |
 | `packages`     | iOS only: the [Swift packages](#use-a-swift-package-on-ios) the plugin's Swift uses               |
 | `modules`      | The name your code calls each module by, and its class                                            |
 | `elements`     | The tag your templates use for each element, and its `LynxUI` class                               |
@@ -201,9 +201,13 @@ List the [Swift packages](/guide/glossary#swift-package) your Swift uses in `ios
 
 The shell already links Lynx's frameworks, SDWebImage, SDWebImageWebPCoder, its WebP library and MJRefresh, as [XCFrameworks](/guide/glossary#xcframework): prebuilt libraries. A package can't link one of them as a product, and the build refuses a package that depends on one after Xcode resolves it, or on a fork that builds a module of the same name, naming the library: the package would be compiled against one copy and run with the shell's. Import the shell's copy in your Swift instead.
 
-## Add a Lynx service on Android
+## Add a Lynx service
 
-Lynx asks [services](/guide/glossary#lynx-service) for some of what it does ([Lynx's own docs](https://lynxjs.org/api/lynx-native-api/lynx-service)). A plugin adds one in `android.services`, from the interface Lynx looks it up by to the plugin's class:
+Lynx asks [services](/guide/glossary#lynx-service) for some of what it does ([Lynx's own docs](https://lynxjs.org/api/lynx-native-api/lynx-service)). A plugin adds one in `services`, from what Lynx looks it up by to the plugin's class: an interface on Android, a [protocol](/guide/glossary#protocol) on iOS.
+
+{/* The section was Android's alone before iOS had services: this keeps its old links working. */}
+
+### On Android {#add-a-lynx-service-on-android}
 
 ```json
 "android": {
@@ -228,7 +232,32 @@ object FlagsService : ILynxTrailService {
 - **The class:** a Kotlin `object`, or a class with a constructor that takes nothing, as Lynx makes an [Autolink](https://lynxjs.org/guide/autolink) library's services. It's registered when the app starts, after the shell's own.
 - **The shell's services stay:** `ILynxImageService`, `ILynxLogService` and `ILynxHttpService`, which draw `<image>`, log and carry `fetch()`, are refused, and so are two plugins with a service for one interface.
 
-Services on iOS come later.
+### On iOS
+
+```json
+"ios": {
+  "services": { "LynxServiceTrailProtocol": "FlagsService" }
+}
+```
+
+```swift
+import Foundation
+import LynxServiceAPI
+
+final class FlagsService: NSObject, LynxServiceTrailProtocol {
+  private static let shared = FlagsService()
+
+  static func sharedInstance() -> FlagsService { shared }
+
+  func stringValue(forTrailKey key: String) -> String { "" }
+  func objectValue(forTrailKey key: String) -> Any { NSNull() }
+  func getAllValues() -> [AnyHashable: Any] { [:] }
+}
+```
+
+- **The protocol:** one of Lynx's, by its name alone. The build checks that the class conforms to it, so one that doesn't fails to compile, naming both.
+- **The class:** a Swift class of the plugin's. Lynx asks it for its `sharedInstance()`. It's registered when the app starts, before Lynx does anything.
+- **Lynx's services stay:** `LynxServiceImageProtocol`, `LynxServiceLogProtocol` and `LynxServiceHttpProtocol`, which the app has from Lynx's own service framework, are refused, and so are two plugins with a service for one protocol.
 
 ## Build and run
 

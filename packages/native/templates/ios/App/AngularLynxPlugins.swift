@@ -5,9 +5,12 @@
 import Lynx
 import UIKit
 
-/// The app's native plugins' modules and elements.
+/// The app's native plugins' modules, elements and services.
 enum AngularLynxPlugins {
   static func register(in config: LynxConfig, host: UIViewController) {}
+
+  /// Called once, from AppDelegate, before Lynx starts.
+  static func registerServices() {}
 }
 
 /// A plugin module's param: the view controller showing the app, for a

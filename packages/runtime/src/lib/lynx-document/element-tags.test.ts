@@ -16,10 +16,9 @@ describe('LYNX_ELEMENT_TAGS', () => {
     const cases = [...source.matchAll(/case '([^']+)':/g)].map(
       ([, tag]) => tag,
     );
-    // `list` and `page` are created by LynxDocument itself.
-    expect([...LYNX_ELEMENT_TAGS].sort()).toEqual(
-      [...cases, 'list', 'page'].sort(),
-    );
+    // `page` is created by LynxDocument itself, and so is `list`, which
+    // has a case only for a build without the list's code.
+    expect([...LYNX_ELEMENT_TAGS].sort()).toEqual([...cases, 'page'].sort());
   });
 });
 

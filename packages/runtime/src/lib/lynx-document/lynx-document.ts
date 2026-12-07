@@ -20,11 +20,8 @@ import { LynxVideoElement } from '../canvas/video-element';
 import { canvasElementFor } from './canvas-element-factory';
 import { hostElementOf } from './host-elements';
 import { INLINE_FLOW_TAGS, WEB_TEXT_TAGS } from './web-tags';
-import {
-  createCommentElement,
-  createListElement,
-  createPageElement,
-} from './element-creators';
+import { createCommentElement, createPageElement } from './element-creators';
+import { listElementFor } from './optional-elements';
 import type { ElementRef } from '../types/lynx';
 import type { LynxDocumentBase } from './types';
 import type { StaticBlock } from '../static-blocks/static-block';
@@ -128,8 +125,10 @@ export class LynxDocument implements LynxDocumentBase {
     // and 'page' returns the singleton root — both are special and are never
     // recreated, so they are handled here rather than via the shared raw-ref
     // dispatch (createNativeRefByTag), which the recreation path also uses.
-    if (tag === 'list') {
-      const list = createListElement(this.#pageId);
+    // Without the list's code (see optional-elements.ts) a <list> is made as
+    // the plain view an unknown tag is.
+    const list = tag === 'list' ? listElementFor(this.#pageId) : null;
+    if (list) {
       list.markNew();
       listenForScrollsFromTheStart(list);
       return list;

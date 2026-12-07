@@ -427,6 +427,43 @@ export const t = \`2d\${1}\`;`;
     }
   });
 
+  it('gives <list> to a template with one, and to a module that makes one', () => {
+    for (const code of [
+      // What a template with a <list> compiles to.
+      `export function T(rf, ctx) { if (rf & 1) { i0.ɵɵelementStart(0, "list", 0); } }`,
+      `export const l = document.createElement('LIST');`,
+      // A role, which isn't the tag, brings it in too: bytes, nothing else.
+      `export const c = ["role", "list"];`,
+    ]) {
+      expect(enableOnDemand(code, '/app/src/l.ts'), code).toBe(
+        calls('ɵenableList') + code,
+      );
+    }
+  });
+
+  it('gives the drawn Apple button to a template with one', () => {
+    for (const code of [
+      `export function T(rf, ctx) { if (rf & 1) { i0.ɵɵelement(0, "apple-sign-in-button", 0); } }`,
+      `export const b = document.createElement('apple-sign-in-button');`,
+    ]) {
+      expect(enableOnDemand(code, '/app/src/b.ts'), code).toBe(
+        calls('ɵenableAppleSignInButton') + code,
+      );
+    }
+  });
+
+  it('leaves a module that only mentions a list as it is', () => {
+    for (const code of [
+      `// Renders the list.\nexport const list = [1, 2];`,
+      `export const m = 'a list of things';`,
+      `export const t = \`list\${1}\`;`,
+      `export const v = list.length;`,
+      `export const n = 'apple-sign-in';`,
+    ]) {
+      expect(enableOnDemand(code, '/app/src/m.ts'), code).toBe(code);
+    }
+  });
+
   it('counts each tag passed to createElement() apart from the string', () => {
     expect(
       namedGlobals(

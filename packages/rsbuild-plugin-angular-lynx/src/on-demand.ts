@@ -84,6 +84,14 @@ export const WEBGL2 = /\bwebgl2\b/;
  *   `rxjs/webSocket`'s modules name it, not those every app bundles, and
  *   none of Angular's.
  *
+ * - `<list>` (lynx-list-element.ts, about 6 kB) and the runtime's drawn
+ *   `<apple-sign-in-button>` (about 3 kB), each by its tag as a string, as a
+ *   template with one names it (`ɵɵelementStart(0, "list")`), and as the tag
+ *   of `createElement()`. A string `'list'` that isn't a tag, such as
+ *   `role="list"`, brings the list's code in too, which costs bytes and
+ *   changes nothing else. Without it, a `<list>` an app builds at runtime is
+ *   a view, and the console says so (lynx-document/optional-elements.ts).
+ *
  * `names` count as an identifier or as a string of only the name, `strings`
  * only as a string, and `createElement` only as the tag a module passes to
  * `createElement()` or `createElementNS()`, in any case.
@@ -155,6 +163,18 @@ const GLOBALS: readonly {
   { enable: 'ɵenableEventTarget', names: ['EventTarget'] },
   { enable: 'ɵenableGetRandomValues', names: ['getRandomValues'] },
   { enable: 'ɵenableWebSocket', names: ['WebSocket'] },
+  {
+    enable: 'ɵenableList',
+    names: [],
+    strings: ['list'],
+    createElement: ['list'],
+  },
+  {
+    enable: 'ɵenableAppleSignInButton',
+    names: [],
+    strings: ['apple-sign-in-button'],
+    createElement: ['apple-sign-in-button'],
+  },
 ];
 
 /**

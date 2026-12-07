@@ -135,6 +135,8 @@ A template written for the browser renders: the runtime creates the Lynx element
 
 For hundreds of items or more, add `recycle` to the `<list>` (`<list recycle>`), or put `*lynxListFor="let item of items(); trackBy: byId"` on the `<list-item>` instead of `@for`: either builds an item only when the list asks for it and reuses the views scrolled away (see [list-virtualization.md](list-virtualization.md)).
 
+The build includes `<list>`'s code only where a module names `'list'` in quotes, as a template with a `<list>` does, so an app without one doesn't carry it. A `<list>` made from a tag built at runtime is a plain `<view>` (with a console warning) unless a module naming `'list'` has already run (one in a lazy route that hasn't loaded doesn't count, since the code comes in as the module runs); otherwise call `ɵenableList()` from `@blotch/angular-lynx` first.
+
 ### Overlay Modal
 
 ```html
@@ -166,6 +168,7 @@ In the apps `ng build --platform` makes, an overlay covers the whole screen, und
 - **In the iOS app built with `"signInWithApple": true`** it's iOS's own `ASAuthorizationAppleIDButton`, whose title follows the phone's language. **Everywhere else** (Android, the web preview, Lynx Explorer, an iOS app without the option) the runtime draws the same logo, title, colors and corners in a `<view>`. Its title is iOS's wording in the app's `LOCALE_ID` (which `provideLocale()` sets from the phone), or English for a language iOS has no title in.
 - **Give it a size with classes or an inline style:** it has none of its own (Apple asks for at least 140 × 30; 44 tall is usual), and a type selector (`apple-sign-in-button { … }`) doesn't match the drawn one, which is a `<view>`. It takes no children. `corner-radius` is in points (6 by default).
 - **Pick `button-style` for the background:** `white` or `whiteOutline` on a dark one, `black` on a light one; switch it with `LynxTheme.appearance()` when the app follows dark mode.
+- **Write the tag out in a template:** the build includes the button's code only where a module names `'apple-sign-in-button'` in quotes. One made from a tag built at runtime is a plain `<view>` (with a console warning) unless a module naming it has already run (not one in a lazy route that hasn't loaded); otherwise call `ɵenableAppleSignInButton()` from `@blotch/angular-lynx` first.
 - **In specs** the testing library's fake module makes it iOS's element (`document.querySelector('apple-sign-in-button')`, no text inside); after `setAppleSignInAvailable(false)` it's the drawn one, which `getByText('Sign in with Apple')` finds (`'Se connecter avec Apple'` with a `fr` `LOCALE_ID`).
 
 ### Blur and Liquid Glass

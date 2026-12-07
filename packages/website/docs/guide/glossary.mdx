@@ -78,7 +78,7 @@ A Lynx library that provides some elements, including `<input>`, `<textarea>`, `
 
 ### Lynx service
 
-Native code Lynx asks for some of what it does itself, such as loading images, logging and carrying `fetch()`. The app registers each when it starts, and Lynx finds it by the interface it implements. It isn't an Angular service: nothing in your Angular code injects or calls it. See [Add a Lynx service on Android](/guide/native-plugins/#add-a-lynx-service-on-android).
+Native code Lynx asks for some of what it does itself, such as loading images, logging and carrying `fetch()`. The app registers each when it starts, and Lynx finds it by what it implements: an interface on Android, a [protocol](#protocol) on iOS. It isn't an Angular service: nothing in your Angular code injects or calls it. See [Add a Lynx service](/guide/native-plugins/#add-a-lynx-service).
 
 ### RSpeedy
 
@@ -241,6 +241,10 @@ Writing the generated Xcode and Android Studio projects into your project, with 
 ### NWConnection
 
 A connection of Apple's Network framework, the layer under [URLSession](#urlsession). The app's `WebSocket` uses one on iOS, with Network's WebSocket protocol, so a `close()` can write its close frame before the connection ends, which URLSession's socket could drop. It doesn't use the device's cookies, HTTP proxy or [App Transport Security](#app-transport-security) as URLSession does: the socket sends the cookies itself. See [Real-time with WebSockets](/guide/http#real-time-with-websockets).
+
+### Protocol
+
+Swift's word for what TypeScript calls an interface: the methods and properties a class promises to have (`final class FlagsService: NSObject, LynxServiceTrailProtocol`). Lynx looks a [Lynx service](#lynx-service) up on iOS by the protocol it implements, as it does by its interface on Android.
 
 ### Selector
 

@@ -500,6 +500,13 @@
                     }
                   }
                 }
+              },
+              "services": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Lynx services the plugin adds, from the protocol Lynx looks each up by to the Swift class that implements it, e.g. { \"LynxServiceTrailProtocol\": \"FlagsService\" }. The image, log and HTTP services the app has from Lynx can't be replaced."
               }
             }
           },

@@ -240,6 +240,14 @@ export type NativePluginOptions = {
       readonly version: string;
       readonly products: readonly string[];
     }[];
+    /**
+     * The Lynx services the plugin adds, from the protocol Lynx looks each
+     * up by, such as `LynxServiceTrailProtocol`, to the Swift class that
+     * implements it. They're registered when the app starts, before Lynx
+     * does anything; the image, log and HTTP services the app has from Lynx
+     * can't be replaced.
+     */
+    readonly services?: Readonly<Record<string, string>>;
   };
   readonly android?: NativePluginPlatform & {
     /**

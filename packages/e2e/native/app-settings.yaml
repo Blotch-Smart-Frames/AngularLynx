@@ -48,6 +48,19 @@ appId: ${APP_ID}
           visible: Force stop
           timeout: 15000
 - takeScreenshot: app-settings
+# Stop Settings on iOS before the app comes back. Left running, it stays in
+# the list of running apps the driver reads, and on runs of 2026-12-05 and
+# 2026-12-07 (issue #1265) the driver took Settings' view hierarchy rather
+# than the relaunched app's: XCTest spent 51s and 55s on the suspended
+# process, then gave up with "Timed out snapshotting", which Maestro reports
+# as an unknown error, though the app already showed "Settings: opened".
+# With Settings gone, the app is the only one to read. Android's runs
+# haven't failed this way, so they leave its Settings running.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - stopApp: com.apple.Preferences
 # Back to the same process, as app-state.yaml comes back, and with
 # open-app.yaml's permission for the same reason.
 - launchApp:

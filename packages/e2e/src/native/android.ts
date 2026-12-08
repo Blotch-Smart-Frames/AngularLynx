@@ -26,6 +26,12 @@ import {
 import { countColors } from './png.ts';
 
 /**
+ * How long the Android layer waits for adb to see the emulator again after
+ * Maestro lost it (see the `recover` it gives runFlows).
+ */
+const RECOVER_TIMEOUT_MS = 120_000;
+
+/**
  * Layer 6 on Android: installs the app's own APK, or Lynx Explorer, on the
  * running emulator (CI starts it with android-emulator-runner) and runs the
  * same Maestro flows as iOS. `adb reverse` makes the host's static server,
@@ -54,17 +60,23 @@ export const runOnAndroidEmulator = async ({
   const appId =
     host.kind === 'shell' ? host.appId : EXPLORER.android.packageName;
   /**
-   * Runs `adb` with `args`, failing the host if it fails. Every setup command
-   * goes through adb's daemon on the emulator, which can fail to start one
-   * when the emulator is short of memory (see retryAdbForkFailure).
+   * Runs `adb` with `args`, failing the host if it fails, or if it's still
+   * running after `timeoutMs`. Every setup command goes through adb's daemon
+   * on the emulator, which can fail to start one when the emulator is short
+   * of memory (see retryAdbForkFailure).
    */
-  const adb = async (args: string[]) => {
+  const adb = async (args: string[], timeoutMs?: number) => {
     const result = await retryAdbForkFailure(() =>
       runAllowFailure('adb', args, {
         cwd: process.cwd(),
         logFile,
         echo: false,
+        ...(timeoutMs === undefined ? {} : { timeout: { ms: timeoutMs } }),
       }),
+    );
+    check(
+      !result.timedOut,
+      `\`adb ${args.join(' ')}\` was still running after ${(timeoutMs ?? 0) / 1000}s.`,
     );
     check(
       result.code === 0,
@@ -169,8 +181,11 @@ export const runOnAndroidEmulator = async ({
       // Maestro session starts a new device server. adb's reverse ports live
       // in the emulator's adb daemon, which an offline emulator can have
       // restarted without them, so they're set again.
+      // The wait has a limit: Maestro's own timeout ended with its session,
+      // and an emulator that doesn't come back would otherwise hold the job
+      // until GitHub's step limit. On that run it was back within a second.
       recover: async () => {
-        await adb(['wait-for-device']);
+        await adb(['wait-for-device'], RECOVER_TIMEOUT_MS);
         await reversePorts();
       },
     });

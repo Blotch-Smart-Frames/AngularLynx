@@ -165,6 +165,9 @@ const EMPTY_FILES = [
  * @param options.outputPath - Where to write the script and the manifest.
  * @param options.fileReplacements - The build target's `fileReplacements`,
  *   by absolute path, which Angular's test build applies to the specs.
+ * @param options.polyfills - The app's polyfills, as the background script
+ *   loads them after the plugin's own: package names, or files by absolute
+ *   path.
  */
 export const createBackgroundRealmBuild = ({
   esbuild,
@@ -172,11 +175,13 @@ export const createBackgroundRealmBuild = ({
   sourceRoot,
   outputPath,
   fileReplacements = [],
+  polyfills = [],
 }: {
   esbuild: Esbuild;
   projectRoot: string;
   sourceRoot: string;
   fileReplacements?: readonly { replace: string; with: string }[];
+  polyfills?: readonly string[];
   outputPath: string;
 }): BackgroundRealmBuild => {
   const root = fs.realpathSync(projectRoot);
@@ -222,6 +227,13 @@ export const createBackgroundRealmBuild = ({
       // AbortController, queueMicrotask, and `window` and `document`
       // stand-ins are theirs.
       `import ${JSON.stringify(POLYFILLS)};\n` +
+        // Then the app's, which the app's build puts in every script after
+        // the plugin's: a background function can rely on what they install
+        // (`$localize`, say), and one that throws stops the script on a
+        // device, as it does here.
+        polyfills
+          .map((polyfill) => `import ${JSON.stringify(polyfill)};\n`)
+          .join('') +
         // Packages' components are compiled partially, and finish compiling
         // as they load, which takes the JIT compiler. The app's build links
         // them ahead of time; here the compiler does it.

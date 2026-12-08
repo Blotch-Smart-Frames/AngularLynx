@@ -1440,6 +1440,7 @@ describe('unit-test builder', () => {
           'node_modules/.cache/angular-lynx/background-realm/my-app',
         ),
         fileReplacements: [],
+        polyfills: [],
       });
       expect(extensions).toEqual({ codePlugins: [REALM.plugin] });
       expect(process.env['ANGULAR_LYNX_BACKGROUND_REALM']).toBe(REALM.manifest);
@@ -1470,6 +1471,45 @@ describe('unit-test builder', () => {
             },
           ],
         }),
+      );
+    });
+
+    it("loads the build target's polyfills as the background script does", async () => {
+      mkdirSync(path.join(root, 'src'), { recursive: true });
+      writeFileSync(path.join(root, 'src/polyfills.ts'), '');
+      const { createRealm } = await test(
+        // The test target's own list keeps them out of the specs, not out of
+        // the background thread.
+        { polyfills: [] },
+        {
+          testingLibrary: true,
+          configured: { polyfills: [] },
+          appPolyfills: ['src/polyfills.ts', 'some-polyfill'],
+          metadata: { root: '', i18n: { sourceLocale: 'en-US' } },
+        },
+      );
+      expect(createRealm).toHaveBeenCalledWith(
+        expect.objectContaining({
+          polyfills: [
+            '@angular/localize/init',
+            path.join(root, 'src/polyfills.ts'),
+            'some-polyfill',
+          ],
+        }),
+      );
+    });
+
+    it('loads $localize once, where the polyfills load it', async () => {
+      const { createRealm } = await test(
+        {},
+        {
+          testingLibrary: true,
+          appPolyfills: ['@angular/localize/init'],
+          metadata: { root: '', i18n: { sourceLocale: 'en-US' } },
+        },
+      );
+      expect(createRealm).toHaveBeenCalledWith(
+        expect.objectContaining({ polyfills: ['@angular/localize/init'] }),
       );
     });
 
@@ -1533,6 +1573,7 @@ describe('unit-test builder', () => {
         sourceRoot: path.join(root, 'src'),
         outputPath: path.join(root, 'realm'),
         fileReplacements: [],
+        polyfills: [],
       });
       expect(realm.manifest).toBe(path.join(root, 'realm', 'manifest.json'));
       expect(realm.plugin.name).toBe('angular-lynx-background-realm');

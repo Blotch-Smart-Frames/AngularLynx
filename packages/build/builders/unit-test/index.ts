@@ -5,6 +5,7 @@ import {
   type Target,
   targetFromTargetString,
 } from '@angular-devkit/architect';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
@@ -43,6 +44,7 @@ export type UnitTestBuilderDeps = {
     sourceRoot: string;
     outputPath: string;
     fileReplacements: { replace: string; with: string }[];
+    polyfills: string[];
   }) => Promise<BackgroundRealmBuild>;
 };
 
@@ -272,6 +274,11 @@ const backgroundRealm = async (
         replace: path.join(context.workspaceRoot, each.replace),
         with: path.join(context.workspaceRoot, each.with),
       })),
+      polyfills: backgroundPolyfills(
+        buildOptions['polyfills'],
+        metadata,
+        context.workspaceRoot,
+      ),
     });
   } catch (error) {
     context.logger.warn(
@@ -281,6 +288,36 @@ const backgroundRealm = async (
     );
     return undefined;
   }
+};
+
+/**
+ * The app's polyfills the background script loads, in its order: the app's
+ * build puts `@angular/localize/init` first when the project sets a source
+ * locale and its polyfills don't load it themselves, then the build target's
+ * polyfills (the plugin's `angular-config.ts`). A file is by absolute path,
+ * as angular.json's are relative to the workspace; a package keeps its name.
+ */
+const backgroundPolyfills = (
+  configured: unknown,
+  metadata: Record<string, unknown>,
+  workspaceRoot: string,
+): string[] => {
+  const polyfills = [configured]
+    .flat()
+    .filter((each): each is string => typeof each === 'string');
+  const sourceLocale = (
+    metadata['i18n'] as { sourceLocale?: unknown } | undefined
+  )?.sourceLocale;
+  return [
+    ...(sourceLocale !== undefined &&
+    !polyfills.some((each) => each.startsWith('@angular/localize'))
+      ? ['@angular/localize/init']
+      : []),
+    ...polyfills,
+  ].map((each) => {
+    const file = path.join(workspaceRoot, each);
+    return fs.existsSync(file) ? file : each;
+  });
 };
 
 export default createBuilder<UnitTestBuilderOptions>((options, context) =>

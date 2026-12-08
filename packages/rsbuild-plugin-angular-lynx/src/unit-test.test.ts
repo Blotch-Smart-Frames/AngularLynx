@@ -298,6 +298,49 @@ export const flags = backgroundFn(() => 'development');
     );
   });
 
+  it('loads the build target’s polyfills before the modules, as the background script does', async () => {
+    fs.mkdirSync(file('node_modules/probe-polyfill'), { recursive: true });
+    fs.writeFileSync(
+      file('node_modules/probe-polyfill/package.json'),
+      JSON.stringify({
+        name: 'probe-polyfill',
+        exports: { './init': { default: './init.js' } },
+      }),
+    );
+    fs.writeFileSync(
+      file('node_modules/probe-polyfill/init.js'),
+      "globalThis.events.push('package polyfill');\nglobalThis.greet = () => 'hello';\n",
+    );
+    fs.writeFileSync(
+      file('src/polyfills.ts'),
+      "globalThis.events.push('file polyfill');\n",
+    );
+    fs.writeFileSync(
+      file('src/app/greet.ts'),
+      `import { backgroundFn } from '@blotch/angular-lynx';
+declare const greet: () => string;
+globalThis.events.push('greet ' + greet());
+export const fn = backgroundFn(() => greet());
+`,
+    );
+    const realm = createBackgroundRealmBuild({
+      esbuild: esbuild as unknown as Esbuild,
+      projectRoot: root,
+      sourceRoot: file('src'),
+      outputPath,
+      polyfills: ['probe-polyfill/init', file('src/polyfills.ts')],
+    });
+    await buildSpec(realm.plugin);
+
+    const events = await runRealm(readManifest(realm.manifest).script!);
+    expect(events.slice(0, 3)).toEqual([
+      'package polyfill',
+      'file polyfill',
+      'started',
+    ]);
+    expect(events).toContain('greet hello');
+  });
+
   it('loads the JIT compiler first when the app has it, for partially compiled packages', async () => {
     fs.mkdirSync(file('node_modules/@angular/compiler'), { recursive: true });
     fs.writeFileSync(

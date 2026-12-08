@@ -126,7 +126,7 @@ export const registry: RegistryEntry[] = [
   // above the keyboard with search-field's keyboard.ts.
   {
     name: 'dock',
-    dependencies: ['glass', 'icon', 'search-field'],
+    dependencies: ['glass', 'icon', 'menu', 'search-field'],
     themeColors: ['glass-foreground'],
   },
   { name: 'empty-state', dependencies: ['icon'] },

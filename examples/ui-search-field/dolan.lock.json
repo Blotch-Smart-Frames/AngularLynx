@@ -37,7 +37,7 @@
     },
     "dock": {
       "dock.ts": {
-        "hash": "a5d8b563be5d4d6f"
+        "hash": "17604b96f2f53655"
       },
       "dock-scroll.ts": {
         "hash": "1995a258fc7a2ee7"
@@ -55,6 +55,26 @@
       },
       "search-field.ts": {
         "hash": "fc99fc5ea949c693"
+      }
+    },
+    "menu": {
+      "index.ts": {
+        "hash": "63d175d587e48e60"
+      },
+      "menu-placement.ts": {
+        "hash": "76c669fffb01282d"
+      },
+      "menu-popup.ts": {
+        "hash": "0b2e433e548d4238"
+      },
+      "menu-rows.ts": {
+        "hash": "ec1e01de25aa05cc"
+      },
+      "menu-submenu.ts": {
+        "hash": "aec5cde3f1d16c98"
+      },
+      "menu.ts": {
+        "hash": "d1ce087f763386a5"
       }
     }
   },

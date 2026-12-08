@@ -51,7 +51,7 @@
         "hash": "1995a258fc7a2ee7"
       },
       "dock.ts": {
-        "hash": "3023e83faaf8997c"
+        "hash": "63a4028385c94407"
       },
       "index.ts": {
         "hash": "771649c459fc9906"
@@ -153,6 +153,26 @@
       },
       "index.ts": {
         "hash": "fddbac619fc56df3"
+      }
+    },
+    "menu": {
+      "index.ts": {
+        "hash": "63d175d587e48e60"
+      },
+      "menu-placement.ts": {
+        "hash": "76c669fffb01282d"
+      },
+      "menu-popup.ts": {
+        "hash": "75344c9904a8de2c"
+      },
+      "menu-rows.ts": {
+        "hash": "ec1e01de25aa05cc"
+      },
+      "menu-submenu.ts": {
+        "hash": "aec5cde3f1d16c98"
+      },
+      "menu.ts": {
+        "hash": "f4eb748d9ad5942c"
       }
     }
   },

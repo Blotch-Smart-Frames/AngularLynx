@@ -90,7 +90,7 @@ export class TripsToolbar {
 }
 ```
 
-- **`uiMenuTrigger` marks the element that opens the menu.** A tap on it opens and closes it. Anything can be the trigger: a glass button, as here, a [Button](/dolan/button), or your own view.
+- **`uiMenuTrigger` marks the element that opens the menu.** A tap on it opens and closes it. Anything can be the trigger: a glass button, as here, a [Button](/dolan/button), or your own view. A [dock's action](/dolan/dock#a-menu-from-the-action) can open a menu written outside the dock, too.
 - **Everything else inside `<ui-menu>` is the menu:** `<ui-menu-item>`, `<ui-menu-section>`, `<ui-menu-separator>` and `<ui-menu-submenu>`.
 - **On iOS, press the trigger and slide onto an item to choose it.** The menu opens as the finger touches down, as UIKit's pull-down menus do, and lifting on an item chooses it. Lifting without sliding leaves the menu open for a tap. On Android it opens on the tap, as Material's menus do.
 - **Choosing an item emits its `pressed`, then closes the menu.** A tap outside the menu, or Android's back button, closes it without choosing.

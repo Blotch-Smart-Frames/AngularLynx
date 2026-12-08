@@ -416,9 +416,10 @@ const pullDownMenu = (): UiMenuHost => inject(UiMenu);
  * ```
  *
  * Mark the element that opens it with `uiMenuTrigger`; everything else
- * inside it is the menu. A tap on the trigger opens it; a tap outside it,
- * choosing an item, or Android's back button closes it. `[(open)]` opens and
- * closes it from code.
+ * inside it is the menu. A dock's action can open one written outside the
+ * dock instead (`<ui-dock-action [menu]="menu">`, see UiDockAction). A tap
+ * on the trigger opens it; a tap outside it, choosing an item, or Android's
+ * back button closes it. `[(open)]` opens and closes it from code.
  *
  * On iOS 26 and later it's Liquid Glass, and grows out of its trigger: one
  * glass shape whose frame grows from the trigger's to the menu's, which the
@@ -560,7 +561,8 @@ export class UiMenu implements UiMenuHost {
   }
 
   /**
-   * @internal Called by the `uiMenuTrigger` directive.
+   * @internal Called by the `uiMenuTrigger` directive, and by a dock's
+   * action that opens the menu.
    */
   setTrigger(trigger: MenuElement | null): void {
     this.#trigger.set(trigger);

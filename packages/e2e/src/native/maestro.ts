@@ -113,18 +113,28 @@ const WEBKIT_LAUNCH_LINE =
 
 /**
  * The first WebKit process in `appLog` the simulator took over
- * {@link SLOW_WEBKIT_LAUNCH_SECONDS} to start, or undefined. On GitHub's
- * macOS runners, about one iOS job in fifteen has the simulator stall
- * starting one of them for a minute or two (issue #633: WebContent and GPU
- * for 63s on the nightly of 2026-11-24, Networking for 124s on a PR the day
- * after), and the web view loads nothing until then. The other web views in
- * the same jobs, opened by later flows in new app processes, started theirs
- * in about a second.
+ * {@link SLOW_WEBKIT_LAUNCH_SECONDS} to start, as a fault that needs a
+ * restart, or undefined. On GitHub's macOS runners, about one iOS job in
+ * fifteen has the simulator stall starting one of them for a minute or two
+ * (issue #633: WebContent and GPU for 63s on the nightly of 2026-11-24,
+ * Networking for 124s on a PR the day after), and the web view loads nothing
+ * until then. The other web views in the same jobs, opened by later flows in
+ * new app processes, started theirs in about a second.
+ *
+ * The stall can outlast a new Maestro session on the same boot, though. On
+ * #1244's run 47578292422 (issue #1252), WebContent and GPU took 125s to
+ * start, past webview.yaml's 2-minute wait, and in the flow's retry, nine
+ * minutes later, they took 96s again: "WebContent process (0x1136d80c0) took
+ * 96.427375 seconds to launch". That left the retry too little time, and it
+ * failed too. So the retry runs on a restarted simulator.
  */
-export const slowWebKitLaunch = (appLog: string): string | undefined => {
+export const slowWebKitLaunch = (appLog: string): DeviceFault | undefined => {
   for (const [, process, seconds] of appLog.matchAll(WEBKIT_LAUNCH_LINE)) {
     if (Number(seconds) >= SLOW_WEBKIT_LAUNCH_SECONDS) {
-      return `the simulator took ${Math.round(Number(seconds))}s to start WebKit's ${process} process`;
+      return {
+        reason: `the simulator took ${Math.round(Number(seconds))}s to start WebKit's ${process} process`,
+        restart: true,
+      };
     }
   }
   return undefined;

@@ -603,6 +603,67 @@ describe('slowContactsShareSheetLaunch', () => {
     expect(slowContactsShareSheetLaunch('', undefined, log)).toBeUndefined();
   });
 
+  describe("when SpringBoard's launch watchdog kills the sheet it started", () => {
+    /**
+     * Lines from contacts.yaml's device-simulator.log on run 47655828556
+     * (#1261, issue #1262), with their messages cut short: the sheet's job,
+     * its process 0.4s later, and SpringBoard ending it 31s after that, when
+     * its launch ran over the watchdog's 30s.
+     */
+    const watchdogJob =
+      '2026-12-06 14:07:58.923434+0000  localhost runningboardd[7148]: (RunningBoard) [com.apple.runningboard:job] Creating and launching job for: app<com.apple.ContactsUI.LimitedAccessPromptView()>';
+    const bootstrap =
+      '2026-12-06 14:07:59.337258+0000  localhost SpringBoard[7143]: (FrontBoard) [com.apple.FrontBoard:Process] [app<com.apple.ContactsUI.LimitedAccessPromptView>:35328] Bootstrap success!';
+    const violated =
+      '2026-12-06 14:08:30.169365+0000  localhost SpringBoard[7143]: (FrontBoardServices) [com.apple.FrontBoard:Watchdog] [app<com.apple.ContactsUI.LimitedAccessPromptView()>:35328] Watchdog <FBProcessWatchdog: 0x11c3b8d80; name: process-launch; time: 30.0s; cpuTime: 10.0s> provision violated';
+    const killed =
+      '2026-12-06 14:08:30.170666+0000  localhost SpringBoard[7143]: (FrontBoard) [com.apple.FrontBoard:Process] [app<com.apple.ContactsUI.LimitedAccessPromptView>:35328] Received termination request: <FBSProcessTerminationRequest: 0x11428abc0; label: "watchdog provision violated"; exceptionCode: "Watchdog Violation (0x8BADF00D)">';
+    const end =
+      '2026-12-06 14:08:31.000000+0000  localhost SpringBoard[7143]: (XCTAutomationSupport) [com.apple.dt.xctest:Default] AX element pid: 7143';
+
+    it('asks for a restart', () => {
+      expect(
+        slowContactsShareSheetLaunch(
+          '',
+          undefined,
+          [watchdogJob, bootstrap, violated, killed, end].join('\n'),
+        ),
+      ).toEqual({
+        reason:
+          "SpringBoard's launch watchdog killed the contacts share sheet's process 31s after it started",
+        restart: true,
+      });
+    });
+
+    it('finds nothing when SpringBoard ends the sheet for another reason', () => {
+      const dismissed = killed.replace(
+        'watchdog provision violated',
+        'process exited',
+      );
+      expect(
+        slowContactsShareSheetLaunch(
+          '',
+          undefined,
+          [watchdogJob, bootstrap, dismissed, end].join('\n'),
+        ),
+      ).toBeUndefined();
+    });
+
+    it("doesn't take another process's watchdog kill for the sheet's", () => {
+      const settingsKilled = killed.replace(
+        'app<com.apple.ContactsUI.LimitedAccessPromptView>:35328',
+        'app<com.apple.Preferences>:35400',
+      );
+      expect(
+        slowContactsShareSheetLaunch(
+          '',
+          undefined,
+          [watchdogJob, bootstrap, settingsKilled, end].join('\n'),
+        ),
+      ).toBeUndefined();
+    });
+  });
+
   it("doesn't take Settings' job for the share sheet's", () => {
     const log = [
       '2026-12-05 22:30:01.316475+0000  localhost runningboardd[4374]: (RunningBoard) [com.apple.runningboard:job] Creating and launching job for: app<com.apple.Preferences((null))>',

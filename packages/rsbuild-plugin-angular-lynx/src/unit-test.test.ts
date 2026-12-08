@@ -286,9 +286,16 @@ export const flags = backgroundFn(() => 'development');
 
     const manifest = readManifest(realm.manifest);
     expect(manifest.keys).toContain(keyForFile(file('src/app/flags.ts'), root));
+    // The replacement's code runs once, as the replaced file.
+    expect(manifest.keys).not.toContain(
+      keyForFile(file('src/app/flags.development.ts'), root),
+    );
     const events = await runRealm(manifest.script!);
     expect(events).toContain('environment development');
     expect(events).toContain(`registered ${id('src/app/flags.ts', 0)}`);
+    expect(events).not.toContain(
+      `registered ${id('src/app/flags.development.ts', 0)}`,
+    );
   });
 
   it('loads the JIT compiler first when the app has it, for partially compiled packages', async () => {

@@ -193,6 +193,11 @@ export const createBackgroundRealmBuild = ({
   );
   const read = (file: string) =>
     fs.readFileSync(replacements.get(file) ?? file, 'utf8');
+  // A replacement is compiled only in the replaced file's place, so it isn't
+  // a module of its own: loading it as one too would run its code twice.
+  const replacing = new Set(
+    fileReplacements.map((each) => realPath(each.with)),
+  );
 
   /**
    * Builds the script from the files as they are, and writes the manifest.
@@ -204,7 +209,9 @@ export const createBackgroundRealmBuild = ({
     libraryModules ??= findLibraryBackgroundModules(root);
     const modules = [
       ...libraryModules,
-      ...findAppBackgroundModules(sourceRoot, read),
+      ...findAppBackgroundModules(sourceRoot, read).filter(
+        (file) => !replacing.has(file),
+      ),
     ];
     const tagged = new Set(modules);
     fs.mkdirSync(outputPath, { recursive: true });

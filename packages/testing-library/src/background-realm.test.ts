@@ -224,6 +224,7 @@ describe('the runtime in the background realm', () => {
     import.meta.dirname,
     '../../runtime/src/public-api.ts',
   );
+  const repository = path.resolve(import.meta.dirname, '../../..');
   let script: string;
 
   beforeAll(() => {
@@ -236,7 +237,9 @@ export const thread = backgroundFn(
   () => ({
     mainThread: __MAIN_THREAD__,
     createView: typeof __CreateView,
-    document: typeof document,
+    // The build plugin's stand-in, not jsdom's.
+    createElement: typeof document.createElement,
+    abortController: typeof AbortController,
   }),
   'counter:1',
 );
@@ -249,9 +252,11 @@ import './element';
 
 export const broken = backgroundFn(() => 'broken', 'broken:0');
 `,
-      // As the unit-test builder's entry starts: Angular's packages finish
+      // As the unit-test builder's entry starts: the build plugin's
+      // polyfills, then the compiler, since Angular's packages finish
       // compiling as they load.
-      'entry.ts': `import '@angular/compiler';
+      'entry.ts': `import ${JSON.stringify(path.join(repository, 'packages/rsbuild-plugin-angular-lynx/src/polyfills.js'))};
+import '@angular/compiler';
 import { ɵloadBackgroundModules, ɵstartBackgroundThread } from '@blotch/angular-lynx';
 ɵstartBackgroundThread();
 ɵloadBackgroundModules([
@@ -266,7 +271,6 @@ import { ɵloadBackgroundModules, ɵstartBackgroundThread } from '@blotch/angula
     script = path.join(directory, 'runtime-realm.js');
     // esbuild's JavaScript API refuses jsdom's TextEncoder, so its command
     // runs instead.
-    const repository = path.resolve(import.meta.dirname, '../../..');
     execFileSync(
       path.join(repository, 'node_modules/.bin/esbuild'),
       [
@@ -307,7 +311,8 @@ import { ɵloadBackgroundModules, ɵstartBackgroundThread } from '@blotch/angula
     await expect(call('counter:1')).resolves.toEqual({
       mainThread: false,
       createView: 'undefined',
-      document: 'undefined',
+      createElement: 'undefined',
+      abortController: 'function',
     });
     await expect(call('counter:0')).resolves.toBe(1);
     await expect(call('counter:0')).resolves.toBe(2);

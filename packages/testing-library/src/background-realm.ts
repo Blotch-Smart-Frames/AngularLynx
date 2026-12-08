@@ -4,16 +4,16 @@
  * The environment runs both of Lynx's threads in one realm, and a spec's
  * modules load once, on its main thread. So a file whose top-level code needs
  * a main-thread-only global (an element function such as `__CreateView()`,
- * `performance`, `document`) loaded in a spec, and its background functions
+ * or `performance`, which the runtime adds there) loaded in a spec, and its background functions
  * ran there, while on a device the background thread can't load it and its
  * functions aren't there. Switching the environment to its background thread
  * doesn't help: it copies that thread's globals onto the realm's and leaves
  * the main thread's in place.
  *
  * So the unit-test builder (@blotch/angular-lynx-build) also compiles the
- * modules the background thread loads (the files that call `backgroundFn()`,
- * `createMainThreadRef()` or `new MainThreadRef()` at module level, and the
- * runtime) into one script, as the app's build does for the background
+ * modules the background thread loads (the build plugin's polyfills, the
+ * runtime, and the files that call `backgroundFn()`, `createMainThreadRef()`
+ * or `new MainThreadRef()` at module level) into one script, as the app's build does for the background
  * thread, and names it in {@link BACKGROUND_REALM_VARIABLE}. This runs that
  * script in a Node `vm` context with only the background thread's globals,
  * and answers the `runOnBackground()` calls to its modules' functions from
@@ -55,7 +55,9 @@ export type BackgroundRealm = {
 /**
  * The environment's background thread's globals that the realm leaves out.
  * The environment gives both threads jsdom's window, document and Event, and
- * Lynx's background thread has no DOM. Its `globalThis` and the two below
+ * Lynx's background thread has no DOM: its `window` and `document` are the
+ * build plugin's polyfills' stand-ins, which the script installs, as the
+ * app's background script does. The thread's `globalThis` and the two below
  * are the thread's object itself, and the realm's are its own.
  */
 const LEFT_OUT = new Set([
@@ -199,13 +201,6 @@ export const createBackgroundRealm = (
       sandbox[name] = (globalThis as any)[name];
     }
     Object.assign(sandbox, FLAGS);
-    // Lynx's background thread has no `performance`. Declared, but empty:
-    // Angular marks the features a component uses with
-    // `performance?.mark?.()` as it defines one, which an undeclared name
-    // fails, and here the packages' components are compiled as they load
-    // (see the unit-test builder's entry). `performance.now()` still fails,
-    // and `typeof performance` is still 'undefined', as on a device.
-    sandbox['performance'] = undefined;
     const context = vm.createContext(sandbox, {
       name: 'AngularLynx background thread',
     });

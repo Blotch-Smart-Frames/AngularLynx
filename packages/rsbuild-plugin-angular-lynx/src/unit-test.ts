@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   findLibraryBackgroundModules,
   renderBackgroundEntry,
@@ -33,6 +34,16 @@ import {
   transformCrossThreadBundle,
 } from './cross-thread-transform.js';
 import { type SourceMapPayload, trackSourceMap } from './source-map-edits.js';
+
+/**
+ * The plugin's polyfills.js, next to this module in src and in dist. Not a
+ * `new URL()`, which rslib would copy to an asset: the source, whose import
+ * of vacated-slots.js has nothing beside it there. dist's is bundled.
+ */
+const POLYFILLS = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  'polyfills.js',
+);
 
 /**
  * The environment variable that names the realm's manifest for the testing
@@ -187,12 +198,18 @@ export const createBackgroundRealmBuild = ({
     fs.mkdirSync(outputPath, { recursive: true });
     fs.writeFileSync(
       entry,
-      // Packages' components are compiled partially, and finish compiling as
-      // they load, which takes the JIT compiler. The app's build links them
-      // ahead of time; here the compiler does it.
-      (resolvable('@angular/compiler', root)
-        ? "import '@angular/compiler';\n"
-        : '') + renderBackgroundEntry({ modules, root }),
+      // The plugin's polyfills first, as every script of the app's build
+      // starts with them (its `source.preEntry`): the background thread's
+      // AbortController, queueMicrotask, and `window` and `document`
+      // stand-ins are theirs.
+      `import ${JSON.stringify(POLYFILLS)};\n` +
+        // Packages' components are compiled partially, and finish compiling
+        // as they load, which takes the JIT compiler. The app's build links
+        // them ahead of time; here the compiler does it.
+        (resolvable('@angular/compiler', root)
+          ? "import '@angular/compiler';\n"
+          : '') +
+        renderBackgroundEntry({ modules, root }),
     );
     const result = await esbuild
       .build({

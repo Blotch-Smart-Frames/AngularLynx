@@ -494,6 +494,10 @@ const slowSystemAppLaunch = (app: SystemApp): DeviceFaultCheck => {
   return (_appLog, _ran, systemLog = '') => {
     let asked: number | undefined;
     let startedAt: number | undefined;
+    // A late start alone is retried as it is, but the same process can then
+    // overrun SpringBoard's watchdog, which needs a restart, so the scan
+    // reads on before reporting it.
+    let slowStart: string | undefined;
     let last: number | undefined;
     for (const line of systemLog.split('\n')) {
       const time = logLineTime(line);
@@ -509,7 +513,7 @@ const slowSystemAppLaunch = (app: SystemApp): DeviceFaultCheck => {
         if (started.test(line)) {
           const seconds = (time - asked) / 1000;
           if (seconds >= SLOW_SYSTEM_UI_LAUNCH_SECONDS) {
-            return `the simulator took ${Math.round(seconds)}s to start ${app.whose} process`;
+            slowStart = `the simulator took ${Math.round(seconds)}s to start ${app.whose} process`;
           }
           startedAt = time;
         }
@@ -521,7 +525,7 @@ const slowSystemAppLaunch = (app: SystemApp): DeviceFaultCheck => {
       }
     }
     if (asked === undefined || last === undefined || startedAt !== undefined) {
-      return undefined;
+      return slowStart;
     }
     const seconds = (last - asked) / 1000;
     return seconds >= SLOW_SYSTEM_UI_LAUNCH_SECONDS

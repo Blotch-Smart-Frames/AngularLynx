@@ -635,6 +635,34 @@ describe('slowContactsShareSheetLaunch', () => {
       });
     });
 
+    it('asks for a restart when the sheet also started late', () => {
+      const lateJob = watchdogJob.replace('14:07:58.923434', '14:07:19.000000');
+      expect(
+        slowContactsShareSheetLaunch(
+          '',
+          undefined,
+          [lateJob, bootstrap, violated, killed, end].join('\n'),
+        ),
+      ).toEqual({
+        reason:
+          "SpringBoard's launch watchdog killed the contacts share sheet's process 31s after it started",
+        restart: true,
+      });
+    });
+
+    it('reports a late start the watchdog let finish without a restart', () => {
+      const lateJob = watchdogJob.replace('14:07:58.923434', '14:07:19.000000');
+      expect(
+        slowContactsShareSheetLaunch(
+          '',
+          undefined,
+          [lateJob, bootstrap, end].join('\n'),
+        ),
+      ).toBe(
+        "the simulator took 40s to start the contacts share sheet's process",
+      );
+    });
+
     it('finds nothing when SpringBoard ends the sheet for another reason', () => {
       const dismissed = killed.replace(
         'watchdog provision violated',

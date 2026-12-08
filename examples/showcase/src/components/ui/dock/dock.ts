@@ -59,6 +59,7 @@ import {
   injectIconMarkup,
   paintIcon,
 } from '../icon/icons';
+import { type UiMenu } from '../menu/menu';
 import {
   KEYBOARD_GAP,
   keyboardLift,
@@ -472,7 +473,10 @@ export class UiDockAccessory {}
             </view>
           }
         </blur-view>
-        @if (action()) {
+        @if (action(); as dockAction) {
+          <!-- On glass, the menu an action opens takes its glass over as it
+               grows out of it: the two share the menu's glass id, and the
+               action's glass hides while the menu covers it. -->
           <blur-view
             ui-glass
             interactive
@@ -481,7 +485,13 @@ export class UiDockAccessory {}
             [shape]="look().actionShape"
             [radius]="look().radius"
             [tint]="actionTint()"
+            [glassId]="dockAction.menu()?.glassId"
             [style]="frames().action"
+            [style.visibility]="
+              design() === 'glass' && dockAction.menu()?.coversTrigger()
+                ? 'hidden'
+                : null
+            "
             [attr.accessibility-elements-hidden]="actionHidden() || null"
           >
             @if (design() === 'frosted') {
@@ -1538,10 +1548,33 @@ export class UiDockItem {
  * <ui-dock-action icon="plus" label="New message" (pressed)="compose()" />
  * ```
  *
+ * Or it opens a `ui-menu` written outside the dock, as its trigger, instead
+ * of emitting `pressed`, as a toolbar button with a menu does on iOS:
+ *
+ * ```html
+ * <ui-dock>
+ *   …
+ *   <ui-dock-action icon="plus" label="New" [menu]="newMenu" />
+ * </ui-dock>
+ * <ui-menu #newMenu>
+ *   <ui-menu-item label="Page" icon="file" (pressed)="newPage()" />
+ *   <ui-menu-item label="Event" icon="calendar" (pressed)="newEvent()" />
+ * </ui-menu>
+ * ```
+ *
+ * The menu grows out of the action as it would out of a `uiMenuTrigger`: on
+ * iOS 26 and later it takes the action's glass over, and a finger that
+ * touches the action down can slide onto an item and lift to choose it; on
+ * Android it's a Material 3 menu beside the floating action button. Bind
+ * `[menu]` to `undefined` on screens where the action acts at once. Give an
+ * action a menu or a route, not both, and the menu no `uiMenuTrigger` of its
+ * own.
+ *
  * Its icon is one from the set (`icon`) or the app's own mark (`svg`), as an
  * item's is.
  *
- * With a `<ui-search-field>` in the dock, it opens the search (see UiDock).
+ * With a `<ui-search-field>` in the dock, an action without a menu opens the
+ * search (see UiDock).
  */
 @Component({
   selector: 'ui-dock-action',
@@ -1572,10 +1605,10 @@ export class UiDockItem {
     'accessibility-element': 'true',
     'accessibility-traits': 'button',
     '[attr.accessibility-label]': 'label()',
-    '(bindtouchstart)': 'onPressStart()',
+    '(bindtouchstart)': 'onTouchStart($event)',
     '(bindmousedown)': 'onPressStart()',
-    '(bindtouchend)': 'onPressEnd()',
-    '(bindtouchcancel)': 'onPressEnd()',
+    '(bindtouchend)': 'onTouchEnd($event)',
+    '(bindtouchcancel)': 'onTouchCancel()',
     '(bindmouseup)': 'onPressEnd()',
     '(bindmouseleave)': 'onPressEnd()',
     '(bindtap)': 'onTap()',
@@ -1583,6 +1616,8 @@ export class UiDockItem {
     // doesn't show through the field's glass. The content, not the glass.
     '[style.opacity]': 'fade().opacity',
     '[style.transition]': 'fade().transition',
+    // Hidden while its menu covers it, as a `uiMenuTrigger` is.
+    '[style.visibility]': 'menu()?.coversTrigger() ? "hidden" : null',
   },
   template: `<svg
     [attr.content]="iconSvg()"
@@ -1603,8 +1638,12 @@ export class UiDockAction {
   readonly svg = input<string | undefined>(undefined);
   /** What the button does, for screen readers: it shows only its icon. */
   readonly label = input.required<string>();
+  /**
+   * A `ui-menu` the action opens, as its trigger, rather than acting itself.
+   */
+  readonly menu = input<UiMenu | undefined>(undefined);
 
-  /** Emits on every tap. */
+  /** Emits on every tap of an action without a menu. */
   readonly pressed = output<void>();
 
   readonly #dock = inject(UiDock);
@@ -1612,6 +1651,7 @@ export class UiDockAction {
   readonly #resolveColor = injectIconColor();
   readonly #iconMarkup = injectIconMarkup();
   readonly #host = inject(ElementRef);
+  readonly #renderer = inject(Renderer2);
   readonly #link = inject(RouterLink);
   #pressAnim?: AnimationHandle;
 
@@ -1653,13 +1693,65 @@ export class UiDockAction {
   });
 
   /**
-   * RouterLink navigates on the same tap through its own listener, when the
-   * button has a route: one without a route opens the dock's search, if it
-   * has one.
+   * Makes the button the element its menu grows out of, while it has one,
+   * as a `uiMenuTrigger` is. The finger's moves go to the menu, for a press
+   * that opened it to slide across it: Lynx keeps sending a touch's moves to
+   * the element it started on. They're listened for in code, as the
+   * trigger's are, since a finger sends one for every frame it moves.
+   */
+  protected readonly trigger = effect((onCleanup) => {
+    const menu = this.menu();
+    if (!menu) return;
+    const host = this.#host.nativeElement;
+    menu.setTrigger(host);
+    const stopListening = this.#renderer.listen(
+      host,
+      'bindtouchmove',
+      (event: unknown) => menu.moveOnTrigger(event),
+    );
+    onCleanup(() => {
+      stopListening();
+      // A press the button opened the menu with ends here: its lift or
+      // cancel won't reach the menu any more, which would otherwise take
+      // every later tap for the press's (see MenuRows' ownsTap).
+      menu.cancelTriggerPress();
+      menu.setTrigger(null);
+    });
+  });
+
+  /**
+   * A tap on an action with a menu opens or closes it, as a tap on its
+   * trigger does. Without one, RouterLink navigates on the same tap through
+   * its own listener, when the button has a route: one without a route
+   * opens the dock's search, if it has one.
    */
   protected onTap(): void {
+    const menu = this.menu();
+    if (menu) {
+      menu.tapTrigger();
+      return;
+    }
     this.pressed.emit();
     this.#dock.actionPressed(this.#link.urlTree !== null);
+  }
+
+  /**
+   * A finger touched the button down: it shrinks, and an Apple menu opens
+   * at once, as it does from its trigger (see UiMenu's pressTrigger).
+   */
+  protected onTouchStart(event: unknown): void {
+    this.onPressStart();
+    this.menu()?.pressTrigger(event);
+  }
+
+  protected onTouchEnd(event: unknown): void {
+    this.onPressEnd();
+    this.menu()?.liftFromTrigger(event);
+  }
+
+  protected onTouchCancel(): void {
+    this.onPressEnd();
+    this.menu()?.cancelTriggerPress();
   }
 
   protected onPressStart(): void {

@@ -16,6 +16,7 @@ import {
   fireEvent,
   render,
   waitForUpdate,
+  within,
 } from '@blotch/angular-lynx-testing-library';
 import {
   LYNX_ELEMENTS,
@@ -28,9 +29,11 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireLynxEvent } from '../../../test-utils/fire-lynx-event';
 import { lynxMainThread } from '../../../test-utils/lynx-main-thread';
+import { DURATION } from '../../utils/animate';
 import { UiIcon } from '../icon/icon';
 import { type IconName, provideIcons } from '../icon/icons';
 import { provideGlass } from '../glass/glass-design';
+import { UiMenu, UiMenuItem } from '../menu/menu';
 import { UiDock, UiDockAccessory, UiDockAction, UiDockItem } from './dock';
 import { UiDockState } from './dock-scroll';
 import {
@@ -1101,6 +1104,343 @@ describe('UiDockAction', () => {
       '',
     );
     expect(restore.hasAttribute('accessibility-value')).toBe(false);
+  });
+});
+
+/**
+ * A dock whose action opens a menu written beside it while `withMenu`
+ * holds, and acts at once otherwise, as an app's action does on different
+ * screens.
+ */
+@Component({
+  providers: [TEST_ICONS],
+  imports: [
+    LYNX_ELEMENTS,
+    UiDock,
+    UiDockAction,
+    UiDockItem,
+    UiMenu,
+    UiMenuItem,
+  ],
+  template: `
+    <ui-dock>
+      <ui-dock-item
+        route="/"
+        icon="home"
+        label="Home"
+        [routerLinkActiveOptions]="{ exact: true }"
+      />
+      <ui-dock-action
+        icon="plus"
+        label="New"
+        [menu]="withMenu() ? newMenu : undefined"
+        (pressed)="pressed()"
+      />
+    </ui-dock>
+    <ui-menu
+      #newMenu
+      [open]="open()"
+      (openChange)="open.set($event)"
+      (closed)="closed()"
+    >
+      <ui-menu-item label="Page" (pressed)="chosen('page')" />
+      <ui-menu-item label="Event" (pressed)="chosen('event')" />
+    </ui-menu>
+  `,
+})
+class MenuActionHost {
+  readonly open = signal(false);
+  readonly withMenu = signal(true);
+  readonly pressed = vi.fn();
+  readonly closed = vi.fn();
+  readonly chosen = vi.fn<(item: string) => void>();
+}
+
+/**
+ * The Lynx function that runs an element's UI methods, such as measuring it
+ * (`boundingClientRect`). The testing library defines it on the global
+ * object.
+ */
+type InvokeUIMethod = {
+  __InvokeUIMethod: (
+    element: Element,
+    method: string,
+    params: Record<string, unknown>,
+    callback: (result: { code: number; data?: unknown }) => void,
+  ) => void;
+};
+
+describe('UiDockAction with a menu', () => {
+  /** Where the action is on screen, as the tests measure it. */
+  const ACTION = { left: 16, top: 80, width: 80, height: 44 };
+  /** How tall each of the menu's rows is, as measured. */
+  const ROW_HEIGHT = 44;
+  /** How long the menu takes to open: its overlay's layout and start frame. */
+  const OPENED = 60;
+  /** How long the menu takes to close: its animation, then a little more. */
+  const CLOSED = DURATION.normal + 30;
+
+  /**
+   * The testing library's waitForUpdate on the fake clock, which lets the
+   * zero-delay timer it waits on pass.
+   */
+  const tick = async () => {
+    const update = waitForUpdate();
+    await vi.advanceTimersByTimeAsync(1);
+    await update;
+  };
+
+  /**
+   * Lets `ms` pass on the fake clock, then renders what it changed.
+   */
+  const after = async (ms: number) => {
+    await vi.advanceTimersByTimeAsync(ms);
+    await tick();
+  };
+
+  /**
+   * A touch with one finger at (x, y) in the window, as Lynx sends it.
+   */
+  const touchAt = (x: number, y: number) => ({
+    touches: [{ clientX: x, clientY: y }],
+  });
+  /**
+   * A touchend: the finger that lifted is only in changedTouches.
+   */
+  const liftAt = (x: number, y: number) => ({
+    touches: [],
+    changedTouches: [{ clientX: x, clientY: y }],
+  });
+  /**
+   * The middle of a row on screen, by its place in the menu: the menu opens
+   * over the action at its corner, and its rows are ROW_HEIGHT apart.
+   */
+  const rowAt = (index: number) => ({
+    x: ACTION.left + 100,
+    y: ACTION.top + index * ROW_HEIGHT + ROW_HEIGHT / 2,
+  });
+
+  /**
+   * Renders the dock on a platform, with the clock faked once the router has
+   * shown the first screen, and measures elements as `boundingClientRect`
+   * would on a phone: the safe area a phone's screen, the menu's content as
+   * tall as its rows, and anything else, the action, at ACTION.
+   */
+  const renderMenuAction = async (platform: {
+    platform: string;
+    osVersion: string;
+  }) => {
+    const result = await render(MenuActionHost, {
+      providers: [
+        provideRouter(routes),
+        onPlatform(platform),
+        { provide: LynxAccessibilitySettings, useValue: settings },
+      ],
+    });
+    const router = result.componentRef.injector.get(Router);
+    await until(() => router.navigated);
+    vi.useFakeTimers();
+    const invoke = vi
+      .spyOn(globalThis as unknown as InvokeUIMethod, '__InvokeUIMethod')
+      .mockImplementation((element, method, _params, callback) => {
+        if (method !== 'boundingClientRect') {
+          callback({ code: 0 });
+          return;
+        }
+        const content = element.closest('scroll-view > view');
+        const rows = content
+          ? [...content.querySelectorAll('[accessibility-traits^="button"]')]
+          : [];
+        const data = element.querySelector(':scope > blur-view[ui-glass]')
+          ? { left: 0, top: 0, width: 402, height: 800 }
+          : element === content
+            ? { left: 0, top: 0, width: 250, height: rows.length * ROW_HEIGHT }
+            : rows.includes(element)
+              ? {
+                  left: 0,
+                  top: rows.indexOf(element) * ROW_HEIGHT,
+                  width: 250,
+                  height: ROW_HEIGHT,
+                }
+              : ACTION;
+        callback({ code: 0, data });
+      });
+    const { container } = result;
+    const overlay = container.querySelector('overlay')!;
+    const action = () =>
+      container.querySelector<HTMLElement>('[accessibility-label="New"]')!;
+    return {
+      ...result,
+      host: result.componentRef.instance as MenuActionHost,
+      invoke,
+      overlay,
+      menu: within(overlay as HTMLElement),
+      action,
+      /** The action's glass, which the button is in. */
+      glass: () => action().closest<HTMLElement>('blur-view[ui-glass]')!,
+      panel: () => overlay.querySelector<HTMLElement>('blur-view[ui-glass]')!,
+    };
+  };
+
+  type Rendered = Awaited<ReturnType<typeof renderMenuAction>>;
+
+  /**
+   * Waits until the menu has opened, and a screen reader is held in it.
+   */
+  const waitForOpen = async (rendered: Rendered) => {
+    await after(OPENED);
+    expect(rendered.panel().getAttribute('accessibility-exclusive-focus')).toBe(
+      'true',
+    );
+  };
+
+  /**
+   * The opacity of a row's pressed highlight.
+   */
+  const highlight = (rendered: Rendered, name: string) =>
+    style(
+      rendered.menu.getByRole('button', { name })
+        .firstElementChild as HTMLElement,
+      'opacity',
+    );
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('opens its menu beside it on Android with a tap, rather than emitting pressed', async () => {
+    const rendered = await renderMenuAction(ANDROID);
+    const { host, action, glass } = rendered;
+
+    // Material opens on the tap, as Android does, not as the finger touches.
+    fireLynxEvent(action(), 'touchstart', touchAt(40, 100));
+    await tick();
+    expect(host.open()).toBe(false);
+    fireLynxEvent(action(), 'touchend', liftAt(40, 100));
+    fireEvent.tap(action());
+    await waitForOpen(rendered);
+    expect(host.open()).toBe(true);
+    expect(host.pressed).not.toHaveBeenCalled();
+
+    // Measured from the action, which stays in view in its glass.
+    expect(rendered.invoke).toHaveBeenCalledWith(
+      action(),
+      'boundingClientRect',
+      { relativeTo: 'screen' },
+      expect.any(Function),
+    );
+    expect(style(action(), 'visibility')).toBe('');
+    expect(style(glass(), 'visibility')).toBe('');
+
+    fireEvent.tap(rendered.menu.getByRole('button', { name: 'Event' }));
+    expect(host.chosen).toHaveBeenCalledWith('event');
+    expect(host.open()).toBe(false);
+    await after(CLOSED);
+    expect(host.closed).toHaveBeenCalledTimes(1);
+  });
+
+  it('grows out of the action on iOS 26, taking its glass over, and chooses the item a finger slides onto', async () => {
+    const rendered = await renderMenuAction(IOS_26);
+    const { host, action, glass, panel } = rendered;
+
+    // The action's glass and the menu's share the menu's id, for the shell
+    // to pair the two across the change.
+    const id = glass().getAttribute('glass-effect-id');
+    expect(id).toMatch(/^ui-menu-\d+$/);
+    expect(panel().getAttribute('glass-effect-id')).toBe(id);
+
+    // An Apple menu opens as the finger touches the action down.
+    fireLynxEvent(action(), 'touchstart', touchAt(40, 100));
+    await tick();
+    expect(host.open()).toBe(true);
+    await waitForOpen(rendered);
+    expect(style(action(), 'visibility')).toBe('hidden');
+    expect(style(glass(), 'visibility')).toBe('hidden');
+
+    const event = rowAt(1);
+    fireLynxEvent(action(), 'touchmove', touchAt(event.x, event.y));
+    await tick();
+    expect(highlight(rendered, 'Event')).toBe('0.08');
+    fireLynxEvent(action(), 'touchend', liftAt(event.x, event.y));
+    // The tap that ends the press is the press's.
+    fireEvent.tap(action());
+    await tick();
+    expect(host.chosen).toHaveBeenCalledWith('event');
+    expect(host.open()).toBe(false);
+    expect(host.pressed).not.toHaveBeenCalled();
+
+    // The glass and the action come back as the menu shrinks into them.
+    await after(CLOSED);
+    expect(style(action(), 'visibility')).toBe('');
+    expect(style(glass(), 'visibility')).toBe('');
+  });
+
+  it('toggles on a tap of its own, as a screen reader sends, and after a press the system took over', async () => {
+    const rendered = await renderMenuAction(IOS_26);
+    const { host, action } = rendered;
+
+    fireEvent.tap(action());
+    await tick();
+    expect(host.open()).toBe(true);
+    fireEvent.tap(action());
+    await tick();
+    expect(host.open()).toBe(false);
+
+    fireLynxEvent(action(), 'touchstart', touchAt(40, 100));
+    await tick();
+    expect(host.open()).toBe(true);
+    fireLynxEvent(action(), 'touchcancel');
+    await tick();
+    expect(host.open()).toBe(true);
+
+    // With no press under way, the next tap is one of its own.
+    fireEvent.tap(action());
+    await tick();
+    expect(host.open()).toBe(false);
+  });
+
+  it('hides only the action before iOS 26, leaving the bar whole', async () => {
+    const rendered = await renderMenuAction(IOS_18);
+    const { host, action, glass } = rendered;
+
+    host.open.set(true);
+    await waitForOpen(rendered);
+    expect(style(action(), 'visibility')).toBe('hidden');
+    expect(style(glass(), 'visibility')).toBe('');
+
+    // A tap beside the menu closes it.
+    fireEvent.tap(rendered.overlay.firstElementChild!);
+    expect(host.open()).toBe(false);
+    await after(CLOSED);
+    expect(style(action(), 'visibility')).toBe('');
+  });
+
+  it('acts at once again without its menu, and lets go of a press it opened the menu with', async () => {
+    const rendered = await renderMenuAction(IOS_26);
+    const { host, action, glass } = rendered;
+
+    // A press opens the menu, then the action lets go of it mid-press.
+    fireLynxEvent(action(), 'touchstart', touchAt(40, 100));
+    await tick();
+    expect(host.open()).toBe(true);
+    host.withMenu.set(false);
+    await tick();
+    expect(glass().hasAttribute('glass-effect-id')).toBe(false);
+
+    // The menu takes the next tap as one of its own, and closes.
+    fireEvent.tap(rendered.overlay.firstElementChild!);
+    await tick();
+    expect(host.open()).toBe(false);
+
+    // The action's moves no longer reach the menu, and its taps are its own.
+    const page = rowAt(0);
+    fireLynxEvent(action(), 'touchmove', touchAt(page.x, page.y));
+    fireLynxEvent(action(), 'touchend', liftAt(page.x, page.y));
+    fireEvent.tap(action());
+    await tick();
+    expect(host.pressed).toHaveBeenCalledTimes(1);
+    expect(host.chosen).not.toHaveBeenCalled();
+    expect(host.open()).toBe(false);
   });
 });
 

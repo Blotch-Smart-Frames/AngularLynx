@@ -21,7 +21,7 @@ import {
 ```
 
 :::tip
-This also adds [Glass](/dolan/glass), which draws the dock, [Icon](/dolan/icon), whose icons the items draw, and [Search Field](/dolan/search-field), which the dock can [search](#search) with. Register the icons the items name with [`provideIcons()`](/dolan/icon#register-the-icons-you-draw).
+This also adds [Glass](/dolan/glass), which draws the dock, [Icon](/dolan/icon), whose icons the items draw, [Menu](/dolan/menu), which the action can [open](#a-menu-from-the-action), and [Search Field](/dolan/search-field), which the dock can [search](#search) with. Register the icons the items name with [`provideIcons()`](/dolan/icon#register-the-icons-you-draw).
 :::
 
 ## Usage
@@ -124,6 +124,38 @@ A route keeps the dock with `data: { bottomBar: 'visible' }`. See [`LynxStackChr
 ```
 
 On glass, it's a circle in the same [glass group](/dolan/glass#groups) as the bar, so the two merge as they near each other. The `label` is what a screen reader says, since the button shows only its icon.
+
+### A menu from the action
+
+Give the action a [`<ui-menu>`](/dolan/menu) and it opens the menu instead of emitting `pressed`, as a toolbar button with a menu does on iOS. Write the menu outside the dock, with no `uiMenuTrigger` of its own: the action is its trigger.
+
+```angular-html
+<ui-dock>
+  <ui-dock-item route="/home" icon="home" label="Home" />
+  <ui-dock-item route="/pages" icon="file" label="Pages" />
+  <ui-dock-action icon="plus" label="New" [menu]="newMenu" />
+</ui-dock>
+
+<ui-menu #newMenu>
+  <ui-menu-item label="New page" icon="file" (pressed)="newPage()" />
+  <ui-menu-item label="New event" icon="calendar" (pressed)="newEvent()" />
+</ui-menu>
+```
+
+The menu grows out of the action as it would out of any trigger. On iOS 26 and later it takes the action's glass over, and a finger that touches the action down can slide onto an item and lift to choose it. On Android it's a Material 3 menu beside the floating action button.
+
+To have the action act at once on some screens and open the menu on others, bind `[menu]` to `undefined` where it acts:
+
+```angular-html
+<ui-dock-action
+  icon="plus"
+  label="New"
+  [menu]="onPages() ? undefined : newMenu"
+  (pressed)="newPage()"
+/>
+```
+
+Give an action a menu or a `route`, not both.
 
 ### Search
 
@@ -258,16 +290,17 @@ The icons and the glass follow the app's appearance, as the [theme](/dolan/themi
 
 ### UiDockAction
 
-| Input      | Type                    | Default     | Description                                                                                      |
-| ---------- | ----------------------- | ----------- | ------------------------------------------------------------------------------------------------ |
-| `icon`     | `IconName \| undefined` | `undefined` | The button's [Icon](/dolan/icon). Give this or `svg`.                                            |
-| `svg`      | `string \| undefined`   | `undefined` | SVG markup to draw instead, with `currentColor` in the button's icon color. Give this or `icon`. |
-| `label`    | `string`                | —           | Required. What the button does, for screen readers.                                              |
-| `route`, … | —                       | —           | `RouterLink`'s inputs and `routerLinkActiveOptions`, as on items.                                |
+| Input      | Type                    | Default     | Description                                                                                                                          |
+| ---------- | ----------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `icon`     | `IconName \| undefined` | `undefined` | The button's [Icon](/dolan/icon). Give this or `svg`.                                                                                |
+| `svg`      | `string \| undefined`   | `undefined` | SVG markup to draw instead, with `currentColor` in the button's icon color. Give this or `icon`.                                     |
+| `label`    | `string`                | —           | Required. What the button does, for screen readers.                                                                                  |
+| `menu`     | `UiMenu \| undefined`   | `undefined` | A [`<ui-menu>`](/dolan/menu) the button opens instead of emitting `pressed` (see [A menu from the action](#a-menu-from-the-action)). |
+| `route`, … | —                       | —           | `RouterLink`'s inputs and `routerLinkActiveOptions`, as on items.                                                                    |
 
-| Output    | Type   | Description         |
-| --------- | ------ | ------------------- |
-| `pressed` | `void` | Emits on every tap. |
+| Output    | Type   | Description                                     |
+| --------- | ------ | ----------------------------------------------- |
+| `pressed` | `void` | Emits on every tap of an action without a menu. |
 
 ### UiDockAccessory and UiDockScroll
 

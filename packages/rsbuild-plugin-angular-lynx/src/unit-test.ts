@@ -87,7 +87,6 @@ export type Esbuild = {
 export type EsbuildPlugin = {
   name: string;
   setup(build: {
-    initialOptions: { absWorkingDir?: string };
     onLoad(
       options: { filter: RegExp },
       callback: (args: {
@@ -245,10 +244,8 @@ export const createBackgroundRealmBuild = ({
       name: 'angular-lynx-background-realm',
       setup: (build) => {
         build.onEnd(async (result) => {
-          const workingDirectory =
-            build.initialOptions.absWorkingDir ?? process.cwd();
           if (result.outputFiles) {
-            tagSpecBundles(result.outputFiles, { root, workingDirectory });
+            tagSpecBundles(result.outputFiles, root);
           }
           for (const error of await buildRealm()) {
             result.warnings.push({
@@ -272,24 +269,23 @@ export const createBackgroundRealmBuild = ({
  * which a watch build compares to find the files that changed: the tags
  * change exactly when the file does.
  */
-const tagSpecBundles = (
-  files: readonly OutputFile[],
-  options: { root: string; workingDirectory: string },
-): void => {
+const tagSpecBundles = (files: readonly OutputFile[], root: string): void => {
   const byPath = new Map(files.map((file) => [file.path, file]));
   for (const file of files) {
     if (!/\.[cm]?js$/.test(file.path)) continue;
+    // Without its map, a bundle's calls can't be traced to their files.
     const mapFile = byPath.get(`${file.path}.map`);
-    const tagged = trackSourceMap(
-      file.text,
-      mapFile && (JSON.parse(mapFile.text) as SourceMapPayload),
-      (code) => transformCrossThreadBundle(code, file.path, options),
+    if (!mapFile) continue;
+    const map = JSON.parse(mapFile.text) as SourceMapPayload;
+    const tagged = trackSourceMap(file.text, map, (code) =>
+      transformCrossThreadBundle(code, file.path, { root, map }),
     );
     if (tagged.code === file.text) continue;
     file.contents = Buffer.from(tagged.code);
-    if (mapFile && tagged.map) {
-      mapFile.contents = Buffer.from(JSON.stringify(tagged.map));
-    }
+    // trackSourceMap gives back a map whenever it's given one.
+    mapFile.contents = Buffer.from(
+      JSON.stringify(tagged.map as SourceMapPayload),
+    );
   }
 };
 

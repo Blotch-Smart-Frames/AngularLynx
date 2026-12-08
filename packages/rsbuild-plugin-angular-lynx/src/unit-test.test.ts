@@ -300,12 +300,10 @@ export const fn = backgroundFn(() => 1);
    */
   const endBuild = async (
     plugin: EsbuildPlugin,
-    initialOptions: { absWorkingDir?: string },
     outputFiles?: { path: string; contents: Uint8Array; text: string }[],
   ) => {
     let end: ((result: any) => Promise<void>) | undefined;
     plugin.setup({
-      initialOptions,
       onLoad: () => {},
       onEnd: (callback) => {
         end = callback;
@@ -327,7 +325,7 @@ export const fn = backgroundFn(() => 1);
       outputPath,
     });
 
-    const result = await endBuild(realm.plugin, {});
+    const result = await endBuild(realm.plugin);
 
     expect(result.warnings).toEqual([
       {
@@ -337,48 +335,30 @@ export const fn = backgroundFn(() => 1);
     ]);
   });
 
-  it('tags a bundle without a source map, and leaves other files alone', async () => {
+  it('leaves a bundle without a source map alone, and the other files', async () => {
     const realm = createBackgroundRealmBuild({
       esbuild: esbuild as unknown as Esbuild,
       projectRoot: root,
       sourceRoot: file('src'),
       outputPath,
     });
-    const bundle = outputFile(
-      file('dist/spec.js'),
-      `import { backgroundFn } from "@blotch/angular-lynx";\n\n// src/app/counter.ts\nvar fn = backgroundFn(() => 1);\n`,
-    );
+    const code = `import { backgroundFn } from "@blotch/angular-lynx";\nvar fn = backgroundFn(() => 1);\n`;
+    const bundle = outputFile(file('dist/spec.js'), code);
     const styles = outputFile(file('dist/styles.css'), '.a {}');
+    // One with a map and nothing to tag.
     const plain = outputFile(file('dist/plain.js'), 'var a = 1;\n');
-
-    await endBuild(realm.plugin, { absWorkingDir: root }, [
-      bundle,
-      styles,
-      plain,
-    ]);
-
-    expect(bundle.text).toContain(
-      `backgroundFn(() => 1, ${JSON.stringify(id('src/app/counter.ts', 0))})`,
+    const plainMap = outputFile(
+      file('dist/plain.js.map'),
+      '{"version":3,"mappings":"","sources":[]}',
     );
+
+    await endBuild(realm.plugin, [bundle, styles, plain, plainMap]);
+
+    // Its calls can't be traced to their files, so they run where the
+    // spec's do.
+    expect(bundle.text).toBe(code);
     expect(styles.text).toBe('.a {}');
     expect(plain.text).toBe('var a = 1;\n');
-  });
-
-  it('reads esbuild’s paths from the current directory when the build names none', async () => {
-    const realm = createBackgroundRealmBuild({
-      esbuild: esbuild as unknown as Esbuild,
-      projectRoot: root,
-      sourceRoot: file('src'),
-      outputPath,
-    });
-    const bundle = outputFile(
-      file('dist/spec.js'),
-      `import { backgroundFn } from "@blotch/angular-lynx";\n\n// ${path.relative(process.cwd(), file('src/app/counter.ts'))}\nvar fn = backgroundFn(() => 1);\n`,
-    );
-
-    await endBuild(realm.plugin, {}, [bundle]);
-
-    expect(bundle.text).toContain(JSON.stringify(id('src/app/counter.ts', 0)));
   });
 });
 

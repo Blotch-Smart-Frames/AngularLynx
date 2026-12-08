@@ -231,7 +231,7 @@ const moveSegments = (
  * line's, the others from the file's) rather than from the segment before:
  * a column, or a column with a source, line and column, and maybe a name.
  */
-type Segment =
+export type Segment =
   | [number]
   | [number, number, number, number]
   | [number, number, number, number, number];
@@ -244,7 +244,7 @@ const BASE64 =
  * base64 VLQ, a value that never ends, or a segment with two or three
  * fields, which no map writes.
  */
-const decodeMappings = (mappings: string): Segment[][] => {
+export const decodeMappings = (mappings: string): Segment[][] => {
   // The source, line, column and name fields are each relative to the
   // last segment that had one, across lines.
   const state = [0, 0, 0, 0];
@@ -278,7 +278,7 @@ const decodeMappings = (mappings: string): Segment[][] => {
 /**
  * Each line's segments as a map's `mappings`.
  */
-const encodeMappings = (lines: Segment[][]): string => {
+export const encodeMappings = (lines: Segment[][]): string => {
   const state = [0, 0, 0, 0];
   // The lines after the last segment need no `;` of their own.
   let count = lines.length;

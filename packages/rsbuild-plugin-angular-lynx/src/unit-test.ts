@@ -175,6 +175,9 @@ export const createBackgroundRealmBuild = ({
    * Builds the script from the files as they are, and writes the manifest.
    */
   const buildRealm = async (): Promise<Message[]> => {
+    // An earlier build's manifest names that build's script: without one,
+    // the specs run background functions alongside them, as when this fails.
+    fs.rmSync(manifest, { force: true });
     libraryModules ??= findLibraryBackgroundModules(root);
     const modules = [
       ...libraryModules,
@@ -247,7 +250,13 @@ export const createBackgroundRealmBuild = ({
           if (result.outputFiles) {
             tagSpecBundles(result.outputFiles, root);
           }
-          for (const error of await buildRealm()) {
+          // Anything else that fails, such as writing the entry, is a warning
+          // too: a rejection here would fail Angular's build, and every spec
+          // with it, rather than leave them without the realm.
+          const errors = await buildRealm().catch((error: unknown) => [
+            { text: String(error) } as Message,
+          ]);
+          for (const error of errors) {
             result.warnings.push({
               text:
                 "The background thread's modules didn't build for ng test, " +

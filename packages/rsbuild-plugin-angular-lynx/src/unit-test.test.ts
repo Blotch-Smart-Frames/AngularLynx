@@ -360,6 +360,30 @@ export const fn = backgroundFn(() => 1);
     expect(styles.text).toBe('.a {}');
     expect(plain.text).toBe('var a = 1;\n');
   });
+
+  it('warns, rather than failing the specs, when the realm can’t be written, and leaves no earlier manifest', async () => {
+    const realm = createBackgroundRealmBuild({
+      esbuild: esbuild as unknown as Esbuild,
+      projectRoot: root,
+      sourceRoot: file('src'),
+      outputPath,
+    });
+    await endBuild(realm.plugin);
+    expect(fs.existsSync(realm.manifest)).toBe(true);
+    // The entry can't be written where a directory is.
+    fs.rmSync(path.join(outputPath, 'entry.js'));
+    fs.mkdirSync(path.join(outputPath, 'entry.js'));
+
+    const result = await endBuild(realm.plugin);
+
+    expect(result.warnings).toEqual([
+      {
+        text: expect.stringContaining('EISDIR'),
+        location: null,
+      },
+    ]);
+    expect(fs.existsSync(realm.manifest)).toBe(false);
+  });
 });
 
 describe('findAppBackgroundModules', () => {

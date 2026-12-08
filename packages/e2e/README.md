@@ -24,7 +24,7 @@ npm run e2e -- --help                  # Every option
 For `--ios`, install [Maestro](https://maestro.mobile.dev) at the version CI uses (`MAESTRO_VERSION` in `.github/workflows/e2e.yml`):
 
 ```sh
-curl -fsSL https://get.maestro.mobile.dev | MAESTRO_VERSION=2.10.0 bash
+curl -fsSL https://get.maestro.mobile.dev | MAESTRO_VERSION=2.13.0 bash
 ```
 
 The iOS run creates and reuses its own simulator, "AngularLynx E2E", so your own simulators stay untouched. To rerun only the native checks against an app you kept with `--keep`:

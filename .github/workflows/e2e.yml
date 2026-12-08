@@ -64,7 +64,7 @@ permissions:
 env:
   NG_BUILD_MAX_WORKERS: 2
   # Read by Maestro's install script, and part of the Maestro cache key.
-  MAESTRO_VERSION: 2.10.0
+  MAESTRO_VERSION: 2.13.0
 
 # Every job has a timeout-minutes well above its slowest recent run, so a
 # hang fails it rather than running for GitHub's default of six hours (one

@@ -6,7 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as processModule from '../process.ts';
 import { runAllowFailure, type RunResult } from '../process.ts';
-import { FLOWS, type Flow, type FlowRunOptions, runFlows } from './maestro.ts';
+import {
+  FLOWS,
+  type Flow,
+  type FlowRunOptions,
+  lostDevice,
+  runFlows,
+} from './maestro.ts';
 
 // runFlows starts Maestro through runAllowFailure. Each test answers its
 // sessions in turn, as Maestro would have printed them, so no simulator or
@@ -614,5 +620,98 @@ describe('runFlows after a device fault', () => {
     expect(outcomes.get(webview)).toEqual({ status: 'passed' });
     expect(outcomes.get(http)).toEqual({ status: 'passed' });
     expect(recover).toHaveBeenCalledOnce();
+  });
+
+  describe("when Maestro's Android device server dies", () => {
+    const named = (file: string) => FLOWS.find((flow) => flow.file === file)!;
+    const geolocation = named('geolocation.yaml');
+    const motion = named('motion.yaml');
+    const region = named('region.yaml');
+    const shareTarget = named('share-target.yaml');
+    const ran = [geolocation, motion, region, shareTarget];
+
+    /**
+     * The session on #1243's run 47588544485 (issue #1254), cut down to four
+     * flows: the device server died in geolocation.yaml, adb had the emulator
+     * offline for motion.yaml's commands, region.yaml's report names the
+     * server again, and share-target.yaml reached the emulator after it came
+     * back, on a screen the earlier flows left behind.
+     */
+    const died = async (): Promise<RunResult> => {
+      const folder = path.join(outputDir, '2026-12-06_004805');
+      const offline = {
+        status: 'FAILED',
+        error: {
+          message:
+            'Command failed (host:transport:emulator-5554): device offline',
+        },
+      };
+      for (const flow of ran) {
+        const name = path.basename(flow.file, '.yaml');
+        mkdirSync(path.join(folder, name), { recursive: true });
+        writeFileSync(
+          path.join(folder, name, 'commands.json'),
+          JSON.stringify(
+            flow === motion
+              ? [{ command: { launchAppCommand: {} }, metadata: offline }]
+              : [],
+          ),
+        );
+      }
+      const failures: [Flow, string][] = [
+        [
+          geolocation,
+          "maestro.android.DeviceServerDiedException: Device server died during 'viewHierarchy' on emulator-5554 (568ms since last byte, connection age 152218ms): StatusRuntimeException: UNAVAILABLE",
+        ],
+        [motion, 'Unknown error'],
+        [
+          region,
+          "maestro.android.DeviceServerDiedException: Device server died during 'setLocation' on emulator-5554 (10ms since last byte, connection age 153237ms): StatusRuntimeException: UNAVAILABLE",
+        ],
+        [shareTarget, 'Element not found: Text matching regex: Share'],
+      ];
+      writeFileSync(
+        path.join(outputDir, 'report-1.xml'),
+        `<testsuites><testsuite>${failures
+          .map(([flow, message]) => {
+            const name = path.basename(flow.file, '.yaml');
+            return `<testcase id="${name}" name="${name}"><failure>${message}</failure></testcase>`;
+          })
+          .join('')}</testsuite></testsuites>`,
+      );
+      return {
+        code: 1,
+        output: [
+          '[Failed] geolocation (6s)',
+          '[Failed] motion (61ms)',
+          '[Failed] region (473ms)',
+          '[Failed] share-target (21s) (Element not found: Text matching regex: Share)',
+        ].join('\n'),
+      };
+    };
+
+    it('runs every flow that failed in that session again once the emulator is back', async () => {
+      maestro
+        .mockImplementationOnce(died)
+        .mockResolvedValueOnce(passed(...ran));
+
+      const outcomes = await runFlows(ran, options);
+
+      for (const flow of ran) {
+        expect(outcomes.get(flow)).toEqual({ status: 'passed' });
+      }
+      expect(recover).toHaveBeenCalledOnce();
+      expect(sessions()).toEqual([
+        ['geolocation.yaml', 'motion.yaml', 'region.yaml', 'share-target.yaml'],
+        ['geolocation.yaml', 'motion.yaml', 'region.yaml', 'share-target.yaml'],
+      ]);
+    });
+
+    it('takes a command adb failed with the emulator offline for a lost device', async () => {
+      await died();
+
+      expect(lostDevice(outputDir, motion)).toBe(true);
+      expect(lostDevice(outputDir, shareTarget)).toBe(false);
+    });
   });
 });

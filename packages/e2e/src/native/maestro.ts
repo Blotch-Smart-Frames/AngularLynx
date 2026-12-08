@@ -1369,7 +1369,8 @@ export type FlowRunOptions = {
    * Brings the device back after Maestro lost it (see
    * {@link DEVICE_LOST_RETRIES}), or after a device fault that lasts until
    * it restarts (see {@link DeviceFault}), before the flows that failed run
-   * again. The iOS Simulator restarts.
+   * again. The iOS Simulator restarts. The Android emulator comes back by
+   * itself, so Android waits for adb to see it again.
    */
   readonly recover?: () => Promise<void>;
   /**
@@ -1504,8 +1505,19 @@ const DEVICE_FAULT_RETRIES = 1;
  * failed without reaching the app. Maestro prints no reason for these on its
  * result lines, only in the JUnit report, and sometimes only in the flow's
  * commands (see {@link lostDevice}).
+ *
+ * Android's counterpart is its device server dying. On #1243's run
+ * 47588544485 (issue #1254) it died during geolocation.yaml's
+ * `viewHierarchy`: "maestro.android.DeviceServerDiedException: Device server
+ * died during 'viewHierarchy' on emulator-5554 …". adb then had the emulator
+ * offline for a moment, so the next 19 flows failed in milliseconds, their
+ * commands failing with "Command failed (host:transport:emulator-5554):
+ * device offline" and the report saying only "Unknown error". The emulator
+ * came back by itself: the last two flows reached it, and Lynx Explorer's
+ * flows passed on it in a new session straight after.
  */
-const DEVICE_LOST = /DeviceUnreachableException|Device became unreachable/;
+const DEVICE_LOST =
+  /DeviceUnreachableException|Device became unreachable|DeviceServerDiedException|\bdevice offline\b/;
 
 /**
  * How many times the flows that failed in a session where Maestro lost the

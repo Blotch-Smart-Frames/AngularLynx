@@ -110,9 +110,12 @@ export const runOnAndroidEmulator = async ({
     '-d',
     `file://${photo}`,
   ]);
-  for (const reversed of new Set([port, HTTP_DATA.port])) {
-    await adb(['reverse', `tcp:${reversed}`, `tcp:${reversed}`]);
-  }
+  const reversePorts = async () => {
+    for (const reversed of new Set([port, HTTP_DATA.port])) {
+      await adb(['reverse', `tcp:${reversed}`, `tcp:${reversed}`]);
+    }
+  };
+  await reversePorts();
   await adb(['logcat', '-c']);
   const logcat = start('adb', ['logcat', '-v', 'time'], {
     cwd: process.cwd(),
@@ -161,6 +164,15 @@ export const runOnAndroidEmulator = async ({
       outputDir: path.join(artifactsDir, `android-${host.kind}`),
       logFile,
       screenshot,
+      // After Maestro lost the emulator (issue #1254), which went offline to
+      // adb with Maestro's device server, and came back by itself. The next
+      // Maestro session starts a new device server. adb's reverse ports live
+      // in the emulator's adb daemon, which an offline emulator can have
+      // restarted without them, so they're set again.
+      recover: async () => {
+        await adb(['wait-for-device']);
+        await reversePorts();
+      },
     });
     for (const [flow, outcome] of outcomes) {
       const failure = judgeFlow(flow, 'android', outcome);

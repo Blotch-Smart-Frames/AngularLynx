@@ -95,29 +95,79 @@ const resolveNested = (selectors: string[], parents: string[]): string[] =>
 
 /**
  * Replaces every `@layer` block with its contents and drops `@layer`
- * statements.
+ * statements, putting the rules in the order the cascade applies them.
  *
  * Lynx ignores a rule inside `@layer`, on native and on the web, so none of
- * Tailwind 4's CSS would apply. Tailwind writes its layers in cascade order
- * (theme, base, components, utilities), so keeping the source order keeps
- * the cascade between them.
+ * Tailwind 4's CSS would apply. Lynx's cascade is by order alone, so the
+ * unwrapped rules go in the order the layers would apply them: each layer's
+ * blocks together, in the order the layers were first named (a statement
+ * such as `@layer theme, base, components, utilities;`, or a block), and the
+ * rules in no layer last, since those win over every layer. Layers nested in
+ * a layer are ordered the same way inside it. That's also the order Lightning
+ * CSS writes them in, which `ng build` gets from Tailwind's minifier. Under
+ * `ng serve` Tailwind doesn't minify, so the blocks arrive in the order the
+ * stylesheet imports them: a theme's `@layer base` imported after Tailwind's
+ * utilities would otherwise come after them and win (#1286). A dotted name
+ * (`@layer base.reset`) is ordered as a layer of its own; Tailwind writes
+ * none.
  */
 export const unwrapLayers = (container: Container): void => {
-  container.each((node) => {
+  // Each layer's blocks, merged into its first, by name, in the order the
+  // layers were first named. An anonymous block is a layer of its own.
+  const layers = new Map<string | AtRule, AtRule | undefined>();
+  const outsideLayers: ChildNode[] = [];
+  for (const node of childrenOf(container)) {
     if (node.type !== 'atrule') {
-      return;
+      outsideLayers.push(node);
+      continue;
     }
-    if (node.name.toLowerCase() === 'layer') {
+    if (node.name.toLowerCase() !== 'layer') {
       if (node.nodes) {
         unwrapLayers(node);
-        node.replaceWith(node.nodes);
-      } else {
-        node.remove();
       }
-    } else if (node.nodes) {
-      unwrapLayers(node);
+      // @charset and @import stay first, where they must be.
+      if (!/^(charset|import)$/i.test(node.name)) {
+        outsideLayers.push(node);
+      }
+      continue;
     }
+    const name = node.params.trim();
+    if (!node.nodes) {
+      for (const declared of name.split(',').map((part) => part.trim())) {
+        if (!layers.has(declared)) {
+          layers.set(declared, undefined);
+        }
+      }
+      node.remove();
+      continue;
+    }
+    const first = name === '' ? undefined : layers.get(name);
+    if (first) {
+      first.append(node.nodes.slice());
+      node.remove();
+    } else {
+      layers.set(name === '' ? node : name, node);
+    }
+  }
+  for (const block of layers.values()) {
+    if (block) {
+      unwrapLayers(block);
+      container.append(childrenOf(block));
+      block.remove();
+    }
+  }
+  container.append(outsideLayers);
+};
+
+/**
+ * A container's children, as a list that moving them out of it leaves whole.
+ */
+const childrenOf = (container: Container): ChildNode[] => {
+  const children: ChildNode[] = [];
+  container.each((child) => {
+    children.push(child);
   });
+  return children;
 };
 
 /**

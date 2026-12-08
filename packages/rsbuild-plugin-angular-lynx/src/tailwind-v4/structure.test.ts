@@ -122,6 +122,68 @@ describe('unwrapLayers', () => {
       ),
     );
   });
+
+  // The order Lightning CSS writes them in, which ng build gets from
+  // Tailwind's minifier, and the order of the cascade: a later layer wins
+  // over an earlier one, and a rule in no layer over every layer (#1286).
+  it('puts the layers in the order they were declared, and rules in no layer after them', () => {
+    expect(
+      run(
+        '@layer theme, base, components, utilities; .plain { color: red; } @layer utilities { .u { color: blue; } } @layer base { .b { color: gray; } } @layer theme { :root { --x: 1; } } @layer base { .b2 { color: black; } }',
+        unwrapLayers,
+      ),
+    ).toBe(
+      normalize(
+        ':root { --x: 1; } .b { color: gray; } .b2 { color: black; } .u { color: blue; } .plain { color: red; }',
+      ),
+    );
+  });
+
+  it('keeps a layer where it was first named when a later statement names it again', () => {
+    expect(
+      run(
+        '@layer a, b; @layer b, a; @layer b { .b { color: gray; } } @layer a { .a { color: red; } }',
+        unwrapLayers,
+      ),
+    ).toBe(normalize('.a { color: red; } .b { color: gray; }'));
+  });
+
+  it('orders the layers by their first block when no statement declares them', () => {
+    expect(
+      run(
+        '@layer b { .b { color: gray; } } @layer a { .a { color: red; } } @layer b { .b2 { color: blue; } }',
+        unwrapLayers,
+      ),
+    ).toBe(
+      normalize('.b { color: gray; } .b2 { color: blue; } .a { color: red; }'),
+    );
+  });
+
+  it('orders the layers nested in a layer the same way', () => {
+    expect(
+      run(
+        '@layer a { .plain { color: red; } @layer y { .y { color: blue; } } @layer x { .x { color: gray; } } }',
+        unwrapLayers,
+      ),
+    ).toBe(
+      normalize(
+        '.y { color: blue; } .x { color: gray; } .plain { color: red; }',
+      ),
+    );
+  });
+
+  it('keeps each anonymous layer as a layer of its own', () => {
+    expect(
+      run(
+        '@layer { .first { color: red; } } @layer a { .a { color: blue; } } @layer { .second { color: gray; } }',
+        unwrapLayers,
+      ),
+    ).toBe(
+      normalize(
+        '.first { color: red; } .a { color: blue; } .second { color: gray; }',
+      ),
+    );
+  });
 });
 
 describe('takePropertyRegistrations', () => {

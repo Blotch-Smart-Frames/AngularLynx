@@ -65,6 +65,23 @@ describe('tailwindForLynx', () => {
     );
   });
 
+  // Issue #1286: under ng serve, Tailwind doesn't run Lightning CSS, so the
+  // layers arrive in the order the stylesheet imports them. The registry's
+  // theme gives bordered elements a color in the base layer after the
+  // utilities' import, and a utility must still win over it, as in ng build.
+  it('puts a base rule imported after the utilities before them, as the cascade does', async () => {
+    const root = await compile(
+      `${STYLESHEET}\n@layer base { .bg-red-500 { background-color: gray; } }`,
+    );
+
+    expect(declarationsOf(root, '.bg-red-500').slice(-1)[0]).toMatch(
+      /^background-color: (?!gray)/,
+    );
+    expect(declarationsOf(root, '.bg-red-500')[0]).toBe(
+      'background-color: gray',
+    );
+  });
+
   it('rewrites the utilities into CSS with the same meaning', async () => {
     const root = await compile(STYLESHEET);
 

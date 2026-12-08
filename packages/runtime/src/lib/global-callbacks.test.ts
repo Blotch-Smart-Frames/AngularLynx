@@ -620,7 +620,10 @@ describe('global-callbacks', () => {
      * getJSContext() delivers to the background thread's getCoreContext(),
      * and back.
      */
-    const loadInEnvironment = async () => {
+    const loadInEnvironment = async (backgroundRealm?: {
+      owns(id: string): boolean;
+      call(data: string): void;
+    }) => {
       const main = makeFakeJSContext();
       const background = makeFakeJSContext();
       main.ctx.dispatchEvent = (event) =>
@@ -631,6 +634,7 @@ describe('global-callbacks', () => {
         backgroundThread: {
           globalThis: { lynx: { getCoreContext: () => background.ctx } },
         },
+        backgroundRealm,
       });
       await load({ mainThread: true, lynx: { getJSContext: () => main.ctx } });
       return { main, background };
@@ -646,6 +650,39 @@ describe('global-callbacks', () => {
       expect(Object.keys(background.listeners)).toContain(
         'Lynx.Worklet.runOnBackground',
       );
+    });
+
+    // ng test's background realm, which loads the app's background modules
+    // with only the background thread's globals (issue #1276).
+    it('hands the background realm the calls to its functions, and runs the others here', async () => {
+      const calls: string[] = [];
+      const { background } = await loadInEnvironment({
+        owns: (id) => id.startsWith('realm:'),
+        call: (data) => {
+          calls.push(data);
+          const { resolveId } = JSON.parse(data);
+          // The realm answers on the background thread, as a device does.
+          background.ctx.dispatchEvent({
+            type: 'Lynx.Worklet.BgFunctionCallRet',
+            data: JSON.stringify({ resolveId, returnValue: 'from the realm' }),
+          });
+        },
+      });
+      globalThis.registerWorklet('background', 'realm:0', () => 'from here');
+      globalThis.registerWorklet('background', 'spec', () => 'from here');
+
+      await expect(
+        (globalThis as any).runOnBackground({ _wkltId: 'realm:0' }, 1),
+      ).resolves.toBe('from the realm');
+      await expect(
+        (globalThis as any).runOnBackground({ _wkltId: 'spec' }),
+      ).resolves.toBe('from here');
+      expect(calls.map((data) => JSON.parse(data))).toEqual([
+        expect.objectContaining({
+          worklet: { _wkltId: 'realm:0' },
+          params: [1],
+        }),
+      ]);
     });
 
     it('listens on each context once', async () => {
@@ -732,6 +769,27 @@ describe('global-callbacks', () => {
         resolveId: 3,
         returnValue: 'bg-result',
       });
+    });
+
+    it("runs the call itself in an app's bundle, which never runs in ng test's background realm", async () => {
+      vi.stubGlobal('__LYNX_TESTING_ENV__', false);
+      const fake = makeFakeJSContext();
+      await load({
+        mainThread: false,
+        lynx: { getCoreContext: () => fake.ctx },
+      });
+      const worklet = vi.fn().mockReturnValue('bg-result');
+      globalThis.registerWorklet('background', 'bg-fn', worklet);
+
+      fake.listeners['Lynx.Worklet.runOnBackground']({
+        data: JSON.stringify({
+          worklet: { _wkltId: 'bg-fn' },
+          params: ['a'],
+          resolveId: 4,
+        }),
+      });
+
+      expect(worklet).toHaveBeenCalledWith('a');
     });
 
     it('captures a thrown worklet error in the runOnBackground reply', async () => {

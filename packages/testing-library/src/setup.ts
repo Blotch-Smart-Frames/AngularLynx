@@ -48,6 +48,10 @@ import { installTrackingModule } from './tracking.js';
 import { installWifiModule } from './wifi.js';
 import { installGeolocationModule } from './geolocation.js';
 import { installMotionModule } from './motion.js';
+import {
+  type BackgroundRealm,
+  backgroundRealmFromBuilder,
+} from './background-realm.js';
 
 // ─── CSS fetch intercept ─────────────────────────────────────────────────────
 
@@ -260,6 +264,13 @@ let mainThreadOnly: Map<string, unknown> | undefined;
 let resetting = false;
 
 class AngularLynxTestingEnv extends LynxTestingEnv {
+  /**
+   * The realm `ng test` loads the app's background modules in, which answers
+   * the calls to their functions (see background-realm.ts). The runtime reads
+   * it from here.
+   */
+  backgroundRealm: BackgroundRealm | undefined;
+
   override switchToMainThread(): void {
     keepWritesOffWindow(Object.getOwnPropertyNames(this.mainThread.globalThis));
     super.switchToMainThread();
@@ -311,6 +322,7 @@ const lynxTestingEnv = new AngularLynxTestingEnv({
   window: globalThis.window as any,
 });
 (globalThis as any).lynxTestingEnv = lynxTestingEnv;
+lynxTestingEnv.backgroundRealm = backgroundRealmFromBuilder(lynxTestingEnv);
 // Expose Node so @testing-library/dom detects element types correctly.
 (globalThis as any).Node = globalThis.window.Node;
 

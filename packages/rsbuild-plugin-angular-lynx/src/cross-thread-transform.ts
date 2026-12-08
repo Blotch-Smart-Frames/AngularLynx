@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import * as ts from 'typescript';
-import { applyEdits, type Edit } from './source-map-edits.js';
+import {
+  applyEdits,
+  decodeMappings,
+  type Edit,
+  type SourceMapPayload,
+} from './source-map-edits.js';
 
 const RUNTIME_MODULE = '@blotch/angular-lynx';
 
@@ -82,10 +88,7 @@ export const findModuleLevelCalls = (
   code: string,
   filename: string,
 ): Array<ts.CallExpression | ts.NewExpression> => {
-  if (
-    !code.includes(RUNTIME_MODULE) ||
-    (!code.includes('backgroundFn') && !code.includes('MainThreadRef'))
-  ) {
+  if (!mayCallRuntime(code)) {
     return [];
   }
 
@@ -99,13 +102,7 @@ export const findModuleLevelCalls = (
   const calls: Array<ts.CallExpression | ts.NewExpression> = [];
 
   const visit = (node: ts.Node, topLevel: boolean): void => {
-    if (
-      topLevel &&
-      ((ts.isCallExpression(node) &&
-        isRuntimeReference(node.expression, runtime, TAGGED_CALLS)) ||
-        (ts.isNewExpression(node) &&
-          isRuntimeReference(node.expression, runtime, TAGGED_CLASSES)))
-    ) {
+    if (topLevel && isTaggedCall(node, runtime)) {
       calls.push(node);
     }
     const childTopLevel =
@@ -115,6 +112,167 @@ export const findModuleLevelCalls = (
   visit(sourceFile, true);
   return calls;
 };
+
+/**
+ * Gives the calls in a bundle of Angular's unit-test build (an esbuild bundle
+ * of a spec and the app's files it imports) the IDs
+ * {@link transformCrossThread} gives them in their files.
+ *
+ * `ng test` also loads the modules the background thread loads in a realm of
+ * their own, compiled from the files with {@link transformCrossThread} (the
+ * unit-test builder in @blotch/angular-lynx-build, and the testing library's
+ * background realm). A spec's handle reaches that realm's copy of a function
+ * by its ID, so a call in the spec's bundle needs the ID its file gives it:
+ * the file's key and the call's place among the file's module-level calls.
+ *
+ * The bundle's source map says where each call came from. Its place is
+ * counted in that file as it is on disk, not in the bundle: esbuild drops
+ * code it can tell never runs, such as `false && backgroundFn(…)`, which the
+ * file still counts. A call the map doesn't place at the start of one of its
+ * file's module-level calls, such as one in a function, gets no ID, and runs
+ * where the spec's do.
+ *
+ * @param code - The bundle's JavaScript.
+ * @param filename - The bundle's path, which the map's sources are relative to.
+ * @param options.root - The directory the file keys are relative to, as for
+ *   {@link transformCrossThread}.
+ * @param options.map - The bundle's source map. Without one, nothing is
+ *   tagged.
+ * @returns The tagged bundle, or `code` itself when nothing applies.
+ */
+export const transformCrossThreadBundle = (
+  code: string,
+  filename: string,
+  options: { root: string; map: SourceMapPayload | undefined },
+): string => {
+  const { map } = options;
+  if (!map || !mayCallRuntime(code)) {
+    return code;
+  }
+  let lines: ReturnType<typeof decodeMappings>;
+  try {
+    lines = decodeMappings(map.mappings);
+  } catch {
+    return code;
+  }
+  const sourceFile = ts.createSourceFile(
+    filename,
+    code,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const runtime = runtimeBindings(sourceFile);
+  const files = new Map<number, SourceCalls | undefined>();
+  const sourceCalls = (index: number): SourceCalls | undefined => {
+    if (!files.has(index)) {
+      files.set(index, readSourceCalls(map, index, filename));
+    }
+    return files.get(index);
+  };
+  const edits: Edit[] = [];
+
+  const visit = (node: ts.Node): void => {
+    if (isTaggedCall(node, runtime)) {
+      const id = sourceId(node, sourceFile, lines, sourceCalls, options.root);
+      const edit = id === undefined ? undefined : tagEdit(node, id, code);
+      if (edit) edits.push(edit);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return applyEdits(code, edits);
+};
+
+/**
+ * A source file's module-level calls, as {@link findModuleLevelCalls} finds
+ * them, with where each starts and where its callee ends.
+ */
+type SourceCalls = {
+  file: string;
+  calls: { start: number; calleeEnd: number }[];
+  lineStarts: readonly number[];
+};
+
+/**
+ * The module-level calls of the map's source `index`, read from the file on
+ * disk, as the realm's build reads it; undefined for a source that isn't a
+ * file, such as Angular's generated modules, or one that can't be read.
+ */
+const readSourceCalls = (
+  map: SourceMapPayload,
+  index: number,
+  bundle: string,
+): SourceCalls | undefined => {
+  const source = map.sources?.[index];
+  if (source === undefined || /^[\w-]{2,}:/.test(source)) return undefined;
+  let file = path.resolve(path.dirname(bundle), map.sourceRoot ?? '', source);
+  let text: string;
+  try {
+    // The real path, as the realm's build resolves it to.
+    file = fs.realpathSync(file);
+    text = fs.readFileSync(file, 'utf8');
+  } catch {
+    return undefined;
+  }
+  const calls = findModuleLevelCalls(text, file);
+  return {
+    file,
+    calls: calls.map((call) => ({
+      start: call.getStart(),
+      calleeEnd: call.expression.getEnd(),
+    })),
+    lineStarts: calls[0]?.getSourceFile().getLineStarts() ?? [],
+  };
+};
+
+/**
+ * The ID of the module-level call the map places `node` at, if it places it
+ * at one: from the start of the call to the end of its callee, so a
+ * `new MainThreadRef()` mapped at `new` or at the class matches.
+ */
+const sourceId = (
+  node: ts.CallExpression | ts.NewExpression,
+  sourceFile: ts.SourceFile,
+  lines: ReturnType<typeof decodeMappings>,
+  sourceCalls: (index: number) => SourceCalls | undefined,
+  root: string,
+): string | undefined => {
+  const { line, character } = sourceFile.getLineAndCharacterOfPosition(
+    node.expression.getStart(),
+  );
+  const segment = lines[line]?.find((each) => each[0] === character);
+  if (segment === undefined || segment.length === 1) return undefined;
+  const source = sourceCalls(segment[1]);
+  const lineStart = source?.lineStarts[segment[2]];
+  if (source === undefined || lineStart === undefined) return undefined;
+  const position = lineStart + segment[3];
+  const index = source.calls.findIndex(
+    (call) => call.start <= position && position < call.calleeEnd,
+  );
+  if (index === -1) return undefined;
+  return JSON.stringify(`${keyForFile(source.file, root)}:${index}`);
+};
+
+/**
+ * Whether `code` can call the runtime's tagged functions at all: a quick
+ * check before parsing it.
+ */
+const mayCallRuntime = (code: string): boolean =>
+  code.includes(RUNTIME_MODULE) &&
+  // MainThreadRef also finds createMainThreadRef.
+  (code.includes('backgroundFn') || code.includes('MainThreadRef'));
+
+/**
+ * Whether `node` calls one of the runtime's tagged functions or classes.
+ */
+const isTaggedCall = (
+  node: ts.Node,
+  runtime: RuntimeBindings,
+): node is ts.CallExpression | ts.NewExpression =>
+  (ts.isCallExpression(node) &&
+    isRuntimeReference(node.expression, runtime, TAGGED_CALLS)) ||
+  (ts.isNewExpression(node) &&
+    isRuntimeReference(node.expression, runtime, TAGGED_CLASSES));
 
 /**
  * The edit that inserts `id` after the call's arguments, or after an

@@ -320,6 +320,17 @@ const addTestingAndRunTests = async (
     "`ng test` didn't run and pass all three tests (src/app/app.spec.ts, src/app/hello/hello.spec.ts and src/app/greeting/greeting.test.ts).",
   );
   console.log("✓ the generated components' tests pass under `ng test`");
+  // The builder compiles the background thread's files for the specs' background
+  // functions with the published packages (issue #1276). It only warns when
+  // it can't, and the specs still pass, so the warning is what shows a
+  // packaging bug, such as the rsbuild plugin's `./unit-test` export missing.
+  check(
+    !/background thread's modules didn't build|couldn't set up the background thread's realm/.test(
+      stripAnsi(testOutput),
+    ),
+    "`ng test` couldn't build the background thread's realm for the specs.",
+  );
+  console.log('✓ `ng test` builds the background realm');
 };
 
 /**

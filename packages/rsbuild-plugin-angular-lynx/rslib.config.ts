@@ -22,6 +22,9 @@ export default defineConfig({
       // polyfills (see src/intl/apply-intl.ts).
       'intl-runtime': './src/intl/runtime.ts',
       index: './src/index.ts',
+      // What the unit-test builder in @blotch/angular-lynx-build adds to
+      // Angular's test build for the testing library's background realm.
+      'unit-test': './src/unit-test.ts',
       // The logic of the hot update clients, which entry.ts adds to apps'
       // development bundles (see src/client/). Their wiring is copied below.
       'client/background-hot-updates': './src/client/background-hot-updates.ts',

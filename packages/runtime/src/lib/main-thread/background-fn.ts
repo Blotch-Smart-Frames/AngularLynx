@@ -48,7 +48,10 @@ export const backgroundFn = <TArgs extends unknown[], TReturn>(
   // The testing library's environment emulates both threads in one realm, and
   // a spec's modules load once, on its main thread, so the function is
   // registered there too: the environment's background thread shares the
-  // registry, and answers runOnBackground() from it (issue #467).
+  // registry, and answers runOnBackground() from it (issue #467). Under
+  // `ng test`, a module the background thread loads also loads in a realm of
+  // its own, which answers for its functions instead (issue #1276); this copy
+  // answers for the rest, such as a spec's own.
   if (!__MAIN_THREAD__ || (MAY_BE_TESTING && testingEnvironment())) {
     globalThis.registerWorklet('background', workletId, fn);
   }

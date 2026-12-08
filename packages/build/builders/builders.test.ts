@@ -38,8 +38,11 @@ import {
 import unitTestSchema from './unit-test/schema.json';
 import {
   type AngularBuildModule,
+  type BackgroundRealmBuild,
+  createBackgroundRealmBuild,
   hasTestingLibrary,
   runUnitTest,
+  type UnitTestBuilderDeps,
 } from './unit-test/index';
 
 let root: string;
@@ -110,7 +113,7 @@ const fakeContext = (
     })),
     reportStatus: vi.fn(),
     addTeardown: (teardown: () => unknown) => teardowns.push(teardown),
-    logger: { info: vi.fn() },
+    logger: { info: vi.fn(), warn: vi.fn() },
   };
   return {
     context: context as unknown as BuilderContext,
@@ -1202,14 +1205,21 @@ describe('unit-test builder', () => {
     const calls: {
       options: Record<string, unknown>;
       context: BuilderContext;
+      extensions: Parameters<AngularBuildModule['executeUnitTestBuilder']>[2];
     }[] = [];
     const angularBuild: AngularBuildModule = {
-      executeUnitTestBuilder: async function* (options, context) {
-        calls.push({ options: options as never, context });
+      executeUnitTestBuilder: async function* (options, context, extensions) {
+        calls.push({ options: options as never, context, extensions });
         yield { success: true };
       },
     };
     return { angularBuild, calls };
+  };
+
+  /** The background realm's build, as the builder makes it for the run. */
+  const REALM: BackgroundRealmBuild = {
+    manifest: '/app/node_modules/.cache/realm/manifest.json',
+    plugin: { name: 'angular-lynx-background-realm', setup: () => {} },
   };
 
   /**
@@ -1224,6 +1234,10 @@ describe('unit-test builder', () => {
       testingLibrary = false,
       configured = {} as Record<string, unknown>,
       appPolyfills = undefined as string[] | undefined,
+      metadata = { root: '' } as Record<string, unknown>,
+      createRealm = vi.fn<UnitTestBuilderDeps['createBackgroundRealmBuild']>(
+        async () => REALM,
+      ),
     } = {},
   ) => {
     const { angularBuild, calls } = fakeAngularBuild();
@@ -1240,13 +1254,15 @@ describe('unit-test builder', () => {
       'my-app:test': configured,
     });
     ctx.raw.target = { project: 'my-app', target: 'test' };
+    ctx.raw.getProjectMetadata = vi.fn(async () => metadata);
     const result = await firstOutput(
       runUnitTest(options as never, ctx.context, {
         importAngularBuild: async () => angularBuild,
         hasTestingLibrary: () => testingLibrary,
+        createBackgroundRealmBuild: createRealm,
       }),
     );
-    return { ...ctx, result, ...calls[0]! };
+    return { ...ctx, result, createRealm, ...calls[0]! };
   };
 
   const buildTarget = {
@@ -1402,6 +1418,95 @@ describe('unit-test builder', () => {
     });
   });
 
+  // The realm the testing library runs the background thread's modules in
+  // (issue #1276).
+  describe('the background realm', () => {
+    afterEach(() => {
+      delete process.env['ANGULAR_LYNX_BACKGROUND_REALM'];
+    });
+
+    it('builds it with the testing library, and names it to the specs', async () => {
+      const { createRealm, extensions } = await test(
+        {},
+        { testingLibrary: true },
+      );
+      expect(createRealm).toHaveBeenCalledWith({
+        projectRoot: root,
+        sourceRoot: path.join(root, 'src'),
+        outputPath: path.join(
+          root,
+          'node_modules/.cache/angular-lynx/background-realm/my-app',
+        ),
+      });
+      expect(extensions).toEqual({ codePlugins: [REALM.plugin] });
+      expect(process.env['ANGULAR_LYNX_BACKGROUND_REALM']).toBe(REALM.manifest);
+    });
+
+    it("finds the app's files in the project's source root", async () => {
+      const { createRealm } = await test(
+        {},
+        {
+          testingLibrary: true,
+          metadata: { root: 'projects/app', sourceRoot: 'projects/app/lib' },
+        },
+      );
+      expect(createRealm).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectRoot: path.join(root, 'projects/app'),
+          sourceRoot: path.join(root, 'projects/app/lib'),
+        }),
+      );
+    });
+
+    it('takes the source root from a project without a root', async () => {
+      const { createRealm } = await test(
+        {},
+        { testingLibrary: true, metadata: {} },
+      );
+      expect(createRealm).toHaveBeenCalledWith(
+        expect.objectContaining({ sourceRoot: path.join(root, 'src') }),
+      );
+    });
+
+    it('builds none without the testing library', async () => {
+      const { createRealm, extensions } = await test();
+      expect(createRealm).not.toHaveBeenCalled();
+      expect(extensions).toBeUndefined();
+      expect(process.env['ANGULAR_LYNX_BACKGROUND_REALM']).toBeUndefined();
+    });
+
+    it('runs the specs without it, and says why, when it can’t be set up', async () => {
+      for (const failure of [new Error('no esbuild'), 'no esbuild']) {
+        const { result, extensions, raw } = await test(
+          {},
+          {
+            testingLibrary: true,
+            createRealm: vi.fn(async () => {
+              throw failure;
+            }),
+          },
+        );
+        expect(result).toEqual({ success: true });
+        expect(extensions).toBeUndefined();
+        expect(raw.logger.warn).toHaveBeenCalledWith(
+          expect.stringContaining('no esbuild'),
+        );
+      }
+    });
+
+    it("builds it with the esbuild of the project's @angular/build", async () => {
+      // This repository's own, which has @angular/build.
+      const projectRoot = path.resolve(import.meta.dirname, '../../..');
+      const realm = await createBackgroundRealmBuild({
+        projectRoot,
+        sourceRoot: path.join(root, 'src'),
+        outputPath: path.join(root, 'realm'),
+      });
+      expect(realm.manifest).toBe(path.join(root, 'realm', 'manifest.json'));
+      expect(realm.plugin.name).toBe('angular-lynx-background-realm');
+    });
+  });
+
   it('reports a project without @angular/build', async () => {
     const result = await firstOutput(
       runUnitTest({}, fakeContext().context, {
@@ -1409,6 +1514,7 @@ describe('unit-test builder', () => {
           throw new Error('@angular/build is not installed.');
         },
         hasTestingLibrary: () => false,
+        createBackgroundRealmBuild: async () => REALM,
       }),
     );
     expect(result).toEqual({

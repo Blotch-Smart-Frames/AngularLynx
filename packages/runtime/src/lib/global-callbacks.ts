@@ -315,6 +315,19 @@ const listenForCalls = (context: ThreadContext): void => {
   listeningContexts.add(context);
   context.addEventListener(RUN_ON_BACKGROUND_EVENT, (event) => {
     const { worklet, params, resolveId } = JSON.parse(event.data);
+    // `ng test` loads the modules the background thread loads in a realm of
+    // their own too, with only that thread's globals, and the realm runs
+    // their functions: so a file the background thread can't load fails
+    // there, as it would on a device, and each function sees the background
+    // thread's copy of its module (issue #1276). Any other function, such as
+    // one a spec defines, still runs here.
+    if (MAY_BE_TESTING) {
+      const realm = testingEnvironment()?.backgroundRealm;
+      if (realm?.owns(worklet._wkltId)) {
+        realm.call(event.data);
+        return;
+      }
+    }
     // answerCall awaits an async function, such as one that fetches, before
     // replying. The reply goes out on the context the call came in on, not
     // `lynx`'s at that moment: in the testing library's environment, `lynx`

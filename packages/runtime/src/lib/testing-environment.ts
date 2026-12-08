@@ -18,6 +18,22 @@ export type TestingEnvironment = {
       readonly lynx: { getCoreContext(): ThreadContext };
     };
   };
+  /**
+   * The realm `ng test` loads the app's background modules in, with only the
+   * background thread's globals, when it has made one (the testing library's
+   * background-realm.ts). It answers the calls to the functions those modules
+   * define, as the background thread does on a device.
+   */
+  readonly backgroundRealm?: {
+    /** Whether a function with this ID is one of the realm's modules'. */
+    owns(id: string): boolean;
+    /**
+     * Hands the realm a `runOnBackground()` request (its event's data). The
+     * realm answers on the environment's background thread, as the main
+     * thread's listener does.
+     */
+    call(data: string): void;
+  };
 };
 
 /**

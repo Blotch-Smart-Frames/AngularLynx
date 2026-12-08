@@ -10,11 +10,25 @@ import path from 'node:path';
 import { asAngularBuildTargets, importAngularBuild } from '../angular-build';
 import type { UnitTestBuilderOptions } from './schema';
 
+/**
+ * The rsbuild plugin's tools for `ng test`'s background realm.
+ */
+const importUnitTestTools = () =>
+  import('@blotch/rsbuild-plugin-angular-lynx/unit-test');
+
+type UnitTestTools = Awaited<ReturnType<typeof importUnitTestTools>>;
+
+/** What the realm's build adds to Angular's test build: see unit-test.ts in the rsbuild plugin. */
+export type BackgroundRealmBuild = ReturnType<
+  UnitTestTools['createBackgroundRealmBuild']
+>;
+
 /** The part of @angular/build this builder uses (its public API). */
 export type AngularBuildModule = {
   readonly executeUnitTestBuilder: (
     options: UnitTestBuilderOptions,
     context: BuilderContext,
+    extensions?: { codePlugins?: BackgroundRealmBuild['plugin'][] },
   ) => AsyncIterable<BuilderOutput>;
 };
 
@@ -23,6 +37,11 @@ export type UnitTestBuilderDeps = {
     projectRoot: string,
   ) => Promise<AngularBuildModule>;
   readonly hasTestingLibrary: (projectRoot: string) => boolean;
+  readonly createBackgroundRealmBuild: (options: {
+    projectRoot: string;
+    sourceRoot: string;
+    outputPath: string;
+  }) => Promise<BackgroundRealmBuild>;
 };
 
 /**
@@ -43,11 +62,35 @@ export const hasTestingLibrary = (projectRoot: string): boolean => {
   }
 };
 
+/**
+ * The realm's build, with the esbuild Angular's build runs: @angular/build's
+ * own, which the project installs.
+ */
+export const createBackgroundRealmBuild: UnitTestBuilderDeps['createBackgroundRealmBuild'] =
+  async (options) => {
+    const angularBuild = createRequire(
+      path.join(options.projectRoot, 'package.json'),
+    ).resolve('@angular/build/package.json');
+    const esbuild = createRequire(angularBuild)('esbuild');
+    return (await importUnitTestTools()).createBackgroundRealmBuild({
+      esbuild,
+      ...options,
+    });
+  };
+
 const defaultDeps: UnitTestBuilderDeps = {
   importAngularBuild: (projectRoot) =>
     importAngularBuild<AngularBuildModule>(projectRoot),
   hasTestingLibrary,
+  createBackgroundRealmBuild,
 };
+
+/**
+ * The environment variable that names the background realm's manifest to the
+ * testing library (BACKGROUND_REALM_VARIABLE in the rsbuild plugin's
+ * unit-test.ts and the testing library's background-realm.ts).
+ */
+const BACKGROUND_REALM_VARIABLE = 'ANGULAR_LYNX_BACKGROUND_REALM';
 
 /**
  * The options as Angular CLI hands them to Angular's own builders. For a
@@ -100,6 +143,13 @@ const testTargetPolyfills = async (
  * @blotch/angular-lynx-testing-library, its setup prepares the Lynx
  * environment its `render()` needs.
  *
+ * With the testing library, the build also compiles the modules the app's
+ * background thread loads into a script of their own, which the library runs
+ * with only that thread's globals, and the specs' bundles give their
+ * background functions the IDs that script registers them under. So a call
+ * to one runs where it would on a device, and a module that thread can't load
+ * fails the call, as it would there (issue #1276).
+ *
  * Tests render through Angular's DOM renderer under TestBed and through the
  * Lynx renderer under the testing library's `render()`. Either way the test
  * compile checks templates strictly, as the Angular Language Service does:
@@ -141,12 +191,24 @@ export const runUnitTest = async function* (
   // `ng new`'s tsconfig.spec.json does: a package in the workspace's
   // node_modules is outside a project in `projects/`. Polyfills are bundled
   // as modules, and run first.
+  const testingLibrary = deps.hasTestingLibrary(projectRoot);
   const lynxPolyfills = [
     '@blotch/angular-lynx-build/unit-test/lynx-globals',
-    ...(deps.hasTestingLibrary(projectRoot)
-      ? ['@blotch/angular-lynx-testing-library/setup']
-      : []),
+    ...(testingLibrary ? ['@blotch/angular-lynx-testing-library/setup'] : []),
   ];
+  const realm = testingLibrary
+    ? await backgroundRealm(
+        deps,
+        context,
+        target.project,
+        metadata,
+        projectRoot,
+      )
+    : undefined;
+  if (realm) {
+    // Vitest's workers inherit it, and the library's setup reads it.
+    process.env[BACKGROUND_REALM_VARIABLE] = realm.manifest;
+  }
   // Angular takes the test target's own polyfills in place of the build
   // target's, which would leave the Lynx setup out with them: every test
   // would then fail on a missing `__DEV__`. So the setup follows whichever
@@ -158,7 +220,47 @@ export const runUnitTest = async function* (
       ...(ownPolyfills && { polyfills: [...ownPolyfills, ...lynxPolyfills] }),
     },
     asAngularBuildTargets(context, lynxPolyfills, ownPolyfills),
+    realm && { codePlugins: [realm.plugin] },
   );
+};
+
+/**
+ * The background realm's build for the project, or undefined when it can't be
+ * made: then background functions run alongside the specs, as they did
+ * before it.
+ */
+const backgroundRealm = async (
+  deps: UnitTestBuilderDeps,
+  context: BuilderContext,
+  project: string,
+  metadata: Record<string, unknown>,
+  projectRoot: string,
+): Promise<BackgroundRealmBuild | undefined> => {
+  try {
+    return await deps.createBackgroundRealmBuild({
+      projectRoot,
+      sourceRoot: path.join(
+        context.workspaceRoot,
+        (metadata['sourceRoot'] as string | undefined) ??
+          path.join((metadata['root'] as string | undefined) ?? '', 'src'),
+      ),
+      outputPath: path.join(
+        projectRoot,
+        'node_modules',
+        '.cache',
+        'angular-lynx',
+        'background-realm',
+        project,
+      ),
+    });
+  } catch (error) {
+    context.logger.warn(
+      "ng test couldn't set up the background thread's realm, so background " +
+        'functions run alongside the specs: ' +
+        (error instanceof Error ? error.message : String(error)),
+    );
+    return undefined;
+  }
 };
 
 export default createBuilder<UnitTestBuilderOptions>((options, context) =>

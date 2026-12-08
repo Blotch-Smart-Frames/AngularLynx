@@ -1,0 +1,329 @@
+/**
+ * `ng test`'s background realm (issue #1276): what the unit-test builder in
+ * @blotch/angular-lynx-build adds to Angular's test build. Not part of the
+ * plugin's API.
+ *
+ * Angular's unit-test build compiles the specs, and the app's files they
+ * import, into bundles that run on one realm, the testing library's emulated
+ * main thread. So a module the background thread loads ran there too: one
+ * whose top-level code needs a main-thread-only global loaded in a spec, and
+ * its background functions ran, while on a device the background thread
+ * can't load it. The testing library's background realm runs those modules
+ * with only the background thread's globals instead, from a script built here:
+ *
+ * - {@link createBackgroundRealmBuild}'s script loads the modules the app's
+ *   background thread loads (see background-entry.ts), and the runtime, as
+ *   the app's build does, with each module-level call tagged with its ID
+ *   (cross-thread-transform.ts);
+ * - its esbuild plugin, which runs in Angular's test build, gives the same
+ *   calls in the specs' bundles the same IDs, so a spec's handle reaches the
+ *   realm's copy of the function, and rebuilds the script after each build.
+ */
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import {
+  findLibraryBackgroundModules,
+  renderBackgroundEntry,
+} from './background-entry.js';
+import {
+  definesCrossThreadValues,
+  keyForFile,
+  transformCrossThread,
+  transformCrossThreadBundle,
+} from './cross-thread-transform.js';
+import { type SourceMapPayload, trackSourceMap } from './source-map-edits.js';
+
+/**
+ * The environment variable that names the realm's manifest for the testing
+ * library (its background-realm.ts reads the same name).
+ */
+export const BACKGROUND_REALM_VARIABLE = 'ANGULAR_LYNX_BACKGROUND_REALM';
+
+/** What the testing library reads: see its background-realm.ts. */
+export type BackgroundRealmManifest = {
+  readonly script?: string;
+  readonly keys: readonly string[];
+};
+
+/** An esbuild message, as much of one as this reads or writes. */
+type Message = {
+  text: string;
+  location?: { file: string; line: number; column: number } | null;
+};
+
+/**
+ * An esbuild output file of a build that doesn't write them. Its `text`
+ * follows its `contents`.
+ */
+type OutputFile = {
+  readonly path: string;
+  contents: Uint8Array;
+  readonly text: string;
+};
+
+/**
+ * The part of esbuild this uses. It's the project's, the one Angular's build
+ * runs, rather than one of this package's own.
+ */
+export type Esbuild = {
+  build(options: {
+    entryPoints: string[];
+    outfile: string;
+    bundle: true;
+    write: true;
+    format: 'iife';
+    platform: 'browser';
+    target: string;
+    sourcemap: boolean;
+    absWorkingDir: string;
+    loader: Record<string, 'empty'>;
+    logLevel: 'silent';
+    plugins: EsbuildPlugin[];
+  }): Promise<{ errors: Message[]; warnings: Message[] }>;
+};
+
+/** An esbuild plugin, as much of the API as this uses. */
+export type EsbuildPlugin = {
+  name: string;
+  setup(build: {
+    initialOptions: { absWorkingDir?: string };
+    onLoad(
+      options: { filter: RegExp },
+      callback: (args: {
+        path: string;
+      }) => { contents: string; loader: 'ts' | 'js' } | undefined,
+    ): void;
+    onEnd(
+      callback: (result: {
+        outputFiles?: OutputFile[];
+        warnings: Message[];
+      }) => Promise<void>,
+    ): void;
+  }): void;
+};
+
+export type BackgroundRealmBuild = {
+  /** The manifest's path, for {@link BACKGROUND_REALM_VARIABLE}. */
+  readonly manifest: string;
+  /** For Angular's unit-test build (its `codePlugins`). */
+  readonly plugin: EsbuildPlugin;
+};
+
+/**
+ * Files Angular's build loads from TypeScript that the realm has nothing to do
+ * with: stylesheets, and the assets an app imports (see ASSET_LOADERS in the
+ * builders). An import of one gets an empty module.
+ */
+const EMPTY_FILES = [
+  '.css',
+  '.scss',
+  '.sass',
+  '.less',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.avif',
+  '.bmp',
+  '.ico',
+  '.svg',
+  '.woff',
+  '.woff2',
+  '.ttf',
+  '.otf',
+  '.eot',
+  '.mp4',
+  '.webm',
+  '.mov',
+  '.mp3',
+  '.wav',
+  '.ogg',
+  '.m4a',
+  '.aac',
+];
+
+/**
+ * The realm's script and manifest, and the esbuild plugin that tags the
+ * specs' bundles and builds them after each build.
+ *
+ * @param options.esbuild - The project's esbuild.
+ * @param options.projectRoot - The app's directory, the root the cross-thread
+ *   IDs are relative to.
+ * @param options.sourceRoot - Where the app's files are.
+ * @param options.outputPath - Where to write the script and the manifest.
+ */
+export const createBackgroundRealmBuild = ({
+  esbuild,
+  projectRoot,
+  sourceRoot,
+  outputPath,
+}: {
+  esbuild: Esbuild;
+  projectRoot: string;
+  sourceRoot: string;
+  outputPath: string;
+}): BackgroundRealmBuild => {
+  const root = fs.realpathSync(projectRoot);
+  const manifest = path.join(outputPath, 'manifest.json');
+  const entry = path.join(outputPath, 'entry.js');
+  const script = path.join(outputPath, 'background.js');
+  // Packages don't change while a test run watches.
+  let libraryModules: string[] | undefined;
+
+  /**
+   * Builds the script from the files as they are, and writes the manifest.
+   */
+  const buildRealm = async (): Promise<Message[]> => {
+    libraryModules ??= findLibraryBackgroundModules(root);
+    const modules = [
+      ...libraryModules,
+      ...findAppBackgroundModules(sourceRoot),
+    ];
+    const tagged = new Set(modules);
+    fs.mkdirSync(outputPath, { recursive: true });
+    fs.writeFileSync(
+      entry,
+      // Packages' components are compiled partially, and finish compiling as
+      // they load, which takes the JIT compiler. The app's build links them
+      // ahead of time; here the compiler does it.
+      (resolvable('@angular/compiler', root)
+        ? "import '@angular/compiler';\n"
+        : '') + renderBackgroundEntry({ modules, root }),
+    );
+    const result = await esbuild
+      .build({
+        entryPoints: [entry],
+        outfile: script,
+        bundle: true,
+        write: true,
+        // One script, which the testing library runs in a `vm` context.
+        format: 'iife',
+        platform: 'browser',
+        target: 'es2022',
+        sourcemap: true,
+        absWorkingDir: root,
+        loader: Object.fromEntries(
+          EMPTY_FILES.map((extension) => [extension, 'empty' as const]),
+        ),
+        logLevel: 'silent',
+        plugins: [
+          {
+            name: 'angular-lynx-cross-thread',
+            setup: (build) => {
+              build.onLoad({ filter: /\.[cm]?[jt]s$/ }, ({ path: file }) => {
+                if (!tagged.has(file)) return undefined;
+                return {
+                  contents: transformCrossThread(
+                    fs.readFileSync(file, 'utf8'),
+                    file,
+                    { root },
+                  ),
+                  loader: /\.[cm]?ts$/.test(file) ? 'ts' : 'js',
+                };
+              });
+            },
+          },
+        ],
+      })
+      .catch((error: { errors?: Message[] }) => ({
+        errors: error.errors ?? [{ text: String(error) }],
+        warnings: [],
+      }));
+    const written: BackgroundRealmManifest =
+      result.errors.length > 0
+        ? { keys: [] }
+        : { script, keys: modules.map((file) => keyForFile(file, root)) };
+    fs.writeFileSync(manifest, JSON.stringify(written));
+    return result.errors;
+  };
+
+  return {
+    manifest,
+    plugin: {
+      name: 'angular-lynx-background-realm',
+      setup: (build) => {
+        build.onEnd(async (result) => {
+          const workingDirectory =
+            build.initialOptions.absWorkingDir ?? process.cwd();
+          if (result.outputFiles) {
+            tagSpecBundles(result.outputFiles, { root, workingDirectory });
+          }
+          for (const error of await buildRealm()) {
+            result.warnings.push({
+              text:
+                "The background thread's modules didn't build for ng test, " +
+                'so their background functions run alongside the specs: ' +
+                error.text,
+              location: error.location ?? null,
+            });
+          }
+        });
+      },
+    },
+  };
+};
+
+/**
+ * Tags the module-level cross-thread calls in the bundles, and moves their
+ * source maps to match. esbuild's output files take new contents in place,
+ * before Angular's build reads them. Each keeps the hash esbuild gave it,
+ * which a watch build compares to find the files that changed: the tags
+ * change exactly when the file does.
+ */
+const tagSpecBundles = (
+  files: readonly OutputFile[],
+  options: { root: string; workingDirectory: string },
+): void => {
+  const byPath = new Map(files.map((file) => [file.path, file]));
+  for (const file of files) {
+    if (!/\.[cm]?js$/.test(file.path)) continue;
+    const mapFile = byPath.get(`${file.path}.map`);
+    const tagged = trackSourceMap(
+      file.text,
+      mapFile && (JSON.parse(mapFile.text) as SourceMapPayload),
+      (code) => transformCrossThreadBundle(code, file.path, options),
+    );
+    if (tagged.code === file.text) continue;
+    file.contents = Buffer.from(tagged.code);
+    if (mapFile && tagged.map) {
+      mapFile.contents = Buffer.from(JSON.stringify(tagged.map));
+    }
+  }
+};
+
+/**
+ * The app's files that define a cross-thread value at module level, as the
+ * app's build finds them in its compiled output: every TypeScript file under
+ * `sourceRoot` but the specs and declarations, by real path.
+ */
+export const findAppBackgroundModules = (sourceRoot: string): string[] => {
+  if (!fs.existsSync(sourceRoot)) return [];
+  const root = fs.realpathSync(sourceRoot);
+  return fs
+    .readdirSync(root, { recursive: true, encoding: 'utf8' })
+    .filter(
+      (file) =>
+        /\.[cm]?ts$/.test(file) &&
+        !/\.d\.[cm]?ts$|\.(spec|test)\.[cm]?ts$/.test(file) &&
+        !file.split(path.sep).includes('node_modules'),
+    )
+    .map((file) => path.join(root, file))
+    .filter((file) =>
+      definesCrossThreadValues(fs.readFileSync(file, 'utf8'), file),
+    )
+    .sort();
+};
+
+/**
+ * Whether `name` resolves from `root`.
+ */
+const resolvable = (name: string, root: string): boolean => {
+  try {
+    createRequire(path.join(root, 'package.json')).resolve(name);
+    return true;
+  } catch {
+    return false;
+  }
+};

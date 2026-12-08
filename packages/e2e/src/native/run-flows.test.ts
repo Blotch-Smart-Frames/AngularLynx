@@ -538,6 +538,31 @@ describe('runFlows after a device fault', () => {
     });
   });
 
+  it('restarts the simulator before webview.yaml runs again when WebKit was slow to start', async () => {
+    // Run 47578292422 (#1244, issue #1252): WebKit took 125s to start, past
+    // the flow's 2-minute wait.
+    const realWebview = FLOWS.find(({ file }) => file === 'webview.yaml')!;
+    maestro
+      .mockImplementationOnce(async () => {
+        appLog +=
+          '2026-12-05 23:01:20.186101+0000 0x14197    Fault       0x4bfd8              27842  14   myapp: (WebKit) [com.apple.WebKit:Process] WebContent process (0x1166200c0) took 125.528974 seconds to launch\n';
+        return session(
+          1,
+          '2026-12-05_225500',
+          realWebview,
+          '[Failed] webview (2m 20s) (Assertion is false: "Web view: loaded" is visible)',
+        )();
+      })
+      .mockImplementationOnce(
+        session(2, '2026-12-05_230800', realWebview, '[Passed] webview (31s)'),
+      );
+
+    const outcomes = await runFlows([realWebview], options);
+
+    expect(outcomes.get(realWebview)).toEqual({ status: 'passed' });
+    expect(recover).toHaveBeenCalledOnce();
+  });
+
   /**
    * store-review.yaml's session on run 47569472493 (#1242, issue #1249), as
    * app.yaml: the launch the simulator never ran, and the wait that failed.

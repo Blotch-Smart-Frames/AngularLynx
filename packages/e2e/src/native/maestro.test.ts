@@ -21,6 +21,7 @@ import {
   slowSettingsLaunch,
   slowShareExtensionLaunch,
   slowShareSheetLaunch,
+  slowWebKitLaunch,
   splitIntoShards,
   withoutAndroidSdk,
 } from './maestro.ts';
@@ -499,6 +500,33 @@ describe('driverMissedApp', () => {
 
   it('finds nothing when the flow has no commands', () => {
     expect(driverMissedApp(outputDir, app, explorer)).toBeUndefined();
+  });
+});
+
+describe('slowWebKitLaunch', () => {
+  /**
+   * WebKit's lines in the app's log for webview.yaml's retry on run
+   * 47578292422 (#1244, issue #1252), the second time in that boot the
+   * simulator took over a minute and a half to start them.
+   */
+  const slow = [
+    '2026-12-05 23:10:59.582647+0000 0x20436    Fault       0x66688              47204  14   myapp: (WebKit) [com.apple.WebKit:Process] GPU process (0x1136f0200) took 96.193405 seconds to launch',
+    '2026-12-05 23:10:59.593447+0000 0x20436    Fault       0x66689              47204  14   myapp: (WebKit) [com.apple.WebKit:Process] WebContent process (0x1136d80c0) took 96.427375 seconds to launch',
+  ].join('\n');
+
+  it('asks for a restart, so the retry runs on a new boot', () => {
+    expect(slowWebKitLaunch(slow)).toEqual({
+      reason: "the simulator took 96s to start WebKit's GPU process",
+      restart: true,
+    });
+  });
+
+  it('finds nothing when WebKit started its processes in about a second', () => {
+    expect(
+      slowWebKitLaunch(
+        slow.replace('96.193405', '1.193405').replace('96.427375', '1.427375'),
+      ),
+    ).toBeUndefined();
   });
 });
 

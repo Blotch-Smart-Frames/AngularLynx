@@ -29,9 +29,15 @@ appId: ${APP_ID}
     timeout: 30000
 - takeScreenshot: contacts-picker
 - tapOn: Kate Bell
+# The app's answer comes back as the picker's sheet goes away, which on CI's
+# runners is as slow as the sheet coming up, so these waits are 30 seconds
+# too. On a PR's run of 2026-12-05 (issue #1247) each look at the screen took
+# so long that "Contacts: Kate Bell 2p 1e" was on screen 32 seconds after
+# the tap, after the last look of a 15-second wait. A wait ends as soon as
+# the answer shows, so it costs a passing run nothing.
 - extendedWaitUntil:
     visible: 'Contacts: Kate Bell \d+p \d+e'
-    timeout: 15000
+    timeout: 30000
 - runFlow:
     when:
       platform: iOS
@@ -65,7 +71,7 @@ appId: ${APP_ID}
 - tapOn: '.*8583.*'
 - extendedWaitUntil:
     visible: 'Contacts: Kate Bell .*8583'
-    timeout: 15000
+    timeout: 30000
 - tapOn: Pick email
 - runFlow:
     when:
@@ -81,7 +87,7 @@ appId: ${APP_ID}
 - tapOn: '.*kate-bell@mac\.com.*'
 - extendedWaitUntil:
     visible: 'Contacts: Kate Bell kate-bell@mac\.com'
-    timeout: 15000
+    timeout: 30000
 - takeScreenshot: contacts-picked
 # Closing the picker without picking resolves null: Cancel on iOS, the back
 # button on Android.
@@ -104,7 +110,7 @@ appId: ${APP_ID}
       - back
 - extendedWaitUntil:
     visible: 'Contacts: canceled'
-    timeout: 15000
+    timeout: 30000
 - tapOn: Read contacts
 # The prompt, or, on a simulator where an earlier run already answered it,
 # the answer: iOS asks once per install. iOS 18 and later offer full or
@@ -172,7 +178,7 @@ appId: ${APP_ID}
       - tapOn: Kate Bell
       - extendedWaitUntil:
           visible: 'Contacts: Kate Bell \d+p \d+e'
-          timeout: 15000
+          timeout: 30000
       - assertVisible:
           text: 'Contacts: Kate Bell 2p 1e'
           label: 'With READ_CONTACTS, Android reads the whole contact'

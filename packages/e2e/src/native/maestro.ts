@@ -2104,7 +2104,9 @@ const reportStall = async (
  * one of its commands (see {@link simulatorFault}), when the app the
  * simulator launched never ran (see {@link silentLaunch}), or when Maestro's
  * iOS driver read SpringBoard's screen instead of the running app's (see
- * {@link driverMissedApp}). And every flow
+ * {@link driverMissedApp}). When that fault lasts until the device
+ * restarts, so do the flows that failed after it in the same session, which
+ * ran on the device it left behind. And every flow
  * that failed in
  * a session where Maestro lost the device runs again, once (see
  * {@link DEVICE_LOST_RETRIES}), after the device is brought back. So does
@@ -2175,6 +2177,16 @@ export const runFlows = async (
     const deviceFaulted: Flow[] = [];
     // Whether a device fault this session lasts until the device restarts.
     let restart = false;
+    // The first flow this session whose device fault lasts until the device
+    // restarts. The device restarts only after the session, so every flow
+    // after it ran on the device that fault left behind: on run 47627180461
+    // (#1256, issue #1258), calendar-events.yaml launched the app under the
+    // contacts share sheet contacts.yaml's slow launch left on screen, and
+    // failed with no check of its own to find that. So a flow that fails
+    // after it runs again too, within its own allowance. Results come in the
+    // order Maestro ran the flows, so the flows that failed before it keep
+    // their failures.
+    let restartFault: Flow | undefined;
     for (const [flow, outcome] of results) {
       // Failed before touching the app, so it runs again.
       if (
@@ -2238,10 +2250,17 @@ export const runFlows = async (
               (options.appLog && options.appLogLive?.() === true
                 ? silentLaunch(options.outputDir, flow, options.appLog())
                 : undefined) ??
-              driverMissedApp(options.outputDir, flow, options.appId));
+              driverMissedApp(options.outputDir, flow, options.appId) ??
+              (restartFault && {
+                reason: `it ran after native/${restartFault.file}'s device fault, which lasts until the device restarts`,
+                restart: true,
+              }));
         if (fault) {
           const reason = typeof fault === 'string' ? fault : fault.reason;
-          restart ||= typeof fault !== 'string';
+          if (typeof fault !== 'string') {
+            restart = true;
+            restartFault ??= flow;
+          }
           deviceFaultRetries.set(flow, retries + 1);
           deviceFaultFailures.set(flow, outcome);
           console.warn(

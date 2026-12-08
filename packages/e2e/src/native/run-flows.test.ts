@@ -396,6 +396,142 @@ describe('runFlows after a device fault', () => {
     expect(recover).toHaveBeenCalledOnce();
   });
 
+  describe('in the flows after a fault that lasts until the device restarts', () => {
+    const contacts = FLOWS.find(({ file }) => file === 'contacts.yaml')!;
+    const calendar = FLOWS.find(({ file }) => file === 'calendar-events.yaml')!;
+
+    /**
+     * A Maestro session that printed `output`, with a folder for each flow it
+     * ran, as Maestro saves them, and `contacts`'s device-simulator.log: the
+     * contacts share sheet's job and SpringBoard's last line 97s later, with
+     * no process for the sheet between them (run 47575288191, issue #1251).
+     */
+    const shared =
+      (run: number, folder: string, ran: readonly Flow[], output: string) =>
+      async (): Promise<RunResult> => {
+        for (const flow of ran) {
+          const dir = path.join(
+            outputDir,
+            folder,
+            path.basename(flow.file, '.yaml'),
+          );
+          mkdirSync(path.join(dir, 'logs'), { recursive: true });
+          writeFileSync(path.join(dir, 'commands.json'), '[]');
+          if (flow === contacts) {
+            writeFileSync(
+              path.join(dir, 'logs/device-simulator.log'),
+              [
+                '2026-12-05 22:30:01.316475+0000  localhost runningboardd[4374]: (RunningBoard) [com.apple.runningboard:job] Creating and launching job for: app<com.apple.ContactsUI.LimitedAccessPromptView()>',
+                '2026-12-05 22:31:38.134780+0000  localhost SpringBoard[4371]: (XCTAutomationSupport) [com.apple.dt.xctest:Default] AX element pid: 4371',
+              ].join('\n'),
+            );
+          }
+        }
+        return { code: output.includes('[Failed]') ? 1 : 0, output };
+      };
+    const contactsFailed =
+      '[Failed] contacts (52s) (Assertion is false: "Contacts: (?!…).*" is visible)';
+    const calendarFailed =
+      '[Failed] calendar-events (24s) (Assertion is false: "Count: 0" is visible)';
+
+    // #1256's run 47627180461 (issue #1258): contacts.yaml's share sheet
+    // stalled, and calendar-events.yaml, next in the session, launched the app
+    // under the sheet it left.
+    it('runs a flow that failed after it again, after the restart', async () => {
+      maestro
+        .mockImplementationOnce(
+          shared(
+            1,
+            '2026-12-06_093000',
+            [contacts, calendar],
+            [contactsFailed, calendarFailed].join('\n'),
+          ),
+        )
+        .mockImplementationOnce(
+          shared(
+            2,
+            '2026-12-06_094000',
+            [contacts, calendar],
+            ['[Passed] contacts (31s)', '[Passed] calendar-events (12s)'].join(
+              '\n',
+            ),
+          ),
+        );
+
+      const outcomes = await runFlows([contacts, calendar], options);
+
+      expect(outcomes.get(contacts)).toEqual({ status: 'passed' });
+      expect(outcomes.get(calendar)).toEqual({ status: 'passed' });
+      expect(recover).toHaveBeenCalledOnce();
+      expect(sessions()).toEqual([
+        ['contacts.yaml', 'calendar-events.yaml'],
+        ['contacts.yaml', 'calendar-events.yaml'],
+      ]);
+      expect(console.warn).toHaveBeenCalledWith(
+        '! native/calendar-events.yaml failed (Assertion is false: "Count: 0" is visible), and it ran after native/contacts.yaml\'s device fault, which lasts until the device restarts; running it again (1 of 1).',
+      );
+    });
+
+    it('keeps the failure of a flow that failed before it', async () => {
+      maestro
+        .mockImplementationOnce(
+          shared(
+            1,
+            '2026-12-06_093000',
+            [calendar, contacts],
+            [calendarFailed, contactsFailed].join('\n'),
+          ),
+        )
+        .mockImplementationOnce(
+          shared(2, '2026-12-06_094000', [contacts], '[Passed] contacts (31s)'),
+        );
+
+      const outcomes = await runFlows([calendar, contacts], options);
+
+      expect(outcomes.get(calendar)).toEqual({
+        status: 'failed',
+        reason: 'Assertion is false: "Count: 0" is visible',
+      });
+      expect(outcomes.get(contacts)).toEqual({ status: 'passed' });
+      expect(sessions()).toEqual([
+        ['calendar-events.yaml', 'contacts.yaml'],
+        ['contacts.yaml'],
+      ]);
+    });
+
+    it("doesn't run a flow that failed after a fault that needs no restart again", async () => {
+      const webview: Flow = {
+        file: 'webview.yaml',
+        description: 'loads and draws a page',
+        deviceFault: () =>
+          "the simulator took 124s to start WebKit's GPU process",
+      };
+      maestro
+        .mockImplementationOnce(
+          shared(
+            1,
+            '2026-12-06_093000',
+            [webview, calendar],
+            [
+              '[Failed] webview (2m 29s) (Assertion is false: "Web view: loaded" is visible)',
+              calendarFailed,
+            ].join('\n'),
+          ),
+        )
+        .mockImplementationOnce(
+          shared(2, '2026-12-06_094000', [webview], '[Passed] webview (40s)'),
+        );
+
+      const outcomes = await runFlows([webview, calendar], options);
+
+      expect(outcomes.get(calendar)).toEqual({
+        status: 'failed',
+        reason: 'Assertion is false: "Count: 0" is visible',
+      });
+      expect(recover).not.toHaveBeenCalled();
+    });
+  });
+
   /**
    * store-review.yaml's session on run 47569472493 (#1242, issue #1249), as
    * app.yaml: the launch the simulator never ran, and the wait that failed.

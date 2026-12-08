@@ -163,16 +163,20 @@ const EMPTY_FILES = [
  *   IDs are relative to.
  * @param options.sourceRoot - Where the app's files are.
  * @param options.outputPath - Where to write the script and the manifest.
+ * @param options.fileReplacements - The build target's `fileReplacements`,
+ *   by absolute path, which Angular's test build applies to the specs.
  */
 export const createBackgroundRealmBuild = ({
   esbuild,
   projectRoot,
   sourceRoot,
   outputPath,
+  fileReplacements = [],
 }: {
   esbuild: Esbuild;
   projectRoot: string;
   sourceRoot: string;
+  fileReplacements?: readonly { replace: string; with: string }[];
   outputPath: string;
 }): BackgroundRealmBuild => {
   const root = fs.realpathSync(projectRoot);
@@ -181,6 +185,14 @@ export const createBackgroundRealmBuild = ({
   const script = path.join(outputPath, 'background.js');
   // Packages don't change while a test run watches.
   let libraryModules: string[] | undefined;
+  // The realm loads a replaced file's replacement in its place, as the specs'
+  // build does (an `environment.ts` replaced for development), so a
+  // background function reads the values the specs read.
+  const replacements = new Map(
+    fileReplacements.map((each) => [realPath(each.replace), each.with]),
+  );
+  const read = (file: string) =>
+    fs.readFileSync(replacements.get(file) ?? file, 'utf8');
 
   /**
    * Builds the script from the files as they are, and writes the manifest.
@@ -192,7 +204,7 @@ export const createBackgroundRealmBuild = ({
     libraryModules ??= findLibraryBackgroundModules(root);
     const modules = [
       ...libraryModules,
-      ...findAppBackgroundModules(sourceRoot),
+      ...findAppBackgroundModules(sourceRoot, read),
     ];
     const tagged = new Set(modules);
     fs.mkdirSync(outputPath, { recursive: true });
@@ -232,13 +244,14 @@ export const createBackgroundRealmBuild = ({
             name: 'angular-lynx-cross-thread',
             setup: (build) => {
               build.onLoad({ filter: /\.[cm]?[jt]s$/ }, ({ path: file }) => {
-                if (!tagged.has(file)) return undefined;
+                if (!tagged.has(file) && !replacements.has(file)) {
+                  return undefined;
+                }
+                const contents = read(file);
                 return {
-                  contents: transformCrossThread(
-                    fs.readFileSync(file, 'utf8'),
-                    file,
-                    { root },
-                  ),
+                  contents: tagged.has(file)
+                    ? transformCrossThread(contents, file, { root })
+                    : contents,
                   loader: /\.[cm]?ts$/.test(file) ? 'ts' : 'js',
                 };
               });
@@ -328,8 +341,13 @@ const tagSpecBundles = (files: readonly OutputFile[], root: string): void => {
  * The app's files that define a cross-thread value at module level, as the
  * app's build finds them in its compiled output: every TypeScript file under
  * `sourceRoot` but the specs and declarations, by real path.
+ *
+ * @param read - Reads a file as the build sees it, replaced or not.
  */
-export const findAppBackgroundModules = (sourceRoot: string): string[] => {
+export const findAppBackgroundModules = (
+  sourceRoot: string,
+  read: (file: string) => string,
+): string[] => {
   if (!fs.existsSync(sourceRoot)) return [];
   const root = fs.realpathSync(sourceRoot);
   return fs
@@ -341,10 +359,19 @@ export const findAppBackgroundModules = (sourceRoot: string): string[] => {
         !file.split(path.sep).includes('node_modules'),
     )
     .map((file) => path.join(root, file))
-    .filter((file) =>
-      definesCrossThreadValues(fs.readFileSync(file, 'utf8'), file),
-    )
+    .filter((file) => definesCrossThreadValues(read(file), file))
     .sort();
+};
+
+/**
+ * The real path of `file`, or `file` itself when it isn't there.
+ */
+const realPath = (file: string): string => {
+  try {
+    return fs.realpathSync(file);
+  } catch {
+    return file;
+  }
 };
 
 /**

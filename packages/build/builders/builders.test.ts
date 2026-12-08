@@ -1235,6 +1235,7 @@ describe('unit-test builder', () => {
       configured = {} as Record<string, unknown>,
       appPolyfills = undefined as string[] | undefined,
       metadata = { root: '' } as Record<string, unknown>,
+      fileReplacements = undefined as unknown,
       createRealm = vi.fn<UnitTestBuilderDeps['createBackgroundRealmBuild']>(
         async () => REALM,
       ),
@@ -1249,12 +1250,13 @@ describe('unit-test builder', () => {
         config: 'lynx.config.ts',
         environment: ['lynx'],
         ...(appPolyfills && { polyfills: appPolyfills }),
+        ...(fileReplacements !== undefined && { fileReplacements }),
       },
       'my-app:lib:development': { project: 'ng-package.json' },
       'my-app:test': configured,
     });
     ctx.raw.target = { project: 'my-app', target: 'test' };
-    ctx.raw.getProjectMetadata = vi.fn(async () => metadata);
+    ctx.raw.getProjectMetadata = vi.fn(async () => metadata) as never;
     const result = await firstOutput(
       runUnitTest(options as never, ctx.context, {
         importAngularBuild: async () => angularBuild,
@@ -1437,9 +1439,38 @@ describe('unit-test builder', () => {
           root,
           'node_modules/.cache/angular-lynx/background-realm/my-app',
         ),
+        fileReplacements: [],
       });
       expect(extensions).toEqual({ codePlugins: [REALM.plugin] });
       expect(process.env['ANGULAR_LYNX_BACKGROUND_REALM']).toBe(REALM.manifest);
+    });
+
+    it("loads the files the build target replaces as Angular's test build does", async () => {
+      const { createRealm } = await test(
+        { buildTarget: 'my-app:build:development' },
+        {
+          testingLibrary: true,
+          fileReplacements: [
+            {
+              replace: 'src/environments/environment.ts',
+              with: 'src/environments/environment.development.ts',
+            },
+          ],
+        },
+      );
+      expect(createRealm).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fileReplacements: [
+            {
+              replace: path.join(root, 'src/environments/environment.ts'),
+              with: path.join(
+                root,
+                'src/environments/environment.development.ts',
+              ),
+            },
+          ],
+        }),
+      );
     });
 
     it("finds the app's files in the project's source root", async () => {
@@ -1501,6 +1532,7 @@ describe('unit-test builder', () => {
         projectRoot,
         sourceRoot: path.join(root, 'src'),
         outputPath: path.join(root, 'realm'),
+        fileReplacements: [],
       });
       expect(realm.manifest).toBe(path.join(root, 'realm', 'manifest.json'));
       expect(realm.plugin.name).toBe('angular-lynx-background-realm');

@@ -234,6 +234,63 @@ export const ping = backgroundFn(() => 'pong');
     ]);
   });
 
+  it('loads a file the build target replaces as its replacement, as the specs’ build does', async () => {
+    fs.writeFileSync(
+      file('src/app/environment.ts'),
+      "export const environment = { name: 'production' };\n",
+    );
+    fs.writeFileSync(
+      file('src/app/environment.development.ts'),
+      "export const environment = { name: 'development' };\n",
+    );
+    fs.writeFileSync(
+      file('src/app/task.ts'),
+      `import { backgroundFn } from '@blotch/angular-lynx';
+import { environment } from './environment';
+
+export const task = backgroundFn(() => environment.name);
+globalThis.events.push('environment ' + environment.name);
+`,
+    );
+    // A replaced file that defines a background function only in its
+    // replacement is one the background thread loads.
+    fs.writeFileSync(file('src/app/flags.ts'), 'export const flags = {};\n');
+    fs.writeFileSync(
+      file('src/app/flags.development.ts'),
+      `import { backgroundFn } from '@blotch/angular-lynx';
+export const flags = backgroundFn(() => 'development');
+`,
+    );
+    const realm = createBackgroundRealmBuild({
+      esbuild: esbuild as unknown as Esbuild,
+      projectRoot: root,
+      sourceRoot: file('src'),
+      outputPath,
+      fileReplacements: [
+        {
+          replace: file('src/app/environment.ts'),
+          with: file('src/app/environment.development.ts'),
+        },
+        {
+          replace: file('src/app/flags.ts'),
+          with: file('src/app/flags.development.ts'),
+        },
+        // One whose file isn't there replaces nothing the realm loads.
+        {
+          replace: file('src/app/missing.ts'),
+          with: file('src/app/flags.development.ts'),
+        },
+      ],
+    });
+    await buildSpec(realm.plugin);
+
+    const manifest = readManifest(realm.manifest);
+    expect(manifest.keys).toContain(keyForFile(file('src/app/flags.ts'), root));
+    const events = await runRealm(manifest.script!);
+    expect(events).toContain('environment development');
+    expect(events).toContain(`registered ${id('src/app/flags.ts', 0)}`);
+  });
+
   it('loads the JIT compiler first when the app has it, for partially compiled packages', async () => {
     fs.mkdirSync(file('node_modules/@angular/compiler'), { recursive: true });
     fs.writeFileSync(
@@ -414,6 +471,10 @@ export const fn = backgroundFn(() => 1);
 
 describe('findAppBackgroundModules', () => {
   it('finds nothing in a source root that isn’t there', () => {
-    expect(findAppBackgroundModules('/no/such/directory')).toEqual([]);
+    expect(
+      findAppBackgroundModules('/no/such/directory', (file) =>
+        fs.readFileSync(file, 'utf8'),
+      ),
+    ).toEqual([]);
   });
 });

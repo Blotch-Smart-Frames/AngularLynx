@@ -3,6 +3,7 @@ import {
   type BuilderOutput,
   createBuilder,
   type Target,
+  targetFromTargetString,
 } from '@angular-devkit/architect';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -41,6 +42,7 @@ export type UnitTestBuilderDeps = {
     projectRoot: string;
     sourceRoot: string;
     outputPath: string;
+    fileReplacements: { replace: string; with: string }[];
   }) => Promise<BackgroundRealmBuild>;
 };
 
@@ -203,6 +205,7 @@ export const runUnitTest = async function* (
         target.project,
         metadata,
         projectRoot,
+        options.buildTarget,
       )
     : undefined;
   if (realm) {
@@ -235,8 +238,20 @@ const backgroundRealm = async (
   project: string,
   metadata: Record<string, unknown>,
   projectRoot: string,
+  buildTarget: string | undefined,
 ): Promise<BackgroundRealmBuild | undefined> => {
   try {
+    // The build target's options, as Angular's unit-test builder picks it
+    // (its development configuration by default) and builds the specs with.
+    const buildOptions = await context.getTargetOptions(
+      targetFromTargetString(buildTarget ?? '::development', project, 'build'),
+    );
+    const replacements = Array.isArray(buildOptions['fileReplacements'])
+      ? (buildOptions['fileReplacements'] as {
+          replace: string;
+          with: string;
+        }[])
+      : [];
     return await deps.createBackgroundRealmBuild({
       projectRoot,
       sourceRoot: path.join(
@@ -252,6 +267,11 @@ const backgroundRealm = async (
         'background-realm',
         project,
       ),
+      // Paths in angular.json are relative to the workspace.
+      fileReplacements: replacements.map((each) => ({
+        replace: path.join(context.workspaceRoot, each.replace),
+        with: path.join(context.workspaceRoot, each.with),
+      })),
     });
   } catch (error) {
     context.logger.warn(

@@ -429,11 +429,16 @@ const SHARE_EXTENSION: SystemApp = {
   kind: 'xpcservice',
 };
 
+/** SpringBoard ending a process whose launch overran its watchdog. */
+const WATCHDOG_KILL =
+  /Received termination request: .*"watchdog provision violated"/;
+
 /**
  * A {@link Flow.deviceFault} that says so when the simulator took
  * {@link SLOW_SYSTEM_UI_LAUNCH_SECONDS} or more to give `app` a process after
  * RunningBoard created its launch job, in `systemLog`, or hadn't given it one
- * that long after, by the log's last line; otherwise undefined. `app` runs in
+ * that long after, by the log's last line, or SpringBoard's launch watchdog
+ * killed the process it gave; otherwise undefined. `app` runs in
  * a process of its own, which the app's log leaves out, so this reads the
  * simulator's whole log for the flow.
  *
@@ -461,6 +466,16 @@ const SHARE_EXTENSION: SystemApp = {
  * ShareExtension([app<com.example.myapp((null))>:30253])>{vt hash: 0}
  * {definition:com.example.myapp.ShareExtension[extension][client]}:30515]".
  *
+ * A process can start and still not finish launching: SpringBoard gives an
+ * app's launch 30 seconds, and kills it when it runs over. On run
+ * 47655828556 (#1261, issue #1262) the contacts share sheet got its process
+ * 0.4s after its job, and SpringBoard's watchdog killed it 31s later:
+ * "[app<com.apple.ContactsUI.LimitedAccessPromptView>:35328] Received
+ * termination request: <FBSProcessTerminationRequest: …; label: "watchdog
+ * provision violated"; …>". iOS then read the sheet as refused, and the app
+ * saw the contacts denied. That's the simulator stalling the launch, as
+ * when the process never starts, so it's a device fault too.
+ *
  * Whether it would start in a new
  * session on the same boot isn't known, so that case restarts the simulator,
  * as {@link unansweredPhotoSave} does for a daemon that stays stuck.
@@ -478,6 +493,11 @@ const slowSystemAppLaunch = (app: SystemApp): DeviceFaultCheck => {
       : new RegExp(`\\b${id}>:\\d+`);
   return (_appLog, _ran, systemLog = '') => {
     let asked: number | undefined;
+    let startedAt: number | undefined;
+    // A late start alone is retried as it is, but the same process can then
+    // overrun SpringBoard's watchdog, which needs a restart, so the scan
+    // reads on before reporting it.
+    let slowStart: string | undefined;
     let last: number | undefined;
     for (const line of systemLog.split('\n')) {
       const time = logLineTime(line);
@@ -489,15 +509,23 @@ const slowSystemAppLaunch = (app: SystemApp): DeviceFaultCheck => {
         if (job.test(line)) {
           asked = time;
         }
-      } else if (started.test(line)) {
-        const seconds = (time - asked) / 1000;
-        return seconds >= SLOW_SYSTEM_UI_LAUNCH_SECONDS
-          ? `the simulator took ${Math.round(seconds)}s to start ${app.whose} process`
-          : undefined;
+      } else if (startedAt === undefined) {
+        if (started.test(line)) {
+          const seconds = (time - asked) / 1000;
+          if (seconds >= SLOW_SYSTEM_UI_LAUNCH_SECONDS) {
+            slowStart = `the simulator took ${Math.round(seconds)}s to start ${app.whose} process`;
+          }
+          startedAt = time;
+        }
+      } else if (started.test(line) && WATCHDOG_KILL.test(line)) {
+        return {
+          reason: `SpringBoard's launch watchdog killed ${app.whose} process ${Math.round((time - startedAt) / 1000)}s after it started`,
+          restart: true,
+        };
       }
     }
-    if (asked === undefined || last === undefined) {
-      return undefined;
+    if (asked === undefined || last === undefined || startedAt !== undefined) {
+      return slowStart;
     }
     const seconds = (last - asked) / 1000;
     return seconds >= SLOW_SYSTEM_UI_LAUNCH_SECONDS

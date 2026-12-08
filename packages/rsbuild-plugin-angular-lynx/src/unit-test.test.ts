@@ -9,6 +9,7 @@ import {
   type BackgroundRealmManifest,
   type Esbuild,
   type EsbuildPlugin,
+  BACKGROUND_REALM_VARIABLE,
   createBackgroundRealmBuild,
   findAppBackgroundModules,
 } from './unit-test.js';
@@ -96,6 +97,7 @@ describe('createBackgroundRealmBuild', () => {
 
   afterEach(() => {
     fs.rmSync(root, { recursive: true, force: true });
+    delete process.env[BACKGROUND_REALM_VARIABLE];
   });
 
   /**
@@ -370,6 +372,7 @@ export const fn = backgroundFn(() => 1);
     });
     await endBuild(realm.plugin);
     expect(fs.existsSync(realm.manifest)).toBe(true);
+    expect(process.env[BACKGROUND_REALM_VARIABLE]).toBe(realm.manifest);
     // The entry can't be written where a directory is.
     fs.rmSync(path.join(outputPath, 'entry.js'));
     fs.mkdirSync(path.join(outputPath, 'entry.js'));
@@ -383,6 +386,29 @@ export const fn = backgroundFn(() => 1);
       },
     ]);
     expect(fs.existsSync(realm.manifest)).toBe(false);
+    expect(process.env[BACKGROUND_REALM_VARIABLE]).toBeUndefined();
+  });
+
+  it('names no manifest to the specs when an earlier one can’t be deleted', async () => {
+    const realm = createBackgroundRealmBuild({
+      esbuild: esbuild as unknown as Esbuild,
+      projectRoot: root,
+      sourceRoot: file('src'),
+      outputPath,
+    });
+    await endBuild(realm.plugin);
+    fs.chmodSync(outputPath, 0o555);
+    try {
+      const result = await endBuild(realm.plugin);
+
+      expect(result.warnings).toEqual([
+        { text: expect.stringContaining('EACCES'), location: null },
+      ]);
+      expect(fs.existsSync(realm.manifest)).toBe(true);
+      expect(process.env[BACKGROUND_REALM_VARIABLE]).toBeUndefined();
+    } finally {
+      fs.chmodSync(outputPath, 0o755);
+    }
   });
 });
 

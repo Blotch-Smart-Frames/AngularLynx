@@ -273,6 +273,15 @@ export const createBackgroundRealmBuild = ({
           const errors = await buildRealm().catch((error: unknown) => [
             { text: String(error) } as Message,
           ]);
+          // Vitest's workers start after the build, and read the manifest's
+          // path from here (the builder sets it before the first build). A
+          // build that failed names none, so they never load an earlier
+          // build's script, even one whose manifest couldn't be deleted.
+          if (errors.length > 0) {
+            delete process.env[BACKGROUND_REALM_VARIABLE];
+          } else {
+            process.env[BACKGROUND_REALM_VARIABLE] = manifest;
+          }
           for (const error of errors) {
             result.warnings.push({
               text:

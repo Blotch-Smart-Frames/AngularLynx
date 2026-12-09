@@ -18,6 +18,7 @@ import androidx.core.app.NotificationManagerCompat
 import org.json.JSONException
 import org.json.JSONObject
 import java.util.Calendar
+import java.util.UUID
 
 /**
  * The notifications `LynxNotifications.schedule()` sets, kept here so they
@@ -36,7 +37,14 @@ import java.util.Calendar
  * route?, data?, at }` for one at a time (milliseconds since 1970), or with
  * `hour` and `minute` in place of `at` for one every day at that local time.
  * `data` is the app's JSON, which goes back to it untouched when the person
- * taps.
+ * taps. Each also has a `revision`, new each time it's scheduled, which its
+ * alarm carries: an alarm for a notification the app has since scheduled
+ * again with its id, which was already on its way, posts nothing.
+ *
+ * The module's thread schedules and cancels while the receivers fire on
+ * the UI thread, so each of those runs whole under one lock: a firing
+ * can't remove a notification scheduled again meanwhile, nor post one
+ * after `cancel()` has returned.
  *
  * Only an app whose angular.json sets `permissions.notifications` has this
  * file, with [NotificationsModule] and the receivers in its manifest.
@@ -57,6 +65,9 @@ internal object Notifications {
     const val EXTRA_ROUTE = "angularLynxNotificationRoute"
     const val EXTRA_DATA = "angularLynxNotificationData"
 
+    /** The revision of the notification an alarm is for. */
+    const val EXTRA_REVISION = "angularLynxNotificationRevision"
+
     private val lock = Any()
 
     fun preferences(context: Context): SharedPreferences =
@@ -66,11 +77,10 @@ internal object Notifications {
      * Saves [notification] in place of any with its id, and sets its alarm,
      * or posts it now when its time has come.
      */
-    fun schedule(context: Context, notification: JSONObject) {
+    fun schedule(context: Context, notification: JSONObject) = synchronized(lock) {
         val id = notification.getString("id")
-        synchronized(lock) {
-            preferences(context).edit().putString(KEY_PREFIX + id, notification.toString()).apply()
-        }
+        notification.put("revision", UUID.randomUUID().toString())
+        preferences(context).edit().putString(KEY_PREFIX + id, notification.toString()).apply()
         // The one it replaces may be on screen: the person sees the new one
         // in its place.
         NotificationManagerCompat.from(context).cancel(id, NOTIFICATION_ID)
@@ -78,11 +88,9 @@ internal object Notifications {
     }
 
     /** Takes the notification [id] off: its alarm, and the shade if it's there. */
-    fun cancel(context: Context, id: String) {
-        synchronized(lock) {
-            preferences(context).edit().remove(KEY_PREFIX + id).apply()
-        }
-        alarmIntent(context, id, PendingIntent.FLAG_NO_CREATE)?.let {
+    fun cancel(context: Context, id: String) = synchronized(lock) {
+        preferences(context).edit().remove(KEY_PREFIX + id).apply()
+        alarmIntent(context, id, PendingIntent.FLAG_NO_CREATE, null)?.let {
             context.getSystemService(AlarmManager::class.java)?.cancel(it)
             it.cancel()
         }
@@ -92,16 +100,18 @@ internal object Notifications {
     /**
      * Posts the notification [id], whose alarm went off, and sets the next
      * one for a notification that repeats. One that doesn't is done with.
+     * An alarm for an earlier [revision] than the saved one posts nothing:
+     * the notification was scheduled again, and its own alarm stands. An
+     * alarm without one, set before revisions, posts what's saved.
      */
-    fun fire(context: Context, id: String) {
-        val notification = saved(context, id) ?: return
+    fun fire(context: Context, id: String, revision: String?) = synchronized(lock) {
+        val notification = saved(context, id) ?: return@synchronized
+        if (revision != null && notification.optString("revision") != revision) return@synchronized
         post(context, notification)
         if (notification.has("hour")) {
             arm(context, notification)
         } else {
-            synchronized(lock) {
-                preferences(context).edit().remove(KEY_PREFIX + id).apply()
-            }
+            preferences(context).edit().remove(KEY_PREFIX + id).apply()
         }
     }
 
@@ -110,15 +120,15 @@ internal object Notifications {
      * anything else that cleared them. One whose time passed meanwhile, as
      * the phone was off, is posted now: late, rather than never.
      */
-    fun restore(context: Context) {
-        val all = synchronized(lock) { preferences(context).all }
+    fun restore(context: Context) = synchronized(lock) {
+        val all = preferences(context).all
         for ((key, value) in all) {
             if (!key.startsWith(KEY_PREFIX) || value !is String) continue
             val notification = try {
                 JSONObject(value)
             } catch (error: JSONException) {
                 Log.w(TAG, "Dropping a notification that can't be read", error)
-                synchronized(lock) { preferences(context).edit().remove(key).apply() }
+                preferences(context).edit().remove(key).apply()
                 continue
             }
             arm(context, notification)
@@ -126,7 +136,7 @@ internal object Notifications {
     }
 
     private fun saved(context: Context, id: String): JSONObject? {
-        val json = synchronized(lock) { preferences(context).getString(KEY_PREFIX + id, null) } ?: return null
+        val json = preferences(context).getString(KEY_PREFIX + id, null) ?: return null
         return try {
             JSONObject(json)
         } catch (error: JSONException) {
@@ -141,13 +151,14 @@ internal object Notifications {
      */
     private fun arm(context: Context, notification: JSONObject) {
         val id = notification.getString("id")
+        val revision = notification.optString("revision").takeIf { it.isNotEmpty() }
         val time = nextTime(notification)
         if (time == null) {
-            fire(context, id)
+            fire(context, id, revision)
             return
         }
         val alarms = context.getSystemService(AlarmManager::class.java) ?: return
-        val intent = alarmIntent(context, id, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
+        val intent = alarmIntent(context, id, PendingIntent.FLAG_UPDATE_CURRENT, revision) ?: return
         // Inexact, and allowed to wake the phone from Doze now and then: see
         // the object's comment.
         alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, intent)
@@ -181,10 +192,12 @@ internal object Notifications {
      * intent's data, which makes each notification's intent its own (Android
      * tells pending intents apart by their data, not their extras) and lets
      * [cancel] find it again. Explicit, so only this app's receiver gets it.
+     * Its [revision] is an extra, which `FLAG_UPDATE_CURRENT` replaces.
      */
-    private fun alarmIntent(context: Context, id: String, flags: Int): PendingIntent? {
+    private fun alarmIntent(context: Context, id: String, flags: Int, revision: String?): PendingIntent? {
         val intent = Intent(context, NotificationAlarmReceiver::class.java)
             .setData(Uri.parse("angularlynx-notification://alarm/${Uri.encode(id)}"))
+        revision?.let { intent.putExtra(EXTRA_REVISION, it) }
         return PendingIntent.getBroadcast(context, 0, intent, flags or PendingIntent.FLAG_IMMUTABLE)
     }
 
@@ -330,7 +343,7 @@ internal object Notifications {
 class NotificationAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.data?.lastPathSegment ?: return
-        Notifications.fire(context, id)
+        Notifications.fire(context, id, intent.getStringExtra(Notifications.EXTRA_REVISION))
     }
 }
 

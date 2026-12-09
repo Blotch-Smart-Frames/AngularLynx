@@ -19,7 +19,7 @@ import { fireEvent, render, waitForUpdate } from './index.js';
         <input class="message" placeholder="Message" />
       }
       <textarea class="notes"></textarea>
-      <view class="done" (bindtap)="writing.set(false)"><text>Done</text></view>
+      <view class="done" (click)="writing.set(false)"><text>Done</text></view>
     </view>
   `,
 })

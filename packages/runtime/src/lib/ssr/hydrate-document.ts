@@ -5,6 +5,7 @@ import { hostElementOf } from '../lynx-document/host-elements';
 import { INLINE_FLOW_TAGS, WEB_TEXT_TAGS } from '../lynx-document/web-tags';
 import { ANONYMOUS_TEXT_CLASS } from '../lynx-element/text-flow';
 import { followColorScheme } from '../lynx-document/page-color-scheme';
+import { markPlatform } from '../lynx-document/page-platform';
 import { followSafeAreaInsets } from '../lynx-document/page-safe-area';
 import { setPageElementRef } from '../lynx-document/page-ref';
 import type { ElementRef } from '../types/lynx';
@@ -119,6 +120,8 @@ export class LynxHydrateDocument implements LynxDocumentBase {
     followSafeAreaInsets(page);
     // And `page.dark` follows the device's appearance.
     followColorScheme(page);
+    // And `page.platform-*` names the platform.
+    markPlatform(page);
     return page;
   }
 

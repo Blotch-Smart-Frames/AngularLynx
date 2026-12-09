@@ -240,3 +240,20 @@
 @custom-variant parent-ui-align-start (.ui-align-start > &);
 @custom-variant parent-ui-align-end (.ui-align-end > &);
 @custom-variant parent-ui-align-center (.ui-align-center > &);
+
+/*
+ * The platform the app runs on. The runtime gives `page` the class
+ * `platform-` and the name Lynx reports, in lower case (`platform-ios`,
+ * `platform-android`, `platform-harmony`, `platform-macos`,
+ * `platform-windows`, `platform-web`), so one bundle can style each platform
+ * its own way: `rounded-md ios:rounded-xl`. For a platform not listed, add a
+ * variant of your own the same way:
+ *
+ *   @custom-variant tv (page.platform-tv &);
+ */
+@custom-variant ios (page.platform-ios &);
+@custom-variant android (page.platform-android &);
+@custom-variant harmony (page.platform-harmony &);
+@custom-variant macos (page.platform-macos &);
+@custom-variant windows (page.platform-windows &);
+@custom-variant web (page.platform-web &);

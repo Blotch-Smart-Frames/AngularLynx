@@ -241,6 +241,26 @@ describe('tailwindForLynx', () => {
     ]);
   });
 
+  // The runtime gives `page` the platform's class, as it gives it `dark`.
+  it('styles each platform through the variants of @blotch/angular-lynx/tailwind.css', async () => {
+    fs.writeFileSync(
+      path.join(sourceDir, 'platform.html'),
+      `<view class="ios:rounded-xl android:rounded-sm web:hidden"></view>`,
+    );
+    const stylesheet = path.resolve('../runtime/tailwind.css');
+    const root = await compile(`${STYLESHEET}\n@import '${stylesheet}';`);
+
+    expect(declarationsOf(root, 'page.platform-ios .ios\\:rounded-xl')).toEqual(
+      ['border-radius: var(--radius-xl)'],
+    );
+    expect(
+      declarationsOf(root, 'page.platform-android .android\\:rounded-sm'),
+    ).toEqual(['border-radius: var(--radius-sm)']);
+    expect(declarationsOf(root, 'page.platform-web .web\\:hidden')).toEqual([
+      'display: none',
+    ]);
+  });
+
   it('leaves a stylesheet that Tailwind 4 did not compile alone', async () => {
     const css = '@layer x { .a { padding-inline: 1px; } }';
     expect((await compile(css, [tailwindForLynx()])).toString()).toContain(css);

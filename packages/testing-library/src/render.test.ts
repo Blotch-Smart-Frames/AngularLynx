@@ -59,6 +59,7 @@ describe('render', () => {
     expect(asFragment()).toMatchInlineSnapshot(`
       <DocumentFragment>
         <page
+          class="platform-ios"
           ng-version="0.0.0-PLACEHOLDER"
         >
           <text>
@@ -78,6 +79,7 @@ describe('render', () => {
     expect(asFragment()).toMatchInlineSnapshot(`
       <DocumentFragment>
         <page
+          class="platform-ios"
           ng-version="0.0.0-PLACEHOLDER"
         >
           <view>
@@ -131,6 +133,7 @@ describe('render', () => {
     expect(asFragment()).toMatchInlineSnapshot(`
       <DocumentFragment>
         <page
+          class="platform-ios"
           ng-version="0.0.0-PLACEHOLDER"
         >
           <text>
@@ -147,6 +150,7 @@ describe('render', () => {
     expect(asFragment()).toMatchInlineSnapshot(`
       <DocumentFragment>
         <page
+          class="platform-ios"
           ng-version="0.0.0-PLACEHOLDER"
         >
           <text>
@@ -201,6 +205,7 @@ describe('@if control flow', () => {
     expect(asFragment()).toMatchInlineSnapshot(`
       <DocumentFragment>
         <page
+          class="platform-ios"
           ng-version="0.0.0-PLACEHOLDER"
         >
           <text>
@@ -238,6 +243,7 @@ describe('@for control flow', () => {
     expect(asFragment()).toMatchInlineSnapshot(`
       <DocumentFragment>
         <page
+          class="platform-ios"
           ng-version="0.0.0-PLACEHOLDER"
         >
           <text>
@@ -275,6 +281,7 @@ describe('@for control flow', () => {
     expect(asFragment()).toMatchInlineSnapshot(`
       <DocumentFragment>
         <page
+          class="platform-ios"
           ng-version="0.0.0-PLACEHOLDER"
         >
           <view
@@ -305,6 +312,7 @@ describe('@for control flow', () => {
     expect(asFragment()).toMatchInlineSnapshot(`
       <DocumentFragment>
         <page
+          class="platform-ios"
           ng-version="0.0.0-PLACEHOLDER"
         >
           <text>
@@ -324,6 +332,7 @@ describe('@for control flow', () => {
     expect(asFragment()).toMatchInlineSnapshot(`
       <DocumentFragment>
         <page
+          class="platform-ios"
           ng-version="0.0.0-PLACEHOLDER"
         >
           <text>
@@ -365,6 +374,7 @@ describe('@if control flow — reactive toggle', () => {
     expect(asFragment()).toMatchInlineSnapshot(`
       <DocumentFragment>
         <page
+          class="platform-ios"
           ng-version="0.0.0-PLACEHOLDER"
         >
           <view
@@ -395,6 +405,7 @@ describe('@if control flow — reactive toggle', () => {
     expect(asFragment()).toMatchInlineSnapshot(`
       <DocumentFragment>
         <page
+          class="platform-ios"
           ng-version="0.0.0-PLACEHOLDER"
         >
           <text>
@@ -414,6 +425,7 @@ describe('@if control flow — reactive toggle', () => {
     expect(asFragment()).toMatchInlineSnapshot(`
       <DocumentFragment>
         <page
+          class="platform-ios"
           ng-version="0.0.0-PLACEHOLDER"
         >
           <view
@@ -476,6 +488,7 @@ describe('rerender', () => {
     expect(asFragment()).toMatchInlineSnapshot(`
       <DocumentFragment>
         <page
+          class="platform-ios"
           ng-version="0.0.0-PLACEHOLDER"
         >
           <text>
@@ -492,6 +505,7 @@ describe('rerender', () => {
     expect(result.asFragment()).toMatchInlineSnapshot(`
       <DocumentFragment>
         <page
+          class="platform-ios"
           ng-version="0.0.0-PLACEHOLDER"
         >
           <text>
@@ -651,6 +665,7 @@ describe('asFragment', () => {
     expect(asFragment()).toMatchInlineSnapshot(`
       <DocumentFragment>
         <page
+          class="platform-ios"
           ng-version="0.0.0-PLACEHOLDER"
         >
           <view>
@@ -709,6 +724,7 @@ describe('options.providers', () => {
     expect(asFragment()).toMatchInlineSnapshot(`
       <DocumentFragment>
         <page
+          class="platform-ios"
           ng-version="0.0.0-PLACEHOLDER"
         >
           <text>

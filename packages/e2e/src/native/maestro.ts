@@ -997,6 +997,8 @@ export const FLOWS: readonly Flow[] = [
     // Only Android has a back button, and only the app's own build reaches
     // the overlays page (see overlays.yaml) and has the shell's overlay.
     only: { platform: 'android', host: 'shell' },
+    // Its path opens the canvas page, as overlays.yaml's does.
+    deviceFault: stalledMetalCompiler,
   },
   {
     file: 'portal.yaml',

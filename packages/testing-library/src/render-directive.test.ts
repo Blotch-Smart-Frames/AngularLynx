@@ -169,6 +169,7 @@ describe('renderDirective()', () => {
     expect(asFragment()).toMatchInlineSnapshot(`
       <DocumentFragment>
         <page
+          class="platform-ios"
           ng-version="0.0.0-PLACEHOLDER"
         >
           <text

@@ -162,11 +162,21 @@ import postcss from 'postcss';
 import { compile } from 'tailwindcss';
 import { postcssPluginsForLynx } from '@blotch/rsbuild-plugin-angular-lynx/postcss';
 
+// A theme color, and its -rgb twin, which an opacity modifier reads on Lynx.
+const theme = `
+  @theme { --color-brand: rgba(24, 24, 27, 1); }
+  :root { --color-brand-rgb: 24, 24, 27; }
+  @tailwind utilities;
+`;
+
 const compiler = await compile(theme);
 const { css } = await postcss(
   postcssPluginsForLynx({ environment: 'lynx', assumeTailwind: true }),
 ).process(compiler.build(['bg-brand/50']), { from: undefined });
+// css: .bg-brand\/50 { background-color: rgba(var(--color-brand-rgb), 0.5) }
 ```
+
+`compile()` takes the stylesheet as a string and loads no files, so it fails on `@import 'tailwindcss'` ("No `loadStylesheet` function provided"). Give it `@tailwind utilities` and the theme it needs, as above.
 
 `postcssPluginsForLynx()` returns the plugins in the build's order:
 

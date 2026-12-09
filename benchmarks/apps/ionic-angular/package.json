@@ -22,7 +22,7 @@
     "@capacitor/ios": "9.1.1",
     "@capacitor/preferences": "9.0.2",
     "@capacitor/status-bar": "9.0.2",
-    "@ionic/angular": "9.0.15",
+    "@ionic/angular": "9.1.0",
     "@tanstack/angular-query-experimental": "5.107.2",
     "ionicons": "8.1.1",
     "rxjs": "7.8.2",

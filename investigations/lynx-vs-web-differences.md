@@ -8302,3 +8302,23 @@ The build plugin gives every rule that sets `position: sticky` and no `z-index` 
 Checked on an API 34 emulator and the iOS Simulator: sticky headers that are the scroll view's own children and headers nested in a section's view, set by a stylesheet rule, inline, or Tailwind's `sticky top-0`, stick and hand over to the next one as before, the rows after them draw, and an absolute element after the scroll view still draws over it. The E2E globals page has a nested sticky element from a stylesheet and one inline, each followed by a row, which `native/globals.yaml` looks for.
 
 An app's own `z-index` on the sticky element wins when it's in the same rule as `position: sticky`, or inline. One in another rule can lose to the build's `1`, so set it where `position: sticky` is set.
+
+---
+
+## A `<scroll-view>` reports its size changes differently on each platform
+
+### What you'd expect (web)
+
+A scrollable element's own height and its content's height can be read at any time (`clientHeight`, `scrollHeight`), and a `ResizeObserver` reports a change to either before the next paint.
+
+### What Lynx does
+
+The main thread reads none of them. A scroll view reports its own size with `layoutchange`, its content's with `contentsizechanged` (iOS with Lynx 4.1 or later, and Android), and both with each `scroll`. Code that keeps a chat or a log at its end from those events meets a different order on each platform:
+
+- **Android** sends a `layoutchange` with the new height before the native view has taken it. A `scrollTo` from the handler stops at the end of the old size, so it falls short when the keyboard comes out under the view. Scrolling a frame later lands (reported in issue #1285, from an app on an Android 14 emulator).
+- **iOS** moves a scroll view that grows while at its end to its new end, and sends the `scroll` for that move (a negative `deltaY`) before the `layoutchange` with the new height. Against the old height, that scroll looks like the person scrolling away from the end (issue #1285).
+- **Lynx for Web** (`ScrollView` in `@lynx-js/web-elements`) sends neither event. It doesn't set the `layoutChangeTarget` that `layoutchange` observes, as `<view>` and `<text>` do, and has no `contentsizechanged` at all. Its `scroll` detail gives a `scrollTop` of 0 as minus half the content's height.
+
+### The fix
+
+`LynxStickToEnd` (`[lynxStickToEnd]`, `stick-to-end/stick-to-end.ts`) does this for an app. It waits a frame after a `layoutchange` before it scrolls. It checks whether the view is at its end again when the new height arrives, from where the last `scroll` left it, so iOS's early scroll doesn't count as the person leaving. In the web preview it scrolls past the end a frame after each Angular render, where the browser stops it, and it takes `scrolltolower` (with the default `lower-threshold` of 0) as the person reaching the end again.

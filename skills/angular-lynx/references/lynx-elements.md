@@ -116,6 +116,31 @@ A template written for the browser renders: the runtime creates the Lynx element
 }
 ```
 
+### Staying at the End (chat, log)
+
+`lynxStickToEnd` (`LynxStickToEnd`, `exportAs: 'lynxStickToEnd'`) keeps a vertical `<scroll-view>` at its end as it grows. Don't do it yourself with `layoutchange`, `contentsizechanged` and `scrollTo`. Android reports a new height before the view has taken it, so a `scrollTo` from that handler stops short. iOS sends the `scroll` that moves a growing view to its end before the `layoutchange` with its new height, so that scroll looks like the person leaving the end.
+
+```html
+<scroll-view
+  scroll-orientation="vertical"
+  class="flex-1"
+  [lynxStickToEnd]="!loading()"
+  #end="lynxStickToEnd"
+>
+  @for (message of messages(); track message.id) {
+  <app-message [message]="message" />
+  }
+</scroll-view>
+@if (!end.atEnd()) {
+<view (bindtap)="end.rejoin()"><text>Jump to latest</text></view>
+}
+```
+
+- It jumps to the end when the content arrives, and glides as the content grows or the view shrinks (the keyboard comes out), at once under Reduce Motion.
+- Bind the input to whether the content is there (default `true`): a loading placeholder isn't the arrival, and each time it turns `true` the view jumps to the end and follows again.
+- Once the person scrolls back, it leaves them there until they scroll back to the end or the app calls `rejoin()` (call it when they send a message). `atEnd()` is `false` meanwhile: show a "jump to latest" button.
+- Only `<scroll-view>`: a `<list>` has its own way of opening at the end (see [list-virtualization.md](list-virtualization.md)).
+
 ### List with Virtualization
 
 ```html

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import * as esbuild from 'esbuild';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -213,6 +214,22 @@ export const ping = backgroundFn(() => 'pong');
     expect(await runRealm(manifest.script!)).toContain(
       `registered ${id('node_modules/ui-lib/index.js', 0)}`,
     );
+    // The specs import the package from node_modules, unbundled: the testing
+    // library registers these hooks, which load a copy tagged the same way.
+    const hooks = await import(pathToFileURL(manifest.hooks!).href);
+    const nextLoad = async (url: string) => ({
+      format: 'module',
+      source: `untagged ${url}`,
+    });
+    const moduleUrl = pathToFileURL(file('node_modules/ui-lib/index.js')).href;
+    const loaded = await hooks.load(moduleUrl, {}, nextLoad);
+    expect(loaded.format).toBe('module');
+    expect(loaded.source).toContain(id('node_modules/ui-lib/index.js', 0));
+    // Any other module loads as Node loads it.
+    expect(await hooks.load('file:///other.js', {}, nextLoad)).toEqual({
+      format: 'module',
+      source: 'untagged file:///other.js',
+    });
   });
 
   it('builds the script again after each build, from the files as they are', async () => {

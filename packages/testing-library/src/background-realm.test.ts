@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { backgroundFn } from '@blotch/angular-lynx';
 import {
   afterAll,
@@ -22,6 +23,7 @@ import {
   type BackgroundRealm,
   backgroundRealmFromBuilder,
   createBackgroundRealm,
+  registerPackageHooks,
 } from './background-realm.js';
 
 const env = () => (globalThis as any).lynxTestingEnv;
@@ -196,7 +198,40 @@ ${answering('() => heard')}`);
   });
 });
 
+// The specs run in a `vm` context, which can't import natively, so the
+// kitchen sink's `ng test` is where the hooks load a package (issue #1296).
+describe('registerPackageHooks', () => {
+  it('registers the hooks once a worker', () => {
+    const register = vi.fn();
+    registerPackageHooks(path.join(directory, 'hooks.mjs'), register);
+    // Each spec file runs the setup again, and Node would stack a second set.
+    registerPackageHooks(path.join(directory, 'other-hooks.mjs'), register);
+
+    expect(register).toHaveBeenCalledOnce();
+    expect(register).toHaveBeenCalledWith(
+      pathToFileURL(path.join(directory, 'hooks.mjs')),
+    );
+  });
+});
+
 describe('backgroundRealmFromBuilder', () => {
+  it('registers the module hooks it names, before the specs import packages', () => {
+    const manifest = path.join(directory, 'manifest.json');
+    const hooks = path.join(directory, 'hooks.mjs');
+    fs.writeFileSync(
+      manifest,
+      JSON.stringify({
+        script: path.join(directory, 'none.js'),
+        keys: ['a'],
+        hooks,
+      }),
+    );
+    process.env[BACKGROUND_REALM_VARIABLE] = manifest;
+    const register = vi.fn();
+    expect(backgroundRealmFromBuilder(env(), register)?.owns('a:0')).toBe(true);
+    expect(register).toHaveBeenCalledExactlyOnceWith(hooks);
+  });
+
   it('is the realm the manifest describes', () => {
     const manifest = path.join(directory, 'manifest.json');
     fs.writeFileSync(

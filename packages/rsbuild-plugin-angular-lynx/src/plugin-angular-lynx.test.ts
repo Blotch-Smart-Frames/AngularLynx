@@ -24,6 +24,7 @@ vi.mock('./native-features.js', () => ({
 vi.mock('./nested-calc.js', () => ({ applyNestedCalc: vi.fn() }));
 vi.mock('./resolve.js', () => ({ applyResolve: vi.fn() }));
 vi.mock('./safe-area.js', () => ({ applySafeArea: vi.fn() }));
+vi.mock('./sticky.js', () => ({ applySticky: vi.fn() }));
 vi.mock('./text-inheritance.js', () => ({ applyTextInheritance: vi.fn() }));
 vi.mock('./text-scale.js', () => ({ applyTextScale: vi.fn() }));
 vi.mock('./logger/dev-logger.js', () => ({ applyDevLogger: vi.fn() }));
@@ -61,6 +62,7 @@ import { applyNativeFeatures } from './native-features.js';
 import { applyNestedCalc } from './nested-calc.js';
 import { applyResolve } from './resolve.js';
 import { applySafeArea } from './safe-area.js';
+import { applySticky } from './sticky.js';
 import { applyTextScale } from './text-scale.js';
 import { applyTextInheritance } from './text-inheritance.js';
 import { applyDevLogger } from './logger/dev-logger.js';
@@ -206,6 +208,12 @@ describe('pluginAngularLynx', () => {
       plugin.setup(mockApi);
 
       expect(applySafeArea).toHaveBeenCalledWith(mockApi);
+    });
+
+    it('calls applySticky with api', () => {
+      pluginAngularLynx().setup(mockApi);
+
+      expect(applySticky).toHaveBeenCalledWith(mockApi);
     });
 
     it('calls applyNestedCalc with api', () => {

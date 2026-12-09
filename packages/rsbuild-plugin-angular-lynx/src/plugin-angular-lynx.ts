@@ -18,6 +18,7 @@ import {
 import { applyNestedCalc } from './nested-calc.js';
 import { applyResolve } from './resolve.js';
 import { applySafeArea } from './safe-area.js';
+import { applySticky } from './sticky.js';
 import { applyTextScale } from './text-scale.js';
 import { applyDevLogger } from './logger/dev-logger.js';
 import { applySplitChunksRule } from './split-chunks.js';
@@ -76,6 +77,9 @@ export const pluginAngularLynx = (
       // The same: each env(safe-area-inset-*) reads the inset a generated
       // app's shell sends (see safe-area.ts).
       applySafeArea(api);
+      // The same: a sticky element gets a z-index, without which Android
+      // drops what comes after it (see sticky.ts).
+      applySticky(api);
       // The same: the page's px font size becomes sp, which follows the
       // phone's text size, in the native bundle (see text-scale.ts).
       applyTextScale(api);

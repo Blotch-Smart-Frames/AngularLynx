@@ -108,10 +108,24 @@ const CHECKS: Readonly<Record<string, () => string>> = {
  * counter's "Shared" line then shows what LynxShareTarget.onShare() received.
  * Here because the counter page has no room for another button, and this
  * page is one tap from it.
+ *
+ * The small scroll view beside them holds two sticky elements, each followed
+ * by a row in the same parent (issue #1291): "Sticky A" after one made
+ * sticky by the component's stylesheet, which the build plugin gives a
+ * z-index, and "Sticky B" after one made sticky inline, which the runtime
+ * gives one. Without the z-index, Android dropped every view after a sticky
+ * element in its parent, so neither row drew. It's no taller than the
+ * buttons, so the page gets no taller on CI's 320x640 emulator.
  */
 @Component({
   selector: 'app-globals',
   imports: [LYNX_ELEMENTS, RouterLink],
+  styles: `
+    .pin {
+      position: sticky;
+      top: 0;
+    }
+  `,
   template: `
     <view style="display: flex; flex-direction: row; margin-top: 16px;">
       <view
@@ -134,12 +148,37 @@ const CHECKS: Readonly<Record<string, () => string>> = {
       >
         <text>Share</text>
       </view>
+      <scroll-view
+        scroll-orientation="vertical"
+        style="margin-left: 8px; height: 40px;"
+      >
+        <view style="display: flex; flex-direction: row;">
+          <view style="display: flex; flex-direction: column;">
+            <view [flatten]="false" class="pin"><text>A</text></view>
+            @for (row of stickyRows; track row) {
+              <text flatten="false">Sticky A</text>
+            }
+          </view>
+          <view
+            style="display: flex; flex-direction: column; margin-left: 8px;"
+          >
+            <view [flatten]="false" style="position: sticky; top: 0;">
+              <text>B</text>
+            </view>
+            @for (row of stickyRows; track row) {
+              <text flatten="false">Sticky B</text>
+            }
+          </view>
+        </view>
+      </scroll-view>
     </view>
     <text flatten="false" style="margin-top: 8px;">Globals: {{ present }}</text>
   `,
 })
 export class GlobalsRoute {
   readonly #share = inject(LynxShare);
+  /** One row after each sticky element, made as an app's list is. */
+  protected readonly stickyRows = [1];
   readonly present = Object.entries(CHECKS)
     .filter(([, check]) => check() !== 'undefined')
     .map(([name]) => name)

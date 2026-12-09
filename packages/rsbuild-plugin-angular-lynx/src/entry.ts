@@ -19,6 +19,7 @@ import { getAngularCliContext } from './angular-cli-context.js';
 import { AngularWebpackPlugin } from './angular-webpack-plugin.js';
 import type { BackgroundEntries } from './background-entry.js';
 import { LAYERS } from './layers.js';
+import { STACKING_CONTEXTS_STYLESHEET } from './sticky.js';
 import {
   TEXT_DEFAULT_SIZE_STYLESHEET,
   TEXT_SCALE_STYLESHEET,
@@ -182,12 +183,14 @@ export const applyEntry = (
       // The native bundle's default root font size follows the phone's text
       // size (see text-scale.ts). A <text> with no size of its own inherits
       // its parent's, unless the app turns that off: then it takes the
-      // page's (see styles/text-default-size.css).
+      // page's (see styles/text-default-size.css). Scroll views and list
+      // items are stacking contexts there, for sticky elements (see sticky.ts).
       const mainThreadImports = [
         ...(isLynx
           ? [
               BLUR_VIEW_STYLESHEET,
               TEXT_SCALE_STYLESHEET,
+              STACKING_CONTEXTS_STYLESHEET,
               ...(inheritsFontSize(options)
                 ? []
                 : [TEXT_DEFAULT_SIZE_STYLESHEET]),

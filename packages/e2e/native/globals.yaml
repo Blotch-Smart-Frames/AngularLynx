@@ -9,6 +9,9 @@
 # without its type, or a Lynx upgrade that brings one) and for one that's
 # declared but missing (a polyfill removed, or a Lynx upgrade that drops
 # one). The screenshot shows the phone's list.
+# The page also checks that a row after a sticky element draws (issue
+# #1291): Android dropped every view after one that set no z-index, which the
+# build plugin and the runtime now give it.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
@@ -19,6 +22,9 @@ appId: ${APP_ID}
     visible: 'Globals: .*'
     timeout: 15000
 - takeScreenshot: globals
+# The rows after the sticky elements (issue #1291): Android dropped them.
+- assertVisible: Sticky A
+- assertVisible: Sticky B
 - assertVisible:
     text: 'Globals: ${MAIN_THREAD_GLOBALS}'
     label: 'The globals main-thread-globals.d.ts declares, with its stand-ins, and no others'

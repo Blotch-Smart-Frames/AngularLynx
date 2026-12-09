@@ -88,25 +88,15 @@ const NO_CONTACT: ContactFields = { name: '', phone: '', email: '' };
         }
         @for (group of grouped(); track group.letter) {
           <!--
-            The letter header and its contact rows are rendered as flat, direct
-            children of the <scroll-view> (no per-group wrapper view). Lynx only
-            honours position: sticky on DIRECT children of a scroll-view, so the
-            header must not be nested. flatten="false" keeps the header on its
-            own layer, which sticky positioning requires on Android.
-
-            z-10 is applied on WEB ONLY. Lynx web makes every <view>
-            position: relative, so the contact rows (which follow the header in
-            DOM order) are positioned siblings that paint over the pinned header
-            and hide it — the header needs elevating above them. On NATIVE a
-            z-index promotes the header out of the scroll content and freezes it
-            like position: fixed, so it must be omitted there. See
-            investigations/lynx-vs-web-differences.md.
+            The letter header and its contact rows are flat, direct children
+            of the <scroll-view> (no per-group wrapper view), so each header
+            stays pinned until the next one reaches it. flatten="false" keeps
+            the header on its own layer, which sticky positioning requires on
+            Android. The build gives a sticky element z-index: 1, which keeps
+            it over the rows on the web, where Lynx makes every <view>
+            positioned (see investigations/lynx-vs-web-differences.md).
           -->
-          <view
-            class="bg-muted px-4 py-1.5 sticky top-0"
-            [class.z-10]="isWeb"
-            [flatten]="false"
-          >
+          <view class="bg-muted px-4 py-1.5 sticky top-0" [flatten]="false">
             <text class="text-xs font-bold text-muted-foreground">{{
               group.letter
             }}</text>
@@ -220,10 +210,6 @@ const NO_CONTACT: ContactFields = { name: '', phone: '', email: '' };
   `,
 })
 export class App {
-  // __WEB__ is a compile-time define (true on web, false on native). The sticky
-  // headers need a z-index ONLY on web — see the header markup for why, and
-  // investigations/lynx-vs-web-differences.md.
-  readonly isWeb = __WEB__;
   readonly query = signal('');
   readonly viewOpen = signal(false);
   readonly addOpen = signal(false);

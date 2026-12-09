@@ -1,0 +1,22 @@
+/*
+ * Makes every scroll view and list item a stacking context, without moving
+ * it: Lynx stacks an element whose z-index is 0 with its siblings, as it does
+ * one without a z-index, but treats any element with a z-index set as a
+ * stacking context.
+ *
+ * It's for the z-index the build and the runtime give a sticky element (see
+ * sticky.ts), which keeps what comes after it on screen on Android. Lynx puts
+ * an element with a z-index other than 0 in the nearest stacking context,
+ * which without this is the page, where the sticky element would stay put
+ * while its scroll view or list scrolled. With it, the element stays in its
+ * scroll view and sticks, or in its list item and scrolls with it.
+ *
+ * The type selector loses to any class, id or inline style, so an app's own
+ * z-index on a scroll view or list item still wins. Only the native bundle
+ * gets it: the web doesn't need it, and there it would change how a z-index
+ * inside a scroll view stacks against the rest of the page.
+ */
+scroll-view,
+list-item {
+  z-index: 0;
+}

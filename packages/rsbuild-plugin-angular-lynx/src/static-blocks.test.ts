@@ -316,6 +316,8 @@ describe('foldStaticBlocks', () => {
     ['display', '[2, "display", "block"]'],
     ['a safe area inset', '[2, "padding-top", "env(safe-area-inset-top)"]'],
     ['a custom property', '[2, "--gap", "4px"]'],
+    // The runtime gives it a z-index (see sticky.ts in the runtime).
+    ['position: sticky', '[2, "position", "sticky", "top", "0"]'],
   ])('keeps a child with %s', (_name, attrs) => {
     const code = component({
       creation: [

@@ -731,3 +731,289 @@ describe('provideRouter and notification taps', () => {
     expect(navigate).toHaveBeenCalledWith('/timer');
   });
 });
+
+describe('NotificationTaps, as review found it', () => {
+  it('calls the handlers once the navigation has finished, and after one that fails', async () => {
+    stubHost();
+    let finish!: (value: boolean) => void;
+    const navigate = vi.fn(
+      () => new Promise<boolean>((resolve) => (finish = resolve)),
+    );
+    const notifications = create({
+      provide: NOTIFICATION_NAVIGATE,
+      useValue: navigate,
+    });
+    const handler = vi.fn();
+    notifications.onTap(handler);
+    await settle();
+
+    await tap({ id: 'a', route: '/timer' });
+    expect(navigate).toHaveBeenCalledWith('/timer');
+    expect(handler).not.toHaveBeenCalled();
+    finish(true);
+    await settle();
+    expect(handler.mock.calls).toEqual([[{ id: 'a', route: '/timer' }]]);
+
+    // A navigation that rejects is reported, and the tap still handed over.
+    const error = new Error('no such route');
+    navigate.mockImplementationOnce(() => Promise.reject(error));
+    await tap({ id: 'b', route: '/nowhere' });
+    expect(handleError).toHaveBeenCalledWith(error);
+    expect(handler).toHaveBeenLastCalledWith({ id: 'b', route: '/nowhere' });
+  });
+
+  it('runs the taps in the order they came, each after its own navigation', async () => {
+    waiting.push({ id: 'a', route: '/a' }, { id: 'b' });
+    stubHost();
+    const resolvers: (() => void)[] = [];
+    const navigate = vi.fn(
+      () => new Promise<void>((resolve) => resolvers.push(resolve)),
+    );
+    const notifications = create({
+      provide: NOTIFICATION_NAVIGATE,
+      useValue: navigate,
+    });
+    const handler = vi.fn();
+    notifications.onTap(handler);
+    await settle();
+    expect(handler).not.toHaveBeenCalled();
+    resolvers[0]!();
+    await settle();
+    expect(handler.mock.calls.map(([t]) => t.id)).toEqual(['a', 'b']);
+  });
+
+  it("doesn't hand the tap to a handler registered while it's handed over", async () => {
+    stubHost();
+    const notifications = create();
+    const later = vi.fn();
+    const first = vi.fn(() => {
+      notifications.onTap(later);
+    });
+    notifications.onTap(first);
+    await settle();
+    await tap({ id: 'a' });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(later).not.toHaveBeenCalled();
+    await tap({ id: 'b' });
+    expect(later).toHaveBeenCalledWith({ id: 'b' });
+  });
+
+  it('skips a handler that an earlier one removes while the tap is handed over', async () => {
+    stubHost();
+    const notifications = create();
+    const second = vi.fn();
+    let removeSecond!: () => void;
+    notifications.onTap(() => removeSecond());
+    removeSecond = notifications.onTap(second);
+    await settle();
+    await tap({ id: 'a' });
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it('reports an async handler that rejects, and calls the others', async () => {
+    stubHost();
+    const notifications = create();
+    const error = new Error('boom');
+    const next = vi.fn();
+    notifications.onTap(async () => {
+      throw error;
+    });
+    notifications.onTap(next);
+    await settle();
+    await tap({ id: 'a' });
+    expect(handleError).toHaveBeenCalledWith(error);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the tap for the next handler when the first is removed before its turn', async () => {
+    waiting.push({ id: 'a' });
+    stubHost();
+    const notifications = create();
+    await settle();
+    const removed = vi.fn();
+    const next = vi.fn();
+    notifications.onTap(removed)();
+    notifications.onTap(next);
+    await settle();
+    expect(removed).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith({ id: 'a' });
+  });
+
+  it('keeps only the latest tap nothing handled', async () => {
+    waiting.push({ id: 'a' }, { id: 'b' });
+    stubHost();
+    const notifications = create();
+    await settle();
+    await tap({ id: 'c' });
+    const handler = vi.fn();
+    notifications.onTap(handler);
+    await settle();
+    expect(handler.mock.calls).toEqual([[{ id: 'c' }]]);
+  });
+
+  it('keeps the same function registered from two scopes until both go', async () => {
+    stubHost();
+    const notifications = create();
+    await settle();
+    const parent = TestBed.inject(EnvironmentInjector);
+    const one = createEnvironmentInjector([], parent);
+    const two = createEnvironmentInjector([], parent);
+    const handler = vi.fn();
+    notifications.onTap(handler, { injector: one });
+    notifications.onTap(handler, { injector: two });
+    one.destroy();
+    await tap({ id: 'a' });
+    expect(handler).toHaveBeenCalledTimes(1);
+    two.destroy();
+    await tap({ id: 'b' });
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('throws for an injector that has gone, and keeps nothing', async () => {
+    stubHost();
+    const notifications = create();
+    await settle();
+    const gone = createEnvironmentInjector(
+      [],
+      TestBed.inject(EnvironmentInjector),
+    );
+    gone.destroy();
+    const handler = vi.fn();
+    expect(() => notifications.onTap(handler, { injector: gone })).toThrow();
+    await tap({ id: 'a' });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('hands nothing over once the app has gone, even a waiting tap', async () => {
+    waiting.push({ id: 'a' });
+    stubHost();
+    const notifications = create();
+    await settle();
+    const handler = vi.fn();
+    notifications.onTap(handler);
+    TestBed.resetTestingModule();
+    await settle();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('hands nothing over when the app goes during a navigation', async () => {
+    stubHost();
+    let finish!: () => void;
+    const notifications = create({
+      provide: NOTIFICATION_NAVIGATE,
+      useValue: () => new Promise<void>((resolve) => (finish = resolve)),
+    });
+    const handler = vi.fn();
+    notifications.onTap(handler);
+    await settle();
+    await tap({ id: 'a', route: '/a' });
+    TestBed.resetTestingModule();
+    finish();
+    await settle();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('takes the listener off even when adding it failed', async () => {
+    const removeListener = vi.fn();
+    stubHost({
+      emitter: {
+        addListener: () => {
+          throw new Error('no background thread');
+        },
+        removeListener,
+      },
+    });
+    create();
+    await settle();
+    TestBed.resetTestingModule();
+    await settle();
+    expect(removeListener).toHaveBeenCalledWith(
+      'angularLynxNotificationTap',
+      expect.any(Function),
+    );
+  });
+});
+
+describe('LynxNotifications, as review found it', () => {
+  it('keeps the permission of the read that started last', async () => {
+    stubHost();
+    const reads: Callback[] = [];
+    const notifications = create();
+    await settle();
+    (
+      globalThis as unknown as {
+        NativeModules: { AngularLynxNotifications: Record<string, unknown> };
+      }
+    ).NativeModules.AngularLynxNotifications['permission'] = (done: Callback) =>
+      reads.push(done);
+    for (let i = 0; i < 2; i++) {
+      active.set(false);
+      TestBed.tick();
+      active.set(true);
+      TestBed.tick();
+      await settle();
+    }
+    reads[1]!({ permission: 'granted' });
+    reads[0]!({ permission: 'denied' });
+    await settle();
+    expect(notifications.permission()).toBe('granted');
+  });
+
+  it('cancels a notification whose schedule() is still waiting for the person', async () => {
+    stubHost();
+    const order: string[] = [];
+    let answer!: () => void;
+    const module = (
+      globalThis as unknown as {
+        NativeModules: { AngularLynxNotifications: Record<string, unknown> };
+      }
+    ).NativeModules.AngularLynxNotifications;
+    module['schedule'] = (_n: unknown, done: Callback) => {
+      answer = () => {
+        order.push('schedule');
+        done({ permission: 'granted' });
+      };
+    };
+    module['cancel'] = (_o: unknown, done: Callback) => {
+      order.push('cancel');
+      done({});
+    };
+    const notifications = create();
+    const scheduled = notifications.schedule({ id: 'a', title: 'A' });
+    const canceled = notifications.cancel('a');
+    // Another id isn't held up.
+    await notifications.cancel('b');
+    expect(order).toEqual(['cancel']);
+    answer();
+    await scheduled;
+    await canceled;
+    expect(order).toEqual(['cancel', 'schedule', 'cancel']);
+  });
+
+  it('runs a cancel() after a schedule() that failed', async () => {
+    stubHost();
+    answers['schedule'] = { error: 'permission-denied' };
+    const notifications = create();
+    const scheduled = notifications.schedule({ id: 'a', title: 'A' });
+    await expect(notifications.cancel('a')).resolves.toBeUndefined();
+    await expect(scheduled).rejects.toBeInstanceOf(NotificationsError);
+    expect(calls['cancel']).toEqual([[{ id: 'a' }]]);
+  });
+
+  it('throws for a delay too long for a Date, and data that serializes to something else', async () => {
+    stubHost();
+    const notifications = create();
+    await expect(
+      notifications.schedule({ id: 'a', title: 'A', at: { after: 1e20 } }),
+    ).rejects.toThrow(/after is too long/);
+    for (const data of [
+      { toJSON: () => ['tea'] },
+      { toJSON: () => undefined },
+    ]) {
+      await expect(
+        notifications.schedule({ id: 'a', title: 'A', data }),
+      ).rejects.toThrow(/data must be an object/);
+    }
+    expect(calls['schedule']).toBeUndefined();
+  });
+});

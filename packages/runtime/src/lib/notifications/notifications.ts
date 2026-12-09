@@ -100,7 +100,8 @@ export type NotificationTap = {
   readonly id: string;
   /**
    * Its {@link LynxNotification.route}, if it has one. The router has
-   * already been told to go there.
+   * finished navigating there by the time a handler gets the tap, or has
+   * given up, as for a guard that refused.
    */
   readonly route?: string;
   /** Its {@link LynxNotification.data}, if it has any. */
@@ -258,7 +259,14 @@ const toNativeTrigger = (
         "A notification's after must be a number of milliseconds, 0 or more.",
       );
     }
-    return { at: now + at.after };
+    const time = now + at.after;
+    // A delay too long for a Date, which the shells would store wrongly.
+    if (Number.isNaN(new Date(time).getTime())) {
+      throw new TypeError(
+        "A notification's after is too long: it must end before the year 275760.",
+      );
+    }
+    return { at: time };
   }
   if (
     typeof at === 'object' &&
@@ -314,6 +322,11 @@ const toNative = (notification: LynxNotification, now: number) => {
       throw new TypeError("A notification's data must be an object.");
     }
     data = JSON.stringify(notification.data);
+    // An object whose toJSON() gives something else: a tap would hand the
+    // handlers nothing.
+    if (typeof data !== 'string' || !data.startsWith('{')) {
+      throw new TypeError("A notification's data must be an object.");
+    }
   }
   return {
     id: notification.id,
@@ -396,9 +409,25 @@ const currentDestroyRef = (): DestroyRef | null => {
  */
 @Injectable({ providedIn: 'root' })
 export class NotificationTaps {
-  readonly #handlers = new Set<NotificationTapHandler>();
-  /** The taps that came before any handler, oldest first. */
-  #unhandled: NotificationTap[] = [];
+  /**
+   * One entry for each `onTap()` call, rather than each function: the same
+   * function registered from two scopes stays until both have gone.
+   */
+  readonly #registrations = new Set<{
+    readonly handler: NotificationTapHandler;
+  }>();
+  /**
+   * The latest tap that came before any handler, which waits for the first
+   * one registered. Only the latest: an app that routes its taps without a
+   * handler would otherwise keep every tap, and hand them all to a handler
+   * registered later, though the router took each long before.
+   */
+  #unhandled: NotificationTap | undefined;
+  /**
+   * The taps being run, one after another: each waits for its navigation,
+   * and the next mustn't overtake it.
+   */
+  #running: Promise<void> = Promise.resolve();
   readonly #navigate = inject(NOTIFICATION_NAVIGATE, { optional: true });
   readonly #errorHandler = inject(ErrorHandler);
   /**
@@ -429,12 +458,14 @@ export class NotificationTaps {
       .then(() => this.#take());
     inject(DestroyRef).onDestroy(() => {
       this.#destroyed = true;
-      this.#unhandled = [];
-      void added
-        .then(() => emitter?.removeListener(TAP_EVENT, listener))
-        .catch(() => {
-          // Without a background thread nothing was added.
-        });
+      this.#unhandled = undefined;
+      this.#registrations.clear();
+      // After either outcome: the main thread's relay keeps the listener
+      // before it sends addListener, so it's let go even when that failed.
+      const remove = () => emitter?.removeListener(TAP_EVENT, listener);
+      void added.then(remove, remove).catch(() => {
+        // Without a background thread there's nothing to take off.
+      });
     });
   }
 
@@ -445,13 +476,14 @@ export class NotificationTaps {
     handler: NotificationTapHandler,
     options?: { readonly injector?: Injector },
   ): () => void {
-    this.#handlers.add(handler);
-    const drop = () => {
-      this.#handlers.delete(handler);
-    };
+    const registration = { handler };
+    // Tied to its scope before it's added: an injector that has already
+    // been destroyed throws here, and leaves nothing behind that would hear
+    // the next tap.
     const unregister = (
       options?.injector?.get(DestroyRef) ?? currentDestroyRef()
-    )?.onDestroy(drop);
+    )?.onDestroy(() => this.#registrations.delete(registration));
+    this.#registrations.add(registration);
     /**
      * Removed by hand, the handler also leaves the DestroyRef, which would
      * otherwise keep it, and what it holds, until a long-lived injector
@@ -459,18 +491,19 @@ export class NotificationTaps {
      */
     const remove = () => {
       unregister?.();
-      drop();
+      this.#registrations.delete(registration);
     };
 
-    if (this.#unhandled.length > 0) {
-      const unhandled = this.#unhandled;
-      this.#unhandled = [];
+    if (this.#unhandled) {
       // After the caller has finished: a constructor that registers its
-      // handler first hasn't yet set the fields the handler reads.
+      // handler first hasn't yet set the fields the handler reads. Taken
+      // only by a handler still registered then, so one removed before its
+      // turn leaves the tap for the next.
       queueMicrotask(() => {
-        for (const tap of unhandled) {
-          if (this.#handlers.has(handler)) this.#call(handler, tap);
-        }
+        const tap = this.#unhandled;
+        if (!tap || !this.#registrations.has(registration)) return;
+        this.#unhandled = undefined;
+        this.#call(handler, tap);
       });
     }
     return remove;
@@ -492,35 +525,50 @@ export class NotificationTaps {
       ? (answer.taps as NativeTap[]).map(fromNative)
       : [];
     for (const tap of taps) {
-      if (tap) this.#run(tap);
+      if (tap) this.#running = this.#running.then(() => this.#run(tap));
     }
   }
 
-  #run(tap: NotificationTap): void {
-    if (tap.route !== undefined) {
+  async #run(tap: NotificationTap): Promise<void> {
+    if (tap.route !== undefined && this.#navigate) {
+      // The handlers are called once the router has finished, so the screen
+      // the route leads to has registered its own by then. A navigation
+      // that fails or is canceled still hands the tap to the handlers.
       try {
-        this.#navigate?.(tap.route);
+        await this.#navigate(tap.route);
       } catch (error) {
         this.#errorHandler.handleError(error);
       }
     }
-    if (this.#handlers.size === 0) {
-      this.#unhandled.push(tap);
+    if (this.#destroyed) return;
+    if (this.#registrations.size === 0) {
+      this.#unhandled = tap;
       return;
     }
-    // A handler may remove itself as it's called: a Set skips what was
-    // removed and carries on.
-    for (const handler of this.#handlers) {
-      this.#call(handler, tap);
+    // The handlers registered as the tap is handed over: one that a handler
+    // registers as it's called waits for the next tap, and one removed
+    // before its turn is skipped.
+    for (const registration of [...this.#registrations]) {
+      if (this.#registrations.has(registration)) {
+        this.#call(registration.handler, tap);
+      }
     }
   }
 
   /**
-   * One handler's error mustn't keep the tap from the others.
+   * One handler's error mustn't keep the tap from the others. An async
+   * handler's rejection is reported too, without waiting for it.
    */
   #call(handler: NotificationTapHandler, tap: NotificationTap): void {
     try {
-      handler(tap);
+      const result: unknown = handler(tap);
+      if (
+        typeof (result as PromiseLike<unknown> | undefined)?.then === 'function'
+      ) {
+        (result as PromiseLike<unknown>).then(undefined, (error: unknown) =>
+          this.#errorHandler.handleError(error),
+        );
+      }
     } catch (error) {
       this.#errorHandler.handleError(error);
     }
@@ -565,6 +613,7 @@ export class NotificationTaps {
  * ```typescript
  * export class Timer {
  *   readonly #notifications = inject(LynxNotifications);
+ *   readonly opened = signal<string | undefined>(undefined);
  *
  *   constructor() {
  *     // Removed when the component is destroyed.
@@ -605,6 +654,20 @@ export class LynxNotifications {
    */
   #asked = 0;
 
+  /**
+   * How many reads of the permission have started, so only the latest one
+   * sets it: two that overlap can answer in the other order.
+   */
+  #reads = 0;
+
+  /**
+   * The last call for each id, settled or not, so `schedule()` and
+   * `cancel()` for the same id reach the shell in the order they were made:
+   * a `schedule()` waiting for the person to answer the prompt would
+   * otherwise add its notification after a later `cancel()` had resolved.
+   */
+  readonly #lastCall = new Map<string, Promise<unknown>>();
+
   constructor() {
     const appState = inject(LynxAppState);
     effect(() => {
@@ -614,6 +677,7 @@ export class LynxNotifications {
 
   async #refreshPermission(): Promise<void> {
     const asked = this.#asked;
+    const read = ++this.#reads;
     let permission: NotificationsPermission;
     try {
       const answer = await callModule('permission', []);
@@ -622,7 +686,30 @@ export class LynxNotifications {
     } catch {
       permission = 'unsupported';
     }
-    if (asked === this.#asked) this.#permission.set(permission);
+    if (asked === this.#asked && read === this.#reads) {
+      this.#permission.set(permission);
+    }
+  }
+
+  /**
+   * Runs `call` once the last call for `id` has settled, either way.
+   */
+  #inOrder<T>(id: string, call: () => Promise<T>): Promise<T> {
+    const result = (this.#lastCall.get(id) ?? Promise.resolve()).then(
+      call,
+      call,
+    );
+    const settled = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.#lastCall.set(id, settled);
+    // Forgotten once nothing came after it, so the map holds only ids with
+    // a call in flight.
+    void settled.then(() => {
+      if (this.#lastCall.get(id) === settled) this.#lastCall.delete(id);
+    });
+    return result;
   }
 
   /**
@@ -695,13 +782,16 @@ export class LynxNotifications {
    */
   async schedule(notification: LynxNotification): Promise<void> {
     const native = toNative(notification, Date.now());
-    await this.#ask('schedule', [native]);
+    await this.#inOrder(native.id, () => this.#ask('schedule', [native]));
   }
 
   /**
    * Takes the notification `id` off: it won't go off, or off again for one
    * that repeats, and it leaves the notification shade if it's there.
    * Resolves for an id nothing has, as for one that has already gone off.
+   * It waits for an earlier `schedule()` of `id` to finish first, so it
+   * takes that one off too, even while the person is still answering the
+   * prompt that `schedule()` opened.
    *
    * Rejects with a {@link NotificationsError} `unavailable` where the host
    * can't post notifications.
@@ -712,7 +802,9 @@ export class LynxNotifications {
         'cancel() takes the id the notification was scheduled with.',
       );
     }
-    const answer = await callModule('cancel', [{ id }]);
+    const answer = await this.#inOrder(id, () =>
+      callModule('cancel', [{ id }]),
+    );
     if (answer === NO_MODULE) {
       throw new NotificationsError('unavailable', MESSAGES.unavailable);
     }
@@ -720,12 +812,17 @@ export class LynxNotifications {
 
   /**
    * Calls `handler` each time the person taps one of the app's
-   * notifications, after the router has gone to its `route`.
+   * notifications. For a tap with a `route`, it's called once the router
+   * has finished navigating there, or has given up, so a handler the
+   * route's screen registers as it's created hears the tap. Every handler
+   * registered then is called, in the order they were registered; one that
+   * throws, or an async one that rejects, is reported to Angular's
+   * `ErrorHandler`, and the others are still called.
    *
    * A tap that came before any handler, such as the one that started the
    * app, waits for the first handler registered, which is called once the
-   * code registering it has finished. That's how it reaches a component
-   * created later, such as the screen its `route` leads to.
+   * code registering it has finished. Only the latest such tap waits: an
+   * app that only routes its taps doesn't keep them all.
    *
    * Called from an injection context, such as a constructor, the handler is
    * removed when the component or service is destroyed; pass an `injector`

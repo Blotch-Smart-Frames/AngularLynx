@@ -1071,6 +1071,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'websocket.ts',
     'places.ts',
     'globals.ts',
+    'scroll-into-view.ts',
     'recycled-list.ts',
   ]) {
     copyFileSync(
@@ -1148,6 +1149,11 @@ export const routes: Routes = [
   {
     path: 'globals',
     loadComponent: () => import('./globals').then((m) => m.GlobalsRoute),
+  },
+  {
+    path: 'scroll-into-view',
+    loadComponent: () =>
+      import('./scroll-into-view').then((m) => m.ScrollIntoViewRoute),
   },
   {
     path: 'recycled-list',

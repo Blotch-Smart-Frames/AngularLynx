@@ -1,0 +1,30 @@
+# Layer 6: scrollIntoView on an element in a <scroll-view> scrolls that
+# scroll view (issue #1304). The page (fixtures/scroll-into-view.ts) has six
+# 30px lines in a 60px scroll view, an empty view after them, a button for
+# each block, and a "Top" line with where the view's last scroll left it.
+# "Grow" adds a line and scrolls to the end in the same tap, as a chat does
+# with a new message.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Scroll
+- extendedWaitUntil:
+    visible: 'Top: not scrolled'
+    timeout: 15000
+- tapOn: End
+- extendedWaitUntil:
+    visible: 'Top: 120'
+    timeout: 5000
+- tapOn: Center
+- extendedWaitUntil:
+    visible: 'Top: 75'
+    timeout: 5000
+- tapOn: Start
+- extendedWaitUntil:
+    visible: 'Top: 60'
+    timeout: 5000
+- tapOn: Grow
+- extendedWaitUntil:
+    visible: 'Top: 150'
+    timeout: 5000
+- takeScreenshot: scroll-into-view

@@ -1053,6 +1053,12 @@ export const FLOWS: readonly Flow[] = [
       'builds a screen of rows, not all 500, for an @for in a <list recycle>',
   },
   {
+    file: 'scroll-into-view.yaml',
+    seconds: 20,
+    description:
+      'scrolls a <scroll-view> to an element with scrollIntoView, at each block and as its content grows',
+  },
+  {
     file: 'contacts.yaml',
     seconds: 55,
     description:

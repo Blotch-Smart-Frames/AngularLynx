@@ -474,3 +474,25 @@ test('Tailwind styles classes in .html templates', async ({ page }) => {
 
   expect(errors, 'the app logged errors while running').toEqual([]);
 });
+
+// scrollIntoView on an element in a <scroll-view> (issue #1304). Lynx for Web
+// hands the call to the DOM's scrollIntoView(), which reads the top-level
+// options. LynxElement's invoke() calls it a frame after the next flush, so
+// "Grow" scrolls to the line it adds, as on a phone
+// (native/scroll-into-view.yaml).
+test('scrollIntoView scrolls a scroll view to an element', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await expect(page.getByText(appName, { exact: true })).toBeVisible();
+
+  await page.getByText('Scroll', { exact: true }).click();
+  await expect(page.getByText('Top: not scrolled')).toBeVisible();
+  await page.getByText('End', { exact: true }).click();
+  await expect(page.getByText('Top: 120', { exact: true })).toBeVisible();
+  await page.getByText('Start', { exact: true }).click();
+  await expect(page.getByText('Top: 60', { exact: true })).toBeVisible();
+  await page.getByText('Grow', { exact: true }).click();
+  await expect(page.getByText('Top: 150', { exact: true })).toBeVisible();
+
+  expect(errors, 'the app logged errors while running').toEqual([]);
+});

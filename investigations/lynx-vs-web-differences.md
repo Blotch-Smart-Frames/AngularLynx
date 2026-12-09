@@ -5345,6 +5345,24 @@ Prefer `scrollIntoView` over index/offset-based `scroll-view` `scrollTo`. It tar
 
 ---
 
+## `scrollIntoView` scrolls with the layout the UI has when the call arrives (Android)
+
+### What you'd expect (web)
+
+`element.scrollIntoView({ block: 'end' })` lays the page out before it scrolls, so it scrolls to where the element is after every change the page has had. An Angular app that adds a message and scrolls the view after it into view from `afterNextRender()` lands on the new end.
+
+### What Lynx does
+
+iOS and Android work out the scroll from the frames their UI has when the call arrives, and clamp it to the content the scroll view has measured: Android's `UIScrollView.scrollInto` takes `Math.min(distance, getContentHeight() - getHeight())`, and iOS's `LynxUIScroller` its `contentSize`. A call held for the next flush (Lynx's pending UI method calls, which the build plugin turns on) goes to the UI straight after its element's own operations in that flush. So on Android a call that comes with a change can scroll with the layout from before it.
+
+On an Android 14 emulator, in the app's own build, a 60px `<scroll-view>` of six 30px lines that added a seventh, then scrolled the empty `<view>` after them into view with `block: 'end'` from `afterNextRender()`, stopped at 120px, the end it had before the line, instead of 150. Called once a second flush had run, it still did; a frame after that, it reached 150. With nothing changing, `block: 'end'`, `'center'` and `'start'` all scrolled to the right place. On the iOS Simulator, in the app's own build, the same page reached 150 without waiting. Found for issue #1304, where a chat's "scroll to the latest message" didn't move on Android.
+
+### The fix
+
+`LynxElement.invoke('scrollIntoView', …)` waits for the next flush, then a frame (`afterFrame`), before it calls the method, so it scrolls with the layout that's on the screen (`packages/runtime/src/lib/lynx-element/lynx-element.ts`, `#invokeAfterLayout`). Other UI methods still go with the next flush. `MainThreadElement.invoke()`, in a main-thread script, still calls it at once, as React Lynx's does.
+
+---
+
 ## Tailwind `ring-*` / `shadow-*` utilities render nothing — use an inline `box-shadow`
 
 ### What you'd expect (web)

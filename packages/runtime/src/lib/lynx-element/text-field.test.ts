@@ -317,7 +317,7 @@ describe('LynxElement invoke on an element native has no UI for yet', () => {
     const el = field();
     setInsideChangeDetection(true);
 
-    el.invoke('scrollIntoView', { block: 'center' });
+    el.invoke('scrollTo', { offset: 40 });
     expect(globalThis.__InvokeUIMethod).toHaveBeenCalledTimes(1);
 
     // LynxRendererFactory2.end(), right after its flush.
@@ -327,8 +327,8 @@ describe('LynxElement invoke on an element native has no UI for yet', () => {
     expect(globalThis.__InvokeUIMethod).toHaveBeenCalledTimes(2);
     expect(globalThis.__InvokeUIMethod).toHaveBeenLastCalledWith(
       el.element,
-      'scrollIntoView',
-      { block: 'center' },
+      'scrollTo',
+      { offset: 40 },
       expect.any(Function),
     );
     // Not again at the next one.
@@ -394,7 +394,7 @@ describe('LynxElement invoke with Lynx’s pending invokes', () => {
     const el = field();
     setInsideChangeDetection(true);
 
-    el.invoke('scrollIntoView');
+    el.invoke('scrollTo');
     LynxElement.commitPendingInvokes();
     await flushMicrotasks();
 
@@ -424,5 +424,73 @@ describe('LynxElement invoke with Lynx’s pending invokes', () => {
     await flushMicrotasks();
 
     expect(globalThis.__FlushElementTree).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('LynxElement scrollIntoView', () => {
+  // It scrolls to where the element is once what the app changed with it is
+  // laid out (issue #1304): after the next flush, then a frame.
+  let frames: Array<() => void>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    frames = [];
+    vi.stubGlobal(
+      'requestAnimationFrame',
+      vi.fn((frame: () => void) => frames.push(frame)),
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const OPTIONS = {
+    scrollIntoViewOptions: { behavior: 'smooth', block: 'end' },
+  };
+
+  it('calls it a frame after the next flush', () => {
+    const el = field('view');
+    setInsideChangeDetection(true);
+
+    el.invoke('scrollIntoView', OPTIONS);
+    expect(globalThis.__InvokeUIMethod).not.toHaveBeenCalled();
+
+    // LynxRendererFactory2.end(), right after its flush.
+    LynxElement.commitPendingInvokes();
+    expect(globalThis.__InvokeUIMethod).not.toHaveBeenCalled();
+
+    // The frame, then the turn after it.
+    frames.shift()!();
+    vi.advanceTimersByTime(0);
+    expect(globalThis.__InvokeUIMethod).toHaveBeenCalledTimes(1);
+    expect(globalThis.__InvokeUIMethod).toHaveBeenCalledWith(
+      el.element,
+      'scrollIntoView',
+      OPTIONS,
+      expect.any(Function),
+    );
+  });
+
+  it('flushes outside change detection, and calls it after', async () => {
+    const el = field('view');
+
+    el.invoke('scrollIntoView', OPTIONS);
+    await flushMicrotasks();
+    expect(globalThis.__FlushElementTree).toHaveBeenCalledTimes(1);
+    expect(globalThis.__InvokeUIMethod).not.toHaveBeenCalled();
+
+    frames.shift()!();
+    vi.advanceTimersByTime(0);
+    expect(globalThis.__InvokeUIMethod).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls other UI methods at once', () => {
+    const el = field('scroll-view');
+    setInsideChangeDetection(true);
+
+    el.invoke('scrollTo', { offset: 40 });
+
+    expect(globalThis.__InvokeUIMethod).toHaveBeenCalledTimes(1);
   });
 });

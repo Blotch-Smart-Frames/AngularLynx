@@ -4,6 +4,7 @@ import {
   type LynxAnimationOptions,
   setAfterAnimate,
 } from '../animation/animation';
+import { afterFrame } from '../animation/after-frame';
 import { devStats } from '../devtools/stats';
 // Imported by DIRECT file path (not the ../lynx-document barrel) on purpose:
 // the barrel re-exports LynxDocument, which imports LynxElement — pulling it in
@@ -7345,12 +7346,46 @@ export class LynxElement implements BaseLynxElement {
    * again after the flush that makes the UI. Only once: an element still
    * without a UI then isn't on the page.
    *
+   * `scrollIntoView` waits longer: for the next flush, then a frame, so it
+   * scrolls to where the element is on the screen once the change before
+   * it has been laid out (see #invokeAfterLayout).
+   *
    * The result callback is otherwise ignored. Callers that need a result
    * (e.g. getValue, boundingClientRect) should use MainThreadElement.invoke(),
    * which returns a Promise. This method covers fire-and-forget cases like
    * focus where only the side-effect matters.
    */
   invoke(methodName: string, params?: Record<string, unknown>): void {
+    if (methodName === 'scrollIntoView') {
+      this.#invokeAfterLayout(methodName, params);
+      return;
+    }
+    this.#invokeNow(methodName, params);
+  }
+
+  /**
+   * Calls a UI method that works out where to scroll from the layout the UI
+   * has when the call reaches it, once the layout of what the app has just
+   * changed has reached the UI: after the next flush, and a frame after
+   * that. A browser lays the page out before it scrolls an element into
+   * view; Lynx scrolls with what the UI has, and a call that came with the
+   * change scrolled with the layout from before it (issue #1304). On
+   * Android, a chat that added a message, then scrolled the view after it
+   * into view, even from `afterNextRender()`, stopped at the end the
+   * content had before: the scroll view clamps the scroll to the content
+   * it has measured, and it hadn't measured the message yet. The call
+   * still did after a second flush, and didn't a frame later. iOS reached
+   * the message without waiting, and every platform waits the same: the
+   * frame costs iOS only the wait.
+   */
+  #invokeAfterLayout(
+    methodName: string,
+    params?: Record<string, unknown>,
+  ): void {
+    afterNextFlush(() => afterFrame(() => this.#invokeNow(methodName, params)));
+  }
+
+  #invokeNow(methodName: string, params?: Record<string, unknown>): void {
     // The app setting a field's text itself, which a `value` set to the
     // same text afterwards mustn't take for the text the field has (see
     // #setFieldText).

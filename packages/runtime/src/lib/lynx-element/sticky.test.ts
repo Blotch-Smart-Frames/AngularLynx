@@ -119,6 +119,16 @@ describe('a sticky element', () => {
     expect(Object.fromEntries(native)).toEqual({ position: 'static' });
   });
 
+  // A removal of a z-index the app never set would otherwise go to native,
+  // which takes the runtime's away with it.
+  it('keeps it when the app removes a z-index it never set', () => {
+    element.setInlineStyles('position: sticky');
+    element.removeStyle('z-index');
+    element.removeStyle('z-index');
+
+    expect(native.get('z-index')).toBe('1');
+  });
+
   it('loses it with style="..."', () => {
     element.setInlineStyles('position: sticky');
     element.setInlineStyles('top: 0');

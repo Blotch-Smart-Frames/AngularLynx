@@ -3808,6 +3808,7 @@ export class LynxElement implements BaseLynxElement {
           this.#hidden ? HIDDEN_STYLE : '',
           this.#inheritStyle,
           this.#runtimeStyle,
+          this.#stickyStyle,
           this.#ownShiftStyle,
         ].join('; '),
         property,

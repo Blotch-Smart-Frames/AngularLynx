@@ -123,7 +123,7 @@ A template written for the browser renders: the runtime creates the Lynx element
 ```html
 <scroll-view
   scroll-orientation="vertical"
-  class="flex-1"
+  style="height: 400px;"
   [lynxStickToEnd]="!loading()"
   #end="lynxStickToEnd"
 >

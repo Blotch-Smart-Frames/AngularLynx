@@ -16,7 +16,7 @@ import { LYNX_ELEMENTS, LynxStickToEnd } from '@blotch/angular-lynx';
   template: `
     <scroll-view
       scroll-orientation="vertical"
-      class="flex-1"
+      style="height: 400px;"
       [lynxStickToEnd]="!loading()"
       #end="lynxStickToEnd"
     >
@@ -59,7 +59,7 @@ The scroll view:
 class LynxStickToEnd {}
 ```
 
-Works on a vertical `<scroll-view>`. Read its state and call `rejoin()` through a template reference, as in Usage.
+Works on a vertical `<scroll-view>` with a bounded height (a `height`, or a flex parent that limits it), as any scroll view needs to scroll. Read its state and call `rejoin()` through a template reference, as in Usage.
 
 ### `LynxStickToEnd.lynxStickToEnd`
 

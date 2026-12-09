@@ -176,7 +176,7 @@ const { css } = await postcss(
 // css: .bg-brand\/50 { background-color: rgba(var(--color-brand-rgb), 0.5) }
 ```
 
-`compile()` takes the stylesheet as a string and loads no files, so it fails on `@import 'tailwindcss'` ("No `loadStylesheet` function provided"). Give it `@tailwind utilities` and the theme it needs, as above.
+`compile()` takes the stylesheet as a string and loads no files on its own: without a `loadStylesheet` option it fails on `@import 'tailwindcss'` ("No `loadStylesheet` function provided"). Pass that option to resolve your app's imports, or give it `@tailwind utilities` and the theme it needs, as above.
 
 `postcssPluginsForLynx()` returns the plugins in the build's order:
 

@@ -24,12 +24,12 @@
     "zone.js": "0.16.3"
   },
   "devDependencies": {
-    "@angular-devkit/build-angular": "22.3.0",
+    "@angular-devkit/build-angular": "22.3.1",
     "@angular/compiler-cli": "22.3.2",
     "@nativescript/ios": "9.1.1",
     "@nativescript/types": "9.1.4",
     "@nativescript/webpack": "5.0.43",
-    "@ngtools/webpack": "22.3.0",
+    "@ngtools/webpack": "22.3.1",
     "nativescript": "9.1.2",
     "typescript": "6.0.3"
   }

@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   findLibraryBackgroundModules,
   renderBackgroundEntry,
@@ -55,6 +55,7 @@ export const BACKGROUND_REALM_VARIABLE = 'ANGULAR_LYNX_BACKGROUND_REALM';
 export type BackgroundRealmManifest = {
   readonly script?: string;
   readonly keys: readonly string[];
+  readonly hooks?: string;
 };
 
 /** An esbuild message, as much of one as this reads or writes. */
@@ -189,6 +190,25 @@ const EMPTY_FILES = [
 ];
 
 /**
+ * Node module hooks (`module.register()`) that load each module in `copies`,
+ * by its URL, from its copy, in the format Node finds for the module. Node
+ * runs them in a thread of their own, so the copies are in the module.
+ */
+const renderPackageHooks = (copies: Record<string, string>): string =>
+  `import { readFile } from 'node:fs/promises';
+
+const copies = new Map(Object.entries(${JSON.stringify(copies)}));
+
+export const load = async (url, context, nextLoad) => {
+  const loaded = await nextLoad(url, context);
+  const copy = copies.get(url);
+  return copy === undefined
+    ? loaded
+    : { ...loaded, source: await readFile(copy, 'utf8') };
+};
+`;
+
+/**
  * Marks the realm build's own resolution of a polyfill, which its plugin
  * passes on to esbuild's.
  */
@@ -243,6 +263,38 @@ export const createBackgroundRealmBuild = ({
   const replacing = new Set(
     fileReplacements.map((each) => realPath(each.with)),
   );
+
+  /**
+   * Writes each package module, tagged as the script's copy is, and the Node
+   * module hooks that load it in the module's place, which the testing
+   * library registers before the specs import any (issue #1296). Angular's
+   * test build leaves packages for Vitest to import from node_modules,
+   * unbundled, so the specs' bundles never hold their calls to tag, and those
+   * would otherwise take fallback IDs the realm doesn't answer.
+   *
+   * @returns The hooks' path.
+   */
+  const writePackageHooks = (files: readonly string[]): string => {
+    const copies = path.join(outputPath, 'packages');
+    fs.mkdirSync(copies, { recursive: true });
+    const byUrl = Object.fromEntries(
+      files.map((file) => {
+        const copy = path.join(
+          copies,
+          `${keyForFile(file, root)}${path.extname(file)}`,
+        );
+        fs.writeFileSync(
+          copy,
+          transformCrossThread(read(file), file, { root }),
+        );
+        // As Node imports the module: by its real path.
+        return [pathToFileURL(realPath(file)).href, copy];
+      }),
+    );
+    const hooks = path.join(outputPath, 'package-hooks.mjs');
+    fs.writeFileSync(hooks, renderPackageHooks(byUrl));
+    return hooks;
+  };
 
   /**
    * Builds the script from the files as they are, and writes the manifest.
@@ -357,7 +409,13 @@ export const createBackgroundRealmBuild = ({
     const written: BackgroundRealmManifest =
       result.errors.length > 0
         ? { keys: [] }
-        : { script, keys: modules.map((file) => keyForFile(file, root)) };
+        : {
+            script,
+            keys: modules.map((file) => keyForFile(file, root)),
+            ...(libraryModules.length > 0 && {
+              hooks: writePackageHooks(libraryModules),
+            }),
+          };
     fs.writeFileSync(manifest, JSON.stringify(written));
     return result.errors;
   };

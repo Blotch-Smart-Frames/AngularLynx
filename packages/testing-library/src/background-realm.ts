@@ -22,6 +22,8 @@
  * background thread's copy of its module, not the main thread's.
  */
 import fs from 'node:fs';
+import { register } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 
 /**
@@ -39,6 +41,14 @@ export type BackgroundRealmManifest = {
    * IDs before the colon.
    */
   readonly keys: readonly string[];
+  /**
+   * Node module hooks that load the installed packages' modules the script
+   * loads from copies tagged as the script's are. Angular's test build leaves
+   * packages for Vitest to import from node_modules, unbundled, so nothing
+   * else gives their calls the IDs the realm answers (issue #1296). Missing
+   * when the script loads no package's module.
+   */
+  readonly hooks?: string;
 };
 
 /** The part of the testing environment the realm reads. */
@@ -263,5 +273,32 @@ export const backgroundRealmFromBuilder = (
   } catch {
     return undefined;
   }
+  if (parsed.script !== undefined && parsed.hooks !== undefined) {
+    registerPackageHooks(parsed.hooks);
+  }
   return createBackgroundRealm(parsed, env);
+};
+
+/**
+ * Marks a worker whose module loader has the hooks: each spec file runs the
+ * setup again, and Node would stack a second set on the first.
+ */
+const HOOKS_REGISTERED = Symbol.for('angular-lynx.background-realm-hooks');
+
+/**
+ * Registers the manifest's module hooks, once a worker, before the specs
+ * import any package: the setup runs first. A spec's calls to a package's
+ * background functions then reach the realm, as the app's own do.
+ *
+ * @param hooks - The hooks module's path.
+ * @param registerHooks - Node's `module.register()`.
+ */
+export const registerPackageHooks = (
+  hooks: string,
+  registerHooks: (specifier: URL) => void = register,
+): void => {
+  const worker = process as unknown as Record<symbol, boolean>;
+  if (worker[HOOKS_REGISTERED]) return;
+  worker[HOOKS_REGISTERED] = true;
+  registerHooks(pathToFileURL(hooks));
 };

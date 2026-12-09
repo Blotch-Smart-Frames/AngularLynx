@@ -1,0 +1,29 @@
+# Layer 6, Android's own build only (issue #1293). The overlays page
+# (fixtures/overlays.ts) opens a sheet, an <overlay> that closes on
+# requestclose as ui-menu and the sheets do, and back closes it, three times.
+# On Android 13 and later, back sent requestclose only the first time: the
+# shell's back callback was registered once, and dismissing the overlay's
+# Dialog dropped it, so from the second time the Dialog's own callback made
+# the sheet vanish without requestclose, the page still held it open, and
+# "Open sheet" then did nothing.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open storage
+- tapOn: Open canvas
+- tapOn: Open photo
+- tapOn: Open web view
+- tapOn: Open overlays
+- repeat:
+    times: 3
+    commands:
+      - tapOn: Open sheet
+      - extendedWaitUntil:
+          visible: Sheet content
+          timeout: 10000
+      - back
+      - extendedWaitUntil:
+          notVisible: Sheet content
+          timeout: 10000
+- assertVisible: 'Sheet: closed 3'
+- takeScreenshot: overlay-back

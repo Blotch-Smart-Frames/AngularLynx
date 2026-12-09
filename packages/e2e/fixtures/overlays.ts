@@ -145,6 +145,12 @@ class OverlaysPortal {
  * page, so on iOS and Android the dialog stayed on screen after destroy().
  * "Portal: closed" and the count of portals closed show once destroy() has
  * returned.
+ *
+ * "Open sheet" opens an `<overlay>` that closes on `requestclose`, as
+ * `ui-menu` and the sheets do, and counts each one (issue #1293). On Android
+ * 13 and later, back sent `requestclose` only the first time the overlay was
+ * open: from the second, the overlay vanished without it, so the page still
+ * held it open, and "Open sheet" closed a sheet already gone.
  */
 @Component({
   selector: 'app-overlays',
@@ -190,6 +196,39 @@ class OverlaysPortal {
     <text flatten="false" style="margin-top: 8px;"
       >Portal: {{ portalStatus() }}</text
     >
+    <view
+      style="display: flex; flex-direction: row; align-items: center; margin-top: 8px;"
+    >
+      <view
+        [flatten]="false"
+        [accessibility-element]="true"
+        accessibility-label="Open sheet"
+        accessibility-traits="button"
+        style="padding: 12px; background-color: #e0e0e0;"
+        (bindtap)="sheetOpen.set(true)"
+      >
+        <text>Open sheet</text>
+      </view>
+      <!-- The state and the requestclose events counted, beside the button
+        so it stays on screen. -->
+      <text flatten="false" style="margin-left: 8px;"
+        >Sheet: {{ sheetOpen() ? 'open' : 'closed' }}
+        {{ sheetRequests() }}</text
+      >
+    </view>
+    <overlay
+      [attr.visible]="sheetOpen()"
+      style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;"
+      (bindrequestclose)="closeSheet()"
+    >
+      <view
+        style="width: 100%; height: 100%; justify-content: flex-end; background-color: rgba(0, 0, 0, 0.4);"
+      >
+        <view style="padding: 24px; background-color: #ffffff;">
+          <text flatten="false">Sheet content</text>
+        </view>
+      </view>
+    </overlay>
     @if (!state.loading()) {
       <view style="margin-top: 8px;">
         @for (row of rows(); track row) {
@@ -206,6 +245,9 @@ export class OverlaysRoute implements OnDestroy {
   readonly menus = signal(true);
   readonly rows = signal(rowsOf(0));
   readonly portalStatus = signal('ready');
+  readonly sheetOpen = signal(false);
+  /** The `requestclose` events the sheet has had. */
+  readonly sheetRequests = signal(0);
   #timer: ReturnType<typeof setTimeout> | undefined;
   #portalTimer: ReturnType<typeof setTimeout> | undefined;
   #portalRef: PortalRef<OverlaysPortal> | null = null;
@@ -253,6 +295,11 @@ export class OverlaysRoute implements OnDestroy {
     this.#portalRef = null;
     this.#portalsClosed++;
     this.portalStatus.set(`closed ${this.#portalsClosed}`);
+  }
+
+  closeSheet(): void {
+    this.sheetRequests.update((count) => count + 1);
+    this.sheetOpen.set(false);
   }
 
   replace(round = 1): void {

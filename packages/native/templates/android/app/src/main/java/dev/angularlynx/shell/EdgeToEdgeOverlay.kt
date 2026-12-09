@@ -1,6 +1,7 @@
 package dev.angularlynx.shell
 
 import android.os.Build
+import android.view.View
 import android.view.WindowManager
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -44,6 +45,13 @@ import com.lynx.xelement.LynxUIOverlayShadowNodeAutoRegistry
  * vanished in a frame, `requestclose` never came, and an app bound to it still
  * held it open, so it couldn't open it again. A callback of the overlay's own,
  * ahead of the Dialog's, sends the event as the key did.
+ *
+ * XElement hides the overlay by dismissing its Dialog, which takes the window
+ * off the screen, and a window's back callbacks go with it: the Dialog
+ * registers its own again on every show, so the overlay registers its own each
+ * time the window comes back. Registered once, it was gone from the second
+ * opening on, and back closed the overlay without `requestclose` again (issue
+ * #1293).
  */
 class EdgeToEdgeOverlay(context: LynxContext) : LynxUIOverlayAutoRegistry(context) {
     init {
@@ -63,13 +71,25 @@ class EdgeToEdgeOverlay(context: LynxContext) : LynxUIOverlayAutoRegistry(contex
                 }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                // Registered once, on the window the Dialog shows in: the
-                // dispatcher keeps it while the Dialog is hidden, and only an
-                // overlay that's showing can take back.
-                window.onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                    OnBackInvokedDispatcher.PRIORITY_OVERLAY,
-                    OnBackInvokedCallback {
-                        lynxContext.eventEmitter.sendCustomEvent(LynxDetailEvent(sign, "requestclose"))
+                val requestClose = OnBackInvokedCallback {
+                    lynxContext.eventEmitter.sendCustomEvent(LynxDetailEvent(sign, "requestclose"))
+                }
+                // Each time the Dialog shows, its window attaches, and the
+                // callbacks it had are gone. XElement has already set the
+                // Dialog's content, so the decor view is there to watch, and
+                // its show and dismiss listeners are XElement's own.
+                window.decorView.addOnAttachStateChangeListener(
+                    object : View.OnAttachStateChangeListener {
+                        override fun onViewAttachedToWindow(view: View) {
+                            window.onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                                OnBackInvokedDispatcher.PRIORITY_OVERLAY,
+                                requestClose,
+                            )
+                        }
+
+                        override fun onViewDetachedFromWindow(view: View) {
+                            window.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(requestClose)
+                        }
                     },
                 )
             }

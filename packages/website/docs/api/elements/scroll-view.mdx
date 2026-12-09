@@ -110,9 +110,12 @@ export class Feed {
 }
 ```
 
+To keep a chat or a log at its newest line as it grows, use [`LynxStickToEnd`](/api/angular-lynx/stick-to-end) rather than calling `scrollTo` yourself. It handles the order iOS and Android report a new size in.
+
 ## Related
 
 - [`<list>`](/api/elements/list): virtualized scrolling for long lists
 - [`<scroll-coordinator>`](/api/elements/scroll-coordinator): a list under a collapsing header. Nested scroll views don't hand scrolling to each other.
 - [CSS on Lynx](/guide/styling/): heights, `position: sticky` and `z-index` inside a scroll view
+- [`LynxStickToEnd`](/api/angular-lynx/stick-to-end): keeps a scroll view at its end as it grows
 - [Scroll Area](/dolan/scroll-area): the UI component built on it

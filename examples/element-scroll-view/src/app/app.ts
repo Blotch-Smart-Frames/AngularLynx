@@ -1,5 +1,5 @@
 import { Component, signal } from '@angular/core';
-import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
+import { LYNX_ELEMENTS, LynxStickToEnd } from '@blotch/angular-lynx';
 
 @Component({
   selector: 'app-root',
@@ -34,11 +34,72 @@ import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
             }
           </scroll-view>
         </view>
+
+        <view
+          class="mt-4 rounded-xl border border-zinc-200 bg-white p-4 overflow-hidden"
+        >
+          <text
+            class="uppercase mb-2.5 text-[11px] font-bold tracking-[0.5px] text-zinc-400"
+          >
+            Stick to the End
+          </text>
+          <!-- Opens at the newest message and follows new ones, unless you
+               scroll back to read. -->
+          <scroll-view
+            scroll-orientation="vertical"
+            class="h-[200px] rounded-lg border border-zinc-200"
+            lynxStickToEnd
+            #end="lynxStickToEnd"
+          >
+            @for (message of messages(); track message) {
+              <view class="border-b border-zinc-200 px-4 py-3.5">
+                <text class="text-[15px] text-zinc-900">
+                  Message {{ message }}
+                </text>
+              </view>
+            }
+          </scroll-view>
+          <view class="mt-3 flex-row flex">
+            <view
+              class="rounded-lg bg-zinc-900 px-4 py-2.5"
+              role="button"
+              aria-label="Add message"
+              (click)="end.rejoin(); addMessage()"
+            >
+              <text
+                class="text-[15px] text-white"
+                accessibility-element="false"
+              >
+                Add message
+              </text>
+            </view>
+            @if (!end.atEnd()) {
+              <view
+                class="ml-2 rounded-lg border border-zinc-200 px-4 py-2.5"
+                role="button"
+                aria-label="Jump to latest"
+                (click)="end.rejoin()"
+              >
+                <text
+                  class="text-[15px] text-zinc-900"
+                  accessibility-element="false"
+                >
+                  Jump to latest
+                </text>
+              </view>
+            }
+          </view>
+        </view>
       </view>
     </scroll-view>
   `,
-  imports: [LYNX_ELEMENTS],
+  imports: [LYNX_ELEMENTS, LynxStickToEnd],
 })
 export class App {
   readonly items = signal(Array.from({ length: 20 }, (_, i) => i + 1));
+  readonly messages = signal(Array.from({ length: 8 }, (_, i) => i + 1));
+
+  addMessage(): void {
+    this.messages.update((messages) => [...messages, messages.length + 1]);
+  }
 }

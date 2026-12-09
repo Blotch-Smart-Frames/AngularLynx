@@ -1072,6 +1072,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'places.ts',
     'globals.ts',
     'recycled-list.ts',
+    'stick-to-end.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
@@ -1153,6 +1154,11 @@ export const routes: Routes = [
     path: 'recycled-list',
     loadComponent: () =>
       import('./recycled-list').then((m) => m.RecycledListRoute),
+  },
+  {
+    path: 'stick-to-end',
+    loadComponent: () =>
+      import('./stick-to-end').then((m) => m.StickToEndRoute),
   },
 ];
 `,

@@ -112,6 +112,26 @@ test('an @for in a <list recycle> shows its rows', async ({ page }) => {
   expect(errors, 'the app logged errors while running').toEqual([]);
 });
 
+// lynxStickToEnd (issue #1285) in the web preview, whose scroll view says
+// nothing when its content grows: the directive follows a frame after each
+// render instead, so the log page opens at its end and follows a new line. native/stick-to-end.yaml checks the same on a phone.
+test('lynxStickToEnd keeps a scroll view at its end as it grows', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await expect(page.getByText(appName, { exact: true })).toBeVisible();
+
+  await page.getByText('Open globals', { exact: true }).click();
+  await page.getByText('Open list', { exact: true }).click();
+  await page.getByText('Open log', { exact: true }).click();
+  await expect(page.getByText('Log: 8 lines, at the end')).toBeVisible();
+  await page.getByText('Add line', { exact: true }).click();
+  await expect(page.getByText('Log: 9 lines, at the end')).toBeVisible();
+
+  expect(errors, 'the app logged errors while running').toEqual([]);
+});
+
 // "Open lazy page" and "Open gestures" are Angular's own routerLinks, which
 // listen for `click`, while Lynx elements fire `tap` (issue #113). The
 // renderer hands them the tap, and routerLinkActive marks the open one, adding

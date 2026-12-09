@@ -1053,6 +1053,12 @@ export const FLOWS: readonly Flow[] = [
       'builds a screen of rows, not all 500, for an @for in a <list recycle>',
   },
   {
+    file: 'stick-to-end.yaml',
+    seconds: 20,
+    description:
+      'opens a lynxStickToEnd scroll view at its end, and follows it as lines are added',
+  },
+  {
     file: 'contacts.yaml',
     seconds: 55,
     description:

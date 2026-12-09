@@ -128,6 +128,8 @@ export const installNotificationsModule = (threadGlobals: {
       }
       // As on a phone, it takes the place of any with its id, shown or not.
       this.delivered.delete(notification.id);
+      // Deleted first, so a replacement lists where it was scheduled: last.
+      this.pending.delete(notification.id);
       this.pending.set(notification.id, notification);
       done({ permission: this.access });
     },
@@ -242,7 +244,9 @@ export const pendingNotifications = (): readonly FakePendingNotification[] =>
 /**
  * Makes the notification `id` go off, as its time coming would: it's in the
  * shade, where {@link tapNotification} can tap it, and leaves
- * {@link pendingNotifications} unless it repeats.
+ * {@link pendingNotifications} unless it repeats. While the app may not post
+ * notifications ({@link setNotificationPermission}), it goes off without
+ * showing, as on a phone.
  *
  * @throws Error - When the app hasn't scheduled `id`, or has canceled it.
  */
@@ -255,7 +259,7 @@ export const deliverNotification = (id: string): void => {
     );
   }
   if (notification.hour === undefined) module.pending.delete(id);
-  module.delivered.set(id, notification);
+  if (module.access === 'granted') module.delivered.set(id, notification);
 };
 
 /**
@@ -275,12 +279,19 @@ export const deliverNotification = (id: string): void => {
  * expect(screen.getByText('Your timer')).toBeInTheDocument();
  * ```
  *
- * @throws Error - When the app hasn't scheduled `id`, or has canceled it.
+ * @throws Error - When the app hasn't scheduled `id`, or has canceled it, or
+ * when it went off without showing, since the app may not post
+ * notifications.
  */
 export const tapNotification = (id: string): void => {
   const { env, module } = fakeModule('tapNotification');
   if (!module.delivered.has(id)) deliverNotification(id);
-  const notification = module.delivered.get(id)!;
+  const notification = module.delivered.get(id);
+  if (!notification) {
+    throw new Error(
+      `tapNotification('${id}'): "${id}" went off without showing, since the app may not post notifications.`,
+    );
+  }
   // Tapping it takes it out of the shade, as on a phone.
   module.delivered.delete(id);
   module.taps.push({

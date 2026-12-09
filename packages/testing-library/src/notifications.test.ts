@@ -233,6 +233,40 @@ describe('LynxNotifications under the testing library', () => {
     }
   });
 
+  it('lists a replacement where it was scheduled: last', async () => {
+    const app = await timer();
+    for (const id of ['a', 'b', 'a']) {
+      await app.run(() => app.notifications.schedule({ id, title: id }));
+    }
+    expect(pendingNotifications().map((pending) => pending.id)).toEqual([
+      'b',
+      'a',
+    ]);
+  });
+
+  it('goes off without showing once the person has turned notifications off', async () => {
+    const app = await timer();
+    await app.run(() =>
+      app.notifications.schedule({
+        id: 'daily',
+        title: 'Good morning',
+        at: { repeats: 'daily', hour: 9 },
+      }),
+    );
+    await app.run(() =>
+      app.notifications.schedule({ id: 'once', title: 'Once' }),
+    );
+    setNotificationPermission('denied');
+    deliverNotification('daily');
+    deliverNotification('once');
+    expect(pendingNotifications().map((pending) => pending.id)).toEqual([
+      'daily',
+    ]);
+    expect(() => tapNotification('daily')).toThrow(
+      'went off without showing, since the app may not post notifications',
+    );
+  });
+
   it('keeps the badge the app sets', async () => {
     const app = await timer();
     expect(badgeCount()).toBe(0);

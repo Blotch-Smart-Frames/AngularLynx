@@ -129,13 +129,19 @@ export class LynxStickToEnd {
         'bindscroll',
         (event: LynxEvent<ScrollDetail>) => this.#scrolled(event.detail),
       ),
-      // Reaching the end, with the default `lower-threshold` of 0. It's how
-      // the web preview, which can't measure the view, sees the person
-      // scroll back down to the end.
-      this.#element.addEventListener('bindscrolltolower', () =>
-        this.#away.set(false),
-      ),
     ];
+    // The web preview can't measure the view, so it takes `scrolltolower`
+    // for the person scrolling back down to the end. That's the end itself
+    // only with the default `lower-threshold` of 0: an app's own threshold
+    // counts as the end there. iOS and Android work the end out from the
+    // sizes instead, where a threshold would make it early.
+    if (__WEB__) {
+      listeners.push(
+        this.#element.addEventListener('bindscrolltolower', () =>
+          this.#away.set(false),
+        ),
+      );
+    }
 
     // Content that arrives, or arrives again (a new conversation opening in
     // the same view), goes to its end at once and is followed from there,

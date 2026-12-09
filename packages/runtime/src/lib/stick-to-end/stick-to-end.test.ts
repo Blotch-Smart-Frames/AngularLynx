@@ -299,13 +299,16 @@ describe('LynxStickToEnd', () => {
     });
   });
 
-  it('follows again once the scroll view says it reached its end', () => {
+  it("doesn't take scrolltolower for the end, which a lower-threshold sends early", () => {
     const directive = laidOut();
     view.fire('bindscroll', scroll(1000, 200, -400));
 
-    view.fire('bindscrolltolower', scroll(1000, 600, 400));
+    // With lower-threshold="300", 100px above the end.
+    view.listeners.get('bindscrolltolower')?.({
+      detail: scroll(1000, 500, 300),
+    });
 
-    expect(directive.atEnd()).toBe(true);
+    expect(directive.atEnd()).toBe(false);
   });
 
   it('goes back to the end when the app calls rejoin()', () => {
@@ -391,7 +394,6 @@ describe('LynxStickToEnd', () => {
       'bindcontentsizechanged',
       'bindlayoutchange',
       'bindscroll',
-      'bindscrolltolower',
     ]);
     expect(view.invoke).not.toHaveBeenCalled();
   });
@@ -435,6 +437,18 @@ describe('LynxStickToEnd', () => {
         offset: Number.MAX_SAFE_INTEGER,
         smooth: true,
       });
+    });
+
+    it('follows again once the scroll view says it reached its end', () => {
+      const directive = create();
+      view.fire('bindscroll', scroll(1000, 200, -400));
+      expect(directive.atEnd()).toBe(false);
+
+      view.fire('bindscrolltolower', scroll(1000, 600, 400));
+      expect(directive.atEnd()).toBe(true);
+
+      injector.destroy();
+      expect(view.removed).toContain('bindscrolltolower');
     });
   });
 });

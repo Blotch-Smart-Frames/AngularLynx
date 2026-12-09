@@ -90,11 +90,11 @@ Follows the end again, and goes there now. Call it when the person sends a messa
 
 ## Platform support
 
-| Platform | Support                                                                                                                                                  |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| iOS      | Yes. Needs Lynx 4.1 or later, which reports a scroll view's content height.                                                                              |
-| Android  | Yes.                                                                                                                                                     |
-| Web      | Yes. The web scroll view reports no size changes, so the directive moves to the end a frame after each Angular render instead, while it follows the end. |
+| Platform | Support                                                                                                                                                                                                                                                                                 |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| iOS      | Yes. Needs Lynx 4.1 or later, which reports a scroll view's content height.                                                                                                                                                                                                             |
+| Android  | Yes.                                                                                                                                                                                                                                                                                    |
+| Web      | Yes. The web scroll view reports no size changes, so the directive moves to the end a frame after each Angular render instead, while it follows the end. It takes `bindscrolltolower` for the person scrolling back to the end, so a `lower-threshold` you set counts as the end there. |
 
 ## Related
 

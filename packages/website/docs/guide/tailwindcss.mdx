@@ -167,6 +167,20 @@ It also leaves out the properties and values Lynx doesn't have, such as `text-tr
 - **Keep Tailwind's own `dark` variant.** It writes a `prefers-color-scheme` query, which the build turns into rules under `page.dark`. A `@custom-variant dark` copied from a web app, such as `(&:where(.dark, .dark *))`, writes selectors Lynx can't match. Delete it.
 - **With the [UI components](/dolan/), you rarely need `dark:`.** Their classes, such as `bg-background` and `text-foreground`, switch by themselves.
 
+## Per-platform styles
+
+One bundle runs on every platform, so the runtime gives `page` a class for the platform Lynx reports, as it gives it `dark`: `platform-` and the name in lower case (`platform-ios`, `platform-android`, `platform-harmony`, `platform-macos`, `platform-windows`, `platform-web`). With Tailwind 4, `@blotch/angular-lynx/tailwind.css` adds a variant for each:
+
+```html
+<view class="rounded-md ios:rounded-xl android:rounded-sm">
+  <text class="font-medium ios:font-semibold">Hello on each platform</text>
+</view>
+```
+
+- **The variants are `ios:`, `android:`, `harmony:`, `macos:`, `windows:` and `web:`.** `web:` is the web preview.
+- **In plain CSS**, put a platform's values under its class, as dark values go under `page.dark`: `page.platform-ios { --radius: 12px; }`.
+- **For a platform not listed**, add a variant in `src/styles.css`, after the import: `@custom-variant tv (page.platform-tv &);`.
+
 ## Where Tailwind finds classes
 
 Tailwind 4 scans your project's files for classes itself, `.html` templates and `.ts` files alike, and skips what `.gitignore` lists. To scan a folder outside the project, such as a library in your workspace, add it with [`@source`](https://tailwindcss.com/docs/detecting-classes-in-source-files):

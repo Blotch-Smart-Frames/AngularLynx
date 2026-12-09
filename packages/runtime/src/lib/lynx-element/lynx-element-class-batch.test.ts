@@ -535,14 +535,14 @@ describe('class changes during change detection', () => {
       root.setRuntimeClass('dark', true);
       expect(log).toEqual([]);
     });
-    expect(callsOn(root)).toEqual([['set', page.id, 'app dark']]);
+    expect(callsOn(root)).toEqual([['set', page.id, 'app platform-ios dark']]);
 
     // The device's, outside it.
     log = [];
     root.setRuntimeClass('dark', false);
     expect(callsOn(root)).toEqual([
       ['get', page.id],
-      ['set', page.id, 'app'],
+      ['set', page.id, 'app platform-ios'],
     ]);
   });
 
@@ -557,7 +557,7 @@ describe('class changes during change detection', () => {
 
     cycle(() => root.setRuntimeClass('dark', true));
     expect(log).toEqual([['add', page.id, 'dark'], ['flush']]);
-    expect(page.classes).toEqual(['old', 'dark', 'dark']);
+    expect(page.classes).toEqual(['old', 'dark', 'platform-ios', 'dark']);
   });
 
   it('reach a rebuilt element, which gets them once', () => {

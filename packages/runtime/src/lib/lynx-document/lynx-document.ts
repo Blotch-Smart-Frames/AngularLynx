@@ -8,6 +8,7 @@ import {
 } from '../lynx-element';
 import { ANDROID_BLUR_CAPTURE_TARGET, isAndroid } from './android-blur-capture';
 import { followColorScheme } from './page-color-scheme';
+import { markPlatform } from './page-platform';
 import { followSafeAreaInsets } from './page-safe-area';
 import {
   __pageElementRef,
@@ -106,6 +107,8 @@ export class LynxDocument implements LynxDocumentBase {
     // `page.dark` holds a stylesheet's dark values: the page has the class
     // while the device, or the app's own choice, is dark.
     followColorScheme(this.page);
+    // `page.platform-ios` and the like hold a stylesheet's per-platform values.
+    markPlatform(this.page);
     return this.page;
   }
   createElement(name: string, value?: string): LynxElement | LynxListElement {

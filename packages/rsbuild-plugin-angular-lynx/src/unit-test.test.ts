@@ -326,11 +326,14 @@ globalThis.events.push('greet ' + greet());
 export const fn = backgroundFn(() => greet());
 `,
     );
+    // Through a symlink, as a project's path can be (macOS's `/var` is
+    // `/private/var`): esbuild names the entry by its real path.
+    fs.symlinkSync(root, file('linked'));
     const realm = createBackgroundRealmBuild({
       esbuild: esbuild as unknown as Esbuild,
       projectRoot: root,
       sourceRoot: file('src'),
-      outputPath,
+      outputPath: file('linked/node_modules/.cache/realm'),
       polyfills: ['probe-polyfill/init', file('src/polyfills.ts')],
     });
     await buildSpec(realm.plugin);

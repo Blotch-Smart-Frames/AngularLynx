@@ -315,9 +315,11 @@ export const createBackgroundRealmBuild = ({
                   pluginData,
                 }) => {
                   if (
-                    importer !== entry ||
                     !polyfills.includes(request) ||
-                    pluginData === RESOLVING_POLYFILL
+                    pluginData === RESOLVING_POLYFILL ||
+                    // esbuild names the entry by its real path, which a
+                    // symlink in the project's path makes another.
+                    realPath(importer) !== realPath(entry)
                   ) {
                     return undefined;
                   }

@@ -60,7 +60,7 @@ const WEB_END = Number.MAX_SAFE_INTEGER;
  *   }
  * </scroll-view>
  * @if (!end.atEnd()) {
- *   <view (bindtap)="end.rejoin()"><text>Latest</text></view>
+ *   <view (click)="end.rejoin()"><text>Latest</text></view>
  * }
  * ```
  */

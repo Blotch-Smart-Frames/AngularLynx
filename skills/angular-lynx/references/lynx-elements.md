@@ -132,7 +132,7 @@ A template written for the browser renders: the runtime creates the Lynx element
   }
 </scroll-view>
 @if (!end.atEnd()) {
-<view (bindtap)="end.rejoin()"><text>Jump to latest</text></view>
+<view (click)="end.rejoin()"><text>Jump to latest</text></view>
 }
 ```
 

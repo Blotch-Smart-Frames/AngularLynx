@@ -26,9 +26,13 @@ import { LYNX_ELEMENTS, LynxStickToEnd } from '@blotch/angular-lynx';
     </scroll-view>
 
     @if (!end.atEnd()) {
-      <view (click)="end.rejoin()"><text>Jump to latest</text></view>
+      <view role="button" aria-label="Jump to latest" (click)="end.rejoin()">
+        <text>Jump to latest</text>
+      </view>
     }
-    <view (click)="end.rejoin(); send()"><text>Send</text></view>
+    <view role="button" aria-label="Send" (click)="end.rejoin(); send()">
+      <text>Send</text>
+    </view>
   `,
 })
 export class Conversation {

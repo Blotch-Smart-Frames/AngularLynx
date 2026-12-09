@@ -62,6 +62,8 @@ import { LYNX_ELEMENTS, LynxStickToEnd } from '@blotch/angular-lynx';
           <view class="mt-3 flex-row flex">
             <view
               class="rounded-lg bg-zinc-900 px-4 py-2.5"
+              role="button"
+              aria-label="Add message"
               (click)="end.rejoin(); addMessage()"
             >
               <text class="text-[15px] text-white">Add message</text>
@@ -69,6 +71,8 @@ import { LYNX_ELEMENTS, LynxStickToEnd } from '@blotch/angular-lynx';
             @if (!end.atEnd()) {
               <view
                 class="ml-2 rounded-lg border border-zinc-200 px-4 py-2.5"
+                role="button"
+                aria-label="Jump to latest"
                 (click)="end.rejoin()"
               >
                 <text class="text-[15px] text-zinc-900">Jump to latest</text>

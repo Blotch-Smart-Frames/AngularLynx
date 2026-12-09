@@ -8313,7 +8313,7 @@ A scrollable element's own height and its content's height can be read at any ti
 
 ### What Lynx does
 
-The main thread reads none of them. A scroll view reports its own size with `layoutchange`, its content's with `contentsizechanged` (iOS with Lynx 4.1 or later, and Android), and both with each `scroll`. Code that keeps a chat or a log at its end from those events meets a different order on each platform:
+The main thread reads none of them. A scroll view reports its own size with `layoutchange`, its content's with `contentsizechanged` (iOS with Lynx 4.1 or later, and Android), and its content's height and its scroll position, but not its own height, with each `scroll`. Code that keeps a chat or a log at its end from those events meets a different order on each platform:
 
 - **Android** sends a `layoutchange` with the new height before the native view has taken it. A `scrollTo` from the handler stops at the end of the old size, so it falls short when the keyboard comes out under the view. Scrolling a frame later lands (reported in issue #1285, from an app on an Android 14 emulator).
 - **iOS** moves a scroll view that grows while at its end to its new end, and sends the `scroll` for that move (a negative `deltaY`) before the `layoutchange` with the new height. Against the old height, that scroll looks like the person scrolling away from the end (issue #1285).

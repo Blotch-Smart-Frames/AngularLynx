@@ -27,11 +27,11 @@ import { LYNX_ELEMENTS, LynxStickToEnd } from '@blotch/angular-lynx';
 
     @if (!end.atEnd()) {
       <view role="button" aria-label="Jump to latest" (click)="end.rejoin()">
-        <text>Jump to latest</text>
+        <text accessibility-element="false">Jump to latest</text>
       </view>
     }
     <view role="button" aria-label="Send" (click)="end.rejoin(); send()">
-      <text>Send</text>
+      <text accessibility-element="false">Send</text>
     </view>
   `,
 })

@@ -66,7 +66,12 @@ import { LYNX_ELEMENTS, LynxStickToEnd } from '@blotch/angular-lynx';
               aria-label="Add message"
               (click)="end.rejoin(); addMessage()"
             >
-              <text class="text-[15px] text-white">Add message</text>
+              <text
+                class="text-[15px] text-white"
+                accessibility-element="false"
+              >
+                Add message
+              </text>
             </view>
             @if (!end.atEnd()) {
               <view
@@ -75,7 +80,12 @@ import { LYNX_ELEMENTS, LynxStickToEnd } from '@blotch/angular-lynx';
                 aria-label="Jump to latest"
                 (click)="end.rejoin()"
               >
-                <text class="text-[15px] text-zinc-900">Jump to latest</text>
+                <text
+                  class="text-[15px] text-zinc-900"
+                  accessibility-element="false"
+                >
+                  Jump to latest
+                </text>
               </view>
             }
           </view>

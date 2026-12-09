@@ -133,7 +133,7 @@ A template written for the browser renders: the runtime creates the Lynx element
 </scroll-view>
 @if (!end.atEnd()) {
 <view role="button" aria-label="Jump to latest" (click)="end.rejoin()">
-  <text>Jump to latest</text>
+  <text accessibility-element="false">Jump to latest</text>
 </view>
 }
 ```

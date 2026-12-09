@@ -61,7 +61,7 @@ const WEB_END = Number.MAX_SAFE_INTEGER;
  * </scroll-view>
  * @if (!end.atEnd()) {
  *   <view role="button" aria-label="Latest" (click)="end.rejoin()">
- *     <text>Latest</text>
+ *     <text accessibility-element="false">Latest</text>
  *   </view>
  * }
  * ```

@@ -158,15 +158,30 @@ class OverlaysPortal {
   providers: [OverlaysState],
   template: `
     <app-overlays-loader />
-    <view
-      [flatten]="false"
-      [accessibility-element]="true"
-      accessibility-label="Replace rows"
-      accessibility-traits="button"
-      style="margin-top: 16px; padding: 12px; background-color: #e0e0e0; align-self: flex-start;"
-      (bindtap)="replace()"
-    >
-      <text>Replace rows</text>
+    <!-- Every button and line sits where CI's 320x640 emulator shows it
+      without scrolling, which the page can't: "Portal: ..." is the last line
+      on screen, so the sheet shares rows rather than adding its own. -->
+    <view style="display: flex; flex-direction: row; margin-top: 16px;">
+      <view
+        [flatten]="false"
+        [accessibility-element]="true"
+        accessibility-label="Replace rows"
+        accessibility-traits="button"
+        style="padding: 12px; background-color: #e0e0e0;"
+        (bindtap)="replace()"
+      >
+        <text>Replace rows</text>
+      </view>
+      <view
+        [flatten]="false"
+        [accessibility-element]="true"
+        accessibility-label="Open sheet"
+        accessibility-traits="button"
+        style="margin-left: 8px; padding: 12px; background-color: #e0e0e0;"
+        (bindtap)="sheetOpen.set(true)"
+      >
+        <text>Open sheet</text>
+      </view>
     </view>
     <text flatten="false" style="margin-top: 8px;"
       >Overlays: {{ status() }}</text
@@ -193,29 +208,21 @@ class OverlaysPortal {
         <text>Open portal later</text>
       </view>
     </view>
-    <text flatten="false" style="margin-top: 8px;"
-      >Portal: {{ portalStatus() }}</text
-    >
-    <view
-      style="display: flex; flex-direction: row; align-items: center; margin-top: 8px;"
-    >
-      <view
-        [flatten]="false"
-        [accessibility-element]="true"
-        accessibility-label="Open sheet"
-        accessibility-traits="button"
-        style="padding: 12px; background-color: #e0e0e0;"
-        (bindtap)="sheetOpen.set(true)"
-      >
-        <text>Open sheet</text>
-      </view>
-      <!-- The state and the requestclose events counted, beside the button
-        so it stays on screen. -->
-      <text flatten="false" style="margin-left: 8px;"
+    <view style="display: flex; flex-direction: row; margin-top: 8px;">
+      <text flatten="false">Portal: {{ portalStatus() }}</text>
+      <!-- The sheet's state, and the requestclose events it has had. -->
+      <text flatten="false" style="margin-left: 16px;"
         >Sheet: {{ sheetOpen() ? 'open' : 'closed' }}
         {{ sheetRequests() }}</text
       >
     </view>
+    @if (!state.loading()) {
+      <view style="margin-top: 8px;">
+        @for (row of rows(); track row) {
+          <app-overlays-row [name]="row" [menu]="menus()" />
+        }
+      </view>
+    }
     <overlay
       [attr.visible]="sheetOpen()"
       style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;"
@@ -229,13 +236,6 @@ class OverlaysPortal {
         </view>
       </view>
     </overlay>
-    @if (!state.loading()) {
-      <view style="margin-top: 8px;">
-        @for (row of rows(); track row) {
-          <app-overlays-row [name]="row" [menu]="menus()" />
-        }
-      </view>
-    }
   `,
 })
 export class OverlaysRoute implements OnDestroy {

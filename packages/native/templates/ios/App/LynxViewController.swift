@@ -149,6 +149,14 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let calendar = NSClassFromString("AngularLynxCalendarModule") as? LynxModule.Type {
       config.register(calendar)
     }
+    // The notifications behind LynxNotifications (NotificationsModule), by
+    // name too: the generator leaves its source out of an app whose
+    // angular.json doesn't set permissions.notifications.
+    if let notifications = NSClassFromString("AngularLynxNotificationsModule")
+      as? LynxModule.Type
+    {
+      config.register(notifications)
+    }
     // Sign in with Apple's sheet behind LynxAppleSignIn (AppleSignInModule),
     // by name too: the generator leaves its source out of an app whose
     // angular.json doesn't set signInWithApple, with the entitlement it needs.

@@ -1,0 +1,733 @@
+// @vitest-environment jsdom
+import '@angular/compiler';
+import {
+  Component,
+  createEnvironmentInjector,
+  EnvironmentInjector,
+  ErrorHandler,
+  inject,
+  provideZonelessChangeDetection,
+  signal,
+} from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import {
+  BrowserTestingModule,
+  platformBrowserTesting,
+} from '@angular/platform-browser/testing';
+import { Router } from '@angular/router';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+import { LynxAppState } from '../app-state/app-state';
+import { provideRouter } from '../router/lynx-router';
+import {
+  LynxNotifications,
+  NOTIFICATION_NAVIGATE,
+  NotificationsError,
+  type NotificationsErrorCode,
+  NotificationTaps,
+} from './notifications';
+
+type Callback = (answer: unknown) => void;
+
+/** The taps the shell keeps until the app takes them. */
+let waiting: unknown[];
+/** The global events the shell would send, by name. */
+let listeners: Record<string, () => void>;
+/** What the module's methods answer, by name, unless a test says otherwise. */
+let answers: Record<string, unknown>;
+let calls: Record<string, unknown[][]>;
+const active = signal(true);
+const handleError = vi.fn();
+
+/**
+ * Stands in for an app `ng build --platform` made with
+ * permissions.notifications: its AngularLynxNotifications module and its
+ * global events, as the background thread sees them.
+ */
+const stubHost = (
+  opts: {
+    module?: Record<string, unknown> | null;
+    emitter?: object | null;
+  } = {},
+) => {
+  const method =
+    (name: string) =>
+    (...args: unknown[]) => {
+      (calls[name] ??= []).push(args.slice(0, -1));
+      const done = args.at(-1) as Callback;
+      if (name === 'take') return done({ taps: waiting.splice(0) });
+      done(answers[name] ?? {});
+    };
+  vi.stubGlobal('NativeModules', {
+    ...(opts.module !== null && {
+      AngularLynxNotifications: opts.module ?? {
+        permission: method('permission'),
+        requestPermission: method('requestPermission'),
+        schedule: method('schedule'),
+        cancel: method('cancel'),
+        setBadgeCount: method('setBadgeCount'),
+        take: method('take'),
+      },
+    }),
+  });
+  vi.stubGlobal('lynx', {
+    getJSModule: (name: string) =>
+      name === 'GlobalEventEmitter' && opts.emitter !== null
+        ? (opts.emitter ?? {
+            addListener: (event: string, fn: () => void) =>
+              (listeners[event] = fn),
+            removeListener: (event: string, fn: () => void) => {
+              if (listeners[event] === fn) delete listeners[event];
+            },
+          })
+        : undefined,
+  });
+};
+
+/**
+ * Lets the calls to the background thread, and what follows them, settle.
+ */
+const settle = () => new Promise((resolve) => setTimeout(resolve));
+
+const configure = (...providers: unknown[]) => {
+  TestBed.configureTestingModule({
+    providers: [
+      provideZonelessChangeDetection(),
+      { provide: LynxAppState, useValue: { active } },
+      { provide: ErrorHandler, useValue: { handleError } },
+      ...(providers as []),
+    ],
+  });
+};
+
+/**
+ * A new service, in a fresh injector, which reads the permission as it's made.
+ */
+const create = (...providers: unknown[]) => {
+  TestBed.resetTestingModule();
+  configure(...providers);
+  const notifications = TestBed.inject(LynxNotifications);
+  TestBed.tick();
+  return notifications;
+};
+
+/**
+ * The person taps a notification while the app is open.
+ */
+const tap = async (shellTap: unknown) => {
+  waiting.push(shellTap);
+  listeners['angularLynxNotificationTap']!();
+  await settle();
+};
+
+const rejection = async (
+  promise: Promise<unknown>,
+): Promise<{ code: NotificationsErrorCode; message: string }> => {
+  const error = await promise.then(
+    () => undefined,
+    (reason: unknown) => reason,
+  );
+  expect(error).toBeInstanceOf(NotificationsError);
+  const { code, message } = error as NotificationsError;
+  return { code, message };
+};
+
+beforeAll(() => {
+  TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
+});
+
+beforeEach(() => {
+  waiting = [];
+  listeners = {};
+  answers = {};
+  calls = {};
+  handleError.mockReset();
+});
+
+afterEach(() => {
+  TestBed.resetTestingModule();
+  active.set(true);
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe('LynxNotifications.permission', () => {
+  it('reads the permission as it starts, and again as the app comes back', async () => {
+    stubHost();
+    answers['permission'] = { permission: 'undetermined' };
+    const notifications = create();
+    await settle();
+    expect(notifications.permission()).toBe('undetermined');
+
+    answers['permission'] = { permission: 'granted' };
+    active.set(false);
+    TestBed.tick();
+    active.set(true);
+    TestBed.tick();
+    await settle();
+    expect(notifications.permission()).toBe('granted');
+  });
+
+  it('is denied for a permission the shell made up, and unsupported without the module or for a failed read', async () => {
+    stubHost();
+    answers['permission'] = { permission: 'maybe' };
+    const made = create();
+    await settle();
+    expect(made.permission()).toBe('denied');
+
+    stubHost({ module: null });
+    const missing = create();
+    await settle();
+    expect(missing.permission()).toBe('unsupported');
+
+    stubHost();
+    answers['permission'] = { error: 'failed' };
+    const failed = create();
+    await settle();
+    expect(failed.permission()).toBe('unsupported');
+  });
+
+  it('is unsupported in the web preview, which has no shell to call', async () => {
+    stubHost();
+    vi.stubGlobal('SystemInfo', { platform: 'web' });
+    const notifications = create();
+    await settle();
+    expect(notifications.permission()).toBe('unsupported');
+    expect(calls['permission']).toBeUndefined();
+    await expect(notifications.requestPermission()).resolves.toBe(
+      'unsupported',
+    );
+  });
+
+  it('keeps what asking found out over a read that started before it', async () => {
+    stubHost();
+    let read: Callback | undefined;
+    const notifications = create();
+    await settle();
+    // A read that the shell answers only after the person has.
+    (
+      globalThis as unknown as {
+        NativeModules: { AngularLynxNotifications: Record<string, unknown> };
+      }
+    ).NativeModules.AngularLynxNotifications['permission'] = (
+      done: Callback,
+    ) => {
+      read = done;
+    };
+    active.set(false);
+    TestBed.tick();
+    active.set(true);
+    TestBed.tick();
+    await settle();
+
+    answers['requestPermission'] = { permission: 'granted' };
+    await expect(notifications.requestPermission()).resolves.toBe('granted');
+    read!({ permission: 'undetermined' });
+    await settle();
+    expect(notifications.permission()).toBe('granted');
+  });
+});
+
+describe('LynxNotifications.requestPermission', () => {
+  it('asks the shell, and resolves with its answer', async () => {
+    stubHost();
+    answers['requestPermission'] = { permission: 'denied' };
+    const notifications = create();
+    await expect(notifications.requestPermission()).resolves.toBe('denied');
+    expect(notifications.permission()).toBe('denied');
+    expect(calls['requestPermission']).toEqual([[]]);
+  });
+
+  it('resolves unsupported without the module', async () => {
+    stubHost({ module: null });
+    const notifications = create();
+    await expect(notifications.requestPermission()).resolves.toBe(
+      'unsupported',
+    );
+    expect(notifications.permission()).toBe('unsupported');
+  });
+
+  it('rejects while Android shows another prompt, and reads the permission again', async () => {
+    stubHost();
+    answers['requestPermission'] = {
+      error: 'failed',
+      message: 'Another permission prompt is open.',
+    };
+    answers['permission'] = { permission: 'undetermined' };
+    const notifications = create();
+    expect(await rejection(notifications.requestPermission())).toEqual({
+      code: 'failed',
+      message: 'Another permission prompt is open.',
+    });
+    expect(notifications.permission()).toBe('undetermined');
+  });
+});
+
+describe('LynxNotifications.schedule', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 9, 12)));
+  });
+  const now = Date.UTC(2026, 11, 9, 12);
+
+  it('sends the notification, its time in milliseconds and its data as JSON', async () => {
+    stubHost();
+    answers['schedule'] = { permission: 'granted' };
+    const notifications = create();
+    await notifications.schedule({
+      id: 'timer',
+      title: 'Time is up',
+      body: 'Your tea is ready',
+      at: { after: 60_000 },
+      channel: 'reminders',
+      route: '/timer',
+      data: { minutes: 3 },
+    });
+    expect(calls['schedule']).toEqual([
+      [
+        {
+          id: 'timer',
+          title: 'Time is up',
+          body: 'Your tea is ready',
+          channel: 'reminders',
+          route: '/timer',
+          data: '{"minutes":3}',
+          at: now + 60_000,
+        },
+      ],
+    ]);
+    // Scheduling may have asked: the answer's permission stands.
+    expect(notifications.permission()).toBe('granted');
+  });
+
+  it('takes a date, now without one, and every day at a time', async () => {
+    stubHost();
+    const notifications = create();
+    const at = new Date(now + 5_000);
+    await notifications.schedule({ id: 'a', title: 'A', at });
+    await notifications.schedule({ id: 'b', title: 'B' });
+    await notifications.schedule({
+      id: 'c',
+      title: 'C',
+      at: { repeats: 'daily', hour: 9 },
+    });
+    await notifications.schedule({
+      id: 'd',
+      title: 'D',
+      at: { repeats: 'daily', hour: 23, minute: 59 },
+    });
+    expect(calls['schedule']).toEqual([
+      [{ id: 'a', title: 'A', at: at.getTime() }],
+      [{ id: 'b', title: 'B', at: now }],
+      [{ id: 'c', title: 'C', hour: 9, minute: 0 }],
+      [{ id: 'd', title: 'D', hour: 23, minute: 59 }],
+    ]);
+  });
+
+  it('throws for a notification the shells could not post, before anything is asked', async () => {
+    stubHost();
+    const notifications = create();
+    const throws = (notification: unknown, message: RegExp) =>
+      expect(() =>
+        notifications.schedule(notification as never),
+      ).rejects.toThrow(message);
+    await throws(undefined, /needs an id/);
+    await throws({ id: '', title: 'T' }, /needs an id/);
+    await throws({ id: 'a' }, /needs a title/);
+    await throws({ id: 'a', title: '  ' }, /needs a title/);
+    await throws({ id: 'a', title: 'T', body: 3 }, /body must be text/);
+    await throws({ id: 'a', title: 'T', channel: {} }, /channel must be text/);
+    await throws(
+      { id: 'a', title: 'T', route: 'timer' },
+      /route must be a path starting with "\/", such as "\/timer", not "timer"/,
+    );
+    for (const data of [null, 'x', [1]]) {
+      await throws({ id: 'a', title: 'T', data }, /data must be an object/);
+    }
+    await throws(
+      { id: 'a', title: 'T', at: new Date(Number.NaN) },
+      /must be a valid Date/,
+    );
+    for (const after of [-1, Number.POSITIVE_INFINITY, '5']) {
+      await throws({ id: 'a', title: 'T', at: { after } }, /after must be/);
+    }
+    for (const at of [
+      { repeats: 'daily', hour: 24 },
+      { repeats: 'daily', hour: 1.5 },
+      { repeats: 'daily', hour: 9, minute: 60 },
+      { repeats: 'daily' },
+    ]) {
+      await throws({ id: 'a', title: 'T', at }, /hour must be a whole number/);
+    }
+    for (const at of [null, { repeats: 'weekly', hour: 9 }, 5]) {
+      await throws({ id: 'a', title: 'T', at }, /at must be a Date/);
+    }
+    expect(calls['schedule']).toBeUndefined();
+  });
+
+  it("rejects with the shell's error, and reads the permission again", async () => {
+    stubHost();
+    answers['schedule'] = { error: 'permission-denied' };
+    answers['permission'] = { permission: 'denied' };
+    const notifications = create();
+    expect(
+      await rejection(notifications.schedule({ id: 'a', title: 'A' })),
+    ).toEqual({
+      code: 'permission-denied',
+      message: "The person didn't allow the app to post notifications.",
+    });
+    expect(notifications.permission()).toBe('denied');
+
+    // A code it doesn't know is a failure.
+    answers['schedule'] = { error: 'exploded' };
+    expect(
+      await rejection(notifications.schedule({ id: 'a', title: 'A' })),
+    ).toEqual({
+      code: 'failed',
+      message: "The notification couldn't be posted.",
+    });
+  });
+
+  it('rejects with unavailable without the module', async () => {
+    stubHost({ module: null });
+    const notifications = create();
+    expect(
+      (await rejection(notifications.schedule({ id: 'a', title: 'A' }))).code,
+    ).toBe('unavailable');
+    expect(notifications.permission()).toBe('unsupported');
+  });
+
+  it("keeps the permission it had when the shell's answer has none", async () => {
+    stubHost();
+    answers['permission'] = { permission: 'granted' };
+    answers['schedule'] = undefined;
+    const notifications = create();
+    await settle();
+    // A module that calls back with nothing.
+    (
+      globalThis as unknown as {
+        NativeModules: { AngularLynxNotifications: Record<string, unknown> };
+      }
+    ).NativeModules.AngularLynxNotifications['schedule'] = (
+      _notification: unknown,
+      done: Callback,
+    ) => done(undefined);
+    await notifications.schedule({ id: 'a', title: 'A' });
+    expect(notifications.permission()).toBe('granted');
+  });
+});
+
+describe('LynxNotifications.cancel and setBadgeCount', () => {
+  it('cancels by id', async () => {
+    stubHost();
+    const notifications = create();
+    await notifications.cancel('timer');
+    expect(calls['cancel']).toEqual([[{ id: 'timer' }]]);
+    await expect(notifications.cancel(3 as never)).rejects.toThrow(TypeError);
+  });
+
+  it('sets the badge, and throws for a count that is not one', async () => {
+    stubHost();
+    const notifications = create();
+    await notifications.setBadgeCount(3);
+    await notifications.setBadgeCount(0);
+    expect(calls['setBadgeCount']).toEqual([[{ count: 3 }], [{ count: 0 }]]);
+    for (const count of [-1, 1.5, Number.NaN, '2']) {
+      await expect(notifications.setBadgeCount(count as never)).rejects.toThrow(
+        /whole number, 0 or more/,
+      );
+    }
+  });
+
+  it("rejects with Android's unsupported badge", async () => {
+    stubHost();
+    answers['setBadgeCount'] = {
+      error: 'unsupported',
+      message: 'Android has no badge count.',
+    };
+    const notifications = create();
+    expect(await rejection(notifications.setBadgeCount(1))).toEqual({
+      code: 'unsupported',
+      message: 'Android has no badge count.',
+    });
+  });
+
+  it('rejects with unavailable without the module', async () => {
+    stubHost({ module: null });
+    const notifications = create();
+    expect((await rejection(notifications.cancel('a'))).code).toBe(
+      'unavailable',
+    );
+    expect((await rejection(notifications.setBadgeCount(1))).code).toBe(
+      'unavailable',
+    );
+  });
+});
+
+describe('LynxNotifications.onTap', () => {
+  it('hands the tap that started the app to the first handler, with its data', async () => {
+    waiting.push({ id: 'timer', route: '/timer', data: '{"minutes":3}' });
+    stubHost();
+    const notifications = create();
+    await settle();
+    const handler = vi.fn();
+    notifications.onTap(handler);
+    expect(handler).not.toHaveBeenCalled();
+    await settle();
+    expect(handler.mock.calls).toEqual([
+      [{ id: 'timer', route: '/timer', data: { minutes: 3 } }],
+    ]);
+    // Only once.
+    const later = vi.fn();
+    notifications.onTap(later);
+    await settle();
+    expect(later).not.toHaveBeenCalled();
+  });
+
+  it('takes a tap while the app is open, and calls every handler', async () => {
+    stubHost();
+    const notifications = create();
+    const first = vi.fn();
+    const second = vi.fn();
+    notifications.onTap(first);
+    notifications.onTap(second);
+    await settle();
+
+    await tap({ id: 'a' });
+    expect(first.mock.calls).toEqual([[{ id: 'a' }]]);
+    expect(second.mock.calls).toEqual([[{ id: 'a' }]]);
+  });
+
+  it("leaves out what isn't a tap, and data that isn't an object's JSON", async () => {
+    stubHost();
+    const notifications = create();
+    const handler = vi.fn();
+    notifications.onTap(handler);
+    await settle();
+    await tap(null);
+    await tap({ route: '/x' });
+    await tap({ id: 'a', route: 3, data: 'not json' });
+    await tap({ id: 'b', data: '[1]' });
+    await tap({ id: 'c', data: '7' });
+    await tap({ id: 'd', data: 7 });
+    expect(handler.mock.calls).toEqual([
+      [{ id: 'a' }],
+      [{ id: 'b' }],
+      [{ id: 'c' }],
+      [{ id: 'd' }],
+    ]);
+
+    // A take that answers no list has no taps.
+    (
+      globalThis as unknown as {
+        NativeModules: { AngularLynxNotifications: Record<string, unknown> };
+      }
+    ).NativeModules.AngularLynxNotifications['take'] = (done: Callback) =>
+      done({});
+    listeners['angularLynxNotificationTap']!();
+    await settle();
+    expect(handler).toHaveBeenCalledTimes(4);
+  });
+
+  it('removes a handler by hand, with its injection context, or with the injector it was given', async () => {
+    stubHost();
+    const notifications = create();
+    await settle();
+    const byHand = vi.fn();
+    const remove = notifications.onTap(byHand);
+    remove();
+    remove();
+
+    const parent = TestBed.inject(EnvironmentInjector);
+    const scoped = createEnvironmentInjector([], parent);
+    const withInjector = vi.fn();
+    notifications.onTap(withInjector, { injector: scoped });
+
+    @Component({ template: '' })
+    class Screen {
+      readonly taps: unknown[] = [];
+      constructor() {
+        inject(LynxNotifications).onTap((t) => this.taps.push(t));
+      }
+    }
+    const fixture = TestBed.createComponent(Screen);
+    const screen = fixture.componentInstance;
+
+    await tap({ id: 'a' });
+    expect(byHand).not.toHaveBeenCalled();
+    expect(withInjector).toHaveBeenCalledTimes(1);
+    expect(screen.taps).toHaveLength(1);
+
+    scoped.destroy();
+    fixture.destroy();
+    const kept = vi.fn();
+    notifications.onTap(kept);
+    await tap({ id: 'b' });
+    expect(withInjector).toHaveBeenCalledTimes(1);
+    expect(screen.taps).toHaveLength(1);
+    expect(kept).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't hand a waiting tap to a handler removed before its turn", async () => {
+    waiting.push({ id: 'a' });
+    stubHost();
+    const notifications = create();
+    await settle();
+    const handler = vi.fn();
+    notifications.onTap(handler)();
+    await settle();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("sends a handler's error to the ErrorHandler, and goes on to the next", async () => {
+    stubHost();
+    const notifications = create();
+    const error = new Error('boom');
+    const next = vi.fn();
+    notifications.onTap(() => {
+      throw error;
+    });
+    notifications.onTap(next);
+    await settle();
+    await tap({ id: 'a' });
+    expect(handleError).toHaveBeenCalledWith(error);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it('navigates to the route of a tap with one, and sends a failure to the ErrorHandler', async () => {
+    stubHost();
+    const navigate = vi.fn();
+    create({ provide: NOTIFICATION_NAVIGATE, useValue: navigate });
+    TestBed.inject(NotificationTaps);
+    await settle();
+    await tap({ id: 'a', route: '/timer' });
+    await tap({ id: 'b' });
+    expect(navigate.mock.calls).toEqual([['/timer']]);
+
+    const error = new Error('no route');
+    navigate.mockImplementation(() => {
+      throw error;
+    });
+    await tap({ id: 'c', route: '/nowhere' });
+    expect(handleError).toHaveBeenCalledWith(error);
+  });
+
+  it('takes nothing without the module or the emitter, or when the emitter fails', async () => {
+    stubHost({ module: null });
+    create().onTap(vi.fn());
+    await settle();
+
+    stubHost({ emitter: null });
+    const handler = vi.fn();
+    waiting.push({ id: 'a' });
+    create().onTap(handler);
+    await settle();
+    // The take as it starts still finds the tap that launched the app.
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    stubHost({
+      emitter: {
+        addListener: () => {
+          throw new Error('no background thread');
+        },
+        removeListener: () => {},
+      },
+    });
+    waiting.push({ id: 'b' });
+    const fails = vi.fn();
+    create().onTap(fails);
+    await settle();
+    expect(fails).toHaveBeenCalledTimes(1);
+    TestBed.resetTestingModule();
+  });
+
+  it('ignores a take that fails', async () => {
+    stubHost();
+    const notifications = create();
+    const handler = vi.fn();
+    notifications.onTap(handler);
+    await settle();
+    (
+      globalThis as unknown as {
+        NativeModules: { AngularLynxNotifications: Record<string, unknown> };
+      }
+    ).NativeModules.AngularLynxNotifications['take'] = (done: Callback) =>
+      done({ error: 'failed' });
+    listeners['angularLynxNotificationTap']!();
+    await settle();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('leaves the taps for the next app once its injector is destroyed, and stops listening', async () => {
+    stubHost();
+    create().onTap(vi.fn());
+    await settle();
+    const listener = listeners['angularLynxNotificationTap']!;
+    TestBed.resetTestingModule();
+    await settle();
+    expect(listeners['angularLynxNotificationTap']).toBeUndefined();
+
+    // An event that reached the old service after it went takes nothing.
+    waiting.push({ id: 'a' });
+    listener();
+    await settle();
+    expect(waiting).toHaveLength(1);
+  });
+
+  it('leaves a tap taken as the injector goes', async () => {
+    stubHost();
+    let answer: Callback | undefined;
+    (
+      globalThis as unknown as {
+        NativeModules: { AngularLynxNotifications: Record<string, unknown> };
+      }
+    ).NativeModules.AngularLynxNotifications['take'] = (done: Callback) => {
+      answer = done;
+    };
+    const handler = vi.fn();
+    create().onTap(handler);
+    await settle();
+    TestBed.resetTestingModule();
+    answer!({ taps: [{ id: 'a' }] });
+    await settle();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("forgets the removal failure of an emitter that can't take its listener off", async () => {
+    stubHost({
+      emitter: {
+        addListener: () => {},
+        removeListener: () => {
+          throw new Error('gone');
+        },
+      },
+    });
+    create();
+    await settle();
+    TestBed.resetTestingModule();
+    await settle();
+  });
+});
+
+describe('provideRouter and notification taps', () => {
+  it('navigates to the route of the tap that started the app, without any code', async () => {
+    waiting.push({ id: 'timer', route: '/timer' });
+    stubHost();
+    @Component({ template: '' })
+    class Timer {}
+    TestBed.resetTestingModule();
+    configure(provideRouter([{ path: 'timer', component: Timer }]));
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigateByUrl');
+    TestBed.inject(EnvironmentInjector);
+    await settle();
+    expect(navigate).toHaveBeenCalledWith('/timer');
+  });
+});

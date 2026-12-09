@@ -310,7 +310,8 @@
           "description": "Why the app connects to Bluetooth LE devices through LynxBluetooth: iOS asks the first time the app uses Bluetooth. Android asks with its own message, for nearby devices from Android 12 and for location before it. Without it, the app has no Bluetooth code at all."
         },
         "notifications": {
-          "type": "string"
+          "type": "string",
+          "description": "Turns on LynxNotifications, which asks for notifications, schedules them and hears them tapped. iOS asks without showing a reason, so the text is for your own records. Android declares POST_NOTIFICATIONS, which Android 13 and later ask for with their own message, and RECEIVE_BOOT_COMPLETED, to set scheduled notifications again after a restart. Without it, the app has no notifications module. The notifications option sets Android's channels and icon."
         },
         "biometrics": {
           "type": "string",
@@ -345,6 +346,46 @@
       "type": "boolean",
       "default": false,
       "description": "Whether the app adds events to the person's calendar with LynxCalendar, through the system's event editor (EventKitUI's on iOS 17 and later, the calendar app's on Android), which needs no calendar permission. false leaves the native module out of both apps. With permissions.calendar or permissions.calendarWriteOnly too, LynxCalendar also reads events or saves them without the editor."
+    },
+    "notifications": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Android's notification channels and status bar icon for LynxNotifications. Needs permissions.notifications. iOS has neither.",
+      "properties": {
+        "androidIcon": {
+          "type": "string",
+          "description": "A PNG, relative to the workspace, that Android shows in the status bar. Android draws it in one color from its alpha channel, so a white shape on a transparent background works. Defaults to a bell."
+        },
+        "channels": {
+          "type": "array",
+          "description": "The channels Android posts notifications to, which the person can turn off or quiet in Settings. A notification without a channel goes to the first. Defaults to one channel, default, named Notifications.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "What LynxNotifications.schedule()'s channel names it by, e.g. \"reminders\": letters, digits, hyphens and underscores, starting with a letter."
+              },
+              "name": {
+                "type": "string",
+                "description": "The name the person sees in Settings, e.g. \"Reminders\"."
+              },
+              "importance": {
+                "type": "string",
+                "enum": ["min", "low", "default", "high"],
+                "default": "default",
+                "description": "How much the channel interrupts: high pops up and sounds, default sounds, low is silent and min sits at the bottom of the shade. Android sets it when it first posts to the channel; after that only the person changes it."
+              },
+              "description": {
+                "type": "string",
+                "description": "What the channel is for, shown under its name in Settings."
+              }
+            }
+          }
+        }
+      }
     },
     "signInWithApple": {
       "type": "boolean",

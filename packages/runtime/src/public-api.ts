@@ -398,6 +398,15 @@ export type {
   CalendarSheetResult,
   SavedCalendarEvent,
 } from './lib/calendar';
+export { LynxNotifications, NotificationsError } from './lib/notifications';
+export type {
+  LynxNotification,
+  NotificationTap,
+  NotificationTapHandler,
+  NotificationTrigger,
+  NotificationsErrorCode,
+  NotificationsPermission,
+} from './lib/notifications';
 export { ContactsError, LynxContacts } from './lib/contacts';
 export type {
   Contact,

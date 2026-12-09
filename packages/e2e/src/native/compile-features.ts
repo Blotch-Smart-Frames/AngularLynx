@@ -36,9 +36,10 @@ import {
  * image picker's camera (#919) and the photo library's (#927) out. The E2E app asks for all three, so its own
  * build has the modules. Both are built
  * without `storeReview`, `calendar`, `motion`, `permissions.tracking`,
- * `permissions.nfc`, `permissions.microphone`, `permissions.contacts` and
- * `permissions.location`, which the E2E app sets and most apps don't (#931,
- * #926, #920, #935, #921, #922, #925, #916), and without `signInWithApple`, which leaves the iOS shell's
+ * `permissions.nfc`, `permissions.microphone`, `permissions.contacts`,
+ * `permissions.notifications` and `permissions.location`, which the E2E app
+ * sets and most apps don't (#931, #926, #920, #935, #921, #922, #925, #929,
+ * #916), and without `signInWithApple`, which leaves the iOS shell's
  * Sign in with Apple module and its entitlement out (#932), and without
  * `shareTarget`, which leaves the share target module out of both shells,
  * with the iOS Share Extension and its App Group (#936), and without
@@ -271,6 +272,17 @@ const CONTACTS_PROBES: Record<Platform, string> = {
 };
 
 /**
+ * The notifications module, which the variants build without, as most apps
+ * are: the E2E app sets angular.json's `permissions.notifications` (issue
+ * #929). On Android its receivers and MainActivity's lines for it go too, and
+ * on iOS the AppDelegate's line that installs its delegate.
+ */
+const NOTIFICATIONS_PROBES: Record<Platform, string> = {
+  ios: 'App/NotificationsModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/NotificationsModule.kt',
+};
+
+/**
  * The audio recorder's module, which the variants build without, as most
  * apps are: the E2E app sets angular.json's `permissions.microphone` (issue
  * #922).
@@ -445,7 +457,7 @@ export const compileFeatureVariants = async ({
           outputDir: path.join(variantDir, 'out'),
           log,
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
-          // microphone, contacts, motion, backgroundAudio,
+          // microphone, contacts, notifications, motion, backgroundAudio,
           // backgroundLocation, backgroundRecording and locationAlways,
           // which the E2E app sets
           // and most apps don't, and the app's permissions without the ones
@@ -462,6 +474,9 @@ export const compileFeatureVariants = async ({
             backgroundLocation: false,
             // Off with the microphone, which it needs.
             backgroundRecording: false,
+            // Its channels need permissions.notifications, which the
+            // variants leave out; compact() drops the undefined.
+            notifications: undefined,
             permissions: Object.fromEntries(
               Object.entries(appPermissions).filter(
                 ([permission]) =>
@@ -469,6 +484,7 @@ export const compileFeatureVariants = async ({
                   permission !== 'nfc' &&
                   permission !== 'microphone' &&
                   permission !== 'contacts' &&
+                  permission !== 'notifications' &&
                   // Each needs `calendar`, which the variants leave out.
                   permission !== 'calendar' &&
                   permission !== 'calendarWriteOnly' &&
@@ -612,6 +628,11 @@ export const compileFeatureVariants = async ({
         if (existsSync(path.join(projectDir, CONTACTS_PROBES[platform]))) {
           failures.push(
             `${name}: the generated project still has ${CONTACTS_PROBES[platform]}, though the variant builds without permissions.contacts.`,
+          );
+        }
+        if (existsSync(path.join(projectDir, NOTIFICATIONS_PROBES[platform]))) {
+          failures.push(
+            `${name}: the generated project still has ${NOTIFICATIONS_PROBES[platform]}, though the variant builds without permissions.notifications.`,
           );
         }
         const wifiModule = path.join(projectDir, WIFI_PROBES[platform]);

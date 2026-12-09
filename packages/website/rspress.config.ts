@@ -450,6 +450,10 @@ export default defineConfig({
               link: '/api/angular-lynx/device/clipboard',
             },
             { text: 'LynxHaptics', link: '/api/angular-lynx/device/haptics' },
+            {
+              text: 'LynxNotifications',
+              link: '/api/angular-lynx/device/notifications',
+            },
           ],
         },
         {

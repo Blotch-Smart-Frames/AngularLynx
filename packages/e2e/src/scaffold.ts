@@ -179,6 +179,7 @@ export const scaffoldApp = async (
   addNfc(appDir);
   addMicrophone(appDir);
   addContacts(appDir);
+  addNotifications(appDir);
   addLocation(appDir);
   addSavePhotosPermission(appDir);
   addWifi(appDir);
@@ -1819,6 +1820,48 @@ const addContacts = (appDir: string) => {
   options['permissions'] = {
     ...(options['permissions'] as Record<string, string> | undefined),
     contacts: 'Finds your friends in the end-to-end tests',
+  };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Asks for notifications (`permissions.notifications`), with a channel and
+ * Android's icon, so the native builds keep the shells' notifications module,
+ * Android's receivers and the channel resources (#929), which only a build
+ * shows still compile. compile-features.ts builds the shells without it, as
+ * most apps get them.
+ */
+const addNotifications = (appDir: string) => {
+  step('Layer 2: ask for notifications, so the native builds keep the module');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addNotifications() in packages/e2e/src/scaffold.ts.",
+  );
+  options['permissions'] = {
+    ...(options['permissions'] as Record<string, string> | undefined),
+    notifications: 'Reminds you in the end-to-end tests',
+  };
+  // Two channels, one with a description and an apostrophe, so the
+  // generated resources are compiled as an app with its own list gets them.
+  options['notifications'] = {
+    channels: [
+      { id: 'reminders', name: "Today's reminders", importance: 'high' },
+      {
+        id: 'news',
+        name: 'News',
+        importance: 'low',
+        description: 'What changed in the end-to-end tests',
+      },
+    ],
   };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };

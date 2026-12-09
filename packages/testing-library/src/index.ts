@@ -104,6 +104,17 @@ export type {
   FakeSavedCalendarEvent,
 } from './calendar.js';
 export {
+  badgeCount,
+  deliverNotification,
+  pendingNotifications,
+  setNotificationPermission,
+  tapNotification,
+} from './notifications.js';
+export type {
+  FakeNotificationPermission,
+  FakePendingNotification,
+} from './notifications.js';
+export {
   addContact,
   answerContactPicker,
   contactPicker,

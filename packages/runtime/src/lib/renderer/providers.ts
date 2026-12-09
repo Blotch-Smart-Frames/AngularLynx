@@ -1,14 +1,17 @@
 import { APP_BASE_HREF, IMAGE_CONFIG } from '@angular/common';
 import { ɵHTTP_ROOT_INTERCEPTOR_FNS } from '@angular/common/http';
 import {
+  DestroyRef,
   DOCUMENT,
   ErrorHandler,
   type EnvironmentProviders,
   makeEnvironmentProviders,
+  inject,
   RendererFactory2,
 } from '@angular/core';
 import { ɵDomRendererFactory2 } from '@angular/platform-browser';
 import { LynxErrorHandler } from '../error-handler/lynx-error-handler';
+import { keyboardAppDestroyed } from '../keyboard/keyboard';
 import { globalEvents } from '../global-events';
 import { LynxDocument } from '../lynx-document';
 import { httpRelayInterceptor } from '../network/http-relay-hook';
@@ -30,6 +33,9 @@ export const provideRenderer = (): EnvironmentProviders => {
     {
       provide: LYNX_DOCUMENT,
       useFactory: () => {
+        // Every app makes its document, so this is where an app's teardown
+        // puts the page's keyboard height back (see keyboardAppDestroyed).
+        inject(DestroyRef).onDestroy(keyboardAppDestroyed);
         // Angular runs on the main thread only (see bootstrapApplication), so
         // the document always creates native elements: through PAPI, or by
         // reusing the snapshot's while SSR hydrates.

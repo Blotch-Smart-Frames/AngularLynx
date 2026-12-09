@@ -2,6 +2,7 @@ import { LynxElement } from '../lynx-element';
 import { LynxDocument, type LynxDocumentBase } from '../lynx-document';
 import { globalEvents } from '../global-events';
 import { hostElementOf } from '../lynx-document/host-elements';
+import { listenForKeyboard } from '../keyboard/keyboard';
 import { INLINE_FLOW_TAGS, WEB_TEXT_TAGS } from '../lynx-document/web-tags';
 import { ANONYMOUS_TEXT_CLASS } from '../lynx-element/text-flow';
 import { followColorScheme } from '../lynx-document/page-color-scheme';
@@ -140,6 +141,11 @@ export class LynxHydrateDocument implements LynxDocumentBase {
     // The snapshot holds the element the host registered (registerHostElement),
     // or the one an HTML tag renders as, so the wrapper takes its tag too.
     el.tagName = hostElementOf(tag);
+    // As LynxDocument does: a field from the snapshot tells LynxKeyboard how
+    // tall the keyboard is too.
+    if (el.tagName === 'input' || el.tagName === 'textarea') {
+      listenForKeyboard(el);
+    }
     // As LynxDocument does: an HTML text tag inherits text styles, and an
     // inline one shares a line with the text beside it.
     if (el.tagName === 'text' && WEB_TEXT_TAGS.has(tag)) {

@@ -72,6 +72,7 @@ export type {
 } from './lib/data-flow/data-flow.types';
 export { LynxGlobalData } from './lib/data-flow/global-data';
 export { LynxInitData } from './lib/data-flow/init-data';
+export { LynxKeyboard } from './lib/keyboard';
 export { LynxErrorHandler } from './lib/error-handler/lynx-error-handler';
 export { GeolocationError, LynxGeolocation } from './lib/geolocation';
 export type {

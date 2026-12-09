@@ -434,6 +434,7 @@ export default defineConfig({
               link: '/api/angular-lynx/device/safe-area',
             },
             { text: 'LynxViewport', link: '/api/angular-lynx/device/viewport' },
+            { text: 'LynxKeyboard', link: '/api/angular-lynx/device/keyboard' },
             { text: 'LynxLocale', link: '/api/angular-lynx/device/locale' },
             {
               text: 'LynxSystemInfo',

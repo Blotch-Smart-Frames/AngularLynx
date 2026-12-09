@@ -6993,6 +6993,8 @@ So where the keyboard's top is depends on the platform: on iOS the screen's heig
 
 The search field reads `keyboardheightchange` (`packages/ui/src/lib/components/search-field/keyboard.ts`): it measures its host and the page on screen, works out how far the keyboard reaches over it on each platform, and rises by that, plus an 8px gap, with a transform on an inner view, so the host it measures doesn't move. In the dock, the dock measures its own host, which stays at the bottom of the page, and pads itself above the keyboard. The forms guide's advice for other inputs stands: put long forms in a `<scroll-view>`.
 
+`LynxKeyboard` (`packages/runtime/src/lib/keyboard`, issue #1284) gives the height to any part of a screen, in px: every `<input>` and `<textarea>` listens to its own `keyboardheightchange` from creation (Lynx sends a field's events only to a handler), Android's physical pixels are divided by `SystemInfo.pixelRatio`, and the height goes back to 0 when the field that had the keyboard leaves the page. Lynx for Web's fields (`@lynx-js/web-elements`) send no `keyboardheightchange`, so it stays 0 in the web preview.
+
 ---
 
 ## `layoutchange` reports `top` and `left` from the page on iOS and from the parent on Android

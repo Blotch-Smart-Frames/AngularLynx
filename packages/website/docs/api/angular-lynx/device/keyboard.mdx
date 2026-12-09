@@ -19,7 +19,7 @@ import { LYNX_ELEMENTS, LynxKeyboard } from '@blotch/angular-lynx';
         placeholder="Message"
         confirm-type="send"
         [value]="draft()"
-        (bindinput)="draft.set($event.detail.value)"
+        (input)="draft.set($any($event.target).value)"
       />
     </view>
   `,
@@ -62,7 +62,11 @@ Lynx tells only the field with the focus how tall the keyboard is, with its `key
 | Android                                    | From the bottom edge of the Lynx view. The app `ng build --platform android` makes shrinks its window above the keyboard, so it's `0` once it has |
 | [Web preview](/guide/glossary#web-preview) | Always `0`: Lynx for Web's fields don't report a keyboard                                                                                         |
 
-**The page has one keyboard.** Each app gets its own `LynxKeyboard`, as with any [root service](https://angular.dev/guide/di), whose state Angular keeps per injector, but they all read the same height, since the device has one keyboard whichever app's field brought it up. It goes back to `0` when an app is destroyed, so each spec starts with the keyboard away.
+**The page has one keyboard.** Each app gets its own `LynxKeyboard`, as with any [root service](https://angular.dev/guide/di).
+
+Angular keeps a root service's state per injector. `LynxKeyboard` is the exception: every instance reads the same height, because the device has one keyboard.
+
+The height goes back to `0` when an app is destroyed. So each spec starts with the keyboard away.
 
 In a spec, fire `keyboardheightchange` on the field, and `height()` follows:
 

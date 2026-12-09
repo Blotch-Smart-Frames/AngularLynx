@@ -16,6 +16,7 @@ import {
   LynxClipboard,
   type ListScrollDetail,
   LynxImagePicker,
+  LynxKeyboard,
   LynxSystemInfo,
 } from '@blotch/angular-lynx';
 import { UiIcon } from '../../components/ui/icon';
@@ -264,7 +265,6 @@ type Row =
               [value]="draft()"
               (bindinput)="draft.set($event.detail.value)"
               (bindconfirm)="send()"
-              (bindkeyboardheightchange)="keyboard($event.detail.height)"
               accessibility-label="Your letter"
             />
           </view>
@@ -483,15 +483,17 @@ export class Thread {
   protected readonly replyTo = signal<Letter | null>(null);
   protected readonly held = signal<Letter | null>(null);
   protected readonly viewing = signal<Letter | null>(null);
-  readonly #keyboard = signal(0);
+  /** How far up the keyboard reaches, from whichever field has it. */
+  readonly #keyboard = inject(LynxKeyboard);
   /**
    * Above the keyboard while it's open; otherwise clear of the home
    * indicator or the gesture bar (an inline env() is turned into pixels
    * where Lynx can't read it).
    */
-  protected readonly composerBottom = computed(() =>
-    this.#keyboard() ? `${this.#keyboard()}px` : 'env(safe-area-inset-bottom)',
-  );
+  protected readonly composerBottom = computed(() => {
+    const keyboard = Math.round(this.#keyboard.height());
+    return keyboard ? `${keyboard}px` : 'env(safe-area-inset-bottom)';
+  });
 
   protected readonly heights = HEIGHTS;
   /** How far the list is scrolled, from its scroll events. */
@@ -517,6 +519,15 @@ export class Thread {
         setTimeout(() => this.#toBottom(true));
       }
       count = total;
+    });
+
+    // The keyboard opened, moved or closed, and the composer with it: the
+    // newest letter stays just above it.
+    let keyboardSeen = false;
+    effect(() => {
+      this.#keyboard.height();
+      if (keyboardSeen) setTimeout(() => this.#toBottom(true));
+      keyboardSeen = true;
     });
     // Opening: put the newest letter at the bottom each frame while the
     // screen slides in and the list lays itself out (about 40 frames), until
@@ -715,20 +726,6 @@ export class Thread {
   }
 
   protected noop(): void {}
-
-  /**
-   * The keyboard opened, moved or closed. iOS reports points from the
-   * window's bottom, which is what the layout uses; Android reports
-   * physical pixels.
-   */
-  protected keyboard(height: number): void {
-    const layout =
-      this.#system.platform === 'Android'
-        ? height / (this.#system.pixelRatio || 1)
-        : height;
-    this.#keyboard.set(Math.max(0, Math.round(layout)));
-    setTimeout(() => this.#toBottom(true));
-  }
 
   #toBottom(smooth: boolean): void {
     const last = this.rows().length - 1;

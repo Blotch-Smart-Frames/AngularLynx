@@ -73,6 +73,7 @@ import type { FakeNativeGlobal } from '../testing/fake-native-global';
 import { LynxRendererFactory2 } from './lynx-renderer-factory2';
 import { LYNX_DOCUMENT } from './token';
 import { LynxHydrateDocument } from '../ssr/hydrate-document';
+import { LynxKeyboard } from '../keyboard';
 
 // What LynxElement tells the full collections (see collect-garbage.ts), to
 // check that destroying a view counts what it releases and then asks.
@@ -915,6 +916,24 @@ class NestedViewsHost {
 class ListLeakHost {
   readonly show = signal(true);
   readonly rows = [1, 2, 3];
+}
+
+/**
+ * A field in each of a <list>'s rows. A row leaves through the list
+ * (removeVirtualChild), and its field is released with it.
+ */
+@Component({
+  selector: 'list-field-host',
+  encapsulation: ViewEncapsulation.None,
+  schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  template: `<list>
+    @for (row of rows(); track row) {
+      <list-item [attr.item-key]="row"><input [class]="row" /></list-item>
+    }
+  </list>`,
+})
+class ListFieldHost {
+  readonly rows = signal(['first', 'second']);
 }
 
 /**
@@ -1828,6 +1847,25 @@ describe('renderer teardown', () => {
       await flush();
 
       expect(registered([...items, ...texts]).some(Boolean)).toBe(false);
+    });
+
+    it("lets go of the keyboard with a list's row whose field had it", async () => {
+      const fixture = TestBed.createComponent(ListFieldHost);
+      fixture.detectChanges();
+      await flush();
+      const keyboard = TestBed.inject(LynxKeyboard);
+      const [field] = createdByClass('first');
+      const report = field.events.get('keyboardheightchange') as {
+        value: (event: unknown) => void;
+      };
+      report.value({ detail: { height: 336 } });
+      expect(keyboard.height()).toBe(336);
+
+      fixture.componentInstance.rows.set(['second']);
+      fixture.detectChanges();
+      await flush();
+
+      expect(keyboard.height()).toBe(0);
     });
 
     it('keeps a detached route view registered, and releases it when it is destroyed', async () => {

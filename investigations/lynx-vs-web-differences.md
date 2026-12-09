@@ -5357,9 +5357,11 @@ iOS and Android work out the scroll from the frames their UI has when the call a
 
 On an Android 14 emulator, in the app's own build, a 60px `<scroll-view>` of six 30px lines that added a seventh, then scrolled the empty `<view>` after them into view with `block: 'end'` from `afterNextRender()`, stopped at 120px, the end it had before the line, instead of 150. Called once a second flush had run, it still did; a frame after that, it reached 150. With nothing changing, `block: 'end'`, `'center'` and `'start'` all scrolled to the right place. On the iOS Simulator, in the app's own build, the same page reached 150 without waiting. Found for issue #1304, where a chat's "scroll to the latest message" didn't move on Android.
 
+The frame isn't always enough. It's the engine thread's, and Android's scroll view measures its content on the UI thread, in `UIScrollView.measure()` during Android's next layout pass, which also sends `contentsizechanged`. In the apps `ng build --platform` makes, the engine runs off the UI thread, so a busy UI thread can run that pass after the call has arrived. On CI's 320x640 emulator, the same page passed twice in three runs with the frame, and the third stopped at 120 again.
+
 ### The fix
 
-`LynxElement.invoke('scrollIntoView', …)` waits for the next flush, then a frame (`afterFrame`), before it calls the method, so it scrolls with the layout that's on the screen (`packages/runtime/src/lib/lynx-element/lynx-element.ts`, `#invokeAfterLayout`). Other UI methods still go with the next flush. `MainThreadElement.invoke()`, in a main-thread script, still calls it at once, as React Lynx's does.
+`LynxElement.invoke('scrollIntoView', …)` waits for the next flush, then a frame (`afterFrame`), before it calls the method, so it scrolls with the layout that's on the screen (`packages/runtime/src/lib/lynx-element/lynx-element.ts`, `#invokeAfterLayout`). On Android it also listens for the nearest `<scroll-view>`'s `contentsizechanged`, from before the change's flush, so the handler reaches the UI before the call. For a second after the call, each new size makes the call again, now with the content measured (`#scrollAgainWhenMeasured`). A size measured before the call is ignored, since the call scrolls with it, and a newer `scrollIntoView` in the same scroll view ends the older one's watch, so the view doesn't go back to the older element. iOS isn't watched: it reached the content without it, and its scroll view takes the handlers it has as its UI is made only. Other UI methods still go with the next flush. `MainThreadElement.invoke()`, in a main-thread script, still calls it at once, as React Lynx's does.
 
 ---
 
@@ -6990,6 +6992,8 @@ So where the keyboard's top is depends on the platform: on iOS the screen's heig
 ### What we do about it
 
 The search field reads `keyboardheightchange` (`packages/ui/src/lib/components/search-field/keyboard.ts`): it measures its host and the page on screen, works out how far the keyboard reaches over it on each platform, and rises by that, plus an 8px gap, with a transform on an inner view, so the host it measures doesn't move. In the dock, the dock measures its own host, which stays at the bottom of the page, and pads itself above the keyboard. The forms guide's advice for other inputs stands: put long forms in a `<scroll-view>`.
+
+`LynxKeyboard` (`packages/runtime/src/lib/keyboard`, issue #1284) gives the height to any part of a screen, in px: every `<input>` and `<textarea>` listens to its own `keyboardheightchange` from creation (Lynx sends a field's events only to a handler), Android's physical pixels are divided by `SystemInfo.pixelRatio`, and the height goes back to 0 when the field that had the keyboard leaves the page. Lynx for Web's fields (`@lynx-js/web-elements`) send no `keyboardheightchange`, so it stays 0 in the web preview.
 
 ---
 

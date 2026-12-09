@@ -17,6 +17,7 @@ import {
   type InputDetail,
   LYNX_ELEMENTS,
   type LynxEvent,
+  LynxKeyboard,
   LynxMainThread,
   LynxShareTarget,
   mainThreadFn,
@@ -148,6 +149,8 @@ const readByStream = async (url: string): Promise<string> => {
  * It comes after the XElement elements so it doesn't push the input down:
  * in Lynx Explorer, whose navigation bar sits above the app, the keyboard
  * would then cover the "Typed:" line that native/xelement.yaml checks.
+ * "Keyboard", beside it, says whether LynxKeyboard has the keyboard out
+ * (issue #1284): the field reports it with no handler of its own.
  * "Open storage", beside it so this page gets no taller, opens storage.ts.
  *
  * "HTTP" loads fixtures/http-data.json twice, through HttpClient and through
@@ -259,7 +262,12 @@ const readByStream = async (url: string): Promise<string> => {
         style="margin-top: 16px; width: 200px; height: 40px; padding: 0 8px; border-width: 1px; border-color: #999999;"
         (bindinput)="onInput($event)"
       />
-      <text flatten="false" style="margin-top: 8px;">Typed: {{ typed() }}</text>
+      <view style="display: flex; flex-direction: row; margin-top: 8px;">
+        <text flatten="false">Typed: {{ typed() }}</text>
+        <text flatten="false" style="margin-left: 16px;"
+          >Keyboard: {{ keyboard.height() > 0 ? 'out' : 'away' }}</text
+        >
+      </view>
       <!-- Static flatten="false" here and on the <text>s, bound on the <view>s:
         every element's flatten input takes both, and the build checks it. -->
       <svg
@@ -345,6 +353,8 @@ export class Hello implements OnInit {
   readonly shared = signal('');
   readonly count = signal(Number(START_COUNT));
   readonly typed = signal('');
+  /** Whether the keyboard is out, from LynxKeyboard (native/xelement.yaml). */
+  protected readonly keyboard = inject(LynxKeyboard);
   readonly overlayOpen = signal(false);
   readonly answer = signal('');
   readonly httpReply = signal('');

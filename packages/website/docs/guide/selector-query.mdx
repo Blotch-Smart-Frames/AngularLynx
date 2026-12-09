@@ -37,7 +37,7 @@ export class App {
 - **`viewChild(…, { read: ElementRef })`** gives you the element. **`nativeElement.invoke(method, params)`** calls a UI method on it.
 - **It's fire-and-forget.** `invoke()` returns nothing, and a failed call isn't reported.
 - **It waits for the element to be on screen.** Native makes an element's UI when the element tree is next flushed, after change detection. Called before that, from `ngAfterViewInit()` or `afterNextRender()` on the first screen, `invoke()` calls the method again once it has.
-- **`scrollIntoView` waits for the layout.** It's called a frame after that flush, once what the app has just changed is laid out, as a browser lays out the page before it scrolls. So a chat can add a message and scroll the view after it into view in the same handler: it scrolls to the new end, not the old one.
+- **`scrollIntoView` waits for the layout.** It's called a frame after that flush, once what the app has just changed is laid out, as a browser lays out the page before it scrolls. So a chat can add a message and scroll the view after it into view in the same handler: it scrolls to the new end, not the old one. On Android, where the scroll view can measure its content after the call, it's called again each time the content is measured at a new size, for a second after the call.
 
 Each element's methods and their parameters are on its API page, such as [`<video>`](/api/elements/video). Lynx's [element reference](https://lynxjs.org/api/elements/built-in/scroll-view.html) lists more, such as `<scroll-view>`'s `scrollTo` and `autoScroll`.
 

@@ -30,7 +30,7 @@ const scrolls: number[] = [];
       <text>Messages</text>
     </scroll-view>
     @if (!end.atEnd()) {
-      <view accessibility-label="Latest" (bindtap)="end.rejoin()">
+      <view accessibility-label="Latest" (click)="end.rejoin()">
         <text>Latest</text>
       </view>
     }

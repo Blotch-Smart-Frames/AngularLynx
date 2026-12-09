@@ -8,7 +8,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { LYNX_ELEMENTS, LynxKeyboard } from '@blotch/angular-lynx';
 import { describe, expect, it } from 'vitest';
-import { fireEvent, render, waitForUpdate } from './index.js';
+import { cleanup, fireEvent, render, waitForUpdate } from './index.js';
 
 @Component({
   selector: 'test-composer',
@@ -46,18 +46,14 @@ const keyboard = (field: Element, height: number) =>
   fireEvent.keyboardheightchange(field, { detail: { height } });
 
 describe('LynxKeyboard', () => {
-  // These two run in order: the first leaves the keyboard up, in an app
-  // that never injects LynxKeyboard, and the app's teardown after it puts
-  // the height back.
-  it('leaves the keyboard up at the end of a spec', async () => {
-    const { container } = await render(BareField);
-    const field = container.querySelector('.bare')!;
-    keyboard(field, 336);
+  it('starts at 0 after an app torn down with the keyboard up', async () => {
+    // The first app never injects LynxKeyboard: its field reports the
+    // keyboard all the same, and its teardown puts the height back.
+    const first = await render(BareField);
+    keyboard(first.container.querySelector('.bare')!, 336);
     await waitForUpdate();
-    expect(field).not.toBeNull();
-  });
+    cleanup();
 
-  it("starts at 0 after the last spec's app is torn down", async () => {
     const { container } = await render(Composer);
     expect(container.querySelector('.footer')).toHaveStyle({
       paddingBottom: '8px',

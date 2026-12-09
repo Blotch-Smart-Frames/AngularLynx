@@ -7355,7 +7355,8 @@ export class LynxElement implements BaseLynxElement {
    *
    * `scrollIntoView` waits longer: for the next flush, then a frame, so it
    * scrolls to where the element is on the screen once the change before
-   * it has been laid out (see #invokeAfterLayout).
+   * it has been laid out. On Android it's made again if its scroll view's
+   * content is measured at a new size soon after (see #invokeAfterLayout).
    *
    * The result callback is otherwise ignored. Callers that need a result
    * (e.g. getValue, boundingClientRect) should use MainThreadElement.invoke(),
@@ -7384,12 +7385,72 @@ export class LynxElement implements BaseLynxElement {
    * still did after a second flush, and didn't a frame later. iOS reached
    * the message without waiting, and every platform waits the same: the
    * frame costs iOS only the wait.
+   *
+   * The frame is the engine thread's, though, and on Android the scroll
+   * view measures its content on the UI thread, in Android's next layout
+   * pass. Where the UI thread is behind, as on CI's emulator, the call can
+   * still get there first and stop at the old end, so on Android it's made
+   * again if the content's size changes soon after (see
+   * #scrollAgainWhenMeasured).
    */
   #invokeAfterLayout(
     methodName: string,
     params?: Record<string, unknown>,
   ): void {
-    afterNextFlush(() => afterFrame(() => this.#invokeNow(methodName, params)));
+    const call = (): void => this.#invokeNow(methodName, params);
+    const made = this.#scrollAgainWhenMeasured(call);
+    afterNextFlush(() =>
+      afterFrame(() => {
+        call();
+        made?.();
+      }),
+    );
+  }
+
+  /**
+   * Makes a `scrollIntoView` call again each time the `<scroll-view>` it
+   * scrolls measures its content at a new size, for a while after the call
+   * is made, on Android. Its scroll view clamps the scroll to the content
+   * it has measured (`UIScrollView.scrollInto`), and measures it in
+   * Android's layout pass on the UI thread, which a busy UI thread runs
+   * after the call. It then sends `contentsizechanged`, so the call is made
+   * again from there, with the content measured. A size measured before the
+   * call was made was there for it, so that event is ignored. A newer
+   * `scrollIntoView` in the same scroll view ends the watch, so the view
+   * doesn't go back to the older one's element.
+   *
+   * The listener is added now, before the change's flush, so its handler
+   * reaches the UI before the call does (see #sendHandlersWithNextFlush).
+   * iOS reaches the content without it, and hands a scroll view the
+   * handlers it has as its UI is made only (see
+   * listenForScrollsFromTheStart), so it isn't watched there. Returns what
+   * starts the watch, once the call is made, or null with nothing to
+   * watch.
+   */
+  #scrollAgainWhenMeasured(call: () => void): (() => void) | null {
+    if (__WEB__ || !isAndroid()) return null;
+    let view = this.parentNode();
+    while (view && view.tagName !== 'scroll-view') view = view.parentNode();
+    if (!view) return null;
+    const scrollView = view;
+    scrollIntoViewWatches.get(scrollView)?.();
+    let made = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const remove = scrollView.addEventListener('bindcontentsizechanged', () => {
+      if (made) call();
+    });
+    const stop = (): void => {
+      remove();
+      clearTimeout(timer);
+      scrollIntoViewWatches.delete(scrollView);
+    };
+    scrollIntoViewWatches.set(scrollView, stop);
+    return () => {
+      // Ended already by a newer call.
+      if (scrollIntoViewWatches.get(scrollView) !== stop) return;
+      made = true;
+      timer = setTimeout(stop, SCROLL_INTO_VIEW_WATCH_MS);
+    };
   }
 
   #invokeNow(methodName: string, params?: Record<string, unknown>): void {
@@ -8226,6 +8287,23 @@ export const processPendingInvokes = (): void => {
  * Calls waiting for the element tree's next flush (see afterNextFlush).
  */
 const awaitingFlush: Array<() => void> = [];
+
+/**
+ * How long after a `scrollIntoView` is made on Android its scroll view's
+ * content measured at a new size makes it again, in ms (see
+ * LynxElement's #scrollAgainWhenMeasured). Long enough for a UI thread
+ * that's behind to run its layout pass, short enough that content that
+ * changes later, such as an image that loads, doesn't pull the view back to
+ * the element.
+ */
+const SCROLL_INTO_VIEW_WATCH_MS = 1000;
+
+/**
+ * What ends the watch of each `<scroll-view>`'s latest `scrollIntoView` (see
+ * LynxElement's #scrollAgainWhenMeasured). An entry lasts until its watch
+ * ends, so a Map holds the scroll views no longer than that.
+ */
+const scrollIntoViewWatches = new Map<LynxElement, () => void>();
 
 /**
  * After a list's componentAtIndex has built or rebound `*lynxListFor` items

@@ -137,6 +137,29 @@ describe('LynxHydrateDocument', () => {
       expect(title.tagName).toBe('text');
     });
 
+    it('has a field from the snapshot report the keyboard', () => {
+      const doc = new LynxHydrateDocument(pageRef, [
+        { _id: 0 } as any,
+        { _id: 1 } as any,
+        { _id: 2 } as any,
+      ]);
+      doc.createRootElement();
+
+      const input = doc.createElement('input');
+      const textarea = doc.createElement('textarea');
+      const view = doc.createElement('view');
+
+      expect(input.addEventListener).toHaveBeenCalledWith(
+        'bindkeyboardheightchange',
+        expect.any(Function),
+      );
+      expect(textarea.addEventListener).toHaveBeenCalledWith(
+        'bindkeyboardheightchange',
+        expect.any(Function),
+      );
+      expect(view.addEventListener).not.toHaveBeenCalled();
+    });
+
     it('returns the page element when tag is "page"', () => {
       const ref0 = { _id: 0 } as any as ElementRef;
       const doc = new LynxHydrateDocument(pageRef, [ref0]);

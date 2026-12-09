@@ -40,6 +40,7 @@ import {
 import type { ElementRef } from '../types/lynx';
 import type { ListItemAttributes } from './lynx-list-element';
 import { toLynxDisplay, withLynxDisplay } from './display';
+import { isStickyPosition, STICKY_STYLE } from './sticky';
 import { documentPosition } from './document-position';
 import { flushCount, noteFlush } from './flushes';
 import { flushTreeWithListUpdates } from './list-updates';
@@ -371,6 +372,9 @@ const withoutDeclaration = (
     .filter((declaration) => !declares(declaration, property))
     .join(';');
 };
+
+/** The inline styles that decide whether an element needs #stickyStyle. */
+const STICKY_KEYS: ReadonlySet<string> = new Set(['position', 'z-index']);
 
 /**
  * The value an inline style string gives a property, the last if several.
@@ -1333,6 +1337,13 @@ export class LynxElement implements BaseLynxElement {
    * `__AddInlineStyle` drops any name that isn't a CSS property.
    */
   #runtimeStyle = '';
+  /**
+   * STICKY_STYLE while the element's own inline style makes it sticky and
+   * sets no `z-index`, ahead of the app's style so a `z-index` it sets later
+   * wins: Android drops what comes after a sticky element without one (see
+   * sticky.ts).
+   */
+  #stickyStyle = '';
   /**
    * Set by the HTML `hidden` attribute, which Lynx doesn't have: the element
    * gets HIDDEN_STYLE ahead of the app's own inline style, which wins over
@@ -3643,12 +3654,15 @@ export class LynxElement implements BaseLynxElement {
     if (readsSafeAreaInsets(value)) this.#readsSafeArea = true;
     const textStyles = this.#textStylesBefore(key);
     (this.#inlineStyleKeys ??= new Map()).set(key, value);
+    const sticky = STICKY_KEYS.has(key) && this.#updateStickyStyle();
     // An element that passes text styles down copies a text style to its
     // variable too, which only the whole string can set (see
     // #inlineTextCopies).
     // A `vertical-align` the runtime adds to (see #ownShiftStyle) keeps the
     // runtime's total, which the end of the cycle works out again.
+    // A sticky element's own z-index goes in the string (see #stickyStyle).
     if (
+      sticky ||
       this.#setsVariables ||
       (textStyles >= 0 && this.#passesTextStyles) ||
       (key === 'vertical-align' && this.#ownShiftStyle)
@@ -3689,6 +3703,7 @@ export class LynxElement implements BaseLynxElement {
     // sets copies of its color (see #inlineTextCopies), and a script's
     // `removeProperty('height')` on it kept the height.
     this.#inlineStyleWhole = withoutDeclaration(this.#inlineStyleWhole, key);
+    const sticky = STICKY_KEYS.has(key) && this.#updateStickyStyle();
     // Removing the key natively would remove the runtime's own declaration
     // of it too, such as an inherited `color` or a <sup>'s offset (see
     // #withRuntimeStyle), which the binding only covered. An HTML text tag
@@ -3697,6 +3712,7 @@ export class LynxElement implements BaseLynxElement {
     // #inlineTextStylesChanged), which gives it one, and a native removal
     // meanwhile would leave the default showing until then.
     if (
+      sticky ||
       this.#setsVariables ||
       (textStyles >= 0 &&
         (this.#passesTextStyles || this.#readsInlineTextStyles())) ||
@@ -3746,6 +3762,7 @@ export class LynxElement implements BaseLynxElement {
     const before = this.#inlineStyleWhole;
     const sizeVariable = inlineDeclaration(before, SIZE_VARIABLE);
     this.#inlineStyleWhole = inlineStyle;
+    this.#updateStickyStyle();
     // Written as #rewriteInlineStyle writes it, with the [style.x] styles
     // the app hasn't removed: __SetInlineStyles replaces them all, and the
     // copies of its text styles read them (see #inlineTextCopies), so a
@@ -3791,6 +3808,7 @@ export class LynxElement implements BaseLynxElement {
           this.#hidden ? HIDDEN_STYLE : '',
           this.#inheritStyle,
           this.#runtimeStyle,
+          this.#stickyStyle,
           this.#ownShiftStyle,
         ].join('; '),
         property,
@@ -4813,10 +4831,10 @@ export class LynxElement implements BaseLynxElement {
 
   /**
    * The whole inline style to give the native element: the runtime's
-   * declarations first (`hidden`'s HIDDEN_STYLE, then #runtimeStyle), so
-   * the app's own wins where both set the same name,
-   * then the copies of the app's text styles (see #inlineTextCopies), then
-   * the app's style="...", then the runtime's total of its own
+   * declarations first (`hidden`'s HIDDEN_STYLE, then #runtimeStyle and
+   * #stickyStyle), so the app's own wins where both set the same name, then
+   * the copies of the app's text styles (see #inlineTextCopies), then the
+   * app's style="...", then the runtime's total of its own
    * `vertical-align` (see #ownShiftStyle), then its `[style.--x]`
    * variables, which win over the attribute as bindings do on the web.
    * Without runtime declarations or variables it's the app's value as is.
@@ -4828,6 +4846,7 @@ export class LynxElement implements BaseLynxElement {
       !this.#hidden &&
       !this.#inheritStyle &&
       !this.#runtimeStyle &&
+      !this.#stickyStyle &&
       !this.#ownShiftStyle &&
       !copies &&
       !customProperties?.size
@@ -4843,6 +4862,7 @@ export class LynxElement implements BaseLynxElement {
       this.#hidden ? HIDDEN_STYLE : '',
       this.#inheritStyle,
       this.#runtimeStyle,
+      this.#stickyStyle,
       // Ahead of the app's own declarations, so a `--angular-lynx-color` it
       // sets itself wins over the copy of its `color`, as the build keeps
       // one a rule sets.
@@ -4861,6 +4881,29 @@ export class LynxElement implements BaseLynxElement {
    */
   #inlineStyleFor(inlineStyle: string | null): string | null {
     return forNative(this.#withRuntimeStyle(inlineStyle));
+  }
+
+  /**
+   * Sets #stickyStyle from the element's own inline style: the `[style.x]`
+   * bindings', which native applies after the style="..." string, then the
+   * string's. Returns whether it changed, for the caller to write the
+   * inline style again.
+   */
+  #updateStickyStyle(): boolean {
+    const keys = this.#inlineStyleKeys;
+    const whole = this.#inlineStyleWhole;
+    const position = keys?.has('position')
+      ? keys.get('position')
+      : inlineDeclaration(whole, 'position');
+    const style =
+      isStickyPosition(position) &&
+      !keys?.has('z-index') &&
+      inlineDeclaration(whole, 'z-index') === undefined
+        ? STICKY_STYLE
+        : '';
+    if (style === this.#stickyStyle) return false;
+    this.#stickyStyle = style;
+    return true;
   }
 
   #setRuntimeStyle(style: string): void {

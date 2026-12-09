@@ -74,10 +74,10 @@ const SPECIAL_ATTRIBUTES: ReadonlySet<string> = new Set([
 
 /**
  * Inline styles the runtime rewrites or follows (env(safe-area-inset-*),
- * nested calc(), custom properties, `display: block`), which a static element
- * would get unchanged.
+ * nested calc(), custom properties, `display: block`, a `position: sticky`
+ * that needs a z-index), which a static element would get unchanged.
  */
-const SPECIAL_STYLE = /env\(|calc\(|var\(|--|display/;
+const SPECIAL_STYLE = /env\(|calc\(|var\(|--|display|sticky/i;
 
 /** Angular's AttributeMarker values (`@angular/core`'s `AttributeMarker`). */
 const MARKER_CLASSES = 1;

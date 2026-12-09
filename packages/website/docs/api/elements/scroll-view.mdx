@@ -37,6 +37,10 @@ Import `LYNX_ELEMENTS` in your component (see [Elements](/api/angular-lynx/eleme
 A `<scroll-view>` without a fixed height grows to fit its content and never scrolls. `flex: 1` on it isn't enough: put `flex: 1` on a parent column and give the scroll view `height: 100%`.
 :::
 
+`position: sticky` works only inside a `<scroll-view>`, on its children or nested deeper, such as a section's header inside the section's view. A sticky element gets `z-index: 1` when it sets none, which keeps the views after it on screen on Android. That `z-index` can win over one you set in another rule, such as `.raised { z-index: 5 }` before `.sticky { position: sticky }`, so set your own in the same rule as `position: sticky`, or inline.
+
+On iOS and Android every `<scroll-view>` is a stacking context (the build gives it `z-index: 0`, which a class of yours overrides), so it keeps its sticky elements in it. A `z-index` inside a scroll view then only orders what's in that scroll view: it can't lift a child over the scroll view's siblings, as it can on the web. To layer something over the rest of the screen, such as a menu, use an [`<overlay>`](/guide/overlays).
+
 ## Attributes
 
 | Attribute                                  | Type                         | Default      | Description                                                                                                  |

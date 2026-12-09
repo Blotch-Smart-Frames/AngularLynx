@@ -1150,7 +1150,9 @@ Lynx for Web is the other way round, for a parent that sizes to its content. It 
 
 ### What Lynx does
 
-`position: sticky` only has effect when the parent is a `<scroll-view>`. It does nothing in other contexts (e.g., inside a flex container or a regular view). There is no general "nearest scrolling ancestor" concept in Lynx.
+`position: sticky` only has effect inside a `<scroll-view>`. It does nothing elsewhere: inside a `<list>`, a flex container or a regular view, with no scroll view above it. There is no general "nearest scrolling ancestor" concept in Lynx: the element sticks in the nearest `<scroll-view>` above it.
+
+Lynx's first sticky only handled a scroll view's own children. The bundle turns on its newer one (`enableNewSticky`, which `@lynx-js/template-webpack-plugin` sets), which also sticks an element nested deeper, such as a section's header inside the section's view (checked on an API 34 emulator and the iOS Simulator). On Android it dropped what came after such an element until the build gave it a `z-index`; see "On Android, nothing after a sticky element in the same parent draws" below.
 
 ---
 
@@ -5784,24 +5786,9 @@ The bug also stays hidden until the list overflows. With little content the `<sc
 
 ### The fix
 
-Elevate the sticky header with a `z-index` **on web only**, gating it on the `__WEB__` compile-time define:
+The build does it now: a rule that sets `position: sticky` and no `z-index` gets `z-index: 1`, in the web bundle as in the native one, and so does an inline sticky style (issue #1291, for Android's sake; see "On Android, nothing after a sticky element in the same parent draws" below). The `[class.z-10]="isWeb"` the contact list example still has, from before, is no longer needed.
 
-```html
-<view
-  class="sticky top-0 bg-zinc-100 px-4 py-1.5"
-  [class.z-10]="isWeb"
-  [flatten]="false"
->
-  <text>{{ group.letter }}</text>
-</view>
-```
-
-```ts
-// __WEB__ is a compile-time define: true on web, false on native.
-readonly isWeb = __WEB__;
-```
-
-The `z-index` must **not** apply on native. There, a `z-index` on a sticky scroll-view child promotes it out of the scroll content and freezes it like `position: fixed` — the header stops scrolling entirely. So the elevation is web-only: it fixes the web paint order without touching native, where sticky already works. Elevate the header rather than reordering source — Lynx makes every view positioned, so source order alone won't keep it on top (exemplar: `examples/contact-list`).
+This entry used to say the `z-index` must not apply on native, where it froze the header like `position: fixed`: Lynx puts an element with a `z-index` other than 0 in its nearest stacking context, which was the page. The native bundle now makes every `<scroll-view>` a stacking context (`z-index: 0`, which doesn't move it), so the header stays in its scroll view and sticks. Elevate the header rather than reordering source: Lynx makes every view positioned, so source order alone won't keep it on top.
 
 ---
 
@@ -8293,3 +8280,25 @@ The runtime installs both on the main thread, each only where a module names it 
 
 - `structuredClone()` (`web-globals/structured-clone.ts`) follows the HTML algorithm for the types PrimJS has, checked against V8's in its tests. PrimJS can't detach a buffer, so `{ transfer }` copies it and leaves the original as it was.
 - `EventTarget` (`global-events/lynx-event-target.ts`) is the `document` and `window` stand-ins' listener registry behind a private field, so a subclass has only the DOM's three methods.
+
+---
+
+## On Android, nothing after a sticky element in the same parent draws
+
+### What you'd expect (web)
+
+A `position: sticky` element is laid out in normal flow, and its siblings after it draw below it.
+
+### What Lynx does
+
+With the newer sticky the bundle turns on (`enableNewSticky`), Lynx moves a sticky element's native view out of its parent and into the `<scroll-view>` it sticks in. But when it works out where the next sibling's view goes in that parent, it still counts the sticky element (`GetUIIndexForChildForFiber` in Lynx core's `element_container.cc`, Lynx 4.1.0 and still on its main branch, which skips only an element with a `z-index` other than 0, and a fixed one). So it asks for a place past the end of the parent's views. Android throws (`IndexOutOfBoundsException` in `UIGroup.onInsertChild`), logs Lynx error 9902, and drops the view: nothing after the sticky element in the same parent draws (issue #1291). iOS tolerates the index and draws them. A sticky element that's the scroll view's own child is moved into the parent it already had, so its siblings draw.
+
+A `z-index` on the sticky element alone doesn't help. The count skips the element, so its siblings draw, but Lynx puts its view in the nearest stacking context, which was the page. There it neither scrolls nor sticks: it stays where it was first drawn while the content scrolls under it (checked on an API 34 emulator, with headers that should hand over to each other).
+
+### The fix
+
+The build plugin gives every rule that sets `position: sticky` and no `z-index` a `z-index: 1` (`stickyForLynx` in `sticky.ts`), and the runtime gives one to an element whose inline style makes it sticky (`#stickyStyle`, ahead of the app's own style). Elements with an inline sticky style stay out of the static blocks, which the runtime doesn't rewrite. The native bundle also gets `scroll-view, list-item { z-index: 0 }` (`styles/stacking-contexts.css`): a `z-index` of 0 makes the element a stacking context without moving it among its siblings, so the sticky element's view stays in its scroll view and sticks there. A list item is one too, because Lynx has no sticky in a `<list>`: there the element scrolls with its item, as it did before.
+
+Checked on an API 34 emulator and the iOS Simulator: sticky headers that are the scroll view's own children and headers nested in a section's view, set by a stylesheet rule, inline, or Tailwind's `sticky top-0`, stick and hand over to the next one as before, the rows after them draw, and an absolute element after the scroll view still draws over it. The E2E globals page has a nested sticky element from a stylesheet and one inline, each followed by a row, which `native/globals.yaml` looks for.
+
+An app's own `z-index` on the sticky element wins when it's in the same rule as `position: sticky`, or inline. One in another rule can lose to the build's `1`, so set it where `position: sticky` is set.

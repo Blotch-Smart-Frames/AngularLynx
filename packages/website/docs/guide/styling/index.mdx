@@ -57,7 +57,7 @@ page {
 - **Every element is `position: relative`** by default, so `z-index` works on any element.
 - **Siblings paint in source order.** A later sibling draws on top, even when an earlier one is `position: absolute`.
 - **`position: fixed`** acts like `position: absolute` against the `page`. For floating UI such as menus, use [`<overlay>`](/guide/overlays).
-- **`position: sticky`** works only inside a `<scroll-view>`.
+- **`position: sticky`** works only inside a [`<scroll-view>`](/api/elements/scroll-view), on its children or nested deeper. A sticky element gets `z-index: 1` when it sets none, which keeps the views after it on screen on Android, so set your own `z-index` in the same rule as `position: sticky`, or inline.
 - **`overflow` is `visible` or `hidden`.** A `<view>` never scrolls. Use [`<scroll-view>`](/api/elements/scroll-view) or [`<list>`](/api/elements/list).
 
 [Elements and layout](/guide/elements/) covers which element to use for what.

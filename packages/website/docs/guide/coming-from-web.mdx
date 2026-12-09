@@ -97,6 +97,7 @@ Lynx has its own CSS engine. It supports most layout CSS, but its defaults diffe
 - **Only `font-size` is inherited.** A `font-size` on a `<view>` reaches the `<text>` inside it, but a `color` there doesn't color it.
 - **`rem` is 14px**, not 16px. The [UI components' theme](/dolan/theming) makes it 16px.
 - **Some features are missing:** `:hover`, `::before` and `!important`. `@media` works, against the page's size.
+- **`position: sticky` works only inside a [`<scroll-view>`](/api/elements/scroll-view).** A sticky element gets `z-index: 1` when it sets none, which can win over a `z-index` set in another rule, so set yours in the same rule as `position: sticky`, or inline. On iOS and Android each scroll view is a stacking context, so a `z-index` inside it can't lift a child over what's outside it.
 
 [CSS on Lynx](/guide/styling/) covers every difference. [Tailwind CSS](/guide/tailwindcss) 4 works as on the web: the build adapts its CSS for Lynx.
 

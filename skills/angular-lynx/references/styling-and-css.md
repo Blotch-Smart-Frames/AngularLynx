@@ -54,7 +54,7 @@ HTML text tags (`<p>`, `<span>`, `<h1>`…) and loose text do inherit text style
 
 - Default `position` is `relative` (not `static`)
 - `position: fixed` = `position: absolute` relative to root (does NOT stay fixed during scroll)
-- `position: sticky` only works inside `<scroll-view>`
+- `position: sticky` only works inside `<scroll-view>`, on its children or nested deeper. The build gives a sticky element `z-index: 1` when it sets none, so set a `z-index` of your own in the same rule as `position: sticky`, or inline (see lynx-gotchas.md)
 
 ## Style Scoping
 

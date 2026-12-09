@@ -36,6 +36,7 @@ import {
   HMR_MAIN_THREAD_CLIENT,
 } from './entry';
 import { LAYERS } from './layers';
+import { STACKING_CONTEXTS_STYLESHEET } from './sticky';
 import { SMALLER_FLAG, VERTICAL_ALIGN_FLAG, styleIndexOf } from './style-index';
 import {
   INHERITED_TEXT_PROPERTIES,
@@ -474,6 +475,7 @@ describe('applyEntry', () => {
     expect(imports('lynx', normalizeOptions())).toEqual([
       BLUR_VIEW_STYLESHEET,
       TEXT_SCALE_STYLESHEET,
+      STACKING_CONTEXTS_STYLESHEET,
       HTML_TEXT_TAGS_STYLESHEET,
       './src/styles.css',
       './main.ts',
@@ -513,6 +515,7 @@ describe('applyEntry', () => {
       expect(imports(options)).toEqual([
         BLUR_VIEW_STYLESHEET,
         TEXT_SCALE_STYLESHEET,
+        STACKING_CONTEXTS_STYLESHEET,
         TEXT_DEFAULT_SIZE_STYLESHEET,
         HTML_TEXT_TAGS_STYLESHEET,
         './main.ts',

@@ -138,11 +138,10 @@ describe('LynxHydrateDocument', () => {
     });
 
     it('has a field from the snapshot report the keyboard', () => {
-      const doc = new LynxHydrateDocument(pageRef, [
-        { _id: 0 } as any,
-        { _id: 1 } as any,
-        { _id: 2 } as any,
-      ]);
+      const snapshot = [0, 1, 2].map(
+        (id) => ({ _id: id }) as unknown as ElementRef,
+      );
+      const doc = new LynxHydrateDocument(pageRef, snapshot);
       doc.createRootElement();
 
       const input = doc.createElement('input');

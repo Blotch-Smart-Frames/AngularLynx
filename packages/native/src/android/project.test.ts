@@ -2468,6 +2468,24 @@ describe('EdgeToEdgeOverlay', () => {
     // Only where the callback exists: below Android 13 the key still comes.
     expect(source).toContain('Build.VERSION_CODES.TIRAMISU');
   });
+
+  // XElement hides an overlay by dismissing its Dialog, which takes its
+  // window off the screen, and the back callbacks with it (issue #1293).
+  // Registered once, back reached the overlay only the first time it was
+  // open: from the second, the Dialog's own callback, which it registers on
+  // every show, made it vanish without requestclose.
+  it('registers the back callback each time the overlay shows, and drops it as the overlay hides', () => {
+    const source = overlay();
+    expect(source).toMatch(
+      /override fun onViewAttachedToWindow\(view: View\) \{\s*window\.onBackInvokedDispatcher\.registerOnBackInvokedCallback\(\s*OnBackInvokedDispatcher\.PRIORITY_OVERLAY,\s*requestClose,/,
+    );
+    expect(source).toMatch(
+      /override fun onViewDetachedFromWindow\(view: View\) \{\s*window\.onBackInvokedDispatcher\.unregisterOnBackInvokedCallback\(requestClose\)/,
+    );
+    expect(source).toContain(
+      'window.decorView.addOnAttachStateChangeListener(',
+    );
+  });
 });
 
 describe('EngineThreadHint', () => {

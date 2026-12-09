@@ -460,8 +460,11 @@ export class NotificationTaps {
       this.#destroyed = true;
       this.#unhandled = undefined;
       this.#registrations.clear();
-      // After either outcome: the main thread's relay keeps the listener
-      // before it sends addListener, so it's let go even when that failed.
+      /**
+       * Called after either outcome: the main thread's relay keeps the
+       * listener before it sends addListener, so it's let go even when
+       * that failed.
+       */
       const remove = () => emitter?.removeListener(TAP_EVENT, listener);
       void added.then(remove, remove).catch(() => {
         // Without a background thread there's nothing to take off.
@@ -548,7 +551,7 @@ export class NotificationTaps {
     // The handlers registered as the tap is handed over: one that a handler
     // registers as it's called waits for the next tap, and one removed
     // before its turn is skipped.
-    for (const registration of [...this.#registrations]) {
+    for (const registration of Array.from(this.#registrations)) {
       if (this.#registrations.has(registration)) {
         this.#call(registration.handler, tap);
       }

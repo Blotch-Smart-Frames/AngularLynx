@@ -446,7 +446,18 @@ The runtime adds them to the main thread, in the apps whose code names them or `
 
 ### The keyboard covers a focused field
 
-Lynx doesn't scroll or pan to keep a field above the keyboard. `avoid-keyboard="true"` on an `<input>` (with `avoid-keyboard-spacing="8px"`: Android needs a unit) moves the whole page up until the field clears it, which suits a form but not a bar at the bottom of the screen. To move one element instead, read the input's `(bindkeyboardheightchange)` while it's focused. `detail.height` is in points from the bottom of the window on iOS, and in physical pixels from the bottom of the Lynx view on Android, and 0 as the keyboard hides.
+Lynx doesn't scroll or pan to keep a field above the keyboard. `avoid-keyboard="true"` on an `<input>` (with `avoid-keyboard-spacing="8px"`: Android needs a unit) moves the whole page up until the field clears it, which suits a form but not a bar at the bottom of the screen. To move one element instead, such as a footer with a message box, read `inject(LynxKeyboard).height()`: how far the keyboard reaches up, in px, and 0 while it's away. Every `<input>` and `<textarea>` sets it (`ui-input`, `ui-textarea` and `ui-search-field` too), with no handler in the app, and it goes back to 0 when the field that had the keyboard is removed. It's 0 in the web preview, and on Android in the app `ng build --platform android` makes once its window has shrunk above the keyboard.
+
+```ts
+readonly #keyboard = inject(LynxKeyboard);
+
+protected readonly footerPadding = computed(() => {
+  const height = this.#keyboard.height();
+  return height > 0 ? `${height + 8}px` : 'calc(env(safe-area-inset-bottom) + 8px)';
+});
+```
+
+A field's own `(bindkeyboardheightchange)` still fires while it's focused: `detail.height` is in points from the bottom of the window on iOS, and in physical pixels from the bottom of the Lynx view on Android, and 0 as the keyboard hides. In a spec, fire it on the field (`fireEvent.keyboardheightchange(input, { detail: { height: 336 } })`) and `LynxKeyboard` follows.
 
 ### VoiceOver can't swipe an `adjustable` element
 

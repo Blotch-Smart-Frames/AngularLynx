@@ -1,0 +1,74 @@
+# LynxKeyboard
+
+How tall the on-screen keyboard is, as a signal any part of a screen can read. `import { LynxKeyboard } from '@blotch/angular-lynx';`
+
+## Usage
+
+Lynx doesn't move anything out of the keyboard's way, so a bar pinned to the bottom of the screen, such as a chat's message box or a form's Save bar, has to rise above it. Pad it by `height()`:
+
+```typescript title="src/app/composer.ts"
+import { Component, computed, inject, signal } from '@angular/core';
+import { LYNX_ELEMENTS, LynxKeyboard } from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-composer',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <view class="px-4 pt-3" [style.padding-bottom]="footerPadding()">
+      <input
+        placeholder="Message"
+        confirm-type="send"
+        [value]="draft()"
+        (bindinput)="draft.set($event.detail.value)"
+      />
+    </view>
+  `,
+})
+export class Composer {
+  readonly #keyboard = inject(LynxKeyboard);
+  readonly draft = signal('');
+
+  // 8px above the keyboard while it's out, and clear of the home
+  // indicator while it's away.
+  protected readonly footerPadding = computed(() => {
+    const height = this.#keyboard.height();
+    return height > 0
+      ? `${height + 8}px`
+      : 'calc(env(safe-area-inset-bottom) + 8px)';
+  });
+}
+```
+
+The field needs no handler: every `<input>` and `<textarea>` reports the keyboard, including the ones inside [`ui-input`](/dolan/input), [`ui-textarea`](/dolan/textarea) and [`ui-search-field`](/dolan/search-field). So the bar and the field can be in different components.
+
+## API
+
+### `LynxKeyboard`
+
+```typescript
+@Injectable({ providedIn: 'root' })
+class LynxKeyboard {
+  readonly height: Signal<number>;
+}
+```
+
+- **`height()`:** how far up the keyboard reaches, in px, and `0` while it's away. It follows the keyboard as it shows, changes size (the emoji keyboard, the predictive bar) and hides, whichever field has it. It goes back to `0` when the field that had the keyboard is removed, which takes the keyboard with it.
+
+Lynx tells only the field with the focus how tall the keyboard is, with its `keyboardheightchange` event. A field's own `(bindkeyboardheightchange)` still fires, with the platform's raw `detail.height`.
+
+| Where the app runs                         | `height()`                                                                                                                                        |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| iOS                                        | From the bottom edge of the window                                                                                                                |
+| Android                                    | From the bottom edge of the Lynx view. The app `ng build --platform android` makes shrinks its window above the keyboard, so it's `0` once it has |
+| [Web preview](/guide/glossary#web-preview) | Always `0`: Lynx for Web's fields don't report a keyboard                                                                                         |
+
+In a spec, fire `keyboardheightchange` on the field, and `height()` follows:
+
+```typescript
+fireEvent.keyboardheightchange(input, { detail: { height: 336 } });
+```
+
+## Related
+
+- [Forms: on-screen keyboard](/guide/forms#on-screen-keyboard)
+- [`LynxSafeArea`](/api/angular-lynx/device/safe-area): the insets to pad by while the keyboard is away

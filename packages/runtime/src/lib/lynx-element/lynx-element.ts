@@ -6,6 +6,7 @@ import {
 } from '../animation/animation';
 import { afterFrame } from '../animation/after-frame';
 import { devStats } from '../devtools/stats';
+import { keyboardFieldRemoved } from '../keyboard/keyboard';
 // Imported by DIRECT file path (not the ../lynx-document barrel) on purpose:
 // the barrel re-exports LynxDocument, which imports LynxElement — pulling it in
 // here would form an import cycle. These two files import only element-creators
@@ -7064,6 +7065,8 @@ export class LynxElement implements BaseLynxElement {
       LynxElement.#deadListItems.add(this);
     }
     this.#paintingDead = true;
+    // A field removed while it has the keyboard takes the keyboard with it.
+    keyboardFieldRemoved(this);
     for (const child of this.#children ?? NO_CHILDREN) {
       child.#markPaintingDead();
     }

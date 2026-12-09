@@ -1,5 +1,6 @@
 import { devStats } from '../devtools/stats';
 import { globalEvents } from '../global-events';
+import { listenForKeyboard } from '../keyboard/keyboard';
 import {
   listenForScrollsFromTheStart,
   LynxElement,
@@ -166,6 +167,8 @@ export class LynxDocument implements LynxDocumentBase {
       el.updateBlurMaterial();
     }
     if (tag === 'scroll-view') listenForScrollsFromTheStart(el);
+    // Every field tells LynxKeyboard how tall the keyboard is.
+    if (tag === 'input' || tag === 'textarea') listenForKeyboard(el);
     // A browser draws an `<img>` at the picture's own size until CSS gives it
     // another; a Lynx `<image>` with no size is 0 × 0. `auto-size` sizes it to
     // the picture once it loads, and does nothing once CSS sets a size.

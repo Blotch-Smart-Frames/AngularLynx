@@ -3,7 +3,8 @@
 # renders nothing for these tags, with no error, so each step looks for
 # something only the real element produces: the svg is found by its label,
 # the overlay's content shows only once it is opened, and the typed text
-# comes back through the input's bindinput event.
+# comes back through the input's bindinput event. On iOS, the keyboard the
+# typing brings out reaches LynxKeyboard.
 # The label is there even when the svg draws nothing, so on Android the
 # harness also counts the circle's pixels in a screenshot (android.ts, issue
 # #693).
@@ -31,3 +32,14 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: 'Typed: lynx'
     timeout: 10000
+# LynxKeyboard has the keyboard's height from the field, which has no
+# keyboardheightchange handler of its own (issue #1284). iOS only: the
+# Android app `ng build --platform android` makes shrinks its window above
+# the keyboard, which then covers none of it.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: 'Keyboard: out'
+          timeout: 10000

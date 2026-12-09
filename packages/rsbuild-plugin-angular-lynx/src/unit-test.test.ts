@@ -298,6 +298,55 @@ export const flags = backgroundFn(() => 'development');
     );
   });
 
+  it('loads the build target’s polyfills before the modules, as the background script does', async () => {
+    fs.mkdirSync(file('node_modules/probe-polyfill'), { recursive: true });
+    fs.writeFileSync(
+      file('node_modules/probe-polyfill/package.json'),
+      JSON.stringify({
+        name: 'probe-polyfill',
+        exports: { './init': { default: './init.js' } },
+        // The app's build loads an entry import whatever its package says,
+        // where esbuild drops a bare import of a module without side effects.
+        sideEffects: false,
+      }),
+    );
+    fs.writeFileSync(
+      file('node_modules/probe-polyfill/init.js'),
+      "globalThis.events.push('package polyfill');\nglobalThis.greet = () => 'hello';\n",
+    );
+    fs.writeFileSync(
+      file('src/polyfills.ts'),
+      "globalThis.events.push('file polyfill');\n",
+    );
+    fs.writeFileSync(
+      file('src/app/greet.ts'),
+      `import { backgroundFn } from '@blotch/angular-lynx';
+declare const greet: () => string;
+globalThis.events.push('greet ' + greet());
+export const fn = backgroundFn(() => greet());
+`,
+    );
+    // Through a symlink, as a project's path can be (macOS's `/var` is
+    // `/private/var`): esbuild names the entry by its real path.
+    fs.symlinkSync(root, file('linked'));
+    const realm = createBackgroundRealmBuild({
+      esbuild: esbuild as unknown as Esbuild,
+      projectRoot: root,
+      sourceRoot: file('src'),
+      outputPath: file('linked/node_modules/.cache/realm'),
+      polyfills: ['probe-polyfill/init', file('src/polyfills.ts')],
+    });
+    await buildSpec(realm.plugin);
+
+    const events = await runRealm(readManifest(realm.manifest).script!);
+    expect(events.slice(0, 3)).toEqual([
+      'package polyfill',
+      'file polyfill',
+      'started',
+    ]);
+    expect(events).toContain('greet hello');
+  });
+
   it('loads the JIT compiler first when the app has it, for partially compiled packages', async () => {
     fs.mkdirSync(file('node_modules/@angular/compiler'), { recursive: true });
     fs.writeFileSync(
@@ -350,6 +399,24 @@ export const fn = backgroundFn(() => 1);
     ]);
   });
 
+  it('writes a manifest without a script, and warns, when a polyfill isn’t installed', async () => {
+    const realm = createBackgroundRealmBuild({
+      esbuild: esbuild as unknown as Esbuild,
+      projectRoot: root,
+      sourceRoot: file('src'),
+      outputPath,
+      polyfills: ['not-installed'],
+    });
+    const result = await buildSpec(realm.plugin);
+
+    expect(readManifest(realm.manifest)).toEqual({ keys: [] });
+    expect(result.warnings).toEqual([
+      expect.objectContaining({
+        text: expect.stringContaining('not-installed'),
+      }),
+    ]);
+  });
+
   /**
    * An output file as esbuild gives one: its text follows its contents.
    */
@@ -370,6 +437,8 @@ export const fn = backgroundFn(() => 1);
   ) => {
     let end: ((result: any) => Promise<void>) | undefined;
     plugin.setup({
+      onResolve: () => {},
+      resolve: async () => ({ path: '', errors: [] }),
       onLoad: () => {},
       onEnd: (callback) => {
         end = callback;

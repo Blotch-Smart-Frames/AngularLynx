@@ -94,10 +94,44 @@ export type Esbuild = {
   }): Promise<{ errors: Message[]; warnings: Message[] }>;
 };
 
+/** How a module is imported, as esbuild's plugins are told. */
+type EsbuildImportKind =
+  | 'entry-point'
+  | 'import-statement'
+  | 'require-call'
+  | 'dynamic-import'
+  | 'require-resolve'
+  | 'import-rule'
+  | 'composes-from'
+  | 'url-token';
+
 /** An esbuild plugin, as much of the API as this uses. */
 export type EsbuildPlugin = {
   name: string;
   setup(build: {
+    onResolve(
+      options: { filter: RegExp },
+      callback: (args: {
+        path: string;
+        importer: string;
+        resolveDir: string;
+        kind: EsbuildImportKind;
+        pluginData: unknown;
+      }) => Promise<
+        | { path: string; sideEffects: boolean }
+        | { errors: Message[] }
+        | undefined
+      >,
+    ): void;
+    resolve(
+      request: string,
+      options: {
+        importer: string;
+        resolveDir: string;
+        kind: EsbuildImportKind;
+        pluginData: unknown;
+      },
+    ): Promise<{ path: string; errors: Message[] }>;
     onLoad(
       options: { filter: RegExp },
       callback: (args: {
@@ -155,6 +189,12 @@ const EMPTY_FILES = [
 ];
 
 /**
+ * Marks the realm build's own resolution of a polyfill, which its plugin
+ * passes on to esbuild's.
+ */
+const RESOLVING_POLYFILL = Symbol('resolving a polyfill');
+
+/**
  * The realm's script and manifest, and the esbuild plugin that tags the
  * specs' bundles and builds them after each build.
  *
@@ -165,6 +205,9 @@ const EMPTY_FILES = [
  * @param options.outputPath - Where to write the script and the manifest.
  * @param options.fileReplacements - The build target's `fileReplacements`,
  *   by absolute path, which Angular's test build applies to the specs.
+ * @param options.polyfills - The app's polyfills, as the background script
+ *   loads them after the plugin's own: package names, or files by absolute
+ *   path.
  */
 export const createBackgroundRealmBuild = ({
   esbuild,
@@ -172,11 +215,13 @@ export const createBackgroundRealmBuild = ({
   sourceRoot,
   outputPath,
   fileReplacements = [],
+  polyfills = [],
 }: {
   esbuild: Esbuild;
   projectRoot: string;
   sourceRoot: string;
   fileReplacements?: readonly { replace: string; with: string }[];
+  polyfills?: readonly string[];
   outputPath: string;
 }): BackgroundRealmBuild => {
   const root = fs.realpathSync(projectRoot);
@@ -222,6 +267,13 @@ export const createBackgroundRealmBuild = ({
       // AbortController, queueMicrotask, and `window` and `document`
       // stand-ins are theirs.
       `import ${JSON.stringify(POLYFILLS)};\n` +
+        // Then the app's, which the app's build puts in every script after
+        // the plugin's: a background function can rely on what they install
+        // (`$localize`, say), and one that throws stops the script on a
+        // device, as it does here.
+        polyfills
+          .map((polyfill) => `import ${JSON.stringify(polyfill)};\n`)
+          .join('') +
         // Packages' components are compiled partially, and finish compiling
         // as they load, which takes the JIT compiler. The app's build links
         // them ahead of time; here the compiler does it.
@@ -250,6 +302,38 @@ export const createBackgroundRealmBuild = ({
           {
             name: 'angular-lynx-cross-thread',
             setup: (build) => {
+              // The app's build loads each entry import whatever its package
+              // says, but esbuild drops a bare import of a module marked
+              // without side effects: a polyfill so marked would never run.
+              build.onResolve(
+                { filter: /.*/ },
+                async ({
+                  path: request,
+                  importer,
+                  resolveDir,
+                  kind,
+                  pluginData,
+                }) => {
+                  if (
+                    !polyfills.includes(request) ||
+                    pluginData === RESOLVING_POLYFILL ||
+                    // esbuild names the entry by its real path, which a
+                    // symlink in the project's path makes another.
+                    realPath(importer) !== realPath(entry)
+                  ) {
+                    return undefined;
+                  }
+                  const resolved = await build.resolve(request, {
+                    importer,
+                    resolveDir,
+                    kind,
+                    pluginData: RESOLVING_POLYFILL,
+                  });
+                  return resolved.errors.length > 0
+                    ? { errors: resolved.errors }
+                    : { path: resolved.path, sideEffects: true };
+                },
+              );
               build.onLoad({ filter: /\.[cm]?[jt]s$/ }, ({ path: file }) => {
                 if (!tagged.has(file) && !replacements.has(file)) {
                   return undefined;

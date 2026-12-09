@@ -1,8 +1,13 @@
-import { Injectable, signal, type Signal } from '@angular/core';
+import { Injectable, type OnDestroy, signal, type Signal } from '@angular/core';
 
 /**
  * How far up the on-screen keyboard reaches, in px: what
- * {@link LynxKeyboard.height} reads.
+ * {@link LynxKeyboard.height} reads. It lives here rather than in the
+ * service, as the color scheme does (see color-scheme.ts), because the
+ * elements that feed it are made by the document, outside any injector, and
+ * the device has one keyboard whichever app's field brought it up. It goes
+ * back to 0 when that field is destroyed, or the app is (see
+ * LynxKeyboard's ngOnDestroy).
  */
 const height = signal(0);
 
@@ -105,7 +110,7 @@ export const keyboardFieldRemoved = (element: object): void => {
  * ```
  */
 @Injectable({ providedIn: 'root' })
-export class LynxKeyboard {
+export class LynxKeyboard implements OnDestroy {
   /**
    * How far up the keyboard reaches, in px, and `0` while it's away. Lynx
    * measures it differently on each platform:
@@ -121,4 +126,16 @@ export class LynxKeyboard {
    * had it leaves the page.
    */
   readonly height: Signal<number> = height.asReadonly();
+
+  /**
+   * The app is torn down, and its fields with it. Destroying an app queues
+   * its elements' removals for a flush that never comes, so the field that
+   * had the keyboard isn't released (see keyboardFieldRemoved): the height
+   * is put back here, or the next app on the page (a spec's) would start
+   * with it.
+   */
+  ngOnDestroy(): void {
+    field = null;
+    height.set(0);
+  }
 }

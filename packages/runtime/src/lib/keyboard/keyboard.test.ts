@@ -132,6 +132,12 @@ describe('LynxKeyboard', () => {
     expect(keyboard.height()).toBe(336);
   });
 
+  it('is 0 again when its app is torn down', () => {
+    newField().keyboard(336);
+    keyboard.ngOnDestroy();
+    expect(keyboard.height()).toBe(0);
+  });
+
   it('is the same signal from every injection', () => {
     newField().keyboard(336);
     expect(new LynxKeyboard().height()).toBe(336);

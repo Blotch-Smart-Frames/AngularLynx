@@ -36,6 +36,24 @@ const keyboard = (field: Element, height: number) =>
   fireEvent.keyboardheightchange(field, { detail: { height } });
 
 describe('LynxKeyboard', () => {
+  // These two run in order: the first leaves the keyboard up, and the
+  // app's teardown after it puts the height back.
+  it('leaves the keyboard up at the end of a spec', async () => {
+    const { container } = await render(Composer);
+    keyboard(container.querySelector('.message')!, 336);
+    await waitForUpdate();
+    expect(container.querySelector('.footer')).toHaveStyle({
+      paddingBottom: '344px',
+    });
+  });
+
+  it("starts at 0 after the last spec's app is torn down", async () => {
+    const { container } = await render(Composer);
+    expect(container.querySelector('.footer')).toHaveStyle({
+      paddingBottom: '8px',
+    });
+  });
+
   it("lifts a footer by an input's keyboard, and back when it hides", async () => {
     const { container } = await render(Composer);
     const footer = container.querySelector('.footer')!;

@@ -457,7 +457,7 @@ protected readonly footerPadding = computed(() => {
 });
 ```
 
-A field's own `(bindkeyboardheightchange)` still fires while it's focused: `detail.height` is in points from the bottom of the window on iOS, and in physical pixels from the bottom of the Lynx view on Android, and 0 as the keyboard hides. In a spec, fire it on the field (`fireEvent.keyboardheightchange(input, { detail: { height: 336 } })`) and `LynxKeyboard` follows.
+A field's own `(bindkeyboardheightchange)` still fires while it's focused: `detail.height` is in points from the bottom of the window on iOS, and in physical pixels from the bottom of the Lynx view on Android, and 0 as the keyboard hides. In a spec, fire it on the field (`fireEvent.keyboardheightchange(input, { detail: { height: 336 } })`) and `LynxKeyboard` follows. Every app on the page reads the same height (the device has one keyboard), and it goes back to 0 when an app is destroyed, so each spec starts with the keyboard away.
 
 ### VoiceOver can't swipe an `adjustable` element
 

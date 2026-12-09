@@ -94,10 +94,44 @@ export type Esbuild = {
   }): Promise<{ errors: Message[]; warnings: Message[] }>;
 };
 
+/** How a module is imported, as esbuild's plugins are told. */
+type EsbuildImportKind =
+  | 'entry-point'
+  | 'import-statement'
+  | 'require-call'
+  | 'dynamic-import'
+  | 'require-resolve'
+  | 'import-rule'
+  | 'composes-from'
+  | 'url-token';
+
 /** An esbuild plugin, as much of the API as this uses. */
 export type EsbuildPlugin = {
   name: string;
   setup(build: {
+    onResolve(
+      options: { filter: RegExp },
+      callback: (args: {
+        path: string;
+        importer: string;
+        resolveDir: string;
+        kind: EsbuildImportKind;
+        pluginData: unknown;
+      }) => Promise<
+        | { path: string; sideEffects: boolean }
+        | { errors: Message[] }
+        | undefined
+      >,
+    ): void;
+    resolve(
+      request: string,
+      options: {
+        importer: string;
+        resolveDir: string;
+        kind: EsbuildImportKind;
+        pluginData: unknown;
+      },
+    ): Promise<{ path: string; errors: Message[] }>;
     onLoad(
       options: { filter: RegExp },
       callback: (args: {
@@ -153,6 +187,12 @@ const EMPTY_FILES = [
   '.m4a',
   '.aac',
 ];
+
+/**
+ * Marks the realm build's own resolution of a polyfill, which its plugin
+ * passes on to esbuild's.
+ */
+const RESOLVING_POLYFILL = Symbol('resolving a polyfill');
 
 /**
  * The realm's script and manifest, and the esbuild plugin that tags the
@@ -262,6 +302,36 @@ export const createBackgroundRealmBuild = ({
           {
             name: 'angular-lynx-cross-thread',
             setup: (build) => {
+              // The app's build loads each entry import whatever its package
+              // says, but esbuild drops a bare import of a module marked
+              // without side effects: a polyfill so marked would never run.
+              build.onResolve(
+                { filter: /.*/ },
+                async ({
+                  path: request,
+                  importer,
+                  resolveDir,
+                  kind,
+                  pluginData,
+                }) => {
+                  if (
+                    importer !== entry ||
+                    !polyfills.includes(request) ||
+                    pluginData === RESOLVING_POLYFILL
+                  ) {
+                    return undefined;
+                  }
+                  const resolved = await build.resolve(request, {
+                    importer,
+                    resolveDir,
+                    kind,
+                    pluginData: RESOLVING_POLYFILL,
+                  });
+                  return resolved.errors.length > 0
+                    ? { errors: resolved.errors }
+                    : { path: resolved.path, sideEffects: true };
+                },
+              );
               build.onLoad({ filter: /\.[cm]?[jt]s$/ }, ({ path: file }) => {
                 if (!tagged.has(file) && !replacements.has(file)) {
                   return undefined;

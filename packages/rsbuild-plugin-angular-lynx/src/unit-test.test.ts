@@ -305,6 +305,9 @@ export const flags = backgroundFn(() => 'development');
       JSON.stringify({
         name: 'probe-polyfill',
         exports: { './init': { default: './init.js' } },
+        // The app's build loads an entry import whatever its package says,
+        // where esbuild drops a bare import of a module without side effects.
+        sideEffects: false,
       }),
     );
     fs.writeFileSync(
@@ -393,6 +396,24 @@ export const fn = backgroundFn(() => 1);
     ]);
   });
 
+  it('writes a manifest without a script, and warns, when a polyfill isn’t installed', async () => {
+    const realm = createBackgroundRealmBuild({
+      esbuild: esbuild as unknown as Esbuild,
+      projectRoot: root,
+      sourceRoot: file('src'),
+      outputPath,
+      polyfills: ['not-installed'],
+    });
+    const result = await buildSpec(realm.plugin);
+
+    expect(readManifest(realm.manifest)).toEqual({ keys: [] });
+    expect(result.warnings).toEqual([
+      expect.objectContaining({
+        text: expect.stringContaining('not-installed'),
+      }),
+    ]);
+  });
+
   /**
    * An output file as esbuild gives one: its text follows its contents.
    */
@@ -413,6 +434,8 @@ export const fn = backgroundFn(() => 1);
   ) => {
     let end: ((result: any) => Promise<void>) | undefined;
     plugin.setup({
+      onResolve: () => {},
+      resolve: async () => ({ path: '', errors: [] }),
       onLoad: () => {},
       onEnd: (callback) => {
         end = callback;

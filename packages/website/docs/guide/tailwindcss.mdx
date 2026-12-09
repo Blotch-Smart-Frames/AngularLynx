@@ -153,6 +153,26 @@ So the build rewrites the CSS Tailwind writes into CSS with the same meaning tha
 
 It also leaves out the properties and values Lynx doesn't have, such as `text-transform`, so the web preview doesn't show styles the device won't. There's nothing to configure: the build does this for every stylesheet Tailwind 4 compiles.
 
+### Run the lowering yourself
+
+The build's PostCSS plugins are public, in `@blotch/rsbuild-plugin-angular-lynx/postcss`, for a test that checks what a stylesheet becomes on Lynx without building an app. The entry imports only PostCSS and its parsers, so the test needs `postcss` but not Angular's build or rspeedy:
+
+```ts
+import postcss from 'postcss';
+import { compile } from 'tailwindcss';
+import { postcssPluginsForLynx } from '@blotch/rsbuild-plugin-angular-lynx/postcss';
+
+const compiler = await compile(theme);
+const { css } = await postcss(
+  postcssPluginsForLynx({ environment: 'lynx', assumeTailwind: true }),
+).process(compiler.build(['bg-brand/50']), { from: undefined });
+```
+
+`postcssPluginsForLynx()` returns the plugins in the build's order:
+
+- `environment`: `'lynx'` for the native bundle, `'web'` for the web preview. Only `'lynx'` turns the page's px font size into `sp`.
+- `assumeTailwind`: the build rewrites only the stylesheets `@tailwindcss/postcss` compiled. Set it for CSS from Tailwind's own `compile()`, which isn't marked as Tailwind's. With `@tailwindcss/postcss` first in the list, leave it off.
+
 ## Dark mode
 
 `dark:` classes apply while the app is drawn dark, with Tailwind 3 and 4:

@@ -48,7 +48,7 @@ Does NOT stay fixed during scroll. Lynx lifts a fixed view to the page root, abo
 
 Has no effect in other contexts, such as a `<list>`. Inside a `<scroll-view>` it works on the scroll view's own children and on elements nested deeper, such as a section's header inside the section's view.
 
-A sticky element gets `z-index: 1` when it sets no `z-index`: the build adds it to the stylesheet rule, and the runtime to an inline style. Without it, Android drew nothing after a nested sticky element in the same parent. On native, scroll views and list items also get `z-index: 0` from a type selector, which makes them stacking contexts so the sticky element stays in its scroll view. Any class beats that rule. To give a sticky element your own `z-index`, set it in the same rule as `position: sticky`, or inline: one in another rule can lose to the build's.
+A sticky element gets `z-index: 1` when it sets no `z-index`: the build adds it to the stylesheet rule, and the runtime to an inline style. Without it, Android drew nothing after a nested sticky element in the same parent. On native, scroll views and list items also get `z-index: 0` from a type selector, which makes them stacking contexts so the sticky element stays in its scroll view. A `z-index` inside a scroll view or list item therefore can't lift a child over what's outside it: use an `<overlay>` for that. Any class beats that rule. To give a sticky element your own `z-index`, set it in the same rule as `position: sticky`, or inline: one in another rule can lose to the build's.
 
 ### No margin collapsing
 

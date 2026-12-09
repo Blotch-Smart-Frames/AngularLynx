@@ -1059,6 +1059,12 @@ export const FLOWS: readonly Flow[] = [
       'opens a lynxStickToEnd scroll view at its end, and follows it as lines are added',
   },
   {
+    file: 'scroll-into-view.yaml',
+    seconds: 20,
+    description:
+      'scrolls a <scroll-view> to an element with scrollIntoView, at each block and as its content grows',
+  },
+  {
     file: 'contacts.yaml',
     seconds: 55,
     description:

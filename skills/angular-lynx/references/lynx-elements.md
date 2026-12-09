@@ -345,7 +345,7 @@ Set a field's text from code with `[value]`, a form (`[formField]`, `[formContro
 
 `[maxlength]` caps what the field takes: the keyboard stops there. Bound to `null`, `undefined` or a negative number, as an optional input is, it means no limit, and the field keeps the platform's own (none). Lynx's fields take no limit away by themselves: taking the attribute off resets it, which iOS reads as a limit of 0 and Android ignores, so the runtime never does.
 
-Call an element's UI methods (`focus`, `setSelectionRange`, `scrollTo`…) with `nativeElement.invoke(method, params)` on its `ElementRef`. Native makes an element's UI when the tree is flushed after change detection, and the call waits for that flush (the build turns on Lynx's pending UI method calls), so focusing a field from `ngAfterViewInit()` or the first screen's `afterNextRender()` works. The method runs, and its result comes back, after the flush: never inside the `invoke()` call.
+Call an element's UI methods (`focus`, `setSelectionRange`, `scrollTo`…) with `nativeElement.invoke(method, params)` on its `ElementRef`. Native makes an element's UI when the tree is flushed after change detection, and the call waits for that flush (the build turns on Lynx's pending UI method calls), so focusing a field from `ngAfterViewInit()` or the first screen's `afterNextRender()` works. The method runs, and its result comes back, after the flush: never inside the `invoke()` call. `scrollIntoView` waits a frame longer, until what the app changed has been laid out, so a chat can add a message and scroll the view after it into view in the same handler (or from `afterNextRender()`): it scrolls to the new end, not the old one.
 
 ### Forms
 

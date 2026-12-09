@@ -141,7 +141,8 @@ const readByStream = async (url: string): Promise<string> => {
  * "Open contacts", beside "Open overlay" so this page gets no taller, opens
  * contacts.ts. The pages under this one fill the Android emulator's screen,
  * so the contacts page is one of its own, whose rows start where theirs do.
- * "Open globals", beside "Increment", opens globals.ts the same way.
+ * "Open globals", beside "Increment", opens globals.ts the same way, and
+ * "Scroll", after it, opens scroll-into-view.ts.
  *
  * "Ask background" calls an async background function from a tap handler.
  * It comes after the XElement elements so it doesn't push the input down:
@@ -216,6 +217,16 @@ const readByStream = async (url: string): Promise<string> => {
           routerLink="/globals"
         >
           <text>Open globals</text>
+        </view>
+        <view
+          [flatten]="false"
+          [accessibility-element]="true"
+          accessibility-label="Scroll"
+          accessibility-traits="button"
+          style="margin-left: 8px; padding: 12px; background-color: #e0e0e0;"
+          routerLink="/scroll-into-view"
+        >
+          <text>Scroll</text>
         </view>
       </view>
       <view style="display: flex; flex-direction: row; margin-top: 8px;">

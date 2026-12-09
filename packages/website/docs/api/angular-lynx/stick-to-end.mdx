@@ -1,0 +1,106 @@
+# LynxStickToEnd
+
+Keep a `<scroll-view>` at its end as its content grows: a chat, a log, or replies that arrive a line at a time. `import { LynxStickToEnd } from '@blotch/angular-lynx';`
+
+<Go example="element-scroll-view" defaultFile="src/app/app.ts" />
+
+## Usage
+
+```typescript title="src/app/conversation.ts"
+import { Component, signal } from '@angular/core';
+import { LYNX_ELEMENTS, LynxStickToEnd } from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-conversation',
+  imports: [LYNX_ELEMENTS, LynxStickToEnd],
+  template: `
+    <scroll-view
+      scroll-orientation="vertical"
+      style="height: 400px;"
+      [lynxStickToEnd]="!loading()"
+      #end="lynxStickToEnd"
+    >
+      @for (message of messages(); track message.id) {
+        <text>{{ message.text }}</text>
+      }
+    </scroll-view>
+
+    @if (!end.atEnd()) {
+      <view role="button" aria-label="Jump to latest" (click)="end.rejoin()">
+        <text accessibility-element="false">Jump to latest</text>
+      </view>
+    }
+    <view role="button" aria-label="Send" (click)="end.rejoin(); send()">
+      <text accessibility-element="false">Send</text>
+    </view>
+  `,
+})
+export class Conversation {
+  readonly loading = signal(true);
+  readonly messages = signal<{ id: number; text: string }[]>([]);
+
+  send(): void {
+    // Add the person's message.
+  }
+}
+```
+
+The scroll view:
+
+- **Opens at its end** when its content arrives, without animating.
+- **Glides to its new end** as the content grows, or as the view gets shorter, such as when the keyboard comes out under it. Under Reduce Motion it moves there at once.
+- **Leaves the person where they are** once they scroll back to read. It follows the end again when they scroll back down to it, or when the app calls `rejoin()`.
+
+## API
+
+### `LynxStickToEnd`
+
+```typescript
+@Directive({
+  selector: 'scroll-view[lynxStickToEnd]',
+  exportAs: 'lynxStickToEnd',
+})
+class LynxStickToEnd {}
+```
+
+Works on a vertical `<scroll-view>` with a bounded height (a `height`, or a flex parent that limits it), as any scroll view needs to scroll. Read its state and call `rejoin()` through a template reference, as in Usage.
+
+### `LynxStickToEnd.lynxStickToEnd`
+
+```typescript
+readonly arrived: InputSignalWithTransform<boolean, unknown>; // alias: lynxStickToEnd
+```
+
+Whether the content is there. Default `true`, and an empty attribute (`<scroll-view lynxStickToEnd>`) counts as `true`.
+
+- While it's `false`, the scroll view is left alone, so a loading placeholder doesn't count as the content arriving.
+- Each time it turns `true`, the scroll view goes to its end at once and follows it again, as for the first arrival. Bind it to a new conversation's loading state, so the new one opens at its end too.
+
+### `LynxStickToEnd.atEnd`
+
+```typescript
+readonly atEnd: Signal<boolean>;
+```
+
+`true` while the scroll view follows its end, including while it glides there. `false` once the person scrolls back to read. Show a "jump to latest" button while it's `false`.
+
+### `LynxStickToEnd.rejoin()`
+
+```typescript
+rejoin(): void;
+```
+
+Follows the end again, and goes there now. Call it when the person sends a message, or taps a "jump to latest" button.
+
+## Platform support
+
+| Platform | Support                                                                                                                                                                                                                                                                                 |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| iOS      | Yes. Needs Lynx 4.1 or later, which reports a scroll view's content height.                                                                                                                                                                                                             |
+| Android  | Yes.                                                                                                                                                                                                                                                                                    |
+| Web      | Yes. The web scroll view reports no size changes, so the directive moves to the end a frame after each Angular render instead, while it follows the end. It takes `bindscrolltolower` for the person scrolling back to the end, so a `lower-threshold` you set counts as the end there. |
+
+## Related
+
+- [`<scroll-view>`](/api/elements/scroll-view)
+- [`LynxAccessibilitySettings.reduceMotion`](/api/angular-lynx/accessibility)

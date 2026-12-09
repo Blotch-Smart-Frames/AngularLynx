@@ -575,6 +575,7 @@ export default defineConfig({
             },
             { text: 'LynxPortal', link: '/api/angular-lynx/portal' },
             { text: 'Exposure', link: '/api/angular-lynx/exposure' },
+            { text: 'LynxStickToEnd', link: '/api/angular-lynx/stick-to-end' },
             { text: 'LynxFont', link: '/api/angular-lynx/fonts' },
             { text: 'LynxTextMeasure', link: '/api/angular-lynx/text-measure' },
             {

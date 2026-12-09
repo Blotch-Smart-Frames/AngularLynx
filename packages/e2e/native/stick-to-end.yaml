@@ -1,0 +1,25 @@
+# Layer 6: lynxStickToEnd keeps a scroll view at its end as it grows (issue
+# #1285). The log page (fixtures/stick-to-end.ts) opens with eight lines
+# that don't fit, and should open at its end; two taps of "Add line" add two
+# more, which it should follow. The page's "Log" line says how far
+# from its end the log's last scroll left it, measured against the lines it
+# has now, so a log that stayed put after a new line shows "30 px above the
+# end", or "not scrolled" if it never moved.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open globals
+- tapOn: Open list
+- tapOn: Open log
+- extendedWaitUntil:
+    visible: 'Log: 8 lines, at the end'
+    timeout: 15000
+- tapOn: Add line
+- extendedWaitUntil:
+    visible: 'Log: 9 lines, at the end'
+    timeout: 5000
+- tapOn: Add line
+- extendedWaitUntil:
+    visible: 'Log: 10 lines, at the end'
+    timeout: 5000
+- takeScreenshot: stick-to-end

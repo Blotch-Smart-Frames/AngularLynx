@@ -88,6 +88,7 @@ export type {
   GeolocationWatchOptions,
 } from './lib/geolocation';
 export { LynxExposure, LynxGlobalExposure } from './lib/exposure';
+export { LynxStickToEnd } from './lib/stick-to-end/stick-to-end';
 export type {
   ExposureEventDetail,
   GlobalExposureEvent,

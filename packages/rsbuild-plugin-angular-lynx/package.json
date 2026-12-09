@@ -23,6 +23,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./postcss": {
+      "types": "./dist/postcss.d.ts",
+      "import": "./dist/postcss.js"
+    },
     "./unit-test": {
       "types": "./dist/unit-test.d.ts",
       "import": "./dist/unit-test.js"

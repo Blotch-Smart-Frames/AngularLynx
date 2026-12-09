@@ -22,6 +22,9 @@ export default defineConfig({
       // polyfills (see src/intl/apply-intl.ts).
       'intl-runtime': './src/intl/runtime.ts',
       index: './src/index.ts',
+      // The build's CSS lowering as PostCSS plugins, for a project that runs
+      // it without building (see src/postcss.ts).
+      postcss: './src/postcss.ts',
       // What the unit-test builder in @blotch/angular-lynx-build adds to
       // Angular's test build for the testing library's background realm.
       'unit-test': './src/unit-test.ts',

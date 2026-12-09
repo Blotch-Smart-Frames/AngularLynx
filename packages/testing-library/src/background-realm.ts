@@ -264,6 +264,7 @@ const describeError = (error: unknown): string =>
  */
 export const backgroundRealmFromBuilder = (
   env: RealmEnvironment,
+  registerHooks: (hooks: string) => void = registerPackageHooks,
 ): BackgroundRealm | undefined => {
   const manifest = process.env[BACKGROUND_REALM_VARIABLE];
   if (!manifest) return undefined;
@@ -274,7 +275,7 @@ export const backgroundRealmFromBuilder = (
     return undefined;
   }
   if (parsed.script !== undefined && parsed.hooks !== undefined) {
-    registerPackageHooks(parsed.hooks);
+    registerHooks(parsed.hooks);
   }
   return createBackgroundRealm(parsed, env);
 };

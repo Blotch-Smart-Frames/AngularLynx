@@ -216,13 +216,8 @@ describe('registerPackageHooks', () => {
 
 describe('backgroundRealmFromBuilder', () => {
   it('registers the module hooks it names, before the specs import packages', () => {
-    // Hooks that change nothing, as the worker may register them.
-    const hooks = path.join(directory, 'pass-through-hooks.mjs');
-    fs.writeFileSync(
-      hooks,
-      'export const load = (url, context, nextLoad) => nextLoad(url, context);\n',
-    );
     const manifest = path.join(directory, 'manifest.json');
+    const hooks = path.join(directory, 'hooks.mjs');
     fs.writeFileSync(
       manifest,
       JSON.stringify({
@@ -232,7 +227,9 @@ describe('backgroundRealmFromBuilder', () => {
       }),
     );
     process.env[BACKGROUND_REALM_VARIABLE] = manifest;
-    expect(backgroundRealmFromBuilder(env())?.owns('a:0')).toBe(true);
+    const register = vi.fn();
+    expect(backgroundRealmFromBuilder(env(), register)?.owns('a:0')).toBe(true);
+    expect(register).toHaveBeenCalledExactlyOnceWith(hooks);
   });
 
   it('is the realm the manifest describes', () => {

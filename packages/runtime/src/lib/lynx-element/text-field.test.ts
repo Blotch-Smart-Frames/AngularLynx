@@ -494,3 +494,158 @@ describe('LynxElement scrollIntoView', () => {
     expect(globalThis.__InvokeUIMethod).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('LynxElement scrollIntoView on Android', () => {
+  // Android's scroll view measures its content in the UI thread's layout
+  // pass, which a busy UI thread runs after the call, so the call is made
+  // again when the content is measured at a new size, for a second.
+  let frames: Array<() => void>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    frames = [];
+    vi.stubGlobal(
+      'requestAnimationFrame',
+      vi.fn((frame: () => void) => frames.push(frame)),
+    );
+    vi.stubGlobal('SystemInfo', { platform: 'Android' });
+    vi.stubGlobal('__AppendElement', vi.fn());
+    vi.stubGlobal('__GetParent', vi.fn());
+    vi.stubGlobal('__FirstElement', vi.fn());
+    setInsideChangeDetection(true);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /**
+   * A `<view>` in a `<scroll-view>`, with `count` more beside it, in a view
+   * of their own, as a chat's messages are.
+   */
+  const inScrollView = (count = 0): LynxElement[] => {
+    const scrollView = field('scroll-view');
+    const content = field('view');
+    scrollView.appendChild(content);
+    const children = Array.from({ length: count + 1 }, () => field('view'));
+    for (const child of children) content.appendChild(child);
+    return children;
+  };
+
+  /**
+   * The flush, then the frame and the turn after it.
+   */
+  const callMade = (): void => {
+    LynxElement.commitPendingInvokes();
+    frames.shift()!();
+    vi.advanceTimersByTime(0);
+  };
+
+  const measured = (): unknown =>
+    handlerFor('contentsizechanged')({ detail: { scrollHeight: 210 } });
+
+  const scrollsTo = (el: LynxElement): unknown[] => [
+    el.element,
+    'scrollIntoView',
+    {},
+    expect.any(Function),
+  ];
+
+  it('calls it again when its scroll view measures its content at a new size after the call', () => {
+    const [el] = inScrollView();
+
+    el.invoke('scrollIntoView');
+    callMade();
+    expect(globalThis.__InvokeUIMethod).toHaveBeenCalledTimes(1);
+
+    measured();
+    expect(globalThis.__InvokeUIMethod).toHaveBeenCalledTimes(2);
+    expect(globalThis.__InvokeUIMethod).toHaveBeenLastCalledWith(
+      ...scrollsTo(el),
+    );
+  });
+
+  it('listens before the flush that has the change, so the UI has the listener first', () => {
+    const [el] = inScrollView();
+
+    el.invoke('scrollIntoView');
+
+    expect(globalThis.__AddEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      'bindEvent',
+      'contentsizechanged',
+      expect.anything(),
+    );
+  });
+
+  it('ignores a size measured before the call, which the call scrolls with', () => {
+    const [el] = inScrollView();
+
+    el.invoke('scrollIntoView');
+    LynxElement.commitPendingInvokes();
+    measured();
+    frames.shift()!();
+    vi.advanceTimersByTime(0);
+
+    expect(globalThis.__InvokeUIMethod).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops listening a second after the call', () => {
+    const [el] = inScrollView();
+
+    el.invoke('scrollIntoView');
+    callMade();
+    const handler = handlerFor('contentsizechanged');
+    vi.advanceTimersByTime(1000);
+
+    // Taken off the UI, and an event already on its way finds no listener.
+    expect(handlerFor('contentsizechanged')).not.toBe(handler);
+    handler({ detail: { scrollHeight: 210 } });
+    expect(globalThis.__InvokeUIMethod).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends the watch when another element is scrolled into view, so the view doesn't go back", () => {
+    const [first, second] = inScrollView(1);
+
+    first.invoke('scrollIntoView');
+    callMade();
+    second.invoke('scrollIntoView');
+    callMade();
+    measured();
+
+    expect(globalThis.__InvokeUIMethod).toHaveBeenCalledTimes(3);
+    expect(globalThis.__InvokeUIMethod).toHaveBeenLastCalledWith(
+      ...scrollsTo(second),
+    );
+  });
+
+  it("doesn't start the watch of a call a newer one ended before it was made", () => {
+    const [first, second] = inScrollView(1);
+
+    first.invoke('scrollIntoView');
+    second.invoke('scrollIntoView');
+    LynxElement.commitPendingInvokes();
+    frames.shift()!();
+    frames.shift()!();
+    vi.advanceTimersByTime(0);
+    measured();
+
+    expect(globalThis.__InvokeUIMethod).toHaveBeenCalledTimes(3);
+    expect(globalThis.__InvokeUIMethod).toHaveBeenLastCalledWith(
+      ...scrollsTo(second),
+    );
+  });
+
+  it('watches nothing outside a scroll view, or on iOS', () => {
+    field('view').invoke('scrollIntoView');
+    vi.stubGlobal('SystemInfo', { platform: 'iOS' });
+    inScrollView()[0].invoke('scrollIntoView');
+
+    expect(globalThis.__AddEvent).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'contentsizechanged',
+      expect.anything(),
+    );
+  });
+});

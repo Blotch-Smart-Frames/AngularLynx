@@ -22,6 +22,15 @@ import { resolveNestedVariables } from './variables.js';
  */
 const TAILWIND_POSTCSS = '@tailwindcss/postcss';
 
+export type TailwindForLynxOptions = {
+  /**
+   * Lower the stylesheet even though `@tailwindcss/postcss` didn't compile
+   * it: CSS from Tailwind's own `compile()`, which a test of a stylesheet's
+   * Lynx output runs without PostCSS (see postcss.ts).
+   */
+  assumeTailwind?: boolean;
+};
+
 /**
  * A PostCSS plugin that makes the CSS Tailwind CSS 4 writes work on Lynx. It
  * runs after `@tailwindcss/postcss`, and only on the stylesheets Tailwind
@@ -38,10 +47,12 @@ const TAILWIND_POSTCSS = '@tailwindcss/postcss';
  * reads, on native and on the web alike. See
  * investigations/lynx-vs-web-differences.md for what Lynx does with each.
  */
-export const tailwindForLynx: PluginCreator<void> = () => ({
+export const tailwindForLynx: PluginCreator<TailwindForLynxOptions> = ({
+  assumeTailwind = false,
+}: TailwindForLynxOptions = {}) => ({
   postcssPlugin: 'angular-lynx-tailwind',
   OnceExit(root, { result, rule }) {
-    if (!compiledByTailwind(result)) {
+    if (!assumeTailwind && !compiledByTailwind(result)) {
       return;
     }
     lowerForLynx(root, (selector) => rule({ selector }));

@@ -16,9 +16,20 @@ appId: ${APP_ID}
 # iOS 17 and later ask for full access with angular.json's reason ("Allow Full
 # Access"); Android's dialog says Allow. A Simulator that allowed it before
 # doesn't ask again.
+#
+# iOS draws the full-access alert in a process of its own,
+# EventKitTCCFullAccessNotificationUIExtension, which SpringBoard starts for
+# it. On GitHub's macOS runners the alert showed 7.5 seconds after the tap in
+# one run, and more than 15 seconds after it in the next on 2026-12-09: iOS
+# asked SpringBoard for the prompt within 2 seconds, and SpringBoard had the
+# extension's scene 6 seconds later, but the alert wasn't on screen by the
+# end of a 15-second wait. It came up afterwards and stayed over the app, so
+# every flow after this one failed too. The wait ends as soon as the alert or
+# the answer shows, so its minute costs a passing run nothing, as for the
+# contacts share sheet in contacts.yaml.
 - extendedWaitUntil:
     visible: 'Allow Full Access|Allow|Cal events: (full|writeOnly|denied|undetermined|unsupported), .+'
-    timeout: 15000
+    timeout: 60000
 - takeScreenshot: calendar-events-prompt
 - runFlow:
     when:

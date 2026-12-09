@@ -65,7 +65,7 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
     // The activity's permission prompt runs on the UI thread.
     private val main = Handler(Looper.getMainLooper())
 
-    private enum class Answer { ANSWERED, BUSY, CLOSED }
+    private enum class Answer { ANSWERED, BUSY, CLOSED, CANCELED }
 
     // Who's waiting for the prompt this module has open, so a second call
     // joins it instead of opening another.
@@ -201,6 +201,7 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
         Answer.ANSWERED -> null
         Answer.BUSY -> failure(FAILED, PROMPT_OPEN)
         Answer.CLOSED -> failure(FAILED, PAGE_CLOSED)
+        Answer.CANCELED -> failure(FAILED, PROMPT_CANCELED)
     }
 
     /**
@@ -213,7 +214,8 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
     /**
      * Calls [done] once the app has asked for the permission, if it had to:
      * at once while it isn't `undetermined`, [Answer.BUSY] while another
-     * module's prompt is open, which says nothing about notifications, and
+     * module's prompt is open, which says nothing about notifications,
+     * [Answer.CANCELED] when Android closed the prompt without an answer, and
      * [Answer.CLOSED] once the page has closed.
      */
     private fun whenAnswered(done: (Answer) -> Unit) {
@@ -224,8 +226,13 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
         main.post {
             if (closed) return@post
             val asked = try {
-                host?.requestPermissions(arrayOf(POST_NOTIFICATIONS)) {
-                    handler.post { answered() }
+                host?.requestPermissions(arrayOf(POST_NOTIFICATIONS)) { result ->
+                    // An empty result is a prompt Android closed before the
+                    // person answered: they refused nothing, so it isn't
+                    // recorded as asked, and the next call asks again.
+                    handler.post {
+                        if (result.containsKey(POST_NOTIFICATIONS)) answered() else answerAll(Answer.CANCELED)
+                    }
                 } ?: false
             } catch (_: IllegalStateException) {
                 // The activity's launcher throws once the activity is going.
@@ -278,6 +285,7 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
         private const val FAILED = "failed"
         private const val PAGE_CLOSED = "The page closed before the person answered."
         private const val PROMPT_OPEN = "Another permission prompt is open: try again once it's answered."
+        private const val PROMPT_CANCELED = "The permission prompt closed before the person answered: try again."
         private val NUMBERS = setOf(ReadableType.Int, ReadableType.Long, ReadableType.Number)
 
         // A constant from API 33, which the app's minSdk predates: Android 12

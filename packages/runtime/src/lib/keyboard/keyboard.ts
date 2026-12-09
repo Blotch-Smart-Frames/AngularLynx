@@ -1,4 +1,4 @@
-import { Injectable, type OnDestroy, signal, type Signal } from '@angular/core';
+import { Injectable, signal, type Signal } from '@angular/core';
 
 /**
  * How far up the on-screen keyboard reaches, in px: what
@@ -7,7 +7,7 @@ import { Injectable, type OnDestroy, signal, type Signal } from '@angular/core';
  * elements that feed it are made by the document, outside any injector, and
  * the device has one keyboard whichever app's field brought it up. It goes
  * back to 0 when that field is destroyed, or the app is (see
- * LynxKeyboard's ngOnDestroy).
+ * keyboardAppDestroyed).
  */
 const height = signal(0);
 
@@ -89,6 +89,20 @@ export const keyboardFieldRemoved = (element: object): void => {
 };
 
 /**
+ * @internal An app is torn down, and its fields with it (see
+ * provideRenderer). Destroying an app queues its elements' removals for a
+ * flush that never comes, so the field that had the keyboard isn't released
+ * (see keyboardFieldRemoved): the height is put back here, or the next app
+ * on the page (a spec's) would start with it. It runs for every app, whether
+ * or not anything injected LynxKeyboard, since every field reports the
+ * keyboard.
+ */
+export const keyboardAppDestroyed = (): void => {
+  field = null;
+  height.set(0);
+};
+
+/**
  * How tall the on-screen keyboard is, as a signal any part of a screen can
  * read: a footer pinned to the bottom edge (a chat's message box, a form's
  * Save bar) rises clear of it, whichever field has the keyboard.
@@ -110,7 +124,7 @@ export const keyboardFieldRemoved = (element: object): void => {
  * ```
  */
 @Injectable({ providedIn: 'root' })
-export class LynxKeyboard implements OnDestroy {
+export class LynxKeyboard {
   /**
    * How far up the keyboard reaches, in px, and `0` while it's away. Lynx
    * measures it differently on each platform:
@@ -126,16 +140,4 @@ export class LynxKeyboard implements OnDestroy {
    * had it leaves the page.
    */
   readonly height: Signal<number> = height.asReadonly();
-
-  /**
-   * The app is torn down, and its fields with it. Destroying an app queues
-   * its elements' removals for a flush that never comes, so the field that
-   * had the keyboard isn't released (see keyboardFieldRemoved): the height
-   * is put back here, or the next app on the page (a spec's) would start
-   * with it.
-   */
-  ngOnDestroy(): void {
-    field = null;
-    height.set(0);
-  }
 }

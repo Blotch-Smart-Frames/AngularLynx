@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LynxErrorHandler } from '../error-handler/lynx-error-handler';
+import { listenForKeyboard, LynxKeyboard } from '../keyboard/keyboard';
 import { globalEvents } from '../global-events';
 import { LynxDocument } from '../lynx-document';
 import { httpRelayInterceptor } from '../network/http-relay-hook';
@@ -40,6 +41,24 @@ describe('provideRenderer', () => {
       const doc = injector.get(LYNX_DOCUMENT);
 
       expect(doc).toBeInstanceOf(LynxDocument);
+    });
+
+    it("puts the keyboard's height back when the app is destroyed", () => {
+      const injector = createInjector();
+      injector.get(LYNX_DOCUMENT);
+      let report: (event: { detail?: { height?: number } }) => void = () => {};
+      listenForKeyboard({
+        addEventListener: (_name, listener) => {
+          report = listener;
+        },
+      });
+      report({ detail: { height: 336 } });
+      const keyboard = new LynxKeyboard();
+      expect(keyboard.height()).toBe(336);
+
+      (injector as unknown as { destroy(): void }).destroy();
+
+      expect(keyboard.height()).toBe(0);
     });
   });
 

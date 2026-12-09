@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  keyboardAppDestroyed,
   keyboardFieldRemoved,
   listenForKeyboard,
   LynxKeyboard,
@@ -132,9 +133,13 @@ describe('LynxKeyboard', () => {
     expect(keyboard.height()).toBe(336);
   });
 
-  it('is 0 again when its app is torn down', () => {
-    newField().keyboard(336);
-    keyboard.ngOnDestroy();
+  it('is 0 again when an app is torn down', () => {
+    const one = newField();
+    one.keyboard(336);
+    keyboardAppDestroyed();
+    expect(keyboard.height()).toBe(0);
+    // And a later 0 from the field finds no owner, and stays 0.
+    one.keyboard(0);
     expect(keyboard.height()).toBe(0);
   });
 

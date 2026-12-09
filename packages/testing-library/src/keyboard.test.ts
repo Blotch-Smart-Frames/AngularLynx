@@ -32,19 +32,29 @@ class Composer {
   });
 }
 
+/**
+ * A field alone: nothing in its app injects LynxKeyboard.
+ */
+@Component({
+  selector: 'test-bare-field',
+  imports: [LYNX_ELEMENTS],
+  template: `<input class="bare" />`,
+})
+class BareField {}
+
 const keyboard = (field: Element, height: number) =>
   fireEvent.keyboardheightchange(field, { detail: { height } });
 
 describe('LynxKeyboard', () => {
-  // These two run in order: the first leaves the keyboard up, and the
-  // app's teardown after it puts the height back.
+  // These two run in order: the first leaves the keyboard up, in an app
+  // that never injects LynxKeyboard, and the app's teardown after it puts
+  // the height back.
   it('leaves the keyboard up at the end of a spec', async () => {
-    const { container } = await render(Composer);
-    keyboard(container.querySelector('.message')!, 336);
+    const { container } = await render(BareField);
+    const field = container.querySelector('.bare')!;
+    keyboard(field, 336);
     await waitForUpdate();
-    expect(container.querySelector('.footer')).toHaveStyle({
-      paddingBottom: '344px',
-    });
+    expect(field).not.toBeNull();
   });
 
   it("starts at 0 after the last spec's app is torn down", async () => {

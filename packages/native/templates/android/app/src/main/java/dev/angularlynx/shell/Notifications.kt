@@ -30,8 +30,9 @@ import java.util.UUID
  * The alarms are inexact (`setAndAllowWhileIdle`), which needs no
  * permission: Android 14 denies exact alarms by default, and Google Play
  * lets only alarm and calendar apps declare `USE_EXACT_ALARM`. A
- * notification may come some minutes late while the phone dozes. A restart
- * clears every alarm, so [NotificationRestoreReceiver] sets them again.
+ * notification may come late while the phone dozes, as Android batches
+ * alarms then. A restart clears every alarm, so
+ * [NotificationRestoreReceiver] sets them again.
  *
  * Each notification is saved as JSON: `{ id, title, body?, channel?,
  * route?, data?, at }` for one at a time (milliseconds since 1970), or with

@@ -354,7 +354,7 @@
       "properties": {
         "androidIcon": {
           "type": "string",
-          "description": "A PNG, relative to the workspace, that Android shows in the status bar. Android draws it in one color from its alpha channel, so a white shape on a transparent background works. Defaults to a bell."
+          "description": "A PNG, relative to the project root, that Android shows in the status bar. Android draws it in one color from its alpha channel, so a white shape on a transparent background works. Defaults to a bell."
         },
         "channels": {
           "type": "array",
@@ -376,7 +376,7 @@
                 "type": "string",
                 "enum": ["min", "low", "default", "high"],
                 "default": "default",
-                "description": "How much the channel interrupts: high pops up and sounds, default sounds, low is silent and min sits at the bottom of the shade. Android sets it when it first posts to the channel; after that only the person changes it."
+                "description": "How much the channel interrupts: high pops up and sounds, default sounds, low is silent and min sits at the bottom of the shade. Android sets it when it creates the channel, as the app first starts with it; after that only the person changes it."
               },
               "description": {
                 "type": "string",

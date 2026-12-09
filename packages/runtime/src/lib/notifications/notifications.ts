@@ -47,8 +47,8 @@ export type NotificationsPermission =
  * - `{ repeats: 'daily', hour, minute? }`: every day at that time on the
  *   phone's clock, in its time zone wherever it is, until it's canceled.
  *
- * A time that has passed goes off at once. Android goes off within some
- * minutes of the time while the phone dozes: its exact alarms need a
+ * A time that has passed goes off at once. Android may go off late while
+ * the phone dozes, as it batches alarms then: its exact alarms need a
  * permission Google Play gives only to alarm and calendar apps.
  */
 export type NotificationTrigger =

@@ -467,7 +467,7 @@ export class NotificationTaps {
        * Called after either outcome: the main thread's relay keeps the
        * listener before it sends addListener, so it's let go even when
        * that failed. Arranged before the subscribers complete, which runs
-       * their own teardowns.
+       * their own teardown code, and may throw.
        */
       const remove = () => emitter?.removeListener(TAP_EVENT, listener);
       void added.then(remove, remove).catch(() => {

@@ -1,6 +1,8 @@
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
+  mkdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -19,9 +21,11 @@ import type { PlatformGenerator } from '../generate.ts';
 import {
   type Orientation,
   type ResolvedApp,
+  type ResolvedNotificationChannel,
   shortcutIdentifier,
 } from '../options.ts';
 import { type AndroidPermission, PERMISSION_MAP } from '../permissions.ts';
+import { readPngSize } from '../png.ts';
 import {
   ANDROID_PLUGIN_DEPENDENCIES_FILE,
   ANDROID_PLUGIN_REPOSITORIES_FILE,
@@ -67,6 +71,8 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * permission, and the Bluetooth module only in an app with the `bluetooth`
  * permission. The store review module stays only in an app with
  * `storeReview`, the calendar module only in one with `calendar`, the
+ * notifications module, its receivers and channels only in one with
+ * `permissions.notifications`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
  * only in one with `permissions.nfc`, the audio recorder's module only in one
  * with `permissions.microphone`, the geolocation module only in one with
@@ -111,7 +117,44 @@ export const androidGenerator: PlatformGenerator = {
       'location-regions',
       locationRegionEntries(app),
     );
+    manifest = replaceMarker(
+      manifest,
+      'notifications',
+      notificationsEntries(app),
+    );
     writeFileSync(manifestPath, manifest);
+
+    // The channels Notifications.kt creates and posts to, and the icon it
+    // posts with. leaveOut deletes them, with the module, from an app
+    // without permissions.notifications.
+    if (app.notifications) {
+      writeFileSync(
+        path.join(dir, NOTIFICATION_CHANNELS),
+        notificationChannelsXml(app.notifications.channels),
+      );
+      const icon = app.notifications.androidIcon;
+      if (icon) {
+        // Checked before anything is written: Gradle would only fail on a
+        // file that isn't a PNG long after, naming the copy.
+        const source = path.resolve(projectRoot, icon);
+        readPngSize(source);
+        // In place of the bell, under the same name. drawable-nodpi, so
+        // Android scales the one image to the icon's size on every screen
+        // rather than taking it as a medium density one and blurring it.
+        rmSync(path.join(dir, NOTIFICATION_ICON));
+        mkdirSync(path.join(dir, NOTIFICATION_ICON_PNG_DIR), {
+          recursive: true,
+        });
+        copyFileSync(
+          source,
+          path.join(
+            dir,
+            NOTIFICATION_ICON_PNG_DIR,
+            'ic_angular_lynx_notification.png',
+          ),
+        );
+      }
+    }
 
     // The template's shortcuts.xml is an empty list, which an app without
     // shortcuts keeps.
@@ -344,6 +387,19 @@ export const androidGenerator: PlatformGenerator = {
         );
       }
     }
+    // As on iOS, notifications are only for an app that asks for the
+    // permission (`permissions.notifications`, which also declares
+    // POST_NOTIFICATIONS and RECEIVE_BOOT_COMPLETED, and the receivers, in
+    // configure): the module, its scheduler and receivers, their channels
+    // and icon, and MainActivity's lines that register the module and hand
+    // it the taps (`// angular-lynx:notifications`).
+    if (!app.notifications) {
+      removeTemplateFiles(dir, ANDROID_NOTIFICATIONS_SOURCES);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'notifications',
+      );
+    }
     // As the audio player's service: only an app with `backgroundLocation`
     // has the foreground service that keeps a watch going in the background,
     // and its notification's icon. GeolocationModule finds the service by
@@ -509,6 +565,29 @@ export const ANDROID_GEOLOCATION_SOURCE = `${SHELL_SOURCES}/GeolocationModule.kt
  * `permissions.locationAlways` keeps.
  */
 export const ANDROID_LOCATION_REGION_RECEIVER_SOURCE = `${SHELL_SOURCES}/GeolocationRegionReceiver.kt`;
+
+/**
+ * `LynxNotifications`' module, the scheduler and receivers that post its
+ * notifications, their channels and the bell they show without
+ * `notifications.androidIcon`, which only `permissions.notifications` keeps.
+ */
+export const ANDROID_NOTIFICATIONS_SOURCES = [
+  `${SHELL_SOURCES}/NotificationsModule.kt`,
+  `${SHELL_SOURCES}/Notifications.kt`,
+  'app/src/main/res/drawable/ic_angular_lynx_notification.xml',
+  'app/src/main/res/values/notification_channels.xml',
+] as const;
+
+/** angular.json's `notifications.channels`, which Notifications.kt reads. */
+const NOTIFICATION_CHANNELS =
+  'app/src/main/res/values/notification_channels.xml';
+
+/** The bell notifications show without `notifications.androidIcon`. */
+const NOTIFICATION_ICON =
+  'app/src/main/res/drawable/ic_angular_lynx_notification.xml';
+
+/** Where `notifications.androidIcon` goes in its place. */
+const NOTIFICATION_ICON_PNG_DIR = 'app/src/main/res/drawable-nodpi';
 
 /**
  * The foreground service that keeps `LynxGeolocation`'s background watches
@@ -961,6 +1040,68 @@ export const locationRegionEntries = (app: ResolvedApp): string =>
   app.permissions.locationAlways
     ? '<receiver android:name=".GeolocationRegionReceiver" android:exported="false" />'
     : '';
+
+/**
+ * `permissions.notifications`: the receivers that post `LynxNotifications`'
+ * notifications (Notifications.kt). The alarms' receiver isn't exported:
+ * the alarms are the app's own pending intents. The other is, since the
+ * system sends the broadcasts that clear or move the alarms, which only the
+ * system can send: a restart, the app being updated, and the clock or the
+ * time zone changing.
+ */
+export const notificationsEntries = (app: ResolvedApp): string =>
+  app.notifications
+    ? [
+        '<receiver android:name=".NotificationAlarmReceiver" android:exported="false" />',
+        '<receiver android:name=".NotificationRestoreReceiver" android:exported="true">',
+        '    <intent-filter>',
+        '        <action android:name="android.intent.action.BOOT_COMPLETED" />',
+        '        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />',
+        '        <action android:name="android.intent.action.TIME_SET" />',
+        '        <action android:name="android.intent.action.TIMEZONE_CHANGED" />',
+        '    </intent-filter>',
+        '</receiver>',
+      ].join('\n')
+    : '';
+
+/**
+ * res/values/notification_channels.xml: angular.json's
+ * `notifications.channels`, for Notifications.kt, as four lists of the same
+ * length, an empty description for a channel without one, each escaped
+ * as a string resource.
+ */
+export const notificationChannelsXml = (
+  channels: readonly ResolvedNotificationChannel[],
+): string => {
+  const list = (name: string, values: readonly string[]) => [
+    `    <string-array name="angular_lynx_notification_channel_${name}" translatable="false">`,
+    ...values.map((value) => `        <item>${stringResource(value)}</item>`),
+    '    </string-array>',
+  ];
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<!-- Written by @blotch/angular-lynx-native from notifications.channels in angular.json. -->',
+    '<resources>',
+    ...list(
+      'ids',
+      channels.map((channel) => channel.id),
+    ),
+    ...list(
+      'names',
+      channels.map((channel) => channel.name),
+    ),
+    ...list(
+      'levels',
+      channels.map((channel) => channel.importance),
+    ),
+    ...list(
+      'descriptions',
+      channels.map((channel) => channel.description ?? ''),
+    ),
+    '</resources>',
+    '',
+  ].join('\n');
+};
 
 /** res/values/share_target.xml: the types the app takes, for ShareTargetModule. */
 export const shareTargetStringsXml = (mimeTypes: readonly string[]): string =>

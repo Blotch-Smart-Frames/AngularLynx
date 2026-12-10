@@ -31,6 +31,7 @@ import { installAnimationEventClasses } from './lynx-element/animation-events';
 import { installElementGlobal } from './lynx-element/element-global';
 import { installBase64Globals } from './network';
 import { installObjectURLs } from './network/blob-urls';
+import { installBrowserTimers } from './uncaught-errors';
 import { installUrl } from './url';
 
 // Web-only: fail loud and clear when the page is not a secure context.
@@ -185,6 +186,22 @@ for (const name of ['clearTimeout', 'clearInterval'] as const) {
       }
     };
   }
+}
+
+// The main thread's timers as a browser's (see uncaught-errors.ts): they take
+// any delay, where Lynx's throw for one that isn't a number, as RxJS's
+// setTimeout(handler, undefined) is, and what a callback throws reaches the
+// window as an `error` event, and so the app's ErrorHandler through Angular's
+// provideBrowserGlobalErrorListeners(): Lynx's engine reports it natively and
+// tells no JavaScript. After the wrappers above, so it wraps what the app
+// calls; not where `document` is a DOM one (the web preview, jsdom), whose
+// timers are a browser's already.
+if (
+  typeof __MAIN_THREAD__ !== 'undefined' &&
+  __MAIN_THREAD__ &&
+  typeof (globalThis as any).document?.nodeType !== 'number'
+) {
+  installBrowserTimers(globalThis as unknown as Record<string, any>);
 }
 
 // Angular's `@defer (on idle)` trigger schedules work through its internal

@@ -1,10 +1,10 @@
 /**
- * `Event` and `CustomEvent` for Lynx's main thread, which has neither.
- * Code that dispatches an event of its own on the window or the document,
- * such as `window.dispatchEvent(new Event('resize'))` to make a layout
- * library measure again, threw "Event is not defined" without them. Each is
- * installed only where it's missing (see installEventClasses), so the web
- * preview, a browser frame, keeps the browser's.
+ * `Event`, `CustomEvent` and `ErrorEvent` for Lynx's main thread, which has
+ * none of them. Code that dispatches an event of its own on the window or
+ * the document, such as `window.dispatchEvent(new Event('resize'))` to make
+ * a layout library measure again, threw "Event is not defined" without them.
+ * Each is installed only where it's missing (see installEventClasses), so the
+ * web preview, a browser frame, keeps the browser's.
  */
 
 type EventInitLike = {
@@ -69,13 +69,48 @@ export class LynxCustomEvent<T = unknown> extends LynxEvent {
   }
 }
 
+type ErrorEventInitLike = EventInitLike & {
+  message?: string;
+  filename?: string;
+  lineno?: number;
+  colno?: number;
+  error?: unknown;
+};
+
 /**
- * Installs `Event` and `CustomEvent` on `target` where it has none.
+ * The event the window hears for an error nothing caught (see
+ * uncaught-errors.ts), as a browser's `error` event is: Angular's
+ * provideBrowserGlobalErrorListeners() reads its `error`, or its `message`
+ * when it has none.
+ */
+export class LynxErrorEvent extends LynxEvent {
+  readonly message: string;
+  readonly filename: string;
+  readonly lineno: number;
+  readonly colno: number;
+  readonly error: unknown;
+
+  constructor(type: string, init: ErrorEventInitLike = {}) {
+    super(type, init);
+    this.message = init.message ?? '';
+    this.filename = init.filename ?? '';
+    this.lineno = init.lineno ?? 0;
+    this.colno = init.colno ?? 0;
+    this.error = init.error;
+  }
+}
+
+/**
+ * Installs `Event`, `CustomEvent` and `ErrorEvent` on `target` where it has
+ * none.
  */
 export const installEventClasses = (target: Record<string, unknown>): void => {
   if (typeof target['Event'] === 'undefined') target['Event'] = LynxEvent;
   if (typeof target['CustomEvent'] === 'undefined') {
     target['CustomEvent'] = LynxCustomEvent;
+  }
+  if (typeof target['ErrorEvent'] === 'undefined') {
+    target['ErrorEvent'] = LynxErrorEvent;
   }
 };
 

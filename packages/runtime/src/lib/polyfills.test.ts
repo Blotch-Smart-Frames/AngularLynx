@@ -284,6 +284,74 @@ describe('polyfills', () => {
     });
   });
 
+  describe("timers' uncaught errors", () => {
+    const TIMERS_INSTALLED = Symbol.for(
+      '@blotch/angular-lynx/timer-error-reporting',
+    );
+
+    /**
+     * A timer that keeps its callback for the test to run.
+     */
+    const keepingTimer = () => {
+      const callbacks: Array<() => unknown> = [];
+      const schedule = vi.fn((callback: () => unknown) => {
+        callbacks.push(callback);
+        return callbacks.length;
+      });
+      return { schedule, callbacks };
+    };
+
+    afterEach(() => {
+      delete (globalThis as any)[TIMERS_INSTALLED];
+      delete (globalThis as any).__lynxLastError;
+    });
+
+    // Lynx's engine reports them natively and tells no JavaScript, so the
+    // window, and Angular's provideBrowserGlobalErrorListeners(), hears of
+    // them only this way (see uncaught-errors.ts).
+    it("reports what a main-thread timer's callback throws", async () => {
+      const timer = keepingTimer();
+      delete (globalThis as any)[TIMERS_INSTALLED];
+      vi.stubGlobal('__MAIN_THREAD__', true);
+      vi.stubGlobal('lynx', undefined);
+      vi.stubGlobal('document', undefined);
+      vi.stubGlobal('setTimeout', timer.schedule);
+      await importFresh();
+
+      globalThis.setTimeout(() => {
+        throw new Error('thrown in a timer');
+      }, 0);
+
+      expect(() => timer.callbacks[0]()).not.toThrow();
+      expect((globalThis as any).__lynxLastError).toContain(
+        'Error: thrown in a timer',
+      );
+    });
+
+    it("leaves a browser's timers to it, whose window reports their errors", async () => {
+      const timer = keepingTimer();
+      delete (globalThis as any)[TIMERS_INSTALLED];
+      vi.stubGlobal('__MAIN_THREAD__', true);
+      vi.stubGlobal('lynx', undefined);
+      vi.stubGlobal('document', { nodeType: 9 });
+      vi.stubGlobal('setTimeout', timer.schedule);
+      await importFresh();
+
+      expect(globalThis.setTimeout).toBe(timer.schedule);
+    });
+
+    it("leaves the background thread's timers alone", async () => {
+      const timer = keepingTimer();
+      delete (globalThis as any)[TIMERS_INSTALLED];
+      vi.stubGlobal('__MAIN_THREAD__', false);
+      vi.stubGlobal('lynx', undefined);
+      vi.stubGlobal('setTimeout', timer.schedule);
+      await importFresh();
+
+      expect(globalThis.setTimeout).toBe(timer.schedule);
+    });
+  });
+
   describe('requestIdleCallback/cancelIdleCallback', () => {
     it('installs a matched pair that hands the callback an IdleDeadline', async () => {
       delete (globalThis as any).requestIdleCallback;

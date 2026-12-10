@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  type NativeAppOptions,
   NativeConfigError,
   type NativePluginOptions,
   compact,
@@ -25,6 +26,7 @@ describe('resolveAppOptions', () => {
       fileSharing: false,
       storeReview: false,
       calendar: false,
+      notifications: undefined,
       signInWithApple: false,
       shareTarget: undefined,
       wifi: { join: false, readCurrentNetwork: false },
@@ -167,6 +169,105 @@ describe('resolveAppOptions', () => {
         ).calendar,
       ).toBe(true);
     }
+  });
+
+  describe('notifications', () => {
+    const permissions = { notifications: 'Reminds you when your timer ends' };
+    const resolve = (notifications: unknown) =>
+      resolveAppOptions(
+        { permissions, notifications } as NativeAppOptions,
+        defaults,
+      ).notifications;
+    const rejects = (notifications: unknown, message: string | RegExp) =>
+      expect(() => resolve(notifications)).toThrow(message);
+
+    it('has no notifications without the permission, whose module posts them', () => {
+      expect(resolveAppOptions({}, defaults).notifications).toBeUndefined();
+      expect(() =>
+        resolveAppOptions(
+          { notifications: { channels: [] } } as NativeAppOptions,
+          defaults,
+        ),
+      ).toThrow(
+        new NativeConfigError(
+          'notifications needs permissions.notifications too: LynxNotifications\' module, which posts the notifications, is only in an app that asks for the permission. Add it, e.g. "permissions": { "notifications": "Reminds you when your timer ends" }.',
+        ),
+      );
+    });
+
+    it('gives an app with the permission the default channel', () => {
+      const channels = [
+        { id: 'default', name: 'Notifications', importance: 'default' },
+      ];
+      expect(resolve(undefined)).toEqual({ channels });
+      expect(resolve({})).toEqual({ channels });
+      expect(resolve({ channels: [] })).toEqual({ channels });
+    });
+
+    it('keeps the icon and the channels, with their default importance', () => {
+      expect(
+        resolve({
+          androidIcon: 'src/assets/bell.PNG',
+          channels: [
+            { id: 'reminders', name: ' Reminders ', importance: 'high' },
+            { id: 'news_2', name: 'News', description: ' What is new ' },
+            { id: 'quiet', name: 'Quiet', description: ' ' },
+          ],
+        }),
+      ).toEqual({
+        androidIcon: 'src/assets/bell.PNG',
+        channels: [
+          { id: 'reminders', name: 'Reminders', importance: 'high' },
+          {
+            id: 'news_2',
+            name: 'News',
+            importance: 'default',
+            description: 'What is new',
+          },
+          { id: 'quiet', name: 'Quiet', importance: 'default' },
+        ],
+      });
+    });
+
+    it('rejects what Android or the module could not take', () => {
+      rejects('yes', /notifications "yes" is not valid/);
+      rejects([], /notifications \[\] is not valid/);
+      rejects({ sound: true }, 'Unknown notifications option "sound"');
+      rejects(
+        { androidIcon: 'bell.svg' },
+        /androidIcon "bell.svg" is not a PNG/,
+      );
+      rejects({ androidIcon: 3 }, /androidIcon "3" is not a PNG/);
+      rejects({ channels: 'reminders' }, /channels must list the channels/);
+      rejects({ channels: [{ name: 'X' }] }, /channels\[0\].id "undefined"/);
+      rejects({ channels: [null] }, /channels\[0\].id "undefined"/);
+      rejects(
+        { channels: [{ id: '1st', name: 'X' }] },
+        /channels\[0\].id "1st" is not valid/,
+      );
+      rejects(
+        {
+          channels: [
+            { id: 'a', name: 'A' },
+            { id: 'a', name: 'B' },
+          ],
+        },
+        'two channels with the id "a"',
+      );
+      rejects({ channels: [{ id: 'a' }] }, /"a" needs a name on one line/);
+      rejects(
+        { channels: [{ id: 'a', name: 'A\nB' }] },
+        /"a" needs a name on one line/,
+      );
+      rejects(
+        { channels: [{ id: 'a', name: 'A', importance: 'urgent' }] },
+        'has the importance "urgent". Use min, low, default, high.',
+      );
+      rejects(
+        { channels: [{ id: 'a', name: 'A', description: 4 }] },
+        /description that isn't text on one line/,
+      );
+    });
   });
 
   it('rejects unknown permissions and permissions without a reason', () => {

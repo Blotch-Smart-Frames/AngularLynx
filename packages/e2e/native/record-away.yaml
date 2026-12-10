@@ -9,7 +9,8 @@
 # and the clip is at least the six seconds the app was away. Lynx Explorer
 # has no module, and reads `unavailable`.
 #
-# The first recording asks for the microphone, as in record-audio.yaml.
+# The first recording asks for the microphone on Android, as in
+# record-audio.yaml; the harness grants it on iOS.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
@@ -18,23 +19,11 @@ appId: ${APP_ID}
 - tapOn: 'Rec away: tap'
 - runFlow:
     when:
-      platform: iOS
-    commands:
-      - extendedWaitUntil:
-          visible: 'Allow|OK|Rec away: (recording|denied|busy|failed|unavailable).*'
-          timeout: 15000
-      - runFlow:
-          when:
-            visible: 'Allow|OK'
-          commands:
-            - tapOn: 'Allow|OK'
-- runFlow:
-    when:
       platform: Android
     commands:
       - extendedWaitUntil:
           visible: '(Allow only while|While) using the app|Rec away: (recording|denied|busy|failed|unavailable).*'
-          timeout: 15000
+          timeout: 60000
       - runFlow:
           when:
             visible: '(Allow only while|While) using the app'

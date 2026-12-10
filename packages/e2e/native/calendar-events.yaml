@@ -8,29 +8,33 @@
 # calendar of its own; on Android the harness adds a local one to the
 # emulator, which has none (addSampleCalendar in src/native/android.ts), and
 # revokes the app's calendar permissions so the prompt shows. On iOS it grants
-# full access before the app runs (src/native/ios.ts), so iOS doesn't ask.
+# full access before the app runs, so iOS doesn't ask.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
 - tapOn: Open contacts
 - tapOn: 'Cal events: tap'
-# Android asks with its dialog's Allow. iOS 17 and later would ask for full
-# access with angular.json's reason ("Allow Full Access"), but the harness
-# granted it: iOS draws that alert in a process of its own,
-# EventKitTCCFullAccessNotificationUIExtension, which on GitHub's macOS runners
-# came up 7.5 seconds after the tap in one run, after a 15-second wait in the
-# next, and after a 60-second one in a third. It then stayed over the app, so
-# every flow after this one failed too (issue #1317). The wait ends as soon as
-# the dialog or the answer shows, so its minute costs a passing run nothing.
-- extendedWaitUntil:
-    visible: 'Allow|Cal events: (full|writeOnly|denied|undetermined|unsupported), .+'
-    timeout: 60000
-- takeScreenshot: calendar-events-prompt
+# Android's dialog says Allow. iOS 17 and later would ask for full access
+# with angular.json's reason ("Allow Full Access"), but the harness grants it
+# before the app runs (IOS_GRANTS in src/native/ios.ts). iOS draws that alert
+# in a process of its own, EventKitTCCFullAccessNotificationUIExtension,
+# which on GitHub's macOS runners came up 7.5 seconds after the tap in one
+# run, after a 15-second wait in the next, and after a 60-second one in a
+# third (issue #1317). It then stayed over the app, so every flow after this
+# one failed too.
 - runFlow:
     when:
-      visible: Allow
+      platform: Android
     commands:
-      - tapOn: Allow
+      - extendedWaitUntil:
+          visible: 'Allow|Cal events: (full|writeOnly|denied|undetermined|unsupported), .+'
+          timeout: 60000
+      - takeScreenshot: calendar-events-prompt
+      - runFlow:
+          when:
+            visible: Allow
+          commands:
+            - tapOn: Allow
 - extendedWaitUntil:
     visible: 'Cal events: (full|writeOnly|denied|undetermined|unsupported), .+'
     timeout: 20000

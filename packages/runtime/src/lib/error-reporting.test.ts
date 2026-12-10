@@ -106,6 +106,108 @@ describe('error-reporting', () => {
     });
   });
 
+  describe('in a browser', () => {
+    /**
+     * A browser's global, whose window or worker fires `error` and
+     * `unhandledrejection` events itself: the web preview's threads, and
+     * jsdom in tests.
+     */
+    const loadInBrowser = async (
+      globals: Record<string, unknown>,
+    ): Promise<Map<string, (event: unknown) => void>> => {
+      const listeners = new Map<string, (event: unknown) => void>();
+      vi.stubGlobal(
+        'addEventListener',
+        (type: string, listener: (event: unknown) => void) =>
+          listeners.set(type, listener),
+      );
+      for (const [name, value] of Object.entries(globals)) {
+        vi.stubGlobal(name, value);
+      }
+      delete (globalThis as any).onerror;
+      delete (globalThis as any).onunhandledrejection;
+      vi.resetModules();
+      await import('./error-reporting');
+      return listeners;
+    };
+
+    /**
+     * Lets the microtask that checks the event run.
+     */
+    const settle = () =>
+      new Promise<void>((resolve) => queueMicrotask(resolve));
+
+    it('listens for the events rather than taking onerror', async () => {
+      const listeners = await loadInBrowser({ document: { nodeType: 9 } });
+      expect([...listeners.keys()]).toEqual(['error', 'unhandledrejection']);
+      expect((globalThis as any).onerror).toBeUndefined();
+      expect((globalThis as any).onunhandledrejection).toBeUndefined();
+    });
+
+    it("listens in a browser's worker too", async () => {
+      class WorkerGlobalScope {}
+      Object.setPrototypeOf(globalThis, WorkerGlobalScope.prototype);
+      try {
+        const listeners = await loadInBrowser({ WorkerGlobalScope });
+        expect(listeners.has('error')).toBe(true);
+      } finally {
+        Object.setPrototypeOf(globalThis, Object.prototype);
+      }
+    });
+
+    it('reports an error that no listener took', async () => {
+      const report = vi.fn();
+      (globalThis as any)._ReportError = report;
+      const listeners = await loadInBrowser({ document: { nodeType: 9 } });
+      const err = new Error('nobody took it');
+
+      listeners.get('error')!({ error: err, defaultPrevented: false });
+      await settle();
+
+      expect((globalThis as any).__lynxLastError).toContain(
+        'Error: nobody took it',
+      );
+      expect(report).toHaveBeenCalledWith(err, { errorCode: 1101 });
+    });
+
+    it('makes an Error of an error event with only a message', async () => {
+      const listeners = await loadInBrowser({ document: { nodeType: 9 } });
+      listeners.get('error')!({ message: 'Script error.' });
+      await settle();
+      expect((globalThis as any).__lynxLastError).toContain(
+        'Error: Script error.',
+      );
+    });
+
+    it('reports a rejection that no listener took', async () => {
+      const listeners = await loadInBrowser({ document: { nodeType: 9 } });
+      listeners.get('unhandledrejection')!({ reason: 'string reason' });
+      await settle();
+      expect((globalThis as any).__lynxLastError).toContain(
+        'Unhandled rejection: string reason',
+      );
+    });
+
+    // Angular's provideBrowserGlobalErrorListeners() cancels the events it
+    // hands to ErrorHandler, which reports them to Lynx itself.
+    it('leaves alone what a later listener took', async () => {
+      const report = vi.fn();
+      (globalThis as any)._ReportError = report;
+      const listeners = await loadInBrowser({ document: { nodeType: 9 } });
+      const error = { error: new Error('taken'), defaultPrevented: false };
+      const rejection = { reason: new Error('taken'), defaultPrevented: false };
+
+      listeners.get('error')!(error);
+      listeners.get('unhandledrejection')!(rejection);
+      error.defaultPrevented = true;
+      rejection.defaultPrevented = true;
+      await settle();
+
+      expect((globalThis as any).__lynxLastError).toBe('');
+      expect(report).not.toHaveBeenCalled();
+    });
+  });
+
   describe('host-provided handlers', () => {
     it('does not overwrite an onerror handler the host already installed', async () => {
       const existing = vi.fn();

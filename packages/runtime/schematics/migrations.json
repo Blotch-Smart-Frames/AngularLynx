@@ -25,6 +25,11 @@
       "version": "22.3.2",
       "description": "Imports @blotch/angular-lynx/tailwind.css, Lynx's own utilities and variants, after Tailwind 4",
       "factory": "./migrations/tailwind-lynx-utilities/index"
+    },
+    "global-error-listeners": {
+      "version": "22.3.7",
+      "description": "Adds Angular's provideBrowserGlobalErrorListeners() to the app config, which ng add took out, so uncaught errors reach ErrorHandler",
+      "factory": "./migrations/global-error-listeners/index"
     }
   }
 }

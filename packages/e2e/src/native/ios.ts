@@ -336,6 +336,42 @@ const warmUpLaunch = async (
 };
 
 /**
+ * The permissions the app's own build gets on iOS before it runs (`simctl
+ * privacy grant`), so no flow waits for an iOS prompt. Android still asks,
+ * and its flows answer, so the modules' code that asks is still tested.
+ *
+ * iOS draws each prompt in a process of its own, which GitHub's macOS runners
+ * start late, and a prompt that comes up after its flow stopped waiting stays
+ * over the app, failing every flow after it. calendar-events.yaml's alert
+ * came up after a whole minute (#1317), and contacts.yaml's share sheet 28 to
+ * 62 seconds after its tap (#1123, #1212), the flow that failed first most
+ * often. The `stable-native-flows` lint rule turns away a flow that answers a
+ * prompt on iOS, so a new one is granted here rather than tapped.
+ *
+ * App Tracking Transparency's prompt can't be granted (`simctl privacy` has no
+ * service for it), so tracking.yaml still answers it.
+ */
+export const IOS_GRANTS = [
+  // save-photo.yaml's add-only access. Its prompt is quick, but on GitHub's
+  // iOS 27.2 Simulator an add sent the moment the person allowed it reached
+  // the Photos daemon right after it dropped its cached authorizations for
+  // the new answer, and was never answered.
+  'photos-add',
+  // calendar-events.yaml's full access, which Allow Full Access gives:
+  // EventKit reads `fullAccess` and the simulator's calendars.
+  'calendar',
+  // contacts.yaml's getAll(), with full access, which "Share All" gives.
+  'contacts',
+  // Always: region.yaml watches an area, which iOS allows only at all times.
+  // It covers the location geolocation.yaml, background-location.yaml and
+  // wifi.yaml (iOS gives a Wi-Fi network's name only to an app that may
+  // locate the phone) ask for while the app is in use.
+  'location-always',
+  // record-audio.yaml and record-away.yaml.
+  'microphone',
+] as const;
+
+/**
  * Layer 6 on iOS: installs the app's own simulator build, or Lynx Explorer
  * opening the bundle, on the simulator and runs the Maestro flows against it.
  */
@@ -366,19 +402,9 @@ export const runOnIosSimulator = async ({
   // prepareIos() started adding it while the simulator booted.
   if (host.kind === 'shell') {
     await ensureLibraryPhoto(udid, logFile);
-    // save-photo.yaml's add-only access, granted before the app runs. On
-    // GitHub's iOS 27.2 Simulator, an add sent the moment the person allowed
-    // it in the prompt has reached the Photos daemon, right after it dropped
-    // its cached authorizations for the new answer, and never been answered.
-    await simctl(['privacy', udid, 'grant', 'photos-add', appId], logFile);
-    // calendar-events.yaml's full access, granted for the same reason, a
-    // system process that answers late. iOS draws the full-access alert in
-    // an extension of its own, which on GitHub's macOS runners came up after
-    // the flow's minute-long wait and stayed over the app, so every flow
-    // after it in the shard failed too (issue #1317). This grant is full
-    // access, as Allow Full Access is: EventKit reads `fullAccess` and the
-    // simulator's calendars. Android's prompt is still tested.
-    await simctl(['privacy', udid, 'grant', 'calendar', appId], logFile);
+    for (const service of IOS_GRANTS) {
+      await simctl(['privacy', udid, 'grant', service, appId], logFile);
+    }
   }
 
   // The app's own log, for JavaScript errors and for debugging failures,
@@ -541,6 +567,7 @@ export const runOnIosSimulator = async ({
   try {
     const outcomes = await runFlows(flowsFor('ios', host, shard), {
       device: udid,
+      platform: 'ios',
       appId,
       host,
       outputDir: path.join(artifactsDir, `ios-${host.kind}`),

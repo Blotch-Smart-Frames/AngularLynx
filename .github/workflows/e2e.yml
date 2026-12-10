@@ -462,12 +462,12 @@ jobs:
     name: ios (${{ matrix.shard }}/2)
     # Within it, the harness stops a Maestro session that hangs
     # (src/native/maestro.ts), and the Layer 6 step has a limit of its own.
-    # It covers that step's 40 minutes after the slowest wait for build-app's
+    # It covers that step's 45 minutes after the slowest wait for build-app's
     # app its step allows (25) and the job's other steps before it (about 7,
     # most of the time much less), and the features build on shard 1 after
     # it (1 to 2 minutes). Being only a backstop for a hang in a step without
     # a limit of its own, it costs nothing to leave room.
-    timeout-minutes: 75
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -640,8 +640,11 @@ jobs:
         # stopped once the harness emptied the simulator's sample photo
         # library (#1053). More flows call for another shard (above), but
         # another shard doesn't help here: a restart lands on whichever shard
-        # runs the flow that needs it.
-        timeout-minutes: 40
+        # runs the flow that needs it. Since any flow that fails now runs
+        # again after a restart, and a session in which three flows fail in a
+        # row stops for one, a shard can restart twice: 5 more minutes over
+        # the 40 this was.
+        timeout-minutes: 45
         env:
           EXPLORER: ${{ github.event_name != 'pull_request' && '--explorer' || '' }}
           SHARD: ${{ matrix.shard }}/2

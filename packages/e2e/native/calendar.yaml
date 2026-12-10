@@ -35,7 +35,12 @@ appId: ${APP_ID}
     timeout: 60000
 - takeScreenshot: calendar-editor
 - tapOn: Cancel
-# A filled-in editor asks before it throws the event away.
+# A filled-in editor asks before it throws the event away, in a sheet that
+# slides up after the tap. Wait for it or the answer, so a sheet still on its
+# way isn't taken for none and left over the app.
+- extendedWaitUntil:
+    visible: 'Discard Changes|Calendar: canceled'
+    timeout: 60000
 - runFlow:
     when:
       visible: Discard Changes

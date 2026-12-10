@@ -525,6 +525,31 @@ describe('prepareProject', () => {
     expect(prepare('ios', options).regenerated).toBe(true);
   });
 
+  it("regenerates Android's project when the notification icon's content changes, and not iOS's", () => {
+    const icon = (width: number) =>
+      writeFileSync(
+        path.join(root, 'bell.png'),
+        encodePng({
+          width,
+          height: width,
+          data: new Uint8Array(width * width * 4),
+        }),
+      );
+    const options = {
+      permissions: { notifications: 'Reminds you' },
+      notifications: { androidIcon: 'bell.png' },
+    };
+    icon(24);
+    expect(prepare('android', options).regenerated).toBe(true);
+    expect(prepare('ios', options).regenerated).toBe(true);
+    expect(prepare('android', options).regenerated).toBe(false);
+
+    // Same file name, a new picture, which only Android draws.
+    icon(48);
+    expect(prepare('android', options).regenerated).toBe(true);
+    expect(prepare('ios', options).regenerated).toBe(false);
+  });
+
   describe('native plugins', () => {
     const writePlugin = (swift = 'final class GreeterModule {}') => {
       const plugin = path.join(root, 'native/greeter');

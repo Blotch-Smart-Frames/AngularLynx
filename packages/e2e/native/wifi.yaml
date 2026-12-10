@@ -8,11 +8,13 @@
 # the shell stops registering the module.
 #
 # The first read asks for the person's location, which both platforms need
-# to give the network's name: the prompt is what proves the module's
-# location code ran. Maestro grants only the camera (open-app.yaml), so the
-# Android app asks too, through MainActivity's PermissionHost (issue #990).
-# The Simulator has no Wi-Fi, so once allowed it reads `none`; an emulator
-# is on its virtual `AndroidWifi`, or reads `none` when that's down.
+# to give the network's name. Maestro grants only the camera (open-app.yaml),
+# so the Android app asks, through MainActivity's PermissionHost (issue
+# #990): the prompt is what proves the module's location code ran. iOS
+# doesn't ask, since the harness grants the location before the app runs
+# (IOS_GRANTS in src/native/ios.ts): iOS's prompts come up late on GitHub's
+# runners. The Simulator has no Wi-Fi, so it reads `none`; an emulator is on
+# its virtual `AndroidWifi`, or reads `none` when that's down.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
@@ -24,17 +26,6 @@ appId: ${APP_ID}
     when:
       platform: iOS
     commands:
-      # The prompt, or, on a simulator where an earlier run already
-      # answered it, the answer: iOS asks once per install.
-      - extendedWaitUntil:
-          visible: 'Allow While Using App|Wi-Fi: none'
-          timeout: 15000
-      - runFlow:
-          when:
-            visible: Allow While Using App
-          commands:
-            - takeScreenshot: wifi-location-prompt
-            - tapOn: Allow While Using App
       - extendedWaitUntil:
           visible: 'Wi-Fi: none'
           timeout: 15000
@@ -48,7 +39,7 @@ appId: ${APP_ID}
       # Android needs to give the network's name.
       - extendedWaitUntil:
           visible: '(Allow only while|While) using the app|Wi-Fi: (AndroidWifi|none)'
-          timeout: 15000
+          timeout: 60000
       - runFlow:
           when:
             visible: '(Allow only while|While) using the app'

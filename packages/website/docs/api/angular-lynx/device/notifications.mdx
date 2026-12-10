@@ -1,0 +1,306 @@
+# LynxNotifications
+
+Posts notifications from the app, such as a reminder, a timer that ends or "your order is ready", and hears the person tap them. They show on the lock screen and in the notification shade at the time the app sets, whether or not the app is running then. `import { LynxNotifications, NotificationsError } from '@blotch/angular-lynx';`
+
+The app schedules these notifications itself, on the phone. A server's push notifications (APNs, Firebase Cloud Messaging) aren't part of it.
+
+## Turn it on
+
+Add `notifications` to the `build` target's `permissions` in angular.json. Its text is for your own records: iOS asks for notifications without showing a reason.
+
+```json title="angular.json"
+"options": {
+  "permissions": {
+    "notifications": "Reminds you when your timer ends"
+  }
+}
+```
+
+What it adds:
+
+- **iOS:** the module that posts notifications with `UserNotifications`, and the delegate that shows them while the app is in front and hears taps.
+- **Android:** the module, the receivers that post a notification when its time comes and set the scheduled ones again after the phone restarts, and the permissions `POST_NOTIFICATIONS` and `RECEIVE_BOOT_COMPLETED`.
+
+Without it, the native code is left out of both apps: `permission()` reads `unsupported` once its first read finishes, `requestPermission()` resolves `unsupported`, and `schedule()`, `cancel()` and `setBadgeCount()` reject with `unavailable`.
+
+### Android's channels and icon
+
+Android posts each notification to a **channel**, which the person can turn off or quiet in Settings. List them in the `notifications` option, with the icon that shows in the status bar:
+
+```json title="angular.json"
+"options": {
+  "permissions": { "notifications": "Reminds you when your timer ends" },
+  "notifications": {
+    "androidIcon": "src/assets/notification-icon.png",
+    "channels": [
+      { "id": "timers", "name": "Timers", "importance": "high" },
+      {
+        "id": "news",
+        "name": "News",
+        "importance": "low",
+        "description": "What's new each week"
+      }
+    ]
+  }
+}
+```
+
+| Field         | Description                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `androidIcon` | A PNG, relative to the project root, that Android shows in the status bar. Android draws it in one color from its alpha channel, so a white shape on a transparent background works. Without it, the app shows a bell                                                                                                                                                                                  |
+| `channels`    | The channels, each with an `id` (letters, digits, `-` and `_`, starting with a letter), a `name` the person sees in Settings, an `importance` (`min`, `low`, `default` or `high`; `default` when left out) and an optional `description`. A notification without a `channel` goes to the first one. Without the option, the app has one channel, `default`, named "Notifications". iOS has no channels |
+
+`notifications` needs `permissions.notifications`, and the build fails without it. Android sets a channel's importance once, when it creates the channel as the app first starts with it: after that, only the person changes it, in Settings.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
+
+## Usage
+
+```typescript
+import { Component, inject, signal } from '@angular/core';
+import {
+  LYNX_ELEMENTS,
+  LynxNotifications,
+  NotificationsError,
+} from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-tea-timer',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    @if (notifications.permission() === 'denied') {
+      <text
+        >Allow notifications in Settings to hear when your tea is ready.</text
+      >
+    }
+    <view (click)="start(3)"><text>Brew for 3 minutes</text></view>
+    <view (click)="stop()"><text>Stop</text></view>
+  `,
+})
+export class TeaTimer {
+  readonly notifications = inject(LynxNotifications);
+  readonly brewing = signal(false);
+
+  async start(minutes: number) {
+    try {
+      await this.notifications.schedule({
+        id: 'tea',
+        title: 'Your tea is ready',
+        body: `It has brewed for ${minutes} minutes.`,
+        at: { after: minutes * 60_000 },
+        channel: 'timers',
+        route: '/timer',
+      });
+      this.brewing.set(true);
+    } catch (error) {
+      // permission() says the person refused.
+      if (!(error instanceof NotificationsError)) throw error;
+    }
+  }
+
+  async stop() {
+    await this.notifications.cancel('tea');
+    this.brewing.set(false);
+  }
+}
+```
+
+Tapping the notification opens the app on `/timer`. A screen hears the tap by subscribing to [`taps`](#lynxnotificationstaps):
+
+```typescript
+export class Timer {
+  readonly opened = signal<string | undefined>(undefined);
+
+  constructor() {
+    inject(LynxNotifications)
+      .taps.pipe(takeUntilDestroyed())
+      .subscribe((tap) => this.opened.set(tap.id));
+  }
+}
+```
+
+## API
+
+### `LynxNotifications`
+
+```typescript
+@Injectable({ providedIn: 'root' })
+class LynxNotifications {}
+```
+
+| Host                                                                            | Notifications                                                      |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| iOS (`ng build --platform ios`)                                                 | `UserNotifications`, with alerts, sounds and the badge             |
+| Android (`ng build --platform android`)                                         | `NotificationManager`, on the app's channels, posted from an alarm |
+| Web preview, Lynx Explorer                                                      | None: `permission()` is `unsupported`                              |
+| Unit tests ([testing library](/api/testing-library/fakes/device#notifications)) | A fake that keeps what the app schedules                           |
+
+### `LynxNotifications.permission`
+
+```typescript
+readonly permission: Signal<NotificationsPermission>;
+```
+
+Whether the app may post notifications. Reading it never asks. It's read again each time the app comes back to the front, since the person can change it in Settings meanwhile.
+
+It's `undetermined` until its first read finishes, just after the app starts, on every host: one without the module reads `unsupported` only then. So a screen that offers to ask on `undetermined` can show the offer for that moment, even where it can't ask; `requestPermission()` resolves with the real value.
+
+| Value          | Meaning                                                                                                                                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `granted`      | The app may post them. Android 12 and earlier don't ask, and iOS's quiet (provisional) permission counts too                                                                                                  |
+| `denied`       | The person refused, or turned the app's notifications off in Settings. Only Settings changes it now: [`LynxLinking.openAppSettings()`](/api/angular-lynx/sharing/linking#lynxlinkingopenappsettings) opens it |
+| `undetermined` | The person hasn't been asked                                                                                                                                                                                  |
+| `unsupported`  | The host can't post them: Lynx Explorer, the web preview, or an app without `permissions.notifications`                                                                                                       |
+
+### `LynxNotifications.requestPermission()`
+
+```typescript
+requestPermission(): Promise<NotificationsPermission>;
+```
+
+Asks the person whether the app may post notifications, if they haven't answered, and resolves with `permission()` once they have. Once they've answered, it resolves at once without asking.
+
+- **`schedule()` asks by itself.** Call this first to ask at a moment of the app's choosing, such as after a screen that says what the notifications are for: iOS asks only once.
+- **Resolves `unsupported`** where the host can't post notifications.
+- **Rejects** with a `NotificationsError` `failed` while Android shows another permission prompt.
+
+### `LynxNotifications.schedule()`
+
+```typescript
+schedule(notification: LynxNotification): Promise<void>;
+```
+
+Posts `notification` at its time, or now without one. It takes the place of any notification the app scheduled with the same `id`, whether it has gone off or not. It asks the person first if they haven't answered.
+
+- **A time that has passed goes off at once.**
+- **Android may post it late** while the phone dozes, by however long Android batches its alarms then. On time, to the second, needs an exact alarm: `SCHEDULE_EXACT_ALARM`, which the person grants in Settings and Android 14 denies by default, or `USE_EXACT_ALARM`, which Google Play allows only in alarm and calendar apps. The shell uses neither.
+- **Scheduled notifications survive a restart.** iOS keeps them, and Android's shell sets them again when the phone starts, the app updates or the clock changes.
+- **Rejects with a `TypeError`** for a notification without an `id` or a `title`, or with an invalid `at`, a `route` that doesn't start with `/`, or `data` that isn't an object.
+- **Rejects** with a `NotificationsError`: `permission-denied` when the person hasn't allowed notifications, `unavailable` where the host can't post them, and `failed` for a channel angular.json doesn't list.
+
+### `LynxNotifications.cancel()`
+
+```typescript
+cancel(id: string): Promise<void>;
+```
+
+Takes the notification `id` off: it won't go off, or go off again if it repeats, and it leaves the notification shade if it's there. It resolves for an `id` the app hasn't scheduled too. Rejects with `unavailable` where the host can't post notifications.
+
+### `LynxNotifications.taps`
+
+```typescript
+readonly taps: Observable<NotificationTap>;
+```
+
+Emits each time the person taps one of the app's notifications, as Angular's [`SwPush.notificationClicks`](https://angular.dev/api/service-worker/SwPush#notificationClicks) does for a web push notification. The phone brings the app to the front, starting it if it has to.
+
+- **A notification with a `route`** makes the router navigate to it first. `taps` emits once the navigation has finished, so the screen the route leads to can subscribe as it's created and still hear the tap. A navigation that fails or is canceled still hands the tap over.
+- **Routes need [`provideRouter()`](/api/angular-lynx/routing/) from `@blotch/angular-lynx`**, not Angular's, and no other code: it starts listening for taps as the app starts.
+- **A tap nothing heard waits** for the first subscriber, which gets it once the code subscribing has finished. That's how the tap that started the app reaches the screen its route leads to. Only the latest such tap waits: an app that only routes its taps keeps that one, not all of them.
+- **End the subscription with the component,** with `takeUntilDestroyed()`, as for any `Observable`. `taps` never errors, and completes when the app is destroyed.
+- **A subscriber that throws** doesn't keep the tap from the others. RxJS reports its error, as it does for any subscriber's.
+
+### `LynxNotifications.setBadgeCount()`
+
+```typescript
+setBadgeCount(count: number): Promise<void>;
+```
+
+Sets the number on the app's icon on iOS; `0` clears it. It shows once the person has allowed notifications.
+
+- **Rejects** with a `NotificationsError` `unsupported` on Android, whose launchers draw a dot from the notifications in the shade rather than a number the app sets, and `unavailable` where the host can't post notifications.
+- **Rejects with a `TypeError`** for a count that isn't a whole number, 0 or more.
+
+### `LynxNotification`
+
+```typescript
+type LynxNotification = {
+  readonly id: string;
+  readonly title: string;
+  readonly body?: string;
+  readonly at?: NotificationTrigger;
+  readonly channel?: string;
+  readonly route?: string;
+  readonly data?: Readonly<Record<string, unknown>>;
+};
+```
+
+| Field     | Description                                                                                            |
+| --------- | ------------------------------------------------------------------------------------------------------ |
+| `id`      | The app's name for it, which `cancel()` takes and a tap hands back                                     |
+| `title`   | Its first line                                                                                         |
+| `body`    | The text under the title                                                                               |
+| `at`      | When it goes off. Now when left out                                                                    |
+| `channel` | The id of one of angular.json's `notifications.channels`, for Android. The first channel when left out |
+| `route`   | The path the router goes to when it's tapped, such as `/timer`                                         |
+| `data`    | What a tap hands back through `taps`: anything `JSON.stringify()` keeps                                |
+
+### `NotificationTrigger`
+
+```typescript
+type NotificationTrigger =
+  | Date
+  | { readonly after: number }
+  | {
+      readonly repeats: 'daily';
+      readonly hour: number;
+      readonly minute?: number;
+    };
+```
+
+| Trigger                         | Goes off                                                                                                                      |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| A `Date`                        | At that moment                                                                                                                |
+| `{ after: 60_000 }`             | That many milliseconds from now                                                                                               |
+| `{ repeats: 'daily', hour: 9 }` | Every day at that time on the phone's clock, in whichever time zone it's in, until it's canceled. `minute` is 0 when left out |
+
+### `NotificationTap`
+
+```typescript
+type NotificationTap = {
+  readonly id: string;
+  readonly route?: string;
+  readonly data?: Readonly<Record<string, unknown>>;
+};
+```
+
+What `taps` emits: the tapped notification's `id`, `route` and `data`. By the time a subscriber gets it, the router has finished navigating to `route`, or has given up.
+
+### `NotificationsError`
+
+```typescript
+class NotificationsError extends Error {
+  readonly code: NotificationsErrorCode;
+}
+```
+
+| Code                | Meaning                                                                                                                        |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `unavailable`       | The host can't post notifications: Lynx Explorer, the web preview, or an app without `permissions.notifications`               |
+| `unsupported`       | The platform has no such thing: Android has no badge count                                                                     |
+| `permission-denied` | The person didn't allow notifications                                                                                          |
+| `failed`            | Anything else, such as a channel angular.json doesn't list, or another permission prompt open on Android. The message says why |
+
+## Unit tests
+
+The testing library's setup gives `LynxNotifications` a fake. The person allows notifications when the app asks, unless [`setNotificationPermission()`](/api/testing-library/fakes/device#setnotificationpermission) says otherwise. [`pendingNotifications()`](/api/testing-library/fakes/device#pendingnotifications) lists what the app scheduled, and [`tapNotification()`](/api/testing-library/fakes/device#tapnotification) taps one:
+
+```typescript
+await render(App);
+fireEvent.tap(screen.getByText('Brew for 3 minutes'));
+await waitForUpdate();
+expect(pendingNotifications()).toEqual([
+  expect.objectContaining({ id: 'tea', route: '/timer' }),
+]);
+
+tapNotification('tea');
+await waitForUpdate();
+expect(screen.getByText('Your timer')).toBeInTheDocument();
+```
+
+## Related
+
+- [Permissions](/guide/native-apps/permissions)
+- [Turn on device features](/guide/native-apps/device-features)
+- [`LynxAppState`](/api/angular-lynx/device/app-state)
+- [`LynxLinking.openAppSettings()`](/api/angular-lynx/sharing/linking#lynxlinkingopenappsettings)

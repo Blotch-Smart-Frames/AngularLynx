@@ -76,6 +76,13 @@ export type NativeAppOptions = {
    */
   readonly calendar?: boolean;
   /**
+   * How the app's notifications look and are sorted (see
+   * {@link NotificationsOptions}), for an app that posts them with the
+   * runtime's `LynxNotifications`, which `permissions.notifications` turns
+   * on.
+   */
+  readonly notifications?: NotificationsOptions;
+  /**
    * Whether the app offers Sign in with Apple's native sheet with the
    * runtime's `LynxAppleSignIn` (`ASAuthorizationAppleIDProvider`). iOS only:
    * Android has no native sheet, and signs in with Apple's web flow through
@@ -564,6 +571,83 @@ export type ResolvedShareTarget = {
   readonly mimeTypes: readonly string[];
 };
 
+/**
+ * angular.json's `notifications`: what the app's notifications look like and
+ * how Android sorts them. Needs `permissions.notifications`, which puts the
+ * native module behind `LynxNotifications` in the app.
+ */
+export type NotificationsOptions = {
+  /**
+   * The icon Android shows in the status bar and on each notification: a
+   * PNG, relative to the project root, of a white shape on transparency,
+   * since Android draws only its shape, about 96×96 pixels. Without one,
+   * the app shows a bell. iOS shows the app's own icon.
+   */
+  readonly androidIcon?: string;
+  /**
+   * Android's notification channels, which the person can turn off or
+   * quieten one by one in Settings, and which every notification is posted
+   * to. `LynxNotifications.schedule()`'s `channel` names one; a
+   * notification without one goes to the first. Without any, the app has
+   * one channel, `default`, named "Notifications". iOS has no channels.
+   */
+  readonly channels?: readonly NotificationChannelOptions[];
+};
+
+/**
+ * How much a channel's notifications interrupt, as Android names its
+ * importance levels: `high` makes a sound and shows over what's on screen,
+ * `default` makes a sound, `low` shows without one, and `min` only in the
+ * shade, folded away.
+ */
+export type NotificationImportance = 'min' | 'low' | 'default' | 'high';
+
+/** One of {@link NotificationsOptions.channels}. */
+export type NotificationChannelOptions = {
+  /**
+   * What `LynxNotifications.schedule()`'s `channel` names it by: letters,
+   * digits, hyphens and underscores, starting with a letter. Keep it once the
+   * app is released: Android keeps what the person chose for each channel
+   * by it.
+   */
+  readonly id: string;
+  /** What Settings lists the channel as, such as "Reminders". */
+  readonly name: string;
+  /** Defaults to `default`. */
+  readonly importance?: NotificationImportance;
+  /** What Settings says under the name. */
+  readonly description?: string;
+};
+
+/** A {@link NotificationChannelOptions}, checked, with its default importance. */
+export type ResolvedNotificationChannel = {
+  readonly id: string;
+  readonly name: string;
+  readonly importance: NotificationImportance;
+  readonly description?: string;
+};
+
+/** {@link NotificationsOptions}, checked, with its default channel. */
+export type ResolvedNotifications = {
+  readonly androidIcon?: string;
+  /** At least one: the first is where a notification without a channel goes. */
+  readonly channels: readonly ResolvedNotificationChannel[];
+};
+
+/** The channel an app has when angular.json lists none. */
+export const DEFAULT_NOTIFICATION_CHANNEL: ResolvedNotificationChannel = {
+  id: 'default',
+  name: 'Notifications',
+  importance: 'default',
+};
+
+const NOTIFICATION_IMPORTANCE_LEVELS: readonly NotificationImportance[] = [
+  'min',
+  'low',
+  'default',
+  'high',
+];
+
 /** {@link NativeAppOptions} with every default applied and every value checked. */
 export type ResolvedApp = {
   readonly name: string;
@@ -578,6 +662,11 @@ export type ResolvedApp = {
   readonly fileSharing: boolean;
   readonly storeReview: boolean;
   readonly calendar: boolean;
+  /**
+   * {@link NativeAppOptions.notifications}, or undefined in an app without
+   * `permissions.notifications`, which has no notifications module.
+   */
+  readonly notifications: ResolvedNotifications | undefined;
   readonly signInWithApple: boolean;
   /** {@link NativeAppOptions.shareTarget}, or undefined when it's off. */
   readonly shareTarget: ResolvedShareTarget | undefined;
@@ -857,6 +946,12 @@ export const resolveAppOptions = (
       );
     }
   }
+  // From the compacted options: Angular CLI fills each property of the
+  // object the schema declares, as undefined when it isn't set.
+  const notifications = resolveNotifications(
+    options.notifications,
+    permissions,
+  );
   if (permissions.locationAlways && !permissions.location) {
     throw new NativeConfigError(
       'permissions.locationAlways needs permissions.location too: iOS asks for the location while the app is in use before it offers "Always", with that reason. Add it, e.g. "permissions": { "location": "Shows the shops near you", "locationAlways": "Tells you when you reach a shop" }.',
@@ -1024,6 +1119,7 @@ export const resolveAppOptions = (
     fileSharing,
     storeReview,
     calendar,
+    notifications,
     signInWithApple,
     shareTarget: resolveShareTarget(options.shareTarget),
     wifi,
@@ -1085,6 +1181,115 @@ const resolveShareTarget = (
     }
   }
   return { mimeTypes: types };
+};
+
+/**
+ * Checks `notifications` and gives it the default channel when it lists
+ * none. Undefined without `permissions.notifications`, which alone puts the
+ * module in the app: options for notifications it can't post would be a
+ * mistake, so they're an error without it. What's wrong is caught here,
+ * where the message can name the option, rather than in Gradle.
+ */
+const resolveNotifications = (
+  value: unknown,
+  permissions: Partial<Record<Permission, string>>,
+): ResolvedNotifications | undefined => {
+  if (!permissions.notifications) {
+    if (value !== undefined) {
+      throw new NativeConfigError(
+        'notifications needs permissions.notifications too: LynxNotifications\' module, which posts the notifications, is only in an app that asks for the permission. Add it, e.g. "permissions": { "notifications": "Reminds you when your timer ends" }.',
+      );
+    }
+    return undefined;
+  }
+  if (value === undefined) {
+    return { channels: [DEFAULT_NOTIFICATION_CHANNEL] };
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new NativeConfigError(
+      `notifications ${JSON.stringify(value)} is not valid. Use an object, e.g. { "channels": [{ "id": "reminders", "name": "Reminders" }] }.`,
+    );
+  }
+  for (const key of Object.keys(value)) {
+    if (key !== 'androidIcon' && key !== 'channels') {
+      throw new NativeConfigError(
+        `Unknown notifications option "${key}". Supported: androidIcon, channels.`,
+      );
+    }
+  }
+  const { androidIcon, channels = [] } = value as {
+    androidIcon?: unknown;
+    channels?: unknown;
+  };
+  if (
+    androidIcon !== undefined &&
+    (typeof androidIcon !== 'string' ||
+      !androidIcon.toLowerCase().endsWith('.png'))
+  ) {
+    throw new NativeConfigError(
+      `notifications.androidIcon "${String(androidIcon)}" is not a PNG file. Give the path of a PNG of a white shape on transparency, relative to the project root.`,
+    );
+  }
+  if (!Array.isArray(channels)) {
+    throw new NativeConfigError(
+      'notifications.channels must list the channels, e.g. [{ "id": "reminders", "name": "Reminders", "importance": "high" }].',
+    );
+  }
+  const ids = new Set<string>();
+  const resolved = (channels as unknown[]).map(
+    (entry, index): ResolvedNotificationChannel => {
+      const channel = (entry ?? {}) as Partial<
+        Record<keyof NotificationChannelOptions, unknown>
+      >;
+      const { id, importance = 'default', description } = channel;
+      if (typeof id !== 'string' || !SHORTCUT_ID.test(id)) {
+        throw new NativeConfigError(
+          `notifications.channels[${index}].id "${String(id)}" is not valid. Use letters, digits, hyphens and underscores, starting with a letter, e.g. "reminders".`,
+        );
+      }
+      // Android tells channels apart by their IDs as they're written.
+      if (ids.has(id)) {
+        throw new NativeConfigError(
+          `notifications.channels has two channels with the id "${id}". Each needs its own.`,
+        );
+      }
+      ids.add(id);
+      const name = typeof channel.name === 'string' ? channel.name.trim() : '';
+      if (!name || hasControlCharacter(name)) {
+        throw new NativeConfigError(
+          `notifications.channels "${id}" needs a name on one line, which Settings lists it as, e.g. "Reminders".`,
+        );
+      }
+      if (
+        !NOTIFICATION_IMPORTANCE_LEVELS.includes(
+          importance as NotificationImportance,
+        )
+      ) {
+        throw new NativeConfigError(
+          `notifications.channels "${id}" has the importance "${String(importance)}". Use ${NOTIFICATION_IMPORTANCE_LEVELS.join(', ')}.`,
+        );
+      }
+      if (
+        description !== undefined &&
+        (typeof description !== 'string' || hasControlCharacter(description))
+      ) {
+        throw new NativeConfigError(
+          `notifications.channels "${id}" has a description that isn't text on one line.`,
+        );
+      }
+      return {
+        id,
+        name,
+        importance: importance as NotificationImportance,
+        ...(typeof description === 'string' &&
+          description.trim() !== '' && { description: description.trim() }),
+      };
+    },
+  );
+  return {
+    ...(androidIcon !== undefined && { androidIcon: androidIcon as string }),
+    channels: resolved.length > 0 ? resolved : [DEFAULT_NOTIFICATION_CHANNEL],
+  };
 };
 
 /**

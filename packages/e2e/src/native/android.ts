@@ -171,6 +171,7 @@ export const runOnAndroidEmulator = async ({
     const device = (await adb(['get-serialno'])).output.trim();
     const outcomes = await runFlows(flowsFor('android', host, shard), {
       device,
+      platform: 'android',
       appId,
       host,
       outputDir: path.join(artifactsDir, `android-${host.kind}`),

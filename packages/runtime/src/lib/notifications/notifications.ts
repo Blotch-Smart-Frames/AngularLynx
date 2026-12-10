@@ -537,13 +537,15 @@ export class NotificationTaps {
       }
     }
     if (this.#destroyed) return;
+    // A subscriber that came while this tap navigated hasn't had the one
+    // waiting before it yet: that one goes first, so the newest is last.
+    this.#replay();
+    // Checked after the replay: a subscriber that ends with the waiting tap,
+    // as take(1) does, can leave none, and this tap then waits in its turn.
     if (this.#subscribers.size === 0) {
       this.#unhandled = tap;
       return;
     }
-    // A subscriber that came while this tap navigated hasn't had the one
-    // waiting before it yet: that one goes first, so the newest is last.
-    this.#replay();
     // The subscribers as the tap is handed over: one that subscribes as
     // another is called waits for the next tap, and one that unsubscribes
     // before its turn is skipped. A subscriber that throws doesn't keep the

@@ -17,7 +17,7 @@ import {
   platformBrowserTesting,
 } from '@angular/platform-browser/testing';
 import { Router } from '@angular/router';
-import { config, type Subscription } from 'rxjs';
+import { config, type Subscription, take } from 'rxjs';
 import {
   afterEach,
   beforeAll,
@@ -943,6 +943,27 @@ describe('NotificationTaps, as review found it', () => {
     notifications.taps.subscribe(handler);
     await settle();
     expect(handler.mock.calls.map(([t]) => t.id)).toEqual(['a', 'b']);
+  });
+
+  it('keeps a newer tap for the next subscriber when the waiting one ends the only subscription', async () => {
+    waiting.push({ id: 'a' });
+    stubHost();
+    let finish!: () => void;
+    const notifications = create({
+      provide: NOTIFICATION_NAVIGATE,
+      useValue: () => new Promise<void>((resolve) => (finish = resolve)),
+    });
+    await settle();
+    await tap({ id: 'b', route: '/b' });
+    const first = vi.fn();
+    finish();
+    notifications.taps.pipe(take(1)).subscribe(first);
+    await settle();
+    const second = vi.fn();
+    notifications.taps.subscribe(second);
+    await settle();
+    expect(first.mock.calls.map(([t]) => t.id)).toEqual(['a']);
+    expect(second.mock.calls.map(([t]) => t.id)).toEqual(['b']);
   });
 
   it('completes every subscriber and lets go of the listener when a teardown throws', async () => {

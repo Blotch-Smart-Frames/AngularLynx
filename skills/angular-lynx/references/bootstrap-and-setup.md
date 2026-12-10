@@ -17,12 +17,16 @@ bootstrapApplication(AppComponent, appConfig);
 ### `app.config.ts`
 
 ```typescript
-import { type ApplicationConfig } from '@angular/core';
+import {
+  type ApplicationConfig,
+  provideBrowserGlobalErrorListeners,
+} from '@angular/core';
 import { provideRenderer, provideRouter } from '@blotch/angular-lynx';
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
   providers: [
+    provideBrowserGlobalErrorListeners(), // Uncaught errors (timers, RxJS subscribers) go to ErrorHandler
     provideRenderer(), // Required — sets up Renderer2 → Lynx bridge
     provideRouter(routes), // Required — in-memory routing (no browser History API)
   ],
@@ -66,6 +70,8 @@ ng generate component my-feature  # A component with Lynx elements
 - **No change detection provider** — Without Zone.js, Angular uses its zoneless scheduler by default, so `provideZonelessChangeDetection()` isn't needed. Zone.js is incompatible with Lynx's runtime (no browser globals it depends on): don't add it or `provideZoneChangeDetection()`.
 
 - **`provideRenderer()`** — Replaces Angular's default DOM `RendererFactory2` with `LynxRendererFactory2`. Provides `LynxDocument`, which calls `__CreateElement`, `__SetAttribute`, etc. Also provides `DOCUMENT` mock and `APP_BASE_HREF`.
+
+- **`provideBrowserGlobalErrorListeners()`** — Angular's own, kept by `ng add` where `ng new` writes it (`ng update` adds it to older apps). Hands `ErrorHandler` what a `setTimeout`, `setInterval` or `requestAnimationFrame` callback throws, including an RxJS subscriber's error, which RxJS throws again from a `setTimeout`. Lynx's main thread fires no `error` event itself; the runtime reports its timers' errors to the window as a browser does. An unhandled promise rejection reaches `ErrorHandler` only in the web preview: on iOS and Android, Lynx reports it natively and tells no JavaScript, so `await` or `catch()` promises.
 
 - **`provideRouter(routes)`** — Replaces browser routing with in-memory routing (`LynxLocationStrategy`). Adds `withRouterConfig({ resolveNavigationPromiseOnError: true })` so an unhandled navigation error can't leave a blank screen.
 

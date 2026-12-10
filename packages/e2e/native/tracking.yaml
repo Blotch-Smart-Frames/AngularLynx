@@ -25,10 +25,13 @@ appId: ${APP_ID}
       platform: iOS
     commands:
       # The prompt, or, on a simulator where an earlier run already
-      # answered it, the answer: iOS asks once per install.
+      # answered it, the answer: iOS asks once per install. The harness
+      # can't grant this one before the app runs, as it does iOS's other
+      # permissions (IOS_GRANTS in src/native/ios.ts), so it's answered here,
+      # and given a minute: iOS's prompts come up late on GitHub's runners.
       - extendedWaitUntil:
           visible: 'Ask App Not to Track|Tracking: denied, ID: no'
-          timeout: 15000
+          timeout: 60000
       - runFlow:
           when:
             visible: Ask App Not to Track

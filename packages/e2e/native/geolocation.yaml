@@ -4,17 +4,19 @@
 # NSLocationWhenInUseUsageDescription and declares Android's location
 # permissions. The flow puts the simulator or the emulator at the Palace of
 # Westminster, and the linking page's "Location" line finds the phone with
-# getCurrentPosition(), which first shows the system's prompt on a fresh
-# install (iOS's, or Android's through MainActivity's PermissionHost). Seeing
-# the coordinates proves the shell registered the module, asked, and read
-# Core Location or LocationManager. A host without the module shows
+# getCurrentPosition(), which on Android first shows the system's prompt on
+# a fresh install, through MainActivity's PermissionHost. iOS doesn't ask:
+# the harness grants the location before the app runs (IOS_GRANTS in
+# src/native/ios.ts), since iOS's prompts come up late on GitHub's runners.
+# Seeing the coordinates proves the shell registered the module, asked, and
+# read Core Location or LocationManager. A host without the module shows
 # "unavailable", which the flow doesn't accept.
 #
 # The Wi-Fi and geolocation modules share the location permission, so when
 # wifi.yaml ran first in the same session (FLOWS in src/native/maestro.ts
 # lists it first, though CI's iOS shards split the two), its read has
-# answered the prompt and this flow sees the coordinates at once; otherwise
-# it answers the prompt itself.
+# answered Android's prompt and this flow sees the coordinates at once;
+# otherwise it answers the prompt itself.
 appId: ${APP_ID}
 ---
 - setLocation:
@@ -25,17 +27,21 @@ appId: ${APP_ID}
 - tapOn: Open canvas
 - tapOn: Open linking
 - tapOn: 'Location: tap'
-# The prompt, or nothing on a simulator where an earlier run already
-# answered it: each platform asks once per install.
-- extendedWaitUntil:
-    visible: 'Allow While Using App|(Allow only while|While) using the app|Location: 51\.50, -0\.12'
-    timeout: 15000
+# Android's prompt, or nothing on an emulator where an earlier flow already
+# answered it: Android asks once per install.
 - runFlow:
     when:
-      visible: 'Allow While Using App|(Allow only while|While) using the app'
+      platform: Android
     commands:
-      - takeScreenshot: geolocation-prompt
-      - tapOn: 'Allow While Using App|(Allow only while|While) using the app'
+      - extendedWaitUntil:
+          visible: '(Allow only while|While) using the app|Location: 51\.50, -0\.12'
+          timeout: 60000
+      - runFlow:
+          when:
+            visible: '(Allow only while|While) using the app'
+          commands:
+            - takeScreenshot: geolocation-prompt
+            - tapOn: '(Allow only while|While) using the app'
 - extendedWaitUntil:
     visible: 'Location: 51\.50, -0\.12'
     timeout: 30000

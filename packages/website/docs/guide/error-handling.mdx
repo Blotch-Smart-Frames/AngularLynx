@@ -21,7 +21,31 @@ Every app's config calls `provideRenderer()`. Among other things, it registers `
 1. saves the error's name, message and stack as text in `globalThis.__lynxLastError`, so you can [show it on screen](/guide/debugging#show-errors-on-screen);
 2. reports the error to Lynx, which opens the error screen in Lynx Explorer.
 
-AngularLynx also installs global `onerror` and `onunhandledrejection` handlers. They save and report errors that happen outside Angular, such as a promise rejection that nothing handles.
+## Errors outside Angular
+
+Some errors never pass through Angular, such as one thrown in a `setTimeout`, `setInterval` or `requestAnimationFrame` callback, or in an RxJS subscriber: RxJS throws it again from a `setTimeout`, whether it's a subscriber to `Router.events`, an `HttpClient` call or `LynxNotifications.taps`. As on the web, Angular's [`provideBrowserGlobalErrorListeners()`](https://angular.dev/api/core/provideBrowserGlobalErrorListeners) hands these to your `ErrorHandler`. `ng new` puts it in `app.config.ts`, and `ng add` keeps it there:
+
+```typescript title="src/app/app.config.ts"
+import {
+  type ApplicationConfig,
+  provideBrowserGlobalErrorListeners,
+} from '@angular/core';
+import { provideRenderer, provideRouter } from '@blotch/angular-lynx';
+
+import { routes } from './app.routes';
+
+export const appConfig: ApplicationConfig = {
+  providers: [
+    provideBrowserGlobalErrorListeners(), // [!code highlight]
+    provideRenderer(),
+    provideRouter(routes),
+  ],
+};
+```
+
+`ng update @blotch/angular-lynx` adds it to the config of an app made before `ng add` kept it. Without it, AngularLynx still saves each of these errors in `__lynxLastError` and reports it to Lynx.
+
+A promise rejection that nothing handles reaches `ErrorHandler` only in the web preview. On iOS and Android, Lynx reports it to its error screen itself and tells no JavaScript, so `await` a promise or give it a `catch()`.
 
 ## Add your own handling
 
@@ -47,12 +71,17 @@ export class AppErrorHandler extends LynxErrorHandler {
 Provide it after `provideRenderer()`, so it replaces the default:
 
 ```typescript title="src/app/app.config.ts"
-import { type ApplicationConfig, ErrorHandler } from '@angular/core';
+import {
+  type ApplicationConfig,
+  ErrorHandler,
+  provideBrowserGlobalErrorListeners,
+} from '@angular/core';
 import { provideRenderer } from '@blotch/angular-lynx';
 import { AppErrorHandler } from './app-error-handler';
 
 export const appConfig: ApplicationConfig = {
   providers: [
+    provideBrowserGlobalErrorListeners(),
     provideRenderer(),
     { provide: ErrorHandler, useClass: AppErrorHandler }, // [!code highlight]
   ],

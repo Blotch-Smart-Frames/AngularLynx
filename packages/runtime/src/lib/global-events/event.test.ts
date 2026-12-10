@@ -3,6 +3,7 @@ import {
   createEvent,
   installEventClasses,
   LynxCustomEvent,
+  LynxErrorEvent,
   LynxEvent,
 } from './event';
 
@@ -82,23 +83,61 @@ describe('LynxCustomEvent', () => {
   });
 });
 
+describe('LynxErrorEvent', () => {
+  it("has a browser ErrorEvent's fields", () => {
+    const error = new Error('boom');
+    const event = new LynxErrorEvent('error', {
+      cancelable: true,
+      message: 'boom',
+      filename: 'main-thread.js',
+      lineno: 3,
+      colno: 7,
+      error,
+    });
+    expect(event).toBeInstanceOf(LynxEvent);
+    expect(event).toMatchObject({
+      type: 'error',
+      cancelable: true,
+      message: 'boom',
+      filename: 'main-thread.js',
+      lineno: 3,
+      colno: 7,
+      error,
+    });
+  });
+
+  it('defaults each field as a browser does', () => {
+    expect(new LynxErrorEvent('error')).toMatchObject({
+      cancelable: false,
+      message: '',
+      filename: '',
+      lineno: 0,
+      colno: 0,
+      error: undefined,
+    });
+  });
+});
+
 describe('installEventClasses', () => {
   it('installs the classes where they are missing', () => {
     const target: Record<string, unknown> = {};
     installEventClasses(target);
     expect(target['Event']).toBe(LynxEvent);
     expect(target['CustomEvent']).toBe(LynxCustomEvent);
+    expect(target['ErrorEvent']).toBe(LynxErrorEvent);
   });
 
   it("keeps the platform's own", () => {
     const target: Record<string, unknown> = {
       Event: class {},
       CustomEvent: class {},
+      ErrorEvent: class {},
     };
-    const { Event, CustomEvent } = target;
+    const { Event, CustomEvent, ErrorEvent } = target;
     installEventClasses(target);
     expect(target['Event']).toBe(Event);
     expect(target['CustomEvent']).toBe(CustomEvent);
+    expect(target['ErrorEvent']).toBe(ErrorEvent);
   });
 });
 

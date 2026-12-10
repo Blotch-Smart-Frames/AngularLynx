@@ -146,14 +146,25 @@ const replaceAppConfig = (sourceRoot: string): Rule => {
     // and Angular 22's `ng new` doesn't write it either.
     // provideRouter is included by default so the generated App has a working
     // <router-outlet> for the user to hang their routes off.
+    // provideBrowserGlobalErrorListeners() stays, as ng new writes it: it
+    // hands errors nothing caught, such as one an RxJS subscriber throws, to
+    // the app's ErrorHandler, on Lynx as in a browser (the runtime's
+    // uncaught-errors.ts).
     const configPath = `${sourceRoot}/app/app.config.ts`;
-    const content = `import { type ApplicationConfig } from '@angular/core';
+    const content = `import {
+  type ApplicationConfig,
+  provideBrowserGlobalErrorListeners,
+} from '@angular/core';
 import { provideRenderer, provideRouter } from '@blotch/angular-lynx';
 
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
-  providers: [provideRenderer(), provideRouter(routes)],
+  providers: [
+    provideBrowserGlobalErrorListeners(),
+    provideRenderer(),
+    provideRouter(routes),
+  ],
 };
 `;
     tree.overwrite(configPath, content);

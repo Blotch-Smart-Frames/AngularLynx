@@ -10,12 +10,14 @@
 # out of it. The iOS Simulator can't watch areas (below).
 #
 # Watching an area asks for the location all the time, after the location
-# itself if no earlier flow has answered that:
-# - iOS: one prompt when nothing's answered yet, whose "Allow While Using
-#   App" grants Always for now. After geolocation.yaml's or wifi.yaml's
-#   "while using" answer, a second prompt to change to Always.
-# - Android: its prompt, then the app's location settings page, where the
-#   flow picks "Allow all the time" and goes back.
+# itself if no earlier flow has answered that. On Android that's its prompt,
+# then the app's location settings page, where the flow picks "Allow all the
+# time" and goes back. iOS asks nothing: the harness grants the location at
+# all times before the app runs (IOS_GRANTS in src/native/ios.ts), since
+# iOS's prompts come up late on GitHub's runners. (Its prompts would be one
+# whose "Allow While Using App" grants Always for now, or, after
+# geolocation.yaml's or wifi.yaml's "while using" answer, one to change to
+# Always.)
 appId: ${APP_ID}
 ---
 - setLocation:
@@ -26,42 +28,34 @@ appId: ${APP_ID}
 - tapOn: Open audio
 - tapOn: Open places
 - tapOn: 'Area: tap'
-- extendedWaitUntil:
-    visible: 'Allow While Using App|(Allow only while|While) using the app|Change to Always Allow|Allow all the time|Area: (enter|watching|denied|off|failed|unavailable|busy)'
-    timeout: 15000
-# iOS's prompt to change to Always first, and straight away: iOS doesn't say
-# when the person keeps "While Using", so the module answers after 20 seconds
-# when nothing else does (see promptForAlways in GeolocationModule.swift).
 - runFlow:
     when:
-      visible: Change to Always Allow
+      platform: Android
     commands:
-      - tapOn: Change to Always Allow
-- runFlow:
-    when:
-      visible: 'Allow While Using App|(Allow only while|While) using the app'
-    commands:
-      - tapOn: 'Allow While Using App|(Allow only while|While) using the app'
       - extendedWaitUntil:
-          visible: 'Change to Always Allow|Allow all the time|Area: (enter|watching|denied|off|failed|unavailable|busy)'
-          timeout: 15000
+          visible: '(Allow only while|While) using the app|Allow all the time|Area: (enter|watching|denied|off|failed|unavailable|busy)'
+          timeout: 60000
       - runFlow:
           when:
-            visible: Change to Always Allow
+            visible: '(Allow only while|While) using the app'
           commands:
-            - tapOn: Change to Always Allow
-- runFlow:
-    when:
-      visible: Allow all the time
-    commands:
-      - takeScreenshot: region-always-settings
-      - tapOn: Allow all the time
-      - back
+            - tapOn: '(Allow only while|While) using the app'
+            - extendedWaitUntil:
+                visible: 'Allow all the time|Area: (enter|watching|denied|off|failed|unavailable|busy)'
+                timeout: 60000
+      - runFlow:
+          when:
+            visible: Allow all the time
+          commands:
+            - takeScreenshot: region-always-settings
+            - tapOn: Allow all the time
+            - back
 # The iOS Simulator can't watch areas: Core Location's isMonitoringAvailable
 # is false there, even with Always and the precise location, so the module
-# answers `failed` once the person has allowed it all the time. That still
-# shows the Always prompt was answered (it would be `denied` otherwise) and
-# the call reached Core Location. Android's emulator watches it.
+# answers `failed` once it may find the phone all the time. That still shows
+# the module read the Always access the harness granted (it would be
+# `denied` otherwise) and the call reached Core Location. Android's emulator
+# watches it.
 - runFlow:
     when:
       platform: iOS

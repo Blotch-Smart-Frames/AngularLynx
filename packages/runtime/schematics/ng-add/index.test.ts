@@ -115,9 +115,22 @@ describe('the ng-add schematic', () => {
     // so the app needs no provider for it.
     const config = tree.readText('src/app/app.config.ts');
     expect(config).toContain(
-      'providers: [provideRenderer(), provideRouter(routes)],',
+      '  providers: [\n    provideBrowserGlobalErrorListeners(),\n    provideRenderer(),\n    provideRouter(routes),\n  ],',
     );
     expect(config).not.toContain('ChangeDetection');
+  });
+
+  it("keeps ng new's provideBrowserGlobalErrorListeners(), which hands uncaught errors to ErrorHandler on Lynx too", async () => {
+    await ngNew('npm@11.6.0');
+    expect(tree.readText('src/app/app.config.ts')).toContain(
+      'provideBrowserGlobalErrorListeners()',
+    );
+
+    await ngAdd();
+
+    expect(tree.readText('src/app/app.config.ts')).toContain(
+      "import {\n  type ApplicationConfig,\n  provideBrowserGlobalErrorListeners,\n} from '@angular/core';",
+    );
   });
 
   it("keeps ng new's protected readonly title in the Lynx root component", async () => {

@@ -2,18 +2,22 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   DEFAULT_FLOW_SECONDS,
   driverMissedApp,
+  failureStreak,
   type Flow,
   FLOWS,
   flowsFor,
   IOS_FIRST_SHARD_SECONDS,
+  judgeFlow,
   lateContactsPicker,
   lostDevice,
   type NativeHost,
+  reportSlowWaits,
+  retriesUnexplained,
   silentLaunch,
   simulatorFault,
   slowContactsPickerLaunch,
@@ -21,6 +25,7 @@ import {
   slowSettingsLaunch,
   slowShareExtensionLaunch,
   slowShareSheetLaunch,
+  slowWaits,
   slowWebKitLaunch,
   splitIntoShards,
   withoutAndroidSdk,
@@ -1062,5 +1067,251 @@ describe('withoutAndroidSdk', () => {
     });
     // The environment it was given is left as it was.
     expect(env.ANDROID_HOME).toBe('/sdk');
+  });
+});
+
+describe('retriesUnexplained', () => {
+  it('runs a lone failure again, however few flows the host has', () => {
+    expect(retriesUnexplained(1, 1)).toBe(true);
+    expect(retriesUnexplained(1, 2)).toBe(true);
+  });
+
+  it('runs failures again while they are no more than half the flows', () => {
+    expect(retriesUnexplained(11, 22)).toBe(true);
+    expect(retriesUnexplained(12, 22)).toBe(false);
+    expect(retriesUnexplained(2, 2)).toBe(false);
+  });
+});
+
+describe('failureStreak', () => {
+  it('stops a session once three flows in a row fail', () => {
+    const stopOn = failureStreak(6);
+
+    expect(
+      stopOn('[Failed] calendar-events (1m 35s) (Assertion is false)'),
+    ).toBeUndefined();
+    expect(
+      stopOn(
+        '[Failed] play-audio (31s) (Assertion is false: "Count: 0" is visible)',
+      ),
+    ).toBeUndefined();
+    expect(stopOn('[Failed] background-location (31s)')).toBe(
+      '3 flows in a row failed, the last native/background-location.yaml, which points at the device rather than each flow',
+    );
+  });
+
+  it('starts counting again after a flow passes, and reads only result lines', () => {
+    const stopOn = failureStreak(6);
+
+    for (const line of [
+      '[Failed] app (19s)',
+      '[Failed] http (4s)',
+      '[Passed] gestures (8s)',
+      'Waiting for flows to complete...',
+      '[Failed] wifi (36s)',
+      '[Failed] motion (24s)',
+    ]) {
+      expect(stopOn(line)).toBeUndefined();
+    }
+  });
+
+  it("doesn't stop a session at its last flow, with nothing left to save", () => {
+    const stopOn = failureStreak(3);
+
+    stopOn('[Failed] app (19s)');
+    stopOn('[Failed] http (4s)');
+
+    expect(stopOn('[Failed] gestures (8s)')).toBeUndefined();
+  });
+});
+
+describe('judgeFlow', () => {
+  const app: Flow = { file: 'app.yaml', description: 'renders' };
+  const githubActions = process.env['GITHUB_ACTIONS'];
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    if (githubActions === undefined) {
+      delete process.env['GITHUB_ACTIONS'];
+    } else {
+      process.env['GITHUB_ACTIONS'] = githubActions;
+    }
+  });
+
+  it('passes a flow that passed only when it ran again, and says it is flaky', () => {
+    delete process.env['GITHUB_ACTIONS'];
+
+    expect(
+      judgeFlow(app, 'ios', {
+        status: 'passed',
+        flaky: 'Assertion is false: "Count: 0" is visible',
+      }),
+    ).toBeUndefined();
+    expect(console.warn).toHaveBeenCalledWith(
+      `! native/app.yaml (the app renders) failed on ios with nothing in the device's logs to explain it, then passed when it ran again. Its first failure: Assertion is false: "Count: 0" is visible`,
+    );
+    expect(console.log).not.toHaveBeenCalled();
+  });
+
+  it('annotates a flaky flow on GitHub Actions, escaping what would end the message', () => {
+    process.env['GITHUB_ACTIONS'] = 'true';
+
+    judgeFlow(app, 'android', {
+      status: 'passed',
+      flaky: '100% wrong\n- line two',
+    });
+
+    expect(console.log).toHaveBeenCalledWith(
+      `::warning title=Flaky android E2E flow::native/app.yaml (the app renders) failed on android with nothing in the device's logs to explain it, then passed when it ran again. Its first failure: 100%25 wrong%0A- line two`,
+    );
+  });
+
+  it('says nothing about a flow that passed the first time', () => {
+    expect(judgeFlow(app, 'ios', { status: 'passed' })).toBeUndefined();
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('slowWaits', () => {
+  /**
+   * One `extendedWaitUntil` as Maestro writes it to `commands.json`.
+   */
+  const wait = (
+    text: string,
+    timeout: number,
+    took: number,
+    { status = 'COMPLETED', optional = false } = {},
+  ) => ({
+    command: {
+      assertConditionCommand: {
+        condition: { visible: { textRegex: text, optional: false } },
+        timeout: String(timeout),
+        optional,
+      },
+    },
+    metadata: { status, duration: took },
+  });
+
+  it('finds the waits that took over half their timeout', () => {
+    expect(
+      slowWaits([
+        wait('Count: 0', 20_000, 23_300),
+        wait('Kate Bell', 30_000, 19_400),
+        wait('Returns: 0', 15_000, 525),
+        wait('Keyboard: out', 10_000, 5_000),
+      ]),
+    ).toEqual([
+      { text: 'Count: 0', timeoutMs: 20_000, tookMs: 23_300 },
+      { text: 'Kate Bell', timeoutMs: 30_000, tookMs: 19_400 },
+    ]);
+  });
+
+  it('leaves out waits that failed, optional waits and other commands', () => {
+    expect(
+      slowWaits([
+        wait('Count: 0', 20_000, 21_000, { status: 'FAILED' }),
+        wait('Run: never shown', 4_000, 4_000, { optional: true }),
+        {
+          command: { tapOnElement: { selector: { textRegex: 'Open' } } },
+          metadata: { status: 'COMPLETED', duration: 9_000 },
+        },
+        { command: { assertConditionCommand: { condition: {} } } },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('names a wait for an element that has no text by its condition', () => {
+    expect(
+      slowWaits([
+        {
+          command: {
+            assertConditionCommand: {
+              condition: { notVisible: { idRegex: 'spinner' } },
+              timeout: '10000',
+            },
+          },
+          metadata: { status: 'COMPLETED', duration: 8_000 },
+        },
+      ]),
+    ).toEqual([
+      {
+        text: '{"notVisible":{"idRegex":"spinner"}}',
+        timeoutMs: 10_000,
+        tookMs: 8_000,
+      },
+    ]);
+  });
+});
+
+describe('reportSlowWaits', () => {
+  const app: Flow = { file: 'app.yaml', description: 'renders' };
+  const xelement: Flow = { file: 'xelement.yaml', description: 'XElement' };
+  const githubActions = process.env['GITHUB_ACTIONS'];
+  const launch = (tookMs: number) => ({
+    text: 'Count: 0',
+    timeoutMs: 20_000,
+    tookMs,
+  });
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    if (githubActions === undefined) {
+      delete process.env['GITHUB_ACTIONS'];
+    } else {
+      process.env['GITHUB_ACTIONS'] = githubActions;
+    }
+  });
+
+  it('warns once per wait, with the longest it took and every flow it was slow in', () => {
+    delete process.env['GITHUB_ACTIONS'];
+
+    reportSlowWaits(
+      [
+        { flow: app, wait: launch(12_300) },
+        { flow: xelement, wait: launch(23_300) },
+        { flow: app, wait: launch(11_000) },
+      ],
+      'ios',
+    );
+
+    expect(console.warn).toHaveBeenCalledTimes(1);
+    expect(console.warn).toHaveBeenCalledWith(
+      '! The wait for "Count: 0" took up to 23.3 s of its 20.0 s on ios, in native/app.yaml, native/xelement.yaml, which passed. A wait this close to its limit is the next flaky failure: give it more time (a wait ends as soon as its text shows, so a passing run loses nothing), or find out what made it slow.',
+    );
+    expect(console.log).not.toHaveBeenCalled();
+  });
+
+  it('annotates each slow wait on GitHub Actions, escaping what would end the message', () => {
+    process.env['GITHUB_ACTIONS'] = 'true';
+
+    reportSlowWaits(
+      [
+        {
+          flow: app,
+          wait: { text: 'Done: 100%', timeoutMs: 10_000, tookMs: 6_000 },
+        },
+      ],
+      undefined,
+    );
+
+    expect(console.log).toHaveBeenCalledWith(
+      '::warning title=Slow native E2E wait::The wait for "Done: 100%25" took 6.0 s of its 10.0 s, in native/app.yaml, which passed. A wait this close to its limit is the next flaky failure: give it more time (a wait ends as soon as its text shows, so a passing run loses nothing), or find out what made it slow.',
+    );
+  });
+
+  it('says nothing when no wait was slow', () => {
+    reportSlowWaits([], 'android');
+
+    expect(console.warn).not.toHaveBeenCalled();
   });
 });

@@ -8411,14 +8411,18 @@ export const setBoundListItem = (root: LynxElement): void => {
 /**
  * Runs `callback` after the element tree's next flush, once what the app has
  * changed so far has reached native: after the native flush that ends the
- * first render while it's under way, else after
+ * first render while native's renderPage() call is under way, else after
  * LynxRendererFactory2.end()'s, or a settle flush's (scheduled here, for a
  * call outside change detection). A UI method waits for it to reach the UI
  * the flush makes (LynxElement.invoke), and the splash screen to go once the
  * screen under it is drawn (LynxSplashScreen).
+ *
+ * A test builds its app with no renderPage() call, so its first render never
+ * completes (see isRenderingPage): its calls wait for the next cycle's flush
+ * instead, as an app's do once its first page is drawn.
  */
 export const afterNextFlush = (callback: () => void): void => {
-  if (isFirstRenderPending()) {
+  if (isRenderingPage()) {
     runAfterFirstRender(callback);
     return;
   }

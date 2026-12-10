@@ -475,14 +475,18 @@ export class NotificationTaps {
       });
       // As a component's outputs do when it's destroyed: subscribers that
       // didn't end with their own DestroyRef end with the app. One whose
-      // teardown throws mustn't keep the others open.
+      // teardown throws mustn't keep the others open, so the errors are
+      // reported once every subscriber has completed: an ErrorHandler that
+      // throws too then leaves none open.
+      const errors: unknown[] = [];
       for (const subscriber of Array.from(this.#subscribers)) {
         try {
           subscriber.complete();
         } catch (error) {
-          this.#errorHandler.handleError(error);
+          errors.push(error);
         }
       }
+      for (const error of errors) this.#errorHandler.handleError(error);
     });
   }
 

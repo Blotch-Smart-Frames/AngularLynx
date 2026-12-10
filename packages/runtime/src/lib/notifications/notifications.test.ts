@@ -968,6 +968,23 @@ describe('NotificationTaps, as review found it', () => {
     expect(removeListener).toHaveBeenCalledTimes(1);
   });
 
+  it('completes every subscriber before reporting a teardown error, even to an ErrorHandler that throws', async () => {
+    stubHost();
+    const notifications = create();
+    await settle();
+    handleError.mockImplementation(() => {
+      throw new Error('handler');
+    });
+    const first = notifications.taps.subscribe();
+    first.add(() => {
+      throw new Error('teardown');
+    });
+    const second = vi.fn();
+    notifications.taps.subscribe({ complete: second });
+    expect(() => TestBed.resetTestingModule()).toThrow('handler');
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
   it('takes the listener off even when adding it failed', async () => {
     const removeListener = vi.fn();
     stubHost({

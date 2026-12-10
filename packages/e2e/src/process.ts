@@ -138,7 +138,15 @@ export const stop = (
   child: ChildProcess,
   { killAfterMs }: { killAfterMs?: number } = {},
 ) => {
-  if (child.exitCode !== null || child.pid === undefined) {
+  // A command that has exited can still have a process in its group holding
+  // its output open, which `running` knows by its 'close' not having come
+  // yet: that group still gets the signal, or it outlives the run. The group
+  // keeps the leader's PID while it has a member, so the signal can't reach
+  // another process.
+  if (
+    child.pid === undefined ||
+    (child.exitCode !== null && !running.has(child))
+  ) {
     return;
   }
   try {

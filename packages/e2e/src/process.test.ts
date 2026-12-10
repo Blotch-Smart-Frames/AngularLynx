@@ -119,4 +119,17 @@ describe.skipIf(process.platform === 'win32')('exitWhenDone', () => {
     const pid = Number(/pid (\d+)/.exec(output)![1]);
     await expect.poll(() => isRunning(pid), { timeout: 5_000 }).toBe(false);
   });
+
+  // The command itself exited, but a process it started still holds its
+  // output open, so it's still running as far as exitWhenDone() can tell.
+  it('stops what a command left running after the command exited', async () => {
+    const { code, output } = await runScript(`
+      start('sh', ['-c', 'sleep 30 & echo pid $!'], { cwd: process.cwd() });
+      exitWhenDone(0, 500);
+    `);
+    expect(code).toBe(0);
+    expect(output).toContain('Stopping the commands still running: sh -c');
+    const pid = Number(/pid (\d+)/.exec(output)![1]);
+    await expect.poll(() => isRunning(pid), { timeout: 5_000 }).toBe(false);
+  });
 });

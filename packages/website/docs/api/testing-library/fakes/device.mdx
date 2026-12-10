@@ -112,7 +112,7 @@ expect(
 ```
 
 - **`denied`** makes `schedule()` reject with `permission-denied`.
-- **`unsupported`** is an app without `permissions.notifications`: `requestPermission()` resolves `unsupported`, and the other calls reject with `unavailable`.
+- **`unsupported`** is an app without `permissions.notifications`: `requestPermission()` resolves `unsupported`, and `schedule()`, `cancel()` and `setBadgeCount()` reject with `unavailable`.
 - **Set it before `render()`.** `LynxNotifications` reads it as it starts, and again when the app comes back to the front.
 
 ### `pendingNotifications()`

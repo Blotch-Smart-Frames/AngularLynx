@@ -48,8 +48,10 @@ export type NotificationsPermission =
  *   phone's clock, in its time zone wherever it is, until it's canceled.
  *
  * A time that has passed goes off at once. Android may go off late while
- * the phone dozes, as it batches alarms then: its exact alarms need a
- * permission Google Play gives only to alarm and calendar apps.
+ * the phone dozes, as it batches alarms then. The shell's alarms are
+ * inexact: an exact one needs `SCHEDULE_EXACT_ALARM`, which the person
+ * grants in Settings and Android 14 denies by default, or `USE_EXACT_ALARM`,
+ * which Google Play allows only in alarm and calendar apps.
  */
 export type NotificationTrigger =
   | Date

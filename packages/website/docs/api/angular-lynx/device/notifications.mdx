@@ -21,7 +21,7 @@ What it adds:
 - **iOS:** the module that posts notifications with `UserNotifications`, and the delegate that shows them while the app is in front and hears taps.
 - **Android:** the module, the receivers that post a notification when its time comes and set the scheduled ones again after the phone restarts, and the permissions `POST_NOTIFICATIONS` and `RECEIVE_BOOT_COMPLETED`.
 
-Without it, the native code is left out of both apps: `permission()` reads `unsupported`, `requestPermission()` resolves `unsupported`, and the other calls reject with `unavailable`.
+Without it, the native code is left out of both apps: `permission()` reads `unsupported`, `requestPermission()` resolves `unsupported`, and `schedule()`, `cancel()` and `setBadgeCount()` reject with `unavailable`.
 
 ### Android's channels and icon
 
@@ -170,7 +170,7 @@ schedule(notification: LynxNotification): Promise<void>;
 Posts `notification` at its time, or now without one. It takes the place of any notification the app scheduled with the same `id`, whether it has gone off or not. It asks the person first if they haven't answered.
 
 - **A time that has passed goes off at once.**
-- **Android may post it late** while the phone dozes, by however long Android batches its alarms then. On time, to the second, needs Android's exact alarm permission, which Google Play gives only to alarm and calendar apps.
+- **Android may post it late** while the phone dozes, by however long Android batches its alarms then. On time, to the second, needs an exact alarm: `SCHEDULE_EXACT_ALARM`, which the person grants in Settings and Android 14 denies by default, or `USE_EXACT_ALARM`, which Google Play allows only in alarm and calendar apps. The shell uses neither.
 - **Scheduled notifications survive a restart.** iOS keeps them, and Android's shell sets them again when the phone starts, the app updates or the clock changes.
 - **Throws a `TypeError`** for a notification without an `id` or a `title`, or with an invalid `at`, a `route` that doesn't start with `/`, or `data` that isn't an object.
 - **Rejects** with a `NotificationsError`: `permission-denied` when the person hasn't allowed notifications, `unavailable` where the host can't post them, and `failed` for a channel angular.json doesn't list.
@@ -197,7 +197,7 @@ Calls `handler` each time the person taps one of the app's notifications. The ph
 - **A notification with a `route`** makes the router navigate to it first. The handlers are called once the navigation has finished, so the screen the route leads to can hear the tap with its own handler. A navigation that fails or is canceled still hands the tap over.
 - **Routes need [`provideRouter()`](/api/angular-lynx/routing/) from `@blotch/angular-lynx`**, not Angular's, and no other code: it starts listening for taps as the app starts.
 - **Every handler is called**, in the order they were registered. A handler that throws, or an async one that rejects, is reported to Angular's `ErrorHandler`, and the others are still called.
-- **A tap nothing handled waits** for the first handler registered, which is called once the code registering it has finished. Only the latest such tap waits, so an app that only routes its taps doesn't keep them.
+- **A tap nothing handled waits** for the first handler registered, which is called once the code registering it has finished. Only the latest such tap waits: an app that only routes its taps keeps that one, not all of them.
 - **The handler goes with its injection context.** Called from one, such as a constructor, the handler is removed when the component or service is destroyed. Pass `injector` to tie it to another.
 - **Returns** a function that removes the handler.
 

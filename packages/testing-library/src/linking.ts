@@ -138,7 +138,7 @@ export const openedAppSettings = (): number => {
  * Opens the app with a link, as the person does by tapping a link with one of
  * angular.json's `deepLinkSchemes` while the app is open, so a spec can check
  * where it leads. With `provideRouter()`, the router navigates to the link's
- * route, and each `LynxLinking.onURL()` handler is called with the URL.
+ * route, and `LynxLinking.urls` emits the URL to each subscriber.
  *
  * The link reaches the app as it does on a phone, through the background
  * thread: wait for it with `waitForUpdate()`. Sent before the app listens,

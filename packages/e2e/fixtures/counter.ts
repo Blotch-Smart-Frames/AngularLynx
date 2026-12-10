@@ -10,6 +10,7 @@ import {
   signal,
   type OnInit,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import {
   backgroundFn,
@@ -183,13 +184,13 @@ const readByStream = async (url: string): Promise<string> => {
  * also reached the main thread and made the count 2 (issue #81). This page is
  * on the first screen, which that copy rendered too.
  *
- * "Shared", above the count, shows the last share LynxShareTarget.onShare()
- * received (issue #986): its link, text and how many files, as
+ * "Shared", above the count, shows the last share LynxShareTarget.shares
+ * emitted (issue #986): its link, text and how many files, as
  * describeShare() puts them. The app takes shares because the harness turns
  * on angular.json's `shareTarget`, and share-target.yaml sends it one from
- * the globals page's "Share". The handler is registered here because this
- * component is created as the app starts, on every page, as the docs ask of
- * an onShare() handler. The line shows only once a share has arrived, so
+ * the globals page's "Share". It subscribes here because this component is
+ * created as the app starts, on every page, as the docs ask of a
+ * subscriber. The line shows only once a share has arrived, so
  * every other flow sees the page as it was.
  */
 @Component({
@@ -368,9 +369,9 @@ export class Hello implements OnInit {
   );
 
   constructor() {
-    inject(LynxShareTarget).onShare((share) =>
-      this.shared.set(describeShare(share)),
-    );
+    inject(LynxShareTarget)
+      .shares.pipe(takeUntilDestroyed())
+      .subscribe((share) => this.shared.set(describeShare(share)));
   }
 
   ngOnInit() {

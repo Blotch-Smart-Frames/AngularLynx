@@ -89,7 +89,7 @@ const toBase64 = (bytes: Uint8Array): string => {
 /**
  * Shares to the app, as the person does by picking it in another app's
  * share sheet, so a spec can check what the app does with what it receives
- * through `LynxShareTarget.onShare()`.
+ * through `LynxShareTarget.shares`.
  *
  * A spec doesn't read angular.json's `shareTarget`, so any text, link or
  * file arrives, whatever `mimeTypes` lists. The share reaches the app as it

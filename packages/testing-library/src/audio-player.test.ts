@@ -8,6 +8,7 @@
  */
 
 import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LYNX_ELEMENTS, LynxAudioPlayer } from '@blotch/angular-lynx';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -61,7 +62,10 @@ class PodcastPlayer {
   readonly status = signal('Ready');
 
   constructor() {
-    this.player.onRemoteCommand('next', () => void this.open(this.index() + 1));
+    this.player
+      .remoteCommands('next')
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => void this.open(this.index() + 1));
   }
 
   async open(index: number) {
@@ -212,10 +216,10 @@ describe('the fake audio player', () => {
       expect(audioPlayback()?.position).toBe(1);
     });
 
-    it('hands the slider to a handler the app added, at the position it was moved to', async () => {
+    it('hands the slider to a subscriber the app added, at the position it was moved to', async () => {
       const { player } = (await render(PodcastPlayer)).componentRef.instance;
       const seek = vi.fn();
-      player.onRemoteCommand('seek', seek);
+      player.remoteCommands('seek').subscribe(seek);
       await player.load(EPISODES[0]!);
       await settle();
       pressRemoteCommand('seek', 12);
@@ -231,7 +235,7 @@ describe('the fake audio player', () => {
       fireEvent.tap(screen.getByText('Play 1'));
       await settle();
       expect(() => pressRemoteCommand('previous')).toThrow(
-        "The lock screen has no previous button: the app doesn't take it with onRemoteCommand('previous').",
+        "The lock screen has no previous button: the app doesn't subscribe to remoteCommands('previous').",
       );
     });
 

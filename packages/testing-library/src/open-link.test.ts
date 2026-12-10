@@ -5,6 +5,7 @@
  */
 
 import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterOutlet } from '@angular/router';
 import {
   LYNX_ELEMENTS,
@@ -30,7 +31,9 @@ class LinkLog {
   readonly last = signal('none');
 
   constructor() {
-    inject(LynxLinking).onURL((url) => this.last.set(url));
+    inject(LynxLinking)
+      .urls.pipe(takeUntilDestroyed())
+      .subscribe((url) => this.last.set(url));
   }
 }
 
@@ -51,7 +54,7 @@ class Order {
 class Shell {}
 
 describe('openLink', () => {
-  it('hands the link to the onURL handlers', async () => {
+  it('hands the link to the urls subscribers', async () => {
     await render(LinkLog);
     await settle();
 

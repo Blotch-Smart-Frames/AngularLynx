@@ -23,6 +23,7 @@ export type {
   AudioPlayerErrorCode,
   AudioPlayerState,
   AudioRemoteCommand,
+  AudioRemoteCommandEvents,
   AudioRemoteCommandHandlers,
   AudioRemoteCommandOptions,
   AudioTrack,

@@ -1,4 +1,5 @@
 import { Component, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import {
   LYNX_ELEMENTS,
@@ -36,9 +37,14 @@ export class App {
     // wall at random. The other shortcuts open a tab by their `route` in
     // angular.json, with no code. Registered here, at the root, so it runs
     // wherever the person is when they ask.
-    inject(LynxShortcuts).on('surprise', async () => {
-      const work = await this.#wall.pick();
-      await this.#router.navigateByUrl(`/on-view/work/${work.id}`);
-    });
+    inject(LynxShortcuts)
+      .runs('surprise')
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => void this.#showSurprise());
+  }
+
+  async #showSurprise(): Promise<void> {
+    const work = await this.#wall.pick();
+    await this.#router.navigateByUrl(`/on-view/work/${work.id}`);
   }
 }

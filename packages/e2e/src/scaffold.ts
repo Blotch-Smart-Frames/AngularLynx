@@ -1770,7 +1770,7 @@ const addSignInWithApple = (appDir: string) => {
  * its App Group (#936): only a build shows that the extension's target
  * compiles, is embedded in the app and signs with the App Group and no team
  * on the Simulator. share-target.yaml then shares a link to the app from the
- * share sheet and checks LynxShareTarget.onShare() receives it (#986).
+ * share sheet and checks LynxShareTarget.shares emits it (#986).
  * compile-features.ts builds the shells without it, as most apps get them.
  */
 const addShareTarget = (appDir: string) => {

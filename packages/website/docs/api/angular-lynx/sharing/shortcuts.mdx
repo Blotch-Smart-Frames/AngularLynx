@@ -22,11 +22,16 @@ List the shortcuts in the `build` target's `shortcuts` option:
 ## Usage
 
 ```typescript
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+
 export class Feed {
   readonly posts = resource({ loader: loadPosts });
 
   constructor() {
-    inject(LynxShortcuts).on('refresh', () => this.posts.reload());
+    inject(LynxShortcuts)
+      .runs('refresh')
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.posts.reload());
   }
 }
 ```
@@ -49,26 +54,22 @@ class LynxShortcuts {}
 
 The phone brings the app to the front, starting it if it has to, and then the shortcut arrives here.
 
-- **A shortcut with a `route`** makes the router navigate to it, and then its handlers are called. That needs [`provideRouter()`](/api/angular-lynx/routing/) from `@blotch/angular-lynx`.
+- **A shortcut with a `route`** makes the router navigate to it, and then [`runs()`](#lynxshortcutsruns) emits it. That needs [`provideRouter()`](/api/angular-lynx/routing/) from `@blotch/angular-lynx`.
 - **A route needs no code:** `provideRouter()` creates the service as the app starts.
 
-### `LynxShortcuts.on()`
+### `LynxShortcuts.runs()`
 
 ```typescript
-on(
-  id: string,
-  handler: LynxShortcutHandler,
-  options?: { readonly injector?: Injector },
-): () => void;
+runs(id: string): Observable<LynxShortcut>;
 ```
 
-Calls `handler` each time the person runs the shortcut `id`, the `id` it has in angular.json.
+Emits each time the person runs the shortcut `id`, the `id` it has in angular.json.
 
-- **Every handler registered for the ID is called,** in the order they were registered.
-- **A handler that throws** is reported to Angular's `ErrorHandler`, and the others are still called.
-- **A shortcut nothing handled waits.** One that ran before any handler was registered for its ID is kept for the first handler registered for it. That handler is called once the code that registered it has finished. It's how the shortcut that started the app reaches a component created later, such as the screen its `route` leads to.
-- **The handler goes with its injection context.** Called from one, such as a constructor, the handler is removed when the component or service is destroyed. Pass `injector` to tie it to another. Outside one, it stays until it's removed.
-- **Returns** a function that removes the handler.
+- **Every subscriber for the ID gets it,** in the order they subscribed.
+- **A shortcut nothing heard waits.** One that ran before anything subscribed for its ID is kept for the first subscriber for it, which gets it once the code that subscribed has finished. It's how the shortcut that started the app reaches a component created later, such as the screen its `route` leads to.
+- **End the subscription with `takeUntilDestroyed()`**, as for any `Observable`. It never errors, and completes when the app is destroyed.
+
+**`on(id, handler, options?)` is deprecated.** It calls `handler` each time the shortcut runs until the function it returns is called, or the component, service or `options.injector` it was tied to is destroyed. Subscribe to `runs(id)` instead.
 
 ### `LynxShortcut`
 
@@ -77,8 +78,6 @@ type LynxShortcut = {
   readonly id: string;
   readonly route?: string;
 };
-
-type LynxShortcutHandler = (shortcut: LynxShortcut) => void;
 ```
 
 | Field   | Description                                                                          |
@@ -90,13 +89,13 @@ type LynxShortcutHandler = (shortcut: LynxShortcut) => void;
 
 Each entry of the `build` target's `shortcuts` in angular.json:
 
-| Field     | Type       | Description                                                                                                                                           |
-| --------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`      | `string`   | Required. What `on()` knows it by. Letters, digits, hyphens and underscores, starting with a letter. Two IDs can't differ only by `-`/`_` or capitals |
-| `title`   | `string`   | Required. The name the phone lists it under                                                                                                           |
-| `phrases` | `string[]` | What the person says to Siri. Each must contain `{appName}`, and no two shortcuts can share one. Defaults to `["<title> in {appName}"]`. iOS only     |
-| `route`   | `string`   | The path the router navigates to, starting with `/`                                                                                                   |
-| `symbol`  | `string`   | The SF Symbol iOS draws beside it, such as `arrow.clockwise`. iOS only: Android draws the app's icon                                                  |
+| Field     | Type       | Description                                                                                                                                             |
+| --------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`      | `string`   | Required. What `runs()` knows it by. Letters, digits, hyphens and underscores, starting with a letter. Two IDs can't differ only by `-`/`_` or capitals |
+| `title`   | `string`   | Required. The name the phone lists it under                                                                                                             |
+| `phrases` | `string[]` | What the person says to Siri. Each must contain `{appName}`, and no two shortcuts can share one. Defaults to `["<title> in {appName}"]`. iOS only       |
+| `route`   | `string`   | The path the router navigates to, starting with `/`                                                                                                     |
+| `symbol`  | `string`   | The SF Symbol iOS draws beside it, such as `arrow.clockwise`. iOS only: Android draws the app's icon                                                    |
 
 iOS takes up to 10 shortcuts from an app.
 

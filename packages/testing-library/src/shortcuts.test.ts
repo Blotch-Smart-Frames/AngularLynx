@@ -6,6 +6,7 @@
  */
 
 import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterOutlet } from '@angular/router';
 import {
   LYNX_ELEMENTS,
@@ -32,9 +33,10 @@ class Feed {
   readonly refreshes = signal(0);
 
   constructor() {
-    inject(LynxShortcuts).on('refresh', () =>
-      this.refreshes.update((count) => count + 1),
-    );
+    inject(LynxShortcuts)
+      .runs('refresh')
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.refreshes.update((count) => count + 1));
   }
 }
 

@@ -6,6 +6,7 @@
  */
 
 import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   LYNX_ELEMENTS,
   LynxShareTarget,
@@ -39,9 +40,9 @@ class Inbox {
   readonly shares = signal<readonly ReceivedShare[]>([]);
 
   constructor() {
-    inject(LynxShareTarget).onShare((share) =>
-      this.shares.update((shares) => [...shares, share]),
-    );
+    inject(LynxShareTarget)
+      .shares.pipe(takeUntilDestroyed())
+      .subscribe((share) => this.shares.update((shares) => [...shares, share]));
   }
 }
 

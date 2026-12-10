@@ -340,8 +340,8 @@ export const setHeading = (heading: number | EmittedHeading): void => {
 };
 
 /**
- * Shakes the phone, as the person does, so the app's `LynxMotion.onShake()`
- * handlers run. The shells hear a shake themselves, so it arrives as one
+ * Shakes the phone, as the person does, so the app's `LynxMotion.shakes`
+ * emits. The shells hear a shake themselves, so it arrives as one
  * event, not as accelerometer samples. Nothing happens while nothing listens.
  *
  * @example

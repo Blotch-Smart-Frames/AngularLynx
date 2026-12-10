@@ -609,6 +609,64 @@ describe('LynxMotion', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  describe('shakes', () => {
+    it('emits the shakes the shell tags for each subscription, and stops listening as each ends', async () => {
+      const shell = stubShell();
+      const { motion } = createMotion();
+      const first = vi.fn();
+      const second = vi.fn();
+      const subscription = motion.shakes.subscribe(first);
+      motion.shakes.subscribe(second);
+      await settle();
+      const [firstId, secondId] = shell.ids('shake');
+
+      shell.send({ shake: [firstId, 100, secondId, 100] });
+      expect(first).toHaveBeenCalledOnce();
+      expect(second).toHaveBeenCalledOnce();
+
+      subscription.unsubscribe();
+      await settle();
+      expect(shell.module.removeWatch).toHaveBeenCalledWith(firstId);
+      shell.send({ shake: [firstId, 900, secondId, 900] });
+      expect(first).toHaveBeenCalledOnce();
+      expect(second).toHaveBeenCalledTimes(2);
+    });
+
+    it('completes its subscribers when the app is destroyed, and completes a late one at once', async () => {
+      const shell = stubShell();
+      const { motion, injector } = createMotion();
+      const complete = vi.fn();
+      motion.shakes.subscribe({ complete });
+      await settle();
+
+      (injector as unknown as { destroy(): void }).destroy();
+      expect(complete).toHaveBeenCalledOnce();
+
+      const late = vi.fn();
+      motion.shakes.subscribe({ complete: late });
+      expect(late).toHaveBeenCalledOnce();
+      await settle();
+      // Only the first subscription reached the shell.
+      expect(shell.module.addWatch).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('removes a shake handler once however it is removed', async () => {
+    const shell = stubShell();
+    const { motion, injector } = createMotion();
+    const child: EnvironmentInjector = createEnvironmentInjector(
+      [],
+      injector as EnvironmentInjector,
+    );
+    const stop = motion.onShake(vi.fn(), { injector: child });
+    await settle();
+    child.destroy();
+    stop();
+    await settle();
+
+    expect(shell.module.removeWatch).toHaveBeenCalledOnce();
+  });
+
   it('reports the sensors the shell has', async () => {
     stubShell({ acceleration: true, rotation: false, heading: true });
     await expect(createMotion().motion.availability()).resolves.toEqual({

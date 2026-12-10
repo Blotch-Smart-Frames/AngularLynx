@@ -140,7 +140,7 @@ async signIn(): Promise<string | null> {
 
 ## Open links outside the app
 
-Lynx has no `<a href>`, `window.open` or `location`, so a link can't leave the app by itself. `LynxLinking` hands it to the phone (for links into the app, `getInitialURL()` and `onURL()`, see the deep links section of [routing.md](routing.md)):
+Lynx has no `<a href>`, `window.open` or `location`, so a link can't leave the app by itself. `LynxLinking` hands it to the phone (for links into the app, `getInitialURL()` and `urls`, see the deep links section of [routing.md](routing.md)):
 
 ```typescript
 import { inject } from '@angular/core';
@@ -260,10 +260,11 @@ export(): void {
 
 ## Receive shares from other apps
 
-`LynxShareTarget` puts the app in other apps' share sheets ("Share to …") and hands over what the person shares. It's opt-in: set `"shareTarget": { "mimeTypes": [...] }` in the build target's options (`text/plain`, `text/uri-list`, `image/*`, `video/*`, `application/pdf`, ...). Register the handler somewhere created as the app starts, such as a root service, so the share that starts the app reaches it:
+`LynxShareTarget` puts the app in other apps' share sheets ("Share to …") and hands over what the person shares. It's opt-in: set `"shareTarget": { "mimeTypes": [...] }` in the build target's options (`text/plain`, `text/uri-list`, `image/*`, `video/*`, `application/pdf`, ...). Subscribe to `shares` somewhere created as the app starts, such as a root service, so the share that starts the app reaches it:
 
 ```typescript
 import { Service, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LynxShareTarget, type ReceivedShare } from '@blotch/angular-lynx';
 
 @Service()
@@ -271,21 +272,21 @@ export class Inbox {
   readonly items = signal<readonly ReceivedShare[]>([]);
 
   constructor() {
-    inject(LynxShareTarget).onShare((share) =>
-      this.items.update((items) => [...items, share]),
-    );
+    inject(LynxShareTarget)
+      .shares.pipe(takeUntilDestroyed())
+      .subscribe((share) => this.items.update((items) => [...items, share]));
   }
 }
 
 // A service is made only when something injects it: the root component
-// injects Inbox, so the handler is there as the app starts.
+// injects Inbox, so it subscribes as the app starts.
 export class App {
   readonly #inbox = inject(Inbox);
 }
 ```
 
 - **`ReceivedShare`** is `{ files, title?, text?, url? }`, a `ShareData` with each file `{ blob, name, type, size }`, so `file.blob` goes as a request body (with its `type` as the `Content-Type`; `FormData` bodies throw) or on to `LynxShare` as it is.
-- **Every handler registered when a share arrives gets it**, so handlers registered as the service starts all get the share that started the app. A share that arrives while none is registered waits for the first one alone, called after the registering code finishes. `onShare()` returns a remover, a handler registered in an injection context goes with it, and an async handler's rejection goes to `ErrorHandler`.
+- **Every subscriber there is when a share arrives gets it**, so subscribers that subscribe as the service starts all get the share that started the app. A share that arrives while nothing is subscribed waits for the first subscriber alone, which gets it after the subscribing code finishes. `shares` never errors, and completes when the app is destroyed. (`onShare(handler, options?)` is deprecated.)
 - **iOS** runs a Share Extension, which can't run Angular: it copies the share to the app's App Group (`group.<appId>`) and opens the app. App Groups need `ios.teamId` with a paid team; the Simulator needs none. iOS lists apps by kind (text, link, image, video, file), so a non-media type such as `application/pdf` offers the app for any file, and the extension drops the files of other types.
 - **Android** gets intent filters. It shares a link as text: a share whose text is one link with `://` arrives as `url` when the app takes `text/uri-list` (`mimeTypes` lists it, `text/*` or `*/*`); a `mailto:` or `tel:` link stays text, so it arrives only when the app takes `text/plain`. An app that takes `text/plain` but not `text/uri-list` gets a link as `text`, on iOS too.
 - **20 MiB of files per share at most**: the bytes cross as base64, and a file that doesn't fit is left out.

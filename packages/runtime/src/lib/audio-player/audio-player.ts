@@ -7,7 +7,9 @@ import {
   type Signal,
   signal,
 } from '@angular/core';
+import { Observable, type Subscriber } from 'rxjs';
 import { callOnBackground } from '../background-call';
+import { completeSubscribers } from '../complete-subscribers';
 import { LynxNativeModule } from '../native-module/native-module';
 import { webPlayerHost } from './web-player';
 
@@ -157,7 +159,24 @@ export type AudioRemoteCommand =
   | 'previous'
   | 'seek';
 
-/** What {@link LynxAudioPlayer.onRemoteCommand} calls for each command. */
+/**
+ * What {@link LynxAudioPlayer.remoteCommands} emits for each command: the
+ * position the person moved the slider to, in seconds, for `seek`, and
+ * nothing for the buttons.
+ */
+export type AudioRemoteCommandEvents = {
+  readonly play: void;
+  readonly pause: void;
+  readonly next: void;
+  readonly previous: void;
+  readonly seek: number;
+};
+
+/**
+ * What {@link LynxAudioPlayer.onRemoteCommand} calls for each command.
+ *
+ * @deprecated Subscribe to {@link LynxAudioPlayer.remoteCommands} instead.
+ */
 export type AudioRemoteCommandHandlers = {
   readonly play: () => void;
   readonly pause: () => void;
@@ -167,7 +186,12 @@ export type AudioRemoteCommandHandlers = {
   readonly seek: (position: number) => void;
 };
 
-/** What {@link LynxAudioPlayer.onRemoteCommand} takes besides its handler. */
+/**
+ * What {@link LynxAudioPlayer.onRemoteCommand} takes besides its handler.
+ *
+ * @deprecated Subscribe to {@link LynxAudioPlayer.remoteCommands} instead,
+ * which needs no injector: end the subscription with `takeUntilDestroyed()`.
+ */
 export type AudioRemoteCommandOptions = {
   /**
    * The injector whose destruction removes the handler, for a call outside
@@ -427,12 +451,17 @@ const ignore = (): void => {};
  * ```
  *
  * ```typescript
+ * import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+ *
  * // Injected in a field: a method has no injection context.
  * readonly player = inject(LynxAudioPlayer);
  *
  * constructor() {
  *   // next and previous show on the lock screen only while taken.
- *   this.player.onRemoteCommand('next', () => this.playEpisode(this.index() + 1));
+ *   this.player
+ *     .remoteCommands('next')
+ *     .pipe(takeUntilDestroyed())
+ *     .subscribe(() => this.playEpisode(this.index() + 1));
  * }
  *
  * async playEpisode(index: number) {
@@ -489,6 +518,11 @@ export class LynxAudioPlayer {
     { run: (position: number) => void }[]
   >(REMOTE_COMMANDS.map((command) => [command, []]));
 
+  /** The subscriptions to {@link remoteCommands}, which complete with the app. */
+  readonly #subscribers = new Set<Subscriber<unknown>>();
+  /** The app is gone: a new subscription completes at once. */
+  #destroyed = false;
+
   /** The commands the host was last told the app takes, joined. */
   #taken = '';
   #syncQueued = false;
@@ -504,6 +538,12 @@ export class LynxAudioPlayer {
         ),
         remote,
       );
+    // The buttons go back to the player as each subscription ends, which
+    // tells the host the app no longer takes them.
+    inject(DestroyRef).onDestroy(() => {
+      this.#destroyed = true;
+      completeSubscribers(this.#subscribers, this.#errorHandler);
+    });
   }
 
   /**
@@ -608,6 +648,65 @@ export class LynxAudioPlayer {
 
   /**
    * Takes one of the buttons outside the app (see
+   * {@link AudioRemoteCommand}): while something is subscribed, the button
+   * emits here instead of acting on the player. Without a subscriber,
+   * `play`, `pause` and `seek` act on the player, and `next` and `previous`
+   * don't show, so subscribe to those for a playlist. `seek` emits the
+   * position the person moved the slider to, in seconds.
+   *
+   * With two subscribers for the same command, the newer one takes it until
+   * its subscription ends, as a screen pushed over another takes the
+   * buttons from it: the lock screen has one of each.
+   *
+   * It never errors, and completes when the app is destroyed. Subscribe
+   * with `takeUntilDestroyed()`, as for any `Observable`, so a component's
+   * subscription ends with it.
+   *
+   * @throws TypeError - When `command` isn't one of the
+   * {@link AudioRemoteCommand}s.
+   *
+   * @usageNotes
+   * ```typescript
+   * constructor() {
+   *   const player = inject(LynxAudioPlayer);
+   *   player
+   *     .remoteCommands('next')
+   *     .pipe(takeUntilDestroyed())
+   *     .subscribe(() => this.skip(1));
+   *   player
+   *     .remoteCommands('previous')
+   *     .pipe(takeUntilDestroyed())
+   *     .subscribe(() => this.skip(-1));
+   * }
+   * ```
+   */
+  remoteCommands<C extends AudioRemoteCommand>(
+    command: C,
+  ): Observable<AudioRemoteCommandEvents[C]> {
+    checkCommand(command);
+    return new Observable<AudioRemoteCommandEvents[C]>((subscriber) => {
+      // The service is destroyed with the app: there's nothing left to take.
+      if (this.#destroyed) {
+        subscriber.complete();
+        return;
+      }
+      this.#subscribers.add(subscriber as Subscriber<unknown>);
+      const remove = this.#add(command, (position) =>
+        subscriber.next(
+          (command === 'seek'
+            ? position
+            : undefined) as AudioRemoteCommandEvents[C],
+        ),
+      );
+      return () => {
+        this.#subscribers.delete(subscriber as Subscriber<unknown>);
+        remove();
+      };
+    });
+  }
+
+  /**
+   * Takes one of the buttons outside the app (see
    * {@link AudioRemoteCommand}): while a handler has it, the button calls
    * the handler instead of acting on the player. Without one, `play`,
    * `pause` and `seek` act on the player, and `next` and `previous` don't
@@ -625,39 +724,46 @@ export class LynxAudioPlayer {
    *   player.onRemoteCommand('previous', () => this.skip(-1));
    * }
    * ```
+   *
+   * @deprecated Subscribe to {@link remoteCommands} instead, and end the
+   * subscription with `takeUntilDestroyed()`, as for any `Observable`.
    */
   onRemoteCommand<C extends AudioRemoteCommand>(
     command: C,
     handler: AudioRemoteCommandHandlers[C],
     options: AudioRemoteCommandOptions = {},
   ): () => void {
-    if (!REMOTE_COMMANDS.includes(command)) {
-      throw new TypeError(
-        `${String(command)} isn't a remote command. Use one of ${REMOTE_COMMANDS.join(', ')}.`,
-      );
-    }
-    const handlers = this.#handlers.get(command)!;
-    // An entry of its own, so adding the same function twice takes two
-    // removals, as two components each adding it expect.
-    const entry = {
-      run: (position: number) =>
-        (handler as (position: number) => void)(position),
-    };
-    handlers.push(entry);
-    this.#syncCommands();
-    let removed = false;
-    const remove = () => {
-      if (removed) return;
-      removed = true;
-      handlers.splice(handlers.indexOf(entry), 1);
-      this.#syncCommands();
-    };
+    checkCommand(command);
+    const remove = this.#add(command, (position) =>
+      (handler as (position: number) => void)(position),
+    );
     const unregister = (
       options.injector?.get(DestroyRef) ?? currentDestroyRef()
     )?.onDestroy(remove);
     return () => {
       unregister?.();
       remove();
+    };
+  }
+
+  /**
+   * Takes `command` for `run`, the newest to take it, and tells the host.
+   * Returns a function that gives it back, which does nothing the second
+   * time.
+   */
+  #add(command: AudioRemoteCommand, run: (position: number) => void) {
+    const handlers = this.#handlers.get(command)!;
+    // An entry of its own, so adding the same function twice takes two
+    // removals, as two components each adding it expect.
+    const entry = { run };
+    handlers.push(entry);
+    this.#syncCommands();
+    let removed = false;
+    return () => {
+      if (removed) return;
+      removed = true;
+      handlers.splice(handlers.indexOf(entry), 1);
+      this.#syncCommands();
     };
   }
 
@@ -713,6 +819,17 @@ export class LynxAudioPlayer {
     else if (command === 'seek') this.seek(position);
   }
 }
+
+/**
+ * Throws a `TypeError` for a command that isn't one of the remote commands.
+ */
+const checkCommand = (command: AudioRemoteCommand): void => {
+  if (!REMOTE_COMMANDS.includes(command)) {
+    throw new TypeError(
+      `${String(command)} isn't a remote command. Use one of ${REMOTE_COMMANDS.join(', ')}.`,
+    );
+  }
+};
 
 /**
  * Checks a track and copies it, without the fields it leaves out, so the

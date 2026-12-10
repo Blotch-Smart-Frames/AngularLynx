@@ -27,6 +27,7 @@ See [Turn on device features](/guide/native-apps/device-features) for every sett
 
 ```typescript
 import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LYNX_ELEMENTS, LynxMotion } from '@blotch/angular-lynx';
 import { Drafts } from './drafts';
 
@@ -47,11 +48,14 @@ export class Level {
   protected readonly tilt = signal(0);
 
   constructor() {
-    // Called from the constructor, both stop when the component is destroyed.
+    // Called from the constructor, the watch stops when the component is
+    // destroyed, and takeUntilDestroyed() ends the shakes with it too.
     this.#motion.watchOrientation({ interval: 50 }, ({ gamma }) =>
       this.tilt.set(gamma),
     );
-    this.#motion.onShake(() => this.#drafts.undo());
+    this.#motion.shakes
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.#drafts.undo());
   }
 }
 ```
@@ -84,12 +88,13 @@ class LynxMotion {
     options: LynxMotionOptions,
     handler: (sample: LynxHeading) => void,
   ): () => void;
-  onShake(handler: () => void, options?: LynxShakeOptions): () => void;
+  readonly shakes: Observable<void>;
   availability(): Promise<LynxMotionAvailability>;
+  /** @deprecated Subscribe to `shakes`. */
+  onShake(handler: () => void, options?: LynxShakeOptions): () => void;
 }
 
 type LynxMotionOptions = { interval?: number; injector?: Injector };
-type LynxShakeOptions = { injector?: Injector };
 ```
 
 Each `watch` method calls `handler` with a sample about every `interval` milliseconds, until the function it returns is called. It takes the options or leaves them out (`watchHeading(handler)`).
@@ -177,15 +182,17 @@ type LynxHeading = {
 
 iOS reports a new heading each time it turns by a degree, so a phone held still sends none. The last heading still arrives: one that came too soon after the reading before it reaches the watch an `interval` later.
 
-### `onShake()`
+### `shakes`
 
-Calls `handler` each time the person shakes the phone, until the function it returns is called or the caller is destroyed.
+Emits each time the person shakes the phone. End the subscription with `takeUntilDestroyed()`, as for any `Observable`. It never errors, and completes when the app is destroyed.
 
-The shells hear shakes from the accelerometer themselves. So listening costs the thread Angular runs on nothing until one comes.
+The shells hear shakes from the accelerometer themselves. So a subscription costs the thread Angular runs on nothing until one comes.
 
 - **A shake** is a sharp, repeated movement for a quarter of a second or more: three quarters of the samples of half a second past 13 m/s². Walking or putting the phone down isn't one.
 - **A long shake** is heard again every three quarters of a second.
-- **A shake goes to the handlers listening when the phone heard it.** A handler that starts after a shake, while it's on its way to the app, doesn't get it. The system clock changing doesn't affect which handlers get it.
+- **A shake goes to the subscribers there were when the phone heard it.** One that subscribes after a shake, while it's on its way to the app, doesn't get it. The system clock changing doesn't affect which subscribers get it.
+
+**`onShake(handler, options?)` is deprecated.** It calls `handler` for each shake until the function it returns is called, or the component, service or `options.injector` it was tied to is destroyed. Subscribe to `shakes` instead.
 
 ### `availability()`
 

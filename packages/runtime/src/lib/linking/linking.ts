@@ -5,7 +5,9 @@ import {
   Injectable,
   Injector,
 } from '@angular/core';
+import { Observable, type Subscriber } from 'rxjs';
 import { callOnBackground } from '../background-call';
+import { completeSubscribers } from '../complete-subscribers';
 import { LynxNativeModule } from '../native-module/native-module';
 import type { PlatformType } from '../system-info/system-info';
 
@@ -29,7 +31,11 @@ const LINK_EVENT = 'angularLynxURL';
  */
 const INITIAL_URL_PROP = 'initialURL';
 
-/** What a handler registered with {@link LynxLinking.onURL} is called with. */
+/**
+ * What a handler registered with {@link LynxLinking.onURL} is called with.
+ *
+ * @deprecated Subscribe to {@link LynxLinking.urls} instead.
+ */
 export type LynxLinkHandler = (url: string) => void;
 
 /** What the shell's `takeURLs` calls back with. */
@@ -281,7 +287,7 @@ const untilBack = (window: BrowserWindow, tab: BrowserTab): Promise<void> =>
  * to the link's route (`/orders/42`) by itself, at launch and while the app
  * is open; `provideDeepLinkRoute()` changes where a link leads. For the URL
  * itself, {@link getInitialURL} returns the link that started the app, and
- * {@link onURL} hears the links that arrive while it's open.
+ * {@link urls} emits the links that arrive while it's open.
  *
  * @usageNotes
  * ```typescript
@@ -291,13 +297,23 @@ const untilBack = (window: BrowserWindow, tab: BrowserTab): Promise<void> =>
  * await linking.openURL('mailto:support@example.com');
  * await linking.openAppSettings();
  *
- * linking.onURL((url) => console.log('Opened with', url));
+ * linking.urls
+ *   .pipe(takeUntilDestroyed())
+ *   .subscribe((url) => console.log('Opened with', url));
  * ```
  */
 @Injectable({ providedIn: 'root' })
 export class LynxLinking {
   readonly #injector = inject(Injector);
   readonly #handlers = new Set<LynxLinkHandler>();
+  /** The subscriptions to {@link urls}, which complete with the app. */
+  readonly #subscribers = new Set<Subscriber<string>>();
+  /**
+   * The ErrorHandler, read with the first subscriber rather than as the
+   * service is made: an app's ErrorHandler may inject the Router, whose
+   * setup makes this service, and the destroyed injector can't be read.
+   */
+  #errorHandler?: ErrorHandler;
   #listening = false;
   /**
    * Set once the injector that made the service is destroyed, such as when
@@ -309,9 +325,43 @@ export class LynxLinking {
   #destroyed = false;
   readonly #destroyRef = inject(DestroyRef);
 
+  /**
+   * The links that open the app while it's running, whether it's on screen
+   * or in the background, as React Native's `url` event hears them: each
+   * whole URL, such as `myapp://orders/42?tab=items`. The link that started
+   * the app isn't one of them: read it with {@link getInitialURL}.
+   *
+   * The service starts hearing links with the first subscriber. Links that
+   * arrived before then, while the app was still starting, wait in the shell
+   * for it.
+   *
+   * It never errors, and completes when the app is destroyed. Subscribe
+   * with `takeUntilDestroyed()`, as for any `Observable`, so a component's
+   * subscription ends with it.
+   */
+  readonly urls: Observable<string> = new Observable<string>((subscriber) => {
+    if (this.#destroyed) {
+      subscriber.complete();
+      return;
+    }
+    this.#errorHandler ??= this.#injector.get(ErrorHandler);
+    this.#subscribers.add(subscriber);
+    // A function of its own for each subscription, so the same observer
+    // subscribed twice hears each link twice, until both end.
+    const remove = this.#add((url) => subscriber.next(url));
+    return () => {
+      this.#subscribers.delete(subscriber);
+      remove();
+    };
+  });
+
   constructor() {
     this.#destroyRef.onDestroy(() => {
       this.#destroyed = true;
+      // Read with the first subscriber, so it's there when one is.
+      if (this.#errorHandler) {
+        completeSubscribers(this.#subscribers, this.#errorHandler);
+      }
     });
   }
 
@@ -351,19 +401,17 @@ export class LynxLinking {
    * @param handler - Called with the whole URL, such as
    *   `myapp://orders/42?tab=items`.
    * @returns A function that removes the handler.
+   * @deprecated Subscribe to {@link urls} instead, and end the subscription
+   * with `takeUntilDestroyed()`, as for any `Observable`.
    */
   onURL(
     handler: LynxLinkHandler,
     options?: { readonly injector?: Injector },
   ): () => void {
-    this.#handlers.add(handler);
-    const drop = () => {
-      this.#handlers.delete(handler);
-    };
+    const drop = this.#add(handler);
     const unregister = (
       options?.injector?.get(DestroyRef) ?? currentDestroyRef()
     )?.onDestroy(drop);
-    this.#listen();
     // Removed by hand, the handler also leaves the DestroyRef, which would
     // otherwise keep it, and what it holds, until a long-lived injector
     // goes. Angular's unregister ignores a callback that's already gone, so
@@ -371,6 +419,18 @@ export class LynxLinking {
     return () => {
       unregister?.();
       drop();
+    };
+  }
+
+  /**
+   * Adds `handler` for the links that arrive, and starts hearing them.
+   * Returns a function that removes it.
+   */
+  #add(handler: LynxLinkHandler): () => void {
+    this.#handlers.add(handler);
+    this.#listen();
+    return () => {
+      this.#handlers.delete(handler);
     };
   }
 

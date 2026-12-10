@@ -8,6 +8,7 @@ import {
   inject,
   provideZonelessChangeDetection,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TestBed } from '@angular/core/testing';
 import {
   BrowserTestingModule,
@@ -629,5 +630,98 @@ describe('LynxShareTarget', () => {
     await settle();
 
     expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  describe('shares', () => {
+    it('emits the share that started the app to every subscriber there is as it starts', async () => {
+      waiting.push({ url: 'https://example.com/a', files: [] });
+      stubHost();
+      const target = start();
+      const first = vi.fn();
+      const second = vi.fn();
+      target.shares.subscribe(first);
+      target.shares.subscribe(second);
+      await settle();
+
+      expect(first.mock.calls).toEqual([
+        [{ files: [], url: 'https://example.com/a' }],
+      ]);
+      expect(second).toHaveBeenCalledTimes(1);
+    });
+
+    it('emits each share to every subscriber until its subscription ends', async () => {
+      stubHost();
+      const target = start();
+      const first = vi.fn();
+      const second = vi.fn();
+      const subscription = target.shares.subscribe(first);
+      target.shares.subscribe(second);
+      await settle();
+
+      await share({ text: 'one', files: [] });
+      subscription.unsubscribe();
+      await share({ text: 'two', files: [] });
+
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(second).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps a backlog that came before any subscriber for the first one, once the code subscribing has finished', async () => {
+      waiting.push({ text: 'one', files: [] }, { text: 'two', files: [] });
+      take.mockImplementation((done: (result: object) => void) =>
+        done({ shares: waiting.splice(0, 1), more: waiting.length > 0 }),
+      );
+      stubHost();
+      const target = start();
+      await settle();
+
+      const first = vi.fn();
+      const later = vi.fn();
+      target.shares.subscribe(first);
+      target.shares.subscribe(later);
+      expect(first).not.toHaveBeenCalled();
+      await settle();
+
+      expect(first.mock.calls.map(([received]) => received.text)).toEqual([
+        'one',
+        'two',
+      ]);
+      expect(later).not.toHaveBeenCalled();
+    });
+
+    it('ends a subscription made in a component with takeUntilDestroyed()', async () => {
+      stubHost();
+      const received = vi.fn();
+      @Component({ template: '' })
+      class Inbox {
+        constructor() {
+          inject(LynxShareTarget)
+            .shares.pipe(takeUntilDestroyed())
+            .subscribe(received);
+        }
+      }
+      start();
+      const fixture = TestBed.createComponent(Inbox);
+      await settle();
+      await share({ text: 'one', files: [] });
+      fixture.destroy();
+      await share({ text: 'two', files: [] });
+
+      expect(received).toHaveBeenCalledTimes(1);
+    });
+
+    it('completes its subscribers when the app is destroyed, and completes a late one at once', async () => {
+      stubHost();
+      const target = start();
+      const complete = vi.fn();
+      target.shares.subscribe({ complete });
+
+      TestBed.resetTestingModule();
+      expect(complete).toHaveBeenCalledTimes(1);
+
+      const late = vi.fn();
+      target.shares.subscribe({ complete: late });
+      expect(late).toHaveBeenCalledTimes(1);
+    });
   });
 });

@@ -434,15 +434,9 @@ export class NotificationTaps {
       this.#subscribers.add(subscriber);
       if (this.#unhandled) {
         // After the caller has finished: a constructor that subscribes
-        // first hasn't yet set the fields its subscriber reads. Taken only
-        // by a subscriber still there then, so one that unsubscribed before
-        // its turn leaves the tap for the next.
-        queueMicrotask(() => {
-          const tap = this.#unhandled;
-          if (!tap || !this.#subscribers.has(subscriber)) return;
-          this.#unhandled = undefined;
-          subscriber.next(tap);
-        });
+        // first hasn't yet set the fields its subscriber reads. A newer tap
+        // handed over before then hands this one over first (#run).
+        queueMicrotask(() => this.#replay());
       }
       return () => this.#subscribers.delete(subscriber);
     },
@@ -469,21 +463,39 @@ export class NotificationTaps {
     inject(DestroyRef).onDestroy(() => {
       this.#destroyed = true;
       this.#unhandled = undefined;
-      // As a component's outputs do when it's destroyed: subscribers that
-      // didn't end with their own DestroyRef end with the app.
-      for (const subscriber of Array.from(this.#subscribers)) {
-        subscriber.complete();
-      }
       /**
        * Called after either outcome: the main thread's relay keeps the
        * listener before it sends addListener, so it's let go even when
-       * that failed.
+       * that failed. Arranged before the subscribers complete, which runs
+       * their own teardowns.
        */
       const remove = () => emitter?.removeListener(TAP_EVENT, listener);
       void added.then(remove, remove).catch(() => {
         // Without a background thread there's nothing to take off.
       });
+      // As a component's outputs do when it's destroyed: subscribers that
+      // didn't end with their own DestroyRef end with the app. One whose
+      // teardown throws mustn't keep the others open.
+      for (const subscriber of Array.from(this.#subscribers)) {
+        try {
+          subscriber.complete();
+        } catch (error) {
+          this.#errorHandler.handleError(error);
+        }
+      }
     });
+  }
+
+  /**
+   * Hands the tap waiting for a subscriber to the first one still there,
+   * so one that unsubscribed before its turn leaves the tap for the next.
+   */
+  #replay(): void {
+    const tap = this.#unhandled;
+    const first = this.#subscribers.values().next().value;
+    if (!tap || !first) return;
+    this.#unhandled = undefined;
+    first.next(tap);
   }
 
   /**
@@ -525,6 +537,9 @@ export class NotificationTaps {
       this.#unhandled = tap;
       return;
     }
+    // A subscriber that came while this tap navigated hasn't had the one
+    // waiting before it yet: that one goes first, so the newest is last.
+    this.#replay();
     // The subscribers as the tap is handed over: one that subscribes as
     // another is called waits for the next tap, and one that unsubscribes
     // before its turn is skipped. A subscriber that throws doesn't keep the
@@ -571,6 +586,8 @@ export class NotificationTaps {
  * ```
  *
  * ```typescript
+ * import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+ *
  * export class Timer {
  *   readonly #notifications = inject(LynxNotifications);
  *   readonly opened = signal<string | undefined>(undefined);

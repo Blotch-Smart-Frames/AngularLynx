@@ -928,6 +928,46 @@ describe('NotificationTaps, as review found it', () => {
     expect(navigate.mock.calls).toEqual([['/a']]);
   });
 
+  it('hands the waiting tap over before a newer one whose navigation finished as the first subscriber came', async () => {
+    waiting.push({ id: 'a' });
+    stubHost();
+    let finish!: () => void;
+    const notifications = create({
+      provide: NOTIFICATION_NAVIGATE,
+      useValue: () => new Promise<void>((resolve) => (finish = resolve)),
+    });
+    await settle();
+    await tap({ id: 'b', route: '/b' });
+    const handler = vi.fn();
+    finish();
+    notifications.taps.subscribe(handler);
+    await settle();
+    expect(handler.mock.calls.map(([t]) => t.id)).toEqual(['a', 'b']);
+  });
+
+  it('completes every subscriber and lets go of the listener when a teardown throws', async () => {
+    const removeListener = vi.fn();
+    stubHost({
+      emitter: { addListener: () => {}, removeListener },
+    });
+    const notifications = create();
+    await settle();
+    const error = new Error('teardown');
+    const first = notifications.taps.subscribe();
+    first.add(() => {
+      throw error;
+    });
+    const second = vi.fn();
+    notifications.taps.subscribe({ complete: second });
+    TestBed.resetTestingModule();
+    await settle();
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(handleError).toHaveBeenCalledWith(
+      expect.objectContaining({ errors: [error] }),
+    );
+    expect(removeListener).toHaveBeenCalledTimes(1);
+  });
+
   it('takes the listener off even when adding it failed', async () => {
     const removeListener = vi.fn();
     stubHost({

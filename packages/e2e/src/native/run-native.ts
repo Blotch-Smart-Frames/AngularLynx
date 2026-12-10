@@ -5,11 +5,12 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs';
+import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { CheckError, check, run, step } from '../process.ts';
+import { CheckError, check, exitWhenDone, run, step } from '../process.ts';
 import { HTTP_DATA, serveStatic } from '../static-server.ts';
 import { runOnAndroidEmulator } from './android.ts';
 import { prepareIos, runOnIosSimulator } from './ios.ts';
@@ -211,7 +212,25 @@ const startServers = async (
       }),
     );
   }
-  return () => servers.forEach((server) => server.close());
+  // Every connection, so stopping the servers ends them as well. close()
+  // alone waits for the ones still open: a WebSocket, which the server no
+  // longer counts once upgraded, or a file still streaming to an app that
+  // stopped reading it. Either would keep Node running after the run.
+  const sockets = new Set<Socket>();
+  for (const server of servers) {
+    server.on('connection', (socket) => {
+      sockets.add(socket);
+      socket.once('close', () => sockets.delete(socket));
+    });
+  }
+  return () => {
+    for (const server of servers) {
+      server.close();
+    }
+    for (const socket of sockets) {
+      socket.destroy();
+    }
+  };
 };
 
 const HOST_NAMES = {
@@ -423,6 +442,9 @@ if (import.meta.main) {
         port: Number(values.port),
         shard: shard || undefined,
       });
+      // A minute for anything still closing, then the run ends: something
+      // left open once kept a passing run going until CI's limit failed it.
+      exitWhenDone(0, 60_000);
     }
   } catch (error) {
     console.error(

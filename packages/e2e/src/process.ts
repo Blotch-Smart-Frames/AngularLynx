@@ -93,6 +93,12 @@ const PLAIN_CMD_ARGUMENT = /^[\w@/\\.:=+,-]+$/;
 export const quoteForCmd = (arg: string): string =>
   PLAIN_CMD_ARGUMENT.test(arg) ? arg : `"${arg.replaceAll('"', '""')}"`;
 
+/**
+ * The commands {@link start} started whose output is still open, for
+ * {@link exitWhenDone} to name the ones that kept the run from ending.
+ */
+const running = new Map<ChildProcess, string>();
+
 /** Starts a command without waiting for it, teeing its output to the log. */
 export const start = (
   command: string,
@@ -129,6 +135,10 @@ export const start = (
   };
   child.stdout!.on('data', onData);
   child.stderr!.on('data', onData);
+  running.set(child, display);
+  const forget = () => running.delete(child);
+  child.once('close', forget);
+  child.once('error', forget);
 
   return { child, output: () => output };
 };
@@ -142,7 +152,15 @@ export const stop = (
   child: ChildProcess,
   { killAfterMs }: { killAfterMs?: number } = {},
 ) => {
-  if (child.exitCode !== null || child.pid === undefined) {
+  // A command that has exited can still have a process in its group holding
+  // its output open, which `running` knows by its 'close' not having come
+  // yet: that group still gets the signal, or it outlives the run. The group
+  // keeps the leader's PID while it has a member, so the signal can't reach
+  // another process.
+  if (
+    child.pid === undefined ||
+    (child.exitCode !== null && !running.has(child))
+  ) {
     return;
   }
   try {
@@ -168,6 +186,76 @@ export const stop = (
   } catch {
     // Already gone.
   }
+};
+
+/** How long {@link exitWhenDone} gives a command to end after SIGTERM. */
+const EXIT_KILL_AFTER_MS = 5_000;
+
+/**
+ * Whether a process group still has a member, which signal 0 tests without
+ * sending anything. Only ESRCH means it's gone: EPERM means a member exists
+ * that this process can't signal.
+ */
+const groupExists = (pid: number) => {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+};
+
+/**
+ * Ends the run with `code` once nothing is left for Node to wait on, as it
+ * would by itself, or after `ms` if something still is. Then it says what was
+ * left (Node's own list of what holds it open, and the commands {@link start}
+ * started that are still running), stops those commands and exits anyway: the
+ * run's result is already known. On #1311's run, the iOS Layer 6 printed that
+ * it passed and then sat until the step's 40-minute limit failed it, after a
+ * Maestro session in which the simulator had shut down by itself and been
+ * restarted. Nothing it left was in the log.
+ */
+export const exitWhenDone = (code: number, ms: number) => {
+  process.exitCode = code;
+  setTimeout(() => {
+    const commands = [...running.values()];
+    console.warn(
+      `\n! The run ended ${ms / 1000}s ago, but Node still waits on: ${process.getActiveResourcesInfo().join(', ') || 'nothing it lists'}.${commands.length > 0 ? ` Stopping the commands still running: ${commands.join('; ')}.` : ''} Exiting with code ${code}.`,
+    );
+    // Each command's process group, which stop() signals. On Windows,
+    // taskkill has already forced the tree to end.
+    const groups =
+      process.platform === 'win32'
+        ? []
+        : [...running.keys()].flatMap((child) =>
+            child.pid === undefined ? [] : [child.pid],
+          );
+    for (const child of running.keys()) {
+      stop(child);
+    }
+    // A hung command can ignore SIGTERM, and its detached group would then
+    // outlive the run, as would a process in it that ignores SIGTERM after
+    // the command itself has closed. So it watches the groups, not the
+    // commands, and sends SIGKILL to any left at the deadline: nothing can
+    // send it once Node has exited.
+    const deadline = Date.now() + EXIT_KILL_AFTER_MS;
+    const exitOnceStopped = () => {
+      const left = groups.filter(groupExists);
+      if (left.length > 0 && Date.now() < deadline) {
+        setTimeout(exitOnceStopped, 100);
+        return;
+      }
+      for (const pid of left) {
+        try {
+          process.kill(-pid, 'SIGKILL');
+        } catch {
+          // The group ended in the meantime.
+        }
+      }
+      process.exit(code);
+    };
+    exitOnceStopped();
+  }, ms).unref();
 };
 
 /** Runs a command to completion and returns its exit code and output. */

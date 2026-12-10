@@ -1044,7 +1044,7 @@ export const FLOWS: readonly Flow[] = [
     file: 'globals.yaml',
     seconds: 15,
     description:
-      'has the globals main-thread-globals.d.ts declares and its stand-ins, and no others',
+      "has the globals main-thread-globals.d.ts declares and its stand-ins, and no others, and hands an RxJS subscriber's error to ErrorHandler",
   },
   {
     file: 'recycled-list.yaml',

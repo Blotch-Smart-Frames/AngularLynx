@@ -1,12 +1,22 @@
-import { Component, inject } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ErrorHandler,
+  inject,
+  signal,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { LYNX_ELEMENTS, LynxShare } from '@blotch/angular-lynx';
+import { of } from 'rxjs';
 
 /**
  * The link "Share" sends, which share-target.yaml expects the counter's
  * "Shared" line to show once the app has received it.
  */
 const SHARE_URL = 'https://example.com/e2e-share';
+
+/** The error the page's RxJS subscriber throws, which nothing catches. */
+const UNCAUGHT_MESSAGE = 'E2E error thrown in a subscriber';
 
 /**
  * The web platform's globals to look for on the main thread: the ones
@@ -51,6 +61,7 @@ const CHECKS: Readonly<Record<string, () => string>> = {
   fetch: () => typeof fetch,
   Event: () => typeof Event,
   CustomEvent: () => typeof CustomEvent,
+  ErrorEvent: () => typeof ErrorEvent,
   EventTarget: () => typeof EventTarget,
   EventSource: () => typeof EventSource,
   structuredClone: () => typeof structuredClone,
@@ -116,6 +127,18 @@ const CHECKS: Readonly<Record<string, () => string>> = {
  * gives one. Without the z-index, Android dropped every view after a sticky
  * element in its parent, so neither row drew. It's no taller than the
  * buttons, so the page gets no taller on CI's 320x640 emulator.
+ *
+ * The "Uncaught" line says whether an error an RxJS subscriber throws reached
+ * the app's ErrorHandler (issue #1319). RxJS throws it again from
+ * `setTimeout(handler, undefined)`. Lynx's main-thread setTimeout threw for
+ * that delay, from inside the subscribe() in this constructor, so the page
+ * failed to open; and once a timer's error is thrown, Lynx reports it
+ * natively and fires no `error` event, so Angular's
+ * provideBrowserGlobalErrorListeners(), which `ng add` keeps in the app's
+ * config, heard nothing. The runtime's timers now take the delay and report
+ * their errors to the window. The page takes that one error from
+ * ErrorHandler before LynxErrorHandler would report it to Lynx, so a run that
+ * passes logs no error.
  */
 @Component({
   selector: 'app-globals',
@@ -172,6 +195,9 @@ const CHECKS: Readonly<Record<string, () => string>> = {
         </view>
       </scroll-view>
     </view>
+    <text flatten="false" style="margin-top: 8px;"
+      >Uncaught: {{ uncaught() }}</text
+    >
     <text flatten="false" style="margin-top: 8px;">Globals: {{ present }}</text>
   `,
 })
@@ -179,11 +205,35 @@ export class GlobalsRoute {
   readonly #share = inject(LynxShare);
   /** One row after each sticky element, made as an app's list is. */
   protected readonly stickyRows = [1];
+  /** Who heard of the subscriber's error. */
+  protected readonly uncaught = signal('not reported');
   readonly present = Object.entries(CHECKS)
     .filter(([, check]) => check() !== 'undefined')
     .map(([name]) => name)
     .sort()
     .join(' ');
+
+  constructor() {
+    // Takes the subscriber's error from the app's ErrorHandler, and hands
+    // every other error on as before.
+    const handler = inject(ErrorHandler);
+    const handleError = handler.handleError;
+    const restore = () => {
+      handler.handleError = handleError;
+    };
+    inject(DestroyRef).onDestroy(restore);
+    handler.handleError = (error: unknown) => {
+      if (error instanceof Error && error.message === UNCAUGHT_MESSAGE) {
+        restore();
+        this.uncaught.set('ErrorHandler');
+        return;
+      }
+      handleError.call(handler, error);
+    };
+    of(1).subscribe(() => {
+      throw new Error(UNCAUGHT_MESSAGE);
+    });
+  }
 
   /**
    * Opens the share sheet. How it closes doesn't matter here: the check is

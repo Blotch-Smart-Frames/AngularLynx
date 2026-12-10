@@ -1,3 +1,8 @@
+import {
+  isReportingUncaughtError,
+  reportUnhandledError,
+} from '../uncaught-errors';
+
 /**
  * The listener registry behind the `document` and `window` stand-ins (see
  * global-events.ts): `addEventListener()`, `removeEventListener()` and
@@ -253,11 +258,20 @@ export class GlobalEventTarget {
         }
       } catch (error) {
         // A browser reports a listener's error and runs the next one. The
-        // error is thrown again outside the dispatch, so it reaches Lynx's
-        // error reporting as an uncaught one does.
-        queueMicrotask(() => {
-          throw error;
-        });
+        // error is thrown again outside the dispatch, so it's reported as an
+        // uncaught one is (uncaught-errors.ts). One thrown by a listener of
+        // the window's `error` event, such as an ErrorHandler that throws,
+        // is reported without another event, as a browser does: thrown
+        // again, it would come back to the same listener forever.
+        if (isReportingUncaughtError()) {
+          reportUnhandledError(
+            error instanceof Error ? error : new Error(String(error)),
+          );
+        } else {
+          queueMicrotask(() => {
+            throw error;
+          });
+        }
       }
       if (state.stoppedImmediately) break;
     }

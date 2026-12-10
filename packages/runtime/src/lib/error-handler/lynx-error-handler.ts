@@ -3,15 +3,7 @@ import {
   type ErrorHandler,
   Injectable,
 } from '@angular/core';
-
-/**
- * Keep the on-device debug string up-to-date. There is no console on device,
- * so components surface this global via a `<text>` element.
- */
-const recordLastError = (err: Error): void => {
-  (globalThis as any).__lynxLastError =
-    `${err.name}: ${err.message}\n${err.stack ?? ''}`;
-};
+import { recordLastError, reportUnhandledError } from '../uncaught-errors';
 
 /**
  * Angular ErrorHandler that routes errors to the native Lynx error reporting API.
@@ -22,13 +14,13 @@ const recordLastError = (err: Error): void => {
 @Injectable()
 export class LynxErrorHandler implements ErrorHandler {
   handleError(error: unknown): void {
-    const err = error instanceof Error ? error : new Error(String(error));
-    recordLastError(err);
-
-    // errorCode 1101 = ErrCode::LYNX_ERROR_CODE_LEPUS (matches React Lynx convention).
-    if (typeof _ReportError === 'function') {
-      _ReportError(err, { errorCode: 1101 });
-    }
+    // Saved for on-screen diagnostics and reported to Lynx, with errorCode
+    // 1101 (ErrCode::LYNX_ERROR_CODE_LEPUS, React Lynx's convention). An
+    // uncaught error that Angular's provideBrowserGlobalErrorListeners()
+    // hands here isn't reported again (see uncaught-errors.ts).
+    reportUnhandledError(
+      error instanceof Error ? error : new Error(String(error)),
+    );
   }
 
   /**

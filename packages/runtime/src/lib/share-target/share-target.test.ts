@@ -23,6 +23,8 @@ import {
   it,
   vi,
 } from 'vitest';
+// Aliased: the file's own `take` is the shell's module method.
+import { repeat, take as takeEvents } from 'rxjs';
 import { LynxShareTarget, type ReceivedShare } from './share-target';
 
 /** A share as the shells send it. */
@@ -197,7 +199,7 @@ describe('LynxShareTarget', () => {
     expect(second).not.toHaveBeenCalled();
   });
 
-  it('drops a kept share whose handler is removed before it gets it', async () => {
+  it('keeps a kept share for the next handler when its handler is removed before it gets it', async () => {
     waiting.push({ text: 'one', files: [] });
     stubHost();
     const target = start();
@@ -206,8 +208,12 @@ describe('LynxShareTarget', () => {
     const handler = vi.fn();
     target.onShare(handler)();
     await settle();
-
     expect(handler).not.toHaveBeenCalled();
+
+    const next = vi.fn();
+    target.onShare(next);
+    await settle();
+    expect(next.mock.calls.map(([got]) => got.text)).toEqual(['one']);
   });
 
   it('stops calling a handler once the function it returned is called', async () => {
@@ -687,6 +693,67 @@ describe('LynxShareTarget', () => {
         'two',
       ]);
       expect(later).not.toHaveBeenCalled();
+    });
+
+    it('emits a share once to a subscription that resubscribes as it hears it', async () => {
+      stubHost();
+      const received = vi.fn();
+      const target = start();
+      // take(1) ends the subscription and repeat() makes a new one, both
+      // while the share is being handed over: the new one waits for the next.
+      target.shares.pipe(takeEvents(1), repeat(3)).subscribe(received);
+      await settle();
+
+      await share({ text: 'one', files: [] });
+      expect(received).toHaveBeenCalledTimes(1);
+      await share({ text: 'two', files: [] });
+      expect(received).toHaveBeenCalledTimes(2);
+    });
+
+    it('skips a subscriber that an earlier one unsubscribed as it heard the share', async () => {
+      stubHost();
+      const target = start();
+      const second = vi.fn();
+      target.shares.subscribe(() => subscription.unsubscribe());
+      const subscription = target.shares.subscribe(second);
+      await settle();
+
+      await share({ text: 'one', files: [] });
+
+      expect(second).not.toHaveBeenCalled();
+    });
+
+    it('keeps the rest of the waiting shares for the subscription that follows one that ends', async () => {
+      waiting.push({ text: 'one', files: [] }, { text: 'two', files: [] });
+      stubHost();
+      const target = start();
+      await settle();
+
+      const received = vi.fn();
+      target.shares.pipe(takeEvents(1), repeat(2)).subscribe(received);
+      await settle();
+
+      expect(received.mock.calls.map(([got]) => got.text)).toEqual([
+        'one',
+        'two',
+      ]);
+    });
+
+    it('keeps the waiting shares for a later subscriber when the first ends before taking them all', async () => {
+      waiting.push({ text: 'one', files: [] }, { text: 'two', files: [] });
+      stubHost();
+      const target = start();
+      await settle();
+
+      const earliest = vi.fn();
+      target.shares.pipe(takeEvents(1)).subscribe(earliest);
+      await settle();
+      const later = vi.fn();
+      target.shares.subscribe(later);
+      await settle();
+
+      expect(earliest.mock.calls.map(([got]) => got.text)).toEqual(['one']);
+      expect(later.mock.calls.map(([got]) => got.text)).toEqual(['two']);
     });
 
     it('ends a subscription made in a component with takeUntilDestroyed()', async () => {

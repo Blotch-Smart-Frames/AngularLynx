@@ -15,6 +15,8 @@ import {
 } from '@angular/platform-browser/testing';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
+// Aliased: the file's own `take` is the shell's module method.
+import { repeat, take as takeEvents } from 'rxjs';
 import {
   afterEach,
   beforeAll,
@@ -159,7 +161,7 @@ describe('LynxShortcuts', () => {
     expect(second).not.toHaveBeenCalled();
   });
 
-  it('drops a kept shortcut whose handler is removed before it gets it', async () => {
+  it('keeps a kept shortcut for the next handler when its handler is removed before it gets it', async () => {
     waiting.push({ id: 'refresh' });
     stubHost();
     const shortcuts = start();
@@ -168,8 +170,12 @@ describe('LynxShortcuts', () => {
     const refresh = vi.fn();
     shortcuts.on('refresh', refresh)();
     await settle();
-
     expect(refresh).not.toHaveBeenCalled();
+
+    const next = vi.fn();
+    shortcuts.on('refresh', next);
+    await settle();
+    expect(next).toHaveBeenCalledWith({ id: 'refresh' });
   });
 
   it('stops calling a handler once the function it returned is called', async () => {
@@ -493,6 +499,98 @@ describe('LynxShortcuts', () => {
 
       expect(first).toHaveBeenCalledWith({ id: 'refresh' });
       expect(second).not.toHaveBeenCalled();
+    });
+
+    it('emits a run once to a subscription that resubscribes as it hears it', async () => {
+      stubHost();
+      const refresh = vi.fn();
+      const shortcuts = start();
+      // take(1) ends the subscription and repeat() makes a new one, both
+      // while the run is being handed over: the new one waits for the next.
+      shortcuts
+        .runs('refresh')
+        .pipe(takeEvents(1), repeat(3))
+        .subscribe(refresh);
+      await settle();
+
+      await run({ id: 'refresh' });
+      expect(refresh).toHaveBeenCalledTimes(1);
+      await run({ id: 'refresh' });
+      expect(refresh).toHaveBeenCalledTimes(2);
+    });
+
+    it('skips a subscriber that an earlier one unsubscribed as it heard the run', async () => {
+      stubHost();
+      const shortcuts = start();
+      const second = vi.fn();
+      shortcuts.runs('refresh').subscribe(() => subscription.unsubscribe());
+      const subscription = shortcuts.runs('refresh').subscribe(second);
+      await settle();
+
+      await run({ id: 'refresh' });
+
+      expect(second).not.toHaveBeenCalled();
+    });
+
+    it('keeps the rest of the waiting runs for the subscription that follows one that ends', async () => {
+      waiting.push(
+        { id: 'refresh', route: '/a' },
+        { id: 'refresh', route: '/b' },
+      );
+      stubHost();
+      const shortcuts = start();
+      await settle();
+
+      const refresh = vi.fn();
+      shortcuts
+        .runs('refresh')
+        .pipe(takeEvents(1), repeat(2))
+        .subscribe(refresh);
+      await settle();
+
+      expect(refresh.mock.calls).toEqual([
+        [{ id: 'refresh', route: '/a' }],
+        [{ id: 'refresh', route: '/b' }],
+      ]);
+    });
+
+    it('keeps the waiting runs for a later subscriber when the first ends before taking them all', async () => {
+      waiting.push(
+        { id: 'refresh', route: '/a' },
+        { id: 'refresh', route: '/b' },
+      );
+      stubHost();
+      const shortcuts = start();
+      await settle();
+
+      const earliest = vi.fn();
+      shortcuts.runs('refresh').pipe(takeEvents(1)).subscribe(earliest);
+      await settle();
+      const later = vi.fn();
+      shortcuts.runs('refresh').subscribe(later);
+      await settle();
+
+      expect(earliest.mock.calls).toEqual([[{ id: 'refresh', route: '/a' }]]);
+      expect(later.mock.calls).toEqual([[{ id: 'refresh', route: '/b' }]]);
+    });
+
+    it('hands what waited over before a run that arrives as the first subscriber does', async () => {
+      waiting.push({ id: 'refresh', route: '/a' });
+      stubHost();
+      const shortcuts = start();
+      await settle();
+
+      const refresh = vi.fn();
+      shortcuts.runs('refresh').subscribe(refresh);
+      // Before the waiting run is handed over.
+      waiting.push({ id: 'refresh', route: '/b' });
+      listeners['angularLynxShortcut']!();
+      await settle();
+
+      expect(refresh.mock.calls).toEqual([
+        [{ id: 'refresh', route: '/a' }],
+        [{ id: 'refresh', route: '/b' }],
+      ]);
     });
 
     it('ends a subscription made in a component with takeUntilDestroyed()', async () => {

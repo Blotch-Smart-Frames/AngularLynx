@@ -246,20 +246,32 @@ export class LynxShortcuts {
     }
     handlers.add(handler);
 
-    const unhandled = this.#unhandled.get(id);
-    if (unhandled) {
-      this.#unhandled.delete(id);
+    if (this.#unhandled.has(id)) {
       // After the caller has finished: a constructor that registers its
       // handler first hasn't yet set the fields the handler reads.
-      queueMicrotask(() => {
-        for (const shortcut of unhandled) {
-          if (handlers.has(handler)) this.#call(handler, shortcut);
-        }
-      });
+      queueMicrotask(() => this.#replay(id));
     }
     return () => {
       handlers.delete(handler);
     };
+  }
+
+  /**
+   * Hands the shortcuts that ran before anything handled `id` to the first
+   * handler still there, one at a time. A handler that goes after one, as a
+   * subscription with `take(1)` does, leaves the rest for whichever comes
+   * next: the one `repeat()` makes, or a later subscriber.
+   */
+  #replay(id: string): void {
+    const unhandled = this.#unhandled.get(id);
+    const handlers = this.#handlers.get(id);
+    while (unhandled?.length) {
+      const first = handlers?.values().next().value;
+      if (!first) return;
+      const shortcut = unhandled.shift()!;
+      if (unhandled.length === 0) this.#unhandled.delete(id);
+      this.#call(first, shortcut);
+    }
   }
 
   /**
@@ -296,6 +308,9 @@ export class LynxShortcuts {
         this.#errorHandler.handleError(error);
       }
     }
+    // What waited for a handler goes first, if one has come since, so the
+    // newest is last.
+    this.#replay(shortcut.id);
     const handlers = this.#handlers.get(shortcut.id);
     if (!handlers?.size) {
       const unhandled = this.#unhandled.get(shortcut.id) ?? [];
@@ -303,10 +318,12 @@ export class LynxShortcuts {
       this.#unhandled.set(shortcut.id, unhandled);
       return;
     }
-    // A handler may remove itself as it's called: a Set skips what was
-    // removed and carries on.
-    for (const handler of handlers) {
-      this.#call(handler, shortcut);
+    // The handlers as the shortcut arrives: a live Set would also visit one
+    // added while another is called, such as the subscription `repeat()`
+    // makes as `take(1)` ends one, which would then get the same run, again
+    // and again. One removed before its turn is skipped.
+    for (const handler of Array.from(handlers)) {
+      if (handlers.has(handler)) this.#call(handler, shortcut);
     }
   }
 

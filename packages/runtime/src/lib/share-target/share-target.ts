@@ -183,7 +183,9 @@ export class LynxShareTarget {
    * created, so subscribers that subscribe as it starts, such as in the same
    * constructor, all get the share that started the app. A share that
    * arrives while nothing is subscribed waits for the first subscriber, and
-   * goes to that one alone, once the code subscribing has finished.
+   * goes to that one alone, once the code subscribing has finished. A share
+   * that arrives while those are read is an exception: the shell doesn't
+   * mark where they end, so the rest of them go to every subscriber too.
    *
    * It never errors, and completes when the app is destroyed. Subscribe
    * with `takeUntilDestroyed()`, as for any `Observable`, so a component's
@@ -250,7 +252,10 @@ export class LynxShareTarget {
    * created, so handlers registered as it starts, such as in the same
    * constructor, all get the share that started the app. A share that
    * arrives while no handler is registered waits for the first one, and
-   * goes to that one alone, once the code registering it has finished.
+   * goes to that one alone, once the code registering it has finished. A
+   * share that arrives while those are read is an exception: the shell
+   * doesn't mark where they end, so the rest of them go to every handler
+   * too.
    *
    * Called from an injection context, such as a constructor, the handler is
    * removed when the component or service is destroyed; pass an `injector`

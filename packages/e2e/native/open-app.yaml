@@ -23,9 +23,17 @@ appId: ${APP_ID}
       # The counter fixture's text, rendered inside the root component. Not
       # the generated title: Android only exposes elements that aren't
       # flattened, which the fixtures control (fixtures/counter.ts).
+      #
+      # Every flow starts with this wait, so it's the one GitHub's slow
+      # macOS runners hit most. Over six passing PR runs in December 2026 it
+      # took 5.7 seconds at the median and over 10 in 18 of 264 flows, and
+      # once 23.3, past the 20 seconds it had then, passing only on
+      # Maestro's last look. The wait ends as soon as the app draws, so its
+      # minute costs a passing run nothing, and an app that never draws
+      # fails the flow, and runs once more (src/native/maestro.ts).
       - extendedWaitUntil:
           visible: 'Count: 0'
-          timeout: 20000
+          timeout: 60000
 - runFlow:
     when:
       true: ${OPEN_WITH != 'shell'}

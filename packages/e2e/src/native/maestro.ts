@@ -896,7 +896,7 @@ export const FLOWS: readonly Flow[] = [
     file: 'geolocation.yaml',
     seconds: 23,
     description:
-      'finds the phone where the simulator is, after the location prompt',
+      'finds the phone where the simulator is, after asking for the location',
     // Only the app's own builds have the geolocation module, and only with
     // permissions.location, which the harness asks for. Lynx Explorer has
     // none, and rejects with unavailable. It shares the location prompt
@@ -1387,6 +1387,98 @@ const reportFlaky = (flow: Flow, platform: Platform, failure: string) => {
     console.log(
       `::warning title=Flaky ${platform} E2E flow::${workflowCommandData(message)}`,
     );
+  }
+};
+
+/**
+ * How much of its timeout a wait may take, in a flow that passed, before the
+ * harness warns about it ({@link reportSlowWaits}).
+ */
+export const SLOW_WAIT_SHARE = 0.5;
+
+/** A wait that took more than {@link SLOW_WAIT_SHARE} of its timeout. */
+export type SlowWait = {
+  /** What the wait looked for, as the flow wrote it. */
+  readonly text: string;
+  readonly timeoutMs: number;
+  readonly tookMs: number;
+};
+
+/** An `extendedWaitUntil` in a flow's `commands.json`. */
+type WaitCommand = {
+  readonly timeout?: string;
+  readonly optional?: boolean;
+  readonly condition?: Partial<
+    Record<
+      'visible' | 'notVisible',
+      { readonly textRegex?: string; readonly optional?: boolean }
+    >
+  >;
+};
+
+/**
+ * The waits (`extendedWaitUntil`) in `commands`, a flow's `commands.json`,
+ * that ended in time but took more than {@link SLOW_WAIT_SHARE} of their
+ * timeout. Optional waits are left out: the flows use those to pause, and
+ * they may run out.
+ */
+export const slowWaits = (commands: readonly FlowCommand[]): SlowWait[] =>
+  commands.flatMap(({ command, metadata }) => {
+    const wait = command?.['assertConditionCommand'] as WaitCommand | undefined;
+    const timeoutMs = Number(wait?.timeout);
+    const condition = wait?.condition?.visible ?? wait?.condition?.notVisible;
+    const tookMs = metadata?.duration ?? 0;
+    return wait &&
+      timeoutMs > 0 &&
+      !wait.optional &&
+      !condition?.optional &&
+      metadata?.status === 'COMPLETED' &&
+      tookMs > timeoutMs * SLOW_WAIT_SHARE
+      ? [
+          {
+            text: condition?.textRegex ?? JSON.stringify(wait.condition),
+            timeoutMs,
+            tookMs,
+          },
+        ]
+      : [];
+  });
+
+/**
+ * Warns about each wait that took more than {@link SLOW_WAIT_SHARE} of its
+ * timeout in a flow that passed: on the console, and on GitHub Actions as a
+ * warning annotation, once per wait however many flows it was slow in.
+ *
+ * A wait sized from how long a step usually takes fails on the runner's slow
+ * days, and GitHub's macOS runners have a long tail: over six passing PR runs
+ * in December 2026, open-app.yaml's wait for the app's first screen took 5.7
+ * seconds at the median, over 10 seconds in 18 of 264 flows, and 23.3 seconds
+ * once, past its 20-second timeout (Maestro's last look found it). Most of the
+ * flakes before then were waits like it that had crept up on their timeout,
+ * each found only when it failed a run and fixed by raising it. This finds
+ * them in the runs that still pass.
+ */
+export const reportSlowWaits = (
+  slow: readonly { readonly flow: Flow; readonly wait: SlowWait }[],
+  platform: Platform | undefined,
+) => {
+  const byWait = new Map<string, (typeof slow)[number][]>();
+  for (const entry of slow) {
+    const key = `${entry.wait.timeoutMs} ${entry.wait.text}`;
+    byWait.set(key, [...(byWait.get(key) ?? []), entry]);
+  }
+  const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+  for (const entries of byWait.values()) {
+    const [{ wait }] = entries as [(typeof slow)[number]];
+    const flows = [...new Set(entries.map(({ flow }) => flow.file))];
+    const longest = Math.max(...entries.map((entry) => entry.wait.tookMs));
+    const message = `The wait for "${wait.text}" took ${entries.length > 1 ? 'up to ' : ''}${seconds(longest)} of its ${seconds(wait.timeoutMs)}${platform ? ` on ${platform}` : ''}, in ${flows.map((file) => `native/${file}`).join(', ')}, which passed. A wait this close to its limit is the next flaky failure: give it more time (a wait ends as soon as its text shows, so a passing run loses nothing), or find out what made it slow.`;
+    console.warn(`! ${message}`);
+    if (process.env['GITHUB_ACTIONS'] === 'true') {
+      console.log(
+        `::warning title=Slow ${platform ?? 'native'} E2E wait::${workflowCommandData(message)}`,
+      );
+    }
   }
 };
 
@@ -2317,6 +2409,9 @@ export const runFlows = async (
   // (UNEXPLAINED_FAILURE), with that failure's reason, which a pass then
   // reports as flaky.
   const unexplained = new Map<Flow, string>();
+  // The waits that came near their timeout in the flows that passed
+  // (reportSlowWaits).
+  const slow: { flow: Flow; wait: SlowWait }[] = [];
   /**
    * Whether `flow` is marked as a known failure ({@link Flow.knownFailure})
    * on this platform, or on either without one: failing again says nothing
@@ -2352,6 +2447,15 @@ export const runFlows = async (
       path.join(options.outputDir, `report-${run}.xml`),
     );
     const results = parseResults(output, pending, reported);
+    for (const [flow, outcome] of results) {
+      if (outcome.status === 'passed') {
+        for (const wait of slowWaits(
+          flowCommands(options.outputDir, flow) ?? [],
+        )) {
+          slow.push({ flow, wait });
+        }
+      }
+    }
     // The flows that failed because Maestro lost the device, by the report or
     // by their own commands, which say so when the report doesn't (see
     // lostDevice).
@@ -2612,5 +2716,6 @@ export const runFlows = async (
     }
     break;
   }
+  reportSlowWaits(slow, options.platform);
   return new Map(flows.map((flow) => [flow, outcomes.get(flow)!]));
 };

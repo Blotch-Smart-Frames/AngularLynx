@@ -956,3 +956,85 @@ describe('runFlows when nothing explains a failure', () => {
     });
   });
 });
+
+describe('runFlows on a wait that came near its timeout', () => {
+  let outputDir: string;
+
+  beforeEach(() => {
+    outputDir = mkdtempSync(path.join(tmpdir(), 'maestro-output-'));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    rmSync(outputDir, { recursive: true, force: true });
+    vi.resetAllMocks();
+    vi.restoreAllMocks();
+  });
+
+  /**
+   * Saves `flow`'s commands.json with one wait that took `took` ms of 20 s.
+   */
+  const saveWait = (flow: Flow, took: number) => {
+    const dir = path.join(
+      outputDir,
+      '2026-12-10_052406',
+      path.basename(flow.file, '.yaml'),
+    );
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      path.join(dir, 'commands.json'),
+      JSON.stringify([
+        {
+          command: {
+            assertConditionCommand: {
+              condition: { visible: { textRegex: 'Count: 0' } },
+              timeout: '20000',
+            },
+          },
+          metadata: { status: 'COMPLETED', duration: took },
+        },
+      ]),
+    );
+  };
+
+  it('warns about it in the flows that passed, once the flows have run', async () => {
+    saveWait(app, 14_000);
+    saveWait(http, 21_000);
+    const httpFailed =
+      '[Failed] http (31s) (Assertion is false: "HTTP: pong" is visible)';
+    maestro
+      .mockResolvedValueOnce({
+        code: 1,
+        output: [passed(app).output, httpFailed].join('\n'),
+      })
+      .mockResolvedValueOnce({ code: 1, output: httpFailed });
+
+    await runFlows([app, http], {
+      device: 'emulator-5554',
+      appId: 'com.example.app',
+      platform: 'android',
+      host: {
+        kind: 'shell',
+        binary: 'app.apk',
+        appId: 'com.example.app',
+        processName: 'com.example.app',
+      },
+      outputDir,
+      logFile: path.join(outputDir, 'commands.log'),
+      screenshot: async () => {},
+    });
+
+    // http.yaml's wait ended in time too, but its flow failed twice, which
+    // says so already.
+    expect(
+      vi
+        .mocked(console.warn)
+        .mock.calls.filter(([line]) =>
+          String(line).startsWith('! The wait for'),
+        ),
+    ).toHaveLength(1);
+    expect(console.warn).toHaveBeenCalledWith(
+      '! The wait for "Count: 0" took 14.0 s of its 20.0 s on android, in native/app.yaml, which passed. A wait this close to its limit is the next flaky failure: give it more time (a wait ends as soon as its text shows, so a passing run loses nothing), or find out what made it slow.',
+    );
+  });
+});

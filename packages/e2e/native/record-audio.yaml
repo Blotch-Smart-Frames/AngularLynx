@@ -9,10 +9,12 @@
 # AudioClip.delete() (issue #1040), and the line ends `deleted` once the
 # module's delete has answered.
 #
-# The first recording asks for the microphone: the prompt is what proves the
-# module's permission code ran. Maestro grants only the camera
-# (open-app.yaml), so the Android app asks too, through MainActivity's
-# PermissionHost. Lynx Explorer has no module, and reads `unavailable`.
+# The first recording asks for the microphone. Maestro grants only the
+# camera (open-app.yaml), so the Android app asks, through MainActivity's
+# PermissionHost: the prompt is what proves the module's permission code ran.
+# iOS doesn't ask, since the harness grants the microphone before the app
+# runs (IOS_GRANTS in src/native/ios.ts): iOS's prompts come up late on
+# GitHub's runners. Lynx Explorer has no module, and reads `unavailable`.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
@@ -22,26 +24,11 @@ appId: ${APP_ID}
 - tapOn: 'Rec: tap'
 - runFlow:
     when:
-      platform: iOS
-    commands:
-      # The prompt, or, on a simulator where an earlier run already answered
-      # it, the answer: iOS asks once per install.
-      - extendedWaitUntil:
-          visible: 'Allow|OK|Rec: (auto|late|denied|busy|failed).*'
-          timeout: 15000
-      - runFlow:
-          when:
-            visible: 'Allow|OK'
-          commands:
-            - takeScreenshot: record-audio-prompt
-            - tapOn: 'Allow|OK'
-- runFlow:
-    when:
       platform: Android
     commands:
       - extendedWaitUntil:
           visible: '(Allow only while|While) using the app|Rec: (auto|late|denied|busy|failed).*'
-          timeout: 15000
+          timeout: 60000
       - runFlow:
           when:
             visible: '(Allow only while|While) using the app'

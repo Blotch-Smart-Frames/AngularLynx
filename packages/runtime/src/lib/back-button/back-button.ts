@@ -9,6 +9,8 @@ import {
   InjectionToken,
   signal,
 } from '@angular/core';
+import { Observable, type Subscriber } from 'rxjs';
+import { completeSubscribers } from '../complete-subscribers';
 import { LynxNativeModule } from '../native-module/native-module';
 import {
   type BackGestureEdge,
@@ -47,11 +49,16 @@ type GlobalEventEmitter = {
   removeListener(name: string, listener: (...args: any[]) => void): unknown;
 };
 
-/** What a handler registered with {@link LynxBackButton.on} is. */
+/**
+ * What a handler registered with {@link LynxBackButton.on} is.
+ *
+ * @deprecated Subscribe to {@link LynxBackButton.presses} instead.
+ */
 export type LynxBackHandler = () => void;
 
 /**
- * Where back goes once no handler takes it: the router's history.
+ * Where back goes once nothing subscribed to {@link LynxBackButton.presses}
+ * takes it: the router's history.
  * `provideRouter()` provides it, rather than LynxBackButton importing the
  * router, so an app without routes doesn't bundle one. Null when the app has
  * a `LocationStrategy` of its own, which can't say whether there's a screen
@@ -82,7 +89,7 @@ const currentDestroyRef = (): DestroyRef | null => {
  * what's open on top, and otherwise goes back a screen, as the browser's back
  * button does in a web app.
  *
- * A press goes to the handler registered last with {@link on}, such as a
+ * A press goes to the newest subscription to {@link presses}, such as a
  * popover's while it's open. With none, the router goes back a screen
  * (`Location.back()`, so guards and resolvers run). On the router's first
  * screen, or without `provideRouter()`, back is Android's: it leaves the app.
@@ -91,11 +98,11 @@ const currentDestroyRef = (): DestroyRef | null => {
  * JavaScript could answer, so the shell can't ask the app each time. Instead
  * back is Android's until the app enables the shell's handler, and while it's
  * enabled each press arrives as the `angularLynxBack` global event. This keeps
- * the handler enabled while a handler is registered or the router has a
- * screen to go back to.
+ * the handler enabled while something is subscribed to {@link presses} or the
+ * router has a screen to go back to.
  *
  * Android's predictive back gesture follows the finger: while nothing
- * registered with {@link on} takes back, a `<lynx-stack-outlet>` whose top
+ * subscribed to {@link presses} takes back, a `<lynx-stack-outlet>` whose top
  * page back would leave moves the page with the gesture, as a finger
  * dragging it in the app does, and either finishes going back as the finger
  * lets go or brings the page back if the gesture is canceled.
@@ -105,7 +112,7 @@ const currentDestroyRef = (): DestroyRef | null => {
  *
  * Other hosts (the iOS app, Lynx Explorer, the web preview) have no
  * `AngularLynxShell` module and never send the event, so nothing reaches the
- * handlers there.
+ * subscriptions there.
  *
  * @usageNotes
  * ```typescript
@@ -114,9 +121,13 @@ const currentDestroyRef = (): DestroyRef | null => {
  *
  *   constructor() {
  *     const backButton = inject(LynxBackButton);
+ *     // Back closes the search while it's open, and only then.
  *     effect((onCleanup) => {
  *       if (this.searching()) {
- *         onCleanup(backButton.on(() => this.searching.set(false)));
+ *         const closing = backButton.presses.subscribe(() =>
+ *           this.searching.set(false),
+ *         );
+ *         onCleanup(() => closing.unsubscribe());
  *       }
  *     });
  *   }
@@ -125,8 +136,13 @@ const currentDestroyRef = (): DestroyRef | null => {
  */
 @Injectable({ providedIn: 'root' })
 export class LynxBackButton {
-  /** The handlers, last registered last. */
-  readonly #handlers = signal<readonly LynxBackHandler[]>([]);
+  /**
+   * What takes back, newest last: a subscription to {@link presses} or a
+   * handler registered with {@link on}. The newest gets each press.
+   */
+  readonly #handlers = signal<readonly (() => void)[]>([]);
+  /** The subscriptions to {@link presses}, which complete with the app. */
+  readonly #subscribers = new Set<Subscriber<void>>();
   readonly #navigation = inject(BACK_NAVIGATION, { optional: true });
   readonly #errorHandler = inject(ErrorHandler);
   readonly #gestures = inject(BackGestures);
@@ -139,6 +155,44 @@ export class LynxBackButton {
    * service's handlers and router are gone with the app.
    */
   #destroyed = false;
+
+  /**
+   * Emits each press of Android's back button, and each back gesture that
+   * goes through, while this is the newest subscription. While anything is
+   * subscribed, back doesn't leave the app or go back a screen: subscribe
+   * while something that back should close is open, such as a popover, and
+   * unsubscribe as it closes. The newest subscription takes back from the
+   * one before until it ends, so what's open on top closes first.
+   *
+   * It never errors, and completes when the app is destroyed. Subscribe
+   * with `takeUntilDestroyed()`, as for any `Observable`, so a component's
+   * subscription ends with it.
+   *
+   * @usageNotes
+   * ```typescript
+   * // A panel that's open for as long as the component is.
+   * constructor() {
+   *   inject(LynxBackButton)
+   *     .presses.pipe(takeUntilDestroyed())
+   *     .subscribe(() => this.closed.emit());
+   * }
+   * ```
+   */
+  readonly presses: Observable<void> = new Observable<void>((subscriber) => {
+    // The service is destroyed with the app: there's no back left to take.
+    if (this.#destroyed) {
+      subscriber.complete();
+      return;
+    }
+    this.#subscribers.add(subscriber);
+    // An entry of its own for each subscription, so the same observer
+    // subscribed twice takes back until both end.
+    const remove = this.#add(() => subscriber.next());
+    return () => {
+      this.#subscribers.delete(subscriber);
+      remove();
+    };
+  });
 
   constructor() {
     const modules = inject(LynxNativeModule);
@@ -192,6 +246,7 @@ export class LynxBackButton {
     ];
     inject(DestroyRef).onDestroy(() => {
       this.#destroyed = true;
+      completeSubscribers(this.#subscribers, this.#errorHandler);
       // Taken off too, so the emitter, and the relay that keeps the listeners
       // for it, let go of this service. The same functions reach the ones
       // that were added. An event sent before they're gone finds the service
@@ -213,19 +268,16 @@ export class LynxBackButton {
    *
    * @param handler - Called on each press while it's the last registered.
    * @returns A function that removes the handler.
+   *
+   * @deprecated Subscribe to {@link presses} instead, and end the
+   * subscription with `takeUntilDestroyed()` or `unsubscribe()`, as for any
+   * `Observable`.
    */
   on(
     handler: LynxBackHandler,
     options?: { readonly injector?: Injector },
   ): () => void {
-    /**
-     * A function of its own each time, so registering one handler twice
-     * makes two entries that each removal takes away separately.
-     */
-    const entry: LynxBackHandler = () => handler();
-    this.#handlers.update((handlers) => [...handlers, entry]);
-    const drop = () =>
-      this.#handlers.update((handlers) => handlers.filter((h) => h !== entry));
+    const drop = this.#add(() => handler());
     const unregister = (
       options?.injector?.get(DestroyRef) ?? currentDestroyRef()
     )?.onDestroy(drop);
@@ -239,6 +291,21 @@ export class LynxBackButton {
     };
   }
 
+  /**
+   * Makes `run` the newest to take back. Returns a function that gives it
+   * back, which does nothing the second time.
+   */
+  #add(run: () => void): () => void {
+    /**
+     * A function of its own each time, so adding one handler twice makes two
+     * entries that each removal takes away separately.
+     */
+    const entry = () => run();
+    this.#handlers.update((handlers) => [...handlers, entry]);
+    return () =>
+      this.#handlers.update((handlers) => handlers.filter((h) => h !== entry));
+  }
+
   #gesture(event: BackGestureEvent | undefined): void {
     if (this.#destroyed) return;
     try {
@@ -246,7 +313,7 @@ export class LynxBackButton {
         case 'started':
           // A start without the last one's end: that one is over.
           this.#follower?.cancel();
-          // What a handler closes doesn't follow the finger: the handler
+          // What a subscription closes doesn't follow the finger: it
           // hears back once it's done, as before. Nor does a gesture with
           // nowhere to go back to.
           this.#follower =
@@ -278,7 +345,7 @@ export class LynxBackButton {
     this.#follower = null;
     try {
       // The gesture a stack followed ends there, where the page already is.
-      // A handler registered meanwhile takes back from it.
+      // A subscription made meanwhile takes back from it.
       if (follower) {
         if (handlers.length === 0 && follower.commit()) return;
         follower.cancel();

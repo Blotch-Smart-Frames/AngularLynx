@@ -9,6 +9,7 @@ import {
   ErrorHandler,
   provideZonelessChangeDetection,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TestBed } from '@angular/core/testing';
 import {
   BrowserTestingModule,
@@ -361,6 +362,131 @@ describe('LynxBackButton', () => {
       await settle();
 
       expect(() => listeners['angularLynxBack']()).not.toThrow();
+    });
+  });
+
+  describe('presses', () => {
+    const withoutRouter = () => {
+      stubHost();
+      TestBed.configureTestingModule({
+        providers: [provideZonelessChangeDetection()],
+      });
+      return TestBed.inject(LynxBackButton);
+    };
+
+    it('enables the shell handler while something is subscribed, without a router', async () => {
+      const backButton = withoutRouter();
+      await settle();
+
+      const subscription = backButton.presses.subscribe();
+      await settle();
+      expect(setBackHandlerEnabled).toHaveBeenLastCalledWith(true);
+
+      subscription.unsubscribe();
+      await settle();
+      expect(setBackHandlerEnabled.mock.calls).toEqual([
+        [false],
+        [true],
+        [false],
+      ]);
+    });
+
+    it('emits each press to the newest subscription, and gives the router none', async () => {
+      stubHost();
+      const router = start();
+      await router.navigateByUrl('/a');
+      await settle();
+      const { presses } = TestBed.inject(LynxBackButton);
+      const calls: string[] = [];
+      const first = presses.subscribe(() => calls.push('first'));
+      const second = presses.subscribe(() => calls.push('second'));
+
+      listeners['angularLynxBack']();
+      listeners['angularLynxBack']();
+      second.unsubscribe();
+      listeners['angularLynxBack']();
+      first.unsubscribe();
+      await settle();
+
+      expect(calls).toEqual(['second', 'second', 'first']);
+      expect(router.url).toBe('/a');
+
+      // With every subscription ended, back goes to the router again.
+      listeners['angularLynxBack']();
+      await vi.waitFor(() => expect(router.url).toBe('/'));
+    });
+
+    it('counts the same observer subscribed twice as two, each ended on its own', async () => {
+      const { presses } = withoutRouter();
+      const observer = vi.fn();
+      const one = presses.subscribe(observer);
+      presses.subscribe(observer);
+
+      one.unsubscribe();
+      await settle();
+      listeners['angularLynxBack']();
+
+      expect(setBackHandlerEnabled).toHaveBeenLastCalledWith(true);
+      expect(observer).toHaveBeenCalledTimes(1);
+    });
+
+    it('ends with takeUntilDestroyed() as the injector goes', async () => {
+      const { presses } = withoutRouter();
+      const scope = createEnvironmentInjector(
+        [],
+        TestBed.inject(EnvironmentInjector),
+      );
+      const next = vi.fn();
+      const complete = vi.fn();
+      scope.runInContext(() =>
+        presses.pipe(takeUntilDestroyed()).subscribe({ next, complete }),
+      );
+      await settle();
+      listeners['angularLynxBack']();
+
+      scope.destroy();
+      listeners['angularLynxBack']();
+      await settle();
+
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(complete).toHaveBeenCalledTimes(1);
+      expect(setBackHandlerEnabled).toHaveBeenLastCalledWith(false);
+    });
+
+    it('leaves the gesture to a subscription, which hears back as it goes through', async () => {
+      stubHost();
+      const router = start();
+      await router.navigateByUrl('/a');
+      await settle();
+      const target = vi.fn();
+      TestBed.inject(BackGestures).register(target);
+      const next = vi.fn();
+      TestBed.inject(LynxBackButton).presses.subscribe(next);
+
+      listeners['angularLynxBackGesture']!({ phase: 'started', progress: 0 });
+      listeners['angularLynxBack']!();
+
+      expect(target).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it('completes when the app is destroyed, and at once after', async () => {
+      const { presses } = withoutRouter();
+      const next = vi.fn();
+      const complete = vi.fn();
+      presses.subscribe({ next, complete });
+      await settle();
+      // An event that reaches the old listener before it's taken off.
+      const press = listeners['angularLynxBack']!;
+
+      TestBed.resetTestingModule();
+      press();
+      expect(complete).toHaveBeenCalledTimes(1);
+      expect(next).not.toHaveBeenCalled();
+
+      const late = vi.fn();
+      presses.subscribe({ complete: late });
+      expect(late).toHaveBeenCalledTimes(1);
     });
   });
 

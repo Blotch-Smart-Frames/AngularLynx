@@ -51,8 +51,8 @@ export const installShellModule = (threadGlobals: {
 
 /**
  * Presses Android's back button, so a spec can check what the app does with
- * it: close what's open on top (a handler registered with
- * `LynxBackButton.on()`), or go back a screen through the router.
+ * it: close what's open on top (what's subscribed to
+ * `LynxBackButton.presses`), or go back a screen through the router.
  *
  * As on Android, the press reaches the app only while the app has said it
  * takes back. Otherwise Android would leave the app, and nothing reaches it:

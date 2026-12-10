@@ -69,7 +69,7 @@ Presses Android's back button for [`LynxBackButton`](/api/angular-lynx/host/back
 function pressBackButton(): boolean;
 ```
 
-Presses Android's back button, so a spec can check what the app does with it. The app may close what's open on top, with a handler registered with [`LynxBackButton.on()`](/api/angular-lynx/host/back-button#lynxbackbuttonon). Or it may go back a screen through the router.
+Presses Android's back button, so a spec can check what the app does with it. The app may close what's open on top, with a subscription to [`LynxBackButton.presses`](/api/angular-lynx/host/back-button#lynxbackbuttonpresses). Or it may go back a screen through the router.
 
 ```typescript
 await render(Search);

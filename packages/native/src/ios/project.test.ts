@@ -32,6 +32,7 @@ import {
   IOS_CANVAS_SOURCES,
   IOS_STORE_REVIEW_SOURCE,
   IOS_CALENDAR_SOURCE,
+  IOS_NOTIFICATIONS_SOURCE,
   IOS_SHARE_EXTENSION_DIR,
   IOS_SHARE_TARGET_SOURCE,
   IOS_TRACKING_SOURCE,
@@ -891,6 +892,49 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxCalendarModule")');
+  });
+
+  it('keeps the notifications module, and the delegate AppDelegate installs for its taps, only in an app with permissions.notifications', () => {
+    const delegate = () =>
+      readFileSync(path.join(dir, 'App/AppDelegate.swift'), 'utf8');
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return existsSync(path.join(dir, IOS_NOTIFICATIONS_SOURCE));
+    };
+    expect(generate({ permissions: { notifications: 'Reminds you' } })).toBe(
+      true,
+    );
+    // Before launching ends, so a tap that launched the app reaches it.
+    expect(delegate()).toContain('NotificationTapCenter.shared.install()');
+    expect(delegate().indexOf('NotificationTapCenter')).toBeLessThan(
+      delegate().indexOf('return true'),
+    );
+    // iOS asks for the permission without a usage description.
+    expect(
+      readFileSync(path.join(dir, 'App/Info.plist'), 'utf8'),
+    ).not.toContain('Reminds you');
+
+    expect(generate({})).toBe(false);
+    expect(delegate()).not.toMatch(
+      /NotificationTapCenter|angular-lynx:notifications/,
+    );
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_NOTIFICATIONS_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxNotificationsModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxNotificationsModule")');
   });
 
   it('keeps the Sign in with Apple module and button only in an app with signInWithApple', () => {

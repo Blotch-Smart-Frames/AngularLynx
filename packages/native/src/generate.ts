@@ -295,6 +295,7 @@ const inputHash = ({
     background,
     app.splash.light.image,
     app.splash.dark.image,
+    platform === 'android' ? app.notifications?.androidIcon : undefined,
   ]) {
     if (file && !ICON_BACKGROUND_COLOR.test(file)) {
       const absolute = path.resolve(projectRoot, file);

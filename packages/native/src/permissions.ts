@@ -205,9 +205,18 @@ export const PERMISSION_MAP: Record<
     android: ['android.permission.NFC'],
     androidFeatures: ['android.hardware.nfc'],
   },
-  // iOS asks for notification permission at runtime without a usage string.
+  // Posting notifications with LynxNotifications. iOS asks at runtime with
+  // its own message: there's no usage description for it. Android 13 and
+  // later ask for POST_NOTIFICATIONS at runtime, and earlier versions grant
+  // it. A scheduled notification is an alarm, which a restart clears, so
+  // RECEIVE_BOOT_COMPLETED (granted at install) lets the shell's receiver
+  // set them again. The shells' notifications module is only in apps that
+  // ask for this.
   notifications: {
     ios: [],
-    android: ['android.permission.POST_NOTIFICATIONS'],
+    android: [
+      'android.permission.POST_NOTIFICATIONS',
+      'android.permission.RECEIVE_BOOT_COMPLETED',
+    ],
   },
 };

@@ -461,6 +461,11 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
         ) {
             ShortcutsModule.run(intent)
+            // angular-lynx:notifications
+            // A notification the person tapped, which started the app, waits
+            // for the runtime's LynxNotifications to take it.
+            NotificationsModule.tapped(intent)
+            // /angular-lynx:notifications
             // angular-lynx:share-target
             // A share that started the app, from another app's share sheet,
             // waits for the runtime's LynxShareTarget to take it.
@@ -669,6 +674,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // without the module and these lines.
             registerModule(ContactsModule.NAME, ContactsModule::class.java, permissionHost)
             // /angular-lynx:contacts
+            // angular-lynx:notifications
+            // The notifications behind LynxNotifications
+            // (NotificationsModule.kt), which asks for POST_NOTIFICATIONS
+            // through this activity's prompt. An app whose angular.json
+            // doesn't set permissions.notifications is built without the
+            // module, its receivers and these lines.
+            registerModule(NotificationsModule.NAME, NotificationsModule::class.java, permissionHost)
+            // /angular-lynx:notifications
             // <canvas>'s WebGL (WebGLModule.kt), which the runtime calls from
             // the main thread, where Angular runs: main-thread modules let
             // it get its answers synchronously, with lynx.module(name). Lynx
@@ -890,6 +903,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             lynxView.sendGlobalEvent(ShortcutsModule.EVENT, JavaOnlyArray())
             return
         }
+        // angular-lynx:notifications
+        // A notification tapped while the app is open or in the background:
+        // the runtime takes it when it hears the event.
+        if (NotificationsModule.tapped(intent)) {
+            lynxView.sendGlobalEvent(NotificationsModule.EVENT, JavaOnlyArray())
+            return
+        }
+        // /angular-lynx:notifications
         // angular-lynx:share-target
         // A share from another app's share sheet while the app is open.
         if (ShareTargetModule.receive(this, intent)) return

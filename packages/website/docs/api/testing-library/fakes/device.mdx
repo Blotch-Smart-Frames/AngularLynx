@@ -1,6 +1,6 @@
 # Device and host fakes
 
-Send the app to the background, take the phone offline, or press Android's back button in a unit test. `import { setAppState, setOnline, pressBackButton } from '@blotch/angular-lynx-testing-library';`
+Send the app to the background, take the phone offline, press Android's back button or tap a notification in a unit test. `import { setAppState, setOnline, pressBackButton, tapNotification } from '@blotch/angular-lynx-testing-library';`
 
 ## App state
 
@@ -86,11 +86,111 @@ expect(screen.queryByText('Results')).toBeNull();
 - **It arrives through the [background thread](/guide/glossary#background-thread)**, as on a phone. Wait for it with `waitForUpdate()`.
 - **An `<overlay>` takes back before the app** on a phone. Fire its [`requestclose`](/api/testing-library/event-reference#overlays) event for that instead.
 
+## Notifications
+
+Stand in for the phone's notifications for [`LynxNotifications`](/api/angular-lynx/device/notifications). Each test starts `undetermined`, with nothing scheduled and no badge. The person allows notifications when the app asks.
+
+### `setNotificationPermission()`
+
+```typescript
+function setNotificationPermission(
+  permission: 'granted' | 'denied' | 'undetermined' | 'unsupported',
+): void;
+```
+
+Sets whether the app may post notifications, as if the person had answered the prompt or changed it in Settings.
+
+```typescript
+setNotificationPermission('denied');
+await render(TeaTimer);
+
+expect(
+  screen.getByText(
+    'Allow notifications in Settings to hear when your tea is ready.',
+  ),
+).toBeInTheDocument();
+```
+
+- **`denied`** makes `schedule()` reject with `permission-denied`.
+- **`unsupported`** is an app without `permissions.notifications`: `requestPermission()` resolves `unsupported`, and `schedule()`, `cancel()` and `setBadgeCount()` reject with `unavailable`.
+- **Set it before `render()`.** `LynxNotifications` reads it as it starts, and again when the app comes back to the front.
+
+### `pendingNotifications()`
+
+```typescript
+function pendingNotifications(): readonly FakePendingNotification[];
+```
+
+The notifications the app scheduled that haven't gone off, in the order it scheduled them. Those it canceled, and those `deliverNotification()` posted, are gone; one that repeats stays.
+
+```typescript
+fireEvent.tap(screen.getByText('Brew for 3 minutes'));
+await waitForUpdate();
+
+expect(pendingNotifications()).toEqual([
+  expect.objectContaining({ id: 'tea', title: 'Your tea is ready' }),
+]);
+```
+
+- **`at` is a `Date`**, the moment it goes off: `{ after }` reads as the moment it named. A daily one reads `{ repeats: 'daily', hour, minute }`.
+- **`data` is what the app gave**, read back from its JSON.
+
+### `deliverNotification()`
+
+```typescript
+function deliverNotification(id: string): void;
+```
+
+Makes the notification `id` go off, as its time coming would. It's in the shade, where `tapNotification()` can tap it. It throws for an `id` the app hasn't scheduled, or has canceled.
+
+While the permission isn't `granted`, it goes off without showing, as on a phone whose person turned notifications off after the app scheduled it: it still leaves `pendingNotifications()` (a daily one stays), and `tapNotification()` throws for it, unless an earlier time of a daily one is still in the shade.
+
+### `tapNotification()`
+
+```typescript
+function tapNotification(id: string): void;
+```
+
+Taps the notification `id`, as the person does in the shade, so a spec can check what the app does with it. One still waiting goes off first.
+
+```typescript
+await render(App, { providers: [provideRouter(routes)] });
+tapNotification('tea');
+
+expect(await screen.findByText('Your timer')).toBeInTheDocument();
+```
+
+- **The router goes to its `route`,** and [`taps`](/api/angular-lynx/device/notifications#lynxnotificationstaps) emits it, with its `data`. `render()` doesn't read `app.config.ts`, so give it the routes with `provideRouter()` from `@blotch/angular-lynx`.
+- **It arrives through the [background thread](/guide/glossary#background-thread)**, as on a phone, and `taps` emits once the navigation has finished, which can take more than one update. Wait for what it leads to with `findByText()`, rather than `waitForUpdate()`, which waits for a single update.
+- **A tap before `render()` waits** for the app, as the tap that starts an app does. The notification has to be scheduled first, so schedule it from an app rendered earlier in the spec, and unmount that app before the tap:
+
+```typescript
+const { unmount } = await render(TeaTimer);
+fireEvent.tap(screen.getByText('Brew for 3 minutes'));
+await waitForUpdate();
+unmount();
+
+tapNotification('tea');
+await render(App, { providers: [provideRouter(routes)] });
+
+expect(await screen.findByText('Your timer')).toBeInTheDocument();
+```
+
+### `badgeCount()`
+
+```typescript
+function badgeCount(): number;
+```
+
+The number the app last put on its icon with `setBadgeCount()`. 0 for none.
+
 ## Types
 
-| Type       | Description                                                            |
-| ---------- | ---------------------------------------------------------------------- |
-| `AppState` | What `setAppState()` takes: `'active'`, `'inactive'` or `'background'` |
+| Type                         | Description                                                                                                      |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `AppState`                   | What `setAppState()` takes: `'active'`, `'inactive'` or `'background'`                                           |
+| `FakeNotificationPermission` | What `setNotificationPermission()` takes                                                                         |
+| `FakePendingNotification`    | What `pendingNotifications()` lists: a notification's `id`, `title`, `body`, `at`, `channel`, `route` and `data` |
 
 ## Related
 
@@ -98,3 +198,4 @@ expect(screen.queryByText('Results')).toBeNull();
 - [`LynxAppState`](/api/angular-lynx/device/app-state)
 - [`LynxNetwork`](/api/angular-lynx/device/network)
 - [`LynxBackButton`](/api/angular-lynx/host/back-button)
+- [`LynxNotifications`](/api/angular-lynx/device/notifications)

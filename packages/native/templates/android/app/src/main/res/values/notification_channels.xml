@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  LynxNotifications' channels (Notifications.kt), which the generator writes
+  from notifications.channels in angular.json: this is the one an app has
+  when it lists none. Only an app with permissions.notifications has it.
+-->
+<resources>
+    <string-array name="angular_lynx_notification_channel_ids" translatable="false">
+        <item>default</item>
+    </string-array>
+    <string-array name="angular_lynx_notification_channel_names" translatable="false">
+        <item>Notifications</item>
+    </string-array>
+    <string-array name="angular_lynx_notification_channel_levels" translatable="false">
+        <item>default</item>
+    </string-array>
+    <string-array name="angular_lynx_notification_channel_descriptions" translatable="false">
+        <item></item>
+    </string-array>
+</resources>

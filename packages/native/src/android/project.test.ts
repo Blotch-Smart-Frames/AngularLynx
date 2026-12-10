@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { TEMPLATES_DIR } from '../generate.ts';
 import { resolveAppOptions } from '../options.ts';
+import { encodePng } from '../png.ts';
 import {
   ANDROID_BIOMETRICS_SOURCES,
   ANDROID_FILE_PICKER_SOURCES,
@@ -35,6 +36,7 @@ import {
   ANDROID_CRYPTO_SOURCE,
   ANDROID_WEBSOCKET_SOURCE,
   ANDROID_WEBGL_SOURCES,
+  ANDROID_NOTIFICATIONS_SOURCES,
   androidGenerator,
   biometricsStringsXml,
   ANDROID_PHOTO_LIBRARY_SOURCES,
@@ -49,6 +51,8 @@ import {
   backgroundRecordingEntries,
   ANDROID_RECORDING_SERVICE_SOURCES,
   locationRegionEntries,
+  notificationChannelsXml,
+  notificationsEntries,
   ANDROID_LOCATION_REGION_RECEIVER_SOURCE,
   ANDROID_LOCATION_SERVICE_SOURCES,
   shareTargetEntries,
@@ -1670,6 +1674,106 @@ describe('androidGenerator', () => {
     ).not.toContain('READ_CONTACTS');
   });
 
+  it('keeps the notifications module, its receivers, channels and icon only in an app with permissions.notifications', () => {
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
+    const manifest = 'app/src/main/AndroidManifest.xml';
+    const channels = 'app/src/main/res/values/notification_channels.xml';
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+    };
+
+    generate({
+      permissions: { notifications: 'Reminds you' },
+      notifications: { channels: [{ id: 'reminders', name: 'Reminders' }] },
+    });
+    for (const file of ANDROID_NOTIFICATIONS_SOURCES) {
+      expect(existsSync(path.join(dir, file))).toBe(true);
+    }
+    // It asks through the activity's permission prompt, and hears the taps
+    // that start the app and those that reach it while it runs.
+    expect(read(activity)).toContain(
+      'registerModule(NotificationsModule.NAME, NotificationsModule::class.java, permissionHost)',
+    );
+    expect(read(activity)).toContain('NotificationsModule.tapped(intent)');
+    expect(read(activity)).toContain(
+      'lynxView.sendGlobalEvent(NotificationsModule.EVENT, JavaOnlyArray())',
+    );
+    expect(read(manifest)).toContain(
+      '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+    );
+    expect(read(manifest)).toContain(
+      '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
+    );
+    expect(
+      read(manifest).indexOf('android:name=".NotificationAlarmReceiver"'),
+    ).toBeGreaterThan(read(manifest).indexOf('<application'));
+    expect(read(channels)).toContain('<item>reminders</item>');
+
+    generate({});
+    for (const file of ANDROID_NOTIFICATIONS_SOURCES) {
+      expect(existsSync(path.join(dir, file))).toBe(false);
+    }
+    expect(read(activity)).not.toMatch(
+      /NotificationsModule|angular-lynx:notifications/,
+    );
+    expect(read(activity)).toContain('ShortcutsModule.run(intent)');
+    expect(read(manifest)).not.toMatch(
+      /POST_NOTIFICATIONS|RECEIVE_BOOT_COMPLETED|NotificationAlarmReceiver|NotificationRestoreReceiver/,
+    );
+  });
+
+  it("puts notifications.androidIcon in place of the bell, at the screen's own size", () => {
+    const bell = path.join(
+      dir,
+      'app/src/main/res/drawable/ic_angular_lynx_notification.xml',
+    );
+    const png = path.join(
+      dir,
+      'app/src/main/res/drawable-nodpi/ic_angular_lynx_notification.png',
+    );
+    const icon = encodePng({
+      width: 96,
+      height: 96,
+      data: new Uint8Array(96 * 96 * 4),
+    });
+    writeFileSync(path.join(dir, 'bell.png'), icon);
+    androidGenerator.configure(
+      dir,
+      app({
+        permissions: { notifications: 'Reminds you' },
+        notifications: { androidIcon: 'bell.png' },
+      }),
+      dir,
+    );
+    expect(existsSync(bell)).toBe(false);
+    expect(readFileSync(png)).toEqual(icon);
+
+    // A file that isn't a PNG fails the build, before Gradle would.
+    rmSync(dir, { recursive: true, force: true });
+    cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+    writeFileSync(path.join(dir, 'bell.png'), 'not a png');
+    expect(() =>
+      androidGenerator.configure(
+        dir,
+        app({
+          permissions: { notifications: 'Reminds you' },
+          notifications: { androidIcon: 'bell.png' },
+        }),
+        dir,
+      ),
+    ).toThrow(/is not a PNG file/);
+    expect(existsSync(bell)).toBe(true);
+  });
+
   it("writes the shortcuts' resources, which the launcher activity points Android to", () => {
     const xml = path.join(dir, 'app/src/main/res/xml/shortcuts.xml');
     const strings = path.join(dir, 'app/src/main/res/values/shortcuts.xml');
@@ -2165,6 +2269,7 @@ describe('androidGenerator.leaveOut', () => {
       microphone: 'Records voice notes',
       contacts: 'Finds your friends',
       location: 'Shows shops near you',
+      notifications: 'Reminds you',
     },
     filePicker: true,
     storeReview: true,
@@ -2426,6 +2531,88 @@ describe('locationRegionEntries', () => {
       ),
     ).toBe(
       '<receiver android:name=".GeolocationRegionReceiver" android:exported="false" />',
+    );
+  });
+});
+
+describe('notificationsEntries', () => {
+  it('writes nothing for an app without permissions.notifications', () => {
+    expect(notificationsEntries(app())).toBe('');
+  });
+
+  it('declares the alarm receiver, not exported, and the one that restores the alarms', () => {
+    const entries = notificationsEntries(
+      app({ permissions: { notifications: 'Reminds you' } }),
+    );
+    expect(entries).toContain(
+      '<receiver android:name=".NotificationAlarmReceiver" android:exported="false" />',
+    );
+    expect(entries).toContain(
+      '<receiver android:name=".NotificationRestoreReceiver" android:exported="true">',
+    );
+    for (const action of [
+      'BOOT_COMPLETED',
+      'MY_PACKAGE_REPLACED',
+      'TIME_SET',
+      'TIMEZONE_CHANGED',
+    ]) {
+      expect(entries).toContain(
+        `<action android:name="android.intent.action.${action}" />`,
+      );
+    }
+  });
+});
+
+describe('notificationChannelsXml', () => {
+  it('lists each channel across the four arrays, escaped, with an empty description for one without', () => {
+    const xml = notificationChannelsXml([
+      { id: 'reminders', name: "Kid's & pets", importance: 'high' },
+      {
+        id: 'news',
+        name: 'News',
+        importance: 'low',
+        description: '@daily <digest>',
+      },
+    ]);
+    expect(xml).toContain(
+      [
+        '    <string-array name="angular_lynx_notification_channel_ids" translatable="false">',
+        '        <item>reminders</item>',
+        '        <item>news</item>',
+        '    </string-array>',
+        '    <string-array name="angular_lynx_notification_channel_names" translatable="false">',
+        "        <item>Kid\\'s &amp; pets</item>",
+        '        <item>News</item>',
+        '    </string-array>',
+        '    <string-array name="angular_lynx_notification_channel_levels" translatable="false">',
+        '        <item>high</item>',
+        '        <item>low</item>',
+        '    </string-array>',
+        '    <string-array name="angular_lynx_notification_channel_descriptions" translatable="false">',
+        '        <item></item>',
+        '        <item>\\@daily &lt;digest&gt;</item>',
+        '    </string-array>',
+      ].join('\n'),
+    );
+  });
+
+  it("matches the template's, which an app without channels gets", () => {
+    const template = readFileSync(
+      path.join(
+        TEMPLATES_DIR,
+        'android/app/src/main/res/values/notification_channels.xml',
+      ),
+      'utf8',
+    );
+    const items = (xml: string) =>
+      xml.match(/<string-array[\s\S]*?<\/resources>/)![0];
+    expect(items(template)).toBe(
+      items(
+        notificationChannelsXml(
+          app({ permissions: { notifications: 'Reminds you' } }).notifications!
+            .channels,
+        ),
+      ),
     );
   });
 });

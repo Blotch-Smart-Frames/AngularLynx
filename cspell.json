@@ -622,6 +622,7 @@
     "ncpu",
     "NFKC",
     "NFKD",
+    "nodpi",
     "npmjs",
     "objc",
     "okhttp",

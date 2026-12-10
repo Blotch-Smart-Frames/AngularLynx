@@ -158,6 +158,13 @@
           (GeolocationRegionReceiver.kt).
         -->
         <!-- angular-lynx:location-regions -->
+
+        <!--
+          angular.json's permissions.notifications: the receivers that post
+          LynxNotifications' scheduled notifications and set them again after
+          a restart (Notifications.kt).
+        -->
+        <!-- angular-lynx:notifications -->
     </application>
 
 </manifest>

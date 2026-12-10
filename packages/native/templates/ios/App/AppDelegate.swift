@@ -28,6 +28,13 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     // Before Lynx starts, so its first lookups find them.
     AngularLynxPlugins.registerServices()
     XElementRegistry.register()
+    // angular-lynx:notifications
+    // Before launching ends, since iOS hands a tap on a notification that
+    // launched the app only to a delegate set by then (NotificationsModule).
+    // Only an app whose angular.json sets permissions.notifications has
+    // these lines.
+    NotificationTapCenter.shared.install()
+    // /angular-lynx:notifications
     // Before any LynxView, so its first transition already asks for 120 fps.
     AnimationFrameRate.install()
     let config = LynxConfig(provider: BundleResourceFetcher.shared)

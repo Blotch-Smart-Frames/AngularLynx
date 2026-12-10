@@ -15,6 +15,7 @@ import {
   withRouterConfig,
 } from '@angular/router';
 import { BACK_NAVIGATION, LynxBackButton } from '../back-button';
+import { NOTIFICATION_NAVIGATE, NotificationTaps } from '../notifications';
 import { LynxShortcuts, SHORTCUT_NAVIGATE } from '../shortcuts';
 import { startDeepLinks } from './deep-links';
 import { LynxLocationStrategy } from './lynx-location-strategy';
@@ -87,6 +88,18 @@ export const provideRouter = (
       },
     },
     provideEnvironmentInitializer(() => inject(LynxShortcuts)),
+    // The same for a notification with a `route`, which the person taps
+    // (LynxNotifications): the taps' service starts with the app, so the
+    // tap that launched it navigates without code, and reaches the router
+    // through the token for the same reason.
+    {
+      provide: NOTIFICATION_NAVIGATE,
+      useFactory: () => {
+        const injector = inject(Injector);
+        return (route: string) => injector.get(Router).navigateByUrl(route);
+      },
+    },
+    provideEnvironmentInitializer(() => inject(NotificationTaps)),
     // A link with one of angular.json's deepLinkSchemes navigates to its
     // route, the one that starts the app and those that arrive while it's
     // open, like an address typed into a browser (see deep-links.ts). Before

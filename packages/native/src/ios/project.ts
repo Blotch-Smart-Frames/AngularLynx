@@ -63,6 +63,7 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `camera` permission, the Bluetooth module only in an app with the
  * `bluetooth` permission, the store review module only in an app with
  * `storeReview`, the calendar module only in one with `calendar`, the
+ * notifications module only in one with `permissions.notifications`, the
  * Sign in with Apple module only in one with `signInWithApple`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
  * only in one with `permissions.nfc`, the audio recorder's module only in one
@@ -234,6 +235,18 @@ export const iosGenerator: PlatformGenerator = {
         path.join(dir, IOS_CALENDAR_SOURCE),
         app.permissions,
         { writeOnlyMarkers: true },
+      );
+    }
+    // Notifications are only for an app that asks for the permission
+    // (`permissions.notifications`), as on Android, where it's declared:
+    // the module, and AppDelegate's lines that make it hear the taps
+    // (`// angular-lynx:notifications`). LynxViewController registers the
+    // module by name.
+    if (!app.notifications) {
+      removeTemplateFiles(dir, [IOS_NOTIFICATIONS_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, 'App/AppDelegate.swift'),
+        'notifications',
       );
     }
     // Sign in with Apple's sheet goes with its entitlement (see
@@ -540,6 +553,12 @@ export const IOS_STORE_REVIEW_SOURCE = 'App/StoreReviewModule.swift';
 
 /** The module behind `LynxCalendar`, which only `calendar` keeps. */
 export const IOS_CALENDAR_SOURCE = 'App/CalendarModule.swift';
+
+/**
+ * The module behind `LynxNotifications`, which only
+ * `permissions.notifications` keeps.
+ */
+export const IOS_NOTIFICATIONS_SOURCE = 'App/NotificationsModule.swift';
 
 /**
  * The module behind `LynxAppleSignIn` and the `<apple-sign-in-button>`

@@ -1,4 +1,4 @@
-// Generated from tailwind-merge 3.7.1 by
+// Generated from tailwind-merge 3.7.3 by
 // packages/dolan/scripts/generate-cn-config.ts: run
 // `npm run generate:cn-config -w @blotch/dolan` rather than editing it.
 // It's tailwind-merge's default config with only the class groups the
@@ -136,9 +136,9 @@ export const createComponentConfig = (): Config<string, string> => {
     isArbitraryValue,
     themeSpacing,
   ];
-  const scale12 = ['none', isArbitraryVariable, isArbitraryValue];
-  const scale13 = [themeColor, isArbitraryVariable, isArbitraryValue];
-  const scale14 = [isArbitraryVariable, isArbitraryValue];
+  const scale12 = [isArbitraryVariable, isArbitraryValue];
+  const scale13 = ['none', isArbitraryVariable, isArbitraryValue];
+  const scale14 = [themeColor, isArbitraryVariable, isArbitraryValue];
   const scale15 = [
     '',
     'none',
@@ -616,6 +616,7 @@ export const createComponentConfig = (): Config<string, string> => {
             'extra-expanded',
             'ultra-expanded',
             isPercent,
+            isArbitraryVariable,
             isArbitraryValue,
           ],
         },
@@ -629,7 +630,7 @@ export const createComponentConfig = (): Config<string, string> => {
           ],
         },
       ],
-      'font-features': [{ 'font-features': [isArbitraryValue] }],
+      'font-features': [{ 'font-features': scale12 }],
       'fvn-normal': ['normal-nums'],
       'fvn-ordinal': ['ordinal'],
       'fvn-slashed-zero': ['slashed-zero'],
@@ -660,7 +661,7 @@ export const createComponentConfig = (): Config<string, string> => {
           ],
         },
       ],
-      'list-image': [{ 'list-image': scale12 }],
+      'list-image': [{ 'list-image': scale13 }],
       'list-style-position': [{ list: ['inside', 'outside'] }],
       'list-style-type': [
         {
@@ -676,7 +677,7 @@ export const createComponentConfig = (): Config<string, string> => {
       'text-alignment': [
         { text: ['left', 'center', 'right', 'justify', 'start', 'end'] },
       ],
-      'text-color': [{ text: scale13 }],
+      'text-color': [{ text: scale14 }],
       'text-decoration': [
         'underline',
         'overline',
@@ -694,7 +695,8 @@ export const createComponentConfig = (): Config<string, string> => {
         },
       ],
       'text-transform': ['uppercase', 'lowercase', 'capitalize', 'normal-case'],
-      'text-overflow': ['truncate', 'text-ellipsis', 'text-clip'],
+      'text-overflow': ['text-ellipsis', 'text-clip'],
+      truncate: ['truncate'],
       'text-wrap': [{ text: ['wrap', 'nowrap', 'balance', 'pretty'] }],
       whitespace: [
         {
@@ -708,7 +710,7 @@ export const createComponentConfig = (): Config<string, string> => {
           ],
         },
       ],
-      content: [{ content: scale12 }],
+      content: [{ content: scale13 }],
       'bg-attachment': [{ bg: ['fixed', 'local', 'scroll'] }],
       'bg-clip': [{ 'bg-clip': ['border', 'padding', 'content', 'text'] }],
       'bg-origin': [{ 'bg-origin': ['border', 'padding', 'content'] }],
@@ -730,7 +732,7 @@ export const createComponentConfig = (): Config<string, string> => {
             'left-bottom',
             isArbitraryVariablePosition,
             isArbitraryPosition,
-            { position: scale14 },
+            { position: scale12 },
           ],
         },
       ],
@@ -745,7 +747,7 @@ export const createComponentConfig = (): Config<string, string> => {
             'contain',
             isArbitraryVariableSize,
             isArbitrarySize,
-            { size: scale14 },
+            { size: scale12 },
           ],
         },
       ],
@@ -768,7 +770,7 @@ export const createComponentConfig = (): Config<string, string> => {
           ],
         },
       ],
-      'bg-color': [{ bg: scale13 }],
+      'bg-color': [{ bg: scale14 }],
       rounded: [{ rounded: scale15 }],
       'rounded-s': [{ 'rounded-s': scale15 }],
       'rounded-e': [{ 'rounded-e': scale15 }],
@@ -798,23 +800,23 @@ export const createComponentConfig = (): Config<string, string> => {
       'border-style': [
         { border: ['solid', 'dashed', 'dotted', 'double', 'hidden', 'none'] },
       ],
-      'border-color': [{ border: scale13 }],
-      'border-color-x': [{ 'border-x': scale13 }],
-      'border-color-y': [{ 'border-y': scale13 }],
-      'border-color-s': [{ 'border-s': scale13 }],
-      'border-color-e': [{ 'border-e': scale13 }],
-      'border-color-bs': [{ 'border-bs': scale13 }],
-      'border-color-be': [{ 'border-be': scale13 }],
-      'border-color-t': [{ 'border-t': scale13 }],
-      'border-color-r': [{ 'border-r': scale13 }],
-      'border-color-b': [{ 'border-b': scale13 }],
-      'border-color-l': [{ 'border-l': scale13 }],
+      'border-color': [{ border: scale14 }],
+      'border-color-x': [{ 'border-x': scale14 }],
+      'border-color-y': [{ 'border-y': scale14 }],
+      'border-color-s': [{ 'border-s': scale14 }],
+      'border-color-e': [{ 'border-e': scale14 }],
+      'border-color-bs': [{ 'border-bs': scale14 }],
+      'border-color-be': [{ 'border-be': scale14 }],
+      'border-color-t': [{ 'border-t': scale14 }],
+      'border-color-r': [{ 'border-r': scale14 }],
+      'border-color-b': [{ 'border-b': scale14 }],
+      'border-color-l': [{ 'border-l': scale14 }],
       'outline-style': [
         { outline: ['solid', 'dashed', 'dotted', 'double', 'none', 'hidden'] },
       ],
       'outline-offset': [{ 'outline-offset': scale17 }],
       'outline-w': [{ outline: scale16 }],
-      'outline-color': [{ outline: scale13 }],
+      'outline-color': [{ outline: scale14 }],
       shadow: [
         {
           shadow: [
@@ -827,7 +829,7 @@ export const createComponentConfig = (): Config<string, string> => {
           ],
         },
       ],
-      'shadow-color': [{ shadow: scale13 }],
+      'shadow-color': [{ shadow: scale14 }],
       'inset-shadow': [
         {
           'inset-shadow': [
@@ -838,14 +840,14 @@ export const createComponentConfig = (): Config<string, string> => {
           ],
         },
       ],
-      'inset-shadow-color': [{ 'inset-shadow': scale13 }],
+      'inset-shadow-color': [{ 'inset-shadow': scale14 }],
       'ring-w': [{ ring: scale16 }],
       'ring-w-inset': ['ring-inset'],
-      'ring-color': [{ ring: scale13 }],
+      'ring-color': [{ ring: scale14 }],
       'ring-offset-w': [{ 'ring-offset': [isNumber, isArbitraryLength] }],
-      'ring-offset-color': [{ 'ring-offset': scale13 }],
+      'ring-offset-color': [{ 'ring-offset': scale14 }],
       'inset-ring-w': [{ 'inset-ring': scale16 }],
-      'inset-ring-color': [{ 'inset-ring': scale13 }],
+      'inset-ring-color': [{ 'inset-ring': scale14 }],
       'text-shadow': [
         {
           'text-shadow': [
@@ -856,7 +858,7 @@ export const createComponentConfig = (): Config<string, string> => {
           ],
         },
       ],
-      'text-shadow-color': [{ 'text-shadow': scale13 }],
+      'text-shadow-color': [{ 'text-shadow': scale14 }],
       opacity: [{ opacity: scale17 }],
       'bg-blend': [
         {
@@ -926,7 +928,10 @@ export const createComponentConfig = (): Config<string, string> => {
         },
       ],
       'transform-style': [{ transform: ['3d', 'flat'] }],
-      accent: [{ accent: scale13 }],
+      'transform-box': [
+        { transform: ['content', 'border', 'fill', 'stroke', 'view'] },
+      ],
+      accent: [{ accent: scale14 }],
       fill: [{ fill: scale20 }],
       'stroke-w': [
         {
@@ -969,6 +974,7 @@ export const createComponentConfig = (): Config<string, string> => {
       mx: ['ms', 'me', 'mr', 'ml'],
       my: ['mbs', 'mbe', 'mt', 'mb'],
       size: ['w', 'h'],
+      'font-size': ['leading'],
       'fvn-normal': [
         'fvn-ordinal',
         'fvn-slashed-zero',
@@ -982,6 +988,13 @@ export const createComponentConfig = (): Config<string, string> => {
       'fvn-spacing': ['fvn-normal'],
       'fvn-fraction': ['fvn-normal'],
       'line-clamp': ['display', 'overflow'],
+      truncate: [
+        'text-overflow',
+        'overflow',
+        'overflow-x',
+        'overflow-y',
+        'whitespace',
+      ],
       sr: [
         'not-sr',
         'position',

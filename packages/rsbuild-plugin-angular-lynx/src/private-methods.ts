@@ -465,10 +465,10 @@ export const receiverScope = (call: ts.Node): ts.Node => {
 /**
  * Whether a node is a destructuring's default value (`[a = v] = …`,
  * `{ a = v } = …`, in a declaration or an assignment) with a `yield` or an
- * `await` of its function in it. SWC (1.16) compiles such a default value
- * that has an optional chain it needs a variable for into an arrow function
- * called at once, where the `yield` or `await` is a SyntaxError, whatever
- * the chain reads. The rewritten calls and links need one, where SWC's own
+ * `await` of its function in it. SWC (1.16, and rspack's up to 2.3.6)
+ * compiles such a default value that has an optional chain it needs a
+ * variable for into an arrow function called at once, where the `yield` or
+ * `await` is a SyntaxError, whatever the chain reads. The rewritten calls and links need one, where SWC's own
  * compile of them doesn't, so there they're left to SWC: the module loads,
  * with SWC's short-circuit and receiver, rather than failing to. In the build
  * lowerOptionalChains (optional-chains.ts) runs first and compiles

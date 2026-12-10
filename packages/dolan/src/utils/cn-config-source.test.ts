@@ -80,7 +80,7 @@ describe('keptClassGroups', () => {
     ]) {
       for (const [id, others] of Object.entries(map) as [
         keyof typeof config.classGroups,
-        (keyof typeof config.classGroups)[],
+        readonly (keyof typeof config.classGroups)[],
       ][]) {
         for (const other of others) {
           expect(kept.has(id)).toBe(kept.has(other));

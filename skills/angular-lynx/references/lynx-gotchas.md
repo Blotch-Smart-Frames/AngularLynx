@@ -16,7 +16,7 @@ Angular Router v21+ and the zoneless scheduler use these internally. Without pol
 
 ### Timer APIs not on `globalThis`
 
-`setTimeout`/`setInterval`/`requestAnimationFrame` live on the `lynx` object, not `globalThis`. Without polyfills, Angular's scheduler never fires. **Fix:** Runtime polyfills these automatically.
+`setTimeout`/`setInterval`/`requestAnimationFrame` live on the `lynx` object, not `globalThis`. Without polyfills, Angular's scheduler never fires. Lynx's own also throw for a delay that isn't a number (RxJS reports a subscriber's error with `setTimeout(handler, undefined)`) and drop the arguments after the delay. **Fix:** Runtime polyfills these automatically, and on the main thread they take any delay and pass the arguments as a browser's do.
 
 ### `\p{…}` in a regex literal
 

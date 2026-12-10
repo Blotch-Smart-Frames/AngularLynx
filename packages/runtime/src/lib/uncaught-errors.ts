@@ -17,7 +17,7 @@ import { LynxErrorEvent } from './global-events/event';
  * JavaScript goes straight to the host's error reporting (`QuickContext::
  * InternalCall` calls `ReportErrorWithMsg` in Lynx core). So the runtime
  * catches what the main thread's timers' callbacks throw itself
- * (installTimerErrorReporting) and reports it as a browser does
+ * (installBrowserTimers) and reports it as a browser does
  * (reportUncaughtError), on the window that `DOCUMENT`'s `defaultView` is
  * (global-events/window.ts).
  */
@@ -96,15 +96,15 @@ export const reportUncaughtError = (error: unknown): void => {
 /** Marks a global whose timers report their errors, so it's done once. */
 const INSTALLED = Symbol.for('@blotch/angular-lynx/timer-error-reporting');
 
-/** The main thread's functions that call back later, from a task of their own. */
-const SCHEDULERS = ['setTimeout', 'setInterval', 'requestAnimationFrame'];
+type Callback = (...args: unknown[]) => unknown;
+type Schedule = (callback: unknown, ...rest: unknown[]) => unknown;
 
 /**
  * `callback`, reporting what it throws as an uncaught error rather than
  * letting it reach Lynx unseen.
  */
 const reportingErrorsOf =
-  (callback: (...args: unknown[]) => unknown) =>
+  (callback: Callback) =>
   (...args: unknown[]): unknown => {
     try {
       return callback(...args);
@@ -115,29 +115,58 @@ const reportingErrorsOf =
   };
 
 /**
- * Makes what the callbacks of `target`'s timers throw reach the window as an
- * `error` event (reportUncaughtError), as a browser's timers do. For Lynx's
- * main thread only: a browser, the web preview's included, fires the event
- * itself.
+ * A timer's delay as a browser takes it: a number of milliseconds, with
+ * anything else, or a negative one, as 0. Lynx's main-thread timers throw
+ * for a delay that isn't a number ("param 1 should be Number",
+ * renderer_functions.cc in Lynx core), and RxJS passes `undefined`: it
+ * reports an error a subscriber throws with `setTimeout(handler, timeout)`,
+ * with no timeout. That call threw inside the subscriber, so the error never
+ * reached the window, and code after the subscription didn't run.
  */
-export const installTimerErrorReporting = (
+const delayOf = (delay: unknown): number => {
+  const ms = Number(delay);
+  return Number.isFinite(ms) && ms > 0 ? ms : 0;
+};
+
+/**
+ * `setTimeout` or `setInterval` as a browser has it: any delay, the
+ * arguments after it passed to the callback (Lynx's pass the callback an
+ * empty object), and what the callback throws reported as an uncaught error.
+ */
+const browserTimer =
+  (schedule: Schedule): Schedule =>
+  (callback, delay, ...args) =>
+    // Called bare, as before: a browser's timers throw when `this` isn't
+    // the window, and Lynx's ignore it.
+    typeof callback === 'function'
+      ? schedule(
+          reportingErrorsOf(() => (callback as Callback)(...args)),
+          delayOf(delay),
+        )
+      : schedule(callback, delay, ...args);
+
+/**
+ * Makes `target`'s timers behave as a browser's (browserTimer), and what the
+ * callbacks of them and of `requestAnimationFrame` throw reach the window as
+ * an `error` event (reportUncaughtError). For Lynx's main thread only: a
+ * browser, the web preview's included, fires the event itself.
+ */
+export const installBrowserTimers = (
   target: Record<string | symbol, any>,
 ): void => {
   if (target[INSTALLED]) return;
   target[INSTALLED] = true;
-  for (const name of SCHEDULERS) {
-    const schedule = target[name] as
-      | ((callback: unknown, ...rest: unknown[]) => unknown)
-      | undefined;
-    if (typeof schedule !== 'function') continue;
-    // Called bare, as before: a browser's timers throw when `this` isn't
-    // the window, and Lynx's ignore it.
-    target[name] = (callback: unknown, ...rest: unknown[]): unknown =>
-      schedule(
+  for (const name of ['setTimeout', 'setInterval']) {
+    const schedule = target[name] as Schedule | undefined;
+    if (typeof schedule === 'function') target[name] = browserTimer(schedule);
+  }
+  const requestFrame = target['requestAnimationFrame'] as Schedule | undefined;
+  if (typeof requestFrame === 'function') {
+    target['requestAnimationFrame'] = (callback: unknown): unknown =>
+      requestFrame(
         typeof callback === 'function'
-          ? reportingErrorsOf(callback as (...args: unknown[]) => unknown)
+          ? reportingErrorsOf(callback as Callback)
           : callback,
-        ...rest,
       );
   }
 };

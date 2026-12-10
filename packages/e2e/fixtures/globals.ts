@@ -129,13 +129,16 @@ const CHECKS: Readonly<Record<string, () => string>> = {
  * buttons, so the page gets no taller on CI's 320x640 emulator.
  *
  * The "Uncaught" line says whether an error an RxJS subscriber throws reached
- * the app's ErrorHandler (issue #1319). RxJS throws it again from a
- * setTimeout, and Lynx's main thread reports that natively and fires no
- * `error` event, so Angular's provideBrowserGlobalErrorListeners(), which
- * `ng add` keeps in the app's config, heard nothing until the runtime
- * reported its timers' errors to the window. The page takes that one error
- * from ErrorHandler before LynxErrorHandler would report it to Lynx, so a run
- * that passes logs no error.
+ * the app's ErrorHandler (issue #1319). RxJS throws it again from
+ * `setTimeout(handler, undefined)`. Lynx's main-thread setTimeout threw for
+ * that delay, from inside the subscribe() in this constructor, so the page
+ * failed to open; and once a timer's error is thrown, Lynx reports it
+ * natively and fires no `error` event, so Angular's
+ * provideBrowserGlobalErrorListeners(), which `ng add` keeps in the app's
+ * config, heard nothing. The runtime's timers now take the delay and report
+ * their errors to the window. The page takes that one error from
+ * ErrorHandler before LynxErrorHandler would report it to Lynx, so a run that
+ * passes logs no error.
  */
 @Component({
   selector: 'app-globals',

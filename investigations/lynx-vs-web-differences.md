@@ -8359,8 +8359,24 @@ Lynx's main thread (its Lepus engine, PrimJS) reports both itself and tells no J
 
 ### The fix
 
-The runtime wraps the main thread's `setTimeout`, `setInterval` and `requestAnimationFrame` (`installTimerErrorReporting`, `uncaught-errors.ts`, from `polyfills.ts`) so that what a callback throws is reported as a browser reports it (`reportUncaughtError`): a cancelable `ErrorEvent` (`LynxErrorEvent`, installed as `ErrorEvent`) is dispatched at the window, the hub that `DOCUMENT`'s `defaultView` is. Angular's listener hands it to `ErrorHandler` and cancels it, and `LynxErrorHandler` reports it to Lynx. An event nobody cancels is saved in `__lynxLastError` and reported to Lynx (`_ReportError`, code 1101), as the engine would have. An error a listener of that event throws is reported without another event, as a browser does, so an `ErrorHandler` that throws doesn't loop. The plugin's `queueMicrotask` throws a callback's error again from a `setTimeout`, so it's covered too. The web preview's window is a browser's and fires the events itself, so its timers aren't wrapped.
+The runtime wraps the main thread's `setTimeout`, `setInterval` and `requestAnimationFrame` (`installBrowserTimers`, `uncaught-errors.ts`, from `polyfills.ts`) so that what a callback throws is reported as a browser reports it (`reportUncaughtError`): a cancelable `ErrorEvent` (`LynxErrorEvent`, installed as `ErrorEvent`) is dispatched at the window, the hub that `DOCUMENT`'s `defaultView` is. Angular's listener hands it to `ErrorHandler` and cancels it, and `LynxErrorHandler` reports it to Lynx. An event nobody cancels is saved in `__lynxLastError` and reported to Lynx (`_ReportError`, code 1101), as the engine would have. An error a listener of that event throws is reported without another event, as a browser does, so an `ErrorHandler` that throws doesn't loop. The plugin's `queueMicrotask` throws a callback's error again from a `setTimeout`, so it's covered too. The web preview's window is a browser's and fires the events itself, so its timers aren't wrapped.
 
 A rejection can't be caught this way: nothing in JavaScript learns that a promise was rejected with no handler (an `async` function's promise is the engine's own), so on iOS and Android it still goes only to Lynx's error reporting. `await` a promise or give it a `catch()`.
 
 `ng add` used to take `provideBrowserGlobalErrorListeners()` out of `app.config.ts`; it now keeps it, and the `global-error-listeners` migration puts it back in apps made before.
+
+---
+
+## The main thread's `setTimeout` and `setInterval` throw for a delay that isn't a number
+
+### What you'd expect (web)
+
+A timer takes any delay: `undefined`, a string or a negative number counts as 0. Arguments after the delay are passed to the callback.
+
+### What Lynx does
+
+Lynx's main-thread `setTimeout` and `setInterval` throw when there's a second argument that isn't a number (`SetTimeout param 1 should be Number`, `RENDERER_FUNCTION_CC(SetTimeout)` in Lynx core's `core/runtime/lepus/bindings/renderer_functions.cc`), and they call the callback with an empty object, never the extra arguments. RxJS reports an error a subscriber throws with `setTimeout(handler, timeout)` and no timeout, so on a device that call threw inside the subscriber: the error never reached the window, and the code after `subscribe()` didn't run. A component that subscribed in its constructor failed to build, and the router dropped the navigation without a word (found with the E2E globals page, issue #1319).
+
+### The fix
+
+The runtime's timer wrapper (`installBrowserTimers`, `uncaught-errors.ts`) passes Lynx a delay of 0 for anything but a positive finite number, and passes the arguments after the delay to the callback, as a browser does.

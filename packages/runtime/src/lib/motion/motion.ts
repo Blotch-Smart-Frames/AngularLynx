@@ -5,7 +5,9 @@ import {
   Injectable,
   type Injector,
 } from '@angular/core';
+import { Observable, type Subscriber } from 'rxjs';
 import { callOnBackground } from '../background-call';
+import { completeSubscribers } from '../complete-subscribers';
 import { LynxNativeModule } from '../native-module/native-module';
 import type { PlatformType } from '../system-info/system-info';
 import {
@@ -122,7 +124,12 @@ export type LynxMotionOptions = {
   readonly injector?: Injector;
 };
 
-/** What `onShake()` takes besides the handler. */
+/**
+ * What `onShake()` takes besides the handler.
+ *
+ * @deprecated Subscribe to {@link LynxMotion.shakes} instead, which needs no
+ * injector: end the subscription with `takeUntilDestroyed()`.
+ */
 export type LynxShakeOptions = {
   /** The injector whose destruction stops listening, as for a watch. */
   readonly injector?: Injector;
@@ -318,6 +325,8 @@ const monotonic = (): number =>
  *
  * @usageNotes
  * ```typescript
+ * import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+ *
  * export class Level {
  *   readonly #motion = inject(LynxMotion);
  *   readonly tilt = signal(0);
@@ -327,7 +336,9 @@ const monotonic = (): number =>
  *     this.#motion.watchOrientation({ interval: 50 }, ({ gamma }) =>
  *       this.tilt.set(gamma),
  *     );
- *     this.#motion.onShake(() => this.undo());
+ *     this.#motion.shakes
+ *       .pipe(takeUntilDestroyed())
+ *       .subscribe(() => this.undo());
  *   }
  * }
  * ```
@@ -367,7 +378,7 @@ export class LynxMotion {
    * The web preview's shake detector, made again each time something starts
    * listening for shakes, so samples from before it can't finish a shake.
    */
-  #shakes = new ShakeDetector();
+  #shakeDetector = new ShakeDetector();
   /**
    * The emitter and the listener added to it, to remove when the service is
    * destroyed: the emitter would otherwise keep the service for as long as
@@ -383,6 +394,34 @@ export class LynxMotion {
   #web?: { remove(): void };
   /** The app is gone, so nothing may start a sensor again. */
   #destroyed = false;
+  /** The subscriptions to {@link shakes}, which complete with the app. */
+  readonly #shakeSubscribers = new Set<Subscriber<void>>();
+
+  /**
+   * Emits each time the person shakes the phone. The shells hear shakes
+   * from the accelerometer themselves (a sharp, repeated movement for a
+   * quarter of a second or more, not walking or setting the phone down), so
+   * a subscription costs the thread Angular runs on nothing until one comes.
+   * The accelerometer runs only while something is subscribed.
+   *
+   * It never errors, and completes when the app is destroyed. Subscribe
+   * with `takeUntilDestroyed()`, as for any `Observable`, so a component's
+   * subscription ends with it.
+   */
+  readonly shakes: Observable<void> = new Observable<void>((subscriber) => {
+    if (this.#destroyed) {
+      subscriber.complete();
+      return;
+    }
+    this.#shakeSubscribers.add(subscriber);
+    // A function of its own for each subscription, so the same observer
+    // subscribed twice hears each shake twice, until both end.
+    const remove = this.#addShake(() => subscriber.next());
+    return () => {
+      this.#shakeSubscribers.delete(subscriber);
+      remove();
+    };
+  });
 
   constructor() {
     // The app is gone: nothing should keep the sensors on for it.
@@ -420,6 +459,7 @@ export class LynxMotion {
             // Without a background thread nothing was added.
           });
       }
+      completeSubscribers(this.#shakeSubscribers, this.#errorHandler);
     });
   }
 
@@ -490,21 +530,35 @@ export class LynxMotion {
    * movement for a quarter of a second or more, not walking or setting the
    * phone down), so listening costs the thread Angular runs on nothing until
    * one comes.
+   *
+   * @deprecated Subscribe to {@link shakes} instead, and end the
+   * subscription with `takeUntilDestroyed()`, as for any `Observable`.
    */
   onShake(handler: () => void, options?: LynxShakeOptions): () => void {
-    const id = nextId++;
+    let remove: (() => void) | undefined;
     // Tied to its injector first: one already destroyed throws, and leaves
     // no handler behind.
-    const remove = this.#tieToDestroy(options?.injector, () => {
-      this.#shakeHandlers.delete(id);
-      this.#removed(id);
-    });
+    const untie = this.#tieToDestroy(options?.injector, () => remove?.());
+    remove = this.#addShake(handler);
+    return untie;
+  }
+
+  /**
+   * Starts listening for shakes with `handler`. Returns a function that
+   * stops, which does nothing the second time.
+   */
+  #addShake(handler: () => void): () => void {
+    const id = nextId++;
     // The web preview's detector starts afresh with the first listener, so
     // samples from before it can't finish a shake for it.
-    if (this.#shakeHandlers.size === 0) this.#shakes = new ShakeDetector();
+    if (this.#shakeHandlers.size === 0)
+      this.#shakeDetector = new ShakeDetector();
     this.#shakeHandlers.set(id, handler);
     this.#added(id, 'shake', 0);
-    return remove;
+    return () => {
+      if (!this.#shakeHandlers.delete(id)) return;
+      this.#removed(id);
+    };
   }
 
   /**
@@ -873,7 +927,7 @@ export class LynxMotion {
         }));
         if (
           this.#shakeHandlers.size > 0 &&
-          this.#shakes.add(m, a.x, a.y, a.z)
+          this.#shakeDetector.add(m, a.x, a.y, a.z)
         ) {
           this.#shake(before);
         }

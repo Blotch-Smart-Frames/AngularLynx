@@ -1,4 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterOutlet } from '@angular/router';
 import { LYNX_ELEMENTS, LynxLinking } from '@blotch/angular-lynx';
 
@@ -36,6 +37,8 @@ export class App {
   constructor() {
     // The router already navigates to each link's route. This only shows
     // the URL, as an app that reads its own links would.
-    this.#linking.onURL((url) => this.lastURL.set(url));
+    this.#linking.urls
+      .pipe(takeUntilDestroyed())
+      .subscribe((url) => this.lastURL.set(url));
   }
 }

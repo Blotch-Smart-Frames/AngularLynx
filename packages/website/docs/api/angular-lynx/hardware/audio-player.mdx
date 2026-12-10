@@ -80,10 +80,11 @@ See [Turn on device features](/guide/native-apps/device-features) for every sett
 
 While a track is loaded, the lock screen, Control Center, Android's notification, and headphones', a watch's and a car's buttons control it. They show the track's `title`, `artist`, `album` and `artwork`.
 
-Play, pause and the slider act on the player by themselves. **Next and previous** show only while the app takes them, with `onRemoteCommand()`:
+Play, pause and the slider act on the player by themselves. **Next and previous** show only while the app takes them, by subscribing to `remoteCommands()`:
 
 ```typescript
 import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   type AudioTrack,
   LYNX_ELEMENTS,
@@ -107,11 +108,15 @@ export class Playlist {
   ];
 
   constructor() {
-    // Removed with the component.
-    this.#player.onRemoteCommand('next', () => this.open(this.#index() + 1));
-    this.#player.onRemoteCommand('previous', () =>
-      this.open(this.#index() - 1),
-    );
+    // The buttons go back to the player with the component.
+    this.#player
+      .remoteCommands('next')
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.open(this.#index() + 1));
+    this.#player
+      .remoteCommands('previous')
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.open(this.#index() - 1));
   }
 
   async open(index: number) {
@@ -124,9 +129,13 @@ export class Playlist {
 }
 ```
 
-A handler for `play`, `pause` or `seek` replaces what the button does, as a web page's `navigator.mediaSession.setActionHandler()` does. `seek`'s handler gets the position the person moved the slider to, in seconds.
+A subscription to `play`, `pause` or `seek` replaces what the button does, as a web page's `navigator.mediaSession.setActionHandler()` does. `seek` emits the position the person moved the slider to, in seconds; the buttons emit nothing.
 
-The handler goes when the component or service that added it is destroyed, or when you call the function `onRemoteCommand()` returns. Outside an injection context, pass `{ injector }`. With two handlers for the same command, the newer one takes it until it's removed.
+- **The button goes back to the player** once nothing is subscribed: end the subscription with `takeUntilDestroyed()`, as for any `Observable`.
+- **With two subscribers for the same command, the newer one takes it** until its subscription ends. The lock screen has one of each button.
+- **It never errors,** and completes when the app is destroyed.
+
+**`onRemoteCommand(command, handler, options?)` is deprecated.** It takes the button for `handler` until the function it returns is called, or the component, service or `options.injector` it was tied to is destroyed. Subscribe to `remoteCommands()` instead.
 
 `stop()` takes the track off the lock screen and out of the notification.
 
@@ -142,14 +151,14 @@ Taking the audio pauses other apps' music, and lets it play on again after `stop
 
 ## Methods
 
-| Method                                        | Returns         | Description                                                                                                   |
-| --------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------- |
-| `load(track)`                                 | `Promise<void>` | Loads a track, in place of the one before. Resolves once it's ready to play                                   |
-| `play()`                                      | `Promise<void>` | Plays the loaded track                                                                                        |
-| `pause()`                                     | `void`          | Pauses it                                                                                                     |
-| `seek(seconds)`                               | `void`          | Moves to `seconds` into the track                                                                             |
-| `stop()`                                      | `void`          | Stops it and lets it go: `state` turns `idle`, and the lock screen no longer shows it                         |
-| `onRemoteCommand(command, handler, options?)` | `() => void`    | Takes a lock-screen button: `play`, `pause`, `next`, `previous` or `seek`. Returns a function that removes it |
+| Method                    | Returns         | Description                                                                                |
+| ------------------------- | --------------- | ------------------------------------------------------------------------------------------ |
+| `load(track)`             | `Promise<void>` | Loads a track, in place of the one before. Resolves once it's ready to play                |
+| `play()`                  | `Promise<void>` | Plays the loaded track                                                                     |
+| `pause()`                 | `void`          | Pauses it                                                                                  |
+| `seek(seconds)`           | `void`          | Moves to `seconds` into the track                                                          |
+| `stop()`                  | `void`          | Stops it and lets it go: `state` turns `idle`, and the lock screen no longer shows it      |
+| `remoteCommands(command)` | `Observable`    | Takes a lock-screen button while subscribed: `play`, `pause`, `next`, `previous` or `seek` |
 
 | Signal     | Type                                    | Description                                                                                           |
 | ---------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------- |

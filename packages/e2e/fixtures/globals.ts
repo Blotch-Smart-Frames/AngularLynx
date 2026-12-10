@@ -116,7 +116,7 @@ const CHECKS: Readonly<Record<string, () => string>> = {
  * link, which share-target.yaml sends to the app itself (issue #986): on iOS
  * through its Share Extension, which leaves the share in the App Group and
  * opens the app, and on Android through its activity's intent filter. The
- * counter's "Shared" line then shows what LynxShareTarget.onShare() received.
+ * counter's "Shared" line then shows what LynxShareTarget.shares emitted.
  * Here because the counter page has no room for another button, and this
  * page is one tap from it.
  *

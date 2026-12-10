@@ -5,7 +5,9 @@ import {
   Injectable,
   type Injector,
 } from '@angular/core';
+import { Observable, type Subscriber } from 'rxjs';
 import { callOnBackground } from '../background-call';
+import { completeSubscribers } from '../complete-subscribers';
 import { LynxNativeModule } from '../native-module/native-module';
 import { base64ToBytes } from '../network/base64';
 import { installBlob } from '../network/index';
@@ -56,6 +58,8 @@ export type ReceivedShare = {
  * What a handler registered with {@link LynxShareTarget.onShare} is called
  * with. It may be async, such as one that saves the share: a rejection goes
  * to Angular's `ErrorHandler`, as a throw does.
+ *
+ * @deprecated Subscribe to {@link LynxShareTarget.shares} instead.
  */
 export type ShareTargetHandler = (
   share: ReceivedShare,
@@ -111,8 +115,8 @@ const currentDestroyRef = (): DestroyRef | null => {
  * - **Android:** `ACTION_SEND` and `ACTION_SEND_MULTIPLE` intent filters,
  *   which open the app with the share.
  *
- * Either way a share may start the app: it waits for the first handler, so
- * register one from a service or component that's created as the app
+ * Either way a share may start the app: it waits for the first subscriber,
+ * so subscribe from a service or component that's created as the app
  * starts. All of a share's files together are at most 20 MiB: one that
  * doesn't fit is left out.
  *
@@ -127,13 +131,17 @@ const currentDestroyRef = (): DestroyRef | null => {
  * ```
  *
  * ```typescript
+ * import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+ *
  * export class Inbox {
  *   readonly #notes = inject(Notes);
  *
  *   constructor() {
- *     inject(LynxShareTarget).onShare(({ text, url, files }) => {
- *       this.#notes.add({ text: [text, url].filter(Boolean).join('\n'), files });
- *     });
+ *     inject(LynxShareTarget)
+ *       .shares.pipe(takeUntilDestroyed())
+ *       .subscribe(({ text, url, files }) => {
+ *         this.#notes.add({ text: [text, url].filter(Boolean).join('\n'), files });
+ *       });
  *   }
  * }
  * ```
@@ -142,8 +150,10 @@ const currentDestroyRef = (): DestroyRef | null => {
 export class LynxShareTarget {
   readonly #handlers = new Set<ShareTargetHandler>();
   /** The shares that arrived before any handler was registered. */
-  #unhandled: ReceivedShare[] = [];
+  readonly #unhandled: ReceivedShare[] = [];
   readonly #errorHandler = inject(ErrorHandler);
+  /** The subscriptions to {@link shares}, which complete with the app. */
+  readonly #subscribers = new Set<Subscriber<ReceivedShare>>();
   /**
    * Set once the injector that made the service is destroyed, such as when
    * the testing library renders another app. It keeps the global event's
@@ -163,6 +173,40 @@ export class LynxShareTarget {
   #taking = false;
   /** Something asked for a take while one was under way. */
   #again = false;
+
+  /**
+   * What the person shares to the app, each time they pick it in another
+   * app's share sheet. Each share goes to every subscriber there is when it
+   * arrives.
+   *
+   * The service takes the shares waiting in the shell a moment after it's
+   * created, so subscribers that subscribe as it starts, such as in the same
+   * constructor, all get the share that started the app. A share that
+   * arrives while nothing is subscribed waits for the first subscriber, and
+   * goes to that one alone, once the code subscribing has finished. A share
+   * that arrives while those are read is an exception: the shell doesn't
+   * mark where they end, so the rest of them go to every subscriber too.
+   *
+   * It never errors, and completes when the app is destroyed. Subscribe
+   * with `takeUntilDestroyed()`, as for any `Observable`, so a component's
+   * subscription ends with it.
+   */
+  readonly shares: Observable<ReceivedShare> = new Observable<ReceivedShare>(
+    (subscriber) => {
+      if (this.#destroyed) {
+        subscriber.complete();
+        return;
+      }
+      this.#subscribers.add(subscriber);
+      // A function of its own for each subscription, so the same observer
+      // subscribed twice hears each share twice, until both end.
+      const remove = this.#add((share) => subscriber.next(share));
+      return () => {
+        this.#subscribers.delete(subscriber);
+        remove();
+      };
+    },
+  );
 
   constructor() {
     // The shell keeps each share until it's taken, and sends the event when
@@ -196,6 +240,7 @@ export class LynxShareTarget {
         .catch(() => {
           // Without a background thread nothing was added.
         });
+      completeSubscribers(this.#subscribers, this.#errorHandler);
     });
   }
 
@@ -207,7 +252,10 @@ export class LynxShareTarget {
    * created, so handlers registered as it starts, such as in the same
    * constructor, all get the share that started the app. A share that
    * arrives while no handler is registered waits for the first one, and
-   * goes to that one alone, once the code registering it has finished.
+   * goes to that one alone, once the code registering it has finished. A
+   * share that arrives while those are read is an exception: the shell
+   * doesn't mark where they end, so the rest of them go to every handler
+   * too.
    *
    * Called from an injection context, such as a constructor, the handler is
    * removed when the component or service is destroyed; pass an `injector`
@@ -215,16 +263,14 @@ export class LynxShareTarget {
    *
    * @param handler - Called with each share.
    * @returns A function that removes the handler.
+   * @deprecated Subscribe to {@link shares} instead, and end the
+   * subscription with `takeUntilDestroyed()`, as for any `Observable`.
    */
   onShare(
     handler: ShareTargetHandler,
     options?: { readonly injector?: Injector },
   ): () => void {
-    const handlers = this.#handlers;
-    handlers.add(handler);
-    const drop = () => {
-      handlers.delete(handler);
-    };
+    const drop = this.#add(handler);
     const unregister = (
       options?.injector?.get(DestroyRef) ?? currentDestroyRef()
     )?.onDestroy(drop);
@@ -234,10 +280,19 @@ export class LynxShareTarget {
      * goes. Angular's unregister ignores a callback that's already gone, so
      * removing twice is harmless.
      */
-    const remove = () => {
+    return () => {
       unregister?.();
       drop();
     };
+  }
+
+  /**
+   * Adds `handler` for the shares that arrive, and hands it the ones that
+   * waited for a handler. Returns a function that removes it.
+   */
+  #add(handler: ShareTargetHandler): () => void {
+    const handlers = this.#handlers;
+    handlers.add(handler);
 
     if (this.#more) {
       this.#more = false;
@@ -246,18 +301,28 @@ export class LynxShareTarget {
       // goes to this one alone, as those do.
       queueMicrotask(() => void this.#take(handler));
     }
-    const unhandled = this.#unhandled;
-    if (unhandled.length > 0) {
-      this.#unhandled = [];
+    if (this.#unhandled.length > 0) {
       // After the caller has finished: a constructor that registers its
       // handler first hasn't yet set the fields the handler reads.
-      queueMicrotask(() => {
-        for (const share of unhandled) {
-          if (handlers.has(handler)) this.#call(handler, share);
-        }
-      });
+      queueMicrotask(() => this.#replay());
     }
-    return remove;
+    return () => {
+      handlers.delete(handler);
+    };
+  }
+
+  /**
+   * Hands the shares that arrived before any handler to the first handler
+   * still there, one at a time. A handler that goes after one, as a
+   * subscription with `take(1)` does, leaves the rest for whichever comes
+   * next: the one `repeat()` makes, or a later subscriber.
+   */
+  #replay(): void {
+    while (this.#unhandled.length > 0) {
+      const first = this.#handlers.values().next().value;
+      if (!first) return;
+      this.#call(first, this.#unhandled.shift()!);
+    }
   }
 
   /**
@@ -294,7 +359,7 @@ export class LynxShareTarget {
     }
     if (more || this.#again) {
       // A backlog that waited for the first handler goes to it alone (see
-      // onShare()), but an event during the take may be a new share, which
+      // #add()), but an event during the take may be a new share, which
       // goes to every handler, and the shell doesn't mark where the backlog
       // ends. So once an event has come in, the rest goes to everyone.
       const owner = this.#again ? undefined : only;
@@ -344,22 +409,33 @@ export class LynxShareTarget {
   }
 
   /**
-   * Hands `share` to every handler, or to `only` while it pages a backlog
-   * that waited for it (falling back to the others once it's removed).
+   * Hands `share` to every handler or, while a take pages a backlog that
+   * waited for `only`, to one.
    */
   #deliver(share: ReceivedShare, only?: ShareTargetHandler): void {
-    if (only && this.#handlers.has(only)) {
-      this.#call(only, share);
+    // What waited for a handler goes first, if one has come since, so the
+    // newest is last.
+    this.#replay();
+    if (only) {
+      // The backlog arrived while no handler was registered, so it goes to
+      // one, as the shares that waited here do: the handler the take
+      // resumed for, the first there is, or once that one has gone, as a
+      // subscription with `take(1)` does after one, the first still there.
+      const first = this.#handlers.values().next().value;
+      if (first) this.#call(first, share);
+      else this.#unhandled.push(share);
       return;
     }
     if (this.#handlers.size === 0) {
       this.#unhandled.push(share);
       return;
     }
-    // A handler may remove itself as it's called: a Set skips what was
-    // removed and carries on.
-    for (const handler of this.#handlers) {
-      this.#call(handler, share);
+    // The handlers as the share arrives: a live Set would also visit one
+    // added while another is called, such as the subscription `repeat()`
+    // makes as `take(1)` ends one, which would then get the same share,
+    // again and again. One removed before its turn is skipped.
+    for (const handler of Array.from(this.#handlers)) {
+      if (this.#handlers.has(handler)) this.#call(handler, share);
     }
   }
 

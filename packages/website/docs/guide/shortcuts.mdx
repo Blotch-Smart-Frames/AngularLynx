@@ -71,6 +71,7 @@ For anything else, such as loading the feed again, handle the shortcut's `id` wi
 
 ```typescript title="src/app/postcards.ts"
 import { Component, inject, resource } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LYNX_ELEMENTS, LynxShortcuts } from '@blotch/angular-lynx';
 
 @Component({
@@ -86,23 +87,26 @@ export class Postcards {
   readonly postcards = resource({ loader: () => loadPostcards() });
 
   constructor() {
-    inject(LynxShortcuts).on('refresh', () => this.postcards.reload());
+    inject(LynxShortcuts)
+      .runs('refresh')
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.postcards.reload());
   }
 }
 ```
 
-A handler registered in a constructor goes with its component: when the component is destroyed, the handler is removed. `on()` also returns a function that removes it sooner.
+`runs()` is an `Observable`: `takeUntilDestroyed()` ends the subscription when the component is destroyed.
 
-A shortcut can run before its handler exists:
+A shortcut can run before anything subscribes to it:
 
 - The shortcut that started the app runs before the app has drawn anything.
-- A handler may belong to a screen the person isn't on.
+- A subscriber may belong to a screen the person isn't on.
 
-So a shortcut that nothing handled waits for the first handler registered for its `id`. In the example above, "Refresh postcards" run from another screen reloads the postcards when the person next comes to this one.
+So a shortcut that nothing heard waits for the first subscriber for its `id`. In the example above, "Refresh postcards" run from another screen reloads the postcards when the person next comes to this one.
 
-To handle a shortcut wherever the person is, register its handler in the root component. A service the app creates when it starts works too.
+To handle a shortcut wherever the person is, subscribe in the root component. A service the app creates when it starts works too.
 
-A shortcut can have a `route` and a handler: the router is told to navigate first, then the handlers are called.
+A shortcut can have a `route` and a subscriber: the router is told to navigate first, then `runs()` emits it.
 
 ## Try it
 
@@ -120,7 +124,7 @@ After changing `shortcuts` in angular.json, build the app again: they're compile
 
 ## In the web preview, Lynx Explorer and tests
 
-- **In the [web preview](/guide/glossary#web-preview) and in Lynx Explorer,** no shortcut ever runs, and `on()` does nothing. Give the app another way to do the same thing, as you would anyway: a shortcut is a second way in, not the only one.
+- **In the [web preview](/guide/glossary#web-preview) and in Lynx Explorer,** no shortcut ever runs, and `runs()` emits nothing. Give the app another way to do the same thing, as you would anyway: a shortcut is a second way in, not the only one.
 - **In unit tests,** run a shortcut with the testing library's [`runShortcut()`](/api/testing-library/fakes/sharing#runshortcut), and check what the app did:
 
 ```typescript title="src/app/postcards.test.ts"

@@ -8,6 +8,7 @@ import {
   inject,
   provideZonelessChangeDetection,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TestBed } from '@angular/core/testing';
 import {
   BrowserTestingModule,
@@ -22,6 +23,7 @@ import {
   it,
   vi,
 } from 'vitest';
+import { repeat, take } from 'rxjs';
 import { LynxLinking, routeOfLink } from './linking';
 
 /** The links to the app the shell keeps until they're taken. */
@@ -370,6 +372,185 @@ describe('LynxLinking, links to the app', () => {
 
       expect(addListener).not.toHaveBeenCalled();
       expect(takeURLs).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('urls', () => {
+    it('emits the links that arrived before anything subscribed to the first subscriber', async () => {
+      waiting.push('myapp://orders/42');
+      stubHost();
+      const linking = start();
+      await settle();
+      // Nothing listens until something subscribes.
+      expect(takeURLs).not.toHaveBeenCalled();
+
+      const url = vi.fn();
+      linking.urls.subscribe(url);
+      await settle();
+
+      expect(url.mock.calls).toEqual([['myapp://orders/42']]);
+    });
+
+    it('emits each link to every subscriber until its subscription ends, and listens once', async () => {
+      const addListener = vi.fn((event: string, fn: () => void) => {
+        listeners[event] = fn;
+      });
+      stubHost({ emitter: { addListener, removeListener: vi.fn() } });
+      const linking = start();
+      const first = vi.fn();
+      const second = vi.fn();
+      const subscription = linking.urls.subscribe(first);
+      linking.urls.subscribe(second);
+      await settle();
+
+      await arrive('myapp://a');
+      subscription.unsubscribe();
+      await arrive('myapp://b');
+
+      expect(first.mock.calls).toEqual([['myapp://a']]);
+      expect(second.mock.calls).toEqual([['myapp://a'], ['myapp://b']]);
+      expect(addListener).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the waiting links a subscription that ends after one left for the next subscriber', async () => {
+      waiting.push('myapp://a', 'myapp://b');
+      stubHost();
+      const linking = start();
+      const first = vi.fn();
+      linking.urls.pipe(take(1)).subscribe(first);
+      await settle();
+      expect(first.mock.calls).toEqual([['myapp://a']]);
+
+      const next = vi.fn();
+      linking.urls.subscribe(next);
+      await settle();
+
+      expect(next.mock.calls).toEqual([['myapp://b']]);
+    });
+
+    it('keeps a waiting link for the next subscriber when one ends before it gets it', async () => {
+      waiting.push('myapp://a', 'myapp://b');
+      stubHost();
+      const linking = start();
+      linking.urls.pipe(take(1)).subscribe();
+      await settle(); // 'a' goes to it, and 'b' waits.
+
+      const gone = vi.fn();
+      linking.urls.subscribe(gone).unsubscribe();
+      await settle();
+      const next = vi.fn();
+      linking.urls.subscribe(next);
+      await settle();
+
+      expect(gone).not.toHaveBeenCalled();
+      expect(next.mock.calls).toEqual([['myapp://b']]);
+    });
+
+    it('emits the waiting links one at a time to a subscription that resubscribes', async () => {
+      waiting.push('myapp://a', 'myapp://b');
+      stubHost();
+      const url = vi.fn();
+      start().urls.pipe(take(1), repeat(2)).subscribe(url);
+      await settle();
+
+      expect(url.mock.calls).toEqual([['myapp://a'], ['myapp://b']]);
+    });
+
+    it('hands what waited over before a link that arrives once a subscriber has come', async () => {
+      waiting.push('myapp://a', 'myapp://b');
+      stubHost();
+      const linking = start();
+      linking.urls.pipe(take(1)).subscribe();
+      await settle();
+
+      const url = vi.fn();
+      linking.urls.subscribe(url);
+      await arrive('myapp://c');
+
+      expect(url.mock.calls).toEqual([['myapp://b'], ['myapp://c']]);
+    });
+
+    it('emits a link once to a subscription that resubscribes as it hears it', async () => {
+      stubHost();
+      const url = vi.fn();
+      const linking = start();
+      // take(1) ends the subscription and repeat() makes a new one, both
+      // while the link is being handed over: the new one waits for the next.
+      linking.urls.pipe(take(1), repeat(3)).subscribe(url);
+      await settle();
+
+      await arrive('myapp://a');
+      expect(url.mock.calls).toEqual([['myapp://a']]);
+      await arrive('myapp://b');
+      expect(url.mock.calls).toEqual([['myapp://a'], ['myapp://b']]);
+    });
+
+    it('skips a subscriber that an earlier one unsubscribed as it heard the link', async () => {
+      stubHost();
+      const linking = start();
+      const second = vi.fn();
+      linking.urls.subscribe(() => subscription.unsubscribe());
+      const subscription = linking.urls.subscribe(second);
+      await settle();
+
+      await arrive('myapp://a');
+
+      expect(second).not.toHaveBeenCalled();
+    });
+
+    it("takes its listener off the shell's event even when completing a subscriber throws, and so does the ErrorHandler", async () => {
+      stubHost();
+      const linking = start({
+        provide: ErrorHandler,
+        useValue: {
+          handleError: () => {
+            throw new Error('handler');
+          },
+        },
+      });
+      linking.urls.subscribe().add(() => {
+        throw new Error('teardown');
+      });
+      await settle();
+      expect(listeners['angularLynxURL']).toBeDefined();
+
+      expect(() => TestBed.resetTestingModule()).toThrow();
+      await settle();
+
+      expect(listeners['angularLynxURL']).toBeUndefined();
+    });
+
+    it('ends a subscription made in a component with takeUntilDestroyed()', async () => {
+      stubHost();
+      const url = vi.fn();
+      @Component({ template: '' })
+      class Orders {
+        constructor() {
+          inject(LynxLinking).urls.pipe(takeUntilDestroyed()).subscribe(url);
+        }
+      }
+      start();
+      const fixture = TestBed.createComponent(Orders);
+      await settle();
+      await arrive('myapp://a');
+      fixture.destroy();
+      await arrive('myapp://b');
+
+      expect(url.mock.calls).toEqual([['myapp://a']]);
+    });
+
+    it('completes its subscribers when the app is destroyed, and completes a late one at once', async () => {
+      stubHost();
+      const linking = start();
+      const complete = vi.fn();
+      linking.urls.subscribe({ complete });
+
+      TestBed.resetTestingModule();
+      expect(complete).toHaveBeenCalledTimes(1);
+
+      const late = vi.fn();
+      linking.urls.subscribe({ complete: late });
+      expect(late).toHaveBeenCalledTimes(1);
     });
   });
 });

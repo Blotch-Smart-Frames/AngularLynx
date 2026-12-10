@@ -20,7 +20,7 @@ What it adds:
 - **Android:** `ACTION_SEND` and `ACTION_SEND_MULTIPLE` intent filters on the app's activity, for those types.
 - **Both:** the native code behind `LynxShareTarget`.
 
-Without it, or with `false`, the app is in no share sheet. The native code, Android's intent filters, the Share Extension and its App Group are left out. Nothing rejects: no share ever arrives, so no `onShare()` handler is called.
+Without it, or with `false`, the app is in no share sheet. The native code, Android's intent filters, the Share Extension and its App Group are left out. Nothing rejects: no share ever arrives, so `shares` emits nothing.
 
 :::warning
 **The App Group needs a team in the paid Apple Developer Program.** A free [Personal Team](/guide/glossary#personal-team) can't sign it, and the build says so. Build for an iPhone with `ios.teamId` set to a paid team. The Simulator app needs no team.
@@ -30,10 +30,11 @@ See [Turn on device features](/guide/native-apps/device-features) for every sett
 
 ## Usage
 
-Register a handler from a service or component that's created as the app starts, such as a service the root component injects:
+Subscribe to `shares` from a service or component that's created as the app starts, such as a service the root component injects:
 
 ```typescript
 import { Service, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LynxShareTarget, type ReceivedShare } from '@blotch/angular-lynx';
 
 @Service()
@@ -41,14 +42,14 @@ export class Inbox {
   readonly items = signal<readonly ReceivedShare[]>([]);
 
   constructor() {
-    inject(LynxShareTarget).onShare((share) =>
-      this.items.update((items) => [...items, share]),
-    );
+    inject(LynxShareTarget)
+      .shares.pipe(takeUntilDestroyed())
+      .subscribe((share) => this.items.update((items) => [...items, share]));
   }
 }
 
 // A service is only made when something injects it: the root component
-// injects Inbox, so the handler is there as the app starts.
+// injects Inbox, so it subscribes as the app starts.
 export class App {
   readonly #inbox = inject(Inbox);
 }
@@ -77,23 +78,20 @@ class LynxShareTarget {}
 
 The phone brings the app to the front, starting it if it has to, and then the share arrives here.
 
-### `LynxShareTarget.onShare()`
+### `LynxShareTarget.shares`
 
 ```typescript
-onShare(
-  handler: ShareTargetHandler,
-  options?: { readonly injector?: Injector },
-): () => void;
+readonly shares: Observable<ReceivedShare>;
 ```
 
-Calls `handler` with each share the person sends the app.
+Emits each share the person sends the app.
 
-- **Every handler registered when the share arrives is called,** in the order they were registered.
-- **A handler that throws,** or returns a promise that rejects, is reported to Angular's `ErrorHandler`. The others are still called.
-- **Handlers registered as the service starts all get the share that started the app.** The service takes the shares waiting on the phone a moment after it's created. By then, the handlers registered in the same constructor, or the same startup code, are all there.
-- **A share nothing handled waits.** One that arrives while no handler is registered goes to the first handler registered, alone, once the code that registered it has finished.
-- **The handler goes with its injection context.** Called from one, such as a constructor, the handler is removed when the component or service is destroyed. Pass `injector` to tie it to another. Outside one, it stays until it's removed.
-- **Returns** a function that removes the handler.
+- **Every subscriber there is when the share arrives gets it,** in the order they subscribed.
+- **Subscribers that subscribe as the service starts all get the share that started the app.** The service takes the shares waiting on the phone a moment after it's created. By then, the subscriptions made in the same constructor, or the same startup code, are all there.
+- **A share nothing heard waits.** One that arrives while nothing is subscribed goes to the first subscriber, alone, once the code that subscribed has finished. If that subscription ends first, as one with `take(1)` does, the rest go to the next. A new share that arrives while the waiting ones are read is the exception: the phone doesn't mark where they end, so the rest of them go to every subscriber. Angular's [`SwPush.notificationClicks`](https://angular.dev/api/service-worker/SwPush#notificationClicks) keeps nothing: it emits only the taps made while you're subscribed.
+- **End the subscription with `takeUntilDestroyed()`**, as for any `Observable`. It never errors, and completes when the app is destroyed.
+
+**`onShare(handler, options?)` is deprecated.** It calls `handler` with each share until the function it returns is called, or the component, service or `options.injector` it was tied to is destroyed; a handler's error or rejected promise goes to Angular's `ErrorHandler`. Subscribe to `shares` instead.
 
 ### `ReceivedShare`
 
@@ -111,8 +109,6 @@ type ReceivedShareFile = {
   readonly type: string;
   readonly size: number;
 };
-
-type ShareTargetHandler = (share: ReceivedShare) => void | Promise<unknown>;
 ```
 
 It's a [`ShareData`](/api/angular-lynx/sharing/share#sharedata), with what the sharing app gave of it:

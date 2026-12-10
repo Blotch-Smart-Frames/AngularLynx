@@ -54,7 +54,7 @@ export const installShortcutsModule = (threadGlobals: {
  * the app icon's menu, so a spec can check what the app does with it.
  *
  * A spec doesn't read angular.json's `shortcuts`, so the `id` only has to be
- * one the code under test handles with `LynxShortcuts.on()`, and a shortcut
+ * one the code under test hears with `LynxShortcuts.runs()`, and a shortcut
  * that has a `route` there gets it here. The shortcut reaches the app as it
  * does on a phone, through the background thread: wait for it with
  * `waitForUpdate()`. Run before the app has injected `LynxShortcuts`, it

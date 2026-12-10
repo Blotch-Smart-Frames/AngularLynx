@@ -152,7 +152,7 @@ Sends a compass heading to the app's `watchHeading()` watches: degrees from magn
 function shakeDevice(): void;
 ```
 
-Runs the app's `onShake()` handlers, the ones listening when it's called.
+Makes the app's `LynxMotion.shakes` emit, to the subscribers there are when it's called.
 
 ### Sample timestamps
 
@@ -322,7 +322,7 @@ Sets what the phone finds at `url`:
 function audioPlayback(): FakeAudioPlaybackInfo | undefined;
 ```
 
-Says what's loaded, or `undefined` before `load()` and after `stop()`: its `state` (`playing`, `paused` or `ended`), `position` and `duration` in seconds, the `track` the lock screen shows, and the `remoteCommands` the app takes with `onRemoteCommand()`.
+Says what's loaded, or `undefined` before `load()` and after `stop()`: its `state` (`playing`, `paused` or `ended`), `position` and `duration` in seconds, the `track` the lock screen shows, and the `remoteCommands` the app takes by subscribing to `remoteCommands()`.
 
 ### `pressRemoteCommand()`
 

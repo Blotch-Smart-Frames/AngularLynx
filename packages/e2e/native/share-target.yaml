@@ -4,7 +4,7 @@
 # the Android app intent filters for ACTION_SEND. The globals page's "Share"
 # (fixtures/globals.ts) shares a link with LynxShare, the flow picks the app
 # itself in the sheet, and the counter's "Shared" line (fixtures/counter.ts)
-# shows what LynxShareTarget.onShare() received.
+# shows what LynxShareTarget.shares emitted.
 #
 # On iOS that proves the extension's activation rule lists the app, the
 # extension leaves the share in the App Group, and opens the app through its

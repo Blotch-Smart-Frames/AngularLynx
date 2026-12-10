@@ -40,7 +40,7 @@ export type FakeAudioPlaybackInfo = {
     readonly artwork?: string;
   };
   /**
-   * The commands the app takes itself, with `onRemoteCommand()`: `next` and
+   * The commands the app takes itself, with `remoteCommands()`: `next` and
    * `previous` show on the lock screen only when they're here.
    */
   readonly remoteCommands: readonly AudioRemoteCommand[];
@@ -333,7 +333,7 @@ export const audioPlayback = (): FakeAudioPlaybackInfo | undefined => {
 /**
  * Presses one of the buttons outside the app (the lock screen's, Control
  * Center's, the media notification's, headphones'), as the shells hear it: a
- * command the app takes with `onRemoteCommand()` goes to its handler, and
+ * command the app takes with `remoteCommands()` goes to its subscriber, and
  * `play`, `pause` and `seek` act on the player otherwise. `position` is
  * where the lock screen's slider was moved to, for `seek`.
  *
@@ -366,7 +366,7 @@ export const pressRemoteCommand = (
   else if (command === 'seek') module.seek({ position: position ?? 0 }, ignore);
   else {
     throw new Error(
-      `The lock screen has no ${command} button: the app doesn't take it with onRemoteCommand('${command}').`,
+      `The lock screen has no ${command} button: the app doesn't subscribe to remoteCommands('${command}').`,
     );
   }
   // The shells send what the button did, as for any change they didn't

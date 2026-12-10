@@ -27,15 +27,18 @@ Opening links needs no setup. Three options in the `build` target decide which l
 ## Usage
 
 ```typescript
+// In an injection context, such as a constructor: takeUntilDestroyed()
+// needs one, and there's none after an await.
 const linking = inject(LynxLinking);
+const startedWith = linking.getInitialURL(); // 'myapp://orders/42', or null
+linking.urls
+  .pipe(takeUntilDestroyed())
+  .subscribe((url) => console.log('Opened with', url));
 
 await linking.openInApp('https://example.com/help');
 await linking.openURL('mailto:support@example.com');
 const hasWhatsApp = await linking.canOpenURL('whatsapp://send');
 await linking.openAppSettings(); // after the person refused a permission
-
-const startedWith = linking.getInitialURL(); // 'myapp://orders/42', or null
-linking.onURL((url) => console.log('Opened with', url));
 ```
 
 ## API
@@ -57,7 +60,7 @@ class LynxLinking {}
 
 Links to the app arrive only in the apps `--platform` builds (`ng build` or `ng serve`), from a scheme in angular.json's [`deepLinkSchemes`](#set-it-up-in-angularjson), or a domain in its `appLinkDomains`.
 
-- **In the web preview and Lynx Explorer**, [`getInitialURL()`](#lynxlinkinggetinitialurl) is `null` and no [`onURL()`](#lynxlinkingonurl) handler is called.
+- **In the web preview and Lynx Explorer**, [`getInitialURL()`](#lynxlinkinggetinitialurl) is `null` and [`urls`](#lynxlinkingurls) emits nothing.
 - **In unit tests**, the testing library's [`render()`](/api/testing-library/render#rendercomponent-options) starts the app with one (its `initialURL` option). [`openLink()`](/api/testing-library/fakes/sharing#openlink) sends one while it's open.
 
 ### `LynxLinking.openURL()`
@@ -169,24 +172,19 @@ The link that started the app, such as `myapp://orders/42`. It's `null` when the
 - **It answers at once**, because the app is given the link before it starts. React Native's `Linking.getInitialURL()` is asynchronous.
 - **With [`provideRouter()`](/api/angular-lynx/routing/#providerouter)**, the router's first screen is already the link's route.
 
-### `LynxLinking.onURL()`
+### `LynxLinking.urls`
 
 ```typescript
-onURL(
-  handler: LynxLinkHandler,
-  options?: { readonly injector?: Injector },
-): () => void;
-
-type LynxLinkHandler = (url: string) => void;
+readonly urls: Observable<string>;
 ```
 
-Calls `handler` with each link that opens the app while it's running, in front or in the background, as React Native's `url` event does.
+Emits each link that opens the app while it's running, in front or in the background, as React Native's `url` event does: the whole URL, such as `myapp://orders/42?tab=items`.
 
 - **The link that started the app isn't one of them.** Read it with `getInitialURL()`.
-- **Links that arrived while the app was still starting** wait for the first handler.
-- **Called from an injection context**, such as a constructor, the handler is removed when its component or service is destroyed. Pass `injector` to tie it to another one.
-- **The function it returns** removes it sooner.
-- **A handler's error** goes to the app's `ErrorHandler`, and the other handlers are still called.
+- **A link nothing heard waits** for the next subscriber. That's the links that arrived while the app was still starting, before its code could subscribe, and the rest of a batch after a subscription with `take(1)` ended on the first. Angular's [`SwPush.notificationClicks`](https://angular.dev/api/service-worker/SwPush#notificationClicks) keeps nothing: it emits only the taps made while you're subscribed.
+- **End the subscription with `takeUntilDestroyed()`**, as for any `Observable`. It never errors, and completes when the app is destroyed.
+
+**`onURL(handler, options?)` is deprecated.** It calls `handler` with each link until the function it returns is called, or the component, service or `options.injector` it was tied to is destroyed. Subscribe to `urls` instead.
 
 With [`provideRouter()`](/api/angular-lynx/routing/#providerouter), the router navigates to each link's route as well; [`provideDeepLinkRoute()`](/api/angular-lynx/routing/#providedeeplinkroute) changes that.
 

@@ -65,7 +65,7 @@ expect(screen.getByText('Order 42')).toBeInTheDocument();
 ```
 
 - **With `provideRouter()`**, the router navigates to the link's route.
-- **Each [`LynxLinking.onURL()`](/api/angular-lynx/sharing/linking#lynxlinkingonurl) handler** is called with the URL.
+- **[`LynxLinking.urls`](/api/angular-lynx/sharing/linking#lynxlinkingurls)** emits the URL to each subscriber.
 - **It arrives through the [background thread](/guide/glossary#background-thread)**, as on a phone. Wait for it with `waitForUpdate()`.
 - **Sent before the app listens**, it waits for the first handler, as a link that arrives while an app starts does.
 - **It's never the link that started the app.** `getInitialURL()` stays `null`. Give that one to `render()` as [`initialURL`](/api/testing-library/render#optionsinitialurl).
@@ -92,7 +92,7 @@ await waitForUpdate();
 expect(screen.getByText('Refreshed')).toBeInTheDocument();
 ```
 
-- **A spec doesn't read angular.json.** So `id` only has to be one the code under test handles with [`LynxShortcuts.on()`](/api/angular-lynx/sharing/shortcuts#lynxshortcutson).
+- **A spec doesn't read angular.json.** So `id` only has to be one the code under test hears with [`LynxShortcuts.runs()`](/api/angular-lynx/sharing/shortcuts#lynxshortcutsruns).
 - **`options.route`**: give a shortcut the `route` it has in angular.json here. The router then navigates to it.
 - **It arrives through the background thread**, as on a phone. Wait for it with `waitForUpdate()`.
 - **Run before the app has injected `LynxShortcuts`**, it waits, as the shortcut that starts an app does.
@@ -115,7 +115,7 @@ type FakeShare = {
 };
 ```
 
-Shares to the app, as the person does by picking it in another app's share sheet. A spec can then check what the app does with what [`LynxShareTarget.onShare()`](/api/angular-lynx/sharing/share-target#lynxsharetargetonshare) hands it.
+Shares to the app, as the person does by picking it in another app's share sheet. A spec can then check what the app does with what [`LynxShareTarget.shares`](/api/angular-lynx/sharing/share-target#lynxsharetargetshares) emits.
 
 ```typescript
 await render(Inbox);

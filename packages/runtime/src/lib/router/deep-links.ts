@@ -50,7 +50,7 @@ const DEEP_LINK_ROUTE = new InjectionToken<DeepLinkRoute>('deep-link-route');
  *
  * Return another route to send a link somewhere else, such as an old path
  * the app has renamed, or `null` for a link the app handles itself with
- * `LynxLinking.onURL()`, such as a sign-in's callback.
+ * `LynxLinking.urls`, such as a sign-in's callback.
  *
  * @usageNotes
  * ```typescript
@@ -146,7 +146,9 @@ export const startDeepLinks = (): void => {
     }
   }
 
-  linking.onURL((url) => {
+  // Ends with the app: LynxLinking completes its subscribers when the root
+  // injector, which this runs in, is destroyed.
+  linking.urls.subscribe((url) => {
     const route = routeFor(injector, url, false);
     if (route !== null) void injector.get(Router).navigateByUrl(route);
   });

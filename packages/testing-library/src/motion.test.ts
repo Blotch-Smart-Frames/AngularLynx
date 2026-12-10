@@ -6,6 +6,7 @@
  */
 
 import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LYNX_ELEMENTS, LynxMotion } from '@blotch/angular-lynx';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -71,7 +72,9 @@ class Readout {
     this.#motion.watchHeading(({ magneticHeading, trueHeading, accuracy }) =>
       this.heading.set(`${magneticHeading} ${trueHeading} ${accuracy}`),
     );
-    this.#motion.onShake(() => this.shakes.update((count) => count + 1));
+    this.#motion.shakes
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.shakes.update((count) => count + 1));
     void this.#motion
       .availability()
       .then((available) =>

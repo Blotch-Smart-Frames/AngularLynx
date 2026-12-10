@@ -1,4 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { LYNX_ELEMENTS, LynxShortcuts } from '@blotch/angular-lynx';
 
@@ -65,9 +66,12 @@ export class Postcards {
   readonly refreshedBy = signal('Not yet');
 
   constructor() {
-    // "refresh" is the shortcut's id in angular.json. The handler goes with
-    // this screen: on another screen, the shortcut waits for it.
-    inject(LynxShortcuts).on('refresh', () => this.refresh('the shortcut'));
+    // "refresh" is the shortcut's id in angular.json. The subscription ends
+    // with this screen: on another screen, the shortcut waits for it.
+    inject(LynxShortcuts)
+      .runs('refresh')
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.refresh('the shortcut'));
   }
 
   /**

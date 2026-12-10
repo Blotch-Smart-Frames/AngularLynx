@@ -7,6 +7,7 @@ import {
   Injector,
   provideZonelessChangeDetection,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TestBed } from '@angular/core/testing';
 import {
   BrowserTestingModule,
@@ -641,6 +642,103 @@ describe('LynxAudioPlayer', () => {
       ).toThrow(
         "shuffle isn't a remote command. Use one of play, pause, next, previous, seek.",
       );
+    });
+
+    describe('remoteCommands()', () => {
+      it('takes a command while subscribed, emitting the position for seek and nothing for a button', async () => {
+        const module = stubModule();
+        const player = await createPlayer();
+        const next = vi.fn();
+        const seek = vi.fn();
+        const subscription = player.remoteCommands('next').subscribe(next);
+        player.remoteCommands('seek').subscribe(seek);
+        await settle();
+        expect(module.setRemoteCommands).toHaveBeenLastCalledWith(
+          { commands: ['next', 'seek'] },
+          expect.any(Function),
+        );
+
+        listener!({ type: 'remote', command: 'next' });
+        listener!({ type: 'remote', command: 'seek', position: 30 });
+        expect(next.mock.calls).toEqual([[undefined]]);
+        expect(seek.mock.calls).toEqual([[30]]);
+
+        // The button goes back to the player once nothing is subscribed.
+        subscription.unsubscribe();
+        await settle();
+        expect(module.setRemoteCommands).toHaveBeenLastCalledWith(
+          { commands: ['seek'] },
+          expect.any(Function),
+        );
+      });
+
+      it('hands a command to its newest subscriber, and to the one before once that ends', async () => {
+        stubModule();
+        const player = await createPlayer();
+        const first = vi.fn();
+        const second = vi.fn();
+        player.remoteCommands('previous').subscribe(first);
+        const subscription = player
+          .remoteCommands('previous')
+          .subscribe(second);
+        listener!({ type: 'remote', command: 'previous' });
+        expect(second).toHaveBeenCalledOnce();
+        expect(first).not.toHaveBeenCalled();
+
+        subscription.unsubscribe();
+        listener!({ type: 'remote', command: 'previous' });
+        expect(first).toHaveBeenCalledOnce();
+      });
+
+      it('ends a subscription made in a component with takeUntilDestroyed()', async () => {
+        const module = stubModule();
+        const player = await createPlayer();
+        const next = vi.fn();
+        @Component({ template: '' })
+        class Episodes {
+          constructor() {
+            inject(LynxAudioPlayer)
+              .remoteCommands('next')
+              .pipe(takeUntilDestroyed())
+              .subscribe(next);
+          }
+        }
+        const fixture = TestBed.createComponent(Episodes);
+        await settle();
+        listener!({ type: 'remote', command: 'next' });
+        fixture.destroy();
+        listener!({ type: 'remote', command: 'next' });
+        await settle();
+
+        expect(next).toHaveBeenCalledOnce();
+        expect(module.setRemoteCommands).toHaveBeenLastCalledWith(
+          { commands: [] },
+          expect.any(Function),
+        );
+        expect(player.state()).toBe('idle');
+      });
+
+      it('completes its subscribers when the app is destroyed, and completes a late one at once', async () => {
+        stubModule();
+        const player = await createPlayer();
+        const complete = vi.fn();
+        player.remoteCommands('next').subscribe({ complete });
+
+        TestBed.resetTestingModule();
+        expect(complete).toHaveBeenCalledOnce();
+
+        const late = vi.fn();
+        player.remoteCommands('next').subscribe({ complete: late });
+        expect(late).toHaveBeenCalledOnce();
+      });
+
+      it("refuses a command it doesn't know as it's asked for", async () => {
+        stubModule();
+        const player = await createPlayer();
+        expect(() => player.remoteCommands('shuffle' as never)).toThrow(
+          "shuffle isn't a remote command. Use one of play, pause, next, previous, seek.",
+        );
+      });
     });
 
     it('ignores the module refusing the commands', async () => {

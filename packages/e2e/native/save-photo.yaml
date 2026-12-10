@@ -15,24 +15,20 @@ appId: ${APP_ID}
 - tapOn: Open canvas
 - tapOn: Open photo
 - tapOn: Save
-# iOS's add-only prompt, in case the grant didn't take: a local run against a
-# simulator someone answered "Don't Allow" on still fails below, with the
-# error on screen.
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - tapOn:
-          text: 'Allow( Access)?|OK'
-          optional: true
-# Android 7 to 9's storage prompt. Newer versions show none, so the flow runs
-# it only there.
+# Android 7 to 9's storage prompt, or the save's answer: newer versions show
+# no prompt.
 - runFlow:
     when:
       platform: Android
-      visible: 'Allow .* to access photos, media,? and files on your device\?'
     commands:
-      - tapOn: 'ALLOW|Allow'
+      - extendedWaitUntil:
+          visible: 'Allow .* to access photos, media,? and files on your device\?|Saved|Not saved'
+          timeout: 60000
+      - runFlow:
+          when:
+            visible: 'Allow .* to access photos, media,? and files on your device\?'
+          commands:
+            - tapOn: 'ALLOW|Allow'
 # The page gives up on a save after 20 seconds and shows "Not saved", with
 # the reason on the "Saved:" line. GitHub's iOS 27.2 Simulator's Photos
 # daemon sometimes takes an add and never answers it, nor any add after it

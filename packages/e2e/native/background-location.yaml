@@ -12,9 +12,11 @@
 # heard in the background. The latitudes come in whenever the app gets them,
 # so the flow reads the line once the app is back.
 #
-# The watch asks for the location while the app is in use only: the prompt
-# shows unless an earlier flow (geolocation.yaml, wifi.yaml, region.yaml)
-# has answered it on this install.
+# The watch asks for the location while the app is in use only. On Android
+# the prompt shows unless an earlier flow (geolocation.yaml, wifi.yaml,
+# region.yaml) has answered it on this install. iOS doesn't ask: the harness
+# grants the location before the app runs (IOS_GRANTS in src/native/ios.ts),
+# at all times, which a watch asking for less gets too.
 appId: ${APP_ID}
 ---
 - setLocation:
@@ -25,14 +27,18 @@ appId: ${APP_ID}
 - tapOn: Open audio
 - tapOn: Open places
 - tapOn: 'Run: tap'
-- extendedWaitUntil:
-    visible: 'Allow While Using App|(Allow only while|While) using the app|Run: 51\.50'
-    timeout: 15000
 - runFlow:
     when:
-      visible: 'Allow While Using App|(Allow only while|While) using the app'
+      platform: Android
     commands:
-      - tapOn: 'Allow While Using App|(Allow only while|While) using the app'
+      - extendedWaitUntil:
+          visible: '(Allow only while|While) using the app|Run: 51\.50'
+          timeout: 60000
+      - runFlow:
+          when:
+            visible: '(Allow only while|While) using the app'
+          commands:
+            - tapOn: '(Allow only while|While) using the app'
 - extendedWaitUntil:
     visible: 'Run: 51\.50'
     timeout: 30000

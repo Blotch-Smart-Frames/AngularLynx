@@ -29,9 +29,11 @@ appId: ${APP_ID}
     timeout: 10000
 - tapOn: Text field
 - inputText: lynx
+# The keyboard is the system's: in passing PR runs in December 2026 these two
+# waits took up to 4.5 and 5 of the 10 seconds they had then, so they have 30.
 - extendedWaitUntil:
     visible: 'Typed: lynx'
-    timeout: 10000
+    timeout: 30000
 # LynxKeyboard has the keyboard's height from the field, which has no
 # keyboardheightchange handler of its own (issue #1284). iOS only: the
 # Android app `ng build --platform android` makes shrinks its window above
@@ -42,4 +44,4 @@ appId: ${APP_ID}
     commands:
       - extendedWaitUntil:
           visible: 'Keyboard: out'
-          timeout: 10000
+          timeout: 30000

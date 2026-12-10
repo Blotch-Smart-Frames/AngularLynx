@@ -62,7 +62,11 @@ export type Flow = {
    * flow failed, and says what in it shows the device was at fault, or
    * returns undefined. The flow then runs once more in a new session (see
    * {@link runFlows}), or as many times as {@link deviceFaultRetries} says,
-   * and fails the run only if it fails every time. The log is
+   * and fails the run only if it fails every time. Any failed flow runs
+   * again once anyway (see {@link UNEXPLAINED_FAILURE}), so what a check
+   * adds is its reason in the log, which saves digging through the
+   * artifacts, and a retry even when more than half the session's flows
+   * failed. The log is
    * the session's, so it can hold other flows' lines; `ran` is when this
    * flow ran, for a check that has to tell them apart. `systemLog` is the
    * simulator's whole log while this flow ran, as Maestro saves it, for a
@@ -892,7 +896,7 @@ export const FLOWS: readonly Flow[] = [
     file: 'geolocation.yaml',
     seconds: 23,
     description:
-      'finds the phone where the simulator is, after the location prompt',
+      'finds the phone where the simulator is, after asking for the location',
     // Only the app's own builds have the geolocation module, and only with
     // permissions.location, which the harness asks for. Lynx Explorer has
     // none, and rejects with unavailable. It shares the location prompt
@@ -1348,8 +1352,135 @@ export const flowsFor = (
  * never reported on it: it hung, or it stopped before reaching the flow.
  */
 export type FlowOutcome =
-  | { readonly status: 'passed' }
+  | {
+      readonly status: 'passed';
+      /**
+       * Set for a flow that passed only when it ran again after a failure
+       * nothing the harness reads explained (see {@link runFlows}): that
+       * failure's reason. {@link judgeFlow} reports it as flaky.
+       */
+      readonly flaky?: string;
+    }
   | { readonly status: 'failed' | 'not-run'; readonly reason: string };
+
+/**
+ * `text` as a GitHub Actions workflow command's message, which ends at a
+ * line break unless it's escaped:
+ * https://docs.github.com/actions/reference/workflows-and-actions/workflow-commands
+ */
+const workflowCommandData = (text: string) =>
+  text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+
+/**
+ * Says that `flow` passed on `platform` only when it ran again, after it
+ * failed with `failure` and nothing in the device's logs explained why:
+ * on the console, and on GitHub Actions as a warning annotation, which the
+ * run's summary page and a pull request's checks show. The run still passes,
+ * but a flow that keeps turning up here may have a bug that only shows now
+ * and then, as two WebSocket bugs did (#1211, #1235), and its retry would
+ * otherwise hide it.
+ */
+const reportFlaky = (flow: Flow, platform: Platform, failure: string) => {
+  const message = `native/${flow.file} (the app ${flow.description}) failed on ${platform} with nothing in the device's logs to explain it, then passed when it ran again. Its first failure: ${failure}`;
+  console.warn(`! ${message}`);
+  if (process.env['GITHUB_ACTIONS'] === 'true') {
+    console.log(
+      `::warning title=Flaky ${platform} E2E flow::${workflowCommandData(message)}`,
+    );
+  }
+};
+
+/**
+ * How much of its timeout a wait may take, in a flow that passed, before the
+ * harness warns about it ({@link reportSlowWaits}).
+ */
+export const SLOW_WAIT_SHARE = 0.5;
+
+/** A wait that took more than {@link SLOW_WAIT_SHARE} of its timeout. */
+export type SlowWait = {
+  /** What the wait looked for, as the flow wrote it. */
+  readonly text: string;
+  readonly timeoutMs: number;
+  readonly tookMs: number;
+};
+
+/** An `extendedWaitUntil` in a flow's `commands.json`. */
+type WaitCommand = {
+  readonly timeout?: string;
+  readonly optional?: boolean;
+  readonly condition?: Partial<
+    Record<
+      'visible' | 'notVisible',
+      { readonly textRegex?: string; readonly optional?: boolean }
+    >
+  >;
+};
+
+/**
+ * The waits (`extendedWaitUntil`) in `commands`, a flow's `commands.json`,
+ * that ended in time but took more than {@link SLOW_WAIT_SHARE} of their
+ * timeout. Optional waits are left out: the flows use those to pause, and
+ * they may run out.
+ */
+export const slowWaits = (commands: readonly FlowCommand[]): SlowWait[] =>
+  commands.flatMap(({ command, metadata }) => {
+    const wait = command?.['assertConditionCommand'] as WaitCommand | undefined;
+    const timeoutMs = Number(wait?.timeout);
+    const condition = wait?.condition?.visible ?? wait?.condition?.notVisible;
+    const tookMs = metadata?.duration ?? 0;
+    return wait &&
+      timeoutMs > 0 &&
+      !wait.optional &&
+      !condition?.optional &&
+      metadata?.status === 'COMPLETED' &&
+      tookMs > timeoutMs * SLOW_WAIT_SHARE
+      ? [
+          {
+            text: condition?.textRegex ?? JSON.stringify(wait.condition),
+            timeoutMs,
+            tookMs,
+          },
+        ]
+      : [];
+  });
+
+/**
+ * Warns about each wait that took more than {@link SLOW_WAIT_SHARE} of its
+ * timeout in a flow that passed: on the console, and on GitHub Actions as a
+ * warning annotation, once per wait however many flows it was slow in.
+ *
+ * A wait sized from how long a step usually takes fails on the runner's slow
+ * days, and GitHub's macOS runners have a long tail: over six passing PR runs
+ * in December 2026, open-app.yaml's wait for the app's first screen took 5.7
+ * seconds at the median, over 10 seconds in 18 of 264 flows, and 23.3 seconds
+ * once, past its 20-second timeout (Maestro's last look found it). Most of the
+ * flakes before then were waits like it that had crept up on their timeout,
+ * each found only when it failed a run and fixed by raising it. This finds
+ * them in the runs that still pass.
+ */
+export const reportSlowWaits = (
+  slow: readonly { readonly flow: Flow; readonly wait: SlowWait }[],
+  platform: Platform | undefined,
+) => {
+  const byWait = new Map<string, (typeof slow)[number][]>();
+  for (const entry of slow) {
+    const key = `${entry.wait.timeoutMs} ${entry.wait.text}`;
+    byWait.set(key, [...(byWait.get(key) ?? []), entry]);
+  }
+  const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+  for (const entries of byWait.values()) {
+    const [{ wait }] = entries as [(typeof slow)[number]];
+    const flows = [...new Set(entries.map(({ flow }) => flow.file))];
+    const longest = Math.max(...entries.map((entry) => entry.wait.tookMs));
+    const message = `The wait for "${wait.text}" took ${entries.length > 1 ? 'up to ' : ''}${seconds(longest)} of its ${seconds(wait.timeoutMs)}${platform ? ` on ${platform}` : ''}, in ${flows.map((file) => `native/${file}`).join(', ')}, which passed. A wait this close to its limit is the next flaky failure: give it more time (a wait ends as soon as its text shows, so a passing run loses nothing), or find out what made it slow.`;
+    console.warn(`! ${message}`);
+    if (process.env['GITHUB_ACTIONS'] === 'true') {
+      console.log(
+        `::warning title=Slow ${platform ?? 'native'} E2E wait::${workflowCommandData(message)}`,
+      );
+    }
+  }
+};
 
 /** Turns a flow's outcome into a failure message, or undefined if it's fine. */
 export const judgeFlow = (
@@ -1369,15 +1500,25 @@ export const judgeFlow = (
     console.warn(`! native/${flow.file} failed as expected: ${knownFailure}`);
     return undefined;
   }
-  return outcome.status === 'passed'
-    ? undefined
-    : `the app ${flow.description} check failed (native/${flow.file}): ${outcome.reason}`;
+  if (outcome.status === 'passed') {
+    if (outcome.flaky !== undefined) {
+      reportFlaky(flow, platform, outcome.flaky);
+    }
+    return undefined;
+  }
+  return `the app ${flow.description} check failed (native/${flow.file}): ${outcome.reason}`;
 };
 
 export type FlowRunOptions = {
   readonly device: string;
   readonly appId: string;
   readonly host: NativeHost;
+  /**
+   * The platform the flows run on, so that a flow marked as a known failure
+   * on it ({@link Flow.knownFailure}) isn't run again after it fails as
+   * expected.
+   */
+  readonly platform?: Platform;
   /**
    * Maestro writes each run's flows here, in a folder per run: every flow's
    * `takeScreenshot` images, commands and logs.
@@ -1532,6 +1673,89 @@ const STALL_RETRIES = 1;
 const DEVICE_FAULT_RETRIES = 1;
 
 /**
+ * Why a flow that failed runs again when nothing the harness reads explains
+ * its failure. It runs once more all the same, in a new session after the
+ * iOS Simulator restarts (see {@link FlowRunOptions.recover}), out of the
+ * same allowance as a device fault ({@link DEVICE_FAULT_RETRIES}).
+ *
+ * Until 2026-12-10 only a failure a check could pin on the device ran again,
+ * and a check was added for each new way the simulator held a flow up: the
+ * contacts picker and share sheet, Settings, WebKit, the photo and document
+ * pickers, the event editor, the Metal compiler, the Photos daemon. Each new
+ * one failed the run until it had a check. From 2026-11-26 to 2026-12-10,
+ * 48 iOS jobs failed, 40 of them without the failed flow running a second
+ * time, and 25 of the 36 workflow runs rerun by hand then passed. The
+ * flows that failed first most often were contacts.yaml (14 jobs),
+ * app-settings.yaml (7) and calendar-events.yaml (5), each waiting on a part
+ * of iOS that started late on GitHub's 3-core runners.
+ *
+ * A failure the app causes fails again on the restarted device, so it still
+ * fails the run, and one that passes the second time is reported as flaky
+ * (see {@link judgeFlow}). Not when more than half of a session's flows
+ * failed (see {@link retriesUnexplained}): that points at the app, and
+ * running them all again would only double a broken run's time.
+ */
+const UNEXPLAINED_FAILURE =
+  "nothing in the device's logs explains the failure, so it runs again in a new session to tell a flake from a bug";
+
+/**
+ * Whether the flows that failed in a session without a device fault to
+ * explain it run again (see {@link UNEXPLAINED_FAILURE}): when one flow
+ * failed, or no more than half of the `total` flows the host runs.
+ */
+export const retriesUnexplained = (failed: number, total: number) =>
+  failed <= 1 || failed * 2 <= total;
+
+/**
+ * How many flows in a row fail before the harness stops a Maestro session.
+ * A flow that leaves the device in a state no other flow can start from
+ * fails every flow after it: on the nightly run of 2026-12-10 (#1313),
+ * calendar-events.yaml's full-access alert came up after the flow had
+ * stopped waiting for it and stayed over the app, and the 4 flows after it
+ * in the session, and the 6 in Lynx Explorer's session after that, all
+ * failed at open-app.yaml's "Count: 0". On run 48260948416, after the
+ * session's first flow passed, the next 12 failed with no reason given, most
+ * of them taking 2 to 3 minutes, until the step's 40-minute limit stopped the
+ * job before it could report. In the 48 failed iOS jobs above, every run of three or more
+ * failures in a row was the device's (that alert in five jobs, a lost
+ * device, a simulator that shut down, SpringBoard's screen read for the
+ * app's), and no flow that failed on its own had another fail straight
+ * after it. So three in a row stop the session, the device restarts, and
+ * the flows that failed, and the ones the session didn't reach, run in a
+ * new one.
+ */
+const FAILURE_STREAK = 3;
+
+/**
+ * How many times a host's flows have a session stopped for
+ * {@link FAILURE_STREAK}. Once: if the flows fail in a row again on the
+ * restarted device, the app is the likelier cause, and the rest of the
+ * flows run on, so the run reports every flow that fails.
+ */
+const FAILURE_STREAK_STOPS = 1;
+
+/**
+ * A {@link RunOptions.stopOn} for a Maestro session running `total` flows:
+ * stops it once {@link FAILURE_STREAK} of them fail in a row, unless that
+ * was the last flow, after which there's nothing left to save.
+ */
+export const failureStreak = (total: number) => {
+  let streak = 0;
+  let finished = 0;
+  return (line: string): string | undefined => {
+    const result = RESULT_LINE.exec(stripVTControlCharacters(line).trim());
+    if (!result) {
+      return undefined;
+    }
+    finished++;
+    streak = result[1] === 'Failed' ? streak + 1 : 0;
+    return streak >= FAILURE_STREAK && finished < total
+      ? `${streak} flows in a row failed, the last native/${result[2]}.yaml, which points at the device rather than each flow`
+      : undefined;
+  };
+};
+
+/**
  * What Maestro reports for a flow when it lost the device: its XCTest driver
  * stopped answering, so the command it was running, and every flow after it,
  * failed without reaching the app. Maestro prints no reason for these on its
@@ -1607,6 +1831,7 @@ const runMaestro = (
   flows: readonly Flow[],
   { device, appId, host, outputDir, logFile, env }: FlowRunOptions,
   run: number,
+  stopOn?: (line: string) => string | undefined,
 ): Promise<RunResult> => {
   mkdirSync(outputDir, { recursive: true });
   return runAllowFailure(
@@ -1654,6 +1879,7 @@ const runMaestro = (
         MAESTRO_DRIVER_STARTUP_TIMEOUT: String(DRIVER_STARTUP_TIMEOUT_MS),
       },
       timeout: { ms: STALL_TIMEOUT_MS, progress: PROGRESS_LINE },
+      stopOn,
     },
   );
 };
@@ -2155,9 +2381,14 @@ const reportStall = async (
  * a session where Maestro lost the device runs again, once (see
  * {@link DEVICE_LOST_RETRIES}), after the device is brought back. So does
  * every flow that failed or wasn't reached in a session in which the
- * simulator shut down (see {@link SIMULATOR_OFF_RETRIES}). Only these
- * infrastructure errors are retried: any other failed flow fails the run as
- * before.
+ * simulator shut down (see {@link SIMULATOR_OFF_RETRIES}).
+ *
+ * Any other flow that failed runs once more too, on a restarted device, with
+ * the same allowance as a device fault, unless more than half of the
+ * session's flows failed (see {@link UNEXPLAINED_FAILURE}). If it passes, its
+ * outcome says it's flaky. And a session in which {@link FAILURE_STREAK}
+ * flows fail in a row is stopped, once per host: the device restarts, and
+ * those flows and the ones the session didn't reach run in a new session.
  */
 export const runFlows = async (
   flows: readonly Flow[],
@@ -2169,10 +2400,27 @@ export const runFlows = async (
   let stallRetries = 0;
   let deviceLostRetries = 0;
   let simulatorOffRetries = 0;
+  let streakStops = 0;
   const deviceFaultRetries = new Map<Flow, number>();
   // The failure each flow running again for a device fault had, which stands
   // if the session ends before it runs.
   const deviceFaultFailures = new Map<Flow, FlowOutcome>();
+  // The flows running again with no device fault to explain their failure
+  // (UNEXPLAINED_FAILURE), with that failure's reason, which a pass then
+  // reports as flaky.
+  const unexplained = new Map<Flow, string>();
+  // The waits that came near their timeout in the flows that passed
+  // (reportSlowWaits).
+  const slow: { flow: Flow; wait: SlowWait }[] = [];
+  /**
+   * Whether `flow` is marked as a known failure ({@link Flow.knownFailure})
+   * on this platform, or on either without one: failing again says nothing
+   * new.
+   */
+  const expectedToFail = (flow: Flow) =>
+    options.platform === undefined
+      ? flow.knownFailure !== undefined
+      : flow.knownFailure?.[options.platform] !== undefined;
   for (let run = 1; ; run++) {
     const pending = flows.filter((flow) => !outcomes.has(flow));
     // Only this session's part of the app's log counts as a device fault:
@@ -2180,12 +2428,34 @@ export const runFlows = async (
     // logged would otherwise rerun a flow that failed this time with WebKit
     // starting normally.
     const appLogStart = options.appLog?.().length ?? 0;
-    const result = await runMaestro(pending, options, run);
-    const output = result.timedOut?.output ?? result.output;
+    const result = await runMaestro(
+      pending,
+      options,
+      run,
+      streakStops < FAILURE_STREAK_STOPS
+        ? failureStreak(pending.length)
+        : undefined,
+    );
+    if (result.stopped) {
+      streakStops++;
+    }
+    // What Maestro printed before it was stopped: told to stop, it reports
+    // the flow it was running, and every flow after it, as failed.
+    const output =
+      result.timedOut?.output ?? result.stopped?.output ?? result.output;
     const reported = reportFailures(
       path.join(options.outputDir, `report-${run}.xml`),
     );
     const results = parseResults(output, pending, reported);
+    for (const [flow, outcome] of results) {
+      if (outcome.status === 'passed') {
+        for (const wait of slowWaits(
+          flowCommands(options.outputDir, flow) ?? [],
+        )) {
+          slow.push({ flow, wait });
+        }
+      }
+    }
     // The flows that failed because Maestro lost the device, by the report or
     // by their own commands, which say so when the report doesn't (see
     // lostDevice).
@@ -2221,6 +2491,16 @@ export const runFlows = async (
     const deviceFaulted: Flow[] = [];
     // Whether a device fault this session lasts until the device restarts.
     let restart = false;
+    // Whether this session's failures that nothing explains run again: not
+    // when so many flows failed that the app is the likelier cause. A flow
+    // Maestro's driver failed before it reached the app doesn't count: it
+    // says nothing about the app, and runs again anyway (DRIVER_RETRIES).
+    const failedHere = [...results.values()].filter(
+      (outcome) =>
+        outcome.status === 'failed' &&
+        !outcome.reason.includes(DRIVER_NOT_READY),
+    ).length;
+    const retryUnexplained = retriesUnexplained(failedHere, flows.length);
     // The first flow this session whose device fault lasts until the device
     // restarts. The device restarts only after the session, so every flow
     // after it ran on the device that fault left behind: on run 47627180461
@@ -2296,14 +2576,23 @@ export const runFlows = async (
                 : undefined) ??
               driverMissedApp(options.outputDir, flow, options.appId) ??
               (restartFault && {
-                reason: `it ran after native/${restartFault.file}'s device fault, which lasts until the device restarts`,
+                reason: `it ran after native/${restartFault.file} failed, on the device that failure left, which restarts before the flows run again`,
                 restart: true,
-              }));
+              }) ??
+              // Last, so that a fault a check found keeps its own reason. It
+              // needs a restart, so the flows that fail after this one in the
+              // session are put down to the device it left (restartFault).
+              (retryUnexplained && !expectedToFail(flow)
+                ? { reason: UNEXPLAINED_FAILURE, restart: true as const }
+                : undefined));
         if (fault) {
           const reason = typeof fault === 'string' ? fault : fault.reason;
           if (typeof fault !== 'string') {
             restart = true;
             restartFault ??= flow;
+          }
+          if (reason === UNEXPLAINED_FAILURE) {
+            unexplained.set(flow, outcome.reason);
           }
           deviceFaultRetries.set(flow, retries + 1);
           deviceFaultFailures.set(flow, outcome);
@@ -2317,11 +2606,24 @@ export const runFlows = async (
       // A flow that failed because Maestro lost the device, with no run left,
       // keeps the failure it had on the app before, if any, which says more
       // than the "Unknown error" Maestro can report for a lost device.
+      const flaky =
+        outcome.status === 'passed' ? unexplained.get(flow) : undefined;
       outcomes.set(
         flow,
-        (lostIn.has(flow) && deviceFaultFailures.get(flow)) || outcome,
+        flaky === undefined
+          ? (lostIn.has(flow) && deviceFaultFailures.get(flow)) || outcome
+          : { status: 'passed', flaky },
       );
     }
+    const unfinished = pending.filter(
+      (flow) => !outcomes.has(flow) && !deviceFaulted.includes(flow),
+    );
+    // A session stopped for a streak of failures (FAILURE_STREAK) left the
+    // device in a state the flows after it couldn't start from either, so it
+    // restarts before they run, as before a flow that failed runs again.
+    const stoppedEarly =
+      result.stopped !== undefined &&
+      (unfinished.length > 0 || deviceFaulted.length > 0);
     if (restartOff) {
       simulatorOffRetries++;
       console.warn(
@@ -2334,15 +2636,19 @@ export const runFlows = async (
         `! Maestro lost the device; ${deviceFaulted.length} flow(s) failed in that session, and run again in a new one once the device is back (${deviceLostRetries} of ${DEVICE_LOST_RETRIES}).`,
       );
       await options.recover?.();
-    } else if (restart && deviceFaulted.length > 0) {
+    } else if ((restart && deviceFaulted.length > 0) || stoppedEarly) {
+      // Android's recover only waits for the emulator to answer adb.
+      const back =
+        options.platform === 'android'
+          ? 'once the emulator answers'
+          : 'after the device restarts';
       console.warn(
-        '! That device fault lasts until the device restarts; restarting it before the flow runs again.',
+        stoppedEarly
+          ? `! The flows that failed, and the ones that session didn't reach, run in a new session ${back}.`
+          : `! The flows that failed run again in a new session ${back}.`,
       );
       await options.recover?.();
     }
-    const unfinished = pending.filter(
-      (flow) => !outcomes.has(flow) && !deviceFaulted.includes(flow),
-    );
     if (unfinished.length === 0) {
       if (deviceFaulted.length > 0) {
         continue;
@@ -2357,6 +2663,10 @@ export const runFlows = async (
     // The device is back (recover above) and these flows never reached it, so
     // they run in the new session with the ones Maestro lost.
     if (deviceLost && deviceFaulted.length > 0) {
+      continue;
+    }
+    // The device restarted (above), and these flows never ran on it.
+    if (result.stopped) {
       continue;
     }
     let reason: (flow: Flow) => string;
@@ -2406,5 +2716,6 @@ export const runFlows = async (
     }
     break;
   }
+  reportSlowWaits(slow, options.platform);
   return new Map(flows.map((flow) => [flow, outcomes.get(flow)!]));
 };

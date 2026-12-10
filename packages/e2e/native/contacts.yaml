@@ -7,9 +7,9 @@
 # empty address book (addSampleContact in src/native/android.ts). "Read
 # contacts" reads the address book with getAll(), which the harness keeps in
 # the app with angular.json's permissions.contacts (addContacts in
-# src/scaffold.ts): its prompt is what proves the module's permission code
-# ran. An earlier run on the same simulator may have answered it already; on
-# Android the harness revokes the permission before each run.
+# src/scaffold.ts): on Android its prompt is what proves the module's
+# permission code ran, and the harness revokes the permission before each
+# run. On iOS the harness grants it before the app runs.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
@@ -17,27 +17,29 @@ appId: ${APP_ID}
 - tapOn: Pick contact
 # On CI's iOS simulators, the picker sometimes doesn't appear at all for
 # over 30 seconds: the simulator stalls starting its process (35 seconds on
-# a PR's run of 2026-12-01, issue #1115). Reopening it doesn't help, as the
-# app asks for that process once and every picker waits for it, so when the
-# app's log shows it took over 30 seconds to start, or that the picker still
-# hadn't appeared 30 seconds after the app showed it (41 seconds on a PR's
-# run of 2026-12-04, whose process took 23), the harness runs this flow once
-# more in a new session (slowContactsPickerLaunch and lateContactsPicker in
+# a PR's run of 2026-12-01, issue #1115). In one of six passing PR runs in
+# December 2026 it took 19 of the 30 seconds this wait had then, so it waits
+# a minute. Reopening it doesn't help, as the app asks for that process once
+# and every picker waits for it, so when the app's log shows it took over 30
+# seconds to start, or that the picker still hadn't appeared 30 seconds
+# after the app showed it (41 seconds on a PR's run of 2026-12-04, whose
+# process took 23), and the flow failed, the harness runs it once more in a
+# new session (slowContactsPickerLaunch and lateContactsPicker in
 # src/native/maestro.ts).
 - extendedWaitUntil:
     visible: Kate Bell
-    timeout: 30000
+    timeout: 60000
 - takeScreenshot: contacts-picker
 - tapOn: Kate Bell
 # The app's answer comes back as the picker's sheet goes away, which on CI's
-# runners is as slow as the sheet coming up, so these waits are 30 seconds
+# runners is as slow as the sheet coming up, so these waits are a minute
 # too. On a PR's run of 2026-12-05 (issue #1247) each look at the screen took
 # so long that "Contacts: Kate Bell 2p 1e" was on screen 32 seconds after
 # the tap, after the last look of a 15-second wait. A wait ends as soon as
 # the answer shows, so it costs a passing run nothing.
 - extendedWaitUntil:
     visible: 'Contacts: Kate Bell \d+p \d+e'
-    timeout: 30000
+    timeout: 60000
 - runFlow:
     when:
       platform: iOS
@@ -63,15 +65,15 @@ appId: ${APP_ID}
     commands:
       - extendedWaitUntil:
           visible: Kate Bell
-          timeout: 30000
+          timeout: 60000
       - tapOn: Kate Bell
 - extendedWaitUntil:
     visible: '.*8583.*'
-    timeout: 30000
+    timeout: 60000
 - tapOn: '.*8583.*'
 - extendedWaitUntil:
     visible: 'Contacts: Kate Bell .*8583'
-    timeout: 30000
+    timeout: 60000
 - tapOn: Pick email
 - runFlow:
     when:
@@ -79,15 +81,15 @@ appId: ${APP_ID}
     commands:
       - extendedWaitUntil:
           visible: Kate Bell
-          timeout: 30000
+          timeout: 60000
       - tapOn: Kate Bell
 - extendedWaitUntil:
     visible: '.*kate-bell@mac\.com.*'
-    timeout: 30000
+    timeout: 60000
 - tapOn: '.*kate-bell@mac\.com.*'
 - extendedWaitUntil:
     visible: 'Contacts: Kate Bell kate-bell@mac\.com'
-    timeout: 30000
+    timeout: 60000
 - takeScreenshot: contacts-picked
 # Closing the picker without picking resolves null: Cancel on iOS, the back
 # button on Android.
@@ -98,7 +100,7 @@ appId: ${APP_ID}
     commands:
       - extendedWaitUntil:
           visible: Cancel
-          timeout: 30000
+          timeout: 60000
       - tapOn: Cancel
 - runFlow:
     when:
@@ -106,57 +108,31 @@ appId: ${APP_ID}
     commands:
       - extendedWaitUntil:
           visible: Kate Bell
-          timeout: 30000
+          timeout: 60000
       - back
 - extendedWaitUntil:
     visible: 'Contacts: canceled'
-    timeout: 30000
+    timeout: 60000
 - tapOn: Read contacts
-# The prompt, or, on a simulator where an earlier run already answered it,
-# the answer: iOS asks once per install. iOS 18 and later offer full or
-# limited access, and iOS 27 then asks how to share them in a sheet
-# ("Share All 6 Contacts" or "Select Contacts"). Android's dialog says Allow.
-- extendedWaitUntil:
-    visible: 'Share All \d+ Contacts|Allow Full Access|Allow|OK|Continue|Contacts: \d+ read.*|Contacts: (permission-denied|unavailable|failed)'
-    timeout: 15000
-- takeScreenshot: contacts-prompt
-# Answer each prompt until getAll() answers. iOS 27 puts its share sheet up
-# only after the alert has gone, more than 8 seconds later on a slow CI
-# runner (issue #1123), so each pass waits for the next prompt or the answer
-# rather than stopping the first time no button is on screen. The tap is
-# optional because a pass can find the alert's button as it fades out.
-#
-# The sheet runs in a process of its own,
-# com.apple.ContactsUI.LimitedAccessPromptView, which SpringBoard starts once
-# Continue is tapped, and on GitHub's macOS runners that took 28 seconds, and
-# 23 to 38 in another run, on 2026-12-02, then 62 and over 61 on 2026-12-04
-# (issue #1212). A pass ends as soon as the sheet or the answer shows, so its
-# minute costs a passing run nothing.
-#
-# The wait is optional because a wait that fails inside a repeat fails the
-# whole flow (Maestro 2.10), so the passes after it never got to catch a
-# sheet slower than one pass. A pass that finds nothing now hands over to the
-# next. One pass taps Continue, and the next may end at once on the button as
-# it fades out, so of the five passes at least three, three minutes, are left
-# for the sheet. The wait after the repeat catches getAll()'s answer, and
-# still fails the flow, with its screenshot, when nothing came.
-- repeat:
-    while:
-      notVisible: 'Contacts: \d+ read.*|Contacts: (permission-denied|unavailable|failed)'
-    times: 5
+# Android's prompt, or, on an emulator where an earlier run already answered
+# it, the answer. iOS doesn't ask: the harness grants full access before the
+# app runs (IOS_GRANTS in src/native/ios.ts). iOS 18 and later would ask for
+# full or limited access, and iOS 27 then how to share them, in a sheet whose
+# process GitHub's runners started 28 to 62 seconds after the tap (issues
+# #1123 and #1212). That made this the flow that failed first most often.
+- runFlow:
+    when:
+      platform: Android
     commands:
       - extendedWaitUntil:
-          visible: 'Share All \d+ Contacts|Allow Full Access|Allow|OK|Continue|Contacts: \d+ read.*|Contacts: (permission-denied|unavailable|failed)'
+          visible: 'Allow|Contacts: \d+ read.*|Contacts: (permission-denied|unavailable|failed)'
           timeout: 60000
-          optional: true
-          label: Wait for the next contacts prompt or getAll()'s answer
+      - takeScreenshot: contacts-prompt
       - runFlow:
           when:
-            visible: 'Share All \d+ Contacts|Allow Full Access|Allow|OK|Continue'
+            visible: Allow
           commands:
-            - tapOn:
-                text: 'Share All \d+ Contacts|Allow Full Access|Allow|OK|Continue'
-                optional: true
+            - tapOn: Allow
 - extendedWaitUntil:
     visible: 'Contacts: \d+ read.*|Contacts: (permission-denied|unavailable|failed)'
     timeout: 20000
@@ -174,11 +150,11 @@ appId: ${APP_ID}
       - tapOn: Pick contact
       - extendedWaitUntil:
           visible: Kate Bell
-          timeout: 30000
+          timeout: 60000
       - tapOn: Kate Bell
       - extendedWaitUntil:
           visible: 'Contacts: Kate Bell \d+p \d+e'
-          timeout: 30000
+          timeout: 60000
       - assertVisible:
           text: 'Contacts: Kate Bell 2p 1e'
           label: 'With READ_CONTACTS, Android reads the whole contact'

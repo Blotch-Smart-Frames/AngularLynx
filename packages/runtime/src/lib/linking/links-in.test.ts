@@ -440,6 +440,28 @@ describe('LynxLinking, links to the app', () => {
       expect(second).not.toHaveBeenCalled();
     });
 
+    it("takes its listener off the shell's event even when completing a subscriber throws, and so does the ErrorHandler", async () => {
+      stubHost();
+      const linking = start({
+        provide: ErrorHandler,
+        useValue: {
+          handleError: () => {
+            throw new Error('handler');
+          },
+        },
+      });
+      linking.urls.subscribe().add(() => {
+        throw new Error('teardown');
+      });
+      await settle();
+      expect(listeners['angularLynxURL']).toBeDefined();
+
+      expect(() => TestBed.resetTestingModule()).toThrow();
+      await settle();
+
+      expect(listeners['angularLynxURL']).toBeUndefined();
+    });
+
     it('ends a subscription made in a component with takeUntilDestroyed()', async () => {
       stubHost();
       const url = vi.fn();

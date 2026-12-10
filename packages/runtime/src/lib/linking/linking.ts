@@ -308,12 +308,6 @@ export class LynxLinking {
   readonly #handlers = new Set<LynxLinkHandler>();
   /** The subscriptions to {@link urls}, which complete with the app. */
   readonly #subscribers = new Set<Subscriber<string>>();
-  /**
-   * The ErrorHandler, read with the first subscriber rather than as the
-   * service is made: an app's ErrorHandler may inject the Router, whose
-   * setup makes this service, and the destroyed injector can't be read.
-   */
-  #errorHandler?: ErrorHandler;
   #listening = false;
   /**
    * Set once the injector that made the service is destroyed, such as when
@@ -344,7 +338,6 @@ export class LynxLinking {
       subscriber.complete();
       return;
     }
-    this.#errorHandler ??= this.#injector.get(ErrorHandler);
     this.#subscribers.add(subscriber);
     // A function of its own for each subscription, so the same observer
     // subscribed twice hears each link twice, until both end.
@@ -358,10 +351,6 @@ export class LynxLinking {
   constructor() {
     this.#destroyRef.onDestroy(() => {
       this.#destroyed = true;
-      // Read with the first subscriber, so it's there when one is.
-      if (this.#errorHandler) {
-        completeSubscribers(this.#subscribers, this.#errorHandler);
-      }
     });
   }
 
@@ -469,6 +458,19 @@ export class LynxLinking {
           // Without a background thread nothing was added.
         });
     });
+    // The subscribers complete with the app, after the listener is taken
+    // off: Angular stops at a destroy callback that throws, as one does when
+    // a subscriber's teardown throws and so does the ErrorHandler, and the
+    // listener would then keep the service. Every subscription starts
+    // listening, so this is in place before the first one.
+    //
+    // The ErrorHandler is read here rather than as the service is made: an
+    // app's ErrorHandler may inject the Router, whose setup makes this
+    // service.
+    const errorHandler = this.#injector.get(ErrorHandler);
+    this.#destroyRef.onDestroy(() =>
+      completeSubscribers(this.#subscribers, errorHandler),
+    );
   }
 
   /**

@@ -178,6 +178,20 @@ export const stop = (
 const EXIT_KILL_AFTER_MS = 5_000;
 
 /**
+ * Whether a process group still has a member, which signal 0 tests without
+ * sending anything. Only ESRCH means it's gone: EPERM means a member exists
+ * that this process can't signal.
+ */
+const groupExists = (pid: number) => {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+};
+
+/**
  * Ends the run with `code` once nothing is left for Node to wait on, as it
  * would by itself, or after `ms` if something still is. Then it says what was
  * left (Node's own list of what holds it open, and the commands {@link start}
@@ -194,22 +208,39 @@ export const exitWhenDone = (code: number, ms: number) => {
     console.warn(
       `\n! The run ended ${ms / 1000}s ago, but Node still waits on: ${process.getActiveResourcesInfo().join(', ') || 'nothing it lists'}.${commands.length > 0 ? ` Stopping the commands still running: ${commands.join('; ')}.` : ''} Exiting with code ${code}.`,
     );
-    if (running.size === 0) {
-      process.exit(code);
+    // Each command's process group, which stop() signals. On Windows,
+    // taskkill has already forced the tree to end.
+    const groups =
+      process.platform === 'win32'
+        ? []
+        : [...running.keys()].flatMap((child) =>
+            child.pid === undefined ? [] : [child.pid],
+          );
+    for (const child of running.keys()) {
+      stop(child);
     }
     // A hung command can ignore SIGTERM, and its detached group would then
-    // outlive the run, so stop() escalates to SIGKILL. Its timer only fires
-    // while Node is still running: exit once every command has closed, or
-    // after the escalation has had its chance.
-    for (const child of running.keys()) {
-      stop(child, { killAfterMs: EXIT_KILL_AFTER_MS });
-      child.once('close', () => {
-        if (running.size === 0) {
-          process.exit(code);
+    // outlive the run, as would a process in it that ignores SIGTERM after
+    // the command itself has closed. So it watches the groups, not the
+    // commands, and sends SIGKILL to any left at the deadline: nothing can
+    // send it once Node has exited.
+    const deadline = Date.now() + EXIT_KILL_AFTER_MS;
+    const exitOnceStopped = () => {
+      const left = groups.filter(groupExists);
+      if (left.length > 0 && Date.now() < deadline) {
+        setTimeout(exitOnceStopped, 100);
+        return;
+      }
+      for (const pid of left) {
+        try {
+          process.kill(-pid, 'SIGKILL');
+        } catch {
+          // The group ended in the meantime.
         }
-      });
-    }
-    setTimeout(() => process.exit(code), EXIT_KILL_AFTER_MS + 500);
+      }
+      process.exit(code);
+    };
+    exitOnceStopped();
   }, ms).unref();
 };
 

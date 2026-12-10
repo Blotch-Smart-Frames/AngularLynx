@@ -146,4 +146,17 @@ describe.skipIf(process.platform === 'win32')('exitWhenDone', () => {
     // until init reaps it.
     await expect.poll(() => isRunning(pid), { timeout: 5_000 }).toBe(false);
   }, 15_000);
+
+  // The command closed, but a process in its group that ignores SIGTERM and
+  // writes elsewhere is still running, so the command's 'close' doesn't mean
+  // its group has ended.
+  it('kills what ignores SIGTERM in a group whose command has closed', async () => {
+    const { code, output } = await runScript(`
+      start('sh', ['-c', "(trap '' TERM; exec sleep 30) >/dev/null 2>&1 & echo pid $!; exec sleep 60"], { cwd: process.cwd() });
+      exitWhenDone(0, 500);
+    `);
+    expect(code).toBe(0);
+    const pid = Number(/pid (\d+)/.exec(output)![1]);
+    await expect.poll(() => isRunning(pid), { timeout: 5_000 }).toBe(false);
+  }, 15_000);
 });

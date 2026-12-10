@@ -66,7 +66,7 @@ runs(id: string): Observable<LynxShortcut>;
 Emits each time the person runs the shortcut `id`, the `id` it has in angular.json.
 
 - **Every subscriber for the ID gets it,** in the order they subscribed.
-- **A shortcut nothing heard waits.** One that ran before anything subscribed for its ID is kept for the first subscriber for it, which gets it once the code that subscribed has finished. It's how the shortcut that started the app reaches a component created later, such as the screen its `route` leads to.
+- **A shortcut nothing heard waits.** One that ran before anything subscribed for its ID is kept for the first subscriber for it, which gets it once the code that subscribed has finished. It's how the shortcut that started the app reaches a component created later, such as the screen its `route` leads to. Angular's own streams, such as [`SwPush.notificationClicks`](https://angular.dev/api/service-worker/SwPush#notificationClicks), keep nothing: they emit only what happens while you're subscribed.
 - **End the subscription with `takeUntilDestroyed()`**, as for any `Observable`. It never errors, and completes when the app is destroyed.
 
 **`on(id, handler, options?)` is deprecated.** It calls `handler` each time the shortcut runs until the function it returns is called, or the component, service or `options.injector` it was tied to is destroyed. Subscribe to `runs(id)` instead.

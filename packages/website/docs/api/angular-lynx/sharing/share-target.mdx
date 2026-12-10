@@ -88,7 +88,7 @@ Emits each share the person sends the app.
 
 - **Every subscriber there is when the share arrives gets it,** in the order they subscribed.
 - **Subscribers that subscribe as the service starts all get the share that started the app.** The service takes the shares waiting on the phone a moment after it's created. By then, the subscriptions made in the same constructor, or the same startup code, are all there.
-- **A share nothing heard waits.** One that arrives while nothing is subscribed goes to the first subscriber, alone, once the code that subscribed has finished.
+- **A share nothing heard waits.** One that arrives while nothing is subscribed goes to the first subscriber, alone, once the code that subscribed has finished. Angular's own streams, such as [`SwPush.notificationClicks`](https://angular.dev/api/service-worker/SwPush#notificationClicks), keep nothing: they emit only what happens while you're subscribed.
 - **End the subscription with `takeUntilDestroyed()`**, as for any `Observable`. It never errors, and completes when the app is destroyed.
 
 **`onShare(handler, options?)` is deprecated.** It calls `handler` with each share until the function it returns is called, or the component, service or `options.injector` it was tied to is destroyed; a handler's error or rejected promise goes to Angular's `ErrorHandler`. Subscribe to `shares` instead.

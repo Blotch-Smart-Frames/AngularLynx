@@ -7,36 +7,30 @@
 # again to find it by the id saveEvent() resolved with. The Simulator has a
 # calendar of its own; on Android the harness adds a local one to the
 # emulator, which has none (addSampleCalendar in src/native/android.ts), and
-# revokes the app's calendar permissions so the prompt shows.
+# revokes the app's calendar permissions so the prompt shows. On iOS it grants
+# full access before the app runs (src/native/ios.ts), so iOS doesn't ask.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
 - tapOn: Open contacts
 - tapOn: 'Cal events: tap'
-# iOS 17 and later ask for full access with angular.json's reason ("Allow Full
-# Access"); Android's dialog says Allow. A Simulator that allowed it before
-# doesn't ask again.
-#
-# iOS draws the full-access alert in a process of its own,
-# EventKitTCCFullAccessNotificationUIExtension, which SpringBoard starts for
-# it. On GitHub's macOS runners the alert showed 7.5 seconds after the tap in
-# one run, and more than 15 seconds after it in the next on 2026-12-09: iOS
-# asked SpringBoard for the prompt within 2 seconds, and SpringBoard had the
-# extension's scene 6 seconds later, but the alert wasn't on screen by the
-# end of a 15-second wait. It came up afterwards and stayed over the app, so
-# every flow after this one failed too. The wait ends as soon as the alert or
-# the answer shows, so its minute costs a passing run nothing, as for the
-# contacts share sheet in contacts.yaml.
+# Android asks with its dialog's Allow. iOS 17 and later would ask for full
+# access with angular.json's reason ("Allow Full Access"), but the harness
+# granted it: iOS draws that alert in a process of its own,
+# EventKitTCCFullAccessNotificationUIExtension, which on GitHub's macOS runners
+# came up 7.5 seconds after the tap in one run, after a 15-second wait in the
+# next, and after a 60-second one in a third. It then stayed over the app, so
+# every flow after this one failed too (issue #1317). The wait ends as soon as
+# the dialog or the answer shows, so its minute costs a passing run nothing.
 - extendedWaitUntil:
-    visible: 'Allow Full Access|Allow|Cal events: (full|writeOnly|denied|undetermined|unsupported), .+'
+    visible: 'Allow|Cal events: (full|writeOnly|denied|undetermined|unsupported), .+'
     timeout: 60000
 - takeScreenshot: calendar-events-prompt
 - runFlow:
     when:
-      visible: 'Allow Full Access|Allow'
+      visible: Allow
     commands:
-      - tapOn:
-          text: 'Allow Full Access|Allow'
+      - tapOn: Allow
 - extendedWaitUntil:
     visible: 'Cal events: (full|writeOnly|denied|undetermined|unsupported), .+'
     timeout: 20000

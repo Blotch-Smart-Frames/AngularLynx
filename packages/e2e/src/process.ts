@@ -79,6 +79,12 @@ const PLAIN_CMD_ARGUMENT = /^[\w@/\\.:=+,-]+$/;
 export const quoteForCmd = (arg: string): string =>
   PLAIN_CMD_ARGUMENT.test(arg) ? arg : `"${arg.replaceAll('"', '""')}"`;
 
+/**
+ * The commands {@link start} started whose output is still open, for
+ * {@link exitWhenDone} to name the ones that kept the run from ending.
+ */
+const running = new Map<ChildProcess, string>();
+
 /** Starts a command without waiting for it, teeing its output to the log. */
 export const start = (
   command: string,
@@ -115,6 +121,10 @@ export const start = (
   };
   child.stdout!.on('data', onData);
   child.stderr!.on('data', onData);
+  running.set(child, display);
+  const forget = () => running.delete(child);
+  child.once('close', forget);
+  child.once('error', forget);
 
   return { child, output: () => output };
 };
@@ -154,6 +164,30 @@ export const stop = (
   } catch {
     // Already gone.
   }
+};
+
+/**
+ * Ends the run with `code` once nothing is left for Node to wait on, as it
+ * would by itself, or after `ms` if something still is. Then it says what was
+ * left (Node's own list of what holds it open, and the commands {@link start}
+ * started that are still running), stops those commands and exits anyway: the
+ * run's result is already known. On #1311's run, the iOS Layer 6 printed that
+ * it passed and then sat until the step's 40-minute limit failed it, after a
+ * Maestro session in which the simulator had shut down by itself and been
+ * restarted. Nothing it left was in the log.
+ */
+export const exitWhenDone = (code: number, ms: number) => {
+  process.exitCode = code;
+  setTimeout(() => {
+    const commands = [...running.values()];
+    console.warn(
+      `\n! The run ended ${ms / 1000}s ago, but Node still waits on: ${process.getActiveResourcesInfo().join(', ') || 'nothing it lists'}.${commands.length > 0 ? ` Stopping the commands still running: ${commands.join('; ')}.` : ''} Exiting with code ${code}.`,
+    );
+    for (const child of running.keys()) {
+      stop(child);
+    }
+    process.exit(code);
+  }, ms).unref();
 };
 
 /** Runs a command to completion and returns its exit code and output. */

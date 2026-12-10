@@ -1,4 +1,7 @@
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { quoteForCmd, start } from './process.ts';
@@ -61,5 +64,59 @@ describe.skipIf(process.platform === 'win32')('start without a shell', () => {
     );
     await once(child, 'close');
     expect(JSON.parse(output())).toEqual([range]);
+  });
+});
+
+// exitWhenDone() ends the process it runs in, so each case runs in a Node of
+// its own.
+describe.skipIf(process.platform === 'win32')('exitWhenDone', () => {
+  const processModule = pathToFileURL(
+    path.join(import.meta.dirname, 'process.ts'),
+  ).href;
+  const runScript = async (body: string) => {
+    const child = spawn(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { exitWhenDone, start } from ${JSON.stringify(processModule)};\n${body}`,
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    let output = '';
+    child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString()));
+    child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString()));
+    const [code] = await once(child, 'close');
+    return { code: code as number, output };
+  };
+  const isRunning = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  it('ends the run with its code once nothing is left, without waiting', async () => {
+    const started = Date.now();
+    const { code, output } = await runScript('exitWhenDone(4, 60_000);');
+    expect(code).toBe(4);
+    expect(output).toBe('');
+    expect(Date.now() - started).toBeLessThan(30_000);
+  });
+
+  // The run that passed and then sat until CI's limit (#1311).
+  it('names a command left running, stops it and ends the run anyway', async () => {
+    const { code, output } = await runScript(`
+      const { child } = start('sleep', ['30'], { cwd: process.cwd(), echo: false });
+      console.log('pid ' + child.pid);
+      exitWhenDone(0, 200);
+    `);
+    expect(code).toBe(0);
+    expect(output).toContain('Stopping the commands still running: sleep 30.');
+    expect(output).toContain('Exiting with code 0.');
+    const pid = Number(/pid (\d+)/.exec(output)![1]);
+    await expect.poll(() => isRunning(pid), { timeout: 5_000 }).toBe(false);
   });
 });

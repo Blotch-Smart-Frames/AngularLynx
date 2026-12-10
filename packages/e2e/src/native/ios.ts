@@ -371,6 +371,14 @@ export const runOnIosSimulator = async ({
     // it in the prompt has reached the Photos daemon, right after it dropped
     // its cached authorizations for the new answer, and never been answered.
     await simctl(['privacy', udid, 'grant', 'photos-add', appId], logFile);
+    // calendar-events.yaml's full access, granted for the same reason, a
+    // system process that answers late. iOS draws the full-access alert in
+    // an extension of its own, which on GitHub's macOS runners came up after
+    // the flow's minute-long wait and stayed over the app, so every flow
+    // after it in the shard failed too (issue #1317). This grant is full
+    // access, as Allow Full Access is: EventKit reads `fullAccess` and the
+    // simulator's calendars. Android's prompt is still tested.
+    await simctl(['privacy', udid, 'grant', 'calendar', appId], logFile);
   }
 
   // The app's own log, for JavaScript errors and for debugging failures,

@@ -8,11 +8,22 @@
 # "unavailable" and nothing opens. Cancel closes it, and the line shows
 # "canceled", the delegate's answer. CI's Android emulator has no calendar
 # app with an account to open the editor in, so the Android build is only
-# compiled.
+# compiled. The harness grants the app full calendar access for
+# calendar-events.yaml (src/native/ios.ts), which changes nothing here: from
+# iOS 17 addEvent() opens the editor without asking for access, and the
+# editor runs in its extension with access or without.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
 - tapOn: Open storage
+# "Calendar" shares its row with "Biometrics", which fills in once the page
+# asks LynxBiometrics, and "Calendar" moves right when it does. Maestro reads
+# where a line is and taps there a moment later, so a tap in between landed on
+# "Biometrics": iOS asked for Face ID in place of opening the editor (Angular
+# release builds, issue #1311). Its answer first, then the tap.
+- extendedWaitUntil:
+    visible: 'Biometrics: \w+ (not )?enrolled'
+    timeout: 15000
 - tapOn: 'Calendar: tap'
 # The editor runs in an extension's process, which the simulator starts in
 # under a second, but on GitHub's macOS runners once took 15 seconds to, and

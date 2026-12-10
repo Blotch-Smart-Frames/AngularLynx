@@ -183,16 +183,34 @@ describe('resolveAppOptions', () => {
 
     it('has no notifications without the permission, whose module posts them', () => {
       expect(resolveAppOptions({}, defaults).notifications).toBeUndefined();
-      expect(() =>
+      for (const notifications of [
+        { channels: [{ id: 'reminders', name: 'Reminders' }] },
+        { androidIcon: 'src/assets/bell.png' },
+        { androidIcon: 'src/assets/bell.png', channels: [] },
+      ]) {
+        expect(() =>
+          resolveAppOptions({ notifications } as NativeAppOptions, defaults),
+        ).toThrow(
+          new NativeConfigError(
+            'notifications needs permissions.notifications too: LynxNotifications\' module, which posts the notifications, is only in an app that asks for the permission. Add it, e.g. "permissions": { "notifications": "Reminds you when your timer ends" }.',
+          ),
+        );
+      }
+    });
+
+    it('builds an app without notifications from the options Angular CLI fills in', () => {
+      // Angular CLI gives the unset object its properties, and the array
+      // among them an empty list: `notifications` arrives as this even in an
+      // app whose angular.json leaves it out.
+      expect(
         resolveAppOptions(
-          { notifications: { channels: [] } } as NativeAppOptions,
+          {
+            permissions: { bluetooth: 'Finds your frame' },
+            notifications: { androidIcon: undefined, channels: [] },
+          } as NativeAppOptions,
           defaults,
-        ),
-      ).toThrow(
-        new NativeConfigError(
-          'notifications needs permissions.notifications too: LynxNotifications\' module, which posts the notifications, is only in an app that asks for the permission. Add it, e.g. "permissions": { "notifications": "Reminds you when your timer ends" }.',
-        ),
-      );
+        ).notifications,
+      ).toBeUndefined();
     });
 
     it('gives an app with the permission the default channel', () => {

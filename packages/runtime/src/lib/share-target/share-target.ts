@@ -404,17 +404,23 @@ export class LynxShareTarget {
   }
 
   /**
-   * Hands `share` to every handler, or to `only` while it pages a backlog
-   * that waited for it (falling back to the others once it's removed).
+   * Hands `share` to every handler or, while a take pages a backlog that
+   * waited for `only`, to one.
    */
   #deliver(share: ReceivedShare, only?: ShareTargetHandler): void {
-    if (only && this.#handlers.has(only)) {
-      this.#call(only, share);
-      return;
-    }
     // What waited for a handler goes first, if one has come since, so the
     // newest is last.
     this.#replay();
+    if (only) {
+      // The backlog arrived while no handler was registered, so it goes to
+      // one, as the shares that waited here do: the handler the take
+      // resumed for, the first there is, or once that one has gone, as a
+      // subscription with `take(1)` does after one, the first still there.
+      const first = this.#handlers.values().next().value;
+      if (first) this.#call(first, share);
+      else this.#unhandled.push(share);
+      return;
+    }
     if (this.#handlers.size === 0) {
       this.#unhandled.push(share);
       return;

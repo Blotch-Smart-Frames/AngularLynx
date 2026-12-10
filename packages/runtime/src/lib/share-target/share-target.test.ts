@@ -542,6 +542,59 @@ describe('LynxShareTarget', () => {
     ]);
   });
 
+  it('gives the rest of a backlog to one subscriber when the one it waited for ends', async () => {
+    waiting.push({ text: 'one', files: [] }, { text: 'two', files: [] });
+    let answer: (() => void) | undefined;
+    take.mockImplementation((done: (result: object) => void) => {
+      answer = () =>
+        done({ shares: waiting.splice(0, 1), more: waiting.length > 0 });
+    });
+    stubHost();
+    const target = start();
+    await settle();
+    answer!(); // 'one' waits for a subscriber; 'two' stays in the shell.
+    await settle();
+
+    // take(1) ends the first subscription on 'one', and repeat() makes a
+    // new one, behind the second subscriber.
+    const first = vi.fn();
+    const second = vi.fn();
+    target.shares.pipe(takeEvents(1), repeat(2)).subscribe(first);
+    target.shares.subscribe(second);
+    await settle(); // 'one', and the take resumed for 'two'.
+    answer!(); // 'two', which waited for the subscription that has ended.
+    await settle();
+
+    expect(first.mock.calls.map(([got]) => got.text)).toEqual(['one']);
+    expect(second.mock.calls.map(([got]) => got.text)).toEqual(['two']);
+  });
+
+  it('keeps the rest of a backlog when the one it waited for ends and none is left', async () => {
+    waiting.push({ text: 'one', files: [] }, { text: 'two', files: [] });
+    let answer: (() => void) | undefined;
+    take.mockImplementation((done: (result: object) => void) => {
+      answer = () =>
+        done({ shares: waiting.splice(0, 1), more: waiting.length > 0 });
+    });
+    stubHost();
+    const target = start();
+    await settle();
+    answer!(); // 'one' waits for a subscriber; 'two' stays in the shell.
+    await settle();
+
+    const first = vi.fn();
+    target.shares.pipe(takeEvents(1)).subscribe(first);
+    await settle(); // 'one', and the take resumed for 'two'.
+    answer!(); // 'two', with nothing subscribed.
+    await settle();
+    const later = vi.fn();
+    target.shares.subscribe(later);
+    await settle();
+
+    expect(first.mock.calls.map(([got]) => got.text)).toEqual(['one']);
+    expect(later.mock.calls.map(([got]) => got.text)).toEqual(['two']);
+  });
+
   it('gives every handler the page a take brings when an event came while the shell answered', async () => {
     // The shell answers each take with the page it's told to, when told.
     const pages: object[] = [

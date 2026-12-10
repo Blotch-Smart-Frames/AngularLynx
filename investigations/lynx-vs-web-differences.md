@@ -8344,3 +8344,23 @@ The main thread reads none of them. A scroll view reports its own size with `lay
 ### The fix
 
 `LynxStickToEnd` (`[lynxStickToEnd]`, `stick-to-end/stick-to-end.ts`) does this for an app. It waits a frame after a `layoutchange` before it scrolls. It checks whether the view is at its end again when the new height arrives, from where the last `scroll` left it, so iOS's early scroll doesn't count as the person leaving. In the web preview it scrolls past the end a frame after each Angular render, where the browser stops it, and it takes `scrolltolower` (with the default `lower-threshold` of 0) as the person reaching the end again.
+
+---
+
+## The main thread fires no `error` or `unhandledrejection` event, and calls no `onerror`
+
+### What you'd expect (web)
+
+An exception that escapes a task, such as a timer's callback, and a rejected promise that nothing handles are reported: the window hears an `error` or `unhandledrejection` event, and, unless a listener cancels it, the console logs it. Angular's `provideBrowserGlobalErrorListeners()`, which `ng new` puts in every app's config, listens for both on `inject(DOCUMENT).defaultView` and hands each to the app's `ErrorHandler`. That's the only way an error an RxJS subscriber throws reaches `ErrorHandler`: RxJS throws it again from a `setTimeout`.
+
+### What Lynx does
+
+Lynx's main thread (its Lepus engine, PrimJS) reports both itself and tells no JavaScript. `QuickContext::InternalCall` (`core/runtime/lepusng/quick_context.cc` in Lynx core), which calls a timer's callback, reports an exception that escapes it with `ReportErrorWithMsg`, and after each call it takes every rejection left unhandled with `LEPUS_MoveUnhandledRejectionToException` and reports that the same way. `ReportErrorWithMsg` goes to the host's error reporting (`MTSContext` to `MTSRuntime`), so the red error screen shows it, but `globalThis.onerror` and `onunhandledrejection` are never called, and no event reaches the window. `provideBrowserGlobalErrorListeners()` heard nothing, and the runtime's `onerror` handlers, which had been there since the first commit, never ran on a device (issue #1319).
+
+### The fix
+
+The runtime wraps the main thread's `setTimeout`, `setInterval` and `requestAnimationFrame` (`installTimerErrorReporting`, `uncaught-errors.ts`, from `polyfills.ts`) so that what a callback throws is reported as a browser reports it (`reportUncaughtError`): a cancelable `ErrorEvent` (`LynxErrorEvent`, installed as `ErrorEvent`) is dispatched at the window, the hub that `DOCUMENT`'s `defaultView` is. Angular's listener hands it to `ErrorHandler` and cancels it, and `LynxErrorHandler` reports it to Lynx. An event nobody cancels is saved in `__lynxLastError` and reported to Lynx (`_ReportError`, code 1101), as the engine would have. An error a listener of that event throws is reported without another event, as a browser does, so an `ErrorHandler` that throws doesn't loop. The plugin's `queueMicrotask` throws a callback's error again from a `setTimeout`, so it's covered too. The web preview's window is a browser's and fires the events itself, so its timers aren't wrapped.
+
+A rejection can't be caught this way: nothing in JavaScript learns that a promise was rejected with no handler (an `async` function's promise is the engine's own), so on iOS and Android it still goes only to Lynx's error reporting. `await` a promise or give it a `catch()`.
+
+`ng add` used to take `provideBrowserGlobalErrorListeners()` out of `app.config.ts`; it now keeps it, and the `global-error-listeners` migration puts it back in apps made before.

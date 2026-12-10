@@ -33,7 +33,7 @@ While `ng serve` runs, the message goes to `.dev-logs` in the folder you ran it 
 class LynxErrorHandler implements ErrorHandler {}
 ```
 
-Angular's `ErrorHandler` for Lynx. `provideRenderer()` provides it, so you don't add it yourself.
+Angular's `ErrorHandler` for Lynx. `provideRenderer()` provides it, so you don't add it yourself. With Angular's `provideBrowserGlobalErrorListeners()` in the app's config, as `ng add` writes it, it also gets the errors thrown outside Angular, such as in a `setTimeout` callback or an RxJS subscriber. See [Errors outside Angular](/guide/error-handling#errors-outside-angular).
 
 To add your own handling, extend it and provide your class after `provideRenderer()`:
 

@@ -31,6 +31,7 @@ import { installAnimationEventClasses } from './lynx-element/animation-events';
 import { installElementGlobal } from './lynx-element/element-global';
 import { installBase64Globals } from './network';
 import { installObjectURLs } from './network/blob-urls';
+import { installTimerErrorReporting } from './uncaught-errors';
 import { installUrl } from './url';
 
 // Web-only: fail loud and clear when the page is not a secure context.
@@ -185,6 +186,20 @@ for (const name of ['clearTimeout', 'clearInterval'] as const) {
       }
     };
   }
+}
+
+// What a timer's callback throws on Lynx's main thread reaches the window as
+// an `error` event, as in a browser, and so the app's ErrorHandler through
+// Angular's provideBrowserGlobalErrorListeners(): Lynx's engine reports it
+// natively and tells no JavaScript (see uncaught-errors.ts). After the
+// wrappers above, so it wraps what the app calls; not where `document` is a
+// DOM one (the web preview, jsdom), whose window fires the event itself.
+if (
+  typeof __MAIN_THREAD__ !== 'undefined' &&
+  __MAIN_THREAD__ &&
+  typeof (globalThis as any).document?.nodeType !== 'number'
+) {
+  installTimerErrorReporting(globalThis as unknown as Record<string, any>);
 }
 
 // Angular's `@defer (on idle)` trigger schedules work through its internal

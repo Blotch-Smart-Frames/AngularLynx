@@ -1301,14 +1301,14 @@ const provideHttpClientInApp = (appDir: string) => {
   const configPath = path.join(appDir, 'src/app/app.config.ts');
   let config = readFileSync(configPath, 'utf8');
   config = `import { provideHttpClient } from '@angular/common/http';\n${config}`;
-  // ng add writes `providers: [provideRenderer(), provideRouter(routes)],`:
-  // the new provider goes after the router, inside the brackets.
+  // ng add writes one provider a line, the router last: the new provider
+  // goes after it.
   config = config.replace(
-    'provideRouter(routes)]',
-    'provideRouter(routes), provideHttpClient()]',
+    '    provideRouter(routes),\n',
+    '    provideRouter(routes),\n    provideHttpClient(),\n',
   );
   check(
-    config.includes('provideHttpClient()]'),
+    config.includes('provideHttpClient(),'),
     "Couldn't add provideHttpClient() to src/app/app.config.ts; the config ng add generates has changed shape. Update provideHttpClientInApp() in packages/e2e/src/scaffold.ts.",
   );
   writeFileSync(configPath, config);

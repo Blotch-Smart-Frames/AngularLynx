@@ -230,6 +230,31 @@ declare var CustomEvent: {
   new <T>(type: string, eventInitDict?: CustomEventInit<T>): CustomEvent<T>;
 };
 
+interface ErrorEventInit extends EventInit {
+  message?: string;
+  filename?: string;
+  lineno?: number;
+  colno?: number;
+  error?: any;
+}
+
+/**
+ * AngularLynx's. The window hears one for what a timer's callback throws,
+ * which Angular's provideBrowserGlobalErrorListeners() hands to ErrorHandler.
+ */
+interface ErrorEvent extends Event {
+  readonly message: string;
+  readonly filename: string;
+  readonly lineno: number;
+  readonly colno: number;
+  readonly error: any;
+}
+
+declare var ErrorEvent: {
+  prototype: ErrorEvent;
+  new (type: string, eventInitDict?: ErrorEventInit): ErrorEvent;
+};
+
 interface EventListener {
   (evt: Event): void;
 }

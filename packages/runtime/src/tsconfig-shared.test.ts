@@ -477,6 +477,7 @@ describe('tsconfig.shared.json', () => {
         'fetch',
         'Event',
         'CustomEvent',
+        'ErrorEvent',
         'EventTarget',
         'EventSource',
         'structuredClone',

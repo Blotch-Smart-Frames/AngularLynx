@@ -291,15 +291,16 @@ const untilBack = (window: BrowserWindow, tab: BrowserTab): Promise<void> =>
  *
  * @usageNotes
  * ```typescript
+ * // In an injection context, such as a constructor: takeUntilDestroyed()
+ * // needs one, and there's none after an await.
  * const linking = inject(LynxLinking);
+ * linking.urls
+ *   .pipe(takeUntilDestroyed())
+ *   .subscribe((url) => console.log('Opened with', url));
  *
  * await linking.openInApp('https://example.com/help');
  * await linking.openURL('mailto:support@example.com');
  * await linking.openAppSettings();
- *
- * linking.urls
- *   .pipe(takeUntilDestroyed())
- *   .subscribe((url) => console.log('Opened with', url));
  * ```
  */
 @Injectable({ providedIn: 'root' })

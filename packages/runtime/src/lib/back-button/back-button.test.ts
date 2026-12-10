@@ -470,6 +470,36 @@ describe('LynxBackButton', () => {
       expect(next).toHaveBeenCalledTimes(1);
     });
 
+    it("takes its listeners off the shell's events even when completing a subscriber throws, and so does the ErrorHandler", async () => {
+      stubHost();
+      TestBed.configureTestingModule({
+        providers: [
+          provideZonelessChangeDetection(),
+          {
+            provide: ErrorHandler,
+            useValue: {
+              handleError: () => {
+                throw new Error('handler');
+              },
+            },
+          },
+        ],
+      });
+      TestBed.inject(LynxBackButton)
+        .presses.subscribe()
+        .add(() => {
+          throw new Error('teardown');
+        });
+      await settle();
+      expect(listeners['angularLynxBack']).toBeDefined();
+
+      expect(() => TestBed.resetTestingModule()).toThrow();
+      await settle();
+
+      expect(listeners['angularLynxBack']).toBeUndefined();
+      expect(listeners['angularLynxBackGesture']).toBeUndefined();
+    });
+
     it('completes when the app is destroyed, and at once after', async () => {
       const { presses } = withoutRouter();
       const next = vi.fn();

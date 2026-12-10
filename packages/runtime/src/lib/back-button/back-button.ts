@@ -246,12 +246,14 @@ export class LynxBackButton {
     ];
     inject(DestroyRef).onDestroy(() => {
       this.#destroyed = true;
-      completeSubscribers(this.#subscribers, this.#errorHandler);
       // Taken off too, so the emitter, and the relay that keeps the listeners
       // for it, let go of this service. The same functions reach the ones
       // that were added. An event sent before they're gone finds the service
-      // destroyed, and does nothing.
+      // destroyed, and does nothing. Before the subscribers complete: a
+      // teardown that throws, with an ErrorHandler that throws too, would
+      // otherwise leave them on the emitter.
       for (const off of unlisten) off();
+      completeSubscribers(this.#subscribers, this.#errorHandler);
     });
   }
 

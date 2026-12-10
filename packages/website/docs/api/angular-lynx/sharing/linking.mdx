@@ -181,7 +181,7 @@ readonly urls: Observable<string>;
 Emits each link that opens the app while it's running, in front or in the background, as React Native's `url` event does: the whole URL, such as `myapp://orders/42?tab=items`.
 
 - **The link that started the app isn't one of them.** Read it with `getInitialURL()`.
-- **Links that arrived while the app was still starting** wait for the first subscriber. Angular's own streams, such as [`SwPush.notificationClicks`](https://angular.dev/api/service-worker/SwPush#notificationClicks), emit only what happens while you're subscribed. These links arrive before the app's code can subscribe, so this one keeps them.
+- **Links that arrived while the app was still starting** wait for the first subscriber. Angular's [`SwPush.notificationClicks`](https://angular.dev/api/service-worker/SwPush#notificationClicks) keeps nothing: it emits only the taps made while you're subscribed. These links arrive before the app's code can subscribe, so `urls` keeps them.
 - **End the subscription with `takeUntilDestroyed()`**, as for any `Observable`. It never errors, and completes when the app is destroyed.
 
 **`onURL(handler, options?)` is deprecated.** It calls `handler` with each link until the function it returns is called, or the component, service or `options.injector` it was tied to is destroyed. Subscribe to `urls` instead.

@@ -533,6 +533,9 @@ export class NotificationTaps {
   }
 
   async #run(tap: NotificationTap): Promise<void> {
+    // A tap queued behind another's navigation while the app went: the
+    // router's injector has gone with it.
+    if (this.#destroyed) return;
     if (tap.route !== undefined && this.#navigate) {
       // The handlers are called once the router has finished, so the screen
       // the route leads to has registered its own by then. A navigation

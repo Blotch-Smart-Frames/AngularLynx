@@ -913,6 +913,22 @@ describe('NotificationTaps, as review found it', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  it("doesn't start a queued tap's navigation once the app has gone", async () => {
+    waiting.push({ id: 'a', route: '/a' }, { id: 'b', route: '/b' });
+    stubHost();
+    const resolvers: (() => void)[] = [];
+    const navigate = vi.fn(
+      () => new Promise<void>((resolve) => resolvers.push(resolve)),
+    );
+    create({ provide: NOTIFICATION_NAVIGATE, useValue: navigate });
+    await settle();
+    expect(navigate.mock.calls).toEqual([['/a']]);
+    TestBed.resetTestingModule();
+    resolvers[0]!();
+    await settle();
+    expect(navigate.mock.calls).toEqual([['/a']]);
+  });
+
   it('takes the listener off even when adding it failed', async () => {
     const removeListener = vi.fn();
     stubHost({

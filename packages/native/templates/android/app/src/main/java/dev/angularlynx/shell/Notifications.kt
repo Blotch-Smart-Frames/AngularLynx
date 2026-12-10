@@ -77,6 +77,10 @@ internal object Notifications {
     /**
      * Saves [notification] in place of any with its id, and sets its alarm,
      * or posts it now when its time has come.
+     *
+     * @throws IllegalStateException when Android refuses the alarm, as it
+     * does past its limit on an app's alarms (500 from Android 12). Nothing
+     * stays saved then, so no alarm finds it later.
      */
     fun schedule(context: Context, notification: JSONObject) = synchronized(lock) {
         val id = notification.getString("id")
@@ -85,7 +89,12 @@ internal object Notifications {
         // The one it replaces may be on screen: the person sees the new one
         // in its place.
         NotificationManagerCompat.from(context).cancel(id, NOTIFICATION_ID)
-        arm(context, notification)
+        try {
+            arm(context, notification)
+        } catch (error: IllegalStateException) {
+            preferences(context).edit().remove(KEY_PREFIX + id).apply()
+            throw error
+        }
     }
 
     /** Takes the notification [id] off: its alarm, and the shade if it's there. */
@@ -133,7 +142,13 @@ internal object Notifications {
                 preferences(context).edit().remove(key).apply()
                 continue
             }
-            arm(context, notification)
+            // One Android refuses, past its limit on an app's alarms, mustn't
+            // keep the rest from being set.
+            try {
+                arm(context, notification)
+            } catch (error: IllegalStateException) {
+                Log.w(TAG, "Android refused the alarm of $key", error)
+            }
         }
     }
 

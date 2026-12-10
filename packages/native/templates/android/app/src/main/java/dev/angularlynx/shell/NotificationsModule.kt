@@ -119,7 +119,13 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
                         failure(DENIED_CODE, "The person didn't allow the app to post notifications."),
                     )
                 }
-                Notifications.schedule(appContext, saved)
+                try {
+                    Notifications.schedule(appContext, saved)
+                } catch (error: IllegalStateException) {
+                    // Android's limit on an app's alarms: answered, rather
+                    // than ending the app's process from this thread.
+                    return@whenAnswered callback.invoke(failure(FAILED, ALARM_LIMIT))
+                }
                 callback.invoke(permissionAnswer())
             }
         }
@@ -285,6 +291,8 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
         private const val FAILED = "failed"
         private const val PAGE_CLOSED = "The page closed before the person answered."
         private const val PROMPT_OPEN = "Another permission prompt is open: try again once it's answered."
+        private const val ALARM_LIMIT =
+            "Android refused the notification's alarm: an app can set only so many (500 from Android 12). Cancel some first."
         private const val PROMPT_CANCELED = "The permission prompt closed before the person answered: try again."
         private val NUMBERS = setOf(ReadableType.Int, ReadableType.Long, ReadableType.Number)
 

@@ -402,7 +402,6 @@ export { LynxNotifications, NotificationsError } from './lib/notifications';
 export type {
   LynxNotification,
   NotificationTap,
-  NotificationTapHandler,
   NotificationTrigger,
   NotificationsErrorCode,
   NotificationsPermission,

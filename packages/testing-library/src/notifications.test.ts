@@ -6,6 +6,7 @@
  */
 
 import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterOutlet } from '@angular/router';
 import {
   LYNX_ELEMENTS,
@@ -48,9 +49,11 @@ class Timer {
   readonly error = signal('none');
 
   constructor() {
-    this.notifications.onTap((tap) =>
-      this.tapped.set(`${tap.id} ${JSON.stringify(tap.data ?? null)}`),
-    );
+    this.notifications.taps
+      .pipe(takeUntilDestroyed())
+      .subscribe((tap) =>
+        this.tapped.set(`${tap.id} ${JSON.stringify(tap.data ?? null)}`),
+      );
   }
 
   async run(action: () => Promise<unknown>) {

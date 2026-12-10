@@ -220,7 +220,7 @@ internal object Notifications {
 
     /**
      * What tapping notification [id] opens: MainActivity, with what the
-     * runtime's `onTap()` handlers get. The id is in the data, as for
+     * runtime's `taps` emits. The id is in the data, as for
      * [alarmIntent], so each notification keeps its own route.
      */
     private fun tapIntent(context: Context, notification: JSONObject): PendingIntent {

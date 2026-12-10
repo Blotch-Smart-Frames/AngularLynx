@@ -5,11 +5,11 @@ import {
   inject,
   Injectable,
   InjectionToken,
-  type Injector,
   type Signal,
   signal,
   untracked,
 } from '@angular/core';
+import { Observable, type Subscriber } from 'rxjs';
 import { LynxAppState } from '../app-state/app-state';
 import { callOnBackground } from '../background-call';
 import { LynxNativeModule } from '../native-module/native-module';
@@ -90,28 +90,25 @@ export type LynxNotification = {
    */
   readonly route?: string;
   /**
-   * What the app's {@link LynxNotifications.onTap} handlers get back when
+   * What the app's {@link LynxNotifications.taps} subscribers get back when
    * the person taps it: anything `JSON.stringify()` keeps.
    */
   readonly data?: Readonly<Record<string, unknown>>;
 };
 
-/** A notification the person tapped, as {@link LynxNotifications.onTap} hands it over. */
+/** A notification the person tapped, as {@link LynxNotifications.taps} hands it over. */
 export type NotificationTap = {
   /** Its {@link LynxNotification.id}. */
   readonly id: string;
   /**
    * Its {@link LynxNotification.route}, if it has one. The router has
-   * finished navigating there by the time a handler gets the tap, or has
+   * finished navigating there by the time a subscriber gets the tap, or has
    * given up, as for a guard that refused.
    */
   readonly route?: string;
   /** Its {@link LynxNotification.data}, if it has any. */
   readonly data?: Readonly<Record<string, unknown>>;
 };
-
-/** What a handler registered with {@link LynxNotifications.onTap} is called with. */
-export type NotificationTapHandler = (tap: NotificationTap) => void;
 
 /**
  * Why a {@link LynxNotifications} call failed:
@@ -388,21 +385,8 @@ type GlobalEventEmitter = {
 };
 
 /**
- * The DestroyRef of whatever is being constructed, or null outside an
- * injection context. Angular has no public check for one, and `inject()`
- * throws outside it.
- */
-const currentDestroyRef = (): DestroyRef | null => {
-  try {
-    return inject(DestroyRef);
-  } catch {
-    return null;
-  }
-};
-
-/**
  * Takes the notifications the person taps from the shell, navigates to their
- * routes and hands them to {@link LynxNotifications.onTap}'s handlers.
+ * routes and hands them to {@link LynxNotifications.taps}' subscribers.
  *
  * Apart from LynxNotifications so that `provideRouter()` can start it with
  * the app, which a tap's route needs, as the tap that launched the app comes
@@ -412,17 +396,15 @@ const currentDestroyRef = (): DestroyRef | null => {
 @Injectable({ providedIn: 'root' })
 export class NotificationTaps {
   /**
-   * One entry for each `onTap()` call, rather than each function: the same
-   * function registered from two scopes stays until both have gone.
+   * One entry for each subscription, rather than each function: the same
+   * function subscribed twice hears each tap twice, until both end.
    */
-  readonly #registrations = new Set<{
-    readonly handler: NotificationTapHandler;
-  }>();
+  readonly #subscribers = new Set<Subscriber<NotificationTap>>();
   /**
-   * The latest tap that came before any handler, which waits for the first
-   * one registered. Only the latest: an app that routes its taps without a
-   * handler would otherwise keep every tap, and hand them all to a handler
-   * registered later, though the router took each long before.
+   * The latest tap that came before any subscriber, which waits for the
+   * first one. Only the latest: an app that routes its taps without
+   * subscribing would otherwise keep every tap, and hand them all to a
+   * subscriber that came later, though the router took each long before.
    */
   #unhandled: NotificationTap | undefined;
   /**
@@ -435,10 +417,36 @@ export class NotificationTaps {
   /**
    * Set once the injector that made the service is destroyed, such as when
    * the testing library renders another app. A take after that would hand
-   * the shell's taps to this service, whose handlers are gone, rather than
-   * leave them for the next app's.
+   * the shell's taps to this service, whose subscribers are gone, rather
+   * than leave them for the next app's.
    */
   #destroyed = false;
+
+  /**
+   * See {@link LynxNotifications.taps}.
+   */
+  readonly taps: Observable<NotificationTap> = new Observable<NotificationTap>(
+    (subscriber) => {
+      if (this.#destroyed) {
+        subscriber.complete();
+        return;
+      }
+      this.#subscribers.add(subscriber);
+      if (this.#unhandled) {
+        // After the caller has finished: a constructor that subscribes
+        // first hasn't yet set the fields its subscriber reads. Taken only
+        // by a subscriber still there then, so one that unsubscribed before
+        // its turn leaves the tap for the next.
+        queueMicrotask(() => {
+          const tap = this.#unhandled;
+          if (!tap || !this.#subscribers.has(subscriber)) return;
+          this.#unhandled = undefined;
+          subscriber.next(tap);
+        });
+      }
+      return () => this.#subscribers.delete(subscriber);
+    },
+  );
 
   constructor() {
     // The shell keeps each tap until it's taken, and sends the event when
@@ -461,7 +469,11 @@ export class NotificationTaps {
     inject(DestroyRef).onDestroy(() => {
       this.#destroyed = true;
       this.#unhandled = undefined;
-      this.#registrations.clear();
+      // As a component's outputs do when it's destroyed: subscribers that
+      // didn't end with their own DestroyRef end with the app.
+      for (const subscriber of Array.from(this.#subscribers)) {
+        subscriber.complete();
+      }
       /**
        * Called after either outcome: the main thread's relay keeps the
        * listener before it sends addListener, so it's let go even when
@@ -472,46 +484,6 @@ export class NotificationTaps {
         // Without a background thread there's nothing to take off.
       });
     });
-  }
-
-  /**
-   * See {@link LynxNotifications.onTap}.
-   */
-  on(
-    handler: NotificationTapHandler,
-    options?: { readonly injector?: Injector },
-  ): () => void {
-    const registration = { handler };
-    // Tied to its scope before it's added: an injector that has already
-    // been destroyed throws here, and leaves nothing behind that would hear
-    // the next tap.
-    const unregister = (
-      options?.injector?.get(DestroyRef) ?? currentDestroyRef()
-    )?.onDestroy(() => this.#registrations.delete(registration));
-    this.#registrations.add(registration);
-    /**
-     * Removed by hand, the handler also leaves the DestroyRef, which would
-     * otherwise keep it, and what it holds, until a long-lived injector
-     * goes. Angular's unregister ignores a callback that's already gone.
-     */
-    const remove = () => {
-      unregister?.();
-      this.#registrations.delete(registration);
-    };
-
-    if (this.#unhandled) {
-      // After the caller has finished: a constructor that registers its
-      // handler first hasn't yet set the fields the handler reads. Taken
-      // only by a handler still registered then, so one removed before its
-      // turn leaves the tap for the next.
-      queueMicrotask(() => {
-        const tap = this.#unhandled;
-        if (!tap || !this.#registrations.has(registration)) return;
-        this.#unhandled = undefined;
-        this.#call(handler, tap);
-      });
-    }
-    return remove;
   }
 
   /**
@@ -539,9 +511,9 @@ export class NotificationTaps {
     // router's injector has gone with it.
     if (this.#destroyed) return;
     if (tap.route !== undefined && this.#navigate) {
-      // The handlers are called once the router has finished, so the screen
-      // the route leads to has registered its own by then. A navigation
-      // that fails or is canceled still hands the tap to the handlers.
+      // Emitted once the router has finished, so the screen the route leads
+      // to has subscribed by then. A navigation that fails or is canceled
+      // still hands the tap over.
       try {
         await this.#navigate(tap.route);
       } catch (error) {
@@ -549,36 +521,16 @@ export class NotificationTaps {
       }
     }
     if (this.#destroyed) return;
-    if (this.#registrations.size === 0) {
+    if (this.#subscribers.size === 0) {
       this.#unhandled = tap;
       return;
     }
-    // The handlers registered as the tap is handed over: one that a handler
-    // registers as it's called waits for the next tap, and one removed
-    // before its turn is skipped.
-    for (const registration of Array.from(this.#registrations)) {
-      if (this.#registrations.has(registration)) {
-        this.#call(registration.handler, tap);
-      }
-    }
-  }
-
-  /**
-   * One handler's error mustn't keep the tap from the others. An async
-   * handler's rejection is reported too, without waiting for it.
-   */
-  #call(handler: NotificationTapHandler, tap: NotificationTap): void {
-    try {
-      const result: unknown = handler(tap);
-      if (
-        typeof (result as PromiseLike<unknown> | undefined)?.then === 'function'
-      ) {
-        (result as PromiseLike<unknown>).then(undefined, (error: unknown) =>
-          this.#errorHandler.handleError(error),
-        );
-      }
-    } catch (error) {
-      this.#errorHandler.handleError(error);
+    // The subscribers as the tap is handed over: one that subscribes as
+    // another is called waits for the next tap, and one that unsubscribes
+    // before its turn is skipped. A subscriber that throws doesn't keep the
+    // tap from the others: RxJS reports the error on its own.
+    for (const subscriber of Array.from(this.#subscribers)) {
+      if (this.#subscribers.has(subscriber)) subscriber.next(tap);
     }
   }
 }
@@ -597,8 +549,8 @@ export class NotificationTaps {
  *   restarts.
  *
  * Tapping one brings the app to the front, starting it if it has to; with a
- * `route`, the router navigates there, which needs no code, and the app's
- * {@link onTap} handlers hear it.
+ * `route`, the router navigates there, which needs no code, and
+ * {@link taps} emits it.
  *
  * The native module is in an app only when angular.json's build options
  * list `permissions.notifications`. Without it, and in Lynx Explorer and
@@ -624,8 +576,9 @@ export class NotificationTaps {
  *   readonly opened = signal<string | undefined>(undefined);
  *
  *   constructor() {
- *     // Removed when the component is destroyed.
- *     this.#notifications.onTap((tap) => this.opened.set(tap.id));
+ *     this.#notifications.taps
+ *       .pipe(takeUntilDestroyed())
+ *       .subscribe((tap) => this.opened.set(tap.id));
  *   }
  *
  *   async start(minutes: number) {
@@ -646,7 +599,23 @@ export class NotificationTaps {
  */
 @Injectable({ providedIn: 'root' })
 export class LynxNotifications {
-  readonly #taps = inject(NotificationTaps);
+  /**
+   * The notifications the person taps, as Angular's
+   * `SwPush.notificationClicks` emits a web push notification's clicks. For
+   * a tap with a `route`, it emits once the router has finished navigating
+   * there, or has given up, so the route's screen, subscribing as it's
+   * created, hears the tap.
+   *
+   * A tap that came before any subscriber, such as the one that started the
+   * app, waits for the first, which gets it once the code subscribing has
+   * finished. Only the latest such tap waits: an app that only routes its
+   * taps keeps that one, not all of them.
+   *
+   * It never errors, and completes when the app is destroyed. Subscribe
+   * with `takeUntilDestroyed()`, as for any `Observable`, so a
+   * component's subscription ends with it.
+   */
+  readonly taps: Observable<NotificationTap> = inject(NotificationTaps).taps;
   readonly #permission = signal<NotificationsPermission>('undetermined');
   /**
    * Whether the app may post notifications, kept up to date each time the
@@ -817,33 +786,6 @@ export class LynxNotifications {
     if (answer === NO_MODULE) {
       throw new NotificationsError('unavailable', MESSAGES.unavailable);
     }
-  }
-
-  /**
-   * Calls `handler` each time the person taps one of the app's
-   * notifications. For a tap with a `route`, it's called once the router
-   * has finished navigating there, or has given up, so a handler the
-   * route's screen registers as it's created hears the tap. Every handler
-   * registered then is called, in the order they were registered; one that
-   * throws, or an async one that rejects, is reported to Angular's
-   * `ErrorHandler`, and the others are still called.
-   *
-   * A tap that came before any handler, such as the one that started the
-   * app, waits for the first handler registered, which is called once the
-   * code registering it has finished. Only the latest such tap waits: an
-   * app that only routes its taps doesn't keep them all.
-   *
-   * Called from an injection context, such as a constructor, the handler is
-   * removed when the component or service is destroyed; pass an `injector`
-   * to tie it to another one. The function it returns removes it sooner.
-   *
-   * @returns A function that removes the handler.
-   */
-  onTap(
-    handler: NotificationTapHandler,
-    options?: { readonly injector?: Injector },
-  ): () => void {
-    return this.#taps.on(handler, options);
   }
 
   /**

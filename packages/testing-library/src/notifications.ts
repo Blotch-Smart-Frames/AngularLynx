@@ -265,7 +265,7 @@ export const deliverNotification = (id: string): void => {
 /**
  * Taps the notification `id`, as the person does in the shade, so a spec can
  * check what the app does with it: the router goes to its `route`, and
- * `LynxNotifications.onTap()`'s handlers get it, with its `data`. A
+ * `LynxNotifications.taps` emits it, with its `data`. A
  * notification still waiting to go off goes off first. The tap reaches the
  * app as it does on a phone, through the background thread: wait for it
  * with `waitForUpdate()`. Made before the app has started taking taps, it

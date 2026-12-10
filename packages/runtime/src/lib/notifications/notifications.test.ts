@@ -4,17 +4,20 @@ import {
   Component,
   createEnvironmentInjector,
   EnvironmentInjector,
+  DestroyRef,
   ErrorHandler,
   inject,
   provideZonelessChangeDetection,
   signal,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TestBed } from '@angular/core/testing';
 import {
   BrowserTestingModule,
   platformBrowserTesting,
 } from '@angular/platform-browser/testing';
 import { Router } from '@angular/router';
+import { config, type Subscription } from 'rxjs';
 import {
   afterEach,
   beforeAll,
@@ -471,14 +474,14 @@ describe('LynxNotifications.cancel and setBadgeCount', () => {
   });
 });
 
-describe('LynxNotifications.onTap', () => {
-  it('hands the tap that started the app to the first handler, with its data', async () => {
+describe('LynxNotifications.taps', () => {
+  it('hands the tap that started the app to the first subscriber, with its data', async () => {
     waiting.push({ id: 'timer', route: '/timer', data: '{"minutes":3}' });
     stubHost();
     const notifications = create();
     await settle();
     const handler = vi.fn();
-    notifications.onTap(handler);
+    notifications.taps.subscribe(handler);
     expect(handler).not.toHaveBeenCalled();
     await settle();
     expect(handler.mock.calls).toEqual([
@@ -486,18 +489,18 @@ describe('LynxNotifications.onTap', () => {
     ]);
     // Only once.
     const later = vi.fn();
-    notifications.onTap(later);
+    notifications.taps.subscribe(later);
     await settle();
     expect(later).not.toHaveBeenCalled();
   });
 
-  it('takes a tap while the app is open, and calls every handler', async () => {
+  it('takes a tap while the app is open, and emits it to every subscriber', async () => {
     stubHost();
     const notifications = create();
     const first = vi.fn();
     const second = vi.fn();
-    notifications.onTap(first);
-    notifications.onTap(second);
+    notifications.taps.subscribe(first);
+    notifications.taps.subscribe(second);
     await settle();
 
     await tap({ id: 'a' });
@@ -509,7 +512,7 @@ describe('LynxNotifications.onTap', () => {
     stubHost();
     const notifications = create();
     const handler = vi.fn();
-    notifications.onTap(handler);
+    notifications.taps.subscribe(handler);
     await settle();
     await tap(null);
     await tap({ route: '/x' });
@@ -536,25 +539,30 @@ describe('LynxNotifications.onTap', () => {
     expect(handler).toHaveBeenCalledTimes(4);
   });
 
-  it('removes a handler by hand, with its injection context, or with the injector it was given', async () => {
+  it('ends a subscription by hand, or with takeUntilDestroyed()', async () => {
     stubHost();
     const notifications = create();
     await settle();
     const byHand = vi.fn();
-    const remove = notifications.onTap(byHand);
-    remove();
-    remove();
+    const subscription = notifications.taps.subscribe(byHand);
+    subscription.unsubscribe();
 
-    const parent = TestBed.inject(EnvironmentInjector);
-    const scoped = createEnvironmentInjector([], parent);
-    const withInjector = vi.fn();
-    notifications.onTap(withInjector, { injector: scoped });
+    const scoped = createEnvironmentInjector(
+      [],
+      TestBed.inject(EnvironmentInjector),
+    );
+    const withDestroyRef = vi.fn();
+    notifications.taps
+      .pipe(takeUntilDestroyed(scoped.get(DestroyRef)))
+      .subscribe(withDestroyRef);
 
     @Component({ template: '' })
     class Screen {
       readonly taps: unknown[] = [];
       constructor() {
-        inject(LynxNotifications).onTap((t) => this.taps.push(t));
+        inject(LynxNotifications)
+          .taps.pipe(takeUntilDestroyed())
+          .subscribe((t) => this.taps.push(t));
       }
     }
     const fixture = TestBed.createComponent(Screen);
@@ -562,43 +570,49 @@ describe('LynxNotifications.onTap', () => {
 
     await tap({ id: 'a' });
     expect(byHand).not.toHaveBeenCalled();
-    expect(withInjector).toHaveBeenCalledTimes(1);
+    expect(withDestroyRef).toHaveBeenCalledTimes(1);
     expect(screen.taps).toHaveLength(1);
 
     scoped.destroy();
     fixture.destroy();
     const kept = vi.fn();
-    notifications.onTap(kept);
+    notifications.taps.subscribe(kept);
     await tap({ id: 'b' });
-    expect(withInjector).toHaveBeenCalledTimes(1);
+    expect(withDestroyRef).toHaveBeenCalledTimes(1);
     expect(screen.taps).toHaveLength(1);
     expect(kept).toHaveBeenCalledTimes(1);
   });
 
-  it("doesn't hand a waiting tap to a handler removed before its turn", async () => {
+  it("doesn't hand a waiting tap to a subscriber that unsubscribed before its turn", async () => {
     waiting.push({ id: 'a' });
     stubHost();
     const notifications = create();
     await settle();
     const handler = vi.fn();
-    notifications.onTap(handler)();
+    notifications.taps.subscribe(handler).unsubscribe();
     await settle();
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it("sends a handler's error to the ErrorHandler, and goes on to the next", async () => {
-    stubHost();
-    const notifications = create();
-    const error = new Error('boom');
-    const next = vi.fn();
-    notifications.onTap(() => {
-      throw error;
-    });
-    notifications.onTap(next);
-    await settle();
-    await tap({ id: 'a' });
-    expect(handleError).toHaveBeenCalledWith(error);
-    expect(next).toHaveBeenCalledTimes(1);
+  it("leaves a subscriber's error to RxJS, and goes on to the next", async () => {
+    const reported = vi.fn();
+    config.onUnhandledError = reported;
+    try {
+      stubHost();
+      const notifications = create();
+      const error = new Error('boom');
+      const next = vi.fn();
+      notifications.taps.subscribe(() => {
+        throw error;
+      });
+      notifications.taps.subscribe(next);
+      await settle();
+      await tap({ id: 'a' });
+      expect(next).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(reported).toHaveBeenCalledWith(error));
+    } finally {
+      config.onUnhandledError = null;
+    }
   });
 
   it('navigates to the route of a tap with one, and sends a failure to the ErrorHandler', async () => {
@@ -621,13 +635,13 @@ describe('LynxNotifications.onTap', () => {
 
   it('takes nothing without the module or the emitter, or when the emitter fails', async () => {
     stubHost({ module: null });
-    create().onTap(vi.fn());
+    create().taps.subscribe(vi.fn());
     await settle();
 
     stubHost({ emitter: null });
     const handler = vi.fn();
     waiting.push({ id: 'a' });
-    create().onTap(handler);
+    create().taps.subscribe(handler);
     await settle();
     // The take as it starts still finds the tap that launched the app.
     expect(handler).toHaveBeenCalledTimes(1);
@@ -642,7 +656,7 @@ describe('LynxNotifications.onTap', () => {
     });
     waiting.push({ id: 'b' });
     const fails = vi.fn();
-    create().onTap(fails);
+    create().taps.subscribe(fails);
     await settle();
     expect(fails).toHaveBeenCalledTimes(1);
     TestBed.resetTestingModule();
@@ -652,7 +666,7 @@ describe('LynxNotifications.onTap', () => {
     stubHost();
     const notifications = create();
     const handler = vi.fn();
-    notifications.onTap(handler);
+    notifications.taps.subscribe(handler);
     await settle();
     (
       globalThis as unknown as {
@@ -667,7 +681,7 @@ describe('LynxNotifications.onTap', () => {
 
   it('leaves the taps for the next app once its injector is destroyed, and stops listening', async () => {
     stubHost();
-    create().onTap(vi.fn());
+    create().taps.subscribe(vi.fn());
     await settle();
     const listener = listeners['angularLynxNotificationTap']!;
     TestBed.resetTestingModule();
@@ -692,7 +706,7 @@ describe('LynxNotifications.onTap', () => {
       answer = done;
     };
     const handler = vi.fn();
-    create().onTap(handler);
+    create().taps.subscribe(handler);
     await settle();
     TestBed.resetTestingModule();
     answer!({ taps: [{ id: 'a' }] });
@@ -733,7 +747,7 @@ describe('provideRouter and notification taps', () => {
 });
 
 describe('NotificationTaps, as review found it', () => {
-  it('calls the handlers once the navigation has finished, and after one that fails', async () => {
+  it('emits once the navigation has finished, and after one that fails', async () => {
     stubHost();
     let finish!: (value: boolean) => void;
     const navigate = vi.fn(
@@ -744,7 +758,7 @@ describe('NotificationTaps, as review found it', () => {
       useValue: navigate,
     });
     const handler = vi.fn();
-    notifications.onTap(handler);
+    notifications.taps.subscribe(handler);
     await settle();
 
     await tap({ id: 'a', route: '/timer' });
@@ -774,7 +788,7 @@ describe('NotificationTaps, as review found it', () => {
       useValue: navigate,
     });
     const handler = vi.fn();
-    notifications.onTap(handler);
+    notifications.taps.subscribe(handler);
     await settle();
     expect(handler).not.toHaveBeenCalled();
     resolvers[0]!();
@@ -782,14 +796,14 @@ describe('NotificationTaps, as review found it', () => {
     expect(handler.mock.calls.map(([t]) => t.id)).toEqual(['a', 'b']);
   });
 
-  it("doesn't hand the tap to a handler registered while it's handed over", async () => {
+  it("doesn't hand the tap to a subscriber that subscribes while it's handed over", async () => {
     stubHost();
     const notifications = create();
     const later = vi.fn();
     const first = vi.fn(() => {
-      notifications.onTap(later);
+      notifications.taps.subscribe(later);
     });
-    notifications.onTap(first);
+    notifications.taps.subscribe(first);
     await settle();
     await tap({ id: 'a' });
     expect(first).toHaveBeenCalledTimes(1);
@@ -798,42 +812,27 @@ describe('NotificationTaps, as review found it', () => {
     expect(later).toHaveBeenCalledWith({ id: 'b' });
   });
 
-  it('skips a handler that an earlier one removes while the tap is handed over', async () => {
+  it('skips a subscriber that an earlier one unsubscribes while the tap is handed over', async () => {
     stubHost();
     const notifications = create();
     const second = vi.fn();
-    let removeSecond!: () => void;
-    notifications.onTap(() => removeSecond());
-    removeSecond = notifications.onTap(second);
+    let removeSecond!: Subscription;
+    notifications.taps.subscribe(() => removeSecond.unsubscribe());
+    removeSecond = notifications.taps.subscribe(second);
     await settle();
     await tap({ id: 'a' });
     expect(second).not.toHaveBeenCalled();
   });
 
-  it('reports an async handler that rejects, and calls the others', async () => {
-    stubHost();
-    const notifications = create();
-    const error = new Error('boom');
-    const next = vi.fn();
-    notifications.onTap(async () => {
-      throw error;
-    });
-    notifications.onTap(next);
-    await settle();
-    await tap({ id: 'a' });
-    expect(handleError).toHaveBeenCalledWith(error);
-    expect(next).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the tap for the next handler when the first is removed before its turn', async () => {
+  it('keeps the tap for the next subscriber when the first unsubscribes before its turn', async () => {
     waiting.push({ id: 'a' });
     stubHost();
     const notifications = create();
     await settle();
     const removed = vi.fn();
     const next = vi.fn();
-    notifications.onTap(removed)();
-    notifications.onTap(next);
+    notifications.taps.subscribe(removed).unsubscribe();
+    notifications.taps.subscribe(next);
     await settle();
     expect(removed).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledWith({ id: 'a' });
@@ -846,41 +845,41 @@ describe('NotificationTaps, as review found it', () => {
     await settle();
     await tap({ id: 'c' });
     const handler = vi.fn();
-    notifications.onTap(handler);
+    notifications.taps.subscribe(handler);
     await settle();
     expect(handler.mock.calls).toEqual([[{ id: 'c' }]]);
   });
 
-  it('keeps the same function registered from two scopes until both go', async () => {
+  it('hands the tap to a function subscribed twice once for each subscription, until each ends', async () => {
     stubHost();
     const notifications = create();
     await settle();
-    const parent = TestBed.inject(EnvironmentInjector);
-    const one = createEnvironmentInjector([], parent);
-    const two = createEnvironmentInjector([], parent);
     const handler = vi.fn();
-    notifications.onTap(handler, { injector: one });
-    notifications.onTap(handler, { injector: two });
-    one.destroy();
+    const one = notifications.taps.subscribe(handler);
+    const two = notifications.taps.subscribe(handler);
     await tap({ id: 'a' });
-    expect(handler).toHaveBeenCalledTimes(1);
-    two.destroy();
+    expect(handler).toHaveBeenCalledTimes(2);
+    one.unsubscribe();
     await tap({ id: 'b' });
-    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenCalledTimes(3);
+    two.unsubscribe();
+    await tap({ id: 'c' });
+    expect(handler).toHaveBeenCalledTimes(3);
   });
 
-  it('throws for an injector that has gone, and keeps nothing', async () => {
+  it('completes its subscribers when the app goes, and one that subscribes after', async () => {
     stubHost();
     const notifications = create();
     await settle();
-    const gone = createEnvironmentInjector(
-      [],
-      TestBed.inject(EnvironmentInjector),
-    );
-    gone.destroy();
+    const before = vi.fn();
+    notifications.taps.subscribe({ complete: before });
+    TestBed.resetTestingModule();
+    expect(before).toHaveBeenCalledTimes(1);
+    const after = vi.fn();
     const handler = vi.fn();
-    expect(() => notifications.onTap(handler, { injector: gone })).toThrow();
-    await tap({ id: 'a' });
+    notifications.taps.subscribe({ next: handler, complete: after });
+    expect(after).toHaveBeenCalledTimes(1);
+    await settle();
     expect(handler).not.toHaveBeenCalled();
   });
 
@@ -890,7 +889,7 @@ describe('NotificationTaps, as review found it', () => {
     const notifications = create();
     await settle();
     const handler = vi.fn();
-    notifications.onTap(handler);
+    notifications.taps.subscribe(handler);
     TestBed.resetTestingModule();
     await settle();
     expect(handler).not.toHaveBeenCalled();
@@ -904,7 +903,7 @@ describe('NotificationTaps, as review found it', () => {
       useValue: () => new Promise<void>((resolve) => (finish = resolve)),
     });
     const handler = vi.fn();
-    notifications.onTap(handler);
+    notifications.taps.subscribe(handler);
     await settle();
     await tap({ id: 'a', route: '/a' });
     TestBed.resetTestingModule();

@@ -121,7 +121,7 @@ final class NotificationsModule: NSObject, LynxModule {
   }
 
   /// What marks a notification as this module's in its `userInfo`, and what
-  /// it carries for the app's `onTap()` handlers.
+  /// it carries for the runtime's `taps`.
   static let ownKey = "angularLynxNotification"
   static let routeKey = "angularLynxNotificationRoute"
   static let dataKey = "angularLynxNotificationData"

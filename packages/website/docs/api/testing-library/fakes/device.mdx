@@ -161,7 +161,7 @@ await waitForUpdate();
 expect(screen.getByText('Your timer')).toBeInTheDocument();
 ```
 
-- **The router goes to its `route`,** and [`onTap()`](/api/angular-lynx/device/notifications#lynxnotificationsontap)'s handlers get it, with its `data`.
+- **The router goes to its `route`,** and [`taps`](/api/angular-lynx/device/notifications#lynxnotificationstaps) emits it, with its `data`.
 - **It arrives through the [background thread](/guide/glossary#background-thread)**, as on a phone. Wait for it with `waitForUpdate()`.
 - **A tap before `render()` waits** for the app, as the tap that starts an app does. The notification has to be scheduled first, so schedule it from an app rendered earlier in the spec, and unmount that app before the tap:
 

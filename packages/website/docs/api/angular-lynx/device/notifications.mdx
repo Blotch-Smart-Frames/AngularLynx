@@ -105,15 +105,16 @@ export class TeaTimer {
 }
 ```
 
-Tapping the notification opens the app on `/timer`. A screen hears the tap with [`onTap()`](#lynxnotificationsontap):
+Tapping the notification opens the app on `/timer`. A screen hears the tap by subscribing to [`taps`](#lynxnotificationstaps):
 
 ```typescript
 export class Timer {
   readonly opened = signal<string | undefined>(undefined);
 
   constructor() {
-    // Removed when the component is destroyed.
-    inject(LynxNotifications).onTap((tap) => this.opened.set(tap.id));
+    inject(LynxNotifications)
+      .taps.pipe(takeUntilDestroyed())
+      .subscribe((tap) => this.opened.set(tap.id));
   }
 }
 ```
@@ -185,23 +186,19 @@ cancel(id: string): Promise<void>;
 
 Takes the notification `id` off: it won't go off, or go off again if it repeats, and it leaves the notification shade if it's there. It resolves for an `id` the app hasn't scheduled too. Rejects with `unavailable` where the host can't post notifications.
 
-### `LynxNotifications.onTap()`
+### `LynxNotifications.taps`
 
 ```typescript
-onTap(
-  handler: NotificationTapHandler,
-  options?: { readonly injector?: Injector },
-): () => void;
+readonly taps: Observable<NotificationTap>;
 ```
 
-Calls `handler` each time the person taps one of the app's notifications. The phone brings the app to the front, starting it if it has to.
+Emits each time the person taps one of the app's notifications, as Angular's [`SwPush.notificationClicks`](https://angular.dev/api/service-worker/SwPush#notificationClicks) does for a web push notification. The phone brings the app to the front, starting it if it has to.
 
-- **A notification with a `route`** makes the router navigate to it first. The handlers are called once the navigation has finished, so the screen the route leads to can hear the tap with its own handler. A navigation that fails or is canceled still hands the tap over.
+- **A notification with a `route`** makes the router navigate to it first. `taps` emits once the navigation has finished, so the screen the route leads to can subscribe as it's created and still hear the tap. A navigation that fails or is canceled still hands the tap over.
 - **Routes need [`provideRouter()`](/api/angular-lynx/routing/) from `@blotch/angular-lynx`**, not Angular's, and no other code: it starts listening for taps as the app starts.
-- **Every handler is called**, in the order they were registered. A handler that throws, or an async one that rejects, is reported to Angular's `ErrorHandler`, and the others are still called.
-- **A tap nothing handled waits** for the first handler registered, which is called once the code registering it has finished. Only the latest such tap waits: an app that only routes its taps keeps that one, not all of them.
-- **The handler goes with its injection context.** Called from one, such as a constructor, the handler is removed when the component or service is destroyed. Pass `injector` to tie it to another.
-- **Returns** a function that removes the handler.
+- **A tap nothing heard waits** for the first subscriber, which gets it once the code subscribing has finished. That's how the tap that started the app reaches the screen its route leads to. Only the latest such tap waits: an app that only routes its taps keeps that one, not all of them.
+- **End the subscription with the component,** with `takeUntilDestroyed()`, as for any `Observable`. `taps` never errors, and completes when the app is destroyed.
+- **A subscriber that throws** doesn't keep the tap from the others. RxJS reports its error, as it does for any subscriber's.
 
 ### `LynxNotifications.setBadgeCount()`
 
@@ -236,7 +233,7 @@ type LynxNotification = {
 | `at`      | When it goes off. Now when left out                                                                    |
 | `channel` | The id of one of angular.json's `notifications.channels`, for Android. The first channel when left out |
 | `route`   | The path the router goes to when it's tapped, such as `/timer`                                         |
-| `data`    | What a tap hands back to `onTap()`'s handlers: anything `JSON.stringify()` keeps                       |
+| `data`    | What a tap hands back through `taps`: anything `JSON.stringify()` keeps                                |
 
 ### `NotificationTrigger`
 
@@ -267,7 +264,7 @@ type NotificationTap = {
 };
 ```
 
-What `onTap()`'s handlers get: the tapped notification's `id`, `route` and `data`. By the time a handler gets it, the router has finished navigating to `route`, or has given up.
+What `taps` emits: the tapped notification's `id`, `route` and `data`. By the time a subscriber gets it, the router has finished navigating to `route`, or has given up.
 
 ### `NotificationsError`
 

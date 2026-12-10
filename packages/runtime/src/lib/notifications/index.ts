@@ -7,7 +7,6 @@ export {
 export type {
   LynxNotification,
   NotificationTap,
-  NotificationTapHandler,
   NotificationTrigger,
   NotificationsErrorCode,
   NotificationsPermission,

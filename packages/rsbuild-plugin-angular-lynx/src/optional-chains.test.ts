@@ -284,15 +284,17 @@ describe('lowerOptionalChains', () => {
     }
   });
 
-  it("leaves code SWC can't compile without it", () => {
-    // What it's for: the `yield` ends up in an arrow function.
+  it('leaves no chain in a yielding default value for SWC to wrap', () => {
+    // What it's for: SWC before rspack 2.3.7 wraps this chain in an arrow
+    // function, where the `yield` is a SyntaxError. Rspack 2.3.7's SWC
+    // doesn't, but an app's lockfile can still hold an earlier 2.3, which
+    // rsbuild 2.3.3's `~2.3.3` allows, so what matters is that the chain is
+    // gone before any SWC sees it.
     const code = 'function* g(a) { const [v = a.b()?.c(yield 1)] = []; }';
+    const lowered = lower(code);
+    expect(lowered).not.toContain('?.');
     for (const branch of BRANCHES) {
-      // Thrown in the context's realm, so not this one's SyntaxError.
-      expect(() => runInNewContext(compile(code, branch))).toThrow(
-        expect.objectContaining({ name: 'SyntaxError' }),
-      );
-      expect(() => runInNewContext(compile(lower(code), branch))).not.toThrow();
+      expect(() => runInNewContext(compile(lowered, branch))).not.toThrow();
     }
   });
 

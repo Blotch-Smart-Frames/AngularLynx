@@ -40,18 +40,20 @@ const CALLED_HINT =
  * tags a template anywhere (see below).
  *
  * Both threads lower optional chaining (ES2019 and ES2015 targets), and SWC
- * (1.16, and rspack 2.2's) compiles an array pattern's default value that has
- * a chain it needs a variable for (`a.b()?.c`, `a?.b?.c`, a private member's
- * `x?.#m?.call(x)`) into an arrow function called at once, which declares the
- * variable:
+ * (1.16, and rspack's up to 2.3.6) compiles an array pattern's default value
+ * that has a chain it needs a variable for (`a.b()?.c`, `a?.b?.c`, a private
+ * member's `x?.#m?.call(x)`) into an arrow function called at once, which
+ * declares the variable:
  *
  * ```js
  * const [v = (() => { var _a_b; return (_a_b = a.b()) === null || … })()] = [];
  * ```
  *
  * A `yield` or an `await` in the default value ends up inside that arrow
- * function, where it's a SyntaxError, so the module fails to load. Here the
- * chain is gone before SWC sees it:
+ * function, where it's a SyntaxError, so the module fails to load. Rspack
+ * 2.3.7's SWC declares the variable in the function around the pattern
+ * instead, but an app can still build with an earlier 2.3, which rsbuild
+ * 2.3.3's `~2.3.3` allows. Here the chain is gone before SWC sees it:
  *
  * ```js
  * var __chain0;

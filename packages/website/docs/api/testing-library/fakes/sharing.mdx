@@ -92,7 +92,7 @@ await waitForUpdate();
 expect(screen.getByText('Refreshed')).toBeInTheDocument();
 ```
 
-- **A spec doesn't read angular.json.** So `id` only has to be one the code under test handles with [`LynxShortcuts.on()`](/api/angular-lynx/sharing/shortcuts#lynxshortcutson).
+- **A spec doesn't read angular.json.** So `id` only has to be one the code under test hears with [`LynxShortcuts.runs()`](/api/angular-lynx/sharing/shortcuts#lynxshortcutsruns).
 - **`options.route`**: give a shortcut the `route` it has in angular.json here. The router then navigates to it.
 - **It arrives through the background thread**, as on a phone. Wait for it with `waitForUpdate()`.
 - **Run before the app has injected `LynxShortcuts`**, it waits, as the shortcut that starts an app does.

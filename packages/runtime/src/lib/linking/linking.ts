@@ -307,6 +307,12 @@ const untilBack = (window: BrowserWindow, tab: BrowserTab): Promise<void> =>
 export class LynxLinking {
   readonly #injector = inject(Injector);
   readonly #handlers = new Set<LynxLinkHandler>();
+  /**
+   * Links taken from the shell when no handler was there to get them, such
+   * as the rest of a batch after a subscription with `take(1)` ended on its
+   * first, waiting for the next handler.
+   */
+  readonly #unhandled: string[] = [];
   /** The subscriptions to {@link urls}, which complete with the app. */
   readonly #subscribers = new Set<Subscriber<string>>();
   #listening = false;
@@ -328,7 +334,9 @@ export class LynxLinking {
    *
    * The service starts hearing links with the first subscriber. Links that
    * arrived before then, while the app was still starting, wait in the shell
-   * for it.
+   * for it. A link nothing heard, such as the rest of those after a
+   * subscription with `take(1)` ended on the first, waits in the service for
+   * the next subscriber.
    *
    * It never errors, and completes when the app is destroyed. Subscribe
    * with `takeUntilDestroyed()`, as for any `Observable`, so a component's
@@ -382,7 +390,8 @@ export class LynxLinking {
    * with {@link getInitialURL}.
    *
    * Links that arrived before anything listened, while the app was still
-   * starting, wait for the first handler.
+   * starting, wait for the first handler, and a link nothing heard waits
+   * for the next.
    *
    * Called from an injection context, such as a constructor, the handler is
    * removed when the component or service is destroyed; pass an `injector`
@@ -419,9 +428,39 @@ export class LynxLinking {
   #add(handler: LynxLinkHandler): () => void {
     this.#handlers.add(handler);
     this.#listen();
+    if (this.#unhandled.length > 0) {
+      // After the caller has finished: a constructor that subscribes first
+      // hasn't yet set the fields the handler reads.
+      queueMicrotask(() => this.#replay());
+    }
     return () => {
       this.#handlers.delete(handler);
     };
+  }
+
+  /**
+   * Hands the links that waited for a handler to the first handler still
+   * there, one at a time. A handler that goes after one, as a subscription
+   * with `take(1)` does, leaves the rest for whichever comes next: the one
+   * `repeat()` makes, or a later subscriber.
+   */
+  #replay(): void {
+    while (this.#unhandled.length > 0) {
+      const first = this.#handlers.values().next().value;
+      if (!first) return;
+      this.#hand(first, this.#unhandled.shift()!);
+    }
+  }
+
+  /**
+   * One handler's error mustn't keep the link from the others.
+   */
+  #hand(handler: LynxLinkHandler, url: string): void {
+    try {
+      handler(url);
+    } catch (error) {
+      this.#injector.get(ErrorHandler).handleError(error);
+    }
   }
 
   /**
@@ -493,18 +532,22 @@ export class LynxLinking {
       return;
     }
     for (const url of result?.urls ?? []) {
+      // What waited for a handler goes first, if one has come since, so the
+      // newest is last.
+      this.#replay();
+      // The shell has let go of the link, so with no handler left, such as
+      // after the subscription with `take(1)` that got the batch's first,
+      // it waits here for the next.
+      if (this.#handlers.size === 0) {
+        this.#unhandled.push(url);
+        continue;
+      }
       // The handlers as the link arrives: a live Set would also visit one
       // added while another is called, such as the subscription `repeat()`
       // makes as `take(1)` ends one, which would then get the same link,
       // again and again. One removed before its turn is skipped.
       for (const handler of Array.from(this.#handlers)) {
-        if (!this.#handlers.has(handler)) continue;
-        // One handler's error mustn't keep the link from the others.
-        try {
-          handler(url);
-        } catch (error) {
-          this.#injector.get(ErrorHandler).handleError(error);
-        }
+        if (this.#handlers.has(handler)) this.#hand(handler, url);
       }
     }
   }

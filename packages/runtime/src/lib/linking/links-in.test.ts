@@ -412,6 +412,64 @@ describe('LynxLinking, links to the app', () => {
       expect(addListener).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps the waiting links a subscription that ends after one left for the next subscriber', async () => {
+      waiting.push('myapp://a', 'myapp://b');
+      stubHost();
+      const linking = start();
+      const first = vi.fn();
+      linking.urls.pipe(take(1)).subscribe(first);
+      await settle();
+      expect(first.mock.calls).toEqual([['myapp://a']]);
+
+      const next = vi.fn();
+      linking.urls.subscribe(next);
+      await settle();
+
+      expect(next.mock.calls).toEqual([['myapp://b']]);
+    });
+
+    it('keeps a waiting link for the next subscriber when one ends before it gets it', async () => {
+      waiting.push('myapp://a', 'myapp://b');
+      stubHost();
+      const linking = start();
+      linking.urls.pipe(take(1)).subscribe();
+      await settle(); // 'a' goes to it, and 'b' waits.
+
+      const gone = vi.fn();
+      linking.urls.subscribe(gone).unsubscribe();
+      await settle();
+      const next = vi.fn();
+      linking.urls.subscribe(next);
+      await settle();
+
+      expect(gone).not.toHaveBeenCalled();
+      expect(next.mock.calls).toEqual([['myapp://b']]);
+    });
+
+    it('emits the waiting links one at a time to a subscription that resubscribes', async () => {
+      waiting.push('myapp://a', 'myapp://b');
+      stubHost();
+      const url = vi.fn();
+      start().urls.pipe(take(1), repeat(2)).subscribe(url);
+      await settle();
+
+      expect(url.mock.calls).toEqual([['myapp://a'], ['myapp://b']]);
+    });
+
+    it('hands what waited over before a link that arrives once a subscriber has come', async () => {
+      waiting.push('myapp://a', 'myapp://b');
+      stubHost();
+      const linking = start();
+      linking.urls.pipe(take(1)).subscribe();
+      await settle();
+
+      const url = vi.fn();
+      linking.urls.subscribe(url);
+      await arrive('myapp://c');
+
+      expect(url.mock.calls).toEqual([['myapp://b'], ['myapp://c']]);
+    });
+
     it('emits a link once to a subscription that resubscribes as it hears it', async () => {
       stubHost();
       const url = vi.fn();

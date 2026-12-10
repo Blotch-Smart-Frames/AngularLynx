@@ -101,13 +101,14 @@ internal object Notifications {
     /**
      * Posts the notification [id], whose alarm went off, and sets the next
      * one for a notification that repeats. One that doesn't is done with.
-     * An alarm for an earlier [revision] than the saved one posts nothing:
+     * An alarm for another [revision] than the saved one's posts nothing:
      * the notification was scheduled again, and its own alarm stands. An
-     * alarm without one, set before revisions, posts what's saved.
+     * alarm without one, set before revisions, posts only a notification
+     * saved without one too, so it can't post a replacement early.
      */
     fun fire(context: Context, id: String, revision: String?) = synchronized(lock) {
         val notification = saved(context, id) ?: return@synchronized
-        if (revision != null && notification.optString("revision") != revision) return@synchronized
+        if (notification.optString("revision") != (revision ?: "")) return@synchronized
         post(context, notification)
         if (notification.has("hour")) {
             arm(context, notification)

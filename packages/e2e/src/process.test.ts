@@ -132,4 +132,16 @@ describe.skipIf(process.platform === 'win32')('exitWhenDone', () => {
     const pid = Number(/pid (\d+)/.exec(output)![1]);
     await expect.poll(() => isRunning(pid), { timeout: 5_000 }).toBe(false);
   });
+
+  // A hung command can ignore SIGTERM. SIGKILL has to come before the run
+  // exits, since nothing is left to send it after.
+  it('kills a command that ignores SIGTERM before it exits', async () => {
+    const { code, output } = await runScript(`
+      start('sh', ['-c', "trap '' TERM; sleep 30 & echo pid $!; wait"], { cwd: process.cwd() });
+      exitWhenDone(0, 500);
+    `);
+    expect(code).toBe(0);
+    const pid = Number(/pid (\d+)/.exec(output)![1]);
+    expect(isRunning(pid)).toBe(false);
+  }, 15_000);
 });

@@ -174,6 +174,9 @@ export const stop = (
   }
 };
 
+/** How long {@link exitWhenDone} gives a command to end after SIGTERM. */
+const EXIT_KILL_AFTER_MS = 5_000;
+
 /**
  * Ends the run with `code` once nothing is left for Node to wait on, as it
  * would by itself, or after `ms` if something still is. Then it says what was
@@ -191,10 +194,22 @@ export const exitWhenDone = (code: number, ms: number) => {
     console.warn(
       `\n! The run ended ${ms / 1000}s ago, but Node still waits on: ${process.getActiveResourcesInfo().join(', ') || 'nothing it lists'}.${commands.length > 0 ? ` Stopping the commands still running: ${commands.join('; ')}.` : ''} Exiting with code ${code}.`,
     );
-    for (const child of running.keys()) {
-      stop(child);
+    if (running.size === 0) {
+      process.exit(code);
     }
-    process.exit(code);
+    // A hung command can ignore SIGTERM, and its detached group would then
+    // outlive the run, so stop() escalates to SIGKILL. Its timer only fires
+    // while Node is still running: exit once every command has closed, or
+    // after the escalation has had its chance.
+    for (const child of running.keys()) {
+      stop(child, { killAfterMs: EXIT_KILL_AFTER_MS });
+      child.once('close', () => {
+        if (running.size === 0) {
+          process.exit(code);
+        }
+      });
+    }
+    setTimeout(() => process.exit(code), EXIT_KILL_AFTER_MS + 500);
   }, ms).unref();
 };
 

@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   markFirstRenderComplete,
+  markRenderingPage,
   setInsideChangeDetection,
 } from '../lynx-render-lifecycle';
 import type { ElementRef } from '../types/lynx';
@@ -72,9 +73,32 @@ afterEach(async () => {
 });
 
 describe('LynxElement invoke during the first render', () => {
+  // Issue #1316: a test builds its app with no renderPage() call, so its
+  // first render never completes.
+  it('calls a UI method again after the next flush while no page is being rendered, as in a test', () => {
+    answerWith(NO_UI_FOR_NODE);
+    const el = field();
+
+    el.invoke('focus');
+    expect(globalThis.__InvokeUIMethod).toHaveBeenCalledTimes(1);
+
+    // LynxRendererFactory2.end(), right after its flush.
+    answerWith(0);
+    LynxElement.commitPendingInvokes();
+
+    expect(globalThis.__InvokeUIMethod).toHaveBeenCalledTimes(2);
+    expect(globalThis.__InvokeUIMethod).toHaveBeenLastCalledWith(
+      el.element,
+      'focus',
+      {},
+      expect.any(Function),
+    );
+  });
+
   it('calls a UI method again once the first render is flushed', async () => {
     vi.useFakeTimers();
     try {
+      markRenderingPage();
       answerWith(NO_UI_FOR_NODE);
       const el = field();
 

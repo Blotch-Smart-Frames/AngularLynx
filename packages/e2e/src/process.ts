@@ -43,6 +43,14 @@ export type RunOptions = {
     readonly ms: number;
     readonly progress?: RegExp;
   };
+  /**
+   * Called with each whole line of output. Once it returns a reason, the
+   * command is stopped, with its children, as {@link timeout} stops it, and
+   * {@link RunResult.stopped} says why. For a command whose output shows it
+   * has stopped doing anything useful long before it would end: a Maestro
+   * session on a device that every flow then fails on.
+   */
+  readonly stopOn?: (line: string) => string | undefined;
 };
 
 export type RunResult = {
@@ -56,6 +64,12 @@ export type RunResult = {
    * failed.
    */
   readonly timedOut?: { readonly output: string };
+  /**
+   * Set when {@link RunOptions.stopOn} stopped the command: its reason, and
+   * what the command had printed by then, for the same reason as
+   * {@link timedOut}'s.
+   */
+  readonly stopped?: { readonly reason: string; readonly output: string };
 };
 
 // On Windows `npm` and `npx` are `.cmd` shims, which only start through a
@@ -163,8 +177,9 @@ export const runAllowFailure = (
   options: RunOptions,
 ): Promise<RunResult> => {
   const { child, output } = start(command, args, options);
-  const { timeout } = options;
+  const { timeout, stopOn } = options;
   let timedOut: RunResult['timedOut'];
+  let stopped: RunResult['stopped'];
   let timer: NodeJS.Timeout | undefined;
   const watch = (ms: number, message: string) => {
     clearTimeout(timer);
@@ -179,15 +194,33 @@ export const runAllowFailure = (
   if (ms !== undefined) {
     watch(ms, progress ? `made no progress for ${limit}` : `ran for ${limit}`);
   }
-  if (ms !== undefined && progress) {
-    // Whole lines only: a progress line can arrive split across chunks.
+  if ((ms !== undefined && progress) || stopOn) {
+    // Whole lines only: a line can arrive split across chunks.
     let partial = '';
     const onData = (chunk: Buffer) => {
       const lines = (partial + chunk.toString()).split('\n');
       partial = lines.pop()!;
-      // Once stopped, a command's output no longer counts as progress.
-      if (!timedOut && lines.some((line) => progress.test(line))) {
+      // Once stopped, a command's output no longer counts: what it prints
+      // while it shuts down isn't progress, nor a reason to stop it again.
+      if (timedOut || stopped) {
+        return;
+      }
+      if (
+        ms !== undefined &&
+        progress &&
+        lines.some((line) => progress.test(line))
+      ) {
         watch(ms, `made no progress for ${limit}`);
+      }
+      for (const line of lines) {
+        const reason = stopOn?.(line);
+        if (reason !== undefined) {
+          clearTimeout(timer);
+          stopped = { reason, output: output() };
+          console.error(`\n! ${reason}; stopping \`${command}\`.`);
+          stop(child, { killAfterMs: 10_000 });
+          return;
+        }
       }
     };
     child.stdout!.on('data', onData);
@@ -200,7 +233,7 @@ export const runAllowFailure = (
     });
     child.on('close', (code) => {
       clearTimeout(timer);
-      resolve({ code: code ?? 1, output: output(), timedOut });
+      resolve({ code: code ?? 1, output: output(), timedOut, stopped });
     });
   });
 };

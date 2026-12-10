@@ -533,6 +533,7 @@ export const runOnIosSimulator = async ({
   try {
     const outcomes = await runFlows(flowsFor('ios', host, shard), {
       device: udid,
+      platform: 'ios',
       appId,
       host,
       outputDir: path.join(artifactsDir, `ios-${host.kind}`),

@@ -151,21 +151,23 @@ describe('runFlows when the simulator shuts down', () => {
     ]);
   });
 
-  it("doesn't run a flow again when it failed on a simulator that's still booted", async () => {
+  it("runs a flow that failed on a simulator that's still booted again, after a restart, rather than for the simulator", async () => {
     const failure = {
       code: 1,
       output: '[Failed] app (19s) (Assertion is false)',
     };
-    maestro.mockResolvedValueOnce({
-      ...failure,
-      output: `${failure.output}\n[Passed] http (4s)`,
-    });
+    maestro
+      .mockResolvedValueOnce({
+        ...failure,
+        output: `${failure.output}\n[Passed] http (4s)`,
+      })
+      .mockResolvedValueOnce(failure);
 
     const outcomes = await runFlows([app, http], options);
 
-    expect(deviceOff).toHaveBeenCalledOnce();
-    expect(recover).not.toHaveBeenCalled();
-    expect(maestro).toHaveBeenCalledOnce();
+    expect(deviceOff).toHaveBeenCalledTimes(2);
+    expect(recover).toHaveBeenCalledOnce();
+    expect(sessions()).toEqual([['app.yaml', 'http.yaml'], ['app.yaml']]);
     expect(outcomes.get(app)).toEqual({
       status: 'failed',
       reason: 'Assertion is false',
@@ -474,7 +476,7 @@ describe('runFlows after a device fault', () => {
         ['contacts.yaml', 'calendar-events.yaml'],
       ]);
       expect(console.warn).toHaveBeenCalledWith(
-        '! native/calendar-events.yaml failed (Assertion is false: "Count: 0" is visible), and it ran after native/contacts.yaml\'s device fault, which lasts until the device restarts; running it again (1 of 1).',
+        '! native/calendar-events.yaml failed (Assertion is false: "Count: 0" is visible), and it ran after native/contacts.yaml failed, on the device that failure left, which restarts before the flows run again; running it again (1 of 1).',
       );
     });
 
@@ -613,11 +615,25 @@ describe('runFlows after a device fault', () => {
   it("doesn't take the app's silence for a launch that never ran once the log's stream has stopped", async () => {
     appLog = beforeLaunch;
     appLogLive = false;
-    maestro.mockImplementationOnce(silent);
+    maestro
+      .mockImplementationOnce(silent)
+      .mockImplementationOnce(
+        session(
+          2,
+          '2026-12-05_213000',
+          app,
+          '[Failed] app (28s) (Assertion is false: "Count: 0" is visible)',
+        ),
+      );
 
     const outcomes = await runFlows([app], options);
 
-    expect(maestro).toHaveBeenCalledOnce();
+    // It runs again all the same, for a failure nothing explains, on a
+    // restarted simulator rather than for a launch the simulator never ran.
+    expect(console.warn).toHaveBeenCalledWith(
+      `! native/app.yaml failed (Assertion is false: "Count: 0" is visible), and nothing in the device's logs explains the failure, so it runs again in a new session to tell a flake from a bug; running it again (1 of 1).`,
+    );
+    expect(recover).toHaveBeenCalledOnce();
     expect(outcomes.get(app)).toEqual({
       status: 'failed',
       reason: 'Assertion is false: "Count: 0" is visible',
@@ -737,6 +753,206 @@ describe('runFlows after a device fault', () => {
 
       expect(lostDevice(outputDir, motion)).toBe(true);
       expect(lostDevice(outputDir, shareTarget)).toBe(false);
+    });
+  });
+});
+
+describe('runFlows when nothing explains a failure', () => {
+  let outputDir: string;
+  let options: FlowRunOptions;
+  let recover: ReturnType<typeof vi.fn<() => Promise<void>>>;
+
+  const named = (file: string) => FLOWS.find((flow) => flow.file === file)!;
+  // Seven flows with no device-fault check of their own, so that three of
+  // them failing is no more than half (retriesUnexplained).
+  const [first, second, third, fourth, fifth, sixth, seventh] = [
+    'app.yaml',
+    'lazy-route.yaml',
+    'xelement.yaml',
+    'main-thread.yaml',
+    'background.yaml',
+    'gestures.yaml',
+    'http.yaml',
+  ].map(named) as [Flow, Flow, Flow, Flow, Flow, Flow, Flow];
+  const all = [first, second, third, fourth, fifth, sixth, seventh];
+  const name = (flow: Flow) => path.basename(flow.file, '.yaml');
+  const failed = (
+    flow: Flow,
+    reason = 'Assertion is false: "Count: 0" is visible',
+  ) => `[Failed] ${name(flow)} (31s) (${reason})`;
+  const passedLine = (flow: Flow) => `[Passed] ${name(flow)} (9s)`;
+
+  beforeEach(() => {
+    recover = vi.fn(async () => {});
+    outputDir = mkdtempSync(path.join(tmpdir(), 'maestro-output-'));
+    options = {
+      device: '71778C17-57BD-4191-8B57-B2666A8CC0BA',
+      appId: 'com.example.app',
+      platform: 'ios',
+      host: {
+        kind: 'shell',
+        binary: 'App.app',
+        appId: 'com.example.app',
+        processName: 'App',
+      },
+      outputDir,
+      logFile: path.join(outputDir, 'commands.log'),
+      screenshot: async () => {},
+      recover,
+      deviceOff: async () => false,
+    };
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    rmSync(outputDir, { recursive: true, force: true });
+    vi.resetAllMocks();
+    vi.restoreAllMocks();
+  });
+
+  it('runs a flow that failed again after a restart, and calls it flaky when it passes', async () => {
+    maestro
+      .mockResolvedValueOnce({
+        code: 1,
+        output: [
+          passedLine(first),
+          failed(second, 'Assertion is false: "Shared: url" is visible'),
+          passedLine(third),
+        ].join('\n'),
+      })
+      .mockResolvedValueOnce({ code: 0, output: passedLine(second) });
+
+    const outcomes = await runFlows([first, second, third], options);
+
+    expect(outcomes.get(second)).toEqual({
+      status: 'passed',
+      flaky: 'Assertion is false: "Shared: url" is visible',
+    });
+    expect(outcomes.get(first)).toEqual({ status: 'passed' });
+    expect(sessions()).toEqual([
+      ['app.yaml', 'lazy-route.yaml', 'xelement.yaml'],
+      ['lazy-route.yaml'],
+    ]);
+    expect(recover).toHaveBeenCalledOnce();
+  });
+
+  it("doesn't run the failures again when more than half of the flows failed", async () => {
+    maestro.mockResolvedValueOnce({
+      code: 1,
+      output: [failed(first), passedLine(second), failed(third)].join('\n'),
+    });
+
+    const outcomes = await runFlows([first, second, third], options);
+
+    expect(maestro).toHaveBeenCalledOnce();
+    expect(recover).not.toHaveBeenCalled();
+    expect(outcomes.get(first)).toMatchObject({ status: 'failed' });
+    expect(outcomes.get(third)).toMatchObject({ status: 'failed' });
+  });
+
+  it("doesn't run a flow marked as a known failure on the platform again", async () => {
+    const known: Flow = {
+      ...first,
+      knownFailure: { ios: '#1 the counter is off by one' },
+    };
+    maestro.mockResolvedValueOnce({
+      code: 1,
+      output: [failed(known), passedLine(second)].join('\n'),
+    });
+
+    const outcomes = await runFlows([known, second], options);
+
+    expect(maestro).toHaveBeenCalledOnce();
+    expect(outcomes.get(known)).toMatchObject({ status: 'failed' });
+  });
+
+  it('runs a flow marked as a known failure on the other platform again', async () => {
+    const known: Flow = {
+      ...first,
+      knownFailure: { android: '#1 the counter is off by one' },
+    };
+    maestro
+      .mockResolvedValueOnce({
+        code: 1,
+        output: [failed(known), passedLine(second)].join('\n'),
+      })
+      .mockResolvedValueOnce({ code: 0, output: passedLine(known) });
+
+    const outcomes = await runFlows([known, second], options);
+
+    expect(maestro).toHaveBeenCalledTimes(2);
+    expect(outcomes.get(known)).toMatchObject({ status: 'passed' });
+  });
+
+  describe('when flows fail in a row', () => {
+    // The nightly run of 2026-12-10 (#1313): calendar-events.yaml's alert
+    // stayed over the app, and every flow after it failed at "Count: 0".
+    const streak = [
+      passedLine(first),
+      failed(
+        second,
+        'Assertion is false: "Allow Full Access|Allow" is visible',
+      ),
+      failed(third),
+      failed(fourth),
+    ].join('\n');
+    const stoppedSession: RunResult = {
+      code: 1,
+      // What Maestro printed once it was told to stop.
+      output: `${streak}\n${failed(fifth)}\n${failed(sixth)}\n${failed(seventh)}`,
+      stopped: {
+        reason: '3 flows in a row failed',
+        output: streak,
+      },
+    };
+
+    it('stops the session, restarts the device, and runs the flows that failed and the ones it never reached in a new one', async () => {
+      maestro.mockResolvedValueOnce(stoppedSession).mockResolvedValueOnce({
+        code: 0,
+        output: [second, third, fourth, fifth, sixth, seventh]
+          .map(passedLine)
+          .join('\n'),
+      });
+
+      const outcomes = await runFlows(all, options);
+
+      expect(sessions()).toEqual([
+        all.map(({ file }) => file),
+        [second, third, fourth, fifth, sixth, seventh].map(({ file }) => file),
+      ]);
+      expect(recover).toHaveBeenCalledOnce();
+      // The first failure of the streak is the flaky one. The flows after it
+      // ran on the device it left, and aren't.
+      expect(outcomes.get(second)).toEqual({
+        status: 'passed',
+        flaky: 'Assertion is false: "Allow Full Access|Allow" is visible',
+      });
+      for (const flow of [third, fourth, fifth, sixth, seventh]) {
+        expect(outcomes.get(flow)).toEqual({ status: 'passed' });
+      }
+    });
+
+    it('stops a session for a streak only once', async () => {
+      maestro.mockResolvedValueOnce(stoppedSession).mockResolvedValueOnce({
+        code: 1,
+        output: [second, third, fourth, fifth, sixth, seventh]
+          .map((flow) => failed(flow))
+          .join('\n'),
+      });
+
+      const outcomes = await runFlows(all, options);
+
+      const stopOn = maestro.mock.calls.map(
+        ([, , runOptions]) => runOptions.stopOn,
+      );
+      expect(stopOn[0]).toBeTypeOf('function');
+      expect(stopOn[1]).toBeUndefined();
+      // Every flow but the first failed twice, or once with more than half
+      // failing, so none runs a third time.
+      expect(maestro).toHaveBeenCalledTimes(2);
+      for (const flow of [second, third, fourth, fifth, sixth, seventh]) {
+        expect(outcomes.get(flow)).toMatchObject({ status: 'failed' });
+      }
     });
   });
 });

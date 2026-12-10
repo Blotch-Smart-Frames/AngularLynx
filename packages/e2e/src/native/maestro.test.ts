@@ -2,18 +2,21 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   DEFAULT_FLOW_SECONDS,
   driverMissedApp,
+  failureStreak,
   type Flow,
   FLOWS,
   flowsFor,
   IOS_FIRST_SHARD_SECONDS,
+  judgeFlow,
   lateContactsPicker,
   lostDevice,
   type NativeHost,
+  retriesUnexplained,
   silentLaunch,
   simulatorFault,
   slowContactsPickerLaunch,
@@ -1062,5 +1065,112 @@ describe('withoutAndroidSdk', () => {
     });
     // The environment it was given is left as it was.
     expect(env.ANDROID_HOME).toBe('/sdk');
+  });
+});
+
+describe('retriesUnexplained', () => {
+  it('runs a lone failure again, however few flows the host has', () => {
+    expect(retriesUnexplained(1, 1)).toBe(true);
+    expect(retriesUnexplained(1, 2)).toBe(true);
+  });
+
+  it('runs failures again while they are no more than half the flows', () => {
+    expect(retriesUnexplained(11, 22)).toBe(true);
+    expect(retriesUnexplained(12, 22)).toBe(false);
+    expect(retriesUnexplained(2, 2)).toBe(false);
+  });
+});
+
+describe('failureStreak', () => {
+  it('stops a session once three flows in a row fail', () => {
+    const stopOn = failureStreak(6);
+
+    expect(
+      stopOn('[Failed] calendar-events (1m 35s) (Assertion is false)'),
+    ).toBeUndefined();
+    expect(
+      stopOn(
+        '[Failed] play-audio (31s) (Assertion is false: "Count: 0" is visible)',
+      ),
+    ).toBeUndefined();
+    expect(stopOn('[Failed] background-location (31s)')).toBe(
+      '3 flows in a row failed, the last native/background-location.yaml, which points at the device rather than each flow',
+    );
+  });
+
+  it('starts counting again after a flow passes, and reads only result lines', () => {
+    const stopOn = failureStreak(6);
+
+    for (const line of [
+      '[Failed] app (19s)',
+      '[Failed] http (4s)',
+      '[Passed] gestures (8s)',
+      'Waiting for flows to complete...',
+      '[Failed] wifi (36s)',
+      '[Failed] motion (24s)',
+    ]) {
+      expect(stopOn(line)).toBeUndefined();
+    }
+  });
+
+  it("doesn't stop a session at its last flow, with nothing left to save", () => {
+    const stopOn = failureStreak(3);
+
+    stopOn('[Failed] app (19s)');
+    stopOn('[Failed] http (4s)');
+
+    expect(stopOn('[Failed] gestures (8s)')).toBeUndefined();
+  });
+});
+
+describe('judgeFlow', () => {
+  const app: Flow = { file: 'app.yaml', description: 'renders' };
+  const githubActions = process.env['GITHUB_ACTIONS'];
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    if (githubActions === undefined) {
+      delete process.env['GITHUB_ACTIONS'];
+    } else {
+      process.env['GITHUB_ACTIONS'] = githubActions;
+    }
+  });
+
+  it('passes a flow that passed only when it ran again, and says it is flaky', () => {
+    delete process.env['GITHUB_ACTIONS'];
+
+    expect(
+      judgeFlow(app, 'ios', {
+        status: 'passed',
+        flaky: 'Assertion is false: "Count: 0" is visible',
+      }),
+    ).toBeUndefined();
+    expect(console.warn).toHaveBeenCalledWith(
+      `! native/app.yaml (the app renders) failed on ios with nothing in the device's logs to explain it, then passed when it ran again. Its first failure: Assertion is false: "Count: 0" is visible`,
+    );
+    expect(console.log).not.toHaveBeenCalled();
+  });
+
+  it('annotates a flaky flow on GitHub Actions, escaping what would end the message', () => {
+    process.env['GITHUB_ACTIONS'] = 'true';
+
+    judgeFlow(app, 'android', {
+      status: 'passed',
+      flaky: '100% wrong\n- line two',
+    });
+
+    expect(console.log).toHaveBeenCalledWith(
+      `::warning title=Flaky android E2E flow::native/app.yaml (the app renders) failed on android with nothing in the device's logs to explain it, then passed when it ran again. Its first failure: 100%25 wrong%0A- line two`,
+    );
+  });
+
+  it('says nothing about a flow that passed the first time', () => {
+    expect(judgeFlow(app, 'ios', { status: 'passed' })).toBeUndefined();
+    expect(console.warn).not.toHaveBeenCalled();
   });
 });

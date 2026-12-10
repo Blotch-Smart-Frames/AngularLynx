@@ -1,7 +1,7 @@
 import { once } from 'node:events';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { quoteForCmd, start } from './process.ts';
+import { quoteForCmd, runAllowFailure, start } from './process.ts';
 
 describe('quoteForCmd', () => {
   it('leaves package names, flags and paths as they are', () => {
@@ -63,3 +63,48 @@ describe.skipIf(process.platform === 'win32')('start without a shell', () => {
     expect(JSON.parse(output())).toEqual([range]);
   });
 });
+
+describe.skipIf(process.platform === 'win32')(
+  'runAllowFailure with stopOn',
+  () => {
+    // Prints a line every 50ms for 30 seconds, as a Maestro session prints a
+    // result line per flow.
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const lines = [
+      '-e',
+      'let n = 0; const t = setInterval(() => console.log(`line ${++n}`), 50); setTimeout(() => clearInterval(t), 30_000);',
+    ];
+
+    it('stops the command at the line stopOn gives a reason for, with what it printed until then', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const result = await runAllowFailure(process.execPath, lines, {
+        cwd: process.cwd(),
+        echo: false,
+        stopOn: (line) => (line === 'line 3' ? 'three lines' : undefined),
+      });
+
+      expect(result.stopped).toEqual({
+        reason: 'three lines',
+        output: expect.stringMatching(/^line 1\nline 2\nline 3\n/),
+      });
+      expect(result.stopped!.output).not.toContain('line 5');
+      expect(result.timedOut).toBeUndefined();
+      expect(console.error).toHaveBeenCalledWith(
+        `\n! three lines; stopping \`${process.execPath}\`.`,
+      );
+    });
+
+    it('lets the command finish when stopOn never gives a reason', async () => {
+      const result = await runAllowFailure(
+        process.execPath,
+        ['-e', 'console.log("a"); console.log("b")'],
+        { cwd: process.cwd(), echo: false, stopOn: () => undefined },
+      );
+
+      expect(result).toEqual({ code: 0, output: 'a\nb\n' });
+    });
+  },
+);

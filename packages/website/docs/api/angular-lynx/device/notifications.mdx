@@ -21,7 +21,7 @@ What it adds:
 - **iOS:** the module that posts notifications with `UserNotifications`, and the delegate that shows them while the app is in front and hears taps.
 - **Android:** the module, the receivers that post a notification when its time comes and set the scheduled ones again after the phone restarts, and the permissions `POST_NOTIFICATIONS` and `RECEIVE_BOOT_COMPLETED`.
 
-Without it, the native code is left out of both apps: `permission()` reads `unsupported`, `requestPermission()` resolves `unsupported`, and `schedule()`, `cancel()` and `setBadgeCount()` reject with `unavailable`.
+Without it, the native code is left out of both apps: `permission()` reads `unsupported` once its first read finishes, `requestPermission()` resolves `unsupported`, and `schedule()`, `cancel()` and `setBadgeCount()` reject with `unavailable`.
 
 ### Android's channels and icon
 
@@ -142,6 +142,8 @@ readonly permission: Signal<NotificationsPermission>;
 
 Whether the app may post notifications. Reading it never asks. It's read again each time the app comes back to the front, since the person can change it in Settings meanwhile.
 
+It's `undetermined` until its first read finishes, just after the app starts, on every host: one without the module reads `unsupported` only then. So a screen that offers to ask on `undetermined` can show the offer for that moment, even where it can't ask; `requestPermission()` resolves with the real value.
+
 | Value          | Meaning                                                                                                                                                                                                       |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `granted`      | The app may post them. Android 12 and earlier don't ask, and iOS's quiet (provisional) permission counts too                                                                                                  |
@@ -172,7 +174,7 @@ Posts `notification` at its time, or now without one. It takes the place of any 
 - **A time that has passed goes off at once.**
 - **Android may post it late** while the phone dozes, by however long Android batches its alarms then. On time, to the second, needs an exact alarm: `SCHEDULE_EXACT_ALARM`, which the person grants in Settings and Android 14 denies by default, or `USE_EXACT_ALARM`, which Google Play allows only in alarm and calendar apps. The shell uses neither.
 - **Scheduled notifications survive a restart.** iOS keeps them, and Android's shell sets them again when the phone starts, the app updates or the clock changes.
-- **Throws a `TypeError`** for a notification without an `id` or a `title`, or with an invalid `at`, a `route` that doesn't start with `/`, or `data` that isn't an object.
+- **Rejects with a `TypeError`** for a notification without an `id` or a `title`, or with an invalid `at`, a `route` that doesn't start with `/`, or `data` that isn't an object.
 - **Rejects** with a `NotificationsError`: `permission-denied` when the person hasn't allowed notifications, `unavailable` where the host can't post them, and `failed` for a channel angular.json doesn't list.
 
 ### `LynxNotifications.cancel()`
@@ -210,7 +212,7 @@ setBadgeCount(count: number): Promise<void>;
 Sets the number on the app's icon on iOS; `0` clears it. It shows once the person has allowed notifications.
 
 - **Rejects** with a `NotificationsError` `unsupported` on Android, whose launchers draw a dot from the notifications in the shade rather than a number the app sets, and `unavailable` where the host can't post notifications.
-- **Throws a `TypeError`** for a count that isn't a whole number, 0 or more.
+- **Rejects with a `TypeError`** for a count that isn't a whole number, 0 or more.
 
 ### `LynxNotification`
 

@@ -781,8 +781,9 @@ export class LynxNotifications {
    * the app scheduled with its id. Asks the person first if they haven't
    * answered.
    *
-   * Throws a `TypeError` for a notification without an id or a title, or
-   * with an invalid time, route or data. Rejects with a
+   * Rejects with a `TypeError` for a notification without an id or a
+   * title, or with an invalid time, route or data, before anything is
+   * asked. Rejects with a
    * {@link NotificationsError}: `permission-denied` when the person hasn't
    * allowed notifications; `unavailable` where the host can't post them; and
    * `failed` for a channel angular.json doesn't list, or while Android shows
@@ -852,9 +853,8 @@ export class LynxNotifications {
    * Rejects with a {@link NotificationsError}: `unsupported` on Android,
    * whose launchers draw a dot from the notifications in the shade rather
    * than a number the app sets, and `unavailable` where the host can't post
-   * notifications.
-   *
-   * @throws TypeError - When `count` isn't a whole number, 0 or more.
+   * notifications, and with a `TypeError` when `count` isn't a whole
+   * number, 0 or more.
    */
   async setBadgeCount(count: number): Promise<void> {
     if (!isWhole(count, 0, Number.MAX_SAFE_INTEGER)) {

@@ -82,7 +82,39 @@ jobs:
       registry: ${{ steps.plan.outputs.registry }}
       matrix: ${{ steps.plan.outputs.matrix }}
       native: ${{ steps.plan.outputs.native }}
+      gradle-key: ${{ steps.gradle-key.outputs.key }}
+      save-gradle: ${{ steps.plan.outputs.save-gradle }}
     steps:
+      # Only the files the Gradle cache's key hashes. The key is worked out
+      # here once, so build-app, android-features and the lookup below can't
+      # drift apart.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: packages/native/templates/android
+      # The Android shell's first build downloads Gradle, the Android Gradle
+      # Plugin and every AAR (about 8 minutes on a laptop). The template's
+      # Gradle files pin all of them, so they key the cache.
+      - name: Gradle cache key
+        id: gradle-key
+        run: echo "key=gradle-${{ runner.os }}-${{ hashFiles('packages/native/templates/android/**/*.kts', 'packages/native/templates/android/gradle/wrapper/gradle-wrapper.properties') }}" >> "$GITHUB_OUTPUT"
+      # A pull request can read only the caches master saved, and the native
+      # jobs that save this one ran only on pull requests and nightly. So
+      # after a change to the Gradle files (Renovate's Gradle and AGP bumps),
+      # every pull request, and the release gate, downloaded everything again
+      # until the next nightly, and a slow download failed build-app (issue
+      # #1335). A push to master that finds no cache under the key runs
+      # build-app, which saves one. The path list must match build-app's: it
+      # is part of the cache's version.
+      - name: Look up master's Gradle cache
+        id: gradle-cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-key.outputs.key }}
+          lookup-only: true
       - id: plan
         env:
           EVENT: ${{ github.event_name }}
@@ -94,6 +126,7 @@ jobs:
           # publish.yml's dry run passes matrix: none, which turns native off
           # below.
           NATIVE: ${{ inputs.native || github.event_name == 'schedule' || github.event_name == 'pull_request' }}
+          SAVE_GRADLE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.gradle-cache.outputs.cache-hit != 'true' }}
         run: |
           node -e '
             const { REGISTRY, MATRIX } = process.env;
@@ -132,6 +165,7 @@ jobs:
               `registry=${REGISTRY}`,
               `matrix=${JSON.stringify({ include: MATRIX === "none" ? [] : entries })}`,
               `native=${process.env.NATIVE === "true" && MATRIX !== "none"}`,
+              `save-gradle=${process.env.SAVE_GRADLE === "true"}`,
             ];
             require("fs").appendFileSync(process.env.GITHUB_OUTPUT, out.join("\n") + "\n");
             console.log(out.join("\n"));
@@ -304,8 +338,11 @@ jobs:
   # app's node_modules are still installed.
   build-app:
     needs: [setup, package-contract]
+    # Also on a push to master that changed the Gradle cache's key, only to
+    # save the cache (see setup). The native jobs don't run then.
     if: >-
-      always() && needs.setup.outputs.native == 'true'
+      always()
+      && (needs.setup.outputs.native == 'true' || needs.setup.outputs.save-gradle == 'true')
       && (needs.package-contract.result == 'success' || needs.package-contract.result == 'skipped')
     runs-on: ubuntu-latest
     # Usually 6 to 8 minutes; Gradle's first build adds about 8.
@@ -336,16 +373,15 @@ jobs:
           path: ${{ runner.temp }}/verdaccio-storage
           key: verdaccio-storage-${{ runner.os }}-${{ steps.date.outputs.date }}
           restore-keys: verdaccio-storage-${{ runner.os }}-${{ steps.date.outputs.month }}-
-      # The Android shell's first build downloads Gradle, the Android Gradle
-      # Plugin and every AAR (about 8 minutes on a laptop). The template's
-      # Gradle files pin all of them, so they key the cache.
+      # Keyed by the template's Gradle files (see setup). Saved after a run
+      # that missed the key, on master too (see setup).
       - name: Cache Gradle
         uses: actions/cache@v6
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('packages/native/templates/android/**/*.kts', 'packages/native/templates/android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: ${{ needs.setup.outputs.gradle-key }}
           restore-keys: gradle-${{ runner.os }}-
       # Usually about 4 minutes: 2.5 to scaffold the app, the rest its
       # production build.
@@ -681,7 +717,7 @@ jobs:
 
   android:
     needs: [setup, build-app]
-    if: always() && needs.build-app.result == 'success'
+    if: always() && needs.setup.outputs.native == 'true' && needs.build-app.result == 'success'
     runs-on: ubuntu-latest
     # Usually 6 to 8 minutes. The slowest of the last 60 took 25, most of it
     # Maestro waiting in launchApp (see native/open-app.yaml).
@@ -780,7 +816,7 @@ jobs:
   # it builds. About 4 minutes, most of it restoring Gradle's cache.
   android-features:
     needs: [setup, build-app]
-    if: always() && needs.build-app.result == 'success'
+    if: always() && needs.setup.outputs.native == 'true' && needs.build-app.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -822,7 +858,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('packages/native/templates/android/**/*.kts', 'packages/native/templates/android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: ${{ needs.setup.outputs.gradle-key }}
           restore-keys: gradle-${{ runner.os }}-
       - name: 'Layer 6: the Android shell with code left out'
         timeout-minutes: 15

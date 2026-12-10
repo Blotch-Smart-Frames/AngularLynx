@@ -1184,6 +1184,22 @@ const resolveShareTarget = (
 };
 
 /**
+ * Whether `notifications` says nothing more than leaving it out would.
+ * Angular CLI fills each array its schema declares in an object it fills in
+ * as `[]`, which compact() keeps, so an app that never sets `notifications`
+ * hands the builder `{ channels: [] }`. That has to read as unset, or every
+ * app without the permission would fail to build.
+ */
+const isUnsetNotifications = (value: unknown): boolean =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.entries(value).every(
+    ([key, entry]) =>
+      key === 'channels' && Array.isArray(entry) && entry.length === 0,
+  );
+
+/**
  * Checks `notifications` and gives it the default channel when it lists
  * none. Undefined without `permissions.notifications`, which alone puts the
  * module in the app: options for notifications it can't post would be a
@@ -1195,7 +1211,7 @@ const resolveNotifications = (
   permissions: Partial<Record<Permission, string>>,
 ): ResolvedNotifications | undefined => {
   if (!permissions.notifications) {
-    if (value !== undefined) {
+    if (value !== undefined && !isUnsetNotifications(value)) {
       throw new NativeConfigError(
         'notifications needs permissions.notifications too: LynxNotifications\' module, which posts the notifications, is only in an app that asks for the permission. Add it, e.g. "permissions": { "notifications": "Reminds you when your timer ends" }.',
       );

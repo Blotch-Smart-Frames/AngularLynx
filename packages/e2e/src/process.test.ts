@@ -142,6 +142,8 @@ describe.skipIf(process.platform === 'win32')('exitWhenDone', () => {
     `);
     expect(code).toBe(0);
     const pid = Number(/pid (\d+)/.exec(output)![1]);
-    expect(isRunning(pid)).toBe(false);
+    // Polled: a killed process stays a zombie, which signal 0 still finds,
+    // until init reaps it.
+    await expect.poll(() => isRunning(pid), { timeout: 5_000 }).toBe(false);
   }, 15_000);
 });

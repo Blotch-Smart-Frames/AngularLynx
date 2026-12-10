@@ -19,7 +19,7 @@ import { fireEvent, render, screen } from './index.js';
       <view
         accessibility-label="Wednesday"
         accessibility-element
-        (bindtap)="reveal(day)"
+        (click)="reveal(day)"
       >
         <text>Wednesday</text>
       </view>

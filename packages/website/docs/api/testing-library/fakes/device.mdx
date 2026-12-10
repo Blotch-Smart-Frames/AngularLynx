@@ -143,7 +143,7 @@ function deliverNotification(id: string): void;
 
 Makes the notification `id` go off, as its time coming would. It's in the shade, where `tapNotification()` can tap it. It throws for an `id` the app hasn't scheduled, or has canceled.
 
-While the permission isn't `granted`, it goes off without showing, as on a phone whose person turned notifications off after the app scheduled it: it still leaves `pendingNotifications()` (a daily one stays), and `tapNotification()` throws for it.
+While the permission isn't `granted`, it goes off without showing, as on a phone whose person turned notifications off after the app scheduled it: it still leaves `pendingNotifications()` (a daily one stays), and `tapNotification()` throws for it, unless an earlier time of a daily one is still in the shade.
 
 ### `tapNotification()`
 
@@ -154,15 +154,14 @@ function tapNotification(id: string): void;
 Taps the notification `id`, as the person does in the shade, so a spec can check what the app does with it. One still waiting goes off first.
 
 ```typescript
-await render(App);
+await render(App, { providers: [provideRouter(routes)] });
 tapNotification('tea');
-await waitForUpdate();
 
-expect(screen.getByText('Your timer')).toBeInTheDocument();
+expect(await screen.findByText('Your timer')).toBeInTheDocument();
 ```
 
-- **The router goes to its `route`,** and [`taps`](/api/angular-lynx/device/notifications#lynxnotificationstaps) emits it, with its `data`.
-- **It arrives through the [background thread](/guide/glossary#background-thread)**, as on a phone. Wait for it with `waitForUpdate()`.
+- **The router goes to its `route`,** and [`taps`](/api/angular-lynx/device/notifications#lynxnotificationstaps) emits it, with its `data`. `render()` doesn't read `app.config.ts`, so give it the routes with `provideRouter()` from `@blotch/angular-lynx`.
+- **It arrives through the [background thread](/guide/glossary#background-thread)**, as on a phone, and `taps` emits once the navigation has finished, which can take more than one update. Wait for what it leads to with `findByText()`, rather than `waitForUpdate()`, which waits for a single update.
 - **A tap before `render()` waits** for the app, as the tap that starts an app does. The notification has to be scheduled first, so schedule it from an app rendered earlier in the spec, and unmount that app before the tap:
 
 ```typescript
@@ -172,10 +171,9 @@ await waitForUpdate();
 unmount();
 
 tapNotification('tea');
-await render(App);
-await waitForUpdate();
+await render(App, { providers: [provideRouter(routes)] });
 
-expect(screen.getByText('Your timer')).toBeInTheDocument();
+expect(await screen.findByText('Your timer')).toBeInTheDocument();
 ```
 
 ### `badgeCount()`

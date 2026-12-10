@@ -267,21 +267,22 @@ export const deliverNotification = (id: string): void => {
  * check what the app does with it: the router goes to its `route`, and
  * `LynxNotifications.taps` emits it, with its `data`. A
  * notification still waiting to go off goes off first. The tap reaches the
- * app as it does on a phone, through the background thread: wait for it
- * with `waitForUpdate()`. Made before the app has started taking taps, it
- * waits for it, as the tap that starts an app does.
+ * app as it does on a phone, through the background thread, and `taps`
+ * emits once the router has finished navigating, which can take more than
+ * one update: wait for what it leads to with `findByText()`. Made before
+ * the app has started taking taps, it waits for it, as the tap that starts
+ * an app does.
  *
  * @example
  * ```ts
- * await render(App);
+ * await render(App, { providers: [provideRouter(routes)] });
  * tapNotification('timer');
- * await waitForUpdate();
- * expect(screen.getByText('Your timer')).toBeInTheDocument();
+ * expect(await screen.findByText('Your timer')).toBeInTheDocument();
  * ```
  *
  * @throws Error - When the app hasn't scheduled `id`, or has canceled it, or
  * when it went off without showing, since the app may not post
- * notifications.
+ * notifications, and no earlier time of a daily one is still in the shade.
  */
 export const tapNotification = (id: string): void => {
   const { env, module } = fakeModule('tapNotification');

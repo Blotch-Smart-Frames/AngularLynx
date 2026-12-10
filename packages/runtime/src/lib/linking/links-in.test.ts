@@ -23,6 +23,7 @@ import {
   it,
   vi,
 } from 'vitest';
+import { repeat, take } from 'rxjs';
 import { LynxLinking, routeOfLink } from './linking';
 
 /** The links to the app the shell keeps until they're taken. */
@@ -409,6 +410,34 @@ describe('LynxLinking, links to the app', () => {
       expect(first.mock.calls).toEqual([['myapp://a']]);
       expect(second.mock.calls).toEqual([['myapp://a'], ['myapp://b']]);
       expect(addListener).toHaveBeenCalledTimes(1);
+    });
+
+    it('emits a link once to a subscription that resubscribes as it hears it', async () => {
+      stubHost();
+      const url = vi.fn();
+      const linking = start();
+      // take(1) ends the subscription and repeat() makes a new one, both
+      // while the link is being handed over: the new one waits for the next.
+      linking.urls.pipe(take(1), repeat(3)).subscribe(url);
+      await settle();
+
+      await arrive('myapp://a');
+      expect(url.mock.calls).toEqual([['myapp://a']]);
+      await arrive('myapp://b');
+      expect(url.mock.calls).toEqual([['myapp://a'], ['myapp://b']]);
+    });
+
+    it('skips a subscriber that an earlier one unsubscribed as it heard the link', async () => {
+      stubHost();
+      const linking = start();
+      const second = vi.fn();
+      linking.urls.subscribe(() => subscription.unsubscribe());
+      const subscription = linking.urls.subscribe(second);
+      await settle();
+
+      await arrive('myapp://a');
+
+      expect(second).not.toHaveBeenCalled();
     });
 
     it('ends a subscription made in a component with takeUntilDestroyed()', async () => {

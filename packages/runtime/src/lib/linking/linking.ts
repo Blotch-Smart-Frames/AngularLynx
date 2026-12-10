@@ -490,9 +490,12 @@ export class LynxLinking {
       return;
     }
     for (const url of result?.urls ?? []) {
-      // A handler may remove itself as it's called: a Set skips what was
-      // removed and carries on.
-      for (const handler of this.#handlers) {
+      // The handlers as the link arrives: a live Set would also visit one
+      // added while another is called, such as the subscription `repeat()`
+      // makes as `take(1)` ends one, which would then get the same link,
+      // again and again. One removed before its turn is skipped.
+      for (const handler of Array.from(this.#handlers)) {
+        if (!this.#handlers.has(handler)) continue;
         // One handler's error mustn't keep the link from the others.
         try {
           handler(url);

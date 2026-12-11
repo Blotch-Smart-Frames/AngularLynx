@@ -269,12 +269,13 @@ export {
   ɵenableXMLHttpRequest,
 } from './lib/network/enable';
 export { ɵenableIntersectionObserver } from './lib/lynx-element/intersection-observer';
-// Called by the build plugin in each main-thread module that names 'list' or
-// 'apple-sign-in-button', as a template with the tag does, so apps that
-// never show one leave its element out of their bundle.
+// Called by the build plugin in each main-thread module that names 'list',
+// 'apple-sign-in-button' or 'video', as a template with the tag does, so
+// apps that never show one leave its element out of their bundle.
 export {
   ɵenableAppleSignInButton,
   ɵenableList,
+  ɵenableVideo,
 } from './lib/lynx-document/enable-elements';
 // Called by the testing library when it resets the Lynx environment after
 // each test: the new element tree numbers its elements from the start again.

@@ -474,7 +474,7 @@ export const t = \`2d\${1}\`;`;
       `export const tags = ['img'];`,
       // Another element's tag, a tag that isn't a string, or a tag in the
       // wrong place.
-      `export const v = document.createElement('video');`,
+      `export const v = document.createElement('div');`,
       `export const v = document.createElement(tag);`,
       `export const v = document.createElement();`,
       `export const v = document.createElementNS('img', 'svg');`,
@@ -510,6 +510,36 @@ export const t = \`2d\${1}\`;`;
         calls('ɵenableAppleSignInButton') + code,
       );
     }
+  });
+
+  it('gives <video>’s wrapper to a template with one, and to a module that makes one', () => {
+    for (const code of [
+      // What a template with a <video> compiles to.
+      `export function T(rf, ctx) { if (rf & 1) { i0.ɵɵelement(0, "video", 0); } }`,
+      `export const v = document.createElement('VIDEO');`,
+    ]) {
+      expect(enableOnDemand(code, '/app/src/v.ts'), code).toBe(
+        calls('ɵenableVideo') + code,
+      );
+    }
+  });
+
+  it('leaves a module that only mentions a video as it is', () => {
+    for (const code of [
+      `// Plays the video.\nexport const video = {};`,
+      `export const m = 'a video of things';`,
+      `export const t = \`video\${1}\`;`,
+      `export const v = video.videoWidth;`,
+    ]) {
+      expect(enableOnDemand(code, '/app/src/m.ts'), code).toBe(code);
+    }
+    // HTMLVideoElement brings the classes WebGL libraries check against, not
+    // the wrapper: only a video the app shows can be one, and its template
+    // names the tag.
+    const check = `export const isVideo = (v) => v instanceof HTMLVideoElement;`;
+    expect(enableOnDemand(check, '/app/src/m.ts')).toBe(
+      calls('ɵenableCanvasGlobals') + check,
+    );
   });
 
   it('leaves a module that only mentions a list as it is', () => {

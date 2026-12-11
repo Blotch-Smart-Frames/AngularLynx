@@ -1085,6 +1085,24 @@ The text node itself goes too (#1013, #1027). The build plugin finds each `<text
 
 ---
 
+## On iOS, Lynx formats a log line for every `<text>` it measures, whatever the log level
+
+### What you'd expect (web)
+
+A browser lays out text without writing anything about it anywhere. A log call below the logging level costs next to nothing.
+
+### What Lynx does
+
+`LynxTextRenderer`'s `ensureTextRenderLayout` (Lynx 4.1), which measures each `<text>`, takes one of two branches. With the page config `enableTextNonContiguousLayout` on, as Lynx has it by default (`lynx_config.yml`; the LynxView builder's own flag is off, and either one turns it on), it turns on the layout manager's non-contiguous layout, calls `LLogInfo` with the text's layout spec (its length, width, height, line height, font and letter spacing), and lays out up to a rect that's unbounded wherever the width or height isn't definite. Off, it lays out the text container, which it has just sized to the same width and height, with no log. `_LynxLogInternal` builds the message with `initWithFormat:` twice before it compares the level with the minimum (`LynxLog.mm`), so a shell can't make the log free by raising the level.
+
+On the iOS 27 Simulator, a Time Profiler trace of a screen of 15,000 `<text class="text">{{ i }}</text>` (the benchmark's `mount?kind=text&count=15000`) had 55 ms of its 737 ms on Lynx's engine thread in `_LynxLogInternal`, under `ensureTextRenderLayout`. ReactLynx's version of the screen spent 54 ms there in its 695 ms. Lynx's own newer path for the same branch (`LynxEnv`'s `enableTextContainerOpt`) lays out the container as the other branch does, and still logs.
+
+### The fix
+
+The build plugin turns `enableTextNonContiguousLayout` off in every bundle's config (`angular-webpack-plugin.ts`). Only iOS reads it. On the iOS 27 Simulator (iPhone Air), the 15,000-text screen mounted in 670.4 ms against 723.9 ms (medians of 10 launches each, in turn with ReactLynx's 728.2 ms; 656.8 ms against 700.2 ms fastest), faster in every pair of launches, and drew the same pixels. The log was gone from the trace and Lynx's layout took 394 ms rather than 442 ms (#1002).
+
+---
+
 ## `overflow: scroll` does not work on `<x-view>` — only `<x-scroll-view>` and `<x-list>` scroll
 
 ### What you'd expect (web)

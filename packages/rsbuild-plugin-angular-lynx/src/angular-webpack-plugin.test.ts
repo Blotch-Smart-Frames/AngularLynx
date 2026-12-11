@@ -1083,6 +1083,7 @@ describe('AngularWebpackPlugin', () => {
           enableCSSRule: true,
           preferredFps: 'high',
           enableElementInvokeUIMethodPendingTask: true,
+          enableTextNonContiguousLayout: false,
           enableMultiTouch: false,
           enableDisexposureWhenBackground: false,
           fontScaleEffectiveOnlyOnSp: true,
@@ -1143,6 +1144,30 @@ describe('AngularWebpackPlugin', () => {
         );
       });
 
+      it("takes iOS text layout off Lynx's branch that logs every text it measures", () => {
+        const { compiler, triggerCompilation } = createMockCompiler();
+        const triggerBeforeEncode = setupBeforeEncodeHook();
+        new AngularWebpackPlugin().apply(compiler as never);
+        triggerCompilation(createMockCompilation());
+        const args = {
+          encodeData: {
+            lepusCode: { root: null },
+            sourceContent: {
+              appType: 'card',
+              config: { enableTextNonContiguousLayout: true },
+            },
+          },
+        };
+
+        triggerBeforeEncode(args);
+
+        // Lynx's default formats a log line for each <text> as it measures
+        // it, about 7% of a screen of 15,000 texts on the iOS Simulator.
+        expect(args.encodeData.sourceContent.config).toEqual(
+          expect.objectContaining({ enableTextNonContiguousLayout: false }),
+        );
+      });
+
       it('returns args and leaves the files alone', () => {
         const { compiler, triggerCompilation } = createMockCompiler();
         const triggerBeforeEncode = setupBeforeEncodeHook();
@@ -1188,6 +1213,7 @@ describe('AngularWebpackPlugin', () => {
           enableCSSRule: true,
           preferredFps: 'high',
           enableElementInvokeUIMethodPendingTask: true,
+          enableTextNonContiguousLayout: false,
           enableMultiTouch: false,
           enableDisexposureWhenBackground: false,
           fontScaleEffectiveOnlyOnSp: true,

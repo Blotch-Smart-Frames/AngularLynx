@@ -416,7 +416,7 @@ export class LynxMotion {
    * The subscriptions to {@link shakes} and the sensors' Observables, which
    * complete with the app.
    */
-  readonly #subscribers = new Set<Subscriber<any>>();
+  readonly #subscribers = new Set<Subscriber<unknown>>();
 
   /**
    * Emits each time the person shakes the phone. The shells hear shakes

@@ -10,20 +10,20 @@ numbers.
 This folder is outside the npm workspaces on purpose: Expo and the other
 frameworks never touch the monorepo's build.
 
-| Folder                      | What's in it                                                                                                                                                                                                                                                                                                                                                                                             |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`SPEC.md`](SPEC.md)        | What every app does, screen by screen                                                                                                                                                                                                                                                                                                                                                                    |
-| `apps/react-native`         | [Software Mansion's `launchperf-poke-rn`](https://github.com/software-mansion-labs/launchperf-poke-rn) (MIT), with only the API's base URL changed, and the scene life cycle iOS 27 requires: Expo 54, React Native 0.81                                                                                                                                                                                 |
-| `apps/react-native-0.88`    | The same app on Expo SDK 58 / React Native 0.88, the base Angular Native uses                                                                                                                                                                                                                                                                                                                            |
-| `apps/angular-lynx`         | The port to AngularLynx, on this repository's packages                                                                                                                                                                                                                                                                                                                                                   |
-| `apps/react-lynx`           | The port to ReactLynx, in the same native shell as the AngularLynx app, on iOS and Android                                                                                                                                                                                                                                                                                                               |
-| `apps/angular-native`       | The port to Angular Native (Expo SDK 58)                                                                                                                                                                                                                                                                                                                                                                 |
-| `apps/nativescript-angular` | The port to NativeScript Angular (NativeScript 9)                                                                                                                                                                                                                                                                                                                                                        |
-| `apps/ionic-angular`        | The port to Ionic Angular on Capacitor 8                                                                                                                                                                                                                                                                                                                                                                 |
-| `apps/flutter`              | The port to Flutter, made with `flutter create`. It draws its own Material and Cupertino widgets rather than UIKit's (its README says which)                                                                                                                                                                                                                                                             |
-| `fixtures/`                 | Recorded PokeAPI responses and sprites, and the server that hands them to the apps                                                                                                                                                                                                                                                                                                                       |
-| `harness/`                  | The scripts that launch the apps under Instruments and read the traces, the UI test that scrolls them (`ios-scroll/`), the probe every app compiles for the tap benchmarks (`harness/probe`), the XCUITest bundle that taps them (`harness/tapper`), the ones that launch them on Android with adb (`android_*`), and `node-mount.mjs`, which times the AngularLynx app's main-thread JavaScript in Node |
-| `results/`                  | Every run, as CSV                                                                                                                                                                                                                                                                                                                                                                                        |
+| Folder                      | What's in it                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`SPEC.md`](SPEC.md)        | What every app does, screen by screen                                                                                                                                                                                                                                                                                                                                                                               |
+| `apps/react-native`         | [Software Mansion's `launchperf-poke-rn`](https://github.com/software-mansion-labs/launchperf-poke-rn) (MIT), with only the API's base URL changed, and the scene life cycle iOS 27 requires: Expo 54, React Native 0.81                                                                                                                                                                                            |
+| `apps/react-native-0.88`    | The same app on Expo SDK 58 / React Native 0.88, the base Angular Native uses                                                                                                                                                                                                                                                                                                                                       |
+| `apps/angular-lynx`         | The port to AngularLynx, on this repository's packages                                                                                                                                                                                                                                                                                                                                                              |
+| `apps/react-lynx`           | The port to ReactLynx, in the same native shell as the AngularLynx app, on iOS and Android                                                                                                                                                                                                                                                                                                                          |
+| `apps/angular-native`       | The port to Angular Native (Expo SDK 58)                                                                                                                                                                                                                                                                                                                                                                            |
+| `apps/nativescript-angular` | The port to NativeScript Angular (NativeScript 9)                                                                                                                                                                                                                                                                                                                                                                   |
+| `apps/ionic-angular`        | The port to Ionic Angular on Capacitor 8                                                                                                                                                                                                                                                                                                                                                                            |
+| `apps/flutter`              | The port to Flutter, made with `flutter create`. It draws its own Material and Cupertino widgets rather than UIKit's (its README says which)                                                                                                                                                                                                                                                                        |
+| `fixtures/`                 | Recorded PokeAPI responses and sprites, and the server that hands them to the apps                                                                                                                                                                                                                                                                                                                                  |
+| `harness/`                  | The scripts that launch the apps under Instruments and read the traces, the UI test that scrolls them (`ios-scroll/`), the probe every app compiles for the tap benchmarks (`harness/probe`), the XCUITest bundle that taps them (`harness/tapper`), the ones that launch them on Android with adb (`android_*`), and `node-mount.mjs`, which times the AngularLynx app's main-thread JavaScript in QuickJS or Node |
+| `results/`                  | Every run, as CSV                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 ## The app
 
@@ -382,16 +382,34 @@ There's no CPU column yet.
 the first phone's session, with its README. A Pixel 9 Pro Fold is a
 high-end phone; a budget one is still to be measured (#842).
 
-## The main thread's JavaScript, in Node
+## The main thread's JavaScript, without a device
 
 A device's mount time is AngularLynx's JavaScript and Lynx's native work
 together, and a Simulator's launches drift by more than most changes to the
 runtime save. [`harness/node-mount.mjs`](harness/node-mount.mjs) times the
-JavaScript alone: it runs the app's built main-thread script in Node against
-cheap fakes of Lynx's `__*` element functions, and times a mount screen from
-its `MountStart` mark to its `reportFullyDrawn()` in the main thread's CPU
-time. With `--profile` it says how much of that is Angular's and how much the
-runtime's, and which of the runtime's functions take it (#909).
+JavaScript alone: it runs the app's built main-thread script against cheap
+fakes of Lynx's `__*` element functions, and times a mount screen from its
+`MountStart` mark to its `reportFullyDrawn()`. It runs the script in one of
+two engines, each for its own job:
+
+- **QuickJS (`--quickjs`), to time a change.** PrimJS, the interpreter the
+  main thread runs on, is a fork of QuickJS and pays what it pays: each
+  property read looks its name up in a hash table, a name the object doesn't
+  have walks to its prototype, and a `Set`'s `forEach()` calls back into
+  JavaScript from C for each entry. Each mount runs in a `qjs` process of
+  its own, timed in wall time, as QuickJS has no clock of a thread's CPU
+  time. Without a path, the first run fetches
+  [bellard/quickjs](https://github.com/bellard/quickjs) at a pinned commit
+  and builds it into `harness/.quickjs` (git-ignored) with `make qjs`, which
+  takes a few seconds and needs git, make and a C compiler; `--quickjs <qjs>`
+  takes one of your own, from 2025-04-26 or later.
+- **Node under `--jitless`, for the profile by function** (`--profile`),
+  which QuickJS can't give: how much of the mount is Angular's and how much
+  the runtime's, and which of the runtime's functions take it (#909). With
+  V8's JIT, the runtime's small functions inline away. Without it, V8 still
+  has inline caches and hidden classes, which make the costs above nearly
+  free, so a change to them reads as noise or less. Its time is the main
+  thread's CPU time.
 
 ```sh
 cd apps/angular-lynx
@@ -401,17 +419,24 @@ node --jitless ../../harness/node-mount.mjs --runs 10 --profile
 # A change against the build before it: the runs alternate between the two
 cp dist/.lynx/main/main-thread.js /tmp/before.js
 # ...change the runtime, run use-local-packages.mjs --build, build the app again...
-node --jitless ../../harness/node-mount.mjs --runs 20 \
+node ../../harness/node-mount.mjs --quickjs --runs 20 \
   --script /tmp/before.js --script dist/.lynx/main/main-thread.js
 ```
 
-`--jitless` turns V8's compilers off, which is as near as Node gets to
-PrimJS, the interpreter the main thread runs on: with them on, the runtime's
-small functions inline away. Its milliseconds aren't a phone's, so compare
-them only with each other on one machine: two runs of one build agree within
-about 1%. `BENCH_NO_MINIFY` keeps the functions' names for the profile, and
-`DEBUG=rspeedy` keeps `dist/.lynx/main/main-thread.js`, which a production
-build deletes once it's in the bundle.
+#1347 shows the difference. It replaced a dozen reads of fields missing on
+each new element, and found on its prototype, with one, and a `Set` with a
+list. On the 15,000-view screen QuickJS measured it 4% faster in each of
+two runs (−4.0% and −4.2% on the median), close to the iOS Simulator's
+5.7%, where `--jitless` read −4.2% and then −1.1%, from the same two
+scripts. Ablations of the runtime under QuickJS put the native-id registry
+at about 4% of that screen and the scope class at about 2.7%; under
+`--jitless` they read as close to nothing (#1348).
+
+Neither engine's milliseconds are a phone's, so compare them only with
+others from the same engine on one machine: two runs of one build agree
+within about 1% in either. `BENCH_NO_MINIFY` keeps the functions' names for
+the profile, and `DEBUG=rspeedy` keeps `dist/.lynx/main/main-thread.js`,
+which a production build deletes once it's in the bundle.
 
 ## Tracking AngularLynx against ReactLynx
 

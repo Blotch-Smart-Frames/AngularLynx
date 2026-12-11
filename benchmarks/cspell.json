@@ -23,7 +23,7 @@
       "ignoreRegExpList": ["markdown-inline-code"]
     }
   ],
-  "// words": "The tools, metrics and app ids the harness and the apps name: Xcode's and Android's build settings and tools, launch-time metrics (TTID, TTFD), signpost names, and the Pokémon the tests use.",
+  "// words": "The tools, metrics and app ids the harness and the apps name (bellard is QuickJS's repository, which node-mount.mjs builds): Xcode's and Android's build settings and tools, launch-time metrics (TTID, TTFD), signpost names, and the Pokémon the tests use.",
   "words": [
     "aapt",
     "angularnative",
@@ -36,6 +36,7 @@
     "Autolayout",
     "autoresizing",
     "axios",
+    "bellard",
     "bootstatus",
     "bridgeless",
     "buildversion",

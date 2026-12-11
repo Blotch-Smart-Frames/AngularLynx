@@ -52,6 +52,7 @@ try {
   // the process waiting on it.
   std.exit(0);
 } catch (error) {
-  std.err.puts(`${error?.stack ?? error}\n`);
+  // The message, then the stack: QuickJS's stack holds only the frames.
+  std.err.puts(`${error}\n${error?.stack ?? ''}`);
   std.exit(1);
 }

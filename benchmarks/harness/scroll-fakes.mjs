@@ -333,6 +333,15 @@ export const scrollPokedex = async (source, env, options) => {
     ]);
   };
 
+  // A window must leave a row of the first page below it: the scroll
+  // stops at the footer, and loads the next page only after a row has
+  // scrolled, so a window as long as the page would time no rows at all.
+  const most = list.keys.length - 2;
+  if (options.window > most) {
+    throw new Error(
+      `--window takes at most ${most} rows, so the first page has a row to scroll to`,
+    );
+  }
   // The first screen, and the work it starts, before the clock.
   for (let index = 0; index < options.window; index++) show(index);
   for (let i = 0; i < 50; i++) await turn();

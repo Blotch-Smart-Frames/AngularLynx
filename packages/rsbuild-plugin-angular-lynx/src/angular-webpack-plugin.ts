@@ -487,6 +487,17 @@ class AngularWebpackPlugin {
             this.options?.preferredFps ??
             AngularWebpackPlugin.defaultOptions.preferredFps,
           enableElementInvokeUIMethodPendingTask: true,
+          // iOS lays out each <text> it measures with its text container's
+          // size either way (LynxTextRenderer's ensureTextRenderLayout, Lynx
+          // 4.1). With this on, Lynx's default, it takes a branch that first
+          // formats an info log line of the text's layout spec, which
+          // _LynxLogInternal builds whatever the log level, then lays out
+          // non-contiguously up to an unbounded rect. On the iOS Simulator
+          // that log was 7% of a screen of 15,000 texts, and the screen
+          // mounted about 9% faster without it (#1002). Lynx's own newer
+          // path (enableTextContainerOpt) lays out the container the same
+          // way this does. Only iOS reads it.
+          enableTextNonContiguousLayout: false,
           // Lynx reads it from the page config when the bundle loads, on iOS
           // (LynxUIRenderer's touch recognizer) and Android
           // (TouchEventDispatcher), and nowhere else: a LynxView has no

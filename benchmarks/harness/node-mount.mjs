@@ -100,6 +100,11 @@ const QUICKJS_REPO = 'https://github.com/bellard/quickjs';
 const QUICKJS_COMMIT = '1febd3c32a91a246a452428b33020a4a5ebc2c21';
 // Git-ignored (harness/.gitignore).
 const QUICKJS_DIR = path.join(HERE, '.quickjs');
+// The fake Lynx both engines mount against, which the profile leaves out of
+// the runtime's functions.
+const MOUNT_FAKES = fileURLToPath(
+  new URL('./mount-fakes.mjs', import.meta.url),
+);
 // What each qjs process runs: one mount, and a line with its result.
 const QUICKJS_DRIVER = path.join(HERE, 'quickjs-mount.mjs');
 const QUICKJS_RESULT = 'quickjs-mount ';
@@ -299,20 +304,25 @@ const summarize = (profile, file, owners, top) => {
       name: `${functionName || '(anonymous)'}:${lineNumber + 1}`,
     };
   };
-  const harness = path.basename(fileURLToPath(import.meta.url));
+  // The harness's own files: this one, and mount-fakes.mjs, where the fake
+  // element functions and the wrapper that counts their calls are.
+  const harness = [
+    path.basename(fileURLToPath(import.meta.url)),
+    path.basename(MOUNT_FAKES),
+  ];
   const script = path.basename(file);
   /**
    * Whether a sample is in a fake element function, or the wrapper that
-   * counts its calls: walking up from where it was taken, a frame of this
-   * file comes before any of the script's. Frames of this file further up,
-   * such as the one that calls renderPage(), are the script's callers, and
-   * leave its samples counted.
+   * counts its calls: walking up from where it was taken, a frame of the
+   * harness's comes before any of the script's. Frames of the harness's
+   * further up, such as the one that calls renderPage(), are the script's
+   * callers, and leave its samples counted.
    */
   const insideFake = (id) => {
     for (let at = id; at !== undefined; at = parents.get(at)) {
       const { url } = nodes.get(at).callFrame;
       if (url.endsWith(script)) return false;
-      if (url.endsWith(harness)) return true;
+      if (harness.some((name) => url.endsWith(name))) return true;
     }
     return false;
   };

@@ -347,9 +347,12 @@ export const scrollPokedex = async (source, env, options) => {
   let lowerAt = -1;
   for (let step = 0; step < options.rows; step++) {
     // A finger on a row as the swipe starts, as the scroll test's swipes
-    // land on one: the row's pressed state, both ways.
+    // land on one: the row's pressed state, both ways. The fourth row held,
+    // or the last one in a window that holds fewer, so a small --window
+    // still touches a row rather than one native doesn't hold.
     if (options.touchEvery > 0 && step % options.touchEvery === 0) {
-      const row = scope.__GetElementByUniqueID(shown.get(top + 3));
+      const held = top + Math.min(3, options.window - 1);
+      const row = scope.__GetElementByUniqueID(shown.get(held));
       const start = row && find(row, 'touchstart');
       const end = row && find(row, 'touchend');
       if (start && end) {

@@ -96,6 +96,19 @@ const HARNESS_FILES = [
 const QUICKJS_DRIVER = path.join(HERE, 'quickjs-scroll.mjs');
 const QUICKJS_RESULT = 'quickjs-scroll ';
 
+/**
+ * An option's operand as a whole number of at least `min`: a missing or
+ * mistyped one would otherwise run the scroll with NaN, and report NaN or
+ * Infinity per row, or nothing for no runs.
+ */
+const count = (option, operand, min) => {
+  const value = Number(operand);
+  if (operand === undefined || !Number.isInteger(value) || value < min) {
+    throw new Error(`${option} takes a whole number of at least ${min}`);
+  }
+  return value;
+};
+
 const parseArgs = (argv) => {
   const options = {
     scripts: [],
@@ -111,11 +124,12 @@ const parseArgs = (argv) => {
     const arg = argv[i];
     const next = argv[i + 1];
     if (arg === '--script') options.scripts.push(path.resolve(argv[++i]));
-    else if (arg === '--runs') options.runs = Number(argv[++i]);
-    else if (arg === '--rows') options.rows = Number(argv[++i]);
-    else if (arg === '--window') options.window = Number(argv[++i]);
-    else if (arg === '--touch-every') options.touchEvery = Number(argv[++i]);
-    else if (arg === '--top') options.top = Number(argv[++i]);
+    else if (arg === '--runs') options.runs = count(arg, argv[++i], 1);
+    else if (arg === '--rows') options.rows = count(arg, argv[++i], 1);
+    else if (arg === '--window') options.window = count(arg, argv[++i], 1);
+    else if (arg === '--touch-every') {
+      options.touchEvery = count(arg, argv[++i], 0);
+    } else if (arg === '--top') options.top = count(arg, argv[++i], 1);
     else if (arg === '--profile') {
       options.profile = next && !next.startsWith('--') ? argv[++i] : '';
     } else if (arg === '--quickjs') {

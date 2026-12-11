@@ -21,8 +21,10 @@ export class EmulatedLynxRenderer extends LynxRenderer {
   readonly #hostClass: string;
 
   constructor(document: LynxDocumentBase, componentId: string) {
-    super(document);
-    this.#contentClass = `_ngcontent-${componentId}`;
+    const contentClass = `_ngcontent-${componentId}`;
+    // LynxRenderer's createElement gives each element it makes the class.
+    super(document, contentClass);
+    this.#contentClass = contentClass;
     this.#hostClass = `_nghost-${componentId}`;
   }
 
@@ -37,15 +39,6 @@ export class EmulatedLynxRenderer extends LynxRenderer {
 
   override get staticBlockScope(): string {
     return this.#contentClass;
-  }
-
-  override createElement(
-    name: string,
-    namespace?: string | null,
-  ): BaseLynxElement {
-    const element = super.createElement(name, namespace);
-    element.addScopeClass(this.#contentClass);
-    return element;
   }
 
   override selectRootElement(

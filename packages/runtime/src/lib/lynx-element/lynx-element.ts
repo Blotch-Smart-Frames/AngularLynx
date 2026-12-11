@@ -6159,6 +6159,26 @@ export class LynxElement implements BaseLynxElement {
   }
 
   /**
+   * @internal The wrapper of a `<view>`, `<text>` or `<image>` LynxDocument
+   * has just made for `tag`: what scheduleSettleFlushForNewElement, the
+   * constructor and markNew do for it, in one call rather than five. Each
+   * row of a `@for` makes one, and PrimJS interprets every call: with the
+   * renderer's two calls fewer (see LynxRenderer.createElement), it took
+   * about 3% off screens of 15,000 views or images under QuickJS
+   * (benchmarks/harness/node-mount.mjs --quickjs, issue #444).
+   */
+  static made(element: ElementRef, tag: string): LynxElement {
+    requestSettleFlush();
+    const el = new LynxElement(element);
+    // markNew's.
+    el.#nativeClasses = true;
+    el.#jsParent = undefined;
+    el.#madeAt = flushCount();
+    el.tagName = tag;
+    return el;
+  }
+
+  /**
    * @internal LynxDocument has just made this element's native element, which
    * is in no tree yet (see #unplaced). markNew does it too; a raw-text and a
    * comment, which never have classes, have only this.

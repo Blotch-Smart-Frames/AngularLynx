@@ -21,6 +21,23 @@ describe('EmulatedLynxRenderer', () => {
     spy.mockRestore();
   });
 
+  // LynxRenderer adds it, from the class EmulatedLynxRenderer gives it
+  // (issue #444): after the tag's class, as the override that added it did.
+  it.each([
+    ['view', ['_ngcontent-abc123']],
+    ['app-card', ['_ngtag-app-card', '_ngcontent-abc123']],
+  ])('gives a <%s> its classes in order: %j', (tag, classes) => {
+    const doc = new InMemoryDocument();
+    const renderer = new EmulatedLynxRenderer(doc, 'abc123');
+    const el = new InMemoryElement();
+    vi.spyOn(doc, 'createElement').mockReturnValue(el);
+    const spy = vi.spyOn(el, 'addScopeClass');
+
+    expect(renderer.createElement(tag)).toBe(el);
+
+    expect(spy.mock.calls.map(([name]) => name)).toEqual(classes);
+  });
+
   it('applyToHost adds the _nghost scope class, for :host selectors', () => {
     const renderer = createRenderer('abc123');
     const host = new InMemoryDocument().createElement('view');

@@ -99,11 +99,12 @@ const QUICKJS_RESULT = 'quickjs-scroll ';
 /**
  * An option's operand as a whole number of at least `min`: a missing or
  * mistyped one would otherwise run the scroll with NaN, and report NaN or
- * Infinity per row, or nothing for no runs.
+ * Infinity per row, or nothing for no runs. Digits only, since Number()
+ * reads a blank operand as 0.
  */
 const count = (option, operand, min) => {
   const value = Number(operand);
-  if (operand === undefined || !Number.isInteger(value) || value < min) {
+  if (!/^\d+$/.test(operand ?? '') || value < min) {
     throw new Error(`${option} takes a whole number of at least ${min}`);
   }
   return value;

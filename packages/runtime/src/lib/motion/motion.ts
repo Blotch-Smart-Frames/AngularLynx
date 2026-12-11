@@ -486,9 +486,10 @@ export class LynxMotion {
 
   /**
    * Emits the acceleration the phone measures, gravity included, about every
-   * `interval` milliseconds. The accelerometer starts with the first
-   * subscription and stops once none is left; each subscription is spaced by
-   * its own interval, and gets only samples measured after it started.
+   * `interval` milliseconds. Each subscription is a watch of its own,
+   * spaced by its own interval, and gets only samples measured after it
+   * started. The accelerometer runs while anything needs it: a
+   * subscription, a deprecated watch, or {@link shakes}.
    *
    * It never errors, and completes when the app is destroyed. End the
    * subscription with `takeUntilDestroyed()`, or read it with `toSignal()`,

@@ -113,7 +113,7 @@ Each sensor's method returns an `Observable` that emits a sample about every `in
 - **A sample that comes too soon isn't lost if it's the last.** When nothing newer follows it within the interval, such as a compass held still, it arrives then, with its own `timestamp`.
 - **A new subscription only gets samples measured after it started,** never one already on its way to the app.
 - **Samples arrive in batches,** up to one batch every 16 ms. So a fast subscription can get a few in a row.
-- **A sensor runs only while something is subscribed to it,** and stops while the app is in the background.
+- **A sensor runs only while something needs it:** a subscription, a deprecated `watch`, or for the accelerometer a `shakes` subscription. It stops while the app is in the background.
 
 **The `watch` methods are deprecated.** `watchAcceleration(options?, handler)`, `watchRotation()`, `watchOrientation()` and `watchHeading()` call `handler` with each sample until the function they return is called, or the component, service or `options.injector` they were tied to is destroyed. They take `LynxMotionOptions`, which is `{ interval?: number; injector?: Injector }`. Subscribe to `acceleration()`, `rotation()`, `orientation()` and `heading()` instead.
 

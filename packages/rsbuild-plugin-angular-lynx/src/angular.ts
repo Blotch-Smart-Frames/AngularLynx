@@ -44,6 +44,10 @@ import {
   transformPrivateMethods,
 } from './private-methods.js';
 import { wrapPureClasses } from './pure-classes.js';
+import {
+  initializeDeclaredFields,
+  isAngularPackageModule,
+} from './declared-fields.js';
 import { lowerOptionalChains } from './optional-chains.js';
 import { wrapPureInitializers } from './pure-initializers.js';
 import { importEsBuiltinsWhereNamed } from './es-builtins.js';
@@ -920,12 +924,17 @@ export const applyAngularRules = async (
     background: boolean,
     hot: boolean,
   ): string => {
+    // Angular's class fields declared without a value keep their place
+    // once SWC assigns the fields (see declared-fields.ts and layers.ts).
+    const fieldsKept = isAngularPackageModule(resourcePath)
+      ? initializeDeclaredFields(input, resourcePath)
+      : input;
     // A prebuilt library's components carry their styles in their
     // definitions. Lynx can't add CSS at runtime, so they leave the code
     // here and ship as CSS files, as compileAngular() does for the app's.
     const code = transformCrossThread(
       transformWorklets(
-        shipLibraryComponentStyles(input, resourcePath, {
+        shipLibraryComponentStyles(fieldsKept, resourcePath, {
           basePath,
           cacheDir: componentCssCacheDir,
         }),

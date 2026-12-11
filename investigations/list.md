@@ -44,6 +44,26 @@ The example switches between these two and `<list recycle>` (below), and counts 
 
 Measured on the iOS Simulator (Lynx Explorer 4.1, iPhone 18 Pro, iOS 27.0), `examples/element-list`'s 1,000 rows: `<list recycle>` built 12 rows at launch and 14 after two swipes, as `*lynxListFor` did, and `@for` in a plain `<list>` 1,000.
 
+## Angular's class fields assigned, not defined (2026-12-11, #856)
+
+The next section left one cut for later: SWC's ES2019 lowering defines every class field of Angular's packages through its `_define_property` helper, 64 calls a row in a scroll, most of them in `HttpClient`'s classes. The build now assigns them (`this.headers = v`), as it already did for AngularLynx's own packages.
+
+**What changed** (`layers.ts`, `declared-fields.ts` in the rsbuild plugin). Modules under `node_modules/@angular/` get SWC's `setPublicClassFields` assumption, on both threads. Their private fields keep the standard compile, as every other package's do. SWC's assignment mode leaves out a field declared without a value (`headers;`), where a native field gives the object that property, holding `undefined`, before the constructor body runs. Angular declares 685 such fields across its runtime packages, most of them set in the constructor. Left out, they'd appear later and in another order, or not at all, and `in`, `Object.keys()` and `JSON.stringify()` would tell the object apart from a browser's. So a pass gives each of them `= void 0` first, and SWC assigns it in its place. Each instance ends with the same own properties, in the same order, as natively (`layers.test.ts` compares the two).
+
+**Why assigning is safe for Angular's code.** Assigning differs from defining in one more case: a field named like an accessor that a base class has, where the assignment would call the base's setter. TypeScript rejects such a field (TS2610) in the code these packages compile from. A scan of Angular 22.3's runtime packages (`core`, `common`, `forms`, `router`, `platform-browser`, `localize`), following each derived class's chain through Angular's and RxJS's classes, found none. Their other bases are `Error`, whose properties are plain data properties. None of their static fields is named `name`, `length` or `prototype`, which a function holds read-only.
+
+**What it saves.** The benchmark Pokédex's main-thread script had 1,285 `_define_property` calls in it, and has 208, all in the app's own components, which keep defining their fields as the app's tsconfig says. The main thread has no JIT, so each call costs PrimJS what it says (the next section's table puts a `new` of a class with six fields at 26,000 instructions through the helper, against 670 for an object literal of five). A request through `HttpClient`, as the rows make them (`http.get(url).pipe(retry(…)).subscribe(…)`, with a backend that answers at once, so only Angular's and RxJS's code runs), timed in `node --jitless`, the same bundle compiled both ways, 2,000 requests a round, 20 rounds alternating, twice:
+
+| Per request        | Defined (before) | Assigned (after) |
+| ------------------ | ---------------- | ---------------- |
+| `_define_property` | 46 calls         | 0                |
+| CPU time, median   | 17.5–17.6 µs     | 14.0 µs (−20%)   |
+| CPU time, fastest  | 16.8–17.0 µs     | 13.2–13.4 µs     |
+
+The mount screen (`mount?kind=view&count=15000`) didn't move (+2.1% median, −1.1% fastest over 20 runs each, within the harness's spread): it builds views and elements, which are Angular's arrays and the runtime's classes, not Angular's.
+
+**Not checked:** the instructions on a device. The iOS Simulator records no CPU counters (Instruments' CPU Counters template gives it no counter table), and its per-swipe instructions spread by over 15% from swipe to swipe, far more than a share of the engine thread's. By the next section, `HttpClient`'s requests were about a quarter of the engine thread's instructions on the Pixel, and its section on PrimJS's costs says to expect less than the Node time suggests. The Pokédex built this way draws its rows with their details on the iOS Simulator.
+
 ## Where the engine thread's instructions go on a Pixel: a quarter to HttpClient, and what PrimJS charges for (2026-11-29, #856)
 
 A second look at the scroll gap on the Pixel, with builds of the benchmark Pokédex that each leave one thing out. Over a quarter of the engine thread's instructions per swipe were the rows' detail requests, which `HttpClient` makes on the engine thread and ReactLynx's `fetch` makes on its background thread. About a quarter of a request's cost was the relay's own, and went: the engine thread now retires 134M instructions per swipe against 148M (−9%), where ReactLynx's retires 76M. Its CPU time barely moves, and neither app draws a frame late.
@@ -137,7 +157,7 @@ A stretch is the thread on a CPU with no pause over 1 ms. Both apps draw every f
 - **`HttpClient` itself.** A request is still 2.4M instructions, most of it `HttpClient`'s RxJS chain, its interceptors and the pending task. An app that makes many small requests where it scrolls can fetch in a `backgroundFn()` at 0.33M each. The benchmark's app keeps `HttpClient`, which is what an Angular app uses.
 - **The response's tick.** It's Angular's, for the pending task each request holds, and finds nothing to do. The token that turns it off is private, and stability is what a test's `whenStable()` and a server render wait on.
 - **The touch's ticks.** Angular marks a listener's view and its ancestors dirty whatever the handler does, on the web too.
-- **Class fields in Angular's packages.** SWC's ES2019 lowering defines each one through `_define_property`, 64 calls a row in the Node run, 58 of them in `@angular/common`'s HTTP classes: by the table above, up to 4M instructions a swipe, though the row's four came to under half of what the table said for them. The plugin already assigns them in AngularLynx's own packages (`layers.ts`). Doing the same for `@angular/*` is a build change of its own, to check against every example.
+- **Class fields in Angular's packages.** SWC's ES2019 lowering defines each one through `_define_property`, 64 calls a row in the Node run, 58 of them in `@angular/common`'s HTTP classes: by the table above, up to 4M instructions a swipe, though the row's four came to under half of what the table said for them. The plugin already assigns them in AngularLynx's own packages (`layers.ts`). It does for `@angular/*` too now (see the section above).
 - **`splice()`, `pop()` and `shift()`.** `vacated-slots.js` wraps them so PrimJS lets go of what an array gave up (lynx-family/primjs#484), and a wrapped `splice()` is 25,500 instructions, about 9,000 of them its `arguments` object. Angular and RxJS call them about 8 times a row. The wrapper goes when Lynx has PrimJS's fix.
 
 **Not checked:** iOS, the folded outer display, and Lynx for Web, where the relay is off and the browser's own `fetch` runs.

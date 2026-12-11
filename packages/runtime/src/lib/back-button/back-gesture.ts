@@ -35,7 +35,7 @@ export type BackGestureTarget = (
 /**
  * The things that can follow Android's predictive back gesture as the finger
  * moves, rather than only hear back once it's done. LynxBackButton asks them
- * as a gesture starts that nothing registered with `LynxBackButton.on()`
+ * as a gesture starts that nothing subscribed to `LynxBackButton.presses`
  * takes; the stack outlets register here.
  *
  * Kept apart from LynxBackButton so that it stays out of the public API: the

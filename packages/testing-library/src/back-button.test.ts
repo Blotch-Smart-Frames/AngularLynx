@@ -12,6 +12,7 @@ import {
   LynxBackButton,
   provideRouter,
 } from '@blotch/angular-lynx';
+import { take } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 import { installShellModule } from './back-button.js';
 import { pressBackButton, render, screen, waitForUpdate } from './index.js';
@@ -32,10 +33,10 @@ class Search {
   readonly searching = signal(true);
 
   constructor() {
-    const remove = inject(LynxBackButton).on(() => {
-      this.searching.set(false);
-      remove();
-    });
+    // Takes one press, then gives back up.
+    inject(LynxBackButton)
+      .presses.pipe(take(1))
+      .subscribe(() => this.searching.set(false));
   }
 }
 
@@ -53,9 +54,8 @@ class KeptHandler implements OnInit {
   readonly #app = ++apps;
 
   ngOnInit(): void {
-    // Outside an injection context, so the handler stays registered for as
-    // long as the service does.
-    this.#backButton.on(() => pressedIn.push(this.#app));
+    // Never unsubscribed, so it takes back for as long as the service lasts.
+    this.#backButton.presses.subscribe(() => pressedIn.push(this.#app));
   }
 }
 
@@ -90,7 +90,7 @@ describe('LynxBackButton under the testing library', () => {
     await settle();
     expect(screen.getByText('Idle')).toBeInTheDocument();
 
-    // The handler removed itself, so Android has back again.
+    // The subscription ended after one press, so Android has back again.
     expect(pressBackButton()).toBe(false);
   });
 

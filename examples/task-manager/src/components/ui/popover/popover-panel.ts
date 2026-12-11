@@ -454,15 +454,16 @@ export class UiPopoverPanel implements OnDestroy {
 
   /**
    * Takes Android's back button while the panel is open, so back closes it
-   * rather than going past it to the router or out of the app. The handler
-   * goes as the panel starts closing, or is destroyed, and back goes on to
-   * whatever is under it.
+   * rather than going past it to the router or out of the app. The
+   * subscription ends as the panel starts closing, or is destroyed, and back
+   * goes on to whatever is under it.
    */
   protected readonly takeBack = effect((onCleanup) => {
     if (!this.open()) return;
-    onCleanup(
-      untracked(() => this.#backButton.on(() => this.dismissed.emit())),
+    const presses = untracked(() =>
+      this.#backButton.presses.subscribe(() => this.dismissed.emit()),
     );
+    onCleanup(() => presses.unsubscribe());
   });
 
   /**

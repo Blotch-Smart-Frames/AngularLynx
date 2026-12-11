@@ -1,10 +1,10 @@
 # LynxBackButton
 
-Hears Android's back button (and the back gesture), so that back closes what's open on top, and otherwise goes back a screen. `import { LynxBackButton, type LynxBackHandler } from '@blotch/angular-lynx';`
+Hears Android's back button (and the back gesture), so that back closes what's open on top, and otherwise goes back a screen. `import { LynxBackButton } from '@blotch/angular-lynx';`
 
 ## Usage
 
-Register a handler while something that back should close is open, and remove it as that closes:
+Subscribe to `presses` while something that back should close is open, and unsubscribe as that closes:
 
 ```typescript
 export class SearchScreen {
@@ -14,14 +14,27 @@ export class SearchScreen {
     const backButton = inject(LynxBackButton);
     effect((onCleanup) => {
       if (this.searching()) {
-        onCleanup(backButton.on(() => this.searching.set(false)));
+        const closing = backButton.presses.subscribe(() =>
+          this.searching.set(false),
+        );
+        onCleanup(() => closing.unsubscribe());
       }
     });
   }
 }
 ```
 
-`@blotch/ui`'s popovers and anchored action sheets register one while they're open. Its sheets, dialogs and drawers draw in an [`<overlay>`](/api/elements/overlay), which Android gives back to first, as `requestclose`.
+Something that's open for as long as its component is, such as a panel, can end the subscription with `takeUntilDestroyed()`:
+
+```typescript
+constructor() {
+  inject(LynxBackButton)
+    .presses.pipe(takeUntilDestroyed())
+    .subscribe(() => this.closed.emit());
+}
+```
+
+`@blotch/ui`'s popovers and anchored action sheets subscribe while they're open. Its sheets, dialogs and drawers draw in an [`<overlay>`](/api/elements/overlay), which Android gives back to first, as `requestclose`.
 
 ## API
 
@@ -29,10 +42,17 @@ export class SearchScreen {
 
 ```typescript
 @Injectable({ providedIn: 'root' })
-class LynxBackButton {}
+class LynxBackButton {
+  readonly presses: Observable<void>;
+  /** @deprecated Subscribe to `presses`. */
+  on(
+    handler: LynxBackHandler,
+    options?: { readonly injector?: Injector },
+  ): () => void;
+}
 ```
 
-A press goes to the handler registered last with [`on()`](#lynxbackbuttonon). With none, the router goes back a screen, with `Location.back()`, so guards and resolvers run. On the router's first screen, or without [`provideRouter()`](/api/angular-lynx/routing/) from `@blotch/angular-lynx`, back is Android's: it leaves the app.
+A press goes to the newest subscription to [`presses`](#lynxbackbuttonpresses). With none, the router goes back a screen, with `Location.back()`, so guards and resolvers run. On the router's first screen, or without [`provideRouter()`](/api/angular-lynx/routing/) from `@blotch/angular-lynx`, back is Android's: it leaves the app.
 
 | Host                                                                              | Where presses come from                                                                        |
 | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -41,25 +61,20 @@ A press goes to the handler registered last with [`on()`](#lynxbackbuttonon). Wi
 | iOS, the web preview, Lynx Explorer                                               | Nowhere: no press ever arrives                                                                 |
 | Unit tests ([testing library](/api/testing-library/fakes/device#pressbackbutton)) | `pressBackButton()`                                                                            |
 
-- **While an `<overlay>` shows,** Android gives back to it, as its `requestclose` event, and not to these handlers.
-- **Android decides whether the app takes back when the gesture starts,** before JavaScript could answer. So the app tells the shell beforehand. It takes back while a handler is registered or the router has a screen to go back to. Android has it the rest of the time.
-- **Android's back gesture follows the finger** in a [`<lynx-stack-outlet>`](/guide/routing/stack). While no handler takes back, the stack moves its top screen with the gesture. It finishes going back as the finger lets go, or brings the screen back if the gesture is canceled. A handler hears back only once the gesture is done, as a press.
-- **With a `LocationStrategy` of your own,** only the handlers take back: the router's history doesn't.
+- **While an `<overlay>` shows,** Android gives back to it, as its `requestclose` event, and not to `presses`.
+- **Android decides whether the app takes back when the gesture starts,** before JavaScript could answer. So the app tells the shell beforehand. It takes back while something is subscribed to `presses` or the router has a screen to go back to. Android has it the rest of the time.
+- **Android's back gesture follows the finger** in a [`<lynx-stack-outlet>`](/guide/routing/stack). While nothing subscribed to `presses` takes back, the stack moves its top screen with the gesture. It finishes going back as the finger lets go, or brings the screen back if the gesture is canceled. A subscription hears back only once the gesture is done, as a press.
+- **With a `LocationStrategy` of your own,** only `presses` takes back: the router's history doesn't.
 
-### `LynxBackButton.on()`
+### `LynxBackButton.presses`
 
 ```typescript
-on(
-  handler: LynxBackHandler,
-  options?: { readonly injector?: Injector },
-): () => void;
-
-type LynxBackHandler = () => void;
+readonly presses: Observable<void>;
 ```
 
-Gives the back button's presses to `handler` until it's removed. While it's registered, back doesn't go back a screen or leave the app.
+Emits each press of the back button, and each back gesture that goes through. While anything is subscribed, back doesn't go back a screen or leave the app. End the subscription with `unsubscribe()` or `takeUntilDestroyed()`, as for any `Observable`. It never errors, and completes when the app is destroyed.
 
-- **The handler registered last gets each press,** so what opened last closes first. The others wait their turn.
-- **A handler that throws** is reported to Angular's `ErrorHandler`.
-- **The handler goes with its injection context.** Called from one, such as a constructor, the handler is removed when the component or service is destroyed. Pass `injector` to tie it to another. Outside one, it stays until it's removed.
-- **Returns** a function that removes the handler.
+- **The newest subscription gets each press,** so what opened last closes first. The others wait their turn, and get presses again once the newer ones end.
+- **The same observer subscribed twice** takes back until both subscriptions end.
+
+**`on(handler, options?)` is deprecated.** It gives the presses to `handler` until the function it returns is called, or the component, service or `options.injector` it was tied to is destroyed, and reports what the handler throws to Angular's `ErrorHandler`. Its handlers and the subscriptions to `presses` take turns as one: whichever was added last gets the next press. Its type, `LynxBackHandler`, is deprecated with it. Subscribe to `presses` instead.

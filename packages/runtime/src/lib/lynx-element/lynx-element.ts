@@ -3852,7 +3852,10 @@ export class LynxElement implements BaseLynxElement {
    */
   #rulesUnread(): boolean {
     return (
-      this.#unplaced() &&
+      // #unplaced() written out: every new element asks this twice, for
+      // its scope class and for Angular's static classes (addScopeClass,
+      // #setClassAttribute), and on PrimJS the call costs more than the read.
+      this.#jsParent === undefined &&
       this.#children === null &&
       !this.#webText &&
       !this.#passesTextStyles &&

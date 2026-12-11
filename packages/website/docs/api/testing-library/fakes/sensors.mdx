@@ -129,7 +129,7 @@ type EmittedMotion = {
 };
 ```
 
-Sends a sample to the app's `watchAcceleration()`, `watchRotation()` and `watchOrientation()` watches.
+Sends a sample to the app's subscriptions to `acceleration()`, `rotation()` and `orientation()`, and its deprecated `watch` callbacks.
 
 ### `setHeading()`
 
@@ -144,7 +144,7 @@ type EmittedHeading = {
 };
 ```
 
-Sends a compass heading to the app's `watchHeading()` watches: degrees from magnetic north, or an object with the true heading and accuracy too.
+Sends a compass heading to the app's `heading()` subscriptions (and deprecated `watchHeading()` callbacks): degrees from magnetic north, or an object with the true heading and accuracy too.
 
 ### `shakeDevice()`
 
@@ -157,7 +157,7 @@ Makes the app's `LynxMotion.shakes` emit, to the subscribers there are when it's
 ### Sample timestamps
 
 - **A sample without a `timestamp`** counts as a second after the latest one sent, of any sensor, or now, if that's later. So a watch whose `interval` is a second or less gets it at once.
-- **A sample with one is stamped as given.** Each watch is spaced by its own `interval`, as on a phone: a sample stamped closer to the last one the watch got than its `interval` is held back.
+- **A sample with one is stamped as given.** Each watch is spaced by its own `interval`, as on a phone: a sample stamped closer to the last one the watch got than its `interval` is held back. A sample up to a quarter of the `interval` early (4 ms at most) still counts, so with a 100 ms watch, `1097` after `1000` arrives at once.
 - **A held sample arrives an `interval` later,** by the timers, unless a newer sample comes first. With `1000` and then `1050`, a 100 ms watch gets the first at once and the second 100 ms later. Advance fake timers to see it, or stamp samples at least a watch's `interval` apart.
 
 ## Biometrics

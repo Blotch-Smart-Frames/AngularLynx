@@ -6,8 +6,9 @@
  */
 
 import { Component, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { LYNX_ELEMENTS, LynxMotion } from '@blotch/angular-lynx';
+import { map } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import {
   emitMotion,
@@ -53,25 +54,38 @@ const settleFaked = async (ms: number) => {
 })
 class Readout {
   readonly #motion = inject(LynxMotion);
-  readonly gravity = signal('none');
+  readonly gravity = toSignal(
+    this.#motion
+      .acceleration({ interval: 100 })
+      .pipe(map(({ z }) => z.toFixed(1))),
+    { initialValue: 'none' },
+  );
   readonly spin = signal('none');
   readonly tilt = signal('none');
-  readonly heading = signal('none');
+  readonly heading = toSignal(
+    this.#motion
+      .heading()
+      .pipe(
+        map(
+          ({ magneticHeading, trueHeading, accuracy }) =>
+            `${magneticHeading} ${trueHeading} ${accuracy}`,
+        ),
+      ),
+    { initialValue: 'none' },
+  );
   readonly shakes = signal(0);
   readonly sensors = signal('…');
-  readonly stopTilt: () => void;
-
-  constructor() {
-    this.#motion.watchAcceleration({ interval: 100 }, ({ z }) =>
-      this.gravity.set(z.toFixed(1)),
-    );
-    this.#motion.watchRotation(({ z }) => this.spin.set(z.toFixed(1)));
-    this.stopTilt = this.#motion.watchOrientation(({ beta, gamma }) =>
+  readonly #tilt = this.#motion
+    .orientation()
+    .pipe(takeUntilDestroyed())
+    .subscribe(({ beta, gamma }) =>
       this.tilt.set(`${Math.round(beta)},${Math.round(gamma)}`),
     );
-    this.#motion.watchHeading(({ magneticHeading, trueHeading, accuracy }) =>
-      this.heading.set(`${magneticHeading} ${trueHeading} ${accuracy}`),
-    );
+
+  constructor() {
+    // The deprecated callback still hears the shells' event beside the
+    // Observables.
+    this.#motion.watchRotation(({ z }) => this.spin.set(z.toFixed(1)));
     this.#motion.shakes
       .pipe(takeUntilDestroyed())
       .subscribe(() => this.shakes.update((count) => count + 1));
@@ -82,6 +96,10 @@ class Readout {
           Object.values(available).every(Boolean) ? 'all' : 'some',
         ),
       );
+  }
+
+  stopTilt(): void {
+    this.#tilt.unsubscribe();
   }
 }
 
@@ -199,12 +217,14 @@ describe('LynxMotion under the testing library', () => {
     class Pair {
       constructor() {
         const motion = inject(LynxMotion);
-        motion.watchAcceleration({ interval: 25 }, ({ timestamp }) =>
-          fast.push(timestamp),
-        );
-        motion.watchAcceleration({ interval: 40 }, ({ timestamp }) =>
-          slow.push(timestamp),
-        );
+        motion
+          .acceleration({ interval: 25 })
+          .pipe(takeUntilDestroyed())
+          .subscribe(({ timestamp }) => fast.push(timestamp));
+        motion
+          .acceleration({ interval: 40 })
+          .pipe(takeUntilDestroyed())
+          .subscribe(({ timestamp }) => slow.push(timestamp));
       }
     }
     await render(Pair);
@@ -224,9 +244,10 @@ describe('LynxMotion under the testing library', () => {
     const { componentRef } = await render(Readout);
     await settle();
     const late: number[] = [];
-    const stop = componentRef.injector
+    const subscription = componentRef.injector
       .get(LynxMotion)
-      .watchAcceleration(({ z }) => late.push(z));
+      .acceleration()
+      .subscribe(({ z }) => late.push(z));
     // Sent before the shell has heard of the new watch, as a sample batched
     // before it started would be: it isn't tagged for it.
     emitMotion({ acceleration: { x: 0, y: 0, z: 5 } });
@@ -236,7 +257,7 @@ describe('LynxMotion under the testing library', () => {
     emitMotion({ acceleration: { x: 0, y: 0, z: 6 } });
     await settle();
     expect(late).toEqual([6]);
-    stop();
+    subscription.unsubscribe();
   });
 
   it('keeps samples without a timestamp after a spec timestamp that went back', async () => {

@@ -74,7 +74,8 @@ export type EmittedMotion = {
    * the last sample unless it's given (or `Date.now()`, if that's later), so
    * a watch whose `interval` is a second or less takes it at once. As on a
    * phone, a watch holds a sample stamped sooner than its interval after the
-   * last it got, and gets it `interval` milliseconds later, by the timers,
+   * last it got, less a quarter of the interval (4 ms at most) for jitter,
+   * and gets it `interval` milliseconds later, by the timers,
    * unless another sample comes first: give a slower watch timestamps at
    * least its interval apart, or advance the timers.
    */
@@ -273,11 +274,12 @@ const matrix = (alpha: number, beta: number, gamma: number): number[] => {
 
 /**
  * Sends a sample of the phone's motion sensors, as the shells do, to the
- * `LynxMotion` watches the app has: `watchAcceleration()`,
- * `watchRotation()` and `watchOrientation()`, each as its interval lets it
- * through (see {@link EmittedMotion.timestamp}). A sensor nothing watches
- * isn't running, so its part reaches nobody, as on a phone. It arrives
- * through the background thread: wait for it with `waitForUpdate()`.
+ * `LynxMotion` watches the app has: the subscriptions to its
+ * `acceleration()`, `rotation()` and `orientation()`, and the deprecated
+ * `watch` callbacks, each as its interval lets it through (see
+ * {@link EmittedMotion.timestamp}). A sensor nothing watches isn't running,
+ * so its part reaches nobody, as on a phone. It arrives through the
+ * background thread: wait for it with `waitForUpdate()`.
  *
  * @example
  * ```ts
@@ -308,10 +310,11 @@ export const emitMotion = (motion: EmittedMotion): void => {
 
 /**
  * Sends a compass heading, as the shells do, to the app's
- * `LynxMotion.watchHeading()` watches, each as its interval lets it through
- * (see {@link EmittedMotion.timestamp}): degrees clockwise from magnetic
- * north, or an object with the true heading and the accuracy too (each
- * `null` unless it's given). Nothing arrives while nothing watches.
+ * `LynxMotion.heading()` subscriptions (and deprecated `watchHeading()`
+ * watches), each as its interval lets it through (see
+ * {@link EmittedMotion.timestamp}): degrees clockwise from magnetic north,
+ * or an object with the true heading and the accuracy too (each `null`
+ * unless it's given). Nothing arrives while nothing watches.
  *
  * @example
  * ```ts

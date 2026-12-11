@@ -4,6 +4,7 @@ export type {
   LynxHeading,
   LynxMotionAvailability,
   LynxMotionOptions,
+  LynxMotionSampleOptions,
   LynxOrientation,
   LynxRotationRate,
   LynxShakeOptions,

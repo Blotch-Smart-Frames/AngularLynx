@@ -5,6 +5,7 @@
 import { experiments } from '@rspack/core';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
+import { initializeDeclaredFields } from './declared-fields';
 import {
   LAYERS,
   THIRD_PARTY,
@@ -444,6 +445,7 @@ describe('source maps', () => {
       for (const branch of [
         `${layer}-angular-lynx`,
         layer,
+        `${layer}-angular`,
         `${layer}-third-party`,
       ]) {
         const [options] = getOneOf(branch)._use.options.mock.calls[0]!;
@@ -511,6 +513,81 @@ describe("AngularLynx's packages' branch", () => {
     expect(compile(LAYERS.MAIN_THREAD)).toContain(
       '_define_property(this, "a", 1)',
     );
+  });
+});
+
+describe("Angular's packages' branch", () => {
+  it.each([LAYERS.BACKGROUND, LAYERS.MAIN_THREAD])(
+    "comes before other packages' in the %s layer, for Angular's alone, setting public class fields",
+    (layer) => {
+      const { api, triggerHandler } = createMockApi();
+      const { chain, getOneOf } = createMockChain();
+      applyLayers(api as never);
+      triggerHandler(chain);
+
+      const angular = getOneOf(`${layer}-angular`);
+      expect(angular.issuerLayer).toHaveBeenCalledWith(layer);
+      expect(angular.test).toHaveBeenCalledWith(/\.[cm]?[jt]sx?$/);
+      const [include] = angular.include.add.mock.calls[0]!;
+      expect(include('/app/node_modules/@angular/core/fesm2022/core.mjs')).toBe(
+        true,
+      );
+      expect(include('/app/node_modules/rxjs/dist/esm/index.js')).toBe(false);
+      // Only the public fields: other packages' private ones stay WeakMaps
+      // (see the third-party branch).
+      const [options] = angular._use.options.mock.calls[0]!;
+      expect(options.jsc.assumptions).toEqual({ setPublicClassFields: true });
+      const names =
+        chain.module.rule.mock.results[0]!.value.oneOf.mock.calls.map(
+          ([name]: [string]) => name,
+        );
+      expect(names.indexOf(`${layer}-angular`)).toBeLessThan(
+        names.indexOf(`${layer}-third-party`),
+      );
+    },
+  );
+
+  it('assigns public fields, keeps private ones in WeakMaps, and leaves each instance with the own properties a native class gives it, in order', () => {
+    const { api, triggerHandler } = createMockApi();
+    const { chain, getOneOf } = createMockChain();
+    applyLayers(api as never);
+    triggerHandler(chain);
+    // As Angular's packages declare fields: some with a value, some set in
+    // the constructor, one never set, a static and a private one.
+    const source = `
+      class Base { kind = 'base'; ready; }
+      class Response extends Base {
+        static count = 0;
+        headers;
+        status = 200;
+        error;
+        #secret = 1;
+        constructor(headers) {
+          super();
+          this.headers = headers;
+          Response.count++;
+        }
+        get secret() { return this.#secret; }
+      }
+      const response = new Response('h');
+      [Object.keys(response), 'error' in response, response.secret, Response.count];
+    `;
+    const compiled = experiments.swc.transformSync(
+      initializeDeclaredFields(source, 'core.mjs'),
+      getOneOf(`${LAYERS.MAIN_THREAD}-angular`)._use.options.mock.calls[0]![0],
+    ).code;
+
+    expect(compiled).not.toContain('_define_property');
+    expect(compiled).toContain('new WeakMap');
+    expect(compiled).toMatch(/this\.headers = void 0/);
+    // What the source gives natively.
+    expect(runInNewContext(source)).toEqual([
+      ['kind', 'ready', 'headers', 'status', 'error'],
+      true,
+      1,
+      1,
+    ]);
+    expect(runInNewContext(compiled)).toEqual(runInNewContext(source));
   });
 });
 

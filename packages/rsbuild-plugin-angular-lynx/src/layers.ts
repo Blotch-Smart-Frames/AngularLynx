@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { RsbuildPluginAPI } from '@lynx-js/rspeedy';
+import { isAngularPackageModule } from './declared-fields.js';
 
 /**
  * Webpack layer names for the dual-thread build. Each entry is split into two
@@ -88,10 +89,13 @@ export const applyLayers = (api: RsbuildPluginAPI): void => {
       [LAYERS.BACKGROUND, 'es2015', false],
       [LAYERS.MAIN_THREAD, 'es2019', true],
     ] as const) {
-      const swcOptions = (
-        privateFieldsAsProperties: boolean,
+      const swcOptions = ({
+        privateFieldsAsProperties = false,
         setPublicClassFields = false,
-      ) => ({
+      }: {
+        privateFieldsAsProperties?: boolean;
+        setPublicClassFields?: boolean;
+      }) => ({
         // A module's map comes only from the loaders before this one, as the
         // plugin's transform hands it over, moved through its passes' edits
         // (see source-map-comment.ts and source-map-edits.ts). Left to
@@ -102,9 +106,11 @@ export const applyLayers = (api: RsbuildPluginAPI): void => {
         inputSourceMap: false,
         jsc: {
           target,
-          ...(privateFieldsAsProperties && {
+          ...((privateFieldsAsProperties || setPublicClassFields) && {
             assumptions: {
-              privateFieldsAsProperties: true,
+              ...(privateFieldsAsProperties && {
+                privateFieldsAsProperties: true,
+              }),
               ...(setPublicClassFields && { setPublicClassFields: true }),
             },
           }),
@@ -158,7 +164,12 @@ export const applyLayers = (api: RsbuildPluginAPI): void => {
         .end()
         .use('builtin:swc-loader')
         .loader('builtin:swc-loader')
-        .options(swcOptions(true, true))
+        .options(
+          swcOptions({
+            privateFieldsAsProperties: true,
+            setPublicClassFields: true,
+          }),
+        )
         .end();
       chain.module
         .rule('typescript')
@@ -169,7 +180,30 @@ export const applyLayers = (api: RsbuildPluginAPI): void => {
         .end()
         .use('builtin:swc-loader')
         .loader('builtin:swc-loader')
-        .options(swcOptions(true))
+        .options(swcOptions({ privateFieldsAsProperties: true }))
+        .end();
+      // Angular's packages set their public class fields with an assignment
+      // too: every view, injector, request and response Angular makes is an
+      // instance of one of its classes, and the benchmark Pokédex's rows
+      // made 64 `_define_property` calls each in a scroll, most of them in
+      // HttpClient's (issue #856). Their private fields keep the standard
+      // compile, as other packages' do (below). Assigning differs from
+      // defining for a field named like an accessor the class inherits,
+      // which TypeScript rejects (TS2610) in the code Angular compiles these
+      // packages from, and for a field declared without a value, which SWC's
+      // assignment mode leaves out: the plugin gives each such field
+      // `void 0` first (declared-fields.ts), so it's still the object's own
+      // property, in its place, as natively.
+      chain.module
+        .rule('typescript')
+        .oneOf(`${layer}-angular`)
+        .issuerLayer(layer)
+        .test(/\.[cm]?[jt]sx?$/)
+        .include.add((file: string) => isAngularPackageModule(file))
+        .end()
+        .use('builtin:swc-loader')
+        .loader('builtin:swc-loader')
+        .options(swcOptions({ setPublicClassFields: true }))
         .end();
       // Other packages keep the standard compile, WeakMaps and all: SWC's
       // properties mode turns a `#field in object` check into a call on the
@@ -182,7 +216,7 @@ export const applyLayers = (api: RsbuildPluginAPI): void => {
         .test(/\.[cm]?[jt]sx?$/)
         .use('builtin:swc-loader')
         .loader('builtin:swc-loader')
-        .options(swcOptions(false))
+        .options(swcOptions({}))
         .end();
     }
   });

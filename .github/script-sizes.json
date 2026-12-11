@@ -11,7 +11,7 @@
     "hello-world": {
       "dir": "examples/hello-world",
       "limits": {
-        "main-thread": { "maximumWarning": "310kB", "maximumError": "315kB" },
+        "main-thread": { "maximumWarning": "305kB", "maximumError": "310kB" },
         "background": { "maximumWarning": "55kB", "maximumError": "60kB" },
         "bundle": { "maximumWarning": "420kB", "maximumError": "425kB" }
       }

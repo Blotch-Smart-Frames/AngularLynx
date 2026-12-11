@@ -994,7 +994,7 @@ describe('renamePrivateMethods', () => {
     );
     const [name] = renamed(code, 'f');
     expect(code).toBe(
-      `var ${name} = Symbol("f"); class A { [${name}] = [1]; g(o) { return this[${name}] + o?.[${name}] + this\n  [${name}]; } }`,
+      `var ${name} = /*#__PURE__*/ Symbol("f"); class A { [${name}] = [1]; g(o) { return this[${name}] + o?.[${name}] + this\n  [${name}]; } }`,
     );
   });
 
@@ -1009,7 +1009,7 @@ describe('renamePrivateMethods', () => {
     const keys = names.map((name) => renamed(code, name)[0]);
     const [n, b, s, m, u, e] = keys;
     expect(code).toBe(
-      `var ${keys.map((key, index) => `${key} = Symbol("${names[index]}")`).join(', ')}; ` +
+      `var ${keys.map((key, index) => `${key} = /*#__PURE__*/ Symbol("${names[index]}")`).join(', ')}; ` +
         `let A = /*#__PURE__*/ (() => class A { static { this.prototype[${n}] = null; this.prototype[${b}] = false; ` +
         `this.prototype[${s}] = 'x' as const; this.prototype[${m}] = -1; this.prototype[${u}] = void 0; } ` +
         `       g() { return [this[${n}], this[${b}], this[${s}], this[${m}], this[${u}], this[${e}]]; } })();`,
@@ -1041,7 +1041,7 @@ describe('renamePrivateMethods', () => {
       '#!/usr/bin/env node\nclass A { #f = 1; g() { return this.#f; } }',
     );
     expect(code).toMatch(
-      /^#!\/usr\/bin\/env node\nvar __f_[0-9a-f]{6}0 = Symbol\("f"\); let A = \/\*#__PURE__\*\/ \(\(\) => class A/,
+      /^#!\/usr\/bin\/env node\nvar __f_[0-9a-f]{6}0 = \/\*#__PURE__\*\/ Symbol\("f"\); let A = \/\*#__PURE__\*\/ \(\(\) => class A/,
     );
   });
 
@@ -1053,7 +1053,7 @@ describe('renamePrivateMethods', () => {
     const [s] = methodNames(code);
     const [t] = renamed(code, 't');
     expect(code).toBe(
-      `var ${t} = Symbol("t"); let A = /*#__PURE__*/ (() => class A { static ${s}() { return 1; } static [${t}] = 2;; static { Object.defineProperty(this, ${t}, { enumerable: false }); } static f() { return A.${s}() + this[${t}]; } })();`,
+      `var ${t} = /*#__PURE__*/ Symbol("t"); let A = /*#__PURE__*/ (() => class A { static ${s}() { return 1; } static [${t}] = 2;; static { Object.defineProperty(this, ${t}, { enumerable: false }); } static f() { return A.${s}() + this[${t}]; } })();`,
     );
   });
 
@@ -2366,7 +2366,7 @@ describe('renamePrivateMethods, wrapping a class it gives a static block', () =>
       'var A = class A { #f = null; g() { return this.#f; } };',
     );
     expect(fromVar).toMatch(
-      /^var __f_[0-9a-f]{6}0 = Symbol\("f"\); var A = \/\*#__PURE__\*\/ \(\(\) => class A \{ static \{ .* \} +g\(\) \{ return this\[__f_[0-9a-f]{6}0\]; \} \}\)\(\);$/,
+      /^var __f_[0-9a-f]{6}0 = \/\*#__PURE__\*\/ Symbol\("f"\); var A = \/\*#__PURE__\*\/ \(\(\) => class A \{ static \{ .* \} +g\(\) \{ return this\[__f_[0-9a-f]{6}0\]; \} \}\)\(\);$/,
     );
     const exported = rename(
       'export class A { #f = null; g() { return this.#f; } }',
@@ -2479,6 +2479,26 @@ describe('renamePrivateMethods, wrapping a class it gives a static block', () =>
     );
     expect(out).not.toContain('class');
     expect(out).toContain('globalThis.kept=1');
+  });
+
+  it("lets the minifier drop the symbols of a class it drops, and keeps a used class's", () => {
+    const minified = (code: string): string =>
+      experiments.swc.minifySync(
+        `(function () { ${compile(rename(code), LAYERS.MAIN_THREAD)} })();`,
+        { compress: {}, mangle: false } as never,
+      ).code;
+    // It can't tell that `Symbol()` has no side effects, so without the
+    // pure mark it kept a call for each field of a class it dropped (#707).
+    const unused = minified(
+      'class A { #f = null; #g = []; static #s = 1; m() { return [this.#f, this.#g, A.#s]; } } globalThis.kept = 1;',
+    );
+    expect(unused).not.toContain('Symbol');
+    expect(unused).toContain('globalThis.kept=1');
+    const used = minified(
+      'class A { #f = null; #g = []; m() { return [this.#f, this.#g]; } } globalThis.kept = new A().m();',
+    );
+    expect(used).toContain('Symbol("f")');
+    expect(used).toContain('Symbol("g")');
   });
 
   it('leaves alone a class that does more when it’s defined, or isn’t at the top of the module', () => {

@@ -590,6 +590,21 @@ const dotOf = (
 };
 
 /**
+ * The declaration of a field's symbol, `__x_<key><n> = /*#__PURE__*\/ Symbol("x")`,
+ * marked pure so the minifier drops it with the last use of its field. It
+ * can't tell that `Symbol()` has no side effects, so it kept the call of
+ * every field whose class it had dropped: in the runtime, one per private
+ * field of each feature an app leaves out (`EventSource`'s, `WebSocket`'s,
+ * the router's outlets'), about 9 kB of hello-world's main-thread script,
+ * where each also made a symbol as the script loaded (#707).
+ *
+ * @param text - The symbol's variable.
+ * @param name - The field's private name, `#x`.
+ */
+const symbolDeclaration = (text: string, name: string): string =>
+  `${text} = /*#__PURE__*/ Symbol(${JSON.stringify(name.slice(1))})`;
+
+/**
  * Turns each class's `#private` methods, getters and setters into ordinary
  * methods with unique public names, so an instance one is defined once on
  * the prototype instead of on every instance, and its `#private` fields into
@@ -642,8 +657,9 @@ const dotOf = (
  * runtime makes one for every element, text node and anchor. So
  * `#x = v` becomes `[__x_<key><n>] = v` where it was, every `a.#x` becomes
  * `a[__x_<key><n>]` and `a?.#x` becomes `a?.[__x_<key><n>]`, and the module
- * declares the symbols, `var __x_<key><n> = Symbol("x")`, at the start of its
- * first line, before any class that needs them. A symbol-keyed property is
+ * declares the symbols, `var __x_<key><n> = Symbol("x")` (marked pure, see
+ * {@link symbolDeclaration}), at the start of its first line, before any
+ * class that needs them. A symbol-keyed property is
  * left out of `Object.keys()`, `JSON.stringify()` and `for…in`, as a private
  * field is (and as SWC's non-enumerable one was), and is collected as an
  * ordinary property is. An instance's is enumerable, though, so spreading
@@ -820,7 +836,7 @@ export const renamePrivateMethods = (
         if (initial !== null) {
           defaults.push(`this.prototype[${text}] = ${initial};`);
         }
-        symbols.push(`${text} = Symbol(${JSON.stringify(name.slice(1))})`);
+        symbols.push(symbolDeclaration(text, name));
         continue;
       }
       edits.push(...fieldEdits);
@@ -833,7 +849,7 @@ export const renamePrivateMethods = (
           text: `; static { Object.defineProperty(this, ${text}, { enumerable: false }); }`,
         });
       }
-      symbols.push(`${text} = Symbol(${JSON.stringify(name.slice(1))})`);
+      symbols.push(symbolDeclaration(text, name));
     }
     if (defaults.length > 0) {
       // Ahead of the class's other edits, so it comes before an edit to a

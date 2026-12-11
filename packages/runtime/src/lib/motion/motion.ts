@@ -347,7 +347,8 @@ const monotonic = (): number =>
  *
  * export class Level {
  *   readonly #motion = inject(LynxMotion);
- *   // Samples while the component is there, and stops with it.
+ *   // Subscribed while the component is there, and unsubscribed with it:
+ *   // the sensor stops then unless something else still needs it.
  *   readonly tilt = toSignal(
  *     this.#motion.orientation({ interval: 50 }).pipe(map(({ gamma }) => gamma)),
  *     { initialValue: 0 },

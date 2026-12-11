@@ -47,7 +47,7 @@ export class Level {
   readonly #motion = inject(LynxMotion);
   readonly #drafts = inject(Drafts);
   // toSignal() subscribes now and ends the subscription when the component
-  // is destroyed, which stops the sensor.
+  // is destroyed. The sensor stops then unless something else still needs it.
   protected readonly tilt = toSignal(
     this.#motion.orientation({ interval: 50 }).pipe(map(({ gamma }) => gamma)),
     { initialValue: 0 },

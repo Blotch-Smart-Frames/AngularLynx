@@ -20,15 +20,9 @@ import {
 import { createNativeRefByTag } from './create-native-ref';
 import { LynxVideoElement } from '../canvas/video-element';
 import { canvasElementFor } from './canvas-element-factory';
-import { hostElementOf } from './host-elements';
+import { hostElementOf, lynxTagHosted } from './host-elements';
 import { INLINE_FLOW_TAGS, WEB_TEXT_TAGS } from './web-tags';
-import {
-  createCommentElement,
-  createImageElement,
-  createPageElement,
-  createTextElement,
-  createViewElement,
-} from './element-creators';
+import { createCommentElement, createPageElement } from './element-creators';
 import { listElementFor } from './optional-elements';
 import type { ElementRef } from '../types/lynx';
 import type { LynxDocumentBase } from './types';
@@ -119,43 +113,39 @@ export class LynxDocument implements LynxDocumentBase {
     return this.page;
   }
   createElement(name: string, value?: string): LynxElement | LynxListElement {
-    // A component's host is a view, unless the component registered another
-    // element for it (registerHostElement). An HTML tag is the Lynx element it
-    // renders as: a `div` a view, a `span` a text (see web-tags.ts).
-    const tag = hostElementOf(name);
     // `__PROFILE__` is a build-time `define`. In the test config it's `false`
     // (dead-code-eliminated), so the increment is unreachable from Vitest.
     /* v8 ignore next */
     if (__PROFILE__) devStats.elementCreated++;
-    // Ensure content created outside a CD cycle (e.g. a lazy route component
-    // built by RouterOutlet during navigation) still gets flushed — see
-    // scheduleSettleFlush(). A no-op during normal in-cycle rendering.
-    scheduleSettleFlushForNewElement();
     // A `<view>`, `<text>` or `<image>` written as itself, which is most of
     // what a screen makes (each row of a `@for`, say), skips the dozen tag
     // checks below, none of which takes it: it's one `__Create*` call and a
     // LynxElement. On PrimJS, which interprets every one of those checks and
     // calls, that and #rulesUnread's took 4-5% off screens of 15,000 views
     // or texts under `node --jitless` (benchmarks/harness/node-mount.mjs,
-    // issue #444). A
-    // component registered as one of them (registerHostElement) maps the
-    // name to another tag, so it isn't `name` any more and takes the rest.
-    if (tag === name) {
+    // issue #444). It skips hostElementOf too, and its two lookups, until a
+    // component registers one of the three as its tag (registerHostElement),
+    // which maps it to another element: none of them is an HTML tag.
+    if (!lynxTagHosted) {
       const plain =
-        tag === 'view'
-          ? createViewElement(this.#pageId)
-          : tag === 'text'
-            ? createTextElement(this.#pageId)
-            : tag === 'image'
-              ? createImageElement(this.#pageId)
+        name === 'view'
+          ? __CreateView(this.#pageId)
+          : name === 'text'
+            ? __CreateText(this.#pageId)
+            : name === 'image'
+              ? __CreateImage(this.#pageId)
               : null;
-      if (plain !== null) {
-        const el = new LynxElement(plain);
-        el.markNew();
-        el.tagName = tag;
-        return el;
-      }
+      // Asks for the flush below too.
+      if (plain !== null) return LynxElement.made(plain, name);
     }
+    // Ensure content created outside a CD cycle (e.g. a lazy route component
+    // built by RouterOutlet during navigation) still gets flushed — see
+    // scheduleSettleFlush(). A no-op during normal in-cycle rendering.
+    scheduleSettleFlushForNewElement();
+    // A component's host is a view, unless the component registered another
+    // element for it (registerHostElement). An HTML tag is the Lynx element it
+    // renders as: a `div` a view, a `span` a text (see web-tags.ts).
+    const tag = hostElementOf(name);
     // 'list' returns a LynxListElement (a virtual-tree wrapper, not a raw ref)
     // and 'page' returns the singleton root — both are special and are never
     // recreated, so they are handled here rather than via the shared raw-ref

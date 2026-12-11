@@ -121,9 +121,18 @@ export class LynxRenderer implements Renderer2 {
    * Must be the same object reference across calls — Angular reads back what it writes.
    */
   readonly #data: { [key: string]: unknown } = {};
+  /**
+   * The scope class every element this renderer creates gets, or null: an
+   * Emulated component's `_ngcontent-<id>` (see EmulatedLynxRenderer).
+   * Added here rather than in an override of createElement, which was a
+   * call more for each element on PrimJS, which interprets every call
+   * (issue #444).
+   */
+  readonly #contentClass: string | null;
 
-  constructor(document: LynxDocumentBase) {
+  constructor(document: LynxDocumentBase, contentClass: string | null = null) {
     this.#document = document;
+    this.#contentClass = contentClass;
   }
 
   /**
@@ -145,7 +154,15 @@ export class LynxRenderer implements Renderer2 {
   }
   createElement(name: string, _namespace?: string | null): BaseLynxElement {
     const element = this.#document.createElement(name);
-    markTag(element, name);
+    // A `<view>`, `<text>` or `<image>`, which is most of what a screen
+    // makes, is Lynx's own element, which has no tag class: markTag would
+    // only look that up, two calls and a lookup more for each element.
+    if (name !== 'view' && name !== 'text' && name !== 'image') {
+      markTag(element, name);
+    }
+    if (this.#contentClass !== null) {
+      element.addScopeClass(this.#contentClass);
+    }
     return element;
   }
   createComment(_value: string): BaseLynxElement {

@@ -384,6 +384,30 @@ describe('LynxDocument', () => {
       }
     });
 
+    // Once a plain tag is registered, the short path is off for all three
+    // (see lynxTagHosted), and the general path makes the ones still plain.
+    // Every test after the one above runs so.
+    it.each([
+      ['view', () => globalThis.__CreateView],
+      ['text', () => globalThis.__CreateText],
+      ['image', () => globalThis.__CreateImage],
+    ] as const)(
+      'makes a <%s> by the general path once a plain tag is registered',
+      (tag, create) => {
+        @Component({ selector: 'image', template: '' })
+        class DocTestImageAgain {}
+        registerHostElement(DocTestImageAgain, 'image');
+        const pageId = __GetElementUniqueID(doc.page!.element);
+
+        const el = doc.createElement(tag) as LynxElement;
+
+        expect(asMock(create())).toHaveBeenCalledTimes(1);
+        expect(asMock(create())).toHaveBeenCalledWith(pageId);
+        expect(el).toBeInstanceOf(LynxElement);
+        expect(el.tagName).toBe(tag);
+      },
+    );
+
     it('creates a raw-text element using the value parameter', () => {
       doc.createElement('raw-text', 'hello');
       expect(asMock(globalThis.__CreateRawText)).toHaveBeenCalledWith('hello');

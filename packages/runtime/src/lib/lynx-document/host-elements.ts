@@ -21,6 +21,15 @@ export type HostElementTag =
  */
 const hostElements = new Map<string, HostElementTag>();
 
+/**
+ * Whether a component registered `view`, `text` or `image` as its tag, so
+ * createElement() makes another element for one of them (see
+ * LynxDocument.createElement, which makes those three without asking
+ * hostElementOf until one is). A component's selector normally names a
+ * tag of its own.
+ */
+export let lynxTagHosted = false;
+
 /** A selector part that is an element name alone, such as `ui-card-title`. */
 const ELEMENT_SELECTOR = /^[a-z][\w-]*$/i;
 
@@ -65,7 +74,12 @@ export const registerHostElement = (
       `registerHostElement: ${component.name} isn't a component with an element selector, such as 'app-title'.`,
     );
   }
-  for (const tag of tags) hostElements.set(tag, element);
+  for (const tag of tags) {
+    hostElements.set(tag, element);
+    if (tag === 'view' || tag === 'text' || tag === 'image') {
+      lynxTagHosted = true;
+    }
+  }
 };
 
 /**

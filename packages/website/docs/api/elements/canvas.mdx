@@ -83,7 +83,7 @@ Plus pointer events and the [common events](/api/elements/view#events), such as 
 
 `toBlob()` and `toDataURL()` take `'image/jpeg'` or a PNG type, and a quality from 0 to 1 (0.92 when you don't give one). Any other type gives a PNG, as in browsers.
 
-`clientWidth`, `clientHeight` and `getBoundingClientRect()` answer from the element's last layout. `ResizeObserver` reports its size as it changes.
+`clientWidth`, `clientHeight` and `getBoundingClientRect()` answer from the element's last layout. `ResizeObserver` reports its size as it changes. The build adds it where a file of your app or its libraries names it, as this code does; a name built at runtime needs `ɵenableResizeObserver()` first (see [The JavaScript environment](/guide/concepts/javascript-environment#added-only-when-used)).
 
 ## Platform support
 

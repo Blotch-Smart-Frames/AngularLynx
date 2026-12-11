@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { take } from 'rxjs';
 import {
   AudioRecorderError,
   BarcodeScannerError,
@@ -263,10 +264,14 @@ export class PhotoRoute {
         this.motion.set('none');
         return;
       }
-      const stop = this.#motion.watchAcceleration(({ x, y, z }) => {
-        stop();
-        this.motion.set(Math.hypot(x, y, z).toFixed(1));
-      });
+      // The first sample is enough: take(1) ends the subscription, which
+      // stops the accelerometer.
+      this.#motion
+        .acceleration()
+        .pipe(take(1))
+        .subscribe(({ x, y, z }) =>
+          this.motion.set(Math.hypot(x, y, z).toFixed(1)),
+        );
     });
   }
 

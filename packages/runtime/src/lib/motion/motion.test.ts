@@ -417,7 +417,9 @@ describe('LynxMotion', () => {
     shell.module.removeWatch.mockClear();
     stopFirst();
     stopShake();
-    motion.watchRotation(() => undefined);
+    // Nor about one started after it, when it stops.
+    const stopLate = motion.watchRotation(() => undefined);
+    stopLate();
     await settle();
     expect(shell.module.addWatch).not.toHaveBeenCalled();
     expect(shell.module.removeWatch).not.toHaveBeenCalled();
@@ -645,6 +647,118 @@ describe('LynxMotion', () => {
       const late = vi.fn();
       motion.shakes.subscribe({ complete: late });
       expect(late).toHaveBeenCalledOnce();
+      await settle();
+      // Only the first subscription reached the shell.
+      expect(shell.module.addWatch).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("the sensors' Observables", () => {
+    it('starts a watch for each subscription at its interval, emits the samples tagged for it, and stops it as the subscription ends', async () => {
+      const shell = stubShell();
+      const { motion } = createMotion();
+      const first = vi.fn();
+      const second = vi.fn();
+      const acceleration = motion.acceleration({ interval: 50 });
+      const subscription = acceleration.subscribe(first);
+      acceleration.subscribe(second);
+      await settle();
+      expect(shell.watching('acceleration')).toEqual([
+        [expect.any(Number), 50],
+        [expect.any(Number), 50],
+      ]);
+      const [firstId, secondId] = shell.ids('acceleration');
+
+      shell.send({ acceleration: [firstId, 1000, 0.1, 0.2, 9.8] });
+      expect(first).toHaveBeenCalledWith({
+        x: 0.1,
+        y: 0.2,
+        z: 9.8,
+        timestamp: 1000,
+      });
+      expect(second).not.toHaveBeenCalled();
+
+      subscription.unsubscribe();
+      await settle();
+      expect(shell.ids('acceleration')).toEqual([secondId]);
+      shell.send({
+        acceleration: [firstId, 1050, 0, 0, 9.8, secondId, 1050, 0, 0, 9.7],
+      });
+      expect(first).toHaveBeenCalledOnce();
+      expect(second).toHaveBeenCalledWith(expect.objectContaining({ z: 9.7 }));
+    });
+
+    it('emits rotation, orientation and heading as the watches do', async () => {
+      const shell = stubShell();
+      const { motion } = createMotion();
+      const rotation = vi.fn();
+      const orientation = vi.fn();
+      const heading = vi.fn();
+      motion.rotation().subscribe(rotation);
+      motion.orientation({ interval: 100 }).subscribe(orientation);
+      motion.heading({ interval: 200 }).subscribe(heading);
+      await settle();
+      expect(shell.watching('rotation')).toEqual([[expect.any(Number), 16]]);
+      expect(shell.watching('orientation')).toEqual([
+        [expect.any(Number), 100],
+      ]);
+      expect(shell.watching('heading')).toEqual([[expect.any(Number), 200]]);
+
+      shell.send({
+        rotation: [shell.ids('rotation')[0], 1000, 1, 2, 3],
+        orientation: [
+          shell.ids('orientation')[0],
+          1000,
+          ...matrixFromOrientation(0, 0, 0),
+        ],
+        heading: [shell.ids('heading')[0], 1000, 90, -1, 5],
+      });
+      expect(rotation).toHaveBeenCalledWith({
+        x: 1,
+        y: 2,
+        z: 3,
+        timestamp: 1000,
+      });
+      expect(orientation).toHaveBeenCalledWith(
+        expect.objectContaining({ beta: 0, gamma: 0, timestamp: 1000 }),
+      );
+      expect(heading).toHaveBeenCalledWith({
+        magneticHeading: 90,
+        trueHeading: null,
+        accuracy: 5,
+        timestamp: 1000,
+      });
+    });
+
+    it('keeps the interval it was asked for when the options change after', async () => {
+      const shell = stubShell();
+      const { motion } = createMotion();
+      const options = { interval: 80 };
+      const heading = motion.heading(options);
+      options.interval = 5;
+      heading.subscribe();
+      await settle();
+      expect(shell.watching('heading')).toEqual([[expect.any(Number), 80]]);
+    });
+
+    it('completes its subscribers when the app is destroyed, and completes a late one at once', async () => {
+      const shell = stubShell();
+      const { motion, injector } = createMotion();
+      const complete = vi.fn();
+      const orientation = motion.orientation();
+      orientation.subscribe({ complete });
+      await settle();
+
+      (injector as unknown as { destroy(): void }).destroy();
+      expect(complete).toHaveBeenCalledOnce();
+      await settle();
+      // Destroying told the shell; completing doesn't tell it again.
+      expect(shell.module.removeWatch).toHaveBeenCalledOnce();
+
+      const late = vi.fn();
+      orientation.subscribe({ complete: late });
+      motion.acceleration().subscribe({ complete: late });
+      expect(late).toHaveBeenCalledTimes(2);
       await settle();
       // Only the first subscription reached the shell.
       expect(shell.module.addWatch).toHaveBeenCalledOnce();
@@ -881,6 +995,28 @@ describe('LynxMotion', () => {
       expect(heading.mock.lastCall![0].magneticHeading).toBeCloseTo(60);
 
       stops.forEach((stop) => stop());
+      expect([...page.listeners.values()].every((set) => set.size === 0)).toBe(
+        true,
+      );
+    });
+
+    it("emits the page's samples to a subscription, and removes the page's listeners once it ends", () => {
+      const page = stubPage();
+      vi.spyOn(Date, 'now').mockReturnValue(1000);
+      const { motion } = createMotion();
+      const heading = vi.fn();
+      const subscription = motion.heading().subscribe(heading);
+
+      page.fire('deviceorientation', { webkitCompassHeading: 45 });
+      expect(heading).toHaveBeenCalledWith({
+        magneticHeading: 45,
+        trueHeading: null,
+        accuracy: null,
+        timestamp: 1000,
+      });
+      expect(page.module.addWatch).not.toHaveBeenCalled();
+
+      subscription.unsubscribe();
       expect([...page.listeners.values()].every((set) => set.size === 0)).toBe(
         true,
       );

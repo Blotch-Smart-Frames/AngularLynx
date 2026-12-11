@@ -63,7 +63,7 @@ export type LynxRotationRate = {
  * `alpha` counts from wherever the phone faced when the sensors started, not
  * from north, as a non-absolute `DeviceOrientationEvent`'s does: neither
  * shell uses the compass for it, so it doesn't swing near a magnet. Read
- * north from {@link LynxMotion.watchHeading}. The web preview is the
+ * north from {@link LynxMotion.heading}. The web preview is the
  * exception in a browser that sends only absolute orientation: there,
  * `alpha` counts from north.
  */
@@ -104,19 +104,33 @@ export type LynxMotionAvailability = {
   readonly heading: boolean;
 };
 
-/** How a `watch` method samples. */
-export type LynxMotionOptions = {
+/**
+ * How a sensor's `Observable` samples: what {@link LynxMotion.acceleration},
+ * {@link LynxMotion.rotation}, {@link LynxMotion.orientation} and
+ * {@link LynxMotion.heading} take.
+ */
+export type LynxMotionSampleOptions = {
   /**
    * The time between samples, in milliseconds: 16 (about 60 a second) unless
    * it's given, at least 5, and at most 2,147,483,647 (about 24 days), the
    * longest a timer waits. A target, not a guarantee: a sample up to a
    * quarter of it early (4 ms at most) still counts, for the sensor's jitter,
-   * and the shells send samples in batches, so a handler can run a few times
-   * in a row.
+   * and the shells send samples in batches, so a few can come in a row.
    * Every sample is work for the thread Angular runs on, so ask for no more
    * than the screen needs.
    */
   readonly interval?: number;
+};
+
+/**
+ * What a `watch` method takes besides the handler.
+ *
+ * @deprecated Subscribe to the sensor's `Observable` instead
+ * ({@link LynxMotion.acceleration} and the others), which takes
+ * {@link LynxMotionSampleOptions} and needs no injector: end the
+ * subscription with `takeUntilDestroyed()`.
+ */
+export type LynxMotionOptions = LynxMotionSampleOptions & {
   /**
    * The injector whose destruction stops the watch, when it's called outside
    * an injection context.
@@ -185,7 +199,10 @@ const STRIDES: Record<Sensor, number> = {
  */
 let nextId = 1;
 
-/** One `watch` call's handler and how often it wants samples. */
+/**
+ * One watch's handler and how often it wants samples: a subscription to a
+ * sensor's `Observable`, or a `watch` call.
+ */
 type Watcher<T> = {
   /** Its id in the shells' module and the samples they tag for it. */
   readonly id: number;
@@ -325,17 +342,18 @@ const monotonic = (): number =>
  *
  * @usageNotes
  * ```typescript
- * import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+ * import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+ * import { map } from 'rxjs';
  *
  * export class Level {
  *   readonly #motion = inject(LynxMotion);
- *   readonly tilt = signal(0);
+ *   // Samples while the component is there, and stops with it.
+ *   readonly tilt = toSignal(
+ *     this.#motion.orientation({ interval: 50 }).pipe(map(({ gamma }) => gamma)),
+ *     { initialValue: 0 },
+ *   );
  *
  *   constructor() {
- *     // Stops when the component is destroyed.
- *     this.#motion.watchOrientation({ interval: 50 }, ({ gamma }) =>
- *       this.tilt.set(gamma),
- *     );
  *     this.#motion.shakes
  *       .pipe(takeUntilDestroyed())
  *       .subscribe(() => this.undo());
@@ -394,8 +412,11 @@ export class LynxMotion {
   #web?: { remove(): void };
   /** The app is gone, so nothing may start a sensor again. */
   #destroyed = false;
-  /** The subscriptions to {@link shakes}, which complete with the app. */
-  readonly #shakeSubscribers = new Set<Subscriber<void>>();
+  /**
+   * The subscriptions to {@link shakes} and the sensors' Observables, which
+   * complete with the app.
+   */
+  readonly #subscribers = new Set<Subscriber<any>>();
 
   /**
    * Emits each time the person shakes the phone. The shells hear shakes
@@ -413,12 +434,12 @@ export class LynxMotion {
       subscriber.complete();
       return;
     }
-    this.#shakeSubscribers.add(subscriber);
+    this.#subscribers.add(subscriber);
     // A function of its own for each subscription, so the same observer
     // subscribed twice hears each shake twice, until both end.
     const remove = this.#addShake(() => subscriber.next());
     return () => {
-      this.#shakeSubscribers.delete(subscriber);
+      this.#subscribers.delete(subscriber);
       remove();
     };
   });
@@ -459,8 +480,54 @@ export class LynxMotion {
             // Without a background thread nothing was added.
           });
       }
-      completeSubscribers(this.#shakeSubscribers, this.#errorHandler);
+      completeSubscribers(this.#subscribers, this.#errorHandler);
     });
+  }
+
+  /**
+   * Emits the acceleration the phone measures, gravity included, about every
+   * `interval` milliseconds. The accelerometer starts with the first
+   * subscription and stops once none is left; each subscription is spaced by
+   * its own interval, and gets only samples measured after it started.
+   *
+   * It never errors, and completes when the app is destroyed. End the
+   * subscription with `takeUntilDestroyed()`, or read it with `toSignal()`,
+   * as for any `Observable`.
+   */
+  acceleration(
+    options?: LynxMotionSampleOptions,
+  ): Observable<LynxAcceleration> {
+    return this.#samples('acceleration', options);
+  }
+
+  /**
+   * Emits how fast the phone turns around each axis, about every `interval`
+   * milliseconds, from the gyroscope, while something is subscribed: as
+   * {@link acceleration}.
+   */
+  rotation(options?: LynxMotionSampleOptions): Observable<LynxRotationRate> {
+    return this.#samples('rotation', options);
+  }
+
+  /**
+   * Emits which way the phone faces (`alpha`, `beta`, `gamma`), about every
+   * `interval` milliseconds, while something is subscribed: as
+   * {@link acceleration}.
+   */
+  orientation(options?: LynxMotionSampleOptions): Observable<LynxOrientation> {
+    return this.#samples('orientation', options);
+  }
+
+  /**
+   * Emits where the top of the phone points, from the compass, about every
+   * `interval` milliseconds, while something is subscribed: as
+   * {@link acceleration}. iOS reports a heading as it changes by a degree or
+   * more, so a phone held still may be quiet: a reading that came too soon
+   * after the last one still arrives, an interval after it, when nothing
+   * follows it.
+   */
+  heading(options?: LynxMotionSampleOptions): Observable<LynxHeading> {
+    return this.#samples('heading', options);
   }
 
   /**
@@ -468,8 +535,15 @@ export class LynxMotion {
    * included, about every `interval` milliseconds, until the function it
    * returns is called or the component or service it was called from is
    * destroyed.
+   *
+   * @deprecated Subscribe to {@link acceleration} instead, and end the
+   * subscription with `takeUntilDestroyed()`, as for any `Observable`.
    */
   watchAcceleration(handler: (sample: LynxAcceleration) => void): () => void;
+  /**
+   * @deprecated Subscribe to {@link acceleration} instead, and end the
+   * subscription with `takeUntilDestroyed()`, as for any `Observable`.
+   */
   watchAcceleration(
     options: LynxMotionOptions,
     handler: (sample: LynxAcceleration) => void,
@@ -482,8 +556,15 @@ export class LynxMotion {
    * Calls `handler` with how fast the phone turns around each axis, about
    * every `interval` milliseconds, until the function it returns is called
    * or the caller is destroyed.
+   *
+   * @deprecated Subscribe to {@link rotation} instead, and end the
+   * subscription with `takeUntilDestroyed()`, as for any `Observable`.
    */
   watchRotation(handler: (sample: LynxRotationRate) => void): () => void;
+  /**
+   * @deprecated Subscribe to {@link rotation} instead, and end the
+   * subscription with `takeUntilDestroyed()`, as for any `Observable`.
+   */
   watchRotation(
     options: LynxMotionOptions,
     handler: (sample: LynxRotationRate) => void,
@@ -496,8 +577,15 @@ export class LynxMotion {
    * Calls `handler` with which way the phone faces (`alpha`, `beta`,
    * `gamma`), about every `interval` milliseconds, until the function it
    * returns is called or the caller is destroyed.
+   *
+   * @deprecated Subscribe to {@link orientation} instead, and end the
+   * subscription with `takeUntilDestroyed()`, as for any `Observable`.
    */
   watchOrientation(handler: (sample: LynxOrientation) => void): () => void;
+  /**
+   * @deprecated Subscribe to {@link orientation} instead, and end the
+   * subscription with `takeUntilDestroyed()`, as for any `Observable`.
+   */
   watchOrientation(
     options: LynxMotionOptions,
     handler: (sample: LynxOrientation) => void,
@@ -509,12 +597,16 @@ export class LynxMotion {
   /**
    * Calls `handler` with where the top of the phone points, from the
    * compass, about every `interval` milliseconds, until the function it
-   * returns is called or the caller is destroyed. iOS reports a heading as
-   * it changes by a degree or more, so a phone held still may be quiet: a
-   * reading that came too soon after the last one still arrives, an
-   * interval after it, when nothing follows it.
+   * returns is called or the caller is destroyed.
+   *
+   * @deprecated Subscribe to {@link heading} instead, and end the
+   * subscription with `takeUntilDestroyed()`, as for any `Observable`.
    */
   watchHeading(handler: (sample: LynxHeading) => void): () => void;
+  /**
+   * @deprecated Subscribe to {@link heading} instead, and end the
+   * subscription with `takeUntilDestroyed()`, as for any `Observable`.
+   */
   watchHeading(
     options: LynxMotionOptions,
     handler: (sample: LynxHeading) => void,
@@ -603,18 +695,59 @@ export class LynxMotion {
     }
   }
 
+  /**
+   * A sensor's samples, as an `Observable` that starts a watch of its own for
+   * each subscription and stops it when the subscription ends. The interval
+   * is read now, so changing the options object later changes nothing.
+   */
+  #samples<S extends keyof Samples>(
+    sensor: S,
+    options: LynxMotionSampleOptions | undefined,
+  ): Observable<Samples[S]> {
+    const interval = options?.interval;
+    return new Observable<Samples[S]>((subscriber) => {
+      if (this.#destroyed) {
+        subscriber.complete();
+        return;
+      }
+      this.#subscribers.add(subscriber);
+      const remove = this.#addWatch(sensor, interval, (sample) =>
+        subscriber.next(sample),
+      );
+      return () => {
+        this.#subscribers.delete(subscriber);
+        remove();
+      };
+    });
+  }
+
   #watch<S extends keyof Samples>(
     sensor: S,
     options: LynxMotionOptions,
+    handler: (sample: Samples[S]) => void,
+  ): () => void {
+    let remove: (() => void) | undefined;
+    // Tied to its injector first: one already destroyed throws, and leaves
+    // no watch behind to be called.
+    const untie = this.#tieToDestroy(options.injector, () => remove?.());
+    remove = this.#addWatch(sensor, options.interval, handler);
+    return untie;
+  }
+
+  /**
+   * Starts a watch of `sensor` with `handler`. Returns a function that stops
+   * it, which does nothing the second time.
+   */
+  #addWatch<S extends keyof Samples>(
+    sensor: S,
+    requested: number | undefined,
     handler: (sample: Samples[S]) => void,
   ): () => void {
     const interval = Math.min(
       MAX_INTERVAL,
       Math.max(
         MIN_INTERVAL,
-        Number.isFinite(options.interval)
-          ? (options.interval as number)
-          : DEFAULT_INTERVAL,
+        Number.isFinite(requested) ? (requested as number) : DEFAULT_INTERVAL,
       ),
     );
     const watcher: Watcher<Samples[S]> = {
@@ -625,18 +758,15 @@ export class LynxMotion {
       last: -Infinity,
     };
     const watchers = this.#watchers[sensor] as Set<Watcher<Samples[S]>>;
-    // Tied to its injector first: one already destroyed throws, and leaves
-    // no watch behind to be called.
-    const remove = this.#tieToDestroy(options.injector, () => {
-      watchers.delete(watcher);
-      this.#byId.delete(watcher.id);
-      this.#release(watcher);
-      this.#removed(watcher.id);
-    });
     watchers.add(watcher);
     this.#byId.set(watcher.id, watcher);
     this.#added(watcher.id, sensor, interval);
-    return remove;
+    return () => {
+      if (!watchers.delete(watcher)) return;
+      this.#byId.delete(watcher.id);
+      this.#release(watcher);
+      this.#removed(watcher.id);
+    };
   }
 
   /**

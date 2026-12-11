@@ -343,6 +343,47 @@ describe('LynxDocument', () => {
       expect(el.tagName).toBe('text');
     });
 
+    // The plain tags' short path (issue #444) makes what the general one
+    // does: one element in the page, wrapped and tagged.
+    it.each([
+      ['view', () => globalThis.__CreateView],
+      ['text', () => globalThis.__CreateText],
+      ['image', () => globalThis.__CreateImage],
+    ] as const)(
+      'makes a <%s> with one call in the page, tagged with it',
+      (tag, create) => {
+        const pageId = __GetElementUniqueID(doc.page!.element);
+
+        const el = doc.createElement(tag) as LynxElement;
+
+        expect(asMock(create())).toHaveBeenCalledTimes(1);
+        expect(asMock(create())).toHaveBeenCalledWith(pageId);
+        expect(asMock(globalThis.__CreateElement)).not.toHaveBeenCalled();
+        expect(el).toBeInstanceOf(LynxElement);
+        expect(el.tagName).toBe(tag);
+        expect(el.element).toBe(asMock(create()).mock.results[0]!.value);
+      },
+    );
+
+    // A component whose selector is a Lynx tag's own name, registered as
+    // another element, is that element rather than the tag.
+    it('creates the element a plain tag is registered as', () => {
+      @Component({ selector: 'image', template: '' })
+      class DocTestImageHost {}
+      registerHostElement(DocTestImageHost, 'view');
+      try {
+        const el = doc.createElement('image') as LynxElement;
+
+        expect(asMock(globalThis.__CreateView)).toHaveBeenCalled();
+        expect(asMock(globalThis.__CreateImage)).not.toHaveBeenCalled();
+        expect(el.tagName).toBe('view');
+      } finally {
+        // The registry is the module's: an <image> is an image again for
+        // the tests after this one.
+        registerHostElement(DocTestImageHost, 'image');
+      }
+    });
+
     it('creates a raw-text element using the value parameter', () => {
       doc.createElement('raw-text', 'hello');
       expect(asMock(globalThis.__CreateRawText)).toHaveBeenCalledWith('hello');

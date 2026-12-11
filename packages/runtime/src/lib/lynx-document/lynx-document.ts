@@ -22,7 +22,13 @@ import { LynxVideoElement } from '../canvas/video-element';
 import { canvasElementFor } from './canvas-element-factory';
 import { hostElementOf } from './host-elements';
 import { INLINE_FLOW_TAGS, WEB_TEXT_TAGS } from './web-tags';
-import { createCommentElement, createPageElement } from './element-creators';
+import {
+  createCommentElement,
+  createImageElement,
+  createPageElement,
+  createTextElement,
+  createViewElement,
+} from './element-creators';
 import { listElementFor } from './optional-elements';
 import type { ElementRef } from '../types/lynx';
 import type { LynxDocumentBase } from './types';
@@ -125,6 +131,31 @@ export class LynxDocument implements LynxDocumentBase {
     // built by RouterOutlet during navigation) still gets flushed — see
     // scheduleSettleFlush(). A no-op during normal in-cycle rendering.
     scheduleSettleFlushForNewElement();
+    // A `<view>`, `<text>` or `<image>` written as itself, which is most of
+    // what a screen makes (each row of a `@for`, say), skips the dozen tag
+    // checks below, none of which takes it: it's one `__Create*` call and a
+    // LynxElement. On PrimJS, which interprets every one of those checks and
+    // calls, that and #rulesUnread's took 4-5% off screens of 15,000 views
+    // or texts under `node --jitless` (benchmarks/harness/node-mount.mjs,
+    // issue #444). A
+    // component registered as one of them (registerHostElement) maps the
+    // name to another tag, so it isn't `name` any more and takes the rest.
+    if (tag === name) {
+      const plain =
+        tag === 'view'
+          ? createViewElement(this.#pageId)
+          : tag === 'text'
+            ? createTextElement(this.#pageId)
+            : tag === 'image'
+              ? createImageElement(this.#pageId)
+              : null;
+      if (plain !== null) {
+        const el = new LynxElement(plain);
+        el.markNew();
+        el.tagName = tag;
+        return el;
+      }
+    }
     // 'list' returns a LynxListElement (a virtual-tree wrapper, not a raw ref)
     // and 'page' returns the singleton root — both are special and are never
     // recreated, so they are handled here rather than via the shared raw-ref

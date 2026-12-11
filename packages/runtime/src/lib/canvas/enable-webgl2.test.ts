@@ -7,7 +7,7 @@ import type { ElementRef } from '../types/lynx';
 import { LynxCanvasElement } from './canvas-element';
 import { setWebGL2ContextFactory } from './canvas-surface';
 import {
-  installCanvasGlobals,
+  installCanvasInstanceClasses,
   LynxWebGL2RenderingContextGlobal,
 } from './dom-globals';
 import { WEBGL2_CONSTANTS as GL } from './webgl-constants';
@@ -59,7 +59,7 @@ describe('ɵenableWebGL2', () => {
   it('makes the context an instance of the WebGL2RenderingContext global, which it gives the constants', () => {
     const { canvas } = canvasWithBridge();
     const target: Record<string, any> = {};
-    installCanvasGlobals(target);
+    installCanvasInstanceClasses(target);
     ɵenableWebGL2();
     const gl = canvas.getContext('webgl2');
     expect(gl instanceof target['WebGL2RenderingContext']).toBe(true);
@@ -74,7 +74,7 @@ describe('ɵenableWebGL2', () => {
   it('makes the objects the context hands out instances of the WebGL object globals', () => {
     const { canvas } = canvasWithBridge();
     const target: Record<string, any> = {};
-    installCanvasGlobals(target);
+    installCanvasInstanceClasses(target);
     ɵenableWebGL2();
     const gl = canvas.getContext('webgl2') as LynxWebGL2RenderingContext;
     const program = gl.createProgram();

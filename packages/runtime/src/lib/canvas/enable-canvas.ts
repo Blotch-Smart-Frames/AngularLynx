@@ -19,9 +19,11 @@ import { getWebGLBridge } from './webgl-bridge';
  *
  * They're here rather than with the canvas globals every app installs before
  * anything else (dom-globals.ts): there they'd bring the canvas, its surface,
- * the image decoder and the shell's bridges into every app. The ones every
- * app keeps, which only tell an object apart (`HTMLCanvasElement`,
- * `WebGL2RenderingContext` and the like), stay there.
+ * the image decoder and the shell's bridges into every app. The ones that
+ * only tell an object apart (`HTMLCanvasElement`, `WebGL2RenderingContext`
+ * and the like) are there too, installed by name with
+ * `ɵenableCanvasGlobals()` (enable-canvas-globals.ts), since they bring none
+ * of that with them.
  *
  * In the web preview the browser has all of them, so only its canvas APIs
  * change: they take a template's `<video>` or `<canvas>` as an image (see

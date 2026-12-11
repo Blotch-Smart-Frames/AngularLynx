@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ElementRef } from '../types/lynx';
 import { canvasSourceOf } from './canvas-source';
-import { installCanvasGlobals } from './dom-globals';
+import { installCanvasInstanceClasses } from './dom-globals';
 import { createImageBitmap } from './image';
 import { createFakeWebGLBridge } from '../testing/fake-webgl-bridge';
 import { LynxVideoElement } from './video-element';
@@ -90,7 +90,7 @@ describe('LynxVideoElement', () => {
 
   it('is an HTMLVideoElement, and not an HTMLCanvasElement', () => {
     const target: Record<string, any> = {};
-    installCanvasGlobals(target);
+    installCanvasInstanceClasses(target);
     const video = new LynxVideoElement({} as ElementRef);
     expect(video instanceof target['HTMLVideoElement']).toBe(true);
     expect(video instanceof target['HTMLCanvasElement']).toBe(false);

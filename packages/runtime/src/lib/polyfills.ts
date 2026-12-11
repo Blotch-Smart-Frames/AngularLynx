@@ -248,8 +248,11 @@ if (
 }
 
 // What three.js and angular-three need of the browser to draw in a <canvas>
-// (canvas/dom-globals.ts): performance.now(), images, ResizeObserver and the
-// like. Last, since it adds to the `document` and `window` stand-ins above.
+// (canvas/dom-globals.ts): performance.now(), getComputedStyle() and the
+// like. The ones only some apps name, such as ResizeObserver and
+// HTMLCanvasElement, come with enable functions the build calls where a
+// module names them. Last, since it adds to the `document` and `window`
+// stand-ins above.
 // The main thread only: Angular, and the scene, run there.
 if (typeof __MAIN_THREAD__ !== 'undefined' && __MAIN_THREAD__) {
   // A template's elements are `instanceof Element`, which Angular's @defer

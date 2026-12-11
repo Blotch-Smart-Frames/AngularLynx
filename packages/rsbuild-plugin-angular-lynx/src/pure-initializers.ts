@@ -15,9 +15,15 @@ const CROSS_THREAD_NAMES =
   /\b(?:backgroundFn|createMainThreadRef|MainThreadRef)\b/;
 
 /**
- * Wraps each top-level variable's initializer in a pure IIFE, for the
- * background layer's copy of AngularLynx's own packages, so a bundler can drop
- * the variables nothing uses.
+ * Wraps each top-level variable's initializer in a pure IIFE, for both
+ * layers' copies of AngularLynx's own packages, so a bundler can drop the
+ * variables nothing uses.
+ *
+ * The main thread runs the part of the runtime an app uses, and kept the
+ * values of the rest with what they reach: image.ts's
+ * `new FinalizationRegistry(releaseImage)` kept the WebGL bridge in every
+ * app, and the canvas's other finalizers and id prefixes stayed as
+ * statements once their classes had gone (#707).
  *
  * The background thread runs none of the runtime but its bridges (see
  * background-entry.ts), so nearly all of its module-level values go unused

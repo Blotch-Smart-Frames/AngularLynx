@@ -3,6 +3,7 @@ import {
   applyBackgroundMinify,
   BACKGROUND_COMPRESS_PASSES,
   BACKGROUND_SCRIPT,
+  MAIN_THREAD_COMPRESS_PASSES,
 } from './background-minify';
 
 class SwcJsMinimizerRspackPlugin {}
@@ -80,15 +81,25 @@ describe('applyBackgroundMinify', () => {
     expect(run({}).order).toBe('post');
   });
 
-  it("takes the background scripts from rsbuild's minimizer", () => {
+  it("takes the background scripts from rsbuild's minimizer, and gives it more passes for the rest", () => {
     const options = {
       minimizerOptions: { mangle: true, compress: { pure_getters: true } },
     };
     const { registered } = run({ js: [options] });
 
     expect(registered.get('js')?.args).toEqual([
-      { ...options, exclude: [BACKGROUND_SCRIPT] },
+      {
+        minimizerOptions: {
+          mangle: true,
+          compress: { pure_getters: true, passes: MAIN_THREAD_COMPRESS_PASSES },
+        },
+        exclude: [BACKGROUND_SCRIPT],
+      },
     ]);
+    // Fewer than the background scripts', which hold more to drop.
+    expect(MAIN_THREAD_COMPRESS_PASSES).toBeLessThan(
+      BACKGROUND_COMPRESS_PASSES,
+    );
   });
 
   it('gives them a copy of it with more passes', () => {
@@ -120,26 +131,41 @@ describe('applyBackgroundMinify', () => {
   });
 
   it.each([
-    ['no options', undefined, { passes: BACKGROUND_COMPRESS_PASSES }],
+    [
+      'no options',
+      undefined,
+      { passes: MAIN_THREAD_COMPRESS_PASSES },
+      { passes: BACKGROUND_COMPRESS_PASSES },
+    ],
     [
       'compression on',
       [{ minimizerOptions: { compress: true } }],
+      { passes: MAIN_THREAD_COMPRESS_PASSES },
       { passes: BACKGROUND_COMPRESS_PASSES },
     ],
     [
       'more passes of its own',
       [{ minimizerOptions: { compress: { passes: 20 } } }],
       { passes: 20 },
+      { passes: 20 },
     ],
-    ['compression off', [{ minimizerOptions: { compress: false } }], false],
+    [
+      'compression off',
+      [{ minimizerOptions: { compress: false } }],
+      false,
+      false,
+    ],
   ])(
     "follows the minimizer's compression with %s",
-    (_label, args, compress) => {
+    (_label, args, compress, backgroundCompress) => {
       const { registered } = run({ js: args });
 
+      expect(optionsOf(registered, 'js').minimizerOptions.compress).toEqual(
+        compress,
+      );
       expect(
         optionsOf(registered, 'js-background').minimizerOptions.compress,
-      ).toEqual(compress);
+      ).toEqual(backgroundCompress);
     },
   );
 

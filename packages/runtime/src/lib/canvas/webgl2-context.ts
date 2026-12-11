@@ -431,7 +431,7 @@ export class LynxWebGL2RenderingContext {
 
   /**
    * What makes the context `instanceof WebGL2RenderingContext`, the global
-   * `installCanvasGlobals` puts in place on iOS and Android (see
+   * `installCanvasInstanceClasses` puts in place on iOS and Android (see
    * webgl2-brand.ts). A getter on the prototype, so it's part of the class
    * rather than a statement the module runs.
    */

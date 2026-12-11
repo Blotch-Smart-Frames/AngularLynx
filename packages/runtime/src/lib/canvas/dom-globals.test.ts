@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { installCanvasGlobals } from './dom-globals';
+import {
+  installCanvasGlobals,
+  installCanvasInstanceClasses,
+  installResizeObserver,
+} from './dom-globals';
+import {
+  ɵenableCanvasGlobals,
+  ɵenableResizeObserver,
+} from './enable-canvas-globals';
 import { LynxCanvasRenderingContext2D } from './canvas-2d-context';
 import { LynxDetachedCanvas, LynxOffscreenCanvas } from './detached-canvas';
 import { CANVAS_SOURCE } from './canvas-source';
@@ -65,6 +73,16 @@ describe('installCanvasGlobals', () => {
       'CanvasPattern',
       'TextMetrics',
       'Path2D',
+      // The classes WebGL libraries check against, and ResizeObserver, come
+      // where a module names them (installCanvasInstanceClasses,
+      // installResizeObserver).
+      'ProgressEvent',
+      'HTMLCanvasElement',
+      'HTMLVideoElement',
+      'WebGL2RenderingContext',
+      'WebGLRenderingContext',
+      ...WEBGL_OBJECT_NAMES,
+      'ResizeObserver',
     ]) {
       expect(target[name], name).toBeUndefined();
     }
@@ -73,6 +91,7 @@ describe('installCanvasGlobals', () => {
   it('makes a template’s elements HTMLElements, and canvases HTMLCanvasElements', () => {
     const target: Record<string, any> = {};
     installCanvasGlobals(target);
+    installCanvasInstanceClasses(target);
     expect(element() instanceof target['HTMLElement']).toBe(true);
     expect({} instanceof target['HTMLElement']).toBe(false);
     expect(null instanceof target['HTMLElement']).toBe(false);
@@ -109,7 +128,7 @@ describe('installCanvasGlobals', () => {
 
   it('makes a WebGL2 context a WebGL2RenderingContext, and nothing a WebGLRenderingContext', () => {
     const target: Record<string, any> = {};
-    installCanvasGlobals(target);
+    installCanvasInstanceClasses(target);
     // The runtime's context, as the global tells one apart: by its mark.
     const context = { [WEBGL2_CONTEXT]: true };
     expect(context instanceof target['WebGL2RenderingContext']).toBe(true);
@@ -136,7 +155,7 @@ describe('installCanvasGlobals', () => {
 
   it('makes each WebGL object an instance of its interface’s global, and of no other', () => {
     const target: Record<string, any> = {};
-    installCanvasGlobals(target);
+    installCanvasInstanceClasses(target);
     for (const name of WEBGL_OBJECT_NAMES) {
       const Global = target[name];
       // twgl.js asks `typeof WebGLTexture !== 'undefined'` before its check.
@@ -160,7 +179,7 @@ describe('installCanvasGlobals', () => {
 
   it('fires progress events', () => {
     const target: Record<string, any> = {};
-    installCanvasGlobals(target);
+    installCanvasInstanceClasses(target);
     const event = new target['ProgressEvent']('progress', {
       lengthComputable: true,
       loaded: 5,
@@ -240,6 +259,8 @@ describe('installCanvasGlobals', () => {
       WebGLTexture,
     };
     installCanvasGlobals(target);
+    installCanvasInstanceClasses(target);
+    installResizeObserver(target);
     expect(target['performance']).toBe(own);
     expect(target['WebGL2RenderingContext']).toBe(WebGL2RenderingContext);
     expect(target['WebGLRenderingContext']).toBe(WebGLRenderingContext);
@@ -251,6 +272,7 @@ describe('installCanvasGlobals', () => {
     const resizeObserver = target['ResizeObserver'];
     const getComputedStyle = target['getComputedStyle'];
     installCanvasGlobals(target);
+    installResizeObserver(target);
     expect(target['ResizeObserver']).toBe(resizeObserver);
     expect(target['getComputedStyle']).toBe(getComputedStyle);
   });
@@ -289,7 +311,7 @@ describe('getComputedStyle', () => {
 describe('ResizeObserver on Lynx', () => {
   const install = () => {
     const target: Record<string, any> = {};
-    installCanvasGlobals(target);
+    installResizeObserver(target);
     return target['ResizeObserver'];
   };
 
@@ -362,7 +384,7 @@ describe('ResizeObserver on the web', () => {
     const target: Record<string, any> = {
       ResizeObserver: BrowserResizeObserver,
     };
-    installCanvasGlobals(target);
+    installResizeObserver(target);
     const callback = vi.fn();
     const observer = new target['ResizeObserver'](callback);
     const lynxElement = element();
@@ -414,6 +436,7 @@ describe('the canvas APIs on the web', () => {
     // what they took before, they still do.
     const target: Record<string, any> = {};
     installCanvasGlobals(target);
+    installCanvasInstanceClasses(target);
     const detached = new LynxDetachedCanvas();
     expect(element()).toBeInstanceOf(target['HTMLElement']);
     expect(detached).toBeInstanceOf(target['HTMLElement']);
@@ -421,5 +444,37 @@ describe('the canvas APIs on the web', () => {
     expect({ [CANVAS_SOURCE]: {}, tagName: 'video' }).toBeInstanceOf(
       target['HTMLVideoElement'],
     );
+  });
+});
+
+describe('ɵenableCanvasGlobals and ɵenableResizeObserver', () => {
+  it('install their globals on the main thread, once', () => {
+    const names = [
+      'ProgressEvent',
+      'HTMLCanvasElement',
+      'HTMLVideoElement',
+      'WebGL2RenderingContext',
+      'WebGLRenderingContext',
+      ...WEBGL_OBJECT_NAMES,
+      'ResizeObserver',
+    ];
+    for (const name of names) vi.stubGlobal(name, undefined);
+    ɵenableCanvasGlobals();
+    ɵenableResizeObserver();
+    const installed = names.map(
+      (name) => (globalThis as Record<string, unknown>)[name],
+    );
+    for (const [i, value] of installed.entries()) {
+      expect(typeof value, names[i]).toBe('function');
+    }
+    expect({ [WEBGL2_CONTEXT]: true }).toBeInstanceOf(
+      (globalThis as Record<string, any>)['WebGL2RenderingContext'],
+    );
+    // Called again, as each module that names one calls it: nothing changes.
+    ɵenableCanvasGlobals();
+    ɵenableResizeObserver();
+    expect(
+      names.map((name) => (globalThis as Record<string, unknown>)[name]),
+    ).toEqual(installed);
   });
 });

@@ -104,15 +104,17 @@ export const appleSignInButton = (
 
 /**
  * The `<video>` wrapper for a native video element, or null without its
- * code: then the document makes a plain element, which plays but can't be
- * read as an image, and says so once.
+ * code: then the document makes a plain element, which plays but which iOS's
+ * and Android's canvases can't read as an image, and says so once.
  */
 export const videoElementFor = (element: ElementRef): LynxElement | null => {
   if (videoElementFactory) return videoElementFactory(element);
   warnLeftOut(
     'video',
     'ɵenableVideo',
-    "it plays, but a canvas can't draw it and it has no videoWidth, videoHeight or readyState",
+    // The web preview's canvas reads any template element's DOM element
+    // (web-image-sources.ts), so only iOS's and Android's can't draw it.
+    "it plays, but it has no videoWidth, videoHeight or readyState, and a canvas on iOS or Android can't draw it",
   );
   return null;
 };

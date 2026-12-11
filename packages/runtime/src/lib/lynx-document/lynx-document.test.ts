@@ -659,7 +659,9 @@ describe('LynxDocument', () => {
         doc.createElement('video');
         expect(warn).toHaveBeenCalledTimes(1);
         expect(warn.mock.calls[0]![0]).toContain('ɵenableVideo()');
-        expect(warn.mock.calls[0]![0]).toContain("a canvas can't draw it");
+        expect(warn.mock.calls[0]![0]).toContain(
+          "a canvas on iOS or Android can't draw it",
+        );
       } finally {
         warn.mockRestore();
         ɵenableVideo();

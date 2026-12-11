@@ -900,6 +900,49 @@ describe("a new row's insert before the anchors (issue #1012)", () => {
     });
   });
 
+  it('puts in an inline text tag after a row as any insert does', () => {
+    // A <span> is as new as any row, and only what it is (see #unusual)
+    // keeps it off the row's path (see #appendRow), which leaves out the
+    // checks of its flow and text styles that the general insert makes.
+    row('row1');
+    const span = element('text', 'span');
+    span.markWebText(true);
+
+    parent.insertBefore(span, forAnchor);
+    LynxElement.commitPendingFlow();
+    endCycle();
+
+    expect(native(parent)).toEqual([
+      'row1',
+      'span',
+      'for-anchor',
+      'case-anchor',
+    ]);
+    expect(span.parentNode()).toBe(parent);
+    expect(span.nextSibling()).toBe(forAnchor);
+  });
+
+  it("puts in a row that's had a static block on the row's path", () => {
+    // Its #unusual stays set once the block is gone (see removeChildren),
+    // and the row's path then reads each field it stands for, all at their
+    // start again.
+    row('row1');
+    const row2 = element('view', 'row2');
+    row2.setStaticBlock({} as never, '', false);
+    row2.removeChildren();
+
+    parent.insertBefore(row2, forAnchor);
+
+    expect(calls).toEqual(['append row1', 'append row2']);
+    endCycle();
+    expect(native(parent)).toEqual([
+      'row1',
+      'row2',
+      'for-anchor',
+      'case-anchor',
+    ]);
+  });
+
   it('regroups the loose text beside the rows at the end of the cycle', () => {
     row('row1');
     parent.insertBefore(LynxElement.rawText('note'), forAnchor);

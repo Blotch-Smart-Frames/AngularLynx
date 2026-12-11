@@ -1601,6 +1601,25 @@ export class LynxElement implements BaseLynxElement {
   #paintingDead = false;
 
   /**
+   * Set once any of the fields that keep an element off the paths for a
+   * plain new one (see #rulesUnread and #appendRow) has been given a value
+   * other than its start: #folded, #inlineFlow, #webText,
+   * #passesTextStyles, #passedSizeSeen, #quoteMarks, #holdsQuote,
+   * #staticBlock, #destroyed, #paintingDead and #hasFlow. Never cleared, as
+   * it says only that they may have one, and those checks then read each.
+   * Every new element asks them, three times, and nearly every one has them
+   * all at their start, where they're read from the prototype (see
+   * setPrototypeDefaults): on PrimJS each such read looks the name up in the
+   * element and again in the prototype, so the checks were a dozen of those
+   * for every check of every element, and this is one. With it and
+   * #pendingClasses as a list, a screen of 15,000 views mounted about 6%
+   * faster on the iOS Simulator (issue #444). A write that gives one of them
+   * a value other than its start sets this too, which unusual.test.ts
+   * checks.
+   */
+  #unusual = false;
+
+  /**
    * Elements whose removal has been requested but not yet committed to the
    * native tree. Angular performs a MOVE as detach-then-reinsert: it calls
    * renderer.removeChild(el) immediately followed — in the SAME synchronous
@@ -1687,8 +1706,18 @@ export class LynxElement implements BaseLynxElement {
    * so the calls between flushes drew nothing. Only on iOS and Android (see
    * #nativeClasses). Keyed by the wrapper, never a native ref (see
    * #pendingRemovals).
+   *
+   * A list rather than a set: an element waits while its #nativeClasses is
+   * a string, which #deferClasses checks before adding it, and which every
+   * write of its classes clears. So nothing takes it out of the list: one
+   * written before the end stays, and commitPendingClasses passes over it
+   * (#writeDeferredClasses does nothing for it), as it does over the second
+   * entry of one deferred again after such a write, once the first has
+   * written it. Every new element is added, and on PrimJS a push costs less
+   * than a set's add and delete, which hash it, and a loop less than
+   * forEach's call back into JavaScript for each one (issue #444).
    */
-  static #pendingClasses = new Set<LynxElement>();
+  static #pendingClasses: LynxElement[] = [];
 
   /**
    * Elements whose loose text and inline tags may need regrouping (see
@@ -2149,7 +2178,10 @@ export class LynxElement implements BaseLynxElement {
       // #markPaintingDead), which marked only the wrappers there were. Its
       // rebuild then makes this element anew, rather than putting back the
       // dead one (see #recreateSubtree).
-      if (this.#paintingDead) el.#paintingDead = true;
+      if (this.#paintingDead) {
+        el.#paintingDead = true;
+        el.#unusual = true;
+      }
       if (step.tag === 'raw-text') {
         el.setInitialText(step.text);
       } else if (step.folded) {
@@ -2400,6 +2432,7 @@ export class LynxElement implements BaseLynxElement {
    */
   #fold(child: LynxElement): void {
     child.#folded = true;
+    child.#unusual = true;
     const shown = trimTextEdges(child.#rawText ?? '');
     child.#text = shown;
     // A <text> with no children has no `text` to clear: an unfold or a
@@ -2496,6 +2529,7 @@ export class LynxElement implements BaseLynxElement {
     // The page is the app's root and is never removed (see remove()).
     if (this.isRootPageElement) return;
     this.#destroyed = true;
+    this.#unusual = true;
     LynxElement.#pendingReleases.add(this);
     // A view destroyed outside change detection (a detached route view the
     // reuse strategy drops) has no end() to commit it.
@@ -2695,6 +2729,7 @@ export class LynxElement implements BaseLynxElement {
    */
   setStaticBlock(block: StaticBlock, scope: string, build = true): void {
     this.#staticBlock = { block, scope };
+    this.#unusual = true;
     if (labelsInUse) LynxElement.#readChanged(this);
     // The root's own creation asked for the flush that sends them (see
     // LynxDocument.createElement).
@@ -3029,9 +3064,8 @@ export class LynxElement implements BaseLynxElement {
     } else {
       // The whole string replaces whatever native has, what waited for the
       // end of the cycle included.
-      if (typeof this.#nativeClasses === 'string') {
-        LynxElement.#pendingClasses.delete(this);
-      }
+      // Left in #pendingClasses if it waits there, which passes over it now
+      // that #nativeClasses isn't a string.
       __SetClasses(this.element, classes);
       this.#nativeClasses = plain;
     }
@@ -3857,13 +3891,15 @@ export class LynxElement implements BaseLynxElement {
       // #setClassAttribute), and on PrimJS the call costs more than the read.
       this.#jsParent === undefined &&
       this.#children === null &&
-      !this.#webText &&
-      !this.#passesTextStyles &&
-      this.#passedSizeSeen === undefined &&
-      !this.#hasFlow &&
-      this.#quoteMarks === null &&
-      this.#staticBlock === null &&
-      this.tagName !== 'list'
+      this.tagName !== 'list' &&
+      // Read one by one only once one may be set (see #unusual).
+      (!this.#unusual ||
+        (!this.#webText &&
+          !this.#passesTextStyles &&
+          this.#passedSizeSeen === undefined &&
+          !this.#hasFlow &&
+          this.#quoteMarks === null &&
+          this.#staticBlock === null))
     );
   }
 
@@ -4246,6 +4282,7 @@ export class LynxElement implements BaseLynxElement {
     ) {
       const kind = parent.#passedSize();
       parent.#passedSizeSeen = kind;
+      parent.#unusual = true;
       if (kind !== PassedSize.None) return kind === PassedSize.Relative;
     }
     return false;
@@ -4281,6 +4318,7 @@ export class LynxElement implements BaseLynxElement {
     const kind = this.#passedSize();
     if (kind === this.#passedSizeSeen) return;
     this.#passedSizeSeen = kind;
+    this.#unusual = true;
     this.#outerSizeChanged();
   }
 
@@ -4502,6 +4540,7 @@ export class LynxElement implements BaseLynxElement {
   markWebText(inline: boolean): void {
     this.#webText = true;
     this.#inlineFlow = inline;
+    this.#unusual = true;
     LynxElement.#pendingInheritance.add(this);
   }
 
@@ -4527,6 +4566,7 @@ export class LynxElement implements BaseLynxElement {
     open.#jsParent = this;
     close.#jsParent = this;
     this.#quoteMarks = [open, close];
+    this.#unusual = true;
     if (!existing) {
       __AppendElement(this.element, open.element);
       __AppendElement(this.element, close.element);
@@ -4711,6 +4751,7 @@ export class LynxElement implements BaseLynxElement {
   #holdQuote(): void {
     if (this.#holdsQuote) return;
     this.#holdsQuote = true;
+    this.#unusual = true;
     const parent = this.#quoteParent();
     if (parent) parent.#holdQuote();
   }
@@ -4832,6 +4873,7 @@ export class LynxElement implements BaseLynxElement {
     this.tagName = 'text';
     this.#anonymous = true;
     this.#webText = true;
+    this.#unusual = true;
   }
 
   /**
@@ -5029,16 +5071,18 @@ export class LynxElement implements BaseLynxElement {
       tag === 'raw-text' ||
       tag === 'list' ||
       newChild === this ||
-      newChild.#folded ||
-      newChild.#inlineFlow ||
-      newChild.#webText ||
-      newChild.#passesTextStyles ||
-      newChild.#passedSizeSeen !== undefined ||
-      newChild.#quoteMarks !== null ||
-      newChild.#holdsQuote ||
-      newChild.#staticBlock !== null ||
-      newChild.#destroyed ||
-      newChild.#paintingDead
+      // Read one by one only once one may be set (see #unusual).
+      (newChild.#unusual &&
+        (newChild.#folded ||
+          newChild.#inlineFlow ||
+          newChild.#webText ||
+          newChild.#passesTextStyles ||
+          newChild.#passedSizeSeen !== undefined ||
+          newChild.#quoteMarks !== null ||
+          newChild.#holdsQuote ||
+          newChild.#staticBlock !== null ||
+          newChild.#destroyed ||
+          newChild.#paintingDead))
     ) {
       return false;
     }
@@ -5532,6 +5576,7 @@ export class LynxElement implements BaseLynxElement {
   #passTextStyles(): void {
     if (this.#passesTextStyles) return;
     this.#passesTextStyles = true;
+    this.#unusual = true;
     // An anonymous <text> passes on its parent's, as it takes them: it has
     // no rules of its own (see #applyInheritance). A rule for every <text>
     // in a <view>, such as the theme's `view > text`, still matches it, and
@@ -5702,7 +5747,10 @@ export class LynxElement implements BaseLynxElement {
       return;
     }
     this.#attach(child, refChild);
-    if (child.#flows()) this.#hasFlow = true;
+    if (child.#flows()) {
+      this.#hasFlow = true;
+      this.#unusual = true;
+    }
     if (this.#hasFlow) LynxElement.#pendingFlow.add(this);
   }
 
@@ -5732,6 +5780,7 @@ export class LynxElement implements BaseLynxElement {
     text.tagName = 'text';
     text.#anonymous = true;
     text.#webText = true;
+    text.#unusual = true;
     text.addClass(ANONYMOUS_TEXT_CLASS);
     text.#applyInheritance();
     return text;
@@ -5835,9 +5884,11 @@ export class LynxElement implements BaseLynxElement {
     // member has left by now.
     for (const unused of children.slice(at)) {
       unused.#destroyed = true;
+      unused.#unusual = true;
       unused.#doRemove();
     }
     this.#hasFlow = nodes.some((node) => node.#flows());
+    if (this.#hasFlow) this.#unusual = true;
   }
 
   /**
@@ -6250,7 +6301,7 @@ export class LynxElement implements BaseLynxElement {
   #deferClasses(native: string): void {
     if (typeof this.#nativeClasses === 'string') return;
     this.#nativeClasses = native;
-    LynxElement.#pendingClasses.add(this);
+    LynxElement.#pendingClasses.push(this);
   }
 
   /**
@@ -6262,7 +6313,7 @@ export class LynxElement implements BaseLynxElement {
   #writeDeferredClasses(classes = this.#classes): void {
     const native = this.#nativeClasses;
     if (typeof native !== 'string') return;
-    LynxElement.#pendingClasses.delete(this);
+    // Left in #pendingClasses, which passes over it now (see there).
     this.#nativeClasses = true;
     if (native !== classes) __SetClasses(this.element, classes);
   }
@@ -6284,13 +6335,15 @@ export class LynxElement implements BaseLynxElement {
     LynxElement.#tailInserts.clear();
     noteFlush();
     const pending = LynxElement.#pendingClasses;
-    if (pending.size === 0) return;
-    // Straight from the set, which each write takes its element out of (see
-    // #writeDeferredClasses), as forEach allows: a copy made with a spread
-    // made an iterator result for each element, an object of PrimJS's heap
-    // for every row of a screen built in one cycle (issue #1012).
-    pending.forEach((el) => el.#writeDeferredClasses());
-    pending.clear();
+    if (pending.length === 0) return;
+    // A new list for any added while these are written (none are now), and
+    // an indexed loop: a `for…of` makes an iterator result for each element,
+    // an object of PrimJS's heap for every row of a screen built in one
+    // cycle (issue #1012).
+    LynxElement.#pendingClasses = [];
+    for (let i = 0; i < pending.length; i++) {
+      pending[i]!.#writeDeferredClasses();
+    }
   }
 
   /**
@@ -6947,6 +7000,7 @@ export class LynxElement implements BaseLynxElement {
   #release(): void {
     this.#destroyed = false;
     this.#paintingDead = true;
+    this.#unusual = true;
     // A destroyed field takes the keyboard with it. A list's item leaves
     // through the list (removeVirtualChild), never reaching
     // #markPaintingDead, so this is where its fields let go.
@@ -7072,6 +7126,7 @@ export class LynxElement implements BaseLynxElement {
       LynxElement.#deadListItems.add(this);
     }
     this.#paintingDead = true;
+    this.#unusual = true;
     // A field removed while it has the keyboard takes the keyboard with it.
     keyboardFieldRemoved(this);
     for (const child of this.#children ?? NO_CHILDREN) {

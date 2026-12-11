@@ -355,6 +355,32 @@ describe('class changes during change detection', () => {
     ]);
   });
 
+  it('write once at the end what waits again after a write at once', () => {
+    // Waits, goes to native at once with a name it has already, which
+    // leaves native's list apart from the string until a whole one replaces
+    // it, then waits again: the element is listed twice for the end of the
+    // cycle (see #pendingClasses), which writes it once.
+    const el = view();
+    cycle(() => {
+      el.addClass('a');
+      el.addClass('a');
+      el.setAttribute('class', 'b');
+      el.addClass('c');
+      expect(callsOn(el)).toEqual([
+        ['set', fake(el).id, 'a'],
+        ['add', fake(el).id, 'a'],
+        ['set', fake(el).id, 'b'],
+      ]);
+    });
+
+    expect(callsOn(el)).toEqual([
+      ['set', fake(el).id, 'a'],
+      ['add', fake(el).id, 'a'],
+      ['set', fake(el).id, 'b'],
+      ['set', fake(el).id, 'b c'],
+    ]);
+  });
+
   it("give a new element its scope class and static class in one write, as each of a component's elements is", () => {
     // EmulatedLynxRenderer.createElement, then Angular's static `class`.
     const els = [view(), view(), view()];

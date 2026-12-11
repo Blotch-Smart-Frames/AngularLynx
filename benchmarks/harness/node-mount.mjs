@@ -60,7 +60,7 @@
 //                     context (default 5)
 //   --quickjs [qjs]   time the mounts in QuickJS rather than in Node: in the
 //                     qjs given (2025-04-26 or later), or else in bellard's
-//                     QuickJS at the commit QUICKJS_COMMIT names, which the
+//                     QuickJS at the commit quickjs-build.mjs names, which the
 //                     first run fetches and builds into harness/.quickjs
 //                     (git-ignored; it needs git, make and a C compiler)
 //   --profile [file]  then profile one more mount of the last script, in
@@ -72,19 +72,15 @@
 //                     what it samples: its milliseconds are larger than the
 //                     timed runs'
 //   --top <n>         how many of the runtime's functions to list (default 25)
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { Session } from 'node:inspector';
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { mountGlobals } from './mount-fakes.mjs';
+import { summarize } from './profile-summary.mjs';
+import { builtQuickJS, shown } from './quickjs-build.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_SCRIPT = path.join(
@@ -92,14 +88,6 @@ const DEFAULT_SCRIPT = path.join(
   '../apps/angular-lynx/dist/.lynx/main/main-thread.js',
 );
 
-// The QuickJS that --quickjs builds when it isn't given a qjs: bellard's, at
-// one commit, so that each machine times with the same interpreter. A newer
-// QuickJS can change the times, but not between the two scripts of one
-// comparison, which both run in the same one.
-const QUICKJS_REPO = 'https://github.com/bellard/quickjs';
-const QUICKJS_COMMIT = '1febd3c32a91a246a452428b33020a4a5ebc2c21';
-// Git-ignored (harness/.gitignore).
-const QUICKJS_DIR = path.join(HERE, '.quickjs');
 // The fake Lynx both engines mount against, which the profile leaves out of
 // the runtime's functions.
 const MOUNT_FAKES = fileURLToPath(
@@ -108,15 +96,6 @@ const MOUNT_FAKES = fileURLToPath(
 // What each qjs process runs: one mount, and a line with its result.
 const QUICKJS_DRIVER = path.join(HERE, 'quickjs-mount.mjs');
 const QUICKJS_RESULT = 'quickjs-mount ';
-
-/**
- * A path as the output gives it: from the working directory when it's under
- * it, and in full when it isn't.
- */
-const shown = (file) => {
-  const relative = path.relative(process.cwd(), file);
-  return relative.startsWith('..') ? file : relative;
-};
 
 const parseArgs = (argv) => {
   const options = {
@@ -187,36 +166,6 @@ const mountInNode = (source, filename, { onStart, onEnd } = {}) =>
   });
 
 /**
- * The qjs that --quickjs runs when it isn't given one: QUICKJS_COMMIT of
- * bellard/quickjs, fetched and built into QUICKJS_DIR the first time, which
- * takes a few seconds (`make qjs`, with a C compiler and make).
- */
-const builtQuickJS = () => {
-  const qjs = path.join(QUICKJS_DIR, 'qjs');
-  const git = (...args) =>
-    execFileSync('git', ['-C', QUICKJS_DIR, ...args], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'inherit'],
-    }).trim();
-  if (existsSync(qjs) && git('rev-parse', 'HEAD') === QUICKJS_COMMIT) {
-    return qjs;
-  }
-  console.error(
-    `Building QuickJS ${QUICKJS_COMMIT.slice(0, 7)} into ${shown(QUICKJS_DIR)}`,
-  );
-  rmSync(QUICKJS_DIR, { recursive: true, force: true });
-  mkdirSync(QUICKJS_DIR);
-  git('init', '--quiet');
-  git('fetch', '--quiet', '--depth', '1', QUICKJS_REPO, QUICKJS_COMMIT);
-  git('checkout', '--quiet', 'FETCH_HEAD');
-  execFileSync('make', ['qjs'], {
-    cwd: QUICKJS_DIR,
-    stdio: ['ignore', 'ignore', 'inherit'],
-  });
-  return qjs;
-};
-
-/**
  * One mount in QuickJS, in a qjs process of its own: resolves with its time
  * and native calls, as mountInNode() does.
  *
@@ -255,118 +204,6 @@ const mountInQuickJS = (qjs, file) =>
       },
     );
   });
-
-/**
- * Which package a line of the bundle is in, from its module comments.
- */
-const moduleOfLines = (source) => {
-  const owners = [];
-  let current = '(app)';
-  const lines = source.split('\n');
-  for (const line of lines) {
-    const concatenated = line.match(/CONCATENATED MODULE: (\S+)/);
-    if (concatenated) current = concatenated[1];
-    else if (/^"[A-Za-z0-9_$]+"\(/.test(line)) current = '(module)';
-    owners.push(current);
-  }
-  return owners;
-};
-
-const packageOf = (module) => {
-  const match = module.match(/node_modules\/((?:@[^/]+\/)?[^/]+)/);
-  if (match) return match[1];
-  return module.startsWith('./src') ? '(app)' : module;
-};
-
-/**
- * Adds up a CPU profile: each package's self time, and each runtime
- * function's total time (calls below it included, the fake native calls
- * left out), as the issue's tables give them.
- */
-const summarize = (profile, file, owners, top) => {
-  const nodes = new Map(profile.nodes.map((node) => [node.id, node]));
-  const parents = new Map();
-  for (const node of profile.nodes) {
-    for (const child of node.children ?? []) parents.set(child, node.id);
-  }
-  const intervals = new Map();
-  for (let i = 0; i < profile.samples.length; i++) {
-    const id = profile.samples[i];
-    intervals.set(id, (intervals.get(id) ?? 0) + (profile.timeDeltas[i] ?? 0));
-  }
-  const where = (node) => {
-    const { url, lineNumber, functionName } = node.callFrame;
-    if (!url.endsWith(path.basename(file)))
-      return { pkg: '(harness)', name: functionName };
-    const module = owners[lineNumber] ?? '(unknown)';
-    return {
-      pkg: packageOf(module),
-      name: `${functionName || '(anonymous)'}:${lineNumber + 1}`,
-    };
-  };
-  // The harness's own files: this one, and mount-fakes.mjs, where the fake
-  // element functions and the wrapper that counts their calls are.
-  const harness = [
-    path.basename(fileURLToPath(import.meta.url)),
-    path.basename(MOUNT_FAKES),
-  ];
-  const script = path.basename(file);
-  /**
-   * Whether a sample is in a fake element function, or the wrapper that
-   * counts its calls: walking up from where it was taken, a frame of the
-   * harness's comes before any of the script's. Frames of the harness's
-   * further up, such as the one that calls renderPage(), are the script's
-   * callers, and leave its samples counted.
-   */
-  const insideFake = (id) => {
-    for (let at = id; at !== undefined; at = parents.get(at)) {
-      const { url } = nodes.get(at).callFrame;
-      if (url.endsWith(script)) return false;
-      if (harness.some((name) => url.endsWith(name))) return true;
-    }
-    return false;
-  };
-  const selfByPackage = new Map();
-  const totalByFunction = new Map();
-  let all = 0;
-  for (const [id, micros] of intervals) {
-    all += micros;
-    const node = nodes.get(id);
-    const own = where(node);
-    selfByPackage.set(own.pkg, (selfByPackage.get(own.pkg) ?? 0) + micros);
-    // A sample in one of the fake element functions (defined in this file)
-    // counts for no function's total: the runtime function that called it
-    // would otherwise be charged the fake's time, which a phone spends in
-    // Lynx's native code instead.
-    if (insideFake(id)) continue;
-    // Each function on the stack once, for its total.
-    const seen = new Set();
-    for (let at = id; at !== undefined; at = parents.get(at)) {
-      const frame = where(nodes.get(at));
-      const key = `${frame.pkg} ${frame.name}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      totalByFunction.set(key, (totalByFunction.get(key) ?? 0) + micros);
-    }
-  }
-  const ms = (micros) => (micros / 1000).toFixed(1).padStart(8);
-  console.log(`\nSelf time by package (of ${ms(all).trim()} ms sampled):`);
-  for (const [pkg, micros] of [...selfByPackage].sort((a, b) => b[1] - a[1])) {
-    console.log(
-      `${ms(micros)} ms  ${((micros / all) * 100).toFixed(1).padStart(5)}%  ${pkg}`,
-    );
-  }
-  console.log(`\nThe runtime's heaviest functions, calls below included:`);
-  const runtime = [...totalByFunction]
-    .filter(([key]) => key.startsWith('@blotch/angular-lynx '))
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, top);
-  for (const [key, micros] of runtime) {
-    console.log(
-      `${ms(micros)} ms  ${key.slice('@blotch/angular-lynx '.length)}`,
-    );
-  }
-};
 
 // The screen's calls to the background thread (the shell's module through
 // NativeModules, a fetch) have no thread to go to here, and reject: they're
@@ -452,5 +289,8 @@ if (options.profile !== null) {
   );
   session.disconnect();
   if (options.profile) writeFileSync(options.profile, JSON.stringify(profile));
-  summarize(profile, script.file, moduleOfLines(script.source), options.top);
+  summarize(profile, script.file, script.source, options.top, [
+    fileURLToPath(import.meta.url),
+    MOUNT_FAKES,
+  ]);
 }

@@ -44,6 +44,37 @@ The example switches between these two and `<list recycle>` (below), and counts 
 
 Measured on the iOS Simulator (Lynx Explorer 4.1, iPhone 18 Pro, iOS 27.0), `examples/element-list`'s 1,000 rows: `<list recycle>` built 12 rows at launch and 14 after two swipes, as `*lynxListFor` did, and `@for` in a plain `<list>` 1,000.
 
+## A scrolled row's JavaScript, without a device: no runtime cut left that shows (2026-12-11, #856)
+
+With the class fields assigned (next section), #856's gap was still there, and the Simulator can't measure what's left to try: it records no CPU counters, and its instructions per swipe spread by over 15% from swipe to swipe. So `benchmarks/harness/node-scroll.mjs` scrolls the Pokédex's main-thread script with no device, in QuickJS (PrimJS's base) to time it and in Node under `--jitless` to profile it, as `node-mount.mjs` does for a mount (see `benchmarks/README.md`). Its fake native list asks for the row coming on screen, then lets go of the one that left it, so binding ahead finds a pooled view, as for 35 of 38 rows on the Simulator (#901). Its fake background thread answers each request from the fixture data in a task of its own, and a finger lands on a row every 16 rows. It times 280 rows and 256 requests, the JavaScript alone: the flushes, layout and drawing are native work it leaves out. Two runs of one build agree within about 1.5% in QuickJS (8 runs each: −0.7% on the median, +1.5% on the fastest).
+
+**Where a row's JavaScript goes**, master `c648b9a4`, in QuickJS (231–233 µs a row; 219 µs with no touches):
+
+| Per row                                                                       | µs    | Share |
+| ----------------------------------------------------------------------------- | ----- | ----- |
+| Binding it (the timer's check ahead, and componentAtIndex's append and flush) | ~130  | ~55%  |
+| Its detail response through `HttpClient`, with its microtasks (~64 µs each)   | 57–60 | ~25%  |
+| Angular's ticks: after each bind, each response and each touch                | ~40   | ~17%  |
+| The touches' events                                                           | 5–6   | ~2%   |
+
+The bind is about what a build without binding ahead puts in componentAtIndex (132 µs a row). That build is 3–4% faster in all: binding ahead costs its own timer and a flush of the whole tree, and saves the list's layout from waiting (#888). A touch's two ticks cost about 200 µs together, as the listener marks every view above the row dirty, and the list's view then refreshes every row it holds.
+
+A profile of the scroll under `--jitless` puts 53% of the script's time in `@angular/core`, 31% in the runtime, 7% in the app, 7% in RxJS and 1.5% in `@angular/common`. The runtime's part is spread over its paths: the largest totals under the bind are `end()` (8% of the scroll, most of it committing removals: the row's dropped dots) and the relay's `respond()` (12%), then componentAtIndex's append and flush (5%), and no other function of its own has 4%.
+
+**What was left to try**, each taken out of master's built script and timed against it in QuickJS, 6 runs each, alternating:
+
+| Taken out                                                                                                | Median | Fastest |
+| -------------------------------------------------------------------------------------------------------- | ------ | ------- |
+| Settling the native-id registry (the walk up and the `WeakRef` for each element made inside a list item) | −36%\* | +0.3%   |
+| Sorting removals outermost first                                                                         | +1.8%  | +0.3%   |
+| Pooled rows' views in change detection (detached while pooled, as CDK's `cdkVirtualFor` caches views)    | −2.1%  | −1.1%   |
+
+\* Master's runs met a burst of load on the Mac (median 387 µs against 234 µs fastest); the fastest runs agree. An earlier batch gave +0.8% and −3.0%.
+
+Each is the most its path could save, since a change could only make it cheaper, and none shows past the harness's own spread. #946 found the same under `--jitless` for a bind alone. The ticks after a response are Angular's: `PendingTasks` forces a tick when a request's task ends (`PendingTaskRemoved`), on the web too, and the Pixel measured them at 1.8% of the engine thread's instructions (two sections down). The harness's responses arrive together and share a tick, so it shows less of them than a phone does.
+
+So the gap left is Angular's own work on the engine thread: checking each row as native asks for it, its `@for` of dots making and dropping views (#885), `HttpClient`'s RxJS chain for each response, and the ticks after them. ReactLynx runs React and its fetches on the background thread. A change to the runtime's paths can now be timed with `node-scroll.mjs` before it goes to a device.
+
 ## Angular's class fields assigned, not defined (2026-12-11, #856)
 
 The next section left one cut for later: SWC's ES2019 lowering defines every class field of Angular's packages through its `_define_property` helper, 64 calls a row in a scroll, most of them in `HttpClient`'s classes. The build now assigns them (`this.headers = v`), as it already did for AngularLynx's own packages.

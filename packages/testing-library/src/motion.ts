@@ -74,7 +74,8 @@ export type EmittedMotion = {
    * the last sample unless it's given (or `Date.now()`, if that's later), so
    * a watch whose `interval` is a second or less takes it at once. As on a
    * phone, a watch holds a sample stamped sooner than its interval after the
-   * last it got, and gets it `interval` milliseconds later, by the timers,
+   * last it got, less a quarter of the interval (4 ms at most) for jitter,
+   * and gets it `interval` milliseconds later, by the timers,
    * unless another sample comes first: give a slower watch timestamps at
    * least its interval apart, or advance the timers.
    */

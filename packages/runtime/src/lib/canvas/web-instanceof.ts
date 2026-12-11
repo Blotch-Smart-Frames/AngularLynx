@@ -9,7 +9,7 @@ import { WEBGL_OBJECT_NAMES } from './webgl2-brand';
  * a template's `<canvas>` is AngularLynx's element around the page's DOM
  * canvas, whose contexts, gradients and image data are the page's too. The
  * iframe has its own HTMLCanvasElement, CanvasRenderingContext2D and so on,
- * which `installCanvasGlobals` leaves in place, and an `instanceof` against
+ * which the runtime's globals leave in place, and an `instanceof` against
  * one of them walks only the iframe's prototypes. So `video instanceof
  * HTMLVideoElement` was false for a template's `<video>`, which three.js
  * sizes a VideoTexture by, and `ctx instanceof CanvasRenderingContext2D` for
@@ -19,8 +19,8 @@ import { WEBGL_OBJECT_NAMES } from './webgl2-brand';
 /**
  * The classes whose instances can come from the page: the element classes a
  * template's elements stand for, and what a page canvas's contexts return.
- * They're the ones `installCanvasGlobals` puts in place on Lynx, where the
- * runtime's recognize their instances. Those made only in the iframe
+ * They're the ones dom-globals.ts and the canvas put in place on Lynx, where
+ * the runtime's recognize their instances. Those made only in the iframe
  * (OffscreenCanvas, Path2D, ImageBitmap) are left alone.
  */
 const PAGE_CLASSES: readonly string[] = [
@@ -107,8 +107,8 @@ const acceptPageInstancesOf = (target: Realm, name: string): void => {
   }
   // What the class took before: the prototype walk for the browser's own
   // (Element's check, for HTMLElement, which asks it of HTMLElement), and the
-  // runtime's check where the realm had none and installCanvasGlobals put
-  // the runtime's class in. Either way it keeps taking all it took.
+  // runtime's check where the realm had none and dom-globals.ts put the
+  // runtime's class in. Either way it keeps taking all it took.
   const takes = Class[Symbol.hasInstance] as (
     this: unknown,
     value: unknown,

@@ -20,7 +20,7 @@ import {
 import { applyBudgets } from './budgets-plugin.js';
 import { styleIndexOf } from './style-index.js';
 import { applyFileReplacements } from './file-replacements.js';
-import { LAYERS } from './layers.js';
+import { isAngularLynxPackageModule, LAYERS } from './layers.js';
 import {
   resolveBackgroundTreeShaking,
   wrapsBackgroundInitializers,
@@ -957,14 +957,24 @@ export const applyAngularRules = async (
       // Then what the module asks for of the runtime's on-demand code: the
       // WebGL2 context, fetch, XMLHttpRequest, IntersectionObserver and the
       // body APIs (see on-demand.ts).
+      const privateMethodsDefined = transformPrivateMethods(
+        lowerOptionalChains(code, resourcePath),
+        resourcePath,
+        {
+          root: api.context.rootPath,
+        },
+      );
+      // AngularLynx's own packages get their module-level values made
+      // droppable here too (see pure-initializers.ts), after the private
+      // method pass, whose symbols it reads as pure. An app uses a part of
+      // the runtime, and the minifier kept the values of the rest, and what
+      // they reach: image.ts's FinalizationRegistry kept the WebGL bridge in
+      // hello-world (#707). Not the app's own files, which may do something
+      // on purpose in a declaration, as on the background thread by default.
       return enableAskedFor(
-        transformPrivateMethods(
-          lowerOptionalChains(code, resourcePath),
-          resourcePath,
-          {
-            root: api.context.rootPath,
-          },
-        ),
+        isAngularLynxPackageModule(resourcePath)
+          ? wrapPureInitializers(privateMethodsDefined, resourcePath)
+          : privateMethodsDefined,
         resourcePath,
       );
     }

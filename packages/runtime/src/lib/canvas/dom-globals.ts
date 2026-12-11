@@ -72,6 +72,15 @@ const createPerformance = (
  * take a Lynx element too, since a template's elements are LynxElements, not
  * DOM nodes.
  *
+ * Every app gets the ones here. Those only some apps name come with an
+ * enable function the build calls at the top of each main-thread module that
+ * names one (the build plugin's on-demand.ts), so the others leave them out
+ * of their main-thread script, which PrimJS reads whole as it loads it
+ * (#707): `ProgressEvent`, `HTMLCanvasElement`, `HTMLVideoElement` and the
+ * WebGL classes with `ɵenableCanvasGlobals()` (see
+ * installCanvasInstanceClasses), and `ResizeObserver` with
+ * `ɵenableResizeObserver()` (see installResizeObserver).
+ *
  * - `performance.now()`: three.js's Clock times frames with it, and apps
  *   profile with it. It reads the engine's clock, in fractions of a
  *   millisecond, as a browser's does (see `createPerformance()`).
@@ -82,52 +91,34 @@ const createPerformance = (
  *   one, so code that needs real randomness never gets a weak one
  *   (web-globals/random-values.ts).
  * - `self`: three.js's glTF loader reads `self.URL`.
- * - `ProgressEvent`: three.js's FileLoader fires one per chunk it reads.
  * - `HTMLElement`: a template's elements are instances of it, as a page's are
  *   of the browser's, for the `instanceof` checks angular-three and
  *   ngxtension make before using an element as one. angular-three takes its
  *   pointer listeners off the element its events connect to only if it's an
  *   `HTMLElement`, so with no instances they stayed on every canvas's host,
- *   holding its scene, after the canvas had gone.
- * - `HTMLCanvasElement`: a template's `<canvas>` and a canvas made with
- *   `document.createElement('canvas')` are instances of it.
- * - `HTMLVideoElement`: a template's `<video>` is an instance of it, as
- *   three.js checks before sizing a VideoTexture by its `videoWidth` and
- *   `videoHeight` (see video-element.ts).
+ *   holding its scene, after the canvas had gone. In every app, as
+ *   `@angular/core` names it too, so it would come anyway.
  * - The classes that make a canvas or an image (`document.createElement('canvas')`,
  *   `OffscreenCanvas`, `ImageData`, `Image`, `ImageBitmap`,
  *   `createImageBitmap()` and the rest) come with the canvas, in the apps
  *   with a module that can make one (enable-canvas.ts), and the 2D context's
  *   own classes (`CanvasRenderingContext2D`, `Path2D` and the rest) with the
- *   context (enable-canvas-2d.ts). Here they'd be in every app. The classes
- *   below only tell an object apart, by a mark it carries rather than by its
- *   class, so they don't bring the canvas with them.
- * - `WebGL2RenderingContext`: a canvas's `getContext('webgl2')` is an
- *   instance of it, as WebGL libraries check before making WebGL2-only calls,
- *   and `typeof WebGL2RenderingContext` is how they ask whether there's
- *   WebGL2 at all. `WebGLRenderingContext` is there too, so an `instanceof`
- *   against it answers rather than throwing, though nothing is an instance of
- *   it: Lynx has no WebGL1 context, and in a browser a WebGL2 context isn't
- *   one either.
- * - `WebGLBuffer`, `WebGLTexture`, `WebGLProgram` and WebGL2's other object
- *   classes (see webgl2-brand.ts): what the context's `createBuffer()`,
- *   `createTexture()`, `getUniformLocation()`, `getActiveUniform()` and the
- *   rest return is an instance of the one a browser's would be, as WebGL
- *   helper libraries check to tell an object from the options to make one.
+ *   context (enable-canvas-2d.ts). Here they'd be in every app.
  * - `devicePixelRatio`: from Lynx's SystemInfo, so a 3D scene renders at the
- *   screen's resolution.
+ *   screen's resolution. `@angular/core` names it too.
  * - `getComputedStyle()`: ngxtension's resize directive reads an element's
  *   overflow with it. Lynx has no computed styles on the main thread, so it
  *   answers with empty values, except for the animation and transition
  *   timings Angular's `animate.enter` and `animate.leave` read, which come
  *   from the build's index of the app's rules (see computedStyleOf). In the
  *   web preview, an element without a DOM node's own styles answers the
- *   same way.
- * - `ResizeObserver`: from each element's `layoutchange` (see layout.ts), as
- *   angular-three sizes its canvas by observing its host.
+ *   same way. In every app, since Angular reads it for every animation.
  * - In the web preview, a template's elements and the contexts its canvases
- *   make are `instanceof` the classes above, as on Lynx, though they're of
- *   the page and Angular runs in an iframe (see web-instanceof.ts).
+ *   make are `instanceof` the classes above and those of
+ *   installCanvasInstanceClasses(), as on Lynx, though they're of the page
+ *   and Angular runs in an iframe (see web-instanceof.ts). There the browser
+ *   has every class already, so this is where they're made to answer, in
+ *   every app; the native apps leave it out.
  */
 export const installCanvasGlobals = (target: Record<string, any>): void => {
   const install = (name: string, value: unknown): void => {
@@ -139,29 +130,13 @@ export const installCanvasGlobals = (target: Record<string, any>): void => {
   }
   install('crypto', { randomUUID });
   install('self', target);
-  install('ProgressEvent', LynxProgressEvent);
   install('HTMLElement', LynxHTMLElement);
-  install('HTMLCanvasElement', LynxHTMLCanvasElement);
-  install('HTMLVideoElement', LynxHTMLVideoElement);
-  install('WebGL2RenderingContext', LynxWebGL2RenderingContextGlobal);
-  install('WebGLRenderingContext', LynxWebGLRenderingContextGlobal);
-  for (const name of WEBGL_OBJECT_NAMES) {
-    if (typeof target[name] === 'undefined') {
-      target[name] = webGLObjectGlobal(name);
-    }
-  }
-  // The web preview's own classes, which the ones above leave in place. On
-  // Lynx, they're the runtime's, which read a template's element already.
+  // The web preview's own classes, which the ones here and in
+  // installCanvasInstanceClasses() leave in place. On Lynx, they're the
+  // runtime's, which read a template's element already.
   if (__WEB__) acceptPageInstances(target);
   if (typeof target['devicePixelRatio'] === 'undefined') {
     target['devicePixelRatio'] = pixelRatio();
-  }
-
-  const nativeResizeObserver = target['ResizeObserver'];
-  if (typeof nativeResizeObserver === 'undefined') {
-    target['ResizeObserver'] = LynxResizeObserver;
-  } else if (!nativeResizeObserver.forLynxElements) {
-    target['ResizeObserver'] = wrapResizeObserver(nativeResizeObserver);
   }
 
   const nativeGetComputedStyle = target['getComputedStyle'];
@@ -189,6 +164,74 @@ export const installCanvasGlobals = (target: Record<string, any>): void => {
     target['getComputedStyle'] = Object.assign(wrapped, {
       forLynxElements: true,
     });
+  }
+};
+
+/**
+ * The classes three.js and WebGL libraries tell an object apart by, where the
+ * target has none of its own. They only tell an object apart, by a mark it
+ * carries rather than by its class, so they don't bring the canvas with them.
+ * `ɵenableCanvasGlobals()` installs them, in the apps with a module that
+ * names one (see installCanvasGlobals):
+ *
+ * - `ProgressEvent`: three.js's FileLoader fires one per chunk it reads.
+ * - `HTMLCanvasElement`: a template's `<canvas>` and a canvas made with
+ *   `document.createElement('canvas')` are instances of it.
+ * - `HTMLVideoElement`: a template's `<video>` is an instance of it, as
+ *   three.js checks before sizing a VideoTexture by its `videoWidth` and
+ *   `videoHeight` (see video-element.ts).
+ * - `WebGL2RenderingContext`: a canvas's `getContext('webgl2')` is an
+ *   instance of it, as WebGL libraries check before making WebGL2-only calls,
+ *   and `typeof WebGL2RenderingContext` is how they ask whether there's
+ *   WebGL2 at all. `WebGLRenderingContext` is there too, so an `instanceof`
+ *   against it answers rather than throwing, though nothing is an instance of
+ *   it: Lynx has no WebGL1 context, and in a browser a WebGL2 context isn't
+ *   one either.
+ * - `WebGLBuffer`, `WebGLTexture`, `WebGLProgram` and WebGL2's other object
+ *   classes (see webgl2-brand.ts): what the context's `createBuffer()`,
+ *   `createTexture()`, `getUniformLocation()`, `getActiveUniform()` and the
+ *   rest return is an instance of the one a browser's would be, as WebGL
+ *   helper libraries check to tell an object from the options to make one.
+ *
+ * Each is asked for by its name, as an `instanceof` or a `typeof` needs it
+ * written out: a module that never names one can't tell the difference.
+ */
+export const installCanvasInstanceClasses = (
+  target: Record<string, any>,
+): void => {
+  const install = (name: string, value: unknown): void => {
+    if (typeof target[name] === 'undefined') target[name] = value;
+  };
+  install('ProgressEvent', LynxProgressEvent);
+  install('HTMLCanvasElement', LynxHTMLCanvasElement);
+  install('HTMLVideoElement', LynxHTMLVideoElement);
+  install('WebGL2RenderingContext', LynxWebGL2RenderingContextGlobal);
+  install('WebGLRenderingContext', LynxWebGLRenderingContextGlobal);
+  for (const name of WEBGL_OBJECT_NAMES) {
+    if (typeof target[name] === 'undefined') {
+      target[name] = webGLObjectGlobal(name);
+    }
+  }
+  // As installCanvasGlobals() does: where the web preview's realm lacked one
+  // of these, the runtime's takes the page's instances too. It wraps each
+  // class once, so the classes it wrapped before are left as they are.
+  if (__WEB__) acceptPageInstances(target);
+};
+
+/**
+ * `ResizeObserver`, which takes a Lynx element: from each element's
+ * `layoutchange` on Lynx (see layout.ts), as angular-three sizes its canvas
+ * by observing its host, and the browser's in the web preview, wrapped to
+ * take a template's element for its DOM element. `ɵenableResizeObserver()`
+ * installs it, in the apps with a module that names it (see
+ * installCanvasGlobals).
+ */
+export const installResizeObserver = (target: Record<string, any>): void => {
+  const nativeResizeObserver = target['ResizeObserver'];
+  if (typeof nativeResizeObserver === 'undefined') {
+    target['ResizeObserver'] = LynxResizeObserver;
+  } else if (!nativeResizeObserver.forLynxElements) {
+    target['ResizeObserver'] = wrapResizeObserver(nativeResizeObserver);
   }
 };
 
@@ -279,9 +322,9 @@ class LynxHTMLVideoElement {
 
 /**
  * The `WebGL2RenderingContext` global on iOS and Android (see
- * installCanvasGlobals). It recognizes the runtime's context by the mark it
- * carries, since the context's class is in the build only when something
- * names `'webgl2'` (see webgl2-brand.ts). `ɵenableWebGL2()` gives it the
+ * installCanvasInstanceClasses). It recognizes the runtime's context by the
+ * mark it carries, since the context's class is in the build only when
+ * something names `'webgl2'` (see webgl2-brand.ts). `ɵenableWebGL2()` gives it the
  * context's constants, as `WebGL2RenderingContext.FLOAT` is in a browser,
  * once there's a context to use them with: here they'd be in every app.
  */
@@ -304,7 +347,7 @@ export class LynxWebGL2RenderingContextGlobal {
 
 /**
  * The `WebGLRenderingContext` global on iOS and Android, which nothing is an
- * instance of (see installCanvasGlobals).
+ * instance of (see installCanvasInstanceClasses).
  */
 class LynxWebGLRenderingContextGlobal {
   constructor() {
@@ -318,7 +361,7 @@ class LynxWebGLRenderingContextGlobal {
 
 /**
  * The global for one of WebGL's object interfaces on iOS and Android, such
- * as `WebGLTexture` (see installCanvasGlobals). Like the
+ * as `WebGLTexture` (see installCanvasInstanceClasses). Like the
  * `WebGL2RenderingContext` global, it knows the runtime's objects by the mark
  * they carry, as their classes are in the build only with the context (see
  * webgl2-brand.ts). Named as a browser's is, so `WebGLTexture.name` reads as

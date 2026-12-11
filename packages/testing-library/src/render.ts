@@ -55,6 +55,7 @@ import {
   ɵenableAppleSignInButton,
   ɵenableCanvas,
   ɵenableCanvas2D,
+  ɵenableCanvasGlobals,
   ɵenableEventSource,
   ɵenableEventTarget,
   ɵenableFetch,
@@ -62,6 +63,7 @@ import {
   ɵenableIntersectionObserver,
   ɵenableList,
   ɵenableReadableStream,
+  ɵenableResizeObserver,
   ɵenableStructuredClone,
   ɵenableTextDecoder,
   ɵenableTextEncoder,
@@ -72,7 +74,9 @@ import { type BoundLynxQueries, type LynxQueries, queries } from './queries.js';
 
 // An app's build gives its main thread fetch, XMLHttpRequest, EventSource,
 // IntersectionObserver, TextEncoder, TextDecoder, ReadableStream, Blob, the
-// canvas and its 2D context, crypto.getRandomValues, structuredClone,
+// canvas and its 2D context, the classes WebGL libraries check against
+// (HTMLCanvasElement, WebGL2RenderingContext and the like), ResizeObserver,
+// crypto.getRandomValues, structuredClone,
 // EventTarget, <list> and the drawn <apple-sign-in-button> only where a
 // module names them (the build plugin's
 // on-demand.ts). Tests
@@ -91,6 +95,8 @@ import { type BoundLynxQueries, type LynxQueries, queries } from './queries.js';
 ɵenableBlob();
 ɵenableCanvas();
 ɵenableCanvas2D();
+ɵenableCanvasGlobals();
+ɵenableResizeObserver();
 ɵenableList();
 ɵenableAppleSignInButton();
 ɵenableGetRandomValues();

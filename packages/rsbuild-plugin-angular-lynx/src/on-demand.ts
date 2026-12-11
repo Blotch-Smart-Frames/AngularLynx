@@ -28,6 +28,28 @@ const LINE_TERMINATOR = /\r\n|[\n\r\u2028\u2029]/;
 export const WEBGL2 = /\bwebgl2\b/;
 
 /**
+ * WebGL2's object classes, which the runtime makes globals of with the other
+ * classes `ɵenableCanvasGlobals()` installs: its `WEBGL_OBJECT_NAMES`
+ * (canvas/webgl2-brand.ts), which a test keeps this the same as.
+ */
+export const WEBGL_OBJECT_NAMES: readonly string[] = [
+  'WebGLBuffer',
+  'WebGLFramebuffer',
+  'WebGLRenderbuffer',
+  'WebGLTexture',
+  'WebGLProgram',
+  'WebGLShader',
+  'WebGLUniformLocation',
+  'WebGLVertexArrayObject',
+  'WebGLQuery',
+  'WebGLSampler',
+  'WebGLSync',
+  'WebGLTransformFeedback',
+  'WebGLActiveInfo',
+  'WebGLShaderPrecisionFormat',
+];
+
+/**
  * The main thread's globals the runtime installs only for the apps that use
  * them, each by the enable function the build calls, and the names in a
  * module's code that ask for it (namedGlobals()). Lynx's main thread has none
@@ -65,6 +87,17 @@ export const WEBGL2 = /\bwebgl2\b/;
  *   `'img'` to `createElement()` or `createElementNS()`, as three.js's
  *   ImageLoader does: only there, since a template's `<img>` names `'img'`
  *   too, and draws as an `<image>`, with none of this.
+ * - The classes three.js and WebGL libraries tell an object apart by
+ *   (canvas/dom-globals.ts), each by name, as an `instanceof` or a `typeof`
+ *   of one must name it: `ProgressEvent`, `HTMLCanvasElement`,
+ *   `HTMLVideoElement`, `WebGL2RenderingContext`, `WebGLRenderingContext` and
+ *   WebGL2's object classes (`WebGLTexture` and the rest). Any of them asks
+ *   for all of them: they're about 2 kB together, and a library that checks
+ *   one checks the others. They don't bring the canvas: they only recognize
+ *   the runtime's objects by a mark they carry. No module of Angular's or
+ *   rxjs's names any of them.
+ * - `ResizeObserver` by name, as angular-three and ngxtension observe a
+ *   canvas's host with it. No module of Angular's names it.
  * - The 2D canvas context, with its classes as globals (#729), comes where a
  *   module asks for it as code does, with the string `'2d'`
  *   (`getContext('2d')`): unlike WEBGL2, not the bare word, which hashes,
@@ -116,6 +149,18 @@ const GLOBALS: readonly {
     strings: ['canvas', 'bitmaprenderer'],
     createElement: ['img', 'canvas'],
   },
+  {
+    enable: 'ɵenableCanvasGlobals',
+    names: [
+      'ProgressEvent',
+      'HTMLCanvasElement',
+      'HTMLVideoElement',
+      'WebGL2RenderingContext',
+      'WebGLRenderingContext',
+      ...WEBGL_OBJECT_NAMES,
+    ],
+  },
+  { enable: 'ɵenableResizeObserver', names: ['ResizeObserver'] },
   {
     enable: 'ɵenableCanvas2D',
     strings: ['2d'],
@@ -449,7 +494,8 @@ const globalsAskedFor = (code: string, filename: string): string[] => {
  * PrimJS reads a script's whole bytecode as it loads it, so every app paid in
  * memory for the code, whether it ran or not: the WebGL2 context (about
  * 37 kB of a minified main-thread script, #707), the canvas and its image
- * classes (about 25 kB, #707), the 2D context (#729), the
+ * classes (about 25 kB, #707), the classes WebGL libraries check against and
+ * `ResizeObserver` (#707), the 2D context (#729), the
  * relayed `fetch` and
  * `XMLHttpRequest`, `IntersectionObserver` (#719), and `TextEncoder`,
  * `TextDecoder`, `ReadableStream` and `Blob` (#760). The runtime keeps each

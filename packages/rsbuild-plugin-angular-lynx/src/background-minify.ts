@@ -10,11 +10,20 @@ export const BACKGROUND_SCRIPT = /(?:^|\/)background-thread\.js$/;
  */
 export const BACKGROUND_COMPRESS_PASSES = 10;
 
+/**
+ * How many times the minifier goes over every other script: each entry's
+ * main-thread script, its lazy bundles' and the web build's, where rsbuild
+ * leaves SWC's default. Five reached the smallest main-thread script for
+ * hello-world, 2.3 kB under the default, and more made no difference (#707).
+ * The minifier takes a few hundredths of a second more for it.
+ */
+export const MAIN_THREAD_COMPRESS_PASSES = 5;
+
 type MinimizerOptions = SwcJsMinimizerRspackPluginOptions;
 
 /**
  * Minifies each background script with more compress passes than the rest
- * of the build.
+ * of the build, and the rest with more than rsbuild's.
  *
  * The background thread runs only the runtime's bridges, so nearly all of
  * the runtime the bundle holds goes unused there (see pure-initializers.ts and
@@ -26,11 +35,17 @@ type MinimizerOptions = SwcJsMinimizerRspackPluginOptions;
  * and went in the same pass, and with it the canvas surface and both
  * rendering contexts, about 100 kB of hello-world's background script. Each
  * pass takes off another layer of those, and ten took hello-world's from
- * 198 kB to 92 kB. The main-thread script uses most of what it holds, so it
- * keeps rsbuild's options and its build time.
+ * 198 kB to 92 kB.
  *
- * Each of rsbuild's JavaScript minimizers is left to the other files, and a
- * copy of it with the passes takes the background scripts.
+ * The main-thread script uses more of what it holds, but not all: an app uses
+ * a part of the runtime, and one pass of the minifier left declarations of
+ * the rest for the next, such as the canvas's finalizers, and with them the
+ * WebGL bridge (#707). So it gets more passes too
+ * ({@link MAIN_THREAD_COMPRESS_PASSES}), though fewer: it holds less to drop.
+ *
+ * Each of rsbuild's JavaScript minimizers is left to the other files, with
+ * the main thread's passes, and a copy of it with the background's takes the
+ * background scripts.
  *
  * @param api - The plugin API.
  */
@@ -64,29 +79,35 @@ export const applyBackgroundMinify = (api: RsbuildPluginAPI): void => {
         }
         minimizer.tap(() => [
           {
-            ...options,
+            ...withPasses(options, MAIN_THREAD_COMPRESS_PASSES),
             exclude: [...listOf(options.exclude), BACKGROUND_SCRIPT],
           },
         ]);
         chain.optimization
           .minimizer(`${id}-background`)
-          .use(rspack.SwcJsMinimizerRspackPlugin, [withPasses(options)]);
+          .use(rspack.SwcJsMinimizerRspackPlugin, [
+            {
+              ...withPasses(options, BACKGROUND_COMPRESS_PASSES),
+              test: BACKGROUND_SCRIPT,
+            },
+          ]);
       }
     },
   });
 };
 
 /**
- * The minimizer's options for the background scripts: the same, for only
- * those files, with {@link BACKGROUND_COMPRESS_PASSES} unless they ask for
- * more.
+ * The minimizer's options with at least `minimum` compress passes, or the
+ * passes they ask for if more.
  */
-const withPasses = (options: MinimizerOptions): MinimizerOptions => {
+const withPasses = (
+  options: MinimizerOptions,
+  minimum: number,
+): MinimizerOptions => {
   const compress = options.minimizerOptions?.compress;
   const passes = (typeof compress === 'object' && compress.passes) || 0;
   return {
     ...options,
-    test: BACKGROUND_SCRIPT,
     minimizerOptions: {
       ...options.minimizerOptions,
       // `false` turns compression off, and passes with it.
@@ -95,7 +116,7 @@ const withPasses = (options: MinimizerOptions): MinimizerOptions => {
           ? false
           : {
               ...(typeof compress === 'object' ? compress : {}),
-              passes: Math.max(BACKGROUND_COMPRESS_PASSES, passes),
+              passes: Math.max(minimum, passes),
             },
     },
   };

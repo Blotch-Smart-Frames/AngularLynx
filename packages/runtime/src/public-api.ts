@@ -246,6 +246,14 @@ export { ɵenableCanvas } from './lib/canvas/enable-canvas';
 export { ɵenableWebGL2 } from './lib/canvas/enable-webgl2';
 // Called by the build plugin in each module that asks for a 2D context.
 export { ɵenableCanvas2D } from './lib/canvas/enable-canvas-2d';
+// Called by the build plugin in each main-thread module that names
+// HTMLCanvasElement, HTMLVideoElement, ProgressEvent or a WebGL class, or
+// ResizeObserver, so apps that check against none of them leave them out of
+// their bundle.
+export {
+  ɵenableCanvasGlobals,
+  ɵenableResizeObserver,
+} from './lib/canvas/enable-canvas-globals';
 // Called by the build plugin in each main-thread module that names fetch,
 // XMLHttpRequest, EventSource, IntersectionObserver (or compiles
 // `@defer (on viewport)`), TextEncoder, TextDecoder, ReadableStream, Blob or

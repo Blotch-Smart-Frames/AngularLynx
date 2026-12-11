@@ -3,17 +3,17 @@
     "benchmark app": {
       "dir": "benchmarks/apps/angular-lynx",
       "limits": {
-        "main-thread": { "maximumWarning": "630kB", "maximumError": "640kB" },
+        "main-thread": { "maximumWarning": "625kB", "maximumError": "635kB" },
         "background": { "maximumWarning": "55kB", "maximumError": "60kB" },
-        "bundle": { "maximumWarning": "835kB", "maximumError": "850kB" }
+        "bundle": { "maximumWarning": "835kB", "maximumError": "845kB" }
       }
     },
     "hello-world": {
       "dir": "examples/hello-world",
       "limits": {
-        "main-thread": { "maximumWarning": "305kB", "maximumError": "310kB" },
+        "main-thread": { "maximumWarning": "290kB", "maximumError": "295kB" },
         "background": { "maximumWarning": "55kB", "maximumError": "60kB" },
-        "bundle": { "maximumWarning": "420kB", "maximumError": "425kB" }
+        "bundle": { "maximumWarning": "405kB", "maximumError": "410kB" }
       }
     }
   }

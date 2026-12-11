@@ -14,7 +14,7 @@ Lynx doesn't provide some APIs that Angular relies on. AngularLynx adds them bef
 - `crypto.randomUUID()`, which isn't cryptographically secure, so not for secrets
 - `fetch`, `XMLHttpRequest`, `EventSource`, `Headers`, `Request`, `Response`, `WebSocket`: see [Network requests](#network-requests)
 - `ReadableStream`, `TextEncoder`, `TextDecoder` (UTF-8 only), `atob()`, `btoa()`, `DOMException`
-- `Blob`, `URL.createObjectURL()`, `ProgressEvent`
+- `Blob`, `URL.createObjectURL()`
 - `IntersectionObserver`, from Lynx's own visibility checks: see [Detect when elements are visible](/guide/exposure#use-intersectionobserver)
 - `structuredClone()` and `EventTarget`: see [Copies and events](#copies-and-events)
 - `crypto.getRandomValues()`, from the phone's secure random generator: see [Random numbers](#random-numbers)
@@ -23,11 +23,12 @@ Lynx doesn't provide some APIs that Angular relies on. AngularLynx adds them bef
   - `Path2D`, `ImageData`, `createImageBitmap()`, `ImageBitmap`
   - `Image`, for loading textures, not for showing images: use `<image>`
   - `ResizeObserver`, `devicePixelRatio`, `self`
+  - `HTMLCanvasElement`, `HTMLVideoElement`, `ProgressEvent`, `WebGL2RenderingContext`, `WebGLTexture` and WebGL's other classes, for libraries such as three.js that check what they're given
 - Newer built-in methods, up to ES2026, such as `array.at()`, `toSorted()` and `Object.groupBy()`: see [JavaScript language level](#javascript-language-level)
 
 ### Added only when used
 
-`fetch`, `XMLHttpRequest`, `EventSource`, `WebSocket`, `IntersectionObserver`, `ReadableStream`, `TextEncoder`, `TextDecoder`, `Blob`, `structuredClone()`, `EventTarget` and `crypto.getRandomValues()` come only into apps that use them. Lynx loads all of an app's code into memory, whether it runs or not.
+`fetch`, `XMLHttpRequest`, `EventSource`, `WebSocket`, `IntersectionObserver`, `ResizeObserver`, `ReadableStream`, `TextEncoder`, `TextDecoder`, `Blob`, `structuredClone()`, `EventTarget` and `crypto.getRandomValues()` come only into apps that use them. Lynx loads all of an app's code into memory, whether it runs or not.
 
 The build adds each where a file of your app or its libraries names it, or names an API that uses it:
 
@@ -41,12 +42,13 @@ The build adds each where a file of your app or its libraries names it, or names
 - `LynxImagePicker` brings `Blob`
 - `WebSocket` with RxJS's `webSocket()`, and it brings `Blob`
 
-**A name built at runtime isn't seen.** Code that reaches one as `globalThis['fe' + 'tch']` finds it missing, unless another file names it. Write the name out, or call its enable function from `@blotch/angular-lynx` first: `ɵenableFetch()`, `ɵenableXMLHttpRequest()`, `ɵenableEventSource()`, `ɵenableWebSocket()`, `ɵenableIntersectionObserver()`, `ɵenableReadableStream()`, `ɵenableTextEncoder()`, `ɵenableTextDecoder()`, `ɵenableBlob()`, `ɵenableStructuredClone()`, `ɵenableEventTarget()` or `ɵenableGetRandomValues()`.
+**A name built at runtime isn't seen.** Code that reaches one as `globalThis['fe' + 'tch']` finds it missing, unless another file names it. Write the name out, or call its enable function from `@blotch/angular-lynx` first: `ɵenableFetch()`, `ɵenableXMLHttpRequest()`, `ɵenableEventSource()`, `ɵenableWebSocket()`, `ɵenableIntersectionObserver()`, `ɵenableResizeObserver()`, `ɵenableReadableStream()`, `ɵenableTextEncoder()`, `ɵenableTextDecoder()`, `ɵenableBlob()`, `ɵenableStructuredClone()`, `ɵenableEventTarget()` or `ɵenableGetRandomValues()`.
 
 The drawing APIs come the same way. See [`<canvas>`](/api/elements/canvas).
 
 - `document.createElement('canvas')`, `OffscreenCanvas`, `ImageData`, `Image`, `ImageBitmap` and `createImageBitmap()` come with the canvas. That's where a file names `'canvas'` (as a template's `<canvas>` does) or one of them.
 - `Path2D` comes with the 2D context.
+- `HTMLCanvasElement`, `HTMLVideoElement`, `ProgressEvent`, `WebGL2RenderingContext`, `WebGLRenderingContext` and WebGL's object classes, such as `WebGLTexture`, come together where a file names one of them, as an `instanceof` or `typeof` check does. A name built at runtime needs `ɵenableCanvasGlobals()` first.
 
 ### `document`, `window` and `navigator`
 

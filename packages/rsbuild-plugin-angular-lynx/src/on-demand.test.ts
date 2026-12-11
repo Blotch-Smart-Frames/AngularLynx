@@ -18,6 +18,7 @@ import {
   enableOnDemand,
   namedGlobals,
   resolveRuntimeEntry,
+  WEBGL_OBJECT_NAMES,
 } from './on-demand.js';
 
 const CALL = `import { ɵenableWebGL2 as __angularLynxEnableWebGL2 } from "@blotch/angular-lynx"; __angularLynxEnableWebGL2(); `;
@@ -400,6 +401,65 @@ export const t = \`2d\${1}\`;`;
         code,
       ).toBe(calls('ɵenableCanvas') + code);
     }
+  });
+
+  it('gives the classes WebGL libraries check against to a module that names one', () => {
+    for (const code of [
+      // three.js's checks, as its build has them.
+      `export const isCanvas = (x) => typeof HTMLCanvasElement !== 'undefined' && x instanceof HTMLCanvasElement;`,
+      `export const isVideo = (x) => typeof HTMLVideoElement !== 'undefined' && x instanceof HTMLVideoElement;`,
+      `export const p = (e) => new ProgressEvent('progress', e);`,
+      `export const is2 = (gl) => typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;`,
+      `export const is1 = (gl) => gl instanceof WebGLRenderingContext;`,
+      // twgl.js's.
+      `export const isTexture = (t) => typeof WebGLTexture !== 'undefined' && t instanceof WebGLTexture;`,
+      `export const has = 'WebGLShaderPrecisionFormat' in self;`,
+    ]) {
+      expect(enableOnDemand(code, '/app/node_modules/gl/index.mjs'), code).toBe(
+        calls('ɵenableCanvasGlobals') + code,
+      );
+    }
+    for (const name of WEBGL_OBJECT_NAMES) {
+      const code = `export const is = (x) => x instanceof ${name};`;
+      expect(enableOnDemand(code, '/app/src/gl.ts'), name).toBe(
+        calls('ɵenableCanvasGlobals') + code,
+      );
+    }
+    // A name longer than one of theirs isn't one of them.
+    const longer = `export const t = HTMLCanvasElementLike;`;
+    expect(enableOnDemand(longer, '/app/src/t.ts')).toBe(longer);
+  });
+
+  it('gives ResizeObserver to a module that names it', () => {
+    for (const code of [
+      // ngxtension's resize directive and angular-three's canvas.
+      `export const o = new ResizeObserver(() => {});`,
+      `export const has = typeof ResizeObserver !== 'undefined';`,
+    ]) {
+      expect(enableOnDemand(code, '/app/src/size.ts')).toBe(
+        calls('ɵenableResizeObserver') + code,
+      );
+    }
+    const prose = `export const m = 'Uses a ResizeObserver';`;
+    expect(enableOnDemand(prose, '/app/src/m.ts')).toBe(prose);
+  });
+
+  it("names WebGL2's object classes as the runtime does", () => {
+    // The runtime makes a global of each (canvas/webgl2-brand.ts): one this
+    // list leaves out would be undefined in an app whose code names it.
+    const source = readFileSync(
+      path.join(
+        import.meta.dirname,
+        '../../runtime/src/lib/canvas/webgl2-brand.ts',
+      ),
+      'utf-8',
+    );
+    const list = /WEBGL_OBJECT_NAMES = \[([\s\S]*?)\] as const;/.exec(
+      source,
+    )![1]!;
+    expect(WEBGL_OBJECT_NAMES).toEqual(
+      [...list.matchAll(/'([^']+)'/g)].map(([, name]) => name),
+    );
   });
 
   it('leaves a module that only mentions the canvas as it is', () => {

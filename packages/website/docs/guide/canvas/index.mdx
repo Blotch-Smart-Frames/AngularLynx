@@ -62,7 +62,7 @@ export class Chart {
 
 - **The CSS size** is how big the canvas is shown.
 - **`width` and `height`** are its **drawing buffer**: the pixels you draw into, 300 by 150 to start. Multiply by `devicePixelRatio` so it's sharp.
-- **`ResizeObserver`** reports the canvas's size as it changes. `clientWidth`, `clientHeight` and `getBoundingClientRect()` answer from its last layout.
+- **`ResizeObserver`** reports the canvas's size as it changes. `clientWidth`, `clientHeight` and `getBoundingClientRect()` answer from its last layout. The build adds it where a file of your app or its libraries names it, as this code does; a name built at runtime needs `ɵenableResizeObserver()` first (see [The JavaScript environment](/guide/concepts/javascript-environment#added-only-when-used)).
 
 ## What you can draw
 

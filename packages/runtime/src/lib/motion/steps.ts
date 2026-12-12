@@ -16,6 +16,22 @@ import { LynxNativeModule } from '../native-module/native-module';
 import { pageWindow } from '../share/share';
 
 /**
+ * Whether this runs under the testing library, whose environment keeps
+ * itself in the `lynxTestingEnv` global: a spec that renders as the web
+ * preview still hears the testing library's fake modules, not a browser.
+ */
+export const inTestingEnvironment = (): boolean =>
+  (globalThis as { lynxTestingEnv?: unknown }).lynxTestingEnv !== undefined;
+
+/**
+ * Whether this is the web preview, where no browser counts steps for a
+ * page. A spec rendered as the preview counts with the testing library's
+ * fake, as `LynxMotion.availability()` reads it.
+ */
+const inWebPreview = (): boolean =>
+  !inTestingEnvironment() && pageWindow() !== undefined;
+
+/**
  * The native module and global event of the step counter, which only the
  * apps `ng build --platform` makes with angular.json's `permissions.motion`
  * have (`PedometerModule.swift` and `PedometerModule.kt` in
@@ -262,7 +278,7 @@ export class StepCounter {
   async refreshPermission(): Promise<void> {
     const asked = this.#asked;
     let permission: LynxMotionPermission;
-    if (pageWindow()) {
+    if (inWebPreview()) {
       permission = 'unsupported';
     } else {
       try {
@@ -299,7 +315,7 @@ export class StepCounter {
   }
 
   async requestPermission(): Promise<LynxMotionPermission> {
-    if (pageWindow()) {
+    if (inWebPreview()) {
       this.#decide('unsupported');
       return this.#permission();
     }
@@ -339,7 +355,7 @@ export class StepCounter {
         subscriber.complete();
         return;
       }
-      if (pageWindow()) {
+      if (inWebPreview()) {
         // No browser counts steps for a page.
         this.#decide('unsupported');
         subscriber.error(
@@ -355,6 +371,10 @@ export class StepCounter {
       // overwrite the answer.
       this.#asked++;
       this.#call(async () => {
+        // Ended before its turn came, as when a component subscribes and
+        // is destroyed in one turn: starting would only ask the person for
+        // a count nobody reads, after the screen that wanted it is gone.
+        if (!this.#watches.has(id)) return;
         let answer: Answer;
         try {
           answer = await callModule('startSteps', [id]);
@@ -401,7 +421,7 @@ export class StepCounter {
         "stepsBetween()'s start is after its end: give the earlier Date first.",
       );
     }
-    if (pageWindow()) {
+    if (inWebPreview()) {
       this.#decide('unsupported');
       throw new MotionError('unavailable', DEFAULT_MESSAGES.unavailable);
     }

@@ -17,6 +17,7 @@ import {
   ShakeDetector,
 } from './motion-math';
 import {
+  inTestingEnvironment,
   type LynxMotionPermission,
   type LynxStepCount,
   StepCounter,
@@ -275,14 +276,6 @@ const pageWindow = (): BrowserWindow | undefined => {
   const self = globalThis as unknown as { parent?: BrowserWindow };
   return self.parent ?? (self as unknown as BrowserWindow);
 };
-
-/**
- * Whether this runs under the testing library, whose environment keeps
- * itself in the `lynxTestingEnv` global: a spec that renders as the web
- * preview still hears the testing library's fake module, not a browser.
- */
-const inTestingEnvironment = (): boolean =>
-  (globalThis as { lynxTestingEnv?: unknown }).lynxTestingEnv !== undefined;
 
 /**
  * The DestroyRef of whatever is being constructed, or null outside an

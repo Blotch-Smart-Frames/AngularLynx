@@ -18,7 +18,12 @@ import { MotionError } from './steps';
 const EVENT = 'angularLynxSteps';
 
 type Done = (result?: object) => void;
-type Method = (...args: any[]) => void;
+
+/** The shell's methods a spec replaces, as the service calls them. */
+type Methods = {
+  readonly startSteps?: (id: number, done: Done) => void;
+  readonly stepsBetween?: (start: number, end: number, done: Done) => void;
+};
 
 /**
  * Stands in for the shells' AngularLynxPedometer module and the global event
@@ -34,7 +39,7 @@ const stubPedometer = ({
   module: present = true,
 }: {
   answers?: Record<string, object>;
-  methods?: Record<string, Method>;
+  methods?: Methods;
   module?: boolean;
 } = {}) => {
   const listeners: ((event: unknown) => void)[] = [];
@@ -50,7 +55,7 @@ const stubPedometer = ({
     ),
     availability: vi.fn(answer('availability', { steps: true })),
     startSteps: vi.fn(
-      methods['startSteps'] ??
+      methods.startSteps ??
         ((id: number, done: Done) => {
           const result = answers['startSteps'] ?? { since: 1000 };
           if (!('error' in result)) started.add(id);
@@ -59,7 +64,7 @@ const stubPedometer = ({
     ),
     stopSteps: vi.fn((id: number) => void started.delete(id)),
     stepsBetween: vi.fn(
-      methods['stepsBetween'] ?? answer('stepsBetween', { steps: 4200 }),
+      methods.stepsBetween ?? answer('stepsBetween', { steps: 4200 }),
     ),
   };
   const removeListener = vi.fn(
@@ -154,6 +159,8 @@ afterEach(() => {
   active.set(true);
   handleError.mockReset();
   vi.unstubAllGlobals();
+  // A spec's Date.now() spy would otherwise stamp the next spec's counts.
+  vi.restoreAllMocks();
 });
 
 describe('LynxMotion.permission', () => {
@@ -422,6 +429,17 @@ describe('LynxMotion.steps', () => {
     expect(counts).toEqual([]);
   });
 
+  it('doesn’t start counting for a subscription that ended before its turn', async () => {
+    const shell = stubPedometer();
+    const motion = await createMotion();
+    const { counts, subscription } = record(motion);
+    subscription.unsubscribe();
+    await settle();
+    expect(shell.module.startSteps).not.toHaveBeenCalled();
+    expect(shell.module.stopSteps).not.toHaveBeenCalled();
+    expect(counts).toEqual([]);
+  });
+
   it('drops an error for a subscription that ended while it started', async () => {
     let start: Done | undefined;
     stubPedometer({
@@ -438,6 +456,24 @@ describe('LynxMotion.steps', () => {
     start!({ error: 'permission-denied' });
     await settle();
     expect(ended.error).toBeUndefined();
+  });
+
+  // A spec that renders as the web preview counts with the testing
+  // library's fake, as availability() reports it.
+  it('counts with the module under the testing library, even as the web preview', async () => {
+    const shell = stubPedometer();
+    stubWebPreview();
+    vi.stubGlobal('lynxTestingEnv', {});
+    const motion = await createMotion();
+    expect(motion.permission()).toBe('undetermined');
+    await expect(motion.requestPermission()).resolves.toBe('granted');
+    const { counts } = record(motion);
+    await settle();
+    expect(counts).toEqual([{ steps: 0, since: 1000, timestamp: 1000 }]);
+    await expect(motion.stepsBetween(new Date(0), new Date(1))).resolves.toBe(
+      4200,
+    );
+    expect(shell.module.startSteps).toHaveBeenCalledOnce();
   });
 
   it('errors unavailable in the web preview, without calling the shell', async () => {

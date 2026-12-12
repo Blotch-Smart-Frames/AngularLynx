@@ -34,6 +34,7 @@ const PERMISSION_NEEDS: Readonly<Record<string, Needs>> = {
   locationAlways: { permissions: { location: REASON } },
   calendar: { calendar: true },
   calendarWriteOnly: { calendar: true },
+  motion: { motion: true },
 };
 
 /** What each flag that can't stand alone needs beside it. */

@@ -221,6 +221,27 @@ describe('LynxMotion.permission', () => {
     await settle();
     expect(motion.permission()).toBe('granted');
   });
+
+  it('takes a read that was on its way when a subscription ended before it started', async () => {
+    let answerRead: Done | undefined;
+    const shell = stubPedometer();
+    const motion = await createMotion();
+    shell.module.permission.mockImplementation((done: Done) => {
+      answerRead = done;
+    });
+    active.set(false);
+    TestBed.tick();
+    active.set(true);
+    TestBed.tick();
+    await settle();
+
+    record(motion).subscription.unsubscribe();
+    await settle();
+    answerRead!({ permission: 'granted' });
+    await settle();
+    expect(shell.module.startSteps).not.toHaveBeenCalled();
+    expect(motion.permission()).toBe('granted');
+  });
 });
 
 describe('LynxMotion.requestPermission', () => {

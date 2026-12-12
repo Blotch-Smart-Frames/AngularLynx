@@ -367,14 +367,16 @@ export class StepCounter {
       const watch: Watch = { last: -1, subscriber };
       this.#watches.set(id, watch);
       this.#listen();
-      // Asking may start now: a read of the permission from before it can't
-      // overwrite the answer.
-      this.#asked++;
       this.#call(async () => {
         // Ended before its turn came, as when a component subscribes and
         // is destroyed in one turn: starting would only ask the person for
         // a count nobody reads, after the screen that wanted it is gone.
+        // A read of the permission still on its way sets it then, as
+        // nothing asked.
         if (!this.#watches.has(id)) return;
+        // Asking may start now: a read of the permission from before it
+        // can't overwrite the answer.
+        this.#asked++;
         let answer: Answer;
         try {
           answer = await callModule('startSteps', [id]);

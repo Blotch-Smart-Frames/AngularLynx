@@ -31,6 +31,14 @@ for (const { name } of PUBLISHABLE_PACKAGES) {
     headers: { accept: 'application/vnd.npm.install-v1+json' },
     cache: 'no-store',
   });
+  // A 404 is a package npm has never published, so nothing is listed. Any
+  // other failure says nothing about what's on npm: report it rather than
+  // "not listed", which step 7 reads as proof that it may move a tag.
+  if (!response.ok && response.status !== 404) {
+    allGood = false;
+    console.log(`✗ ${name}: registry error ${response.status}`);
+    continue;
+  }
   const packument: Packument = response.ok ? await response.json() : {};
   const tarball = packument.versions?.[version]?.dist?.tarball;
   const latest = packument['dist-tags']?.latest;

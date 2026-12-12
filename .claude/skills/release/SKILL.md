@@ -1,6 +1,6 @@
 ---
 name: release
-description: Cut an AngularLynx release. Pick the version, open the PR that sets every published package to the version, and once that's merged, tag it, watch publish.yml through the E2E release gate and the npm publish, create the GitHub release, and refresh the installed copies of the angular-lynx skill. Use when the user asks to cut, ship or publish a release, bump the published version, or release what's on master.
+description: Cut an AngularLynx release from start to finish without stopping for the user. Pick the version, open the PR that sets every published package to the version, merge it once its checks pass, tag it, watch publish.yml through the release gate (rerunning a leg the runner failed) and the npm publish, write the GitHub release's notes, and open PRs that refresh the installed copies of the angular-lynx skill. Use when the user asks to cut, ship or publish a release, bump the published version, or release what's on master.
 invocationControl: user
 metadata:
   internal: true
@@ -22,6 +22,37 @@ Do the branch work in a git worktree outside the main checkout, which may be in 
 with `git -C <dir>`. The shell may be zsh, which doesn't split an unquoted variable into words, so
 write each command out in full.
 
+## Run it to the end without stopping
+
+The user types `/release` and comes back to a published release and one report. Invoking the skill
+is their go-ahead for every step in it: merging the release PR, tagging, rerunning a failed job,
+moving a tag that published nothing, creating the GitHub release, and opening PRs in other
+repositories for the skill copies. Don't ask before any of them, and don't stop between steps to
+check in.
+
+- **Stop only where a step says to, and early.** A master that fails for a reason in the code, and
+  a change that needs a migration, stop the release in steps 1 and 3, before anything is pushed.
+  After the release PR is open, the only stops are failures nothing in this skill can fix, such as
+  a publish that stopped partway or a fresh-app install that fails for a reason other than
+  registry lag.
+- **Post one line at each milestone, with no question in it:** the release PR is open, merged,
+  tagged, through the gate, on npm. The user may be following from another device.
+- **Wait in the background, and do other work meanwhile.** Draft the PR's notes while master's
+  checks run, and refresh the skill copies (step 10) while publish.yml runs: they come from
+  master, not the release.
+- **Rerun a failure the runner caused, without asking.** Some failures are the machine, not the
+  code: the hosted runner lost communication, `simctl` hung or exited with an error (`addmedia`,
+  `privacy grant`, `bootstatus`), Maestro's driver died, or a download timed out. A rerun is right
+  when the log shows one of those and the same leg passed on the same code elsewhere (the release
+  PR, master or the latest nightly). Run `gh run rerun <run> --failed`, at most twice for one run.
+  A third failure of the same leg, or a failure in the code (an assertion, a build or type error,
+  or a flow that fails the same way each time), is real: handle it as the step says.
+- **If the harness refuses a step** (a merge, deleting a tag), tell the user in one line what to
+  run or click, carry on with whatever doesn't depend on it, and pick up again once it's done.
+- **A restarted session loses its background waits.** On resuming, read the state again from
+  GitHub (`gh pr view`, `gh run list --workflow publish.yml`) rather than from a task's output
+  file.
+
 ## 1. Check that master is ready, and find the last release
 
 ```bash
@@ -34,9 +65,11 @@ gh pr list --state merged --search "chore: Release in:title" --limit 1
 ```
 
 - **Nothing since the last tag:** there's nothing to release, so say so and stop.
-- **CI or E2E failed on origin/master's head commit:** stop and report it. If they're still
-  running, wait for them.
-- **Open PRs:** list them for the user, who may want one in the release.
+- **CI or E2E failed on origin/master's head commit:** rerun it if the runner caused it (see "Run
+  it to the end without stopping"). Stop and report only a failure in the code. If the checks are
+  still running, go on and open the release PR meanwhile; it doesn't merge until they pass.
+- **Open PRs:** don't wait for them. Name them in the first progress line, so the user can say if
+  one should go in. One that merges before the release PR does rides into it (step 5).
 
 The last release PR (the final command) is the model for this one: its version reasoning, its
 description, and how its tag and GitHub release were made.
@@ -52,11 +85,10 @@ The convention so far: the version follows Angular's major and minor, and every 
 patch, even one that's mostly features. Check that the last release PR still says so.
 
 - **Same major and minor as Angular's `latest`:** the next patch of the current version.
-- **Angular has moved to a new minor:** the move is the `release-minor` skill, which releases
-  X.Y.0. A patch of the current minor can still go out first (that skill offers one), so ask the
-  user which they want.
-- **Angular has moved to a new major:** that's an Angular update (the `update-angular` skill)
-  before a release, so ask the user.
+- **Angular has moved to a new minor or major:** still release the next patch of the current
+  version, which is what `/release` asks for. Moving to the new minor is the `release-minor`
+  skill, and a new major is an Angular update first (the `update-angular` skill). Say in the
+  report that Angular has moved, and which skill moves AngularLynx with it.
 - **The user named a version:** use it, but say so if it breaks the convention.
 
 ## 3. Check whether apps need a migration
@@ -111,9 +143,11 @@ So `--stat` lists `package-lock.json` and the `package.json` of each package in 
 every changed line is a version, a pin or a peer floor. If it holds anything else, stop and look. The worktree
 needs no `npm install`.
 
-Commit it as `chore: Release <version>`, push the branch, and open a PR with that title. Write the
-description the way the last release PR's is written (`gh pr view <number> --json body`), which so
-far has been:
+Commit it as `chore: Release <version>`, with no attribution trailer (CLAUDE.md rules them out),
+push the branch, and open a PR with that title. Write the description the way the last release
+PR's is written (`gh pr view <number> --json body`). Its `ng update` and "In this release" sections
+become the GitHub release's notes in step 9, so write them for an app developer. So far the
+description has been:
 
 ```markdown
 Sets every published package to <version>, ready to tag `v<version>`. It releases everything
@@ -144,13 +178,16 @@ Since <previous>: <n> features, <n> fixes and <n> <other kind>.
 
 - `npm run set-version <version>` exits 0.
 - `check-version.ts <version>` passes: every package, pin and peer floor is at <version>.
-- `publish.yml` runs the full E2E release gate on the tag before it publishes anything.
+- `publish.yml` runs the release gate on the tag before it publishes anything.
 ```
 
 Count the published packages in `packages.ts`. Sort the commits by their prefix (`feat`, `fix`,
-`test`, `ci` and so on). Group features under a tracking issue when their PRs name one.
+`test`, `ci` and so on). Group features under a tracking issue when their PRs name one. When the
+release holds more PRs than you can read quickly, have a subagent draft the `ng update` and "In
+this release" sections from the PR bodies while you go on, then check what it claims against the
+diffs.
 
-## 5. Wait for the checks, then have the PR merged
+## 5. Wait for the checks, then merge the PR
 
 Wait in the background until no check is pending:
 
@@ -159,9 +196,24 @@ until gh pr checks <pr> --json bucket | jq -e 'length > 0 and all(.bucket != "pe
 gh pr checks <pr>
 ```
 
-Every check must pass. Merging is the user's call: ask them to squash-merge the PR, unless they've
-told you to merge it yourself. The harness may refuse `gh pr merge` as a merge without review
-anyway.
+Every check must pass. Rerun one the runner failed, as "Run it to the end without stopping" says,
+and wait again. A release PR changes only versions, so don't wait for a review.
+
+Then check what has merged since the branch was cut, and whether the PR is still open:
+
+```bash
+git -C <worktree> fetch origin
+git -C <worktree> log --oneline HEAD..origin/master
+gh pr view <pr> --json state --jq .state
+```
+
+- **PRs merged since the branch was cut** ride into the squash merge. Check each one for a
+  migration as in step 3, and stop if one needs it, as there. Otherwise add each to the
+  description's "In this release", and to `ng update` if an app would notice it, before merging.
+- **Someone has merged it already,** such as the user or a PR reviewer: go on to step 6.
+- **Otherwise merge it yourself,** since invoking the skill is the go-ahead:
+  `gh pr merge <pr> --squash`. If the harness refuses, tell the user in one line that the PR is
+  green and needs their merge, and wait for it to merge (poll `gh pr view <pr> --json state`).
 
 ## 6. After the merge: clean up and tag
 
@@ -182,6 +234,19 @@ git -C <main> push origin v<version>
 message (so far, just the version). If it prints `commit`, the last tag was lightweight, so tag
 without `-a` and `-m`. Tag the merge commit by its hash, not HEAD, in case master has moved on.
 
+Before tagging, check for a migration, as in step 3, each PR in
+`git -C <main> log --oneline <last tag>..<merge commit>` that step 3 or step 5 hasn't checked: one
+can merge after step 5's fetch and ride into the squash merge, and when someone else merged the
+release PR, step 5 checked none. Stop if one needs a migration, as step 3 does.
+
+The exception is a PR that was meant to ship in this release but merged after the release PR, for
+example because someone merged the release PR early. Then tag the newest master commit instead,
+once master's checks on it pass and you've checked each PR it brings for a migration as in step 3.
+If one needs a migration, tag the merge commit after all, which step 3 cleared: the late PRs wait
+for the next release, with the migration, and the report says so. `check-version.ts` passes on
+any commit up to the next `set-version`. Add the PRs it brings to the release PR's description,
+which step 9's notes come from.
+
 ## 7. Watch publish.yml
 
 Read the workflow's jobs first, so you know which run before the publish and which after:
@@ -193,8 +258,8 @@ until [ "$(gh run view <run> --json status --jq .status)" = "completed" ]; do sl
 gh run view <run> --json conclusion,jobs --jq '"\(.conclusion)", (.jobs[] | "\(.conclusion) \(.name)")'
 ```
 
-Run the wait in the background, since the run includes the full E2E matrix and the native runs.
-So far its shape has been:
+Run the wait in the background, since the run includes the full E2E matrix and the native runs,
+and do step 10 meanwhile. So far its shape has been:
 
 1. a version check
 2. the release gate, in two halves side by side: the E2E tests (`e2e.yml`), and the builds, lint
@@ -211,13 +276,24 @@ A red run isn't always a failed release. Read each failed job's log
   (`grep -n "experimental: true" <main>/.github/workflows/e2e.yml`). They have
   `continue-on-error`, so they never stop the publish. Check whether the same leg also fails on the
   latest nightly (`gh run list --workflow e2e.yml --event schedule --limit 1`). If it does, the
-  release didn't cause it. Report it, and offer to file an issue if none exists.
+  release didn't cause it. File an issue for it if none is open, and name it in the report.
 - **The version check failed:** the tag doesn't match the repository, usually because it's on the
-  wrong commit. Nothing was published.
+  wrong commit. Nothing was published. Move the tag to the right commit, as below.
 - **A required leg of the release gate failed:** an E2E leg, or any of `ci.yml`'s jobs. Nothing was
-  published. Fix it on master in a PR,
-  then move the tag to the fixed commit. Moving a pushed tag means deleting it on origin, so ask
-  the user before running `git push origin :refs/tags/v<version>`.
+  published. If the runner caused it, rerun it with `gh run rerun <run> --failed`, which reruns
+  the skipped publish jobs too, and wait again. Otherwise fix it on master in a PR, taken through
+  its checks and merged as in step 5, and add the fix to the release PR's description. Then move
+  the tag to the fixed commit. Nothing reached npm, so moving it breaks nothing and needs no
+  question. Check first with step 8's status script that npm has none of the packages at the
+  version: every line must say `not listed`. A `registry error` proves nothing, so run it again
+  until none is left. Then:
+
+  ```bash
+  git -C <main> push origin :refs/tags/v<version>
+  git -C <main> tag -d v<version>
+  git -C <main> tag -a v<version> -m "v<version>" <fixed commit>
+  git -C <main> push origin v<version>
+  ```
 - **The publish failed partway:** some packages may be on npm already. Run the status script from
   step 8 to see which, and report it. Don't republish packages one at a time.
 - **The post-publish install failed:** the packages are on npm, and the workflow has filed an
@@ -241,31 +317,54 @@ serves its tarball.
 ## 9. Create the GitHub release
 
 Check whether `publish.yml` creates the release itself (`grep -n "gh release" <main>/.github/workflows/publish.yml`).
-So far it hasn't. In that case, once the packages are on npm, create it the way the last one was
-made (`gh release view <last tag>`). So far that has meant GitHub's generated notes ("What's
-Changed" and the full changelog):
+So far it hasn't. In that case, once the packages are on npm, create it with notes written for an
+app developer ahead of GitHub's generated list ("What's Changed" and the full changelog). Write
+them to a file in the scratchpad, from the release PR's description as it stands after any late
+PRs:
+
+````markdown
+Releases everything merged since <previous>: #<first> to #<last>. Update an app with:
+
+```sh
+ng update @blotch/angular-lynx
+```
+
+<The change most apps will want to know about, in a short paragraph, such as a fix for something
+that broke on the previous release. Leave it out when nothing stands out.>
+
+<The description's `ng update` and "In this release" sections, as they are.>
+````
 
 ```bash
-gh release create v<version> --verify-tag --title v<version> --generate-notes --latest
+gh release create v<version> --verify-tag --title v<version> --notes-file <notes file> --generate-notes --latest
 ```
+
+`gh` puts the file's notes ahead of the generated ones when both are given. Check the result with
+`gh release view v<version>`.
 
 ## 10. Refresh the installed copies of the angular-lynx skill
 
 Run the `update-angular-lynx-skill` skill with the argument `installed`, or follow its `SKILL.md`.
 It finds the repositories on this machine that install the skill and refreshes each copy from
 master, which has each merged PR's skill update: PRs update the skill themselves, so the release
-doesn't. It commits in each repository, and asks before pushing one.
+doesn't. It opens a PR in each repository whose copy changed, without asking.
+
+Run it while publish.yml runs. If a PR that changes the skill merges after that, refresh again
+before you report, in the worktrees the first refresh left, onto the same PRs, or onto new ones
+where those have merged.
 
 ## 11. Report
 
-Give a short summary:
+This is the user's first look since they invoked the skill, so lead with the outcome in one line:
+the version is on npm, or why it isn't. Then, numbered, only what needs them, if anything: a PR
+of theirs to merge, a failure this skill couldn't fix. Then the details, briefly:
 
 - the version, the release PR and its merge commit, and the tag
-- the publish run: its result, and each failed job and why (an experimental leg, or registry lag
-  fixed by a re-run)
+- the publish run: its result, and each failed job and why (an experimental leg, a leg the runner
+  failed and its rerun, or registry lag fixed by a rerun)
 - what the status script showed for npm
 - the link to the GitHub release
-- which installed copies of the angular-lynx skill step 10 refreshed
-- anything left for the user, such as an auto-filed issue, an experimental leg that's still
-  failing, an unpushed copy, or a remote branch that's still there
+- the PR step 10 opened in each repository, or that its copy was current
+- anything left over, such as an auto-filed issue, an experimental leg that's still failing, or a
+  remote branch that's still there
 - anything in the repository that no longer matches this skill, so it can be updated

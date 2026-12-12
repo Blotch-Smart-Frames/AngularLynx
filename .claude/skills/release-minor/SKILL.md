@@ -1,6 +1,6 @@
 ---
 name: release-minor
-description: Release AngularLynx on a new Angular minor, such as 22.3.0 when Angular 22.3 comes out. Waits until Angular and Angular CLI have both published the minor, offers to release what's on master as the old minor's last patch first, moves every Angular range and the published packages' peer ranges to the new minor, checks the rsbuild plugin against @angular/build's internals, sets the version to X.Y.0 and opens the PR. Once that's merged, it tags and publishes the release the way the release skill does. Use when Angular has released a new minor, when an "Update Angular to X.Y" issue is open, or when the user asks for a minor release or to move to Angular X.Y. Patches go through the release skill, and majors through update-angular.
+description: Release AngularLynx on a new Angular minor, such as 22.3.0 when Angular 22.3 comes out, from start to finish without stopping for the user. Waits until Angular and Angular CLI have both published the minor, releases what's on master as the old minor's last patch first when apps would notice it, moves every Angular range and the published packages' peer ranges to the new minor, checks the rsbuild plugin against @angular/build's internals, sets the version to X.Y.0 and opens the PR. Once its checks pass, it merges it, then tags and publishes the release the way the release skill does. Use when Angular has released a new minor, when an "Update Angular to X.Y" issue is open, or when the user asks for a minor release or to move to Angular X.Y. Patches go through the release skill, and majors through update-angular.
 invocationControl: user
 metadata:
   internal: true
@@ -27,6 +27,11 @@ version bump:
 This skill covers the minor's own work (steps 1–6), then hands over to the `release` skill to tag
 and publish. A patch release uses only the `release` skill, and a major goes through
 `update-angular` first.
+
+Run it the way the `release` skill's "Run it to the end without stopping" section says: invoking
+this skill is the go-ahead for every step in both skills, including merging the PR, rerunning a
+leg the runner failed, and opening PRs for the skill copies. Post one line at each milestone, ask
+nothing until the report, and stop only where a step says to.
 
 Where the skill and the repository disagree, the repository is right, so say what changed when you
 report. Do the branch work in a git worktree outside the main checkout, which may be in use. Run
@@ -70,7 +75,7 @@ should need no code. A red run, or an open `angular-release-builds` issue, shows
 have to fix. If no run has covered both yet, carry on: the PR's own checks in step 6 cover the
 same ground.
 
-## 2. Offer the old minor's last patch first
+## 2. Release the old minor's last patch first, if apps would notice it
 
 ```bash
 git -C <main> fetch --prune origin
@@ -78,9 +83,10 @@ git -C <main> tag --list 'v*' --sort=-creatordate | head -1
 git -C <main> log --oneline <last tag>..origin/master
 ```
 
-If anything apps would notice has merged since the last tag, ask the user whether to release it
-as the old minor's next patch first, with the `release` skill, and come back here afterwards. It's
-their call. The reasons to do it:
+If anything apps would notice has merged since the last tag (a feature, a fix, a change to what a
+build or schematic writes), release it as the old minor's next patch first, with the `release`
+skill, and come back here once it's on npm. Don't ask: say in the first progress line that the
+patch goes first, so the user can stop it. The reasons:
 
 - It keeps master's changes and the Angular move in separate releases, so a problem that appears
   after X.Y.0 points at the move.
@@ -88,7 +94,9 @@ their call. The reasons to do it:
   gives those apps the old minor's last patch. AngularLynx keeps no maintenance branch for an old
   minor (Angular stops patching one too), so that patch is the last they get.
 
-If they skip it, the unreleased commits go in this PR's "In this release" section.
+Skip it when the user said to at invocation, or when nothing since the last tag reaches an app
+(tests, CI, docs, benchmarks, examples). Then the unreleased commits go in this PR's "In this
+release" section.
 
 ## 3. Move the ranges and set the version
 
@@ -280,7 +288,7 @@ X.(Y-1).<last> released everything merged before this.">
 - `npm run build`, `npm test`, lint, format and cspell pass on Angular X.Y.
 - `e2e.yml` with the full matrix and the native platforms, on this branch: <run link>
 - `check-version.ts X.Y.0` passes.
-- `publish.yml` runs the full E2E release gate on the tag before it publishes anything.
+- `publish.yml` runs the release gate on the tag before it publishes anything.
 ````
 
 Then run the full E2E matrix on the branch:
@@ -291,7 +299,11 @@ gh workflow run e2e.yml --ref chore/release-X.Y.0 -f matrix=full -f native=true
 
 The PR's own checks run only the default E2E configuration, while the release gate on the tag
 runs the full matrix. A failure first found at the tag means deleting and moving a pushed tag,
-which is what happened to 22.2.11's Windows leg.
+which is what happened to 22.2.11's Windows leg. Wait for this run in the background along with
+the PR's checks, rerun a leg the runner failed, and fix a real failure on the branch before
+merging. A run covers only the commit it started on: after a fix or a master merge lands on the
+branch, start the full matrix again on the new head, and merge only once a run on the branch's
+last commit has passed.
 
 If master moves while the PR is open, merge it into the branch. Run the range script again: it's
 safe to rerun, and it catches any example added since. Then resolve a `package-lock.json`
@@ -307,19 +319,15 @@ replaces it, and close it after the merge if it doesn't close itself.
 
 ## 7. Merge, tag and publish
 
-Follow the `release` skill from its step 5 (waiting for the checks and having the PR merged) to its
+Follow the `release` skill from its step 5 (waiting for the checks, then merging the PR) to its
 end, with X.Y.0 as the version. Add three things:
 
 - **Before tagging,** check that the peers are what you meant on the merge commit:
   `git -C <main> show <merge commit>:packages/runtime/package.json | jq .peerDependencies`. Check the
   plugin's and the testing library's the same way.
-- **The GitHub release** puts the update command above GitHub's generated notes. `gh` puts
-  `--notes` before them when both are given:
-
-  ```bash
-  gh release create vX.Y.0 --verify-tag --title vX.Y.0 --generate-notes --latest \
-    --notes $'AngularLynx X.Y is for Angular X.Y. To update an app:\n\n```sh\nng update @angular/core @angular/cli @blotch/angular-lynx\n```'
-  ```
+- **The GitHub release's notes** open with `AngularLynx X.Y is for Angular X.Y.` and the
+  description's "Updating an app" section, its command included, in place of the release skill's
+  opening line and update command. "In this release" follows, as in the release skill's step 9.
 
 - **The report** adds what step 4 found in `@angular/build`'s internals, the benchmark app's pins,
   and that the `angular-release` issue is closed. Close it yourself if the merge didn't.

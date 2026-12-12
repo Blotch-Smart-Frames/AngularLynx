@@ -57,11 +57,14 @@ class StepHistory(context: Context) {
     // JavaScript thread, which calls [read].
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    // The open request for the permission, which every read that needs it
-    // meanwhile waits for and takes the answer of, rather than finding the
-    // launcher busy, or asking again once the person refused: Health Connect
-    // stops asking after two refusals. A read after it closes asks anew.
+    // The latest request for the permission, which every read that was
+    // under way while it was open waits for and takes the answer of, rather
+    // than finding the launcher busy, or asking again once the person
+    // refused: Health Connect stops asking after two refusals. A read that
+    // starts after it closes asks anew. [opened] counts the requests, so a
+    // read can tell whether one opened since it started.
     private var prompt: Deferred<Asked>? = null
+    private var opened = 0
     private val asking = Mutex()
 
     // MainActivity's launcher runs on the UI thread.
@@ -146,14 +149,20 @@ class StepHistory(context: Context) {
      * doesn't have it yet.
      */
     private suspend fun allowed(client: HealthConnectClient, host: PermissionHost?): Asked {
-        // The request open as this read starts, taken before the check
-        // below: the person may answer it while the check runs, and this
-        // read then takes that answer rather than asking again.
-        val started = asking.withLock { prompt?.takeIf { it.isActive } }
+        // Noted before the check below, which takes a binder call: a
+        // request open now, or one another read opens meanwhile, may be
+        // answered before the check returns, and this read then takes that
+        // answer rather than asking again.
+        val (started, since) = asking.withLock { prompt?.takeIf { it.isActive } to opened }
         val granted = client.permissionController.getGrantedPermissions()
         if (READ_STEPS in granted) return Asked.Answered(granted)
         val open = asking.withLock {
-            started ?: prompt?.takeIf { it.isActive } ?: scope.async { ask(host) }.also { prompt = it }
+            started
+                ?: prompt?.takeIf { it.isActive || opened > since }
+                ?: scope.async { ask(host) }.also {
+                    prompt = it
+                    opened++
+                }
         }
         return open.await()
     }

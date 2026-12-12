@@ -36,6 +36,7 @@ const PERMISSION_NEEDS: Readonly<Record<string, Needs>> = {
   calendar: { calendar: true },
   calendarWriteOnly: { calendar: true },
   motion: { motion: true },
+  stepHistory: { motion: true, permissions: { motion: REASON } },
 };
 
 /** What each flag that can't stand alone needs beside it. */

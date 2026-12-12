@@ -233,4 +233,17 @@ export const PERMISSION_MAP: Record<
     android: ['android.permission.ACTIVITY_RECOGNITION'],
     androidFeatures: ['android.hardware.sensor.stepcounter'],
   },
+  // Reading the person's step history from Health Connect, for
+  // LynxMotion.stepsBetween() on Android, which keeps it there: the step
+  // counter keeps none. Health Connect asks for READ_STEPS with its own
+  // screen, which shows a link to the app's screen with this reason (the
+  // manifest's stepHistoryEntries), and Google Play reviews an app that
+  // declares it with its Health Connect declaration. iOS reads the history with
+  // `motion`'s Motion & Fitness, so it declares nothing. The shell's Health
+  // Connect code and client library are only in apps that ask for this,
+  // which needs `motion` too.
+  stepHistory: {
+    ios: [],
+    android: ['android.permission.health.READ_STEPS'],
+  },
 };

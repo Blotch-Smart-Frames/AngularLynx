@@ -80,8 +80,10 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * with `permissions.locationAlways`, and its foreground service only in one
  * with `backgroundLocation`), the audio recorder's foreground service only in
  * one with `backgroundRecording`, the contacts reading module only in one with
- * `permissions.contacts`, the motion module only in one with `motion` (and
- * its step counter only in one with `permissions.motion`), the audio player's background service only in one with `backgroundAudio`, and
+ * `permissions.contacts`, the motion module only in one with `motion` (its
+ * step counter only in one with `permissions.motion`, and Health Connect's
+ * step history only in one with `permissions.stepHistory`), the audio
+ * player's background service only in one with `backgroundAudio`, and
  * the Wi-Fi module only in one with `wifi`, with only the parts it turns on.
  */
 export const androidGenerator: PlatformGenerator = {
@@ -94,6 +96,7 @@ export const androidGenerator: PlatformGenerator = {
     const manifestPath = path.join(dir, MANIFEST);
     let manifest = readFileSync(manifestPath, 'utf8');
     manifest = replaceMarker(manifest, 'permissions', permissionEntries(app));
+    manifest = replaceMarker(manifest, 'uses-sdk', usesSdkEntries(app));
     manifest = replaceMarker(manifest, 'deep-links', deepLinkEntries(app));
     manifest = replaceMarker(manifest, 'queries', queriesEntries(app));
     manifest = replaceMarker(manifest, 'share-target', shareTargetEntries(app));
@@ -122,6 +125,7 @@ export const androidGenerator: PlatformGenerator = {
       'notifications',
       notificationsEntries(app),
     );
+    manifest = replaceMarker(manifest, 'step-history', stepHistoryEntries(app));
     writeFileSync(manifestPath, manifest);
 
     // The channels Notifications.kt creates and posts to, and the icon it
@@ -207,6 +211,16 @@ export const androidGenerator: PlatformGenerator = {
       writeFileSync(
         path.join(dir, BIOMETRICS_STRINGS),
         biometricsStringsXml(reason),
+      );
+    }
+
+    // Why the app reads the steps, which the screen Health Connect opens
+    // shows. leaveOut deletes the file without it.
+    const stepHistory = app.permissions.stepHistory;
+    if (stepHistory) {
+      writeFileSync(
+        path.join(dir, STEP_HISTORY_STRINGS),
+        stepHistoryStringsXml(stepHistory),
       );
     }
   },
@@ -460,6 +474,30 @@ export const androidGenerator: PlatformGenerator = {
         'pedometer',
       );
     }
+    // Reading the step history from Health Connect is only for an app that
+    // says why (`permissions.stepHistory`, which also declares READ_STEPS,
+    // and in configure the screen that shows the reason): the reader, that
+    // screen, its reason, Health Connect's client library and the lines
+    // that use them (`// angular-lynx:step-history`). Google Play reviews
+    // an app that declares READ_STEPS, and the library would bring Health
+    // Connect's service into every app. The pedometer module then answers
+    // stepsBetween() with `unavailable` (`// angular-lynx:no-step-history`
+    // is what an app with it loses). It needs `permissions.motion`, so the
+    // module is there whenever it is.
+    if (app.permissions.stepHistory) {
+      removeMarkedLines(
+        path.join(dir, ANDROID_PEDOMETER_SOURCE),
+        'no-step-history',
+      );
+    } else {
+      removeTemplateFiles(dir, ANDROID_STEP_HISTORY_SOURCES);
+      for (const file of ANDROID_STEP_HISTORY_MARKED) {
+        // The pedometer module is gone already without `permissions.motion`.
+        if (existsSync(path.join(dir, file))) {
+          removeMarkedLines(path.join(dir, file), 'step-history');
+        }
+      }
+    }
     // As on iOS, LynxImagePicker's camera is only for an app that says why
     // it uses the camera (`permissions.camera`, which also declares CAMERA):
     // the module's takePhoto, MainActivity's camera launcher
@@ -694,6 +732,92 @@ export const ANDROID_MOTION_SOURCE = `${SHELL_SOURCES}/MotionModule.kt`;
 export const ANDROID_PEDOMETER_SOURCE = `${SHELL_SOURCES}/PedometerModule.kt`;
 
 /**
+ * What reads `LynxMotion.stepsBetween()`'s steps from Health Connect, the
+ * screen Health Connect opens to show why, and the reason that screen shows,
+ * which only `permissions.stepHistory` keeps.
+ */
+export const ANDROID_STEP_HISTORY_SOURCES = [
+  `${SHELL_SOURCES}/StepHistory.kt`,
+  `${SHELL_SOURCES}/StepHistoryRationaleActivity.kt`,
+  'app/src/main/res/values/step_history.xml',
+] as const;
+
+/**
+ * The files with lines for the step history, between
+ * `// angular-lynx:step-history` markers: the pedometer module reads it,
+ * MainActivity asks for Health Connect's permission, and
+ * app/build.gradle.kts adds Health Connect's client library.
+ */
+const ANDROID_STEP_HISTORY_MARKED = [
+  ANDROID_PEDOMETER_SOURCE,
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+] as const;
+
+/** `permissions.stepHistory`, which StepHistoryRationaleActivity shows. */
+const STEP_HISTORY_STRINGS = `${RESOURCES}/values/step_history.xml`;
+
+/**
+ * res/values/step_history.xml: why the app reads the person's steps from
+ * Health Connect, angular.json's `permissions.stepHistory`.
+ */
+export const stepHistoryStringsXml = (reason: string): string =>
+  [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    "<!-- Written from angular.json's permissions.stepHistory on every build. -->",
+    '<resources>',
+    `    <string name="angular_lynx_step_history_reason" formatted="false">${stringResource(reason)}</string>`,
+    '</resources>',
+    '',
+  ].join('\n');
+
+/** Health Connect's app, which Android 9 to 13 install from Google Play. */
+const HEALTH_CONNECT_PACKAGE = 'com.google.android.apps.healthdata';
+
+/**
+ * `permissions.stepHistory`: Health Connect's client library asks for
+ * Android 8 (API 26), above the app's minSdk. StepHistory checks the version
+ * before it calls it, so the app still installs on Android 7.
+ */
+export const usesSdkEntries = (app: ResolvedApp): string =>
+  app.permissions.stepHistory
+    ? '<uses-sdk tools:overrideLibrary="androidx.health.connect.client" />'
+    : '';
+
+/**
+ * `permissions.stepHistory`: the screen Health Connect opens to say why the
+ * app reads the steps (StepHistoryRationaleActivity.kt). Health Connect
+ * doesn't ask for its permissions for an app without one. Android 13 and
+ * earlier, where Health Connect is an app of its own, open it with
+ * `ACTION_SHOW_PERMISSIONS_RATIONALE`; Android 14 and later with
+ * `VIEW_PERMISSION_USAGE`, through an alias only the system may start
+ * (`START_VIEW_PERMISSION_USAGE`). Both are exported, since Health Connect
+ * starts them.
+ */
+export const stepHistoryEntries = (app: ResolvedApp): string =>
+  app.permissions.stepHistory
+    ? [
+        '<activity',
+        '    android:name=".StepHistoryRationaleActivity"',
+        '    android:exported="true">',
+        '    <intent-filter>',
+        '        <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />',
+        '    </intent-filter>',
+        '</activity>',
+        '<activity-alias',
+        '    android:name=".StepHistoryPermissionUsage"',
+        '    android:exported="true"',
+        '    android:permission="android.permission.START_VIEW_PERMISSION_USAGE"',
+        '    android:targetActivity=".StepHistoryRationaleActivity">',
+        '    <intent-filter>',
+        '        <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />',
+        '        <category android:name="android.intent.category.HEALTH_PERMISSIONS" />',
+        '    </intent-filter>',
+        '</activity-alias>',
+      ].join('\n')
+    : '';
+
+/**
  * The module behind `crypto.getRandomValues()`, which only an app that calls
  * it keeps (NativeFeatures' `secureRandom`).
  */
@@ -746,7 +870,7 @@ export const biometricsStringsXml = (reason: string): string =>
     '<?xml version="1.0" encoding="utf-8"?>',
     "<!-- Written from angular.json's permissions.biometrics on every build. -->",
     '<resources>',
-    `    <string name="angular_lynx_biometrics_reason">${stringResource(reason)}</string>`,
+    `    <string name="angular_lynx_biometrics_reason" formatted="false">${stringResource(reason)}</string>`,
     '</resources>',
     '',
   ].join('\n');
@@ -1143,7 +1267,9 @@ const VIEW_INTENT = [
 /**
  * The apps LinkingModule's canOpenURL can see from Android 11: those that
  * open a URL with one of the schemes. resolveActivity() finds no other app,
- * though startActivity() still opens one.
+ * though startActivity() still opens one. With `permissions.stepHistory`,
+ * Health Connect's app too, which Health Connect's client library looks for
+ * on Android 9 to 13.
  */
 export const queriesEntries = (app: ResolvedApp): string =>
   [
@@ -1154,6 +1280,9 @@ export const queriesEntries = (app: ResolvedApp): string =>
       `        <data android:scheme="${escapeXml(scheme)}" />`,
       '    </intent>',
     ]),
+    ...(app.permissions.stepHistory
+      ? [`    <package android:name="${HEALTH_CONNECT_PACKAGE}" />`]
+      : []),
     '</queries>',
   ].join('\n');
 
@@ -1210,7 +1339,10 @@ export const shortcutsXml = (app: ResolvedApp): string =>
 /**
  * Text as an Android string resource. Besides XML's own characters, a
  * resource reads `'` and `"` as quoting, a backslash as an escape, and a
- * leading `@` or `?` as a reference to another resource.
+ * leading `@` or `?` as a reference to another resource. A `<string>` that
+ * holds it also needs `formatted="false"`: the resource compiler reads two `%` as format
+ * specifiers and fails the build on text such as "50% of your goal and 100%
+ * of yesterday's", and the shells show these strings without formatting.
  */
 export const stringResource = (text: string): string =>
   text
@@ -1231,7 +1363,7 @@ export const shortcutStringsXml = (app: ResolvedApp): string =>
     '<resources>',
     ...app.shortcuts.map(
       (shortcut) =>
-        `    <string name="${shortcutLabel(shortcut.id)}">${stringResource(shortcut.title)}</string>`,
+        `    <string name="${shortcutLabel(shortcut.id)}" formatted="false">${stringResource(shortcut.title)}</string>`,
     ),
     '</resources>',
     '',

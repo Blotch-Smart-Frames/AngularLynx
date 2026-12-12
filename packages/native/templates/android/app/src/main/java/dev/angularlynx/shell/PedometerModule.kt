@@ -46,9 +46,13 @@ import com.lynx.tasm.behavior.LynxContext
  *   another module's prompt is open, `failed`. Each new count goes to the
  *   runtime as the `angularLynxSteps` global event, `{ id, steps, timestamp }`.
  * - `stopSteps(id)` stops it, and doesn't answer.
- * - `stepsBetween(start, end)` answers `{ error: "unavailable" }`: the step
- *   counter is a total since the phone started, and Android keeps no
- *   history of it. Health Connect has one, which the shell doesn't include.
+ * - `stepsBetween(start, end)` answers `{ steps }`, the steps Health
+ *   Connect recorded between the two times in milliseconds since the
+ *   epoch, in an app whose angular.json sets `permissions.stepHistory`
+ *   ([StepHistory]), which asks for Health Connect's `READ_STEPS` rather
+ *   than `ACTIVITY_RECOGNITION`; or `{ error, message }` as `startSteps`.
+ *   Without it, it answers `{ error: "unavailable" }`: the step counter is
+ *   a total since the phone started, and keeps no history.
  *
  * The step counter counts only while an app is registered for it, so this
  * stays registered while the activity is paused, which costs little: the
@@ -58,7 +62,9 @@ import com.lynx.tasm.behavior.LynxContext
  * Only an app whose angular.json sets `permissions.motion` declares
  * `ACTIVITY_RECOGNITION` and has this module: the generator deletes it, and
  * the lines between `MainActivity.kt`'s `// angular-lynx:pedometer`
- * markers, from the others.
+ * markers, from the others. An app without `permissions.stepHistory` loses
+ * the lines between this file's `// angular-lynx:step-history` markers, and
+ * one with it those between `// angular-lynx:no-step-history` markers.
  */
 class PedometerModule : LynxContextModule {
     // Lynx creates a module through whichever of its constructors it finds.
@@ -108,6 +114,11 @@ class PedometerModule : LynxContextModule {
 
     private val watches = HashMap<Int, Watch>()
 
+    // angular-lynx:step-history
+    /** Health Connect's step history, for [stepsBetween]. */
+    private val history = StepHistory(mLynxContext)
+    // /angular-lynx:step-history
+
     /** The counter's latest value, while it's registered. */
     private var latest: Float? = null
 
@@ -126,6 +137,9 @@ class PedometerModule : LynxContextModule {
 
     override fun destroy() {
         closed = true
+        // angular-lynx:step-history
+        history.close()
+        // /angular-lynx:step-history
         handler.post {
             answerAll(Answer.CLOSED)
             watches.clear()
@@ -200,12 +214,17 @@ class PedometerModule : LynxContextModule {
 
     @LynxMethod
     fun stepsBetween(start: Double, end: Double, callback: Callback) {
+        // angular-lynx:step-history
+        return history.read(start, end, host) { callback.invoke(it) }
+        // /angular-lynx:step-history
+        // angular-lynx:no-step-history
         callback.invoke(
             failure(
                 UNAVAILABLE,
-                "Android keeps no history of steps: its step counter counts from the phone's start. Count them from now with LynxMotion.steps() instead.",
+                "The step counter keeps no history: Android keeps it in Health Connect, which the app reads with angular.json's permissions.stepHistory. Count from now with LynxMotion.steps() instead.",
             ),
         )
+        // /angular-lynx:no-step-history
     }
 
     /** Whether the listener is registered for the counter. */

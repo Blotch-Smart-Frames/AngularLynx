@@ -54,6 +54,7 @@ The biometrics reason is the exception. It's also the prompt's default text, on 
 | `tracking`          | The tracking prompt an app with ads or install attribution needs | [`LynxTracking`](/api/angular-lynx/accounts/tracking)                                                                                                                                                                                                                     |
 | `nfc`               | Reading and writing NFC tags                                     | [`LynxNfc`](/api/angular-lynx/hardware/nfc), and iOS's NFC Tag Reading [entitlement](/guide/glossary#entitlement)                                                                                                                                                         |
 | `motion`            | Counting the person's steps                                      | [`LynxMotion`](/api/angular-lynx/hardware/motion#count-steps)`.steps()` and `stepsBetween()`, with `"motion": true`. The other sensors need no permission                                                                                                                 |
+| `stepHistory`       | Reading the person's past steps on Android, from Health Connect  | [`LynxMotion`](/api/angular-lynx/hardware/motion#stepsbetween)`.stepsBetween()` on Android, with `motion`                                                                                                                                                                 |
 
 Without its key, a feature's native code is left out of the app. See [Without the setting](/guide/native-apps/device-features#without-the-setting).
 
@@ -69,6 +70,7 @@ Without its key, a feature's native code is left out of the app. See [Without th
 - **`notifications`:** iOS asks for notifications without a reason, so it shows none. Android declares `RECEIVE_BOOT_COMPLETED` too, which needs no prompt, so a scheduled notification is set again after the phone restarts.
 - **`localNetwork`:** for an app that connects to a printer, a TV or a server on the local network. Android needs no permission for it.
 - **`motion`:** needs `"motion": true` too. iOS calls it Motion & Fitness. Android 10 and later ask for physical activity; earlier versions count steps without asking.
+- **`stepHistory`:** needs `motion` too, and does nothing on iOS, which reads its history with `motion`. On Android, Health Connect asks for `READ_STEPS` with its own screen. That screen links to one of the app's that shows the reason, so put your privacy policy's address in it. The key also adds Health Connect's client library. Google Play reviews an app that declares `READ_STEPS`: fill in the Health Connect declaration in Play Console (App content). See [`stepsBetween()`](/api/angular-lynx/hardware/motion#stepsbetween).
 
 :::details What each key writes
 The camera, microphone, location, Bluetooth LE, NFC and step counter hardware are also declared with `android:required="false"`.
@@ -91,6 +93,7 @@ The camera, microphone, location, Bluetooth LE, NFC and step counter hardware ar
 | `tracking`          | `NSUserTrackingUsageDescription`                                            | `com.google.android.gms.permission.AD_ID`                                                                          |
 | `nfc`               | `NFCReaderUsageDescription`                                                 | `NFC`                                                                                                              |
 | `motion`            | `NSMotionUsageDescription`                                                  | `ACTIVITY_RECOGNITION`                                                                                             |
+| `stepHistory`       | None                                                                        | `android.permission.health.READ_STEPS`                                                                             |
 
 :::
 

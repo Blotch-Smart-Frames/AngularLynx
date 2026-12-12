@@ -32,4 +32,15 @@ interface PermissionHost {
      * thread.
      */
     fun canAskAgain(name: String): Boolean = false
+
+    /**
+     * Shows Health Connect's screen for its permissions [names] (such as
+     * `android.permission.health.READ_STEPS`), which Android's own prompt
+     * doesn't ask for, and calls [done] once, on the main thread, with the
+     * ones the app has after it. Must be called on the main thread. Returns
+     * false, without asking, while another request is open, and in an app
+     * without Health Connect: only an app whose angular.json sets
+     * `permissions.stepHistory` has its launcher (StepHistory.kt).
+     */
+    fun requestHealthPermissions(names: Set<String>, done: (Set<String>) -> Unit): Boolean = false
 }

@@ -909,13 +909,15 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'motion.yaml',
-    // A guess until it has run in CI with its step counter (#973): the
-    // permission adds a tap and an answer to the 18 the sensors took.
-    seconds: 21,
+    // A guess until it has run in CI with its step counter (#973) and Health
+    // Connect's screen (#1363): the permission adds a tap and an answer to
+    // the 18 the sensors took, and Health Connect's screen a few taps more.
+    seconds: 26,
     description:
-      'reads the motion sensors, which only the emulator has, and asks to count steps',
+      "reads the motion sensors, which only the emulator has, asks to count steps, and reads today's",
     // Only the app's own builds have the motion and step counter modules,
-    // and only with angular.json's motion and permissions.motion, which the
+    // and only with angular.json's motion and permissions.motion (and
+    // Health Connect's reader with permissions.stepHistory), which the
     // harness sets. Lynx Explorer has none, and reports no sensors.
     only: { host: 'shell' },
     // It reaches the photo page through the canvas page, whose WebGL

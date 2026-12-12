@@ -327,7 +327,11 @@
         },
         "motion": {
           "type": "string",
-          "description": "Why the app counts the person's steps with LynxMotion.steps() and stepsBetween(): iOS shows it when it asks for Motion & Fitness (NSMotionUsageDescription), and Android declares ACTIVITY_RECOGNITION, which Android 10 and later ask for with their own message. Needs \"motion\": true. Without it, the app has no step counter code; the other sensors need no permission."
+          "description": "Why the app counts the person's steps with LynxMotion.steps() and stepsBetween(): iOS shows it when it asks for Motion & Fitness (NSMotionUsageDescription), and Android declares ACTIVITY_RECOGNITION, which Android 10 and later ask for with their own message. Needs \"motion\": true. Without it, the app has no step counter code; the other sensors need no permission. On Android, stepsBetween() also needs permissions.stepHistory."
+        },
+        "stepHistory": {
+          "type": "string",
+          "description": "Why the app reads the person's step history with LynxMotion.stepsBetween() on Android, where Health Connect keeps it: Health Connect asks for its READ_STEPS permission with its own screen, which links to a screen of the app's that shows this reason (with any web address in it a link, such as your privacy policy's). It adds Health Connect's client library and READ_STEPS, which Google Play reviews with its Health Connect declaration. Needs permissions.motion. iOS reads the history with permissions.motion alone. Without it, stepsBetween() rejects with unavailable on Android."
         }
       }
     },

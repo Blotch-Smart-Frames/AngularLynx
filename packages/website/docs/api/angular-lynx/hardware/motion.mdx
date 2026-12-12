@@ -33,6 +33,23 @@ To [count steps](#count-steps), add `permissions.motion` beside it, with the rea
 - **iOS:** writes the reason as `NSMotionUsageDescription`, which the Motion & Fitness prompt shows, and adds the module that reads `CMPedometer`.
 - **Android:** declares `ACTIVITY_RECOGNITION`, which Android 10 and later ask for with their own message, and adds the module that reads the step counter.
 
+To read [past steps](#stepsbetween) on Android too, add `permissions.stepHistory`, with why the app reads them:
+
+```json title="angular.json"
+"options": {
+  "motion": true,
+  "permissions": {
+    "motion": "Counts your steps on today's walk",
+    "stepHistory": "Shows the steps you took today. Privacy policy: https://example.com/privacy"
+  }
+}
+```
+
+- **Android:** declares Health Connect's `READ_STEPS` and adds Health Connect's client library. It also adds a screen that shows the reason, which Health Connect links to from its permission screen. Any web address in the reason becomes a link there. Health Connect asks only for an app with that screen.
+- **iOS:** adds nothing. iOS reads its history with `permissions.motion` alone.
+
+**Google Play reviews `READ_STEPS`.** An app that declares it fills in the Health Connect declaration in Play Console (App content), says what it reads the steps for, and needs a privacy policy. Leave `stepHistory` out if the app only counts from now with `steps()`: it then ships neither the permission nor Health Connect's library.
+
 See [Turn on device features](/guide/native-apps/device-features) for every setting.
 
 ## Usage
@@ -294,11 +311,18 @@ midnight.setHours(0, 0, 0, 0);
 const today = await motion.stepsBetween(midnight, new Date());
 ```
 
-Resolves with the steps the person took between two times, from the history iOS keeps: the last seven days.
+Resolves with the steps the person took between two times, from the phone's history.
 
-**Android keeps no step history.** Its step counter counts from the phone's start, so `stepsBetween()` rejects with `unavailable` there. Count from now with `steps()` instead.
+- **iOS** keeps the last seven days, in `CMPedometer`.
+- **Android** keeps them in [Health Connect](https://developer.android.com/health-and-fitness/guides/health-connect), which the phone's own fitness app and others write to. It's part of Android 14 and later, and an app from Google Play on Android 9 to 13. The app reads it with [`permissions.stepHistory`](#turn-it-on); without that, or on a phone without Health Connect, `stepsBetween()` rejects with `unavailable`. Count from now with `steps()` instead.
 
 It asks for the permission first if it needs to, and rejects as `steps()` errors. It throws a `RangeError` when `start` is after `end`.
+
+On Android the permission is Health Connect's, not the step counter's:
+
+- **The first call shows Health Connect's screen,** where the person allows the app to read their steps. Refusing rejects with `permission-denied`. Health Connect asks again until the person has refused twice; after that, only its app permissions can allow it.
+- **It doesn't change [`permission`](#permission-and-requestpermission),** which is the step counter's, and `requestPermission()` doesn't ask for it.
+- **Health Connect lets an app read only from 30 days before the person first allowed it.** Earlier steps aren't counted.
 
 ### `permission` and `requestPermission()`
 
@@ -307,7 +331,7 @@ type LynxMotionPermission =
   'granted' | 'denied' | 'undetermined' | 'unsupported';
 ```
 
-`permission` is a signal of whether the app may count steps. Reading it never asks. It's read again each time the app comes back to the foreground, since the person can change it in Settings.
+`permission` is a signal of whether the app may count steps: Motion & Fitness on iOS, physical activity on Android. Reading it never asks. It's read again each time the app comes back to the foreground, since the person can change it in Settings.
 
 - **`granted`:** the person allowed it. Android 9 and earlier grant it at install.
 - **`denied`:** the person refused. iOS doesn't ask again, and Android stops asking after a second refusal.
@@ -341,5 +365,5 @@ expect(screen.getByText('12°')).toBeInTheDocument();
 ## Related
 
 - [Turn on device features](/guide/native-apps/device-features): the `motion` option and the other opt-in build options
-- [Permissions](/guide/native-apps/permissions): `permissions.motion` and the others
+- [Permissions](/guide/native-apps/permissions): `permissions.motion`, `permissions.stepHistory` and the others
 - [`LynxHaptics`](/api/angular-lynx/device/haptics): tap the phone back

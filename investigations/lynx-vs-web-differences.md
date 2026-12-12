@@ -8414,4 +8414,6 @@ With `enable-new-animator="false"` (the stack outlet's pages, `#animateOnPlatfor
 
 Taking the `transition` away and setting `translateX(0px)` again doesn't help: the value hasn't changed, so Lynx sends nothing. `transform: none`, in the same flush or the next turn, didn't help either. A value the view hasn't had, for the same place, does: `translate(0px, 0px)`, set as the transition is taken away, goes the animator-free way and replaces the stale transform (the probe's input stayed at x=0 with the keyboard up, after it closed, and after Back and a second push). The outlet's `finish` does that for an element left at rest (`settled` in `packages/runtime/src/lib/router/stack/lynx-stack-outlet.ts`).
 
+Reported to Lynx as lynx-family/lynx#11768.
+
 - A view moved by a platform transition and later resized can jump back to where the transition started. Leave it at rest with a transform written differently from its transition's end value.

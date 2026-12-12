@@ -2184,7 +2184,8 @@ const screenSize = (): ScreenSize => {
  * as when the keyboard opens, so a pushed page jumped 10% of the screen to
  * the right. Setting `translateX(0px)` again isn't a change Lynx passes on,
  * and `none` doesn't reset it either; a transform it hasn't had, the same
- * place written another way, replaces the old one.
+ * place written another way, replaces the old one. Lynx's side is
+ * lynx-family/lynx#11768: drop this once a release fixes it.
  */
 const settled = (
   styles: Record<string, string>,

@@ -171,6 +171,10 @@ export class LynxInput extends LynxElementBase {
    * (`IME_FLAG_NO_PERSONALIZED_LEARNING`), for a password shown as text or
    * an address. iOS's counterparts are `ios-auto-correct` and
    * `ios-spell-check`.
+   *
+   * Android app builds only (`ng build --platform android`): it comes from
+   * the shell's `InputUI.kt`, so Lynx Explorer and apps that embed Lynx
+   * themselves ignore it.
    */
   declare 'android-incognito'?: boolean;
   /**

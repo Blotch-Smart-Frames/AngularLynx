@@ -1,6 +1,6 @@
 ---
 name: update-angular-lynx-skill
-description: Keep the public angular-lynx skill (skills/angular-lynx, which apps install with `npx skills add Blotch-Smart-Frames/AngularLynx`) current. `content` checks the current branch against the skill and updates the skill on that branch, so each PR lands with its skill change; `content <base>` audits what's merged since <base> instead, for a change that slipped through. `installed` refreshes the copies installed in other repositories on this machine. With no argument, it runs `content` on a branch and `installed` on master. The release skill runs `installed` after publishing. Use before opening a PR that changes a published package or packages/ui, when the user asks to update, sync or refresh the angular-lynx skill, or says a copy of it is stale.
+description: Keep the public angular-lynx skill (skills/angular-lynx, which apps install with `npx skills add Blotch-Smart-Frames/AngularLynx`) current. `content` checks the current branch against the skill and updates the skill on that branch, so each PR lands with its skill change; `content <base>` audits what's merged since <base> instead, for a change that slipped through. `installed` refreshes the copies installed in other repositories on this machine. With no argument, it runs `content` on a branch and `installed` on master. The release skill runs `installed` while it publishes. Use before opening a PR that changes a published package or packages/ui, when the user asks to update, sync or refresh the angular-lynx skill, or says a copy of it is stale.
 metadata:
   internal: true
 ---
@@ -128,8 +128,10 @@ npx -y skills list -g
 
 Each `skills-lock.json` that names `Blotch-Smart-Frames/AngularLynx` is a repository with a copy;
 its `angular-lynx` entry has the source path and the hash of the copy. If the user keeps
-repositories somewhere other than `~/git`, search there too. `skills list -g` shows whether the
-skill is also installed globally, outside any repository.
+repositories somewhere other than `~/git`, search there too. A worktree of a repository already
+on the list is the same repository, so skip it: its `git rev-parse --git-common-dir` points into
+the other's `.git`. `skills list -g` shows whether the skill is also installed globally, outside
+any repository.
 
 The CLI installs what's on GitHub's master, so do this after the content you want has merged. Make
 sure the main checkout's master matches origin, so you can compare against it:
@@ -141,42 +143,41 @@ git -C <main> diff --quiet origin/master -- skills/angular-lynx && echo "matches
 
 ### 2. Refresh each repository's copy
 
-Check that the repository isn't busy first:
+Work in a new worktree of the repository, branched from its default branch on origin, so its main
+checkout can stay busy with whatever someone is doing there. Name the branch the way that
+repository names a chore (`git -C <repo> branch -r --sort=-committerdate | head` shows its
+habits).
 
 ```bash
+git -C <repo> fetch origin
 git -C <repo> symbolic-ref --short refs/remotes/origin/HEAD
-git -C <repo> branch --show-current
-git -C <repo> status --short
-```
-
-The repository has to be on its default branch and not mid-merge (no `.git/MERGE_HEAD`). Its skill
-directories and `skills-lock.json` must have no changes. Untracked files elsewhere, such as another
-tool's folder, are someone else's; leave them out of everything. Otherwise stop and ask: someone
-may be working there.
-
-```bash
-git -C <repo> pull --ff-only
-cd <repo> && npx -y skills update angular-lynx -p -y
-git -C <repo> status --short
-diff -r <main>/skills/angular-lynx <repo>/<copy's directory>
+git -C <repo> worktree add -b <branch> <scratchpad>/wt-skill-<repo name> origin/<default branch>
+cd <scratchpad>/wt-skill-<repo name> && npx -y skills update angular-lynx -p -y
+git -C <scratchpad>/wt-skill-<repo name> status --short
+diff -r <main>/skills/angular-lynx <scratchpad>/wt-skill-<repo name>/<copy's directory>
 ```
 
 Name `angular-lynx`: a plain `npx skills update` refreshes every installed skill, which brings in
 changes nobody asked for. The copy usually lives in `.agents/skills/angular-lynx`, with each
 agent's skill directory (such as `.claude/skills/angular-lynx`) a symlink to it. `git status`
-shows which paths changed, and `diff -r` must come out empty. If the harness refuses to run the
-skills CLI, ask the user to run it with `! cd <repo> && npx -y skills update angular-lynx -p -y`,
-and carry on from `git status`.
+shows which paths changed, and `diff -r` must come out empty. The CLI may also re-sort every key in
+`skills-lock.json`. Keep only the `angular-lynx` entry's change (its `commit` and `computedHash`),
+so the diff is about this skill alone. If the harness refuses to run the skills CLI, ask the user
+to run it with `! cd <worktree> && npx -y skills update angular-lynx -p -y`, and carry on from
+`git status`.
 
-If nothing changed, the copy was already current. Otherwise, stage only the copy's paths and
-`skills-lock.json` (`git -C <repo> add -- <paths> skills-lock.json`). Commit them with the message
-that repository's earlier refreshes used:
+If nothing changed, the copy was already current: remove the worktree and its branch. Otherwise,
+stage only the copy's paths and `skills-lock.json`, and commit them with the message that
+repository's earlier refreshes used:
 
 ```bash
 git -C <repo> log --format=%s -3 -- skills-lock.json
 ```
 
-It's another repository's history, so ask the user before pushing it, unless they've said to.
+Then push the branch and open a PR, following that repository's own rules for commits and PR
+descriptions (its CLAUDE.md), which may differ from this one's. Don't ask first: a PR changes
+nothing until it merges, and merging it is the repository's own process. If a PR moving that
+repository to the release's version is already open, commit the copy there instead.
 
 For a global install, run `npx -y skills update angular-lynx -g -y`. There's nothing to commit.
 
@@ -185,5 +186,5 @@ For a global install, run `npx -y skills update angular-lynx -g -y`. There's not
 - `content`: what the branch changes for apps, and each skill change you made, or why it needs
   none. For an audit, the commits you checked, each change and the commit it came from, the
   commits you left out and why, and the PR
-- `installed`: each repository and whether its copy changed, the commit, and whether it's pushed;
-  and the global install, if there is one
+- `installed`: each repository and whether its copy changed, and the PR that carries it; and the
+  global install, if there is one

@@ -170,12 +170,7 @@ class PedometerModule : LynxContextModule {
                 when (answer) {
                     Answer.CLOSED -> callback.invoke(failure(FAILED, PAGE_CLOSED))
                     Answer.BUSY -> callback.invoke(failure(BUSY, PROMPT_OPEN))
-                    Answer.DENIED -> callback.invoke(
-                        failure(
-                            "permission-denied",
-                            "The person didn't allow the app to count their steps. Only Settings can change that now.",
-                        ),
-                    )
+                    Answer.DENIED -> callback.invoke(failure("permission-denied", refusal()))
                     Answer.GRANTED -> {
                         // From the latest reading, when the counter's already
                         // running for another subscription; otherwise from
@@ -296,6 +291,20 @@ class PedometerModule : LynxContextModule {
             // module's prompt being open is only for now: the person refused
             // nothing.
             handler.post { if (host == null) answered() else answerAll(Answer.BUSY) }
+        }
+    }
+
+    /**
+     * Why counting was refused, with what can still change it: after a
+     * first refusal Android shows the prompt again, and only Settings can
+     * grant it once the person has refused for good.
+     */
+    private fun refusal(): String {
+        val again = host?.canAskAgain(Manifest.permission.ACTIVITY_RECOGNITION) == true
+        return if (again) {
+            "The person didn't allow the app to count their steps. Asking again shows Android's prompt."
+        } else {
+            "The person didn't allow the app to count their steps. Only Settings can change that now."
         }
     }
 

@@ -153,8 +153,14 @@ skip `worktree add`: run the update in it and push to its PR. If that PR has mer
 the worktree and its branch and start again from the default branch, with a new PR. If a PR moving
 that repository to the release's version is already open, or the copy is only on an open PR's
 branch (the default branch's `skills-lock.json` has no `angular-lynx` entry, so the update would
-find nothing), check that PR's branch out in the worktree instead
-(`git -C <repo> worktree add <path> <PR branch>`, without `-b`), and push the copy to that PR.
+find nothing), start the worktree from that PR's branch on origin instead, detached, and push the
+copy to that branch by name. Origin's copy has any commits pushed since, and a detached worktree
+works even while a checkout has the branch:
+
+```bash
+git -C <repo> worktree add --detach <scratchpad>/wt-skill-<repo name> origin/<PR branch>
+git -C <scratchpad>/wt-skill-<repo name> push origin HEAD:<PR branch>
+```
 
 ```bash
 git -C <repo> fetch origin

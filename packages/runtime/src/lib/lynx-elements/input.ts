@@ -95,6 +95,7 @@ const applyFieldChanges = (
     'ios-auto-correct',
     'ios-spell-check',
     'android-fullscreen-mode',
+    'android-incognito',
     'default-value',
   ],
 })
@@ -165,6 +166,13 @@ export class LynxInput extends LynxElementBase {
    * Enter full-screen editing mode on Android.
    */
   declare 'android-fullscreen-mode'?: boolean;
+  /**
+   * Ask Android's keyboard not to learn what's typed
+   * (`IME_FLAG_NO_PERSONALIZED_LEARNING`), for a password shown as text or
+   * an address. iOS's counterparts are `ios-auto-correct` and
+   * `ios-spell-check`.
+   */
+  declare 'android-incognito'?: boolean;
   /**
    * Initial content. Applied on first render only and doesn't fire `bindinput`.
    * Prefer `value` (or a form control) when the text must stay in sync.

@@ -44,6 +44,8 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
     var methods = [
       "getState": NSStringFromSelector(#selector(getState(_:))),
       "requestPermission": NSStringFromSelector(#selector(requestPermission(_:))),
+      "requestPrecisePermission": NSStringFromSelector(
+        #selector(requestPrecisePermission(_:callback:))),
       "getCurrentPosition": NSStringFromSelector(#selector(getCurrentPosition(_:callback:))),
       "startWatch": NSStringFromSelector(#selector(startWatch(_:callback:))),
       "stopWatch": NSStringFromSelector(#selector(stopWatch(_:callback:))),
@@ -246,6 +248,52 @@ final class GeolocationModule: NSObject, LynxContextModule, CLLocationManagerDel
       }
       self.whenAnswered {
         callback(self.status(servicesOn: true))
+      }
+    }
+  }
+
+  /// `{ state, always }` once the person has answered iOS's prompt for the
+  /// precise location, which it shows when the app may find the phone only
+  /// approximately, after asking for the location if the person hasn't been
+  /// asked. The precise location then lasts until the app is no longer in
+  /// use. `purpose` is the key of the reason in Info.plist's
+  /// `NSLocationTemporaryUsageDescriptionDictionary`, which angular.json's
+  /// `permissions.preciseLocation` writes. It answers `unavailable` for a
+  /// purpose that isn't there, whatever the state, so a mistake shows on a
+  /// phone allowed the precise location too, where iOS wouldn't need it.
+  @objc func requestPrecisePermission(_ purpose: String, callback: @escaping LynxCallbackBlock) {
+    let reasons =
+      Bundle.main.object(forInfoDictionaryKey: "NSLocationTemporaryUsageDescriptionDictionary")
+      as? [String: Any]
+    guard reasons?[purpose] is String else {
+      callback([
+        "error": "unavailable",
+        "message":
+          "The app has no reason for asking for the precise location for \"\(purpose)\". Add it to angular.json's permissions.preciseLocation, e.g. \"preciseLocation\": { \"\(purpose)\": \"Finds your parked car\" }.",
+      ])
+      return
+    }
+    withServices { on in
+      guard on else {
+        callback(self.status(servicesOn: false))
+        return
+      }
+      self.whenAnswered {
+        guard let manager = self.authorization, self.state(servicesOn: true) == "approximate"
+        else {
+          callback(self.status(servicesOn: true))
+          return
+        }
+        // Its error says only that the precise location wasn't given (the
+        // person declined, or the app isn't in the foreground), which the
+        // state says too. The authorization changing also sends a `state`
+        // event.
+        manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: purpose) { _ in
+          DispatchQueue.main.async {
+            guard !self.destroyed else { return }
+            callback(self.status(servicesOn: true))
+          }
+        }
       }
     }
   }

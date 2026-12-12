@@ -26,6 +26,7 @@ import {
   setLocationAnswer,
   setLocationEnabled,
   setLocationPermission,
+  setLocationPreciseAnswer,
   waitForUpdate,
 } from './index.js';
 
@@ -165,6 +166,22 @@ class AlwaysAsk {
 
   async ask() {
     await this.geolocation.requestPermission({ always: true });
+  }
+}
+
+@Component({
+  selector: 'precise-ask',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <view (bindtap)="ask()"><text>Ask precise</text></view>
+    <text>State: {{ geolocation.state() }}</text>
+  `,
+})
+class PreciseAsk {
+  readonly geolocation = inject(LynxGeolocation);
+
+  async ask() {
+    await this.geolocation.requestPermission({ precise: 'parking' });
   }
 }
 
@@ -369,6 +386,58 @@ describe('LynxGeolocation under the testing library', () => {
     setLocationPermission('precise');
     setLocationEnabled(false);
     tap('Ask always');
+    await settle();
+    expect(screen.getByText('State: off')).toBeInTheDocument();
+    expect(locationPrompts()).toBe(1);
+  });
+
+  it('asks for the precise location of an app allowed approximate, and allows it by default', async () => {
+    setLocationPermission('approximate');
+    await render(PreciseAsk);
+    await settle();
+    expect(screen.getByText('State: approximate')).toBeInTheDocument();
+    tap('Ask precise');
+    await settle();
+    expect(screen.getByText('State: precise')).toBeInTheDocument();
+    expect(locationPrompts()).toBe(1);
+    // Precise already: it doesn't ask.
+    tap('Ask precise');
+    await settle();
+    expect(locationPrompts()).toBe(1);
+  });
+
+  it('keeps the location approximate as setLocationPreciseAnswer() says, and asks again each time', async () => {
+    setLocationPreciseAnswer(false);
+    setLocationPermission('approximate');
+    await render(PreciseAsk);
+    tap('Ask precise');
+    await settle();
+    expect(screen.getByText('State: approximate')).toBeInTheDocument();
+    expect(locationPrompts()).toBe(1);
+    tap('Ask precise');
+    await settle();
+    expect(locationPrompts()).toBe(2);
+  });
+
+  it('asks for the location first, and for the precise location only when the person allowed approximate', async () => {
+    setLocationAnswer('approximate');
+    await render(PreciseAsk);
+    tap('Ask precise');
+    await settle();
+    expect(screen.getByText('State: precise')).toBeInTheDocument();
+    expect(locationPrompts()).toBe(2);
+  });
+
+  it('asks for no precise location once the location is refused, or Location is off', async () => {
+    setLocationAnswer('denied');
+    await render(PreciseAsk);
+    tap('Ask precise');
+    await settle();
+    expect(screen.getByText('State: denied')).toBeInTheDocument();
+    expect(locationPrompts()).toBe(1);
+    setLocationPermission('approximate');
+    setLocationEnabled(false);
+    tap('Ask precise');
     await settle();
     expect(screen.getByText('State: off')).toBeInTheDocument();
     expect(locationPrompts()).toBe(1);

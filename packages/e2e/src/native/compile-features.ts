@@ -495,8 +495,8 @@ export const compileFeatureVariants = async ({
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
           // microphone, contacts, notifications, stepHistory, motion
           // (unless the variant keeps the step counter), backgroundAudio,
-          // backgroundLocation, backgroundRecording and locationAlways,
-          // which the E2E app sets
+          // backgroundLocation, backgroundRecording, locationAlways and
+          // preciseLocation, which the E2E app sets
           // and most apps don't, and the app's permissions without the ones
           // the variant leaves out (location among them). The plugin is
           // relative to the project's root, as angular.json would list it.
@@ -529,6 +529,7 @@ export const compileFeatureVariants = async ({
                   permission !== 'calendar' &&
                   permission !== 'calendarWriteOnly' &&
                   permission !== 'locationAlways' &&
+                  permission !== 'preciseLocation' &&
                   (location || permission !== 'location') &&
                   (biometrics || permission !== 'biometrics') &&
                   (camera || permission !== 'camera') &&

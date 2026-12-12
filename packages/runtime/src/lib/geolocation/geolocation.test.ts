@@ -44,12 +44,17 @@ let errors: unknown[];
  */
 const stubModule = (
   answers: Record<string, object | 'hold'> = {},
-  { always = true }: { readonly always?: boolean } = {},
+  {
+    always = true,
+    precise = true,
+  }: { readonly always?: boolean; readonly precise?: boolean } = {},
 ) => {
   const held: Record<string, Done[]> = {};
   const defaults: Record<string, object> = {
     getState: { state: 'precise' },
     requestPermission: { state: 'precise' },
+    // A shell from before requestPermission({ precise }) doesn't have it.
+    ...(precise ? { requestPrecisePermission: { state: 'precise' } } : {}),
     getCurrentPosition: { position: NATIVE_POSITION },
     startWatch: {},
     stopWatch: {},
@@ -381,6 +386,110 @@ describe('LynxGeolocation', () => {
       expect(error.message).toContain('locationAlways');
       // Without always, it asks as before.
       await expect(geolocation.requestPermission()).resolves.toBe('precise');
+    });
+
+    it('asks for the precise location with precise, for the default purpose, and resolves with the state it then holds', async () => {
+      const { module } = stubModule({
+        getState: { state: 'approximate' },
+        requestPrecisePermission: { state: 'precise' },
+      });
+      stubEmitter();
+      const { geolocation } = await create();
+      expect(geolocation.state()).toBe('approximate');
+      await expect(
+        geolocation.requestPermission({ precise: true }),
+      ).resolves.toBe('precise');
+      expect(module['requestPrecisePermission']).toHaveBeenCalledOnce();
+      expect(module['requestPrecisePermission']!.mock.calls[0]![0]).toBe(
+        'default',
+      );
+      // Then the state, which the person has answered by now.
+      expect(module['requestPermission']).toHaveBeenCalledAfter(
+        module['requestPrecisePermission']!,
+      );
+      expect(geolocation.state()).toBe('precise');
+    });
+
+    it('asks for the precise location for the purpose it is given, and resolves with approximate when the person declines', async () => {
+      const { module } = stubModule({
+        getState: { state: 'approximate' },
+        requestPrecisePermission: { state: 'approximate' },
+        requestPermission: { state: 'approximate' },
+      });
+      stubEmitter();
+      const { geolocation } = await create();
+      await expect(
+        geolocation.requestPermission({ precise: 'parking' }),
+      ).resolves.toBe('approximate');
+      expect(module['requestPrecisePermission']!.mock.calls[0]![0]).toBe(
+        'parking',
+      );
+    });
+
+    it('asks for the precise location and then the location all the time with both', async () => {
+      const { module } = stubModule({
+        getState: { state: 'approximate', always: false },
+        requestPrecisePermission: { state: 'precise', always: false },
+        requestAlwaysPermission: { state: 'precise', always: true },
+      });
+      stubEmitter();
+      const { geolocation } = await create();
+      await expect(
+        geolocation.requestPermission({ precise: true, always: true }),
+      ).resolves.toBe('precise');
+      const precise =
+        module['requestPrecisePermission']!.mock.invocationCallOrder[0]!;
+      const always =
+        module['requestAlwaysPermission']!.mock.invocationCallOrder[0]!;
+      expect(precise).toBeLessThan(always);
+      expect(module['requestPermission']).not.toHaveBeenCalled();
+      expect(geolocation.always()).toBe(true);
+    });
+
+    it("rejects precise with the shell's unavailable for a purpose angular.json has no reason for", async () => {
+      stubModule({
+        requestPrecisePermission: {
+          error: 'unavailable',
+          message: 'The app has no reason for "parking".',
+        },
+      });
+      stubEmitter();
+      const { geolocation } = await create();
+      await expect(
+        geolocation.requestPermission({ precise: 'parking' }),
+      ).rejects.toMatchObject({
+        code: 'unavailable',
+        message: 'The app has no reason for "parking".',
+      });
+    });
+
+    it('rejects precise with unavailable in a shell from before it', async () => {
+      stubModule({}, { precise: false });
+      stubEmitter();
+      const { geolocation } = await create();
+      const error = await geolocation
+        .requestPermission({ precise: true })
+        .catch((e) => e);
+      expect(error).toMatchObject({ code: 'unavailable' });
+      expect(error.message).toContain('precise location');
+      // Without precise, it asks as before.
+      await expect(geolocation.requestPermission()).resolves.toBe('precise');
+    });
+
+    it('rejects an empty purpose without asking', async () => {
+      const { module } = stubModule();
+      stubEmitter();
+      const { geolocation } = await create();
+      await expect(
+        geolocation.requestPermission({ precise: ' ' }),
+      ).rejects.toBeInstanceOf(RangeError);
+      expect(module['requestPrecisePermission']).not.toHaveBeenCalled();
+      // false asks as without it.
+      await expect(
+        geolocation.requestPermission({ precise: false }),
+      ).resolves.toBe('precise');
+      expect(module['requestPrecisePermission']).not.toHaveBeenCalled();
+      expect(module['requestPermission']).toHaveBeenCalledOnce();
     });
   });
 
@@ -1369,6 +1478,12 @@ describe('LynxGeolocation', () => {
         timeout: 10_000,
         maximumAge: 0,
       });
+      // A browser has no approximate location to ask to change, so precise
+      // reads it the same way.
+      await expect(
+        geolocation.requestPermission({ precise: true }),
+      ).resolves.toBe('precise');
+      expect(browser.getCurrentPosition).toHaveBeenCalledTimes(2);
       // A refusal resolves with the state too.
       browser.getCurrentPosition.mockImplementationOnce(
         (_ok: Success, fail: Failure) => fail({ code: 1, message: 'No' }),

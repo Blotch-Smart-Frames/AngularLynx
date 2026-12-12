@@ -1950,8 +1950,10 @@ const addNfc = (appDir: string) => {
  * location all the time too (`permissions.locationAlways`), and turns on
  * `backgroundLocation`, which keep the shells' Always and area code and the
  * background watches' mode and service (#1007), for the places page's
- * flows. compile-features.ts builds the shells without any of it, and with
- * the location alone, as most apps get them.
+ * flows, and gives the reason for asking for the precise location
+ * (`permissions.preciseLocation`, #1008), which geolocation.yaml asks for.
+ * compile-features.ts builds the shells without any of it, and with the
+ * location alone, as most apps get them.
  */
 const addLocation = (appDir: string) => {
   step('Layer 2: ask for the location, so the native builds keep their module');
@@ -1972,6 +1974,11 @@ const addLocation = (appDir: string) => {
     ...(options['permissions'] as Record<string, string> | undefined),
     location: 'Finds the phone in the end-to-end tests',
     locationAlways: 'Hears the phone reach an area in the end-to-end tests',
+    // The linking page asks for the precise location for this purpose
+    // (geolocation.yaml), which the iOS shell finds in Info.plist.
+    preciseLocation: {
+      e2e: 'Finds the phone precisely in the end-to-end tests',
+    },
   };
   options['backgroundLocation'] = true;
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);

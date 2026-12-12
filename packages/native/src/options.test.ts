@@ -22,6 +22,7 @@ describe('resolveAppOptions', () => {
       edgeToEdge: true,
       textScaling: { enabled: true },
       permissions: {},
+      preciseLocation: undefined,
       filePicker: false,
       fileSharing: false,
       storeReview: false,
@@ -1107,6 +1108,73 @@ describe('resolveAppOptions', () => {
         defaults,
       ),
     ).toThrow(/permissions\.locationAlways needs permissions\.location too/);
+  });
+
+  it('accepts permissions.preciseLocation as one reason, under the default purpose, or as reasons by purpose', () => {
+    const location = 'Shows shops near you';
+    const one = resolveAppOptions(
+      { permissions: { location, preciseLocation: 'Finds your parked car' } },
+      defaults,
+    );
+    expect(one.preciseLocation).toEqual({ default: 'Finds your parked car' });
+    // It's no permission of its own: Android declares nothing for it.
+    expect(one.permissions).toEqual({ location });
+    expect(
+      resolveAppOptions(
+        {
+          permissions: {
+            location,
+            preciseLocation: {
+              parking: 'Finds your parked car',
+              directions: 'Gives turn-by-turn directions',
+            },
+          },
+        },
+        defaults,
+      ).preciseLocation,
+    ).toEqual({
+      parking: 'Finds your parked car',
+      directions: 'Gives turn-by-turn directions',
+    });
+  });
+
+  it('rejects permissions.preciseLocation without a reason, with a purpose that is not valid, or without permissions.location', () => {
+    const location = 'Shows shops near you';
+    const resolveWith = (preciseLocation: unknown) =>
+      resolveAppOptions(
+        {
+          permissions: {
+            location,
+            preciseLocation: preciseLocation as string,
+          },
+        },
+        defaults,
+      );
+    expect(() => resolveWith(' ')).toThrow(
+      /^permissions\.preciseLocation needs the reason shown to the user/,
+    );
+    expect(() => resolveWith(['Finds your parked car'])).toThrow(
+      /permissions\.preciseLocation needs the reason shown to the user, or reasons by purpose/,
+    );
+    // Empty, as Angular CLI may fill an object in, it's left out.
+    expect(resolveWith({}).preciseLocation).toBeUndefined();
+    expect(() => resolveWith({ parking: '' })).toThrow(
+      /permissions\.preciseLocation\.parking needs the reason/,
+    );
+    expect(() => resolveWith({ ' ': 'Finds your parked car' })).toThrow(
+      /purpose " " is not valid/,
+    );
+    expect(() => resolveWith({ 'a\nb': 'Finds your parked car' })).toThrow(
+      /is not valid/,
+    );
+    // iOS asks for the precise location only of an app that may find the
+    // phone, with the module `location` keeps.
+    expect(() =>
+      resolveAppOptions(
+        { permissions: { preciseLocation: 'Finds your parked car' } },
+        defaults,
+      ),
+    ).toThrow(/permissions\.preciseLocation needs permissions\.location too/);
   });
 
   it('accepts the two .ipa export methods and rejects any other', () => {

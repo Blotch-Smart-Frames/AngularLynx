@@ -52,6 +52,8 @@ type FakeGeolocationState = {
   alwaysAsked: boolean;
   /** What the person answers when they are. */
   alwaysAnswer: boolean;
+  /** What the person answers when asked for the precise location. */
+  preciseAnswer: boolean;
   /** Whether Location is on for the whole phone. */
   enabled: boolean;
   location: FakeLocation | null;
@@ -66,6 +68,7 @@ type FakeGeolocationModule = {
   getState(done: Done): void;
   requestPermission(done: Done): void;
   requestAlwaysPermission(done: Done): void;
+  requestPrecisePermission(purpose: string, done: Done): void;
   getCurrentPosition(options: unknown, done: Done): void;
   startWatch(
     options: { watch: number; distanceFilter: number; background?: boolean },
@@ -265,6 +268,7 @@ export const installGeolocationModule = (threadGlobals: {
     always: false,
     alwaysAsked: false,
     alwaysAnswer: true,
+    preciseAnswer: true,
     enabled: true,
     location: null,
     prompts: 0,
@@ -314,6 +318,21 @@ export const installGeolocationModule = (threadGlobals: {
     },
     requestAlwaysPermission(done) {
       if (state.enabled) askAlways();
+      done(statusOf(state));
+    },
+    requestPrecisePermission(_purpose, done) {
+      // As iOS asks: after the location prompt, if that shows too, and only
+      // of an app allowed the approximate location.
+      if (state.enabled) {
+        ask();
+        if (state.permission === 'approximate') {
+          state.prompts++;
+          if (state.preciseAnswer) {
+            state.permission = 'precise';
+            emit({ type: 'state', ...statusOf(state) });
+          }
+        }
+      }
       done(statusOf(state));
     },
     getCurrentPosition(_options, done) {
@@ -479,6 +498,26 @@ export const setLocationAlwaysAnswer = (allowed: boolean): void => {
 };
 
 /**
+ * Sets what the person answers when `LynxGeolocation` asks for the precise
+ * location with `requestPermission({ precise })`: `true` (the default)
+ * allows it, and `false` keeps the location `approximate`. It asks only
+ * while the permission is `approximate`, after the location prompt if that
+ * shows too.
+ *
+ * @example
+ * ```ts
+ * setLocationPermission('approximate');
+ * setLocationPreciseAnswer(false);
+ * await render(ParkedCar);
+ * fireEvent.tap(screen.getByText('Find my car'));
+ * expect(await screen.findByText('Turn on Precise Location')).toBeInTheDocument();
+ * ```
+ */
+export const setLocationPreciseAnswer = (allowed: boolean): void => {
+  fakeState('setLocationPreciseAnswer').preciseAnswer = allowed;
+};
+
+/**
  * Sets what the person answers when `LynxGeolocation` shows the prompt:
  * `precise` (the default), `approximate` (Android 12's and iOS's choice of
  * an approximate location), or `denied`. The prompt shows only while the
@@ -511,9 +550,9 @@ export const setLocationEnabled = (enabled: boolean): void => {
 };
 
 /**
- * How many times a location prompt has shown in this test, the one for the
- * location all the time included, so a spec can check the app asks at the
- * right moment, and only once.
+ * How many times a location prompt has shown in this test, those for the
+ * location all the time and the precise location included, so a spec can
+ * check the app asks at the right moment, and only once.
  */
 export const locationPrompts = (): number =>
   fakeState('locationPrompts').prompts;

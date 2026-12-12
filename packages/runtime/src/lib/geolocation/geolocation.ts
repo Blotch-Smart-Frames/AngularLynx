@@ -50,6 +50,21 @@ const ALWAYS_UNAVAILABLE_MESSAGE =
   "This host can't find the phone while the app isn't in use. Only the apps `ng build --platform` makes have it, and only when angular.json's `permissions` list both `location` and `locationAlways`.";
 
 /**
+ * What asking for the precise location rejects with in an app whose shell
+ * has no way to: one without the geolocation module, or built before it
+ * could.
+ */
+const PRECISE_UNAVAILABLE_MESSAGE =
+  "This host can't ask for the precise location. Only the apps `ng build --platform` makes have it, when angular.json's `permissions` list `location`.";
+
+/**
+ * The purpose `requestPermission({ precise: true })` asks with: the key
+ * angular.json's `permissions.preciseLocation` writes its one reason under
+ * (DEFAULT_PRECISE_LOCATION_PURPOSE in packages/native).
+ */
+const DEFAULT_PRECISE_PURPOSE = 'default';
+
+/**
  * Whether the app may find out where the phone is, and how closely:
  * - `unknown`: the person hasn't been asked yet (or the answer isn't known
  *   yet, a moment after the service is created).
@@ -61,6 +76,7 @@ const ALWAYS_UNAVAILABLE_MESSAGE =
  *   Settings.
  * - `approximate`: allowed, but only to within a few kilometers (iOS's
  *   Precise Location turned off, or Android 12's "Approximate" choice).
+ *   `requestPermission({ precise: true })` asks for the precise location.
  * - `precise`: allowed, as closely as the phone can tell.
  * - `off`: Location is turned off for the whole phone, so nothing can find
  *   it, whatever the app was allowed.
@@ -266,6 +282,14 @@ export type GeolocationPermissionOptions = {
    * {@link LynxGeolocation.always} reports. False by default.
    */
   readonly always?: boolean;
+  /**
+   * Whether to ask for the precise location when the person allowed only
+   * `approximate`, for a moment that needs it, such as directions or
+   * finding a parked car: `true`, or the purpose whose reason iOS shows,
+   * a key of angular.json's `permissions.preciseLocation`. False by
+   * default. See {@link LynxGeolocation.requestPermission}.
+   */
+  readonly precise?: boolean | string;
 };
 
 /** A watch {@link LynxGeolocation.watchPosition} started. */
@@ -602,7 +626,9 @@ class Watch implements GeolocationWatch {
  *
  * - **iOS:** Core Location. iOS asks the person the first time, with
  *   angular.json's `permissions.location` reason, and lets them turn off
- *   Precise Location, which {@link state} reports as `approximate`.
+ *   Precise Location, which {@link state} reports as `approximate`, and
+ *   which `requestPermission({ precise: true })` asks to turn on for now,
+ *   with `permissions.preciseLocation`'s reason.
  * - **Android:** `LocationManager`, without Google Play services. Android
  *   12 and later let the person choose approximate or precise in the
  *   prompt.
@@ -802,6 +828,18 @@ export class LynxGeolocation {
    * an app built without angular.json's `permissions.locationAlways`. The
    * web preview asks only for the location.
    *
+   * With `precise`, it asks for the precise location when the person
+   * allowed only `approximate`, after asking for the location if they
+   * haven't been asked, and resolves with `precise` if they agree. iOS asks
+   * for it for now: until the app is no longer in use, when the state goes
+   * back to `approximate`. Its prompt shows the reason
+   * angular.json's `permissions.preciseLocation` gives, the one for the
+   * purpose `precise` names (`true` is its one reason), and it rejects with
+   * `unavailable` for a purpose that has none, whatever the state. Android
+   * 12 and later ask to change to the precise location for good, until the
+   * person has refused twice. The web preview reads the location as
+   * without it.
+   *
    * {@link getCurrentPosition}, {@link watchPosition} and
    * {@link watchRegion} ask by themselves. Call this first to ask at a
    * moment of the app's choosing, such as after a screen that says what
@@ -811,6 +849,12 @@ export class LynxGeolocation {
   async requestPermission(
     options?: GeolocationPermissionOptions,
   ): Promise<GeolocationState> {
+    const { always = false, precise = false } = options ?? {};
+    if (typeof precise === 'string' && !precise.trim()) {
+      throw new RangeError(
+        'The precise purpose is empty: give a key of permissions.preciseLocation, or true.',
+      );
+    }
     const browser = browserNavigator();
     if (browser) {
       // A browser asks only as the page reads the location. A refusal or a
@@ -823,7 +867,18 @@ export class LynxGeolocation {
       );
       return this.#readBrowserState(browser);
     }
-    const status = await (options?.always
+    // The precise location first, which asks for the location itself if the
+    // person hasn't been asked. The state is then read as without it, which
+    // answers at once now that the person has been asked, or asks for the
+    // location all the time, whose areas need the precise location too.
+    if (precise !== false) {
+      await callModule<NativeStatus>(
+        'requestPrecisePermission',
+        [precise === true ? DEFAULT_PRECISE_PURPOSE : precise],
+        PRECISE_UNAVAILABLE_MESSAGE,
+      );
+    }
+    const status = await (always
       ? callModule<NativeStatus>(
           'requestAlwaysPermission',
           [],

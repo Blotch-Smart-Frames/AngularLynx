@@ -281,6 +281,13 @@
           "type": "string",
           "description": "Why the app finds where the phone is while it isn't in use, with LynxGeolocation's requestPermission({ always: true }) and watchRegion(): iOS shows it when it offers Always (NSLocationAlwaysAndWhenInUseUsageDescription), and Android declares ACCESS_BACKGROUND_LOCATION, which Android 11 and later grant in Settings. Needs permissions.location. Google Play accepts it only with its background location declaration. A watch that goes on in the background doesn't need it: see backgroundLocation. Without it, the app has no Always or area code."
         },
+        "preciseLocation": {
+          "type": ["string", "object"],
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Why the app asks for the precise location once when the person allowed only the approximate one, with LynxGeolocation's requestPermission({ precise }): iOS shows it in the prompt for the precise location for now (NSLocationTemporaryUsageDescriptionDictionary). One reason, which requestPermission({ precise: true }) asks with, or reasons by purpose, e.g. { \"parking\": \"Finds your parked car\" }, for requestPermission({ precise: 'parking' }). Needs permissions.location. Android declares nothing for it: it asks to change to the precise location with its own message."
+        },
         "photos": {
           "type": "string",
           "description": "Why the app reads the photo library (NSPhotoLibraryUsageDescription), on iOS only: Android declares nothing for it, since Google Play rejects READ_MEDIA_IMAGES without a core need. LynxImagePicker and LynxPhotoLibrary don't need it."

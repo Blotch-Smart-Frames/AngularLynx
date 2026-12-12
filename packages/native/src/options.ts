@@ -36,7 +36,7 @@ export type NativeAppOptions = {
    */
   readonly textScaling?: boolean | TextScaling;
   /** Each permission the app uses, with the reason shown to the user. */
-  readonly permissions?: Partial<Record<Permission, string>>;
+  readonly permissions?: PermissionOptions;
   /**
    * Whether the app lets the person pick documents and save files with the
    * runtime's `LynxFilePicker`: `UIDocumentPickerViewController` on iOS, and
@@ -446,6 +446,24 @@ export type Permission =
   | 'stepHistory';
 
 /**
+ * {@link NativeAppOptions.permissions}: each permission's reason, and
+ * `preciseLocation`'s reasons for asking iOS for the precise location once
+ * (`LynxGeolocation.requestPermission({ precise })`). That's one reason, or
+ * one for each purpose the app asks for it, by a key of the app's choosing,
+ * since iOS shows the reason for the moment the app asks.
+ */
+export type PermissionOptions = Partial<Record<Permission, string>> & {
+  readonly preciseLocation?: string | Readonly<Record<string, string>>;
+};
+
+/**
+ * The purpose key `preciseLocation`'s one reason is written under, which
+ * `requestPermission({ precise: true })` asks with. GeolocationModule.swift
+ * names it too.
+ */
+export const DEFAULT_PRECISE_LOCATION_PURPOSE = 'default';
+
+/**
  * How the `.ipa` is signed, as Xcode's export methods name it:
  * `app-store-connect` for App Store Connect and TestFlight, and
  * `release-testing` (ad hoc) for the iPhones registered to the team, which
@@ -673,6 +691,13 @@ export type ResolvedApp = {
   readonly edgeToEdge: boolean;
   readonly textScaling: ResolvedTextScaling;
   readonly permissions: Partial<Record<Permission, string>>;
+  /**
+   * `permissions.preciseLocation`'s reasons by their purpose key (its one
+   * reason under {@link DEFAULT_PRECISE_LOCATION_PURPOSE}), which iOS's
+   * `NSLocationTemporaryUsageDescriptionDictionary` holds, or undefined
+   * without it.
+   */
+  readonly preciseLocation: Readonly<Record<string, string>> | undefined;
   readonly filePicker: boolean;
   readonly fileSharing: boolean;
   readonly storeReview: boolean;
@@ -862,11 +887,12 @@ export const resolveAppOptions = (
     );
   }
 
-  const permissions = options.permissions ?? {};
+  const { preciseLocation: rawPreciseLocation, ...permissions } =
+    options.permissions ?? {};
   for (const [permission, reason] of Object.entries(permissions)) {
     if (!PERMISSIONS.includes(permission as Permission)) {
       throw new NativeConfigError(
-        `Unknown permission "${permission}". Supported: ${PERMISSIONS.join(', ')}.`,
+        `Unknown permission "${permission}". Supported: ${[...PERMISSIONS, 'preciseLocation'].join(', ')}.`,
       );
     }
     if (typeof reason !== 'string' || !reason.trim()) {
@@ -990,6 +1016,10 @@ export const resolveAppOptions = (
   // object the schema declares, as undefined when it isn't set.
   const notifications = resolveNotifications(
     options.notifications,
+    permissions,
+  );
+  const preciseLocation = resolvePreciseLocation(
+    rawPreciseLocation,
     permissions,
   );
   if (permissions.locationAlways && !permissions.location) {
@@ -1154,6 +1184,7 @@ export const resolveAppOptions = (
     edgeToEdge: options.edgeToEdge ?? true,
     textScaling,
     permissions,
+    preciseLocation,
     filePicker,
     fileSharing,
     storeReview,
@@ -1241,6 +1272,54 @@ const isUnsetNotifications = (value: unknown): boolean =>
     ([key, entry]) =>
       key === 'channels' && Array.isArray(entry) && entry.length === 0,
   );
+
+const PRECISE_LOCATION_EXAMPLE =
+  '"permissions": { "location": "Shows the shops near you", "preciseLocation": "Finds your parked car" }';
+
+/**
+ * Checks `permissions.preciseLocation` and gives it as reasons by purpose
+ * key: its one reason under {@link DEFAULT_PRECISE_LOCATION_PURPOSE}, or
+ * the reasons it gives by key. Undefined without it. It needs
+ * `permissions.location`: iOS asks for the precise location once only of
+ * an app that may find the phone, with the module that location keeps.
+ */
+const resolvePreciseLocation = (
+  value: unknown,
+  permissions: Partial<Record<Permission, string>>,
+): Readonly<Record<string, string>> | undefined => {
+  if (value === undefined) return undefined;
+  const reasons: Record<string, unknown> =
+    typeof value === 'string'
+      ? { [DEFAULT_PRECISE_LOCATION_PURPOSE]: value }
+      : typeof value === 'object' && value !== null && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : {};
+  if (Object.keys(reasons).length === 0) {
+    throw new NativeConfigError(
+      `permissions.preciseLocation needs the reason shown to the user, or reasons by purpose, e.g. "Finds your parked car" or { "parking": "Finds your parked car", "directions": "Gives turn-by-turn directions" }.`,
+    );
+  }
+  for (const [purpose, reason] of Object.entries(reasons)) {
+    // The key is what the app passes to requestPermission({ precise }), and
+    // a key in Info.plist.
+    if (!purpose.trim() || hasControlCharacter(purpose)) {
+      throw new NativeConfigError(
+        `permissions.preciseLocation's purpose ${JSON.stringify(purpose)} is not valid. Use a name such as "parking".`,
+      );
+    }
+    if (typeof reason !== 'string' || !reason.trim()) {
+      throw new NativeConfigError(
+        `permissions.preciseLocation${typeof value === 'string' ? '' : `.${purpose}`} needs the reason shown to the user, e.g. "Finds your parked car".`,
+      );
+    }
+  }
+  if (!permissions.location) {
+    throw new NativeConfigError(
+      `permissions.preciseLocation needs permissions.location too: iOS asks for the precise location once only of an app that may find the phone. Add it, e.g. ${PRECISE_LOCATION_EXAMPLE}.`,
+    );
+  }
+  return reasons as Record<string, string>;
+};
 
 /**
  * Checks `notifications` and gives it the default channel when it lists

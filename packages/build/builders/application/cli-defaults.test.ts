@@ -33,6 +33,7 @@ type Needs = {
 /** What each permission that can't stand alone needs beside it. */
 const PERMISSION_NEEDS: Readonly<Record<string, Needs>> = {
   locationAlways: { permissions: { location: REASON } },
+  preciseLocation: { permissions: { location: REASON } },
   calendar: { calendar: true },
   calendarWriteOnly: { calendar: true },
   motion: { motion: true },

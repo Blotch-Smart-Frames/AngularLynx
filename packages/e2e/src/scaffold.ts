@@ -1516,9 +1516,10 @@ const addSavePhotosPermission = (appDir: string) => {
  * Turns on angular.json's `motion`, so the native builds keep the motion
  * module, which only a build shows still compiles and links (#920), and
  * gives the app `permissions.motion`, which keeps the step counter's module
- * too (#973). native/motion.yaml reads the sensors and asks to count steps
- * through them. compile-features.ts builds the shells without either, as
- * most apps get them.
+ * too (#973), and `permissions.stepHistory`, which keeps Android's Health
+ * Connect reader (#1363). native/motion.yaml reads the sensors, asks to
+ * count steps and reads today's through them. compile-features.ts builds
+ * the shells without them, as most apps get them.
  */
 const addMotion = (appDir: string) => {
   step('Layer 2: read the motion sensors, for the native builds');
@@ -1539,6 +1540,7 @@ const addMotion = (appDir: string) => {
   options['permissions'] = {
     ...(options['permissions'] as Record<string, string> | undefined),
     motion: 'Counts your steps in the end-to-end tests',
+    stepHistory: "Reads today's steps in the end-to-end tests",
   };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };

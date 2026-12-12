@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Why the app reads the person's steps from Health Connect, which
+  StepHistoryRationaleActivity shows. The generator writes angular.json's
+  permissions.stepHistory here, or deletes this file with the activity from
+  an app without it.
+-->
+<resources>
+    <string name="angular_lynx_step_history_reason">Shows the steps you took today</string>
+</resources>

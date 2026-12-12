@@ -343,13 +343,15 @@ const monotonic = (): number =>
  * permission.
  *
  * {@link steps} and {@link stepsBetween} count the person's steps, with
- * `CMPedometer` on iOS and the step counter (`TYPE_STEP_COUNTER`) on Android.
- * Counting needs the person's permission, Motion & Fitness on iOS and
- * physical activity on Android 10 and later, which the first call asks for
- * ({@link requestPermission} asks at a moment of the app's choosing), and
- * angular.json's `permissions.motion` beside `motion`: the reason iOS shows
- * (`NSMotionUsageDescription`), which also declares Android's
- * `ACTIVITY_RECOGNITION`. Only an app with it has the step counter's module.
+ * `CMPedometer` on iOS, and on Android the step counter (`TYPE_STEP_COUNTER`)
+ * and Health Connect's history. Counting needs the person's permission,
+ * Motion & Fitness on iOS and physical activity on Android 10 and later,
+ * which the first call asks for ({@link requestPermission} asks at a moment
+ * of the app's choosing), and angular.json's `permissions.motion` beside
+ * `motion`: the reason iOS shows (`NSMotionUsageDescription`), which also
+ * declares Android's `ACTIVITY_RECOGNITION`. Only an app with it has the
+ * step counter's module. On Android, {@link stepsBetween} also needs
+ * `permissions.stepHistory`, and Health Connect's permission to read steps.
  *
  * Under the testing library, `emitMotion()`, `setHeading()` and
  * `shakeDevice()` send the samples, and `takeSteps()` and
@@ -747,9 +749,16 @@ export class LynxMotion {
    * the phone recorded them: on iOS, from `CMPedometer`, which keeps the
    * last seven days. Asks the person first if they haven't been asked.
    *
-   * Android keeps no history of steps (its step counter counts from the
-   * phone's start), so it rejects with `unavailable` there; count from now
-   * with {@link steps} instead. Rejects with a {@link MotionError}, as
+   * Android keeps the history in Health Connect (its step counter counts
+   * only from the phone's start), which the app reads with angular.json's
+   * `permissions.stepHistory`. The first call asks the person with Health
+   * Connect's own screen for its permission to read steps, which
+   * {@link permission} doesn't cover, and Health Connect lets the app read
+   * only from 30 days before the person first allowed it. Without
+   * `permissions.stepHistory`, or on a phone without Health Connect (it's
+   * part of Android 14 and later, and an app from Google Play on Android 9
+   * to 13), it rejects with `unavailable`; count from now with
+   * {@link steps} instead. Rejects with a {@link MotionError}, as
    * {@link steps} errors.
    *
    * @throws TypeError - When `start` or `end` isn't a `Date`.
@@ -763,6 +772,8 @@ export class LynxMotion {
   /**
    * Asks the person to let the app count their steps, if they haven't been
    * asked, and resolves with the {@link permission} after they answer.
+   * It doesn't ask for Health Connect's permission, which Android's
+   * {@link stepsBetween} asks for as it first reads the history.
    * {@link steps} and {@link stepsBetween} ask by themselves: call this
    * first to ask at a moment of the app's choosing, such as after a screen
    * that says what the app does with the steps. Rejects with a

@@ -45,7 +45,9 @@ const STEPS_EVENT = 'angularLynxSteps';
 /**
  * Whether the app may count the person's steps, with
  * {@link LynxMotion.steps} and {@link LynxMotion.stepsBetween}. The other
- * sensors need no permission.
+ * sensors need no permission. On Android, `stepsBetween()` reads the history
+ * from Health Connect, whose own permission this doesn't cover: it asks for
+ * that itself.
  * - `granted`: the person allowed it. Android 9 and earlier grant it at
  *   install.
  * - `denied`: the person refused, or a policy forbids it. iOS doesn't ask
@@ -84,10 +86,13 @@ export type LynxStepCount = {
  * - `unavailable`: the host can't count steps (see
  *   {@link LynxMotionPermission}'s `unsupported`), the phone has no step
  *   counter (the iOS Simulator, most Android emulators), or, for
- *   {@link LynxMotion.stepsBetween}, the platform keeps no step history
- *   (Android).
+ *   {@link LynxMotion.stepsBetween} on Android, the app was built without
+ *   angular.json's `permissions.stepHistory` or the phone has no Health
+ *   Connect.
  * - `permission-denied`: the person refused Motion & Fitness on iOS, or
- *   physical activity on Android.
+ *   physical activity on Android, or for
+ *   {@link LynxMotion.stepsBetween} on Android, reading their steps in
+ *   Health Connect.
  * - `busy`: another of Android's permission prompts is open.
  * - `failed`: anything else; the message has the platform's reason.
  */
@@ -427,15 +432,22 @@ export class StepCounter {
       this.#decide('unsupported');
       throw new MotionError('unavailable', DEFAULT_MESSAGES.unavailable);
     }
+    // Asking may start now: a read of the permission from before it can't
+    // overwrite the answer.
     this.#asked++;
     let answer: Answer;
     try {
       answer = await callModule('stepsBetween', [from, to]);
     } catch (error) {
-      this.#learn(error as MotionError);
+      await this.refreshPermission();
       throw error;
     }
-    this.#decide('granted');
+    // Read rather than taken from the answer: on Android the history comes
+    // from Health Connect, whose permission is apart from the step
+    // counter's, so neither its grant nor its refusal says anything about
+    // the permission LynxMotion reports. On iOS it's the one Motion &
+    // Fitness permission, which the read finds as the shell left it.
+    await this.refreshPermission();
     return finite(answer.steps) ? answer.steps : 0;
   }
 

@@ -14,6 +14,15 @@
 # grants Motion & Fitness before the app runs (IOS_GRANTS in
 # src/native/ios.ts), and the Simulator has no pedometer to ask with. Neither
 # the Simulator nor the emulator counts steps, which only a phone shows.
+#
+# Then "Steps" reads today's steps with stepsBetween() (issue #1363): the
+# harness gives the app `permissions.stepHistory`, so the Android shell reads
+# them from Health Connect, which is part of the API 34 emulator. Health
+# Connect shows its own screen for its permission to read steps (with its
+# introduction first, the first time an app asks on the emulator), which the
+# flow allows; the emulator holds no steps, so it reads 0. Without Health
+# Connect's reader it would read `unavailable`, as the iOS Simulator does,
+# since it has no pedometer.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
@@ -38,23 +47,53 @@ appId: ${APP_ID}
 - takeScreenshot: motion
 - tapOn: 'Steps: tap'
 # Android's prompt, or, on an emulator where an earlier run already answered
-# it, the answer.
+# it, Health Connect's screen or the answer.
 - runFlow:
     when:
       platform: Android
     commands:
       - extendedWaitUntil:
-          visible: 'Allow|Steps: \w+, .*'
+          visible: 'Allow|Get started|Allow all|Steps: \w+, .*'
           timeout: 60000
       - runFlow:
           when:
             visible: Allow
           commands:
             - tapOn: Allow
+      # Health Connect's screen, or the answer where an earlier run allowed
+      # it.
+      - extendedWaitUntil:
+          visible: 'Get started|Allow all|Steps: \w+, .*'
+          timeout: 60000
+      - runFlow:
+          when:
+            visible: Get started
+          commands:
+            - tapOn: Get started
+            - extendedWaitUntil:
+                visible: Allow all
+                timeout: 60000
+      - runFlow:
+          when:
+            visible: Allow all
+          commands:
+            - tapOn: Allow all
+            # The screen's button, which a text matches only in full.
+            - tapOn: Allow
 - extendedWaitUntil:
     visible: 'Steps: \w+, .*|Steps: (busy|failed|unavailable)'
     timeout: 60000
-    label: Wait for LynxMotion.requestPermission() to answer
-- assertVisible:
-    text: 'Steps: granted, (no counter|counter)'
+    label: Wait for LynxMotion.requestPermission() and stepsBetween() to answer
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible:
+          text: 'Steps: granted, (no counter|counter), history \d+'
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible:
+          text: 'Steps: granted, (no counter|counter), history (\d+|unavailable)'
 - takeScreenshot: steps

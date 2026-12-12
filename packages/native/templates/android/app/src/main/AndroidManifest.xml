@@ -22,8 +22,15 @@
     <!-- angular-lynx:permissions -->
 
     <!--
+      The libraries the app uses although they ask for a newer Android than
+      the app's minSdk: the app checks the version before it calls them.
+    -->
+    <!-- angular-lynx:uses-sdk -->
+
+    <!--
       The apps LynxLinking.canOpenURL() can see from Android 11: those that
-      open angular.json's canOpenURLSchemes (LinkingModule).
+      open angular.json's canOpenURLSchemes (LinkingModule), and Health
+      Connect's, which StepHistory reads from on Android 9 to 13.
     -->
     <!-- angular-lynx:queries -->
 
@@ -165,6 +172,14 @@
           a restart (Notifications.kt).
         -->
         <!-- angular-lynx:notifications -->
+
+        <!--
+          angular.json's permissions.stepHistory: the screen Health Connect
+          opens to say why the app reads the steps
+          (StepHistoryRationaleActivity.kt), without which it doesn't ask
+          for the permission.
+        -->
+        <!-- angular-lynx:step-history -->
     </application>
 
 </manifest>

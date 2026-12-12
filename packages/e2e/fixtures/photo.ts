@@ -107,8 +107,10 @@ const upload = (blob: Blob): Promise<{ reply: string; bytes: number }> =>
  *
  * "Steps", before the photo's status, asks to count steps with LynxMotion
  * (issue #973), whose step counter the app has because the harness gives it
- * `permissions.motion`, and shows the permission and whether the phone has a
- * step counter (see readSteps()). It's that high up because CI's Android
+ * `permissions.motion`, and shows the permission, whether the phone has a
+ * step counter, and today's steps from the history, which on Android come
+ * from Health Connect with `permissions.stepHistory` (issue #1363; see
+ * readSteps()). It's that high up because CI's Android
  * emulator, 320x640, shows nothing below the motion row, and the page
  * doesn't scroll. The photo's status takes the rest of the row, and wraps
  * there.
@@ -298,6 +300,13 @@ export class PhotoRoute {
    * `unsupported`, so any other answer shows the shell registered it. Android
    * shows its physical activity prompt first; iOS can't ask on the Simulator,
    * which has no pedometer, and the harness grants Motion & Fitness there.
+   *
+   * Then it reads today's steps with `stepsBetween()` (issue #1363), and
+   * shows them, or the code it rejected with: `history 0` on the Android
+   * emulator, whose Health Connect asks for its permission with its own
+   * screen and holds no steps, and `history unavailable` on the iOS
+   * Simulator, which has no pedometer. Without Health Connect's reader,
+   * Android's would be `unavailable` too.
    */
   readSteps(): void {
     this.steps.set('…');
@@ -305,7 +314,16 @@ export class PhotoRoute {
       try {
         const permission = await this.#motion.requestPermission();
         const { steps } = await this.#motion.availability();
-        this.steps.set(`${permission}, ${steps ? 'counter' : 'no counter'}`);
+        const midnight = new Date();
+        midnight.setHours(0, 0, 0, 0);
+        const history = await this.#motion
+          .stepsBetween(midnight, new Date())
+          .then(String, (error: unknown) =>
+            error instanceof MotionError ? error.code : String(error),
+          );
+        this.steps.set(
+          `${permission}, ${steps ? 'counter' : 'no counter'}, history ${history}`,
+        );
       } catch (error) {
         this.steps.set(
           error instanceof MotionError ? error.code : String(error),

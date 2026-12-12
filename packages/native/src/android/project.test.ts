@@ -34,6 +34,7 @@ import {
   ANDROID_AUDIO_PLAYBACK_SERVICE_SOURCE,
   ANDROID_MOTION_SOURCE,
   ANDROID_PEDOMETER_SOURCE,
+  ANDROID_STEP_HISTORY_SOURCES,
   ANDROID_CRYPTO_SOURCE,
   ANDROID_WEBSOCKET_SOURCE,
   ANDROID_WEBGL_SOURCES,
@@ -927,6 +928,95 @@ describe('androidGenerator', () => {
     expect(kept).not.toContain('PedometerModule');
     expect(kept).not.toContain('angular-lynx:pedometer');
     expect(kept).toContain('registerModule(MotionModule.NAME');
+  });
+
+  it("keeps Health Connect's step history only in an app with permissions.stepHistory", () => {
+    const module = path.join(dir, ANDROID_PEDOMETER_SOURCE);
+    const activity = path.join(
+      dir,
+      'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+    );
+    const buildFile = path.join(dir, 'app/build.gradle.kts');
+    const manifest = path.join(dir, 'app/src/main/AndroidManifest.xml');
+    const reason = path.join(dir, 'app/src/main/res/values/step_history.xml');
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+    };
+
+    generate({
+      motion: true,
+      permissions: {
+        motion: 'Counts your steps',
+        stepHistory: "Shows today's steps: https://example.com/privacy",
+      },
+    });
+    for (const file of ANDROID_STEP_HISTORY_SOURCES) {
+      expect(existsSync(path.join(dir, file))).toBe(true);
+    }
+    expect(readFileSync(reason, 'utf8')).toContain(
+      '<string name="angular_lynx_step_history_reason">Shows today\\\'s steps: https://example.com/privacy</string>',
+    );
+    const pedometer = readFileSync(module, 'utf8');
+    expect(pedometer).toContain('history.read(start, end, host)');
+    expect(pedometer).not.toContain('The step counter keeps no history');
+    expect(pedometer).not.toMatch(/^\s*\/\/ angular-lynx:no-step-history$/m);
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'override fun requestHealthPermissions(',
+    );
+    expect(readFileSync(buildFile, 'utf8')).toContain(
+      'androidx.health.connect:connect-client:',
+    );
+    const declared = readFileSync(manifest, 'utf8');
+    expect(declared).toContain(
+      '<uses-permission android:name="android.permission.health.READ_STEPS" />',
+    );
+    expect(declared).toContain(
+      '<uses-sdk tools:overrideLibrary="androidx.health.connect.client" />',
+    );
+    expect(declared).toContain(
+      '<package android:name="com.google.android.apps.healthdata" />',
+    );
+    expect(declared).toContain(
+      '<action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />',
+    );
+    expect(declared).toContain(
+      '<category android:name="android.intent.category.HEALTH_PERMISSIONS" />',
+    );
+
+    // Counting from now alone, which needs no Health Connect.
+    generate({ motion: true, permissions: { motion: 'Counts your steps' } });
+    for (const file of ANDROID_STEP_HISTORY_SOURCES) {
+      expect(existsSync(path.join(dir, file))).toBe(false);
+    }
+    const counter = readFileSync(module, 'utf8');
+    expect(counter).not.toContain('history.read');
+    expect(counter).not.toContain('StepHistory(');
+    expect(counter).toContain('The step counter keeps no history');
+    expect(counter).not.toMatch(/^\s*\/\/ angular-lynx:step-history$/m);
+    const kept = readFileSync(activity, 'utf8');
+    expect(kept).not.toContain('health');
+    expect(kept).not.toContain('angular-lynx:step-history');
+    expect(kept).toContain('registerModule(PedometerModule.NAME');
+    expect(readFileSync(buildFile, 'utf8')).not.toContain('health');
+    const plain = readFileSync(manifest, 'utf8');
+    expect(plain).not.toContain('READ_STEPS');
+    expect(plain).not.toContain('uses-sdk tools');
+    expect(plain).not.toContain('healthdata');
+    expect(plain).not.toContain('.StepHistoryRationaleActivity"');
+
+    // Without the step counter either, whose module is gone with its lines.
+    generate({ motion: true });
+    expect(existsSync(module)).toBe(false);
+    expect(readFileSync(activity, 'utf8')).not.toContain('health');
+    expect(readFileSync(buildFile, 'utf8')).not.toContain('health');
   });
 
   it("keeps the barcode scanner's module and library only with the camera permission", () => {
@@ -2320,6 +2410,7 @@ describe('androidGenerator.leaveOut', () => {
       location: 'Shows shops near you',
       notifications: 'Reminds you',
       motion: 'Counts your steps',
+      stepHistory: 'Shows your steps today',
     },
     filePicker: true,
     storeReview: true,

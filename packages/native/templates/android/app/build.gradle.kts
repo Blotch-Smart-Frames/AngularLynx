@@ -207,6 +207,15 @@ dependencies {
     // angular-lynx:tracking
     implementation("com.google.android.gms:play-services-ads-identifier:18.3.0")
     // /angular-lynx:tracking
+    // Health Connect's client library, which StepHistory reads the steps
+    // behind LynxMotion.stepsBetween() with, and MainActivity asks for its
+    // permission with. Only an app whose angular.json sets
+    // permissions.stepHistory keeps these lines. It needs Android 8, which
+    // the manifest's uses-sdk lets the app ignore: StepHistory answers
+    // `unavailable` before it.
+    // angular-lynx:step-history
+    implementation("androidx.health.connect:connect-client:1.1.0")
+    // /angular-lynx:step-history
 
     // The Lynx engine, its JavaScript runtime (PrimJS) and its JS SDK.
     implementation("org.lynxsdk.lynx:lynx:$lynxVersion")

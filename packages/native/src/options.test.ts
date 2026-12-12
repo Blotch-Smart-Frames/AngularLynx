@@ -171,6 +171,28 @@ describe('resolveAppOptions', () => {
     ).toBe('Why');
   });
 
+  it('rejects permissions.stepHistory without permissions.motion, whose module reads it', () => {
+    expect(() =>
+      resolveAppOptions(
+        { permissions: { stepHistory: 'Why' }, motion: true },
+        defaults,
+      ),
+    ).toThrow(
+      new NativeConfigError(
+        'permissions.stepHistory needs permissions.motion too: LynxMotion.stepsBetween() reads the history through the step counter, and iOS asks for Motion & Fitness with that reason. Add it, e.g. "permissions": { "motion": "Counts your steps on a walk", "stepHistory": "Shows the steps you took today" }.',
+      ),
+    );
+    expect(
+      resolveAppOptions(
+        {
+          permissions: { motion: 'Why', stepHistory: 'History' },
+          motion: true,
+        },
+        defaults,
+      ).permissions.stepHistory,
+    ).toBe('History');
+  });
+
   it("rejects a calendar permission without calendar, whose module it's for", () => {
     for (const permission of ['calendar', 'calendarWriteOnly']) {
       expect(() =>

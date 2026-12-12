@@ -572,7 +572,75 @@ describe('LynxMotion.stepsBetween', () => {
       9000,
       expect.any(Function),
     );
+  });
+
+  // iOS asks for Motion & Fitness as it first reads the history, so the
+  // permission is what the shell reads after.
+  it('reads the permission again once the shell answers, as asking may have changed it', async () => {
+    const answers: Record<string, object> = {
+      permission: { permission: 'undetermined' },
+    };
+    stubPedometer({
+      answers,
+      methods: {
+        stepsBetween: (_from, _to, done: Done) => {
+          answers['permission'] = { permission: 'granted' };
+          done({ steps: 12 });
+        },
+      },
+    });
+    const motion = await createMotion();
+    expect(motion.permission()).toBe('undetermined');
+    await expect(motion.stepsBetween(new Date(0), new Date(1))).resolves.toBe(
+      12,
+    );
     expect(motion.permission()).toBe('granted');
+  });
+
+  // Android reads the history from Health Connect, whose permission isn't
+  // the step counter's.
+  it("keeps the step counter's permission when reading the history is refused or allowed", async () => {
+    const answers: Record<string, object> = {
+      permission: { permission: 'undetermined' },
+      stepsBetween: {
+        error: 'permission-denied',
+        message: 'Not in Health Connect',
+      },
+    };
+    stubPedometer({ answers });
+    const motion = await createMotion();
+    const error = await rejection(
+      motion.stepsBetween(new Date(0), new Date(1)),
+    );
+    expect(error.code).toBe('permission-denied');
+    expect(error.message).toBe('Not in Health Connect');
+    expect(motion.permission()).toBe('undetermined');
+
+    answers['stepsBetween'] = { steps: 30 };
+    await expect(motion.stepsBetween(new Date(0), new Date(1))).resolves.toBe(
+      30,
+    );
+    expect(motion.permission()).toBe('undetermined');
+  });
+
+  it('reads the permission as Motion & Fitness left it when iOS refuses the history', async () => {
+    const answers: Record<string, object> = {
+      permission: { permission: 'undetermined' },
+    };
+    stubPedometer({
+      answers,
+      methods: {
+        stepsBetween: (_from, _to, done: Done) => {
+          answers['permission'] = { permission: 'denied' };
+          done({ error: 'permission-denied' });
+        },
+      },
+    });
+    const motion = await createMotion();
+    expect(
+      (await rejection(motion.stepsBetween(new Date(0), new Date(1)))).code,
+    ).toBe('permission-denied');
+    expect(motion.permission()).toBe('denied');
   });
 
   it('resolves 0 for an answer without steps, or no answer at all', async () => {
@@ -605,7 +673,7 @@ describe('LynxMotion.stepsBetween', () => {
     expect(shell.module.stepsBetween).not.toHaveBeenCalled();
   });
 
-  it('rejects with the shell’s error, as Android does without a history', async () => {
+  it('rejects with the shell’s error, as Android does without permissions.stepHistory', async () => {
     stubPedometer({
       answers: {
         stepsBetween: {

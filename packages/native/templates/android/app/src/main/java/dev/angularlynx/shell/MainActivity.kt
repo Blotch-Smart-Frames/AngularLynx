@@ -294,6 +294,22 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             permissionsAnswered = null
             done(results)
         }
+    // angular-lynx:step-history
+    // Health Connect's permission screen, which StepHistory.kt asks to read
+    // the steps with: Android's own prompt doesn't ask for Health Connect's
+    // permissions. Registered as the activity is created, as the prompt
+    // above is. Only an app whose angular.json sets permissions.stepHistory
+    // keeps these lines, with Health Connect's client library.
+    private var healthPermissionsAnswered: ((Set<String>) -> Unit)? = null
+    private val healthPermissionPrompt =
+        registerForActivityResult(
+            androidx.health.connect.client.PermissionController.createRequestPermissionResultContract(),
+        ) { granted ->
+            val done = healthPermissionsAnswered ?: return@registerForActivityResult
+            healthPermissionsAnswered = null
+            done(granted)
+        }
+    // /angular-lynx:step-history
     private val permissionHost = object : PermissionHost {
         override fun requestPermissions(names: Array<String>, done: (Map<String, Boolean>) -> Unit): Boolean {
             if (permissionsAnswered != null) return false
@@ -303,6 +319,16 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         }
 
         override fun canAskAgain(name: String): Boolean = shouldShowRequestPermissionRationale(name)
+
+        // angular-lynx:step-history
+        override fun requestHealthPermissions(names: Set<String>, done: (Set<String>) -> Unit): Boolean {
+            // One screen at a time, Android's prompt included.
+            if (healthPermissionsAnswered != null || permissionsAnswered != null) return false
+            healthPermissionsAnswered = done
+            healthPermissionPrompt.launch(names)
+            return true
+        }
+        // /angular-lynx:step-history
     }
 
     // The document picker and save screen behind LynxFilePicker (see
@@ -637,10 +663,11 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             registerModule(MotionModule.NAME, MotionModule::class.java, this@MainActivity)
             // /angular-lynx:motion
             // angular-lynx:pedometer
-            // The step counter behind LynxMotion.steps() (PedometerModule.kt),
-            // which asks for ACTIVITY_RECOGNITION through this activity's
-            // prompt. An app whose angular.json doesn't set permissions.motion
-            // is built without it.
+            // The step counter behind LynxMotion.steps() and stepsBetween()
+            // (PedometerModule.kt), which asks for ACTIVITY_RECOGNITION through
+            // this activity's prompt, and with permissions.stepHistory for
+            // Health Connect's READ_STEPS through its screen. An app whose
+            // angular.json doesn't set permissions.motion is built without it.
             registerModule(PedometerModule.NAME, PedometerModule::class.java, permissionHost)
             // /angular-lynx:pedometer
             // The shortcuts the person runs from the app icon's menu, which

@@ -442,7 +442,8 @@ export type Permission =
   | 'bluetooth'
   | 'tracking'
   | 'nfc'
-  | 'motion';
+  | 'motion'
+  | 'stepHistory';
 
 /**
  * How the `.ipa` is signed, as Xcode's export methods name it:
@@ -787,6 +788,7 @@ const PERMISSIONS: readonly Permission[] = [
   'tracking',
   'nfc',
   'motion',
+  'stepHistory',
 ];
 
 /** A `nativePlugins` entry, for messages. */
@@ -955,6 +957,14 @@ export const resolveAppOptions = (
   if (permissions.motion && !motion) {
     throw new NativeConfigError(
       'permissions.motion needs "motion": true too: LynxMotion counts the steps, and its native module is only in an app that turns it on.',
+    );
+  }
+  // The history is read by the step counter's module, which only
+  // `permissions.motion` keeps, and iOS reads it with Motion & Fitness,
+  // whose reason that is.
+  if (permissions.stepHistory && !permissions.motion) {
+    throw new NativeConfigError(
+      'permissions.stepHistory needs permissions.motion too: LynxMotion.stepsBetween() reads the history through the step counter, and iOS asks for Motion & Fitness with that reason. Add it, e.g. "permissions": { "motion": "Counts your steps on a walk", "stepHistory": "Shows the steps you took today" }.',
     );
   }
   // From the compacted options: Angular CLI fills each property of the

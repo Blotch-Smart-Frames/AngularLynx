@@ -97,9 +97,32 @@ class GeolocationModule : LynxContextModule {
     private val preferences = appContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
     private var refused = preferences.getBoolean(REFUSED, false)
 
-    // Who's waiting for the permission prompt this module has open, so a
-    // second call joins it instead of opening another.
-    private val askers = mutableListOf<(Answer) -> Unit>()
+    // The location prompt, which a second call joins while it's open
+    // instead of opening another. A prompt posted to the UI thread before
+    // destroy() isn't opened after (PermissionPrompt).
+    private val prompt = PermissionPrompt(
+        names = PERMISSIONS,
+        host = { mParam as? PermissionHost },
+        post = { post(it) },
+        postMain = { main.post(it) },
+        closed = { destroyed },
+    ) { ended ->
+        when (ended) {
+            // No host can't ask, which is as good as refused.
+            is PermissionPrompt.Ended.Answered, PermissionPrompt.Ended.NoHost -> {
+                refused = granted() == null
+                preferences.edit().putBoolean(REFUSED, refused).apply()
+                stateChanged()
+                Answer.ANSWERED
+            }
+            PermissionPrompt.Ended.Busy -> {
+                stateChanged()
+                Answer.BUSY
+            }
+            // The page closed: nobody's left to hear about the state.
+            PermissionPrompt.Ended.Closed -> Answer.CLOSED
+        }
+    }
 
     // The state the app last heard, so a `state` event goes out only when it
     // changes.
@@ -134,9 +157,27 @@ class GeolocationModule : LynxContextModule {
     // The areas being watched, by the id the runtime gave them.
     private val regions = HashMap<Int, RegionWatch>()
 
-    // Who's waiting for the prompt (or the settings page) for the location
-    // all the time, as [askers] wait for the location prompt.
-    private val alwaysAskers = mutableListOf<(Answer) -> Unit>()
+    // The prompt (or the settings page) for the location all the time,
+    // which calls wait for as they do for [prompt].
+    private val alwaysPrompt = PermissionPrompt(
+        names = arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
+        host = { mParam as? PermissionHost },
+        post = { post(it) },
+        postMain = { main.post(it) },
+        closed = { destroyed },
+    ) { ended ->
+        when (ended) {
+            is PermissionPrompt.Ended.Answered, PermissionPrompt.Ended.NoHost -> {
+                stateChanged()
+                Answer.ANSWERED
+            }
+            PermissionPrompt.Ended.Busy -> {
+                stateChanged()
+                Answer.BUSY
+            }
+            PermissionPrompt.Ended.Closed -> Answer.CLOSED
+        }
+    }
     // /angular-lynx:location-always
 
     // Location being turned on or off for the whole phone, which arrives on
@@ -414,11 +455,11 @@ class GeolocationModule : LynxContextModule {
                 watches.clear()
                 backgroundWatches.clear()
                 stopService()
-                askers.toList().also { askers.clear() }.forEach { it(Answer.CLOSED) }
+                prompt.cancel(Answer.CLOSED)
                 // angular-lynx:location-always
                 manager?.let { manager -> regions.values.forEach { removeAlert(manager, it.alert) } }
                 regions.clear()
-                alwaysAskers.toList().also { alwaysAskers.clear() }.forEach { it(Answer.CLOSED) }
+                alwaysPrompt.cancel(Answer.CLOSED)
                 // /angular-lynx:location-always
             }
         }
@@ -533,30 +574,7 @@ class GeolocationModule : LynxContextModule {
      * [done] throws.
      */
     private fun ask(reply: Reply, done: (Answer) -> Unit) {
-        askers += { answer -> answering(reply) { done(answer) } }
-        if (askers.size > 1) return
-        val host = mParam as? PermissionHost
-        main.post {
-            // The page can close first, unregistering the activity's
-            // launcher, which then throws: destroy() has answered the calls
-            // waiting already.
-            if (destroyed) return@post
-            val asked = host?.requestPermissions(PERMISSIONS) { post { answered(Answer.ANSWERED) } } ?: false
-            // No host can't ask, which is as good as refused; another
-            // module's prompt being open is only for now.
-            if (!asked) post { answered(if (host == null) Answer.ANSWERED else Answer.BUSY) }
-        }
-    }
-
-    private fun answered(answer: Answer) {
-        if (answer == Answer.ANSWERED) {
-            refused = granted() == null
-            preferences.edit().putBoolean(REFUSED, refused).apply()
-        }
-        val waiting = askers.toList()
-        askers.clear()
-        stateChanged()
-        waiting.forEach { it(answer) }
+        prompt.ask { answer -> answering(reply) { done(answer) } }
     }
 
     // Finding the phone
@@ -707,23 +725,7 @@ class GeolocationModule : LynxContextModule {
      * location settings instead of a prompt.
      */
     private fun askAlways(reply: Reply, done: (Answer) -> Unit) {
-        alwaysAskers += { answer -> answering(reply) { done(answer) } }
-        if (alwaysAskers.size > 1) return
-        val host = mParam as? PermissionHost
-        main.post {
-            if (destroyed) return@post
-            val asked = host?.requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) {
-                post { alwaysAnswered(Answer.ANSWERED) }
-            } ?: false
-            if (!asked) post { alwaysAnswered(if (host == null) Answer.ANSWERED else Answer.BUSY) }
-        }
-    }
-
-    private fun alwaysAnswered(answer: Answer) {
-        val waiting = alwaysAskers.toList()
-        alwaysAskers.clear()
-        stateChanged()
-        waiting.forEach { it(answer) }
+        alwaysPrompt.ask { answer -> answering(reply) { done(answer) } }
     }
 
     /**

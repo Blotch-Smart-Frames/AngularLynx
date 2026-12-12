@@ -67,14 +67,32 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
 
     private enum class Answer { ANSWERED, BUSY, CLOSED, CANCELED }
 
-    // Who's waiting for the prompt this module has open, so a second call
-    // joins it instead of opening another.
-    private val askers = mutableListOf<(Answer) -> Unit>()
-
     // Set once Lynx lets the module go (a reload), so a prompt posted to the
-    // UI thread before then isn't opened after: its answer would reach a
-    // thread that has quit. Its askers are answered CLOSED by destroy().
+    // UI thread before then isn't opened after (PermissionPrompt). The calls
+    // waiting are answered CLOSED by destroy().
     @Volatile private var closed = false
+
+    // The prompt for POST_NOTIFICATIONS, which a second call joins while
+    // it's open instead of opening another.
+    private val prompt = PermissionPrompt(
+        names = arrayOf(POST_NOTIFICATIONS),
+        host = { mParam as? PermissionHost },
+        post = { handler.post(it) },
+        postMain = { main.post(it) },
+        closed = { closed },
+    ) { ended ->
+        when (ended) {
+            // An empty result is a prompt Android closed before the person
+            // answered: they refused nothing, so it isn't recorded as asked,
+            // and the next call asks again.
+            is PermissionPrompt.Ended.Answered ->
+                if (ended.results.containsKey(POST_NOTIFICATIONS)) answered() else Answer.CANCELED
+            // No host can't ask, which is as good as refused.
+            PermissionPrompt.Ended.NoHost -> answered()
+            PermissionPrompt.Ended.Busy -> Answer.BUSY
+            PermissionPrompt.Ended.Closed -> Answer.CLOSED
+        }
+    }
 
     init {
         // Before anything is posted, and so the person finds the channels in
@@ -85,7 +103,7 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
     override fun destroy() {
         closed = true
         handler.post {
-            answerAll(Answer.CLOSED)
+            prompt.cancel(Answer.CLOSED)
             thread.quitSafely()
         }
         super.destroy()
@@ -226,42 +244,12 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
      */
     private fun whenAnswered(done: (Answer) -> Unit) {
         if (permissionName() != "undetermined") return done(Answer.ANSWERED)
-        askers += done
-        if (askers.size > 1) return
-        val host = mParam as? PermissionHost
-        main.post {
-            if (closed) return@post
-            val asked = try {
-                host?.requestPermissions(arrayOf(POST_NOTIFICATIONS)) { result ->
-                    // An empty result is a prompt Android closed before the
-                    // person answered: they refused nothing, so it isn't
-                    // recorded as asked, and the next call asks again.
-                    handler.post {
-                        if (result.containsKey(POST_NOTIFICATIONS)) answered() else answerAll(Answer.CANCELED)
-                    }
-                } ?: false
-            } catch (_: IllegalStateException) {
-                // The activity's launcher throws once the activity is going.
-                handler.post { answerAll(Answer.CLOSED) }
-                return@post
-            }
-            if (asked) return@post
-            // No host can't ask, which is as good as refused. Another
-            // module's prompt being open is only for now: the person refused
-            // nothing.
-            handler.post { if (host == null) answered() else answerAll(Answer.BUSY) }
-        }
+        prompt.ask(done)
     }
 
-    private fun answered() {
+    private fun answered(): Answer {
         Notifications.preferences(appContext).edit().putBoolean(Notifications.ASKED, true).apply()
-        answerAll(Answer.ANSWERED)
-    }
-
-    private fun answerAll(answer: Answer) {
-        val waiting = askers.toList()
-        askers.clear()
-        waiting.forEach { it(answer) }
+        return Answer.ANSWERED
     }
 
     private fun failure(code: String, message: String) = JavaOnlyMap().apply {

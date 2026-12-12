@@ -234,6 +234,11 @@ git -C <main> push origin v<version>
 message (so far, just the version). If it prints `commit`, the last tag was lightweight, so tag
 without `-a` and `-m`. Tag the merge commit by its hash, not HEAD, in case master has moved on.
 
+Before tagging, check for a migration, as in step 3, each PR in
+`git -C <main> log --oneline <last tag>..<merge commit>` that step 3 or step 5 hasn't checked: one
+can merge after step 5's fetch and ride into the squash merge, and when someone else merged the
+release PR, step 5 checked none. Stop if one needs a migration, as step 3 does.
+
 The exception is a PR that was meant to ship in this release but merged after the release PR, for
 example because someone merged the release PR early. Then tag the newest master commit instead,
 once master's checks on it pass and you've checked each PR it brings for a migration as in step 3.

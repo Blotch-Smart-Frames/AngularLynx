@@ -65,11 +65,26 @@ class PhotoLibraryModule(context: Context, param: Any?) : LynxModule(context, pa
     private val main = Handler(Looper.getMainLooper())
 
     /**
-     * The saves waiting for the person to answer the storage prompt. The
-     * first opens it, and those that come while it's open wait for the same
-     * answer, since the activity shows one prompt at a time.
+     * The storage prompt, which the saves waiting for the person's answer
+     * share: the first opens it, and those that come while it's open wait
+     * for the same answer, since the activity shows one prompt at a time.
+     * It's all on the main thread, so it runs its work at once. Each save
+     * then checks the permission itself: one the app couldn't ask for (no
+     * host, another prompt open, the activity going) is refused.
      */
-    private val waitingForStorage = mutableListOf<() -> Unit>()
+    private val storagePrompt = PermissionPrompt<Unit>(
+        names = STORAGE,
+        host = { permissions },
+        post = { it() },
+        postMain = { it() },
+    ) { ended ->
+        // An empty answer is a prompt closed without a choice (the activity
+        // going away mid-request), which refused nothing: counting it as
+        // asked would read as denied for good.
+        if (ended is PermissionPrompt.Ended.Answered && ended.results.isNotEmpty()) {
+            preferences.edit().putBoolean(ASKED, true).apply()
+        }
+    }
 
     // Whether the app has asked for the storage permission before. Android
     // can't tell an app that, and a permission never asked for looks just
@@ -90,39 +105,10 @@ class PhotoLibraryModule(context: Context, param: Any?) : LynxModule(context, pa
     @LynxMethod
     fun save(request: ReadableMap, callback: Callback) {
         if (needsStorage() && !storageGranted()) {
-            main.post { askForStorage { if (storageGranted()) write(request, callback) else refused(callback) } }
+            main.post { storagePrompt.ask { if (storageGranted()) write(request, callback) else refused(callback) } }
             return
         }
         write(request, callback)
-    }
-
-    /**
-     * Asks for the storage permissions, then calls [answered] on the main
-     * thread once the person has chosen, or at once when the app can't ask.
-     */
-    private fun askForStorage(answered: () -> Unit) {
-        waitingForStorage += answered
-        if (waitingForStorage.size > 1) return
-        val host = permissions
-        val asked = try {
-            host?.requestPermissions(STORAGE) { results ->
-                // An empty answer is a prompt closed without a choice (the
-                // activity going away mid-request), which refused nothing:
-                // counting it as asked would read as denied for good.
-                if (results.isNotEmpty()) preferences.edit().putBoolean(ASKED, true).apply()
-                answerWaiting()
-            } ?: false
-        } catch (_: IllegalStateException) {
-            // The activity's launcher throws once the activity is going.
-            false
-        }
-        if (!asked) answerWaiting()
-    }
-
-    private fun answerWaiting() {
-        val waiting = waitingForStorage.toList()
-        waitingForStorage.clear()
-        waiting.forEach { it() }
     }
 
     private fun refused(callback: Callback) {
@@ -325,7 +311,7 @@ class PhotoLibraryModule(context: Context, param: Any?) : LynxModule(context, pa
      */
     private fun permissionName(): String = when {
         !needsStorage() || storageGranted() -> "granted"
-        preferences.getBoolean(ASKED, false) && STORAGE.none { permissions?.canAskAgain(it) == true } -> "denied"
+        preferences.getBoolean(ASKED, false) && !storagePrompt.canAskAgain() -> "denied"
         else -> "undetermined"
     }
 

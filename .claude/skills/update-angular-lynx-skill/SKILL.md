@@ -149,7 +149,11 @@ repository names a chore (`git -C <repo> branch -r --sort=-committerdate | head`
 habits). `remote set-head` prints the default branch, read from origin itself: `fetch` doesn't
 move a local `origin/HEAD` after the repository renames its default. If an earlier refresh left
 that worktree in place, such as the release skill refreshing again after a skill change merges,
-skip `worktree add`: run the update in it and push to its PR.
+skip `worktree add`: run the update in it and push to its PR. If a PR moving that repository to
+the release's version is already open, or the copy is only on an open PR's branch (the default
+branch's `skills-lock.json` has no `angular-lynx` entry, so the update would find nothing), check
+that PR's branch out in the worktree instead (`git -C <repo> worktree add <path> <PR branch>`,
+without `-b`), and push the copy to that PR.
 
 ```bash
 git -C <repo> fetch origin
@@ -179,8 +183,7 @@ git -C <repo> log --format=%s -3 -- skills-lock.json
 
 Then push the branch and open a PR, following that repository's own rules for commits and PR
 descriptions (its CLAUDE.md), which may differ from this one's. Don't ask first: a PR changes
-nothing until it merges, and merging it is the repository's own process. If a PR moving that
-repository to the release's version is already open, commit the copy there instead.
+nothing until it merges, and merging it is the repository's own process.
 
 For a global install, run `npx -y skills update angular-lynx -g -y`. There's nothing to commit.
 

@@ -20,8 +20,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 /**
  * `LynxMotion.stepsBetween()` on Android, for [PedometerModule]: the steps
@@ -57,15 +55,17 @@ class StepHistory(context: Context) {
     // JavaScript thread, which calls [read].
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    // The latest request for the permission, which every read that was
-    // under way while it was open waits for and takes the answer of, rather
-    // than finding the launcher busy, or asking again once the person
-    // refused: Health Connect stops asking after two refusals. A read that
-    // starts after it closes asks anew. [opened] counts the requests, so a
-    // read can tell whether one opened since it started.
+    // The latest request for the permission, which every read made while
+    // it was open waits for and takes the answer of, rather than finding the
+    // launcher busy, or asking again once the person refused: Health Connect
+    // stops asking after two refusals. A read made after it closes asks
+    // anew. [opened] counts the requests, so a read can tell whether one
+    // opened since it was made. Both are read and set under [asking], a
+    // plain lock rather than a coroutine's Mutex, so [read] can take them on
+    // Lynx's thread as the call comes in.
     private var prompt: Deferred<Asked>? = null
     private var opened = 0
-    private val asking = Mutex()
+    private val asking = Any()
 
     // MainActivity's launcher runs on the UI thread.
     private val main = Handler(Looper.getMainLooper())
@@ -81,6 +81,13 @@ class StepHistory(context: Context) {
 
         data object Closed : Asked
     }
+
+    /**
+     * The request open as a read is made, and how many had opened by then:
+     * whatever opens from that moment on is one the read takes the answer
+     * of.
+     */
+    private class Made(val open: Deferred<Asked>?, val opened: Int)
 
     /** Stops what's on its way: nobody's left to answer. */
     fun close() {
@@ -98,9 +105,13 @@ class StepHistory(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return done(failure(UNAVAILABLE, NO_HEALTH_CONNECT))
         }
+        // Taken now, as the call comes in, rather than once the coroutine
+        // runs: a request may be opened and answered before then, and this
+        // read still takes that answer rather than asking again.
+        val made = synchronized(asking) { Made(prompt?.takeIf { it.isActive }, opened) }
         scope.launch {
             val answer = try {
-                answer(start, end, host)
+                answer(start, end, host, made)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: SecurityException) {
@@ -114,7 +125,7 @@ class StepHistory(context: Context) {
         }
     }
 
-    private suspend fun answer(start: Double, end: Double, host: PermissionHost?): JavaOnlyMap {
+    private suspend fun answer(start: Double, end: Double, host: PermissionHost?, made: Made): JavaOnlyMap {
         when (HealthConnectClient.getSdkStatus(appContext)) {
             HealthConnectClient.SDK_AVAILABLE -> Unit
             HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED ->
@@ -122,7 +133,7 @@ class StepHistory(context: Context) {
             else -> return failure(UNAVAILABLE, NO_HEALTH_CONNECT)
         }
         val client = HealthConnectClient.getOrCreate(appContext)
-        when (val asked = allowed(client, host)) {
+        when (val asked = allowed(client, host, made)) {
             is Asked.Answered -> if (READ_STEPS !in asked.granted) return failure(PERMISSION_DENIED, REFUSED)
             Asked.Busy -> return failure(BUSY, "Another permission prompt is open: try again once it's answered.")
             Asked.Closed -> return failure(FAILED, "The page closed before the person answered.")
@@ -148,17 +159,12 @@ class StepHistory(context: Context) {
      * The permissions the app has, after asking for [READ_STEPS] if it
      * doesn't have it yet.
      */
-    private suspend fun allowed(client: HealthConnectClient, host: PermissionHost?): Asked {
-        // Noted before the check below, which takes a binder call: a
-        // request open now, or one another read opens meanwhile, may be
-        // answered before the check returns, and this read then takes that
-        // answer rather than asking again.
-        val (started, since) = asking.withLock { prompt?.takeIf { it.isActive } to opened }
+    private suspend fun allowed(client: HealthConnectClient, host: PermissionHost?, made: Made): Asked {
         val granted = client.permissionController.getGrantedPermissions()
         if (READ_STEPS in granted) return Asked.Answered(granted)
-        val open = asking.withLock {
-            started
-                ?: prompt?.takeIf { it.isActive || opened > since }
+        val open = synchronized(asking) {
+            made.open
+                ?: prompt?.takeIf { it.isActive || opened > made.opened }
                 ?: scope.async { ask(host) }.also {
                     prompt = it
                     opened++

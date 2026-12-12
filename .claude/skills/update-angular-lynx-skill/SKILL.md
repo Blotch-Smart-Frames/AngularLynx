@@ -146,12 +146,14 @@ git -C <main> diff --quiet origin/master -- skills/angular-lynx && echo "matches
 Work in a new worktree of the repository, branched from its default branch on origin, so its main
 checkout can stay busy with whatever someone is doing there. Name the branch the way that
 repository names a chore (`git -C <repo> branch -r --sort=-committerdate | head` shows its
-habits). If an earlier refresh left that worktree in place, such as the release skill refreshing
-again after a skill change merges, skip `worktree add`: run the update in it and push to its PR.
+habits). `remote set-head` prints the default branch, read from origin itself: `fetch` doesn't
+move a local `origin/HEAD` after the repository renames its default. If an earlier refresh left
+that worktree in place, such as the release skill refreshing again after a skill change merges,
+skip `worktree add`: run the update in it and push to its PR.
 
 ```bash
 git -C <repo> fetch origin
-git -C <repo> symbolic-ref --short refs/remotes/origin/HEAD
+git -C <repo> remote set-head origin -a
 git -C <repo> worktree add -b <branch> <scratchpad>/wt-skill-<repo name> origin/<default branch>
 cd <scratchpad>/wt-skill-<repo name> && npx -y skills update angular-lynx -p -y
 git -C <scratchpad>/wt-skill-<repo name> status --short

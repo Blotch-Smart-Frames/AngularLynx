@@ -158,6 +158,7 @@ copy to that branch by name. Origin's copy has any commits pushed since, and a d
 works even while a checkout has the branch:
 
 ```bash
+git -C <repo> fetch origin
 git -C <repo> worktree add --detach <scratchpad>/wt-skill-<repo name> origin/<PR branch>
 git -C <scratchpad>/wt-skill-<repo name> push origin HEAD:<PR branch>
 ```

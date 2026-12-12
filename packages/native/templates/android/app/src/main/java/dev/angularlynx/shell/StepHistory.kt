@@ -146,10 +146,14 @@ class StepHistory(context: Context) {
      * doesn't have it yet.
      */
     private suspend fun allowed(client: HealthConnectClient, host: PermissionHost?): Asked {
+        // The request open as this read starts, taken before the check
+        // below: the person may answer it while the check runs, and this
+        // read then takes that answer rather than asking again.
+        val started = asking.withLock { prompt?.takeIf { it.isActive } }
         val granted = client.permissionController.getGrantedPermissions()
         if (READ_STEPS in granted) return Asked.Answered(granted)
         val open = asking.withLock {
-            prompt?.takeIf { it.isActive } ?: scope.async { ask(host) }.also { prompt = it }
+            started ?: prompt?.takeIf { it.isActive } ?: scope.async { ask(host) }.also { prompt = it }
         }
         return open.await()
     }

@@ -89,4 +89,19 @@ describe('clampHugeNumbers', () => {
       expect(clampHugeNumbers(value)).toBe(value);
     }
   });
+
+  // A backslash makes `*` or `/` part of the name, not an operator.
+  it('leaves an escaped * or / inside a name alone', () => {
+    for (const value of [
+      'var(--theme\\*1e10)',
+      'var(--theme\\/1e10, 5px)',
+      'var(--a\\\\\\*1e10)',
+    ]) {
+      expect(clampHugeNumbers(value)).toBe(value);
+    }
+    // An escaped backslash ends the escape, so the `*` after it is an operator.
+    expect(clampHugeNumbers('calc(--a\\\\*3.4e38px)')).toBe(
+      'calc(--a\\\\*9999px)',
+    );
+  });
 });

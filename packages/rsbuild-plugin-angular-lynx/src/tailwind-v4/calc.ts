@@ -196,11 +196,13 @@ export const clampHugeNumbers = (value: string): string => {
 /**
  * Clamps each operand of a word. Lightning CSS minifies `calc(a * b)` to
  * `a*b`, which the parser reads as one word (`*3.40282e38px`), so the word is
- * split at `*` and `/`, the only operators CSS lets go without spaces.
+ * split at `*` and `/`, the only operators CSS lets go without spaces. One
+ * after an odd run of backslashes is escaped, part of a name, so the word
+ * isn't split there.
  */
 const clampWord = (word: string): string =>
   word
-    .split(/([*/])/)
+    .split(/(?<=(?:^|[^\\])(?:\\\\)*)([*/])/)
     .map((part) => clampNumber(part))
     .join('');
 

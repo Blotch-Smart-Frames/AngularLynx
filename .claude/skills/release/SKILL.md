@@ -236,9 +236,11 @@ without `-a` and `-m`. Tag the merge commit by its hash, not HEAD, in case maste
 
 The exception is a PR that was meant to ship in this release but merged after the release PR, for
 example because someone merged the release PR early. Then tag the newest master commit instead,
-once master's checks on it pass. `check-version.ts` passes on any commit up to the next
-`set-version`. Add the PRs it brings to the release PR's description, which step 9's notes come
-from.
+once master's checks on it pass and you've checked each PR it brings for a migration as in step 3.
+If one needs a migration, tag the merge commit after all, which step 3 cleared: the late PRs wait
+for the next release, with the migration, and the report says so. `check-version.ts` passes on
+any commit up to the next `set-version`. Add the PRs it brings to the release PR's description,
+which step 9's notes come from.
 
 ## 7. Watch publish.yml
 

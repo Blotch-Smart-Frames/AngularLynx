@@ -18,7 +18,9 @@
  *   bar does. With `LynxLocationStrategy`, the history starts over with the
  *   stack: it goes back to the entry the old stack began at, so Back goes to
  *   what was before the stack, and leaves the app when the stack began the
- *   history. That's the end of a sign-in or a sign-out.
+ *   history. That's the end of a sign-in or a sign-out. A navigation that
+ *   skips the location change, and one that comes back to a hidden tab's
+ *   stack in `<lynx-tab-outlet>`, keep the history as it is.
  */
 export type StackNavigationInfo = {
   readonly stack?: 'push' | 'pop' | 'root';

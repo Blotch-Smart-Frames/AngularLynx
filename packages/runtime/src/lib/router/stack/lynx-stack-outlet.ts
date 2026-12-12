@@ -783,8 +783,15 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
     // what was before the stack (out of the app, when the stack began the
     // history), not to a page that went with it. Signing in or out ends on a
     // root Back can't leave. Back and a parked stack's return keep the
-    // history they went through, as a pop does.
-    if (hint === 'root' && !popstate && !parked && leaving[0]) {
+    // history they went through, as a pop does, and a navigation that skips
+    // the location change wrote no entry to start over with.
+    if (
+      hint === 'root' &&
+      !popstate &&
+      !parked &&
+      !navigation?.extras.skipLocationChange &&
+      leaving[0]
+    ) {
       page.historyIndex = this.#rewindTo(leaving[0]);
     }
     this.#stack.push(page);

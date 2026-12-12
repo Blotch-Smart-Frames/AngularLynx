@@ -658,6 +658,21 @@ describe('LynxStackOutlet', () => {
       expect(router.url).toBe('/notes');
     });
 
+    it('keeps the history for a root navigation that skips the location change', async () => {
+      const { go, settle } = await setup();
+      const strategy = TestBed.inject(LocationStrategy) as LynxLocationStrategy;
+      await go('/notes/1');
+      await settle();
+      const index = strategy.historyIndex;
+      await go('/settings', {
+        skipLocationChange: true,
+        info: { stack: 'root' },
+      });
+      await settle();
+      expect(strategy.historyIndex).toBe(index);
+      expect(strategy.canGoBack()).toBe(true);
+    });
+
     it("leaves a browser's history to the browser when a navigation says root", async () => {
       const { go, router, location, settle } = await setup([], '/notes', [
         provideAngularRouter(ROUTES),

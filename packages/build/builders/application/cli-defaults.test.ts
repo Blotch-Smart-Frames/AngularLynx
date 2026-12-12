@@ -21,6 +21,27 @@ const NEW_APP = {
   appId: 'com.example.myapp',
 };
 
+const REASON = 'Why the app asks.';
+
+/** Options that turn another on, which it needs to build at all. */
+type Needs = {
+  readonly calendar?: boolean;
+  readonly permissions?: Readonly<Record<string, string>>;
+};
+
+/** What each permission that can't stand alone needs beside it. */
+const PERMISSION_NEEDS: Readonly<Record<string, Needs>> = {
+  locationAlways: { permissions: { location: REASON } },
+  calendar: { calendar: true },
+  calendarWriteOnly: { calendar: true },
+};
+
+/** What each flag that can't stand alone needs beside it. */
+const FLAG_NEEDS: Readonly<Record<string, Needs>> = {
+  backgroundLocation: { permissions: { location: REASON } },
+  backgroundRecording: { permissions: { microphone: REASON } },
+};
+
 /** Every permission an app can ask for, as the schema lists them. */
 const PERMISSIONS = Object.keys(
   applicationSchema.properties.permissions.properties,
@@ -47,7 +68,7 @@ const fillAsAngularCli = async (
   const registry = new schema.CoreSchemaRegistry();
   registry.addPostTransform(schema.transforms.addUndefinedDefaults);
   const validate = await registry.compile(
-    applicationSchema as schema.JsonSchema,
+    applicationSchema as unknown as schema.JsonSchema,
   );
   const { data, errors } = await validate(
     structuredClone(options) as JsonValue,
@@ -68,6 +89,18 @@ const resolve = (options: AppOptions) => {
 };
 
 /**
+ * Checks that the native builder makes an app of the options as angular.json
+ * sets them, and the same app once Angular CLI has filled them in. Two
+ * refusals would compare equal too, and prove nothing about the defaults.
+ */
+const expectSameAppFilledIn = async (target: Record<string, unknown>) => {
+  const asSet = resolve(target as AppOptions);
+
+  expect(asSet).not.toHaveProperty('error');
+  expect(resolve(await fillAsAngularCli(target))).toEqual(asSet);
+};
+
+/**
  * The native builder's own tests call it with only the options they set, and
  * the release gate's native builds hand it angular.json's options without
  * Angular CLI's defaults. Only `ng build --platform` fills those in, so a
@@ -77,30 +110,30 @@ const resolve = (options: AppOptions) => {
  */
 describe('the options Angular CLI hands the native builder', () => {
   it('builds a new app as it would from the options angular.json sets', async () => {
-    const asSet = resolve(NEW_APP);
-
-    expect(asSet).not.toHaveProperty('error');
-    expect(resolve(await fillAsAngularCli(NEW_APP))).toEqual(asSet);
+    await expectSameAppFilledIn(NEW_APP);
   });
 
   it.each(PERMISSIONS)(
     'builds an app that asks for %s as it would from the options angular.json sets',
     async (permission) => {
-      const target = {
-        ...NEW_APP,
-        permissions: { [permission]: 'Why the app asks.' },
-      };
+      const { permissions, ...needs } = PERMISSION_NEEDS[permission] ?? {};
 
-      expect(resolve(await fillAsAngularCli(target))).toEqual(resolve(target));
+      await expectSameAppFilledIn({
+        ...NEW_APP,
+        ...needs,
+        permissions: { ...permissions, [permission]: REASON },
+      });
     },
   );
 
   it.each(FLAGS)(
     'builds an app that turns on %s as it would from the options angular.json sets',
     async (flag) => {
-      const target = { ...NEW_APP, [flag]: true };
-
-      expect(resolve(await fillAsAngularCli(target))).toEqual(resolve(target));
+      await expectSameAppFilledIn({
+        ...NEW_APP,
+        ...FLAG_NEEDS[flag],
+        [flag]: true,
+      });
     },
   );
 });

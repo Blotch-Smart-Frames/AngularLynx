@@ -117,13 +117,16 @@ export const WEBGL_OBJECT_NAMES: readonly string[] = [
  *   `rxjs/webSocket`'s modules name it, not those every app bundles, and
  *   none of Angular's.
  *
- * - `<list>` (lynx-list-element.ts, about 6 kB) and the runtime's drawn
- *   `<apple-sign-in-button>` (about 3 kB), each by its tag as a string, as a
- *   template with one names it (`ɵɵelementStart(0, "list")`), and as the tag
- *   of `createElement()`. A string `'list'` that isn't a tag, such as
- *   `role="list"`, brings the list's code in too, which costs bytes and
- *   changes nothing else. Without it, a `<list>` an app builds at runtime is
- *   a view, and the console says so (lynx-document/optional-elements.ts).
+ * - `<list>` (lynx-list-element.ts, about 6 kB), the runtime's drawn
+ *   `<apple-sign-in-button>` (about 3 kB) and `<video>`'s wrapper, which a
+ *   canvas reads the frame of (canvas/video-element.ts, with the part of the
+ *   WebGL bridge it reads the frame's size through), each by its tag as a
+ *   string, as a template with one names it (`ɵɵelementStart(0, "list")`),
+ *   and as the tag of `createElement()`. A string `'list'` that isn't a tag,
+ *   such as `role="list"`, brings the list's code in too, which costs bytes
+ *   and changes nothing else. Without it, a `<list>` an app builds at runtime
+ *   is a view, and a `<video>` plays but can't be drawn on a canvas, and the
+ *   console says so (lynx-document/optional-elements.ts).
  *
  * `names` count as an identifier or as a string of only the name, `strings`
  * only as a string, and `createElement` only as the tag a module passes to
@@ -219,6 +222,12 @@ const GLOBALS: readonly {
     names: [],
     strings: ['apple-sign-in-button'],
     createElement: ['apple-sign-in-button'],
+  },
+  {
+    enable: 'ɵenableVideo',
+    names: [],
+    strings: ['video'],
+    createElement: ['video'],
   },
 ];
 
@@ -495,7 +504,8 @@ const globalsAskedFor = (code: string, filename: string): string[] => {
  * memory for the code, whether it ran or not: the WebGL2 context (about
  * 37 kB of a minified main-thread script, #707), the canvas and its image
  * classes (about 25 kB, #707), the classes WebGL libraries check against and
- * `ResizeObserver` (#707), the 2D context (#729), the
+ * `ResizeObserver` (#707), `<list>`, the drawn `<apple-sign-in-button>` and
+ * `<video>`'s wrapper (#707), the 2D context (#729), the
  * relayed `fetch` and
  * `XMLHttpRequest`, `IntersectionObserver` (#719), and `TextEncoder`,
  * `TextDecoder`, `ReadableStream` and `Blob` (#760). The runtime keeps each

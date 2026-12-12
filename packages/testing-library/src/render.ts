@@ -67,6 +67,7 @@ import {
   ɵenableStructuredClone,
   ɵenableTextDecoder,
   ɵenableTextEncoder,
+  ɵenableVideo,
   ɵenableXMLHttpRequest,
   ɵhideSplashScreenUnlessProvided,
 } from '@blotch/angular-lynx';
@@ -77,8 +78,8 @@ import { type BoundLynxQueries, type LynxQueries, queries } from './queries.js';
 // canvas and its 2D context, the classes WebGL libraries check against
 // (HTMLCanvasElement, WebGL2RenderingContext and the like), ResizeObserver,
 // crypto.getRandomValues, structuredClone,
-// EventTarget, <list> and the drawn <apple-sign-in-button> only where a
-// module names them (the build plugin's
+// EventTarget, <list>, the drawn <apple-sign-in-button> and <video>'s
+// wrapper only where a module names them (the build plugin's
 // on-demand.ts). Tests
 // aren't built by the plugin, so they get them all, as the runtime gave every
 // app before: a component that observes its elements, or one with
@@ -99,6 +100,7 @@ import { type BoundLynxQueries, type LynxQueries, queries } from './queries.js';
 ɵenableResizeObserver();
 ɵenableList();
 ɵenableAppleSignInButton();
+ɵenableVideo();
 ɵenableGetRandomValues();
 ɵenableStructuredClone();
 ɵenableEventTarget();

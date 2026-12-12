@@ -18,12 +18,11 @@ import {
 } from './page-ref';
 
 import { createNativeRefByTag } from './create-native-ref';
-import { LynxVideoElement } from '../canvas/video-element';
 import { canvasElementFor } from './canvas-element-factory';
 import { hostElementOf, lynxTagHosted } from './host-elements';
 import { INLINE_FLOW_TAGS, WEB_TEXT_TAGS } from './web-tags';
 import { createCommentElement, createPageElement } from './element-creators';
-import { listElementFor } from './optional-elements';
+import { listElementFor, videoElementFor } from './optional-elements';
 import type { ElementRef } from '../types/lynx';
 import type { LynxDocumentBase } from './types';
 import type { StaticBlock } from '../static-blocks/static-block';
@@ -166,12 +165,12 @@ export class LynxDocument implements LynxDocumentBase {
     const element = createNativeRefByTag(tag, this.#pageId, value);
     // A canvas has HTMLCanvasElement's API: width, height and getContext(),
     // in the apps the build gives the canvas (see canvas-element-factory.ts).
-    // A video can be read as an image, as HTMLVideoElement can.
+    // A video can be read as an image, as HTMLVideoElement can, in the apps
+    // the build gives the video's wrapper (see optional-elements.ts).
     const el =
       (tag === 'canvas' ? canvasElementFor(element) : null) ??
-      (tag === 'video'
-        ? new LynxVideoElement(element)
-        : new LynxElement(element));
+      (tag === 'video' ? videoElementFor(element) : null) ??
+      new LynxElement(element);
     // Its native element is new, with no classes: they can wait for the end
     // of the cycle (see LynxElement's #nativeClasses).
     el.markNew();

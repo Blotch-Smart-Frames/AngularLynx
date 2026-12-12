@@ -13,6 +13,7 @@ import {
 } from 'vitest';
 import type { ElementRef } from '../types/lynx';
 import { LynxCanvasElement } from '../canvas/canvas-element';
+import { LynxVideoElement } from '../canvas/video-element';
 import { globalEvents } from '../global-events';
 import { LynxElement } from '../lynx-element';
 import { LynxListElement } from '../lynx-element/lynx-list-element';
@@ -21,7 +22,11 @@ import {
   resetCanvasWarningForTesting,
   setCanvasElementFactory,
 } from './canvas-element-factory';
-import { ɵenableAppleSignInButton, ɵenableList } from './enable-elements';
+import {
+  ɵenableAppleSignInButton,
+  ɵenableList,
+  ɵenableVideo,
+} from './enable-elements';
 import { registerHostElement } from './host-elements';
 import { LynxDocument } from './lynx-document';
 import { registerNativeElement } from './native-elements';
@@ -29,6 +34,7 @@ import {
   resetOptionalElementWarningsForTesting,
   setAppleSignInButtonParts,
   setListElementFactory,
+  setVideoElementFactory,
 } from './optional-elements';
 import {
   __pageElementRef,
@@ -627,6 +633,38 @@ describe('LynxDocument', () => {
       } finally {
         warn.mockRestore();
         ɵenableList();
+      }
+    });
+
+    it('gives a <video> the wrapper a canvas reads it through', () => {
+      const video = doc.createElement('video');
+      expect(video).toBeInstanceOf(LynxVideoElement);
+      expect(video.tagName).toBe('video');
+    });
+
+    it('makes a plain element of a <video> in a build without its wrapper, and says so once', () => {
+      resetOptionalElementWarningsForTesting();
+      setVideoElementFactory(null);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const video = doc.createElement('video');
+        expect(video).not.toBeInstanceOf(LynxVideoElement);
+        expect(video).toBeInstanceOf(LynxElement);
+        expect(video.tagName).toBe('video');
+        // Still Lynx's <video>, which plays: only the canvas can't read it.
+        expect(asMock(globalThis.__CreateElement)).toHaveBeenLastCalledWith(
+          'video',
+          expect.any(Number),
+        );
+        doc.createElement('video');
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0]![0]).toContain('ɵenableVideo()');
+        expect(warn.mock.calls[0]![0]).toContain(
+          "a canvas on iOS or Android can't draw it",
+        );
+      } finally {
+        warn.mockRestore();
+        ɵenableVideo();
       }
     });
 

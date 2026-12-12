@@ -1,3 +1,4 @@
+import { LynxVideoElement } from '../canvas/video-element';
 import {
   createAppleSignInButtonElement,
   updateAppleSignInButton,
@@ -6,6 +7,7 @@ import { createListElement } from './element-creators/create-list-element';
 import {
   setAppleSignInButtonParts,
   setListElementFactory,
+  setVideoElementFactory,
 } from './optional-elements';
 
 /**
@@ -28,4 +30,14 @@ export const ɵenableAppleSignInButton = (): void => {
     create: createAppleSignInButtonElement,
     update: updateAppleSignInButton,
   });
+};
+
+/**
+ * @internal Brings in `<video>`'s wrapper, which a canvas can read the frame
+ * of (see optional-elements.ts). The build calls it at the top of every
+ * main-thread module that names `'video'`, as a template's `<video>` does.
+ * Calling it again changes nothing.
+ */
+export const ɵenableVideo = (): void => {
+  setVideoElementFactory((element) => new LynxVideoElement(element));
 };

@@ -75,6 +75,7 @@ For a mesh, pass the same element to three.js: `new THREE.VideoTexture(video)`. 
 - **The pixels never pass through JavaScript.** The phone reads the frame the video shows. `createImageBitmap(video)` keeps a copy of it, as on the web.
 - **Before its first frame,** `videoWidth` is 0, `readyState` is `HAVE_NOTHING`, and nothing is drawn, as in a browser.
 - **Check `readyState` before you draw**, and try again if there's no frame yet, as above. A video draws its frame only once it has one (`readyState` at least `HAVE_CURRENT_DATA`), whether it's shown or hidden with `display: none`.
+- **Write the `<video>` out in a template.** On iOS and Android, a canvas reads only a video the build knows about: see [Making one at runtime](/api/elements/video#making-one-at-runtime).
 - **A turned video is drawn turned.** When the file says to turn it (a phone recording in portrait), it's drawn as it plays. `videoWidth` and `videoHeight` are its turned size, as in a browser.
 
 ### When `bindfirstframe` arrives

@@ -1277,6 +1277,25 @@ describe('inline text whitespace normalization', () => {
       expect(fresh.attrs.get('text')).toBe('back again');
     });
 
+    it('is trimmed again when an interpolation writes over a text set as it is', () => {
+      const doc = new LynxDocument();
+      doc.createRootElement();
+      const lone = doc.createElement('text') as LynxElement;
+      doc.page.appendChild(lone);
+      lone.setLoneText(' a ');
+      cycle();
+      // A main-thread script's or Renderer2's `text`, drawn as written.
+      lone.setAttribute('text', ' as written ');
+      cycle();
+      expect((lone.element as unknown as FakeEl).attrs.get('text')).toBe(
+        ' as written ',
+      );
+
+      lone.setLoneText(' b ');
+      cycle();
+      expect((lone.element as unknown as FakeEl).attrs.get('text')).toBe('b');
+    });
+
     it('needs no normalization pass when its <text> goes in a <view>', () => {
       const doc = new LynxDocument();
       doc.createRootElement();

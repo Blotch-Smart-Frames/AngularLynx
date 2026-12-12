@@ -2390,16 +2390,24 @@ export class LynxElement implements BaseLynxElement {
       typeof text === 'string' ||
       (text === undefined && this.#takesFoldedText())
     ) {
-      // Noted as setAttribute notes every write (see nativeWriteEpoch).
-      this.#wrote();
+      // Noted as setAttribute notes every write (see nativeWriteEpoch):
+      // #wrote() written out, as each row of `<text>{{ value }}</text>`
+      // calls this, and on PrimJS a call costs more than its body.
+      nativeWriteEpoch++;
+      if (isBindingListItem()) LynxElement.#noteBindingWrite(this);
       if (labelsInUse) LynxElement.#readChanged(this);
       this.#loneText = value;
-      this.#loneTextAsWritten = false;
+      // Read before it's written: nearly every `<text>` has it at its start,
+      // from the prototype (see setPrototypeDefaults), and a write would
+      // give each one a field of its own.
+      if (this.#loneTextAsWritten) this.#loneTextAsWritten = false;
       // Trimmed and written at the end of the cycle, as a folded run's is
       // (see #pendingFoldedText): alone in its <text>, it's the whole line.
       LynxElement.#pendingLoneText.add(this);
       // Set outside change detection, it reaches native only with a flush.
-      requestSettleFlush();
+      // Inside one, as interpolations are, end() flushes, and the write is
+      // counted above (see #writePlainAttribute).
+      if (!isInsideChangeDetection()) requestSettleFlush();
       return;
     }
     (text ?? this.#makeLoneRun()).setAttribute('text', value);
@@ -2984,6 +2992,30 @@ export class LynxElement implements BaseLynxElement {
    * it (see #scopeClasses).
    */
   #setClassAttribute(value: unknown): void {
+    // A new element's static class, as every row of a `@for` has: the name
+    // and scope classes the last element was given (see lastScopes), on an
+    // element whose classes wait for the end of the cycle (see
+    // #deferClasses) and whose rules nothing reads yet (see #rulesUnread).
+    // What the rest of this would come to is the kept string, so it's only
+    // that: the checks, calls and writes below were about 2% of the
+    // JavaScript of a screen of 15,000 texts under QuickJS (issue #1002,
+    // benchmarks/harness/node-mount.mjs).
+    if (
+      value === lastScopedName &&
+      lastScopes !== null &&
+      this.#scopeClasses === lastScopes &&
+      lastScopesPlain &&
+      typeof this.#nativeClasses === 'string' &&
+      this.#jsParent === undefined &&
+      this.#children === null &&
+      !this.#unusual &&
+      this.tagName !== 'list' &&
+      isInsideChangeDetection()
+    ) {
+      this.#classes = lastScopedClasses;
+      this.#classesListed = true;
+      return;
+    }
     // Use __SetClasses (not __AddClass) because setAttribute replaces the
     // entire class attribute with a space-separated list. __AddClass treats
     // its argument as a single class name — passing 'foo bar baz' would set

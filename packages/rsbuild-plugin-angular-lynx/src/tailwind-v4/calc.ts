@@ -165,8 +165,8 @@ const divide = (a: Dimension, b: Dimension): Dimension | undefined =>
  * `3.40282e38px`, and Lynx doesn't read an exponent.
  *
  * Only a word that is a number is clamped. A pattern run over the whole value
- * also matched digits inside a hex colour, turning `#006e94` into `#9999`, so
- * the value is parsed, and `#…` colours, identifiers, strings and `url()` are
+ * also matched digits inside a hex color, turning `#006e94` into `#9999`, so
+ * the value is parsed, and `#…` colors, identifiers, strings and `url()` are
  * left alone by construction.
  */
 export const clampHugeNumbers = (value: string): string => {
@@ -193,7 +193,18 @@ export const clampHugeNumbers = (value: string): string => {
   return changed ? parsed.toString() : value;
 };
 
-const clampWord = (word: string): string => {
+/**
+ * Clamps each operand of a word. Lightning CSS minifies `calc(a * b)` to
+ * `a*b`, which the parser reads as one word (`*3.40282e38px`), so the word is
+ * split at `*` and `/`, the only operators CSS lets go without spaces.
+ */
+const clampWord = (word: string): string =>
+  word
+    .split(/([*/])/)
+    .map((part) => clampNumber(part))
+    .join('');
+
+const clampNumber = (word: string): string => {
   const dimension = valueParser.unit(word);
   if (!dimension) {
     return word;

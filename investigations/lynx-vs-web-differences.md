@@ -7571,7 +7571,7 @@ Before the fix below, the build minified `rgba(92, 94, 102, 1)` to `#5c5e66` (li
 
 ### The cause and the fix
 
-It wasn't Lynx. The build's own `clampHugeNumbers` (`packages/rsbuild-plugin-angular-lynx/src/tailwind-v4/calc.ts`), which turns Lightning CSS's `3.40282e38px` (`rounded-full`) into `9999px` because Lynx doesn't read an exponent, ran a pattern over each whole value with no left boundary, so it matched digits inside a hex: `#5c5e66` became `#5c9999`, `#006e94` became `#9999` (a translucent grey) and `#e1e7ed` became `#e9999ed` (invalid, so a border fell back to black). It ran on both bundles, so iOS and Android drew the same wrong colors (found by Flock on both, 2026-12-11). It now parses the value and clamps only a word that is a number, so a `#…` color, an identifier, a string or a `url()` is left as written. Any hex works.
+It wasn't Lynx. The build's own `clampHugeNumbers` (`packages/rsbuild-plugin-angular-lynx/src/tailwind-v4/calc.ts`), which turns Lightning CSS's `3.40282e38px` (`rounded-full`) into `9999px` because Lynx doesn't read an exponent, ran a pattern over each whole value with no left boundary, so it matched digits inside a hex: `#5c5e66` became `#5c9999`, `#006e94` became `#9999` (a translucent gray) and `#e1e7ed` became `#e9999ed` (invalid, so a border fell back to black). It ran on both bundles, so iOS and Android drew the same wrong colors (found by Flock on both, 2026-12-11). It now parses the value and clamps only a word that is a number, so a `#…` color, an identifier, a string or a `url()` is left as written. Any hex works.
 
 ---
 

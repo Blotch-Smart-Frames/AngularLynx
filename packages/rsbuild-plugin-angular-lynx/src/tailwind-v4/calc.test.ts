@@ -60,9 +60,18 @@ describe('clampHugeNumbers', () => {
     expect(clampHugeNumbers('0 3.4e38px')).toBe('0 9999px');
   });
 
-  // Digits in a hex colour can read as a number with an exponent: `#006e94`
-  // became `#9999`, a translucent grey.
-  it('leaves hex colours alone', () => {
+  // Lightning CSS minifies `calc(a * b)` to `a*b`: one word to the parser.
+  it('replaces a huge operand joined to another by * or /', () => {
+    expect(clampHugeNumbers('calc((var(--n)*3.40282e38px))')).toBe(
+      'calc((var(--n)*9999px))',
+    );
+    expect(clampHugeNumbers('calc(3.40282e38px/2)')).toBe('calc(9999px/2)');
+    expect(clampHugeNumbers('calc(2*#006e94)')).toBe('calc(2*#006e94)');
+  });
+
+  // Digits in a hex color can read as a number with an exponent: `#006e94`
+  // became `#9999`, a translucent gray.
+  it('leaves hex colors alone', () => {
     for (const value of [
       '#e1e7ed',
       '#006e94',

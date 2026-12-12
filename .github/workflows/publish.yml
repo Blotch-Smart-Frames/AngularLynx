@@ -66,11 +66,22 @@ jobs:
       matrix: ${{ needs.version.outputs.dry-run == 'true' && 'none' || 'full' }}
       native: ${{ needs.version.outputs.dry-run != 'true' }}
 
+  # The rest of the release gate: ci.yml's builds, lint and unit tests on the
+  # tagged commit. The E2E gate builds one app, which asks for every
+  # permission, so it can pass while an app without some feature fails, as
+  # every app without notifications did on 22.3.7 (#1336). The unit tests
+  # check those apps' options, as Angular CLI hands them to the builders.
+  # They run here rather than being trusted from the merge's own CI
+  # run, which GitHub can skip when it drops a push event.
+  ci:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
   # Skipped on a dry run rather than run with `npm publish --dry-run`: npm
   # rejects that too when the repository's version is already on the registry,
   # which it is between releases.
   publish:
-    needs: [version, verify]
+    needs: [version, verify, ci]
     if: needs.version.outputs.dry-run != 'true'
     runs-on: ubuntu-latest
     permissions:

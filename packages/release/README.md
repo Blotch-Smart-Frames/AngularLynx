@@ -15,6 +15,8 @@ The list of packages we publish to npm, and the scripts that set their version, 
 
 `publish.yml` refuses a tag that doesn't match the version in the repository. It used to write the tag's version into the packages at build time instead, and never committed it, which is how 22.2.1 was published while the repository still said 22.2.0.
 
+It publishes only once the tagged commit has passed both halves of the release gate: `e2e.yml`'s full matrix with the native runs, and `ci.yml`'s builds, lint and unit tests. The E2E tests build one app with every native feature turned on, so a mistake only an app without some feature meets can pass them; 22.3.7 was published unable to build any app without notifications (#1336). The unit tests cover those apps, so a failing one stops the release before anything reaches npm.
+
 ## What's here
 
 | File                      | Used by                                          | Does                                                                                                                                                                                                                                                                                                                                                |

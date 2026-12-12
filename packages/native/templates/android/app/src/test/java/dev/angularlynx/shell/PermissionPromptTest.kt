@@ -46,7 +46,10 @@ class PermissionPromptTest {
         assertTrue(answers.isEmpty())
 
         host.answer(mapOf(CAMERA to true))
-        // The answer comes on the module's thread, where its state is.
+        // The answer comes on the module's thread, where its state is: the
+        // module settles it there (setting `refused`, say), and only then
+        // are the calls answered.
+        assertTrue(ended.isEmpty())
         assertTrue(answers.isEmpty())
         runThreads()
 

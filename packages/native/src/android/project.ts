@@ -48,6 +48,15 @@ const RESOURCES = 'app/src/main/res';
 const APP_BUILD_FILE = 'app/build.gradle.kts';
 const BARCODE_SCANNER_MARKER = '// angular-lynx:barcode-scanner';
 
+/**
+ * The shell's own JVM unit tests, which `npm run test:android` runs in a
+ * project made from the template (scripts/android-unit-tests.ts). The
+ * package doesn't ship them (package.json's `files`), and leaveOut takes
+ * them out of a project made from the repository's template, with the
+ * Gradle lines that run them.
+ */
+const UNIT_TESTS = 'app/src/test';
+
 /** LynxBarcodeScanner's module, which needs the `camera` permission. */
 export const ANDROID_BARCODE_SCANNER_SOURCE =
   'app/src/main/java/dev/angularlynx/shell/BarcodeScannerModule.kt';
@@ -255,6 +264,11 @@ export const androidGenerator: PlatformGenerator = {
     );
   },
   leaveOut: (dir, features, app) => {
+    // No app builds the shell's unit tests, or needs the libraries they run
+    // with (`// angular-lynx:unit-tests`). `force`, as the published
+    // template has no tests to take out.
+    rmSync(path.join(dir, UNIT_TESTS), { recursive: true, force: true });
+    removeMarkedLines(path.join(dir, APP_BUILD_FILE), 'unit-tests');
     // The biometrics module, AndroidX Biometric and the lines that register
     // it are only for an app that asks for biometrics.
     if (!app.permissions.biometrics) {

@@ -705,6 +705,35 @@ describe('androidGenerator', () => {
     );
   });
 
+  it("leaves the shell's unit tests and their libraries out of every app's project", () => {
+    const tests = path.join(dir, 'app/src/test');
+    const gradle = path.join(dir, 'app/build.gradle.kts');
+    const features = {
+      canvas: true,
+      webgl: true,
+      secureRandom: true,
+      webSocket: true,
+    };
+    expect(existsSync(tests)).toBe(true);
+    expect(readFileSync(gradle, 'utf8')).toContain('testImplementation(');
+
+    androidGenerator.configure(dir, app(), dir);
+    androidGenerator.leaveOut(dir, features, app());
+
+    expect(existsSync(tests)).toBe(false);
+    const kept = readFileSync(gradle, 'utf8');
+    expect(kept).not.toContain('testImplementation(');
+    expect(kept).not.toContain('angular-lynx:unit-tests');
+
+    // The published template, which has no tests to take out.
+    rmSync(dir, { recursive: true, force: true });
+    cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+    rmSync(tests, { recursive: true });
+    androidGenerator.configure(dir, app(), dir);
+    androidGenerator.leaveOut(dir, features, app());
+    expect(readFileSync(gradle, 'utf8')).not.toContain('testImplementation(');
+  });
+
   it("declares Bluetooth's permissions in a manifest that knows the tools namespace", () => {
     androidGenerator.configure(
       dir,

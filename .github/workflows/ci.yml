@@ -393,6 +393,44 @@ jobs:
           disable_search: true
           fail_ci_if_error: false
 
+  # The Android shell's JVM unit tests (packages/native/templates/android's
+  # app/src/test, issue #1368), which check what the emulator can't, such as
+  # StepHistory's permission request shared between overlapping calls. The
+  # script makes a project from the template, as an app's is made, and runs
+  # Gradle there. Gradle needs only what ubuntu-latest has: JDK 17 and the
+  # Android SDK. Not in a newest-angular run: Angular doesn't reach the
+  # shell's Kotlin.
+  android-unit-tests:
+    if: ${{ !inputs.newest-angular }}
+    runs-on: ubuntu-latest
+    # A Gradle cache miss downloads Gradle, the Android Gradle Plugin and
+    # every AAR, about 8 minutes more.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      # For the generator, which loads pngjs.
+      - run: npm ci
+      # Restore only: e2e.yml's build-app saves Gradle's cache, under the key
+      # its setup job works out the same way. The paths must match
+      # build-app's: they're part of the cache's version.
+      - name: Restore Gradle
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('packages/native/templates/android/**/*.kts', 'packages/native/templates/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: Run the Android shell's unit tests
+        env:
+          # One Gradle build in the job, so a daemon would only linger.
+          GRADLE_OPTS: -Dorg.gradle.daemon=false
+        run: npm run test:android -w packages/native
+
   # Saves the turbo cache that every job above restores, from master only. A
   # pull request's run can restore what master's runs save, but what it saves
   # itself serves only that pull request's later runs. Each push to a pull

@@ -61,6 +61,7 @@ import {
   shareTargetStringsXml,
   shortcutStringsXml,
   shortcutsXml,
+  stepHistoryStringsXml,
   stringResource,
   usesPermissions,
 } from './project.ts';
@@ -307,7 +308,18 @@ describe('androidGenerator and the photo library', () => {
 describe('biometricsStringsXml', () => {
   it('holds the reason as a string resource', () => {
     expect(biometricsStringsXml("Unlock Dad's notes & more")).toContain(
-      '<string name="angular_lynx_biometrics_reason">Unlock Dad\\\'s notes &amp; more</string>',
+      '<string name="angular_lynx_biometrics_reason" formatted="false">Unlock Dad\\\'s notes &amp; more</string>',
+    );
+  });
+});
+
+describe('stepHistoryStringsXml', () => {
+  it("keeps a reason's percent signs out of the resource compiler's format checks", () => {
+    // The resource compiler fails a formatted <string> with two non-positional % in it.
+    expect(
+      stepHistoryStringsXml('Shows 50% of your goal and 100% of yesterday'),
+    ).toContain(
+      '<string name="angular_lynx_step_history_reason" formatted="false">Shows 50% of your goal and 100% of yesterday</string>',
     );
   });
 });
@@ -642,8 +654,8 @@ describe('shortcutsXml', () => {
     expect(shortcutStringsXml(shortcuts)).toContain(
       [
         '<resources>',
-        '    <string name="shortcut_refresh">Refresh</string>',
-        '    <string name="shortcut_show_photos">Show \\"my\\" photos</string>',
+        '    <string name="shortcut_refresh" formatted="false">Refresh</string>',
+        '    <string name="shortcut_show_photos" formatted="false">Show \\"my\\" photos</string>',
         '</resources>',
       ].join('\n'),
     );
@@ -962,7 +974,7 @@ describe('androidGenerator', () => {
       expect(existsSync(path.join(dir, file))).toBe(true);
     }
     expect(readFileSync(reason, 'utf8')).toContain(
-      '<string name="angular_lynx_step_history_reason">Shows today\\\'s steps: https://example.com/privacy</string>',
+      '<string name="angular_lynx_step_history_reason" formatted="false">Shows today\\\'s steps: https://example.com/privacy</string>',
     );
     const pedometer = readFileSync(module, 'utf8');
     expect(pedometer).toContain('history.read(start, end, host)');
@@ -1928,7 +1940,7 @@ describe('androidGenerator', () => {
     );
     expect(readFileSync(xml, 'utf8')).toContain('android:shortcutId="refresh"');
     expect(readFileSync(strings, 'utf8')).toContain(
-      '<string name="shortcut_refresh">Refresh</string>',
+      '<string name="shortcut_refresh" formatted="false">Refresh</string>',
     );
     const manifest = readFileSync(
       path.join(dir, 'app/src/main/AndroidManifest.xml'),

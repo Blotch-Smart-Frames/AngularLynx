@@ -766,7 +766,7 @@ export const stepHistoryStringsXml = (reason: string): string =>
     '<?xml version="1.0" encoding="utf-8"?>',
     "<!-- Written from angular.json's permissions.stepHistory on every build. -->",
     '<resources>',
-    `    <string name="angular_lynx_step_history_reason">${stringResource(reason)}</string>`,
+    `    <string name="angular_lynx_step_history_reason" formatted="false">${stringResource(reason)}</string>`,
     '</resources>',
     '',
   ].join('\n');
@@ -870,7 +870,7 @@ export const biometricsStringsXml = (reason: string): string =>
     '<?xml version="1.0" encoding="utf-8"?>',
     "<!-- Written from angular.json's permissions.biometrics on every build. -->",
     '<resources>',
-    `    <string name="angular_lynx_biometrics_reason">${stringResource(reason)}</string>`,
+    `    <string name="angular_lynx_biometrics_reason" formatted="false">${stringResource(reason)}</string>`,
     '</resources>',
     '',
   ].join('\n');
@@ -1339,7 +1339,10 @@ export const shortcutsXml = (app: ResolvedApp): string =>
 /**
  * Text as an Android string resource. Besides XML's own characters, a
  * resource reads `'` and `"` as quoting, a backslash as an escape, and a
- * leading `@` or `?` as a reference to another resource.
+ * leading `@` or `?` as a reference to another resource. A `<string>` that
+ * holds it also needs `formatted="false"`: the resource compiler reads two `%` as format
+ * specifiers and fails the build on text such as "50% of your goal and 100%
+ * of yesterday's", and the shells show these strings without formatting.
  */
 export const stringResource = (text: string): string =>
   text
@@ -1360,7 +1363,7 @@ export const shortcutStringsXml = (app: ResolvedApp): string =>
     '<resources>',
     ...app.shortcuts.map(
       (shortcut) =>
-        `    <string name="${shortcutLabel(shortcut.id)}">${stringResource(shortcut.title)}</string>`,
+        `    <string name="${shortcutLabel(shortcut.id)}" formatted="false">${stringResource(shortcut.title)}</string>`,
     ),
     '</resources>',
     '',

@@ -109,14 +109,31 @@ class CalendarModule(context: Context, param: Any?) : LynxModule(context, param)
     // Whether the person refused when this module asked.
     private var refused = false
 
-    // Who's waiting for the prompt this module has open, so a second call
-    // joins it instead of opening another. Each gets null once the person
-    // has answered, or the error to answer with.
-    private val askers = mutableListOf<(JavaOnlyMap?) -> Unit>()
-
     // Set once Lynx lets the module go (a reload), so a prompt posted to the
-    // UI thread before then isn't opened after; its askers are answered then.
+    // UI thread before then isn't opened after (PermissionPrompt); the calls
+    // waiting are answered then.
     @Volatile private var closed = false
+
+    // The prompt for the calendar, which a second call joins while it's
+    // open instead of opening another. Each call waiting gets null once the
+    // person has answered, or the error to answer with.
+    private val prompt = PermissionPrompt<JavaOnlyMap?>(
+        names = CALENDAR_PERMISSIONS,
+        host = { host as? PermissionHost },
+        post = { handler.post(it) },
+        postMain = { main.post(it) },
+        closed = { closed },
+    ) { ended ->
+        when (ended) {
+            // No host can't ask, which is as good as refused.
+            is PermissionPrompt.Ended.Answered, PermissionPrompt.Ended.NoHost -> {
+                refused = !granted()
+                null
+            }
+            PermissionPrompt.Ended.Busy -> error(FAILED, "Another permission prompt is already open.")
+            PermissionPrompt.Ended.Closed -> error(FAILED, "The page closed before the person answered.")
+        }
+    }
 
     init {
         // angular-lynx:calendar-full
@@ -127,7 +144,7 @@ class CalendarModule(context: Context, param: Any?) : LynxModule(context, param)
     override fun destroy() {
         closed = true
         handler.post {
-            answerAll(error(FAILED, "The page closed before the person answered."))
+            prompt.cancel(error(FAILED, "The page closed before the person answered."))
             thread.quitSafely()
         }
         super.destroy()
@@ -256,43 +273,7 @@ class CalendarModule(context: Context, param: Any?) : LynxModule(context, param)
         // as LynxCalendar promises: Android would show the prompt once more.
         // Allowing it in Settings meanwhile passes the check above.
         if (refused) return done(null)
-        askers += done
-        if (askers.size > 1) return
-        val permissions = host as? PermissionHost
-        main.post {
-            if (closed) return@post
-            val asked = try {
-                permissions?.requestPermissions(CALENDAR_PERMISSIONS) {
-                    handler.post { answered() }
-                } ?: false
-            } catch (_: IllegalStateException) {
-                // The activity's launcher throws once the activity is going.
-                handler.post { answerAll(error(FAILED, "The page closed before the person answered.")) }
-                return@post
-            }
-            if (asked) return@post
-            // No host can't ask, which is as good as refused. Another
-            // module's prompt being open is only for now: the person refused
-            // nothing.
-            handler.post {
-                if (permissions == null) {
-                    answered()
-                } else {
-                    answerAll(error(FAILED, "Another permission prompt is already open."))
-                }
-            }
-        }
-    }
-
-    private fun answered() {
-        refused = !granted()
-        answerAll(null)
-    }
-
-    private fun answerAll(answer: JavaOnlyMap?) {
-        val waiting = askers.toList()
-        askers.clear()
-        waiting.forEach { it(answer) }
+        prompt.ask(done)
     }
 
     private fun ReadableMap.flag(name: String): Boolean =

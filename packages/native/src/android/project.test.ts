@@ -1237,7 +1237,7 @@ describe('androidGenerator', () => {
     expect(readOnly).not.toMatch(
       /fun join|fun leave|WifiNetworkSpecifier\.Builder|requests\.clear|^\s*\/\/ angular-lynx:wifi-join/m,
     );
-    expect(readOnly).toContain('requestPermissions(LOCATION_PERMISSIONS)');
+    expect(readOnly).toContain('names = LOCATION_PERMISSIONS');
     expect(read(manifest)).toContain('ACCESS_WIFI_STATE');
     expect(read(manifest)).not.toMatch(
       /CHANGE_WIFI_STATE|CHANGE_NETWORK_STATE/,

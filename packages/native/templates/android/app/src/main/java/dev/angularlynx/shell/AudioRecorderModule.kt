@@ -99,9 +99,28 @@ class AudioRecorderModule : LynxContextModule {
     // How the person's answer came out for those waiting on it.
     private enum class Answer { GRANTED, DENIED, BUSY, CLOSED }
 
-    // Who's waiting for the prompt this module has open, so a second start
-    // joins it instead of opening another.
-    private val askers = mutableListOf<(Answer) -> Unit>()
+    // The prompt for RECORD_AUDIO, which a second start joins while it's
+    // open instead of opening another. A prompt posted to the UI thread
+    // before destroy() isn't opened after (PermissionPrompt).
+    private val prompt = PermissionPrompt(
+        names = arrayOf(Manifest.permission.RECORD_AUDIO),
+        host = { mParam as? PermissionHost },
+        post = { handler.post(it) },
+        postMain = { main.post(it) },
+        closed = { destroyed },
+    ) { ended ->
+        when (ended) {
+            // No host can't ask, which is as good as refused.
+            is PermissionPrompt.Ended.Answered, PermissionPrompt.Ended.NoHost -> {
+                val allowed = granted()
+                refused = !allowed
+                if (allowed) Answer.GRANTED else Answer.DENIED
+            }
+            // Another module's prompt (the Wi-Fi module's location prompt).
+            PermissionPrompt.Ended.Busy -> Answer.BUSY
+            PermissionPrompt.Ended.Closed -> Answer.CLOSED
+        }
+    }
 
     private class Recording(
         val id: Int,
@@ -195,7 +214,7 @@ class AudioRecorderModule : LynxContextModule {
             }
             recording = null
             stopService()
-            answerAll(Answer.CLOSED)
+            prompt.cancel(Answer.CLOSED)
             thread.quitSafely()
         }
         super.destroy()
@@ -360,38 +379,7 @@ class AudioRecorderModule : LynxContextModule {
      */
     private fun whenAnswered(done: (Answer) -> Unit) {
         if (granted()) return done(Answer.GRANTED)
-        askers += done
-        if (askers.size > 1) return
-        val host = mParam as? PermissionHost
-        main.post {
-            if (destroyed) return@post
-            val asked = try {
-                host?.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO)) {
-                    handler.post { answered() }
-                } ?: false
-            } catch (_: IllegalStateException) {
-                // The activity's launcher throws once the activity is going.
-                handler.post { answerAll(Answer.CLOSED) }
-                return@post
-            }
-            if (asked) return@post
-            // No host can't ask, which is as good as refused. Another
-            // module's prompt being open (the Wi-Fi module's location prompt)
-            // is only for now: the person refused nothing.
-            handler.post { if (host == null) answered() else answerAll(Answer.BUSY) }
-        }
-    }
-
-    private fun answered() {
-        val allowed = granted()
-        refused = !allowed
-        answerAll(if (allowed) Answer.GRANTED else Answer.DENIED)
-    }
-
-    private fun answerAll(answer: Answer) {
-        val waiting = askers.toList()
-        askers.clear()
-        waiting.forEach { it(answer) }
+        prompt.ask(done)
     }
 
     private fun folder(): File = File(appContext.cacheDir, "recordings")

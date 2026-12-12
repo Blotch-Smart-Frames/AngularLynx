@@ -121,9 +121,31 @@ class BluetoothModule : LynxContextModule {
     // app that asking may still work.
     private var refused = false
 
-    // Who's waiting for the permission prompt this module has open, so a
-    // second scan or connection joins it instead of opening another.
-    private val askers = mutableListOf<(Answer) -> Unit>()
+    // The permission prompt, which a second scan or connection joins while
+    // it's open instead of opening another. A prompt posted to the UI
+    // thread before destroy() isn't opened after (PermissionPrompt).
+    private val prompt = PermissionPrompt(
+        names = permissions,
+        host = { mParam as? PermissionHost },
+        post = { post(it) },
+        postMain = { main.post(it) },
+        closed = { destroyed },
+    ) { ended ->
+        when (ended) {
+            // No host can't ask, which is as good as refused.
+            is PermissionPrompt.Ended.Answered, PermissionPrompt.Ended.NoHost -> {
+                refused = !permitted()
+                stateChanged()
+                Answer.ANSWERED
+            }
+            PermissionPrompt.Ended.Busy -> {
+                stateChanged()
+                Answer.BUSY
+            }
+            // The page closed: nobody's left to hear about the state.
+            PermissionPrompt.Ended.Closed -> Answer.CLOSED
+        }
+    }
 
     // The state the app last heard, so a `state` event goes out only when it
     // changes.
@@ -455,7 +477,7 @@ class BluetoothModule : LynxContextModule {
                     it.disconnecting = true
                     drop(it, Failure(FAILED, PAGE_CLOSED))
                 }
-                askers.toList().also { askers.clear() }.forEach { it(Answer.CLOSED) }
+                prompt.cancel(Answer.CLOSED)
             }
         }
         // Runs what's posted before it, the teardown above included.
@@ -528,27 +550,7 @@ class BluetoothModule : LynxContextModule {
      * [done] throws, and the calls waiting after it still get their turn.
      */
     private fun ask(reply: Reply, done: (Answer) -> Unit) {
-        askers += { answer -> answering(reply) { done(answer) } }
-        if (askers.size > 1) return
-        val host = mParam as? PermissionHost
-        main.post {
-            // The page can close first, unregistering the activity's
-            // launcher, which then throws: destroy() has answered the calls
-            // waiting already.
-            if (destroyed) return@post
-            val asked = host?.requestPermissions(permissions) { post { answered(Answer.ANSWERED) } } ?: false
-            // No host can't ask, which is as good as refused; another
-            // module's prompt being open is only for now.
-            if (!asked) post { answered(if (host == null) Answer.ANSWERED else Answer.BUSY) }
-        }
-    }
-
-    private fun answered(answer: Answer) {
-        if (answer == Answer.ANSWERED) refused = !permitted()
-        val waiting = askers.toList()
-        askers.clear()
-        stateChanged()
-        waiting.forEach { it(answer) }
+        prompt.ask { answer -> answering(reply) { done(answer) } }
     }
 
     // Android 6 to 11 return no scan results while Location is off, and

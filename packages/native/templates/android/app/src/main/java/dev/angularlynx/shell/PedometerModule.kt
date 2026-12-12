@@ -95,13 +95,30 @@ class PedometerModule : LynxContextModule {
 
     private enum class Answer { GRANTED, DENIED, BUSY, CLOSED }
 
-    // Who's waiting for the prompt this module has open, so a second call
-    // joins it instead of opening another.
-    private val askers = mutableListOf<(Answer) -> Unit>()
-
     // Set once Lynx lets the module go (a reload), so a prompt posted to the
-    // UI thread before then isn't opened after, as ContactsModule's.
+    // UI thread before then isn't opened after (PermissionPrompt).
     @Volatile private var closed = false
+
+    // The prompt for ACTIVITY_RECOGNITION, which a second call joins while
+    // it's open instead of opening another.
+    private val prompt = PermissionPrompt(
+        names = arrayOf(Manifest.permission.ACTIVITY_RECOGNITION),
+        host = { host },
+        post = { handler.post(it) },
+        postMain = { main.post(it) },
+        closed = { closed },
+    ) { ended ->
+        when (ended) {
+            // No host can't ask, which is as good as refused.
+            is PermissionPrompt.Ended.Answered, PermissionPrompt.Ended.NoHost -> {
+                val allowed = granted()
+                refused = !allowed
+                if (allowed) Answer.GRANTED else Answer.DENIED
+            }
+            PermissionPrompt.Ended.Busy -> Answer.BUSY
+            PermissionPrompt.Ended.Closed -> Answer.CLOSED
+        }
+    }
 
     /**
      * A subscription's count: the counter's value it counts from, null until
@@ -141,7 +158,7 @@ class PedometerModule : LynxContextModule {
         history.close()
         // /angular-lynx:step-history
         handler.post {
-            answerAll(Answer.CLOSED)
+            prompt.cancel(Answer.CLOSED)
             watches.clear()
             apply()
             thread.quitSafely()
@@ -292,25 +309,7 @@ class PedometerModule : LynxContextModule {
      */
     private fun whenAnswered(done: (Answer) -> Unit) {
         if (granted()) return done(Answer.GRANTED)
-        askers += done
-        if (askers.size > 1) return
-        main.post {
-            if (closed) return@post
-            val asked = try {
-                host?.requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION)) {
-                    handler.post { answered() }
-                } ?: false
-            } catch (_: IllegalStateException) {
-                // The activity's launcher throws once the activity is going.
-                handler.post { answerAll(Answer.CLOSED) }
-                return@post
-            }
-            if (asked) return@post
-            // No host can't ask, which is as good as refused. Another
-            // module's prompt being open is only for now: the person refused
-            // nothing.
-            handler.post { if (host == null) answered() else answerAll(Answer.BUSY) }
-        }
+        prompt.ask(done)
     }
 
     /**
@@ -319,24 +318,11 @@ class PedometerModule : LynxContextModule {
      * grant it once the person has refused for good.
      */
     private fun refusal(): String {
-        val again = host?.canAskAgain(Manifest.permission.ACTIVITY_RECOGNITION) == true
-        return if (again) {
+        return if (prompt.canAskAgain()) {
             "The person didn't allow the app to count their steps. Asking again shows Android's prompt."
         } else {
             "The person didn't allow the app to count their steps. Only Settings can change that now."
         }
-    }
-
-    private fun answered() {
-        val allowed = granted()
-        refused = !allowed
-        answerAll(if (allowed) Answer.GRANTED else Answer.DENIED)
-    }
-
-    private fun answerAll(answer: Answer) {
-        val waiting = askers.toList()
-        askers.clear()
-        waiting.forEach { it(answer) }
     }
 
     private fun failure(code: String, message: String) = JavaOnlyMap().apply {

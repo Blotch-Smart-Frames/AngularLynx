@@ -56,21 +56,36 @@ class ContactsModule(context: Context, param: Any?) : LynxModule(context, param)
 
     private enum class Answer { GRANTED, DENIED, BUSY, CLOSED }
 
-    // Who's waiting for the prompt this module has open, so a second call
-    // joins it instead of opening another.
-    private val askers = mutableListOf<(Answer) -> Unit>()
-
     // Set once Lynx lets the module go (a reload), so a prompt posted to the
-    // UI thread before then isn't opened after: its answer would reach a
-    // thread that has quit, and the prompt would hold the activity's one
-    // prompt until the person answered it, keeping the next page's module
-    // `busy`. Its askers are answered CLOSED by destroy().
+    // UI thread before then isn't opened after (PermissionPrompt). The calls
+    // waiting are answered CLOSED by destroy().
     @Volatile private var closed = false
+
+    // The prompt for READ_CONTACTS, which a second call joins while it's
+    // open instead of opening another.
+    private val prompt = PermissionPrompt(
+        names = arrayOf(Manifest.permission.READ_CONTACTS),
+        host = { mParam as? PermissionHost },
+        post = { handler.post(it) },
+        postMain = { main.post(it) },
+        closed = { closed },
+    ) { ended ->
+        when (ended) {
+            // No host can't ask, which is as good as refused.
+            is PermissionPrompt.Ended.Answered, PermissionPrompt.Ended.NoHost -> {
+                val allowed = granted()
+                refused = !allowed
+                if (allowed) Answer.GRANTED else Answer.DENIED
+            }
+            PermissionPrompt.Ended.Busy -> Answer.BUSY
+            PermissionPrompt.Ended.Closed -> Answer.CLOSED
+        }
+    }
 
     override fun destroy() {
         closed = true
         handler.post {
-            answerAll(Answer.CLOSED)
+            prompt.cancel(Answer.CLOSED)
             thread.quitSafely()
         }
         super.destroy()
@@ -178,38 +193,7 @@ class ContactsModule(context: Context, param: Any?) : LynxModule(context, param)
      */
     private fun whenAnswered(done: (Answer) -> Unit) {
         if (granted()) return done(Answer.GRANTED)
-        askers += done
-        if (askers.size > 1) return
-        val host = mParam as? PermissionHost
-        main.post {
-            if (closed) return@post
-            val asked = try {
-                host?.requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS)) {
-                    handler.post { answered() }
-                } ?: false
-            } catch (_: IllegalStateException) {
-                // The activity's launcher throws once the activity is going.
-                handler.post { answerAll(Answer.CLOSED) }
-                return@post
-            }
-            if (asked) return@post
-            // No host can't ask, which is as good as refused. Another
-            // module's prompt being open is only for now: the person refused
-            // nothing.
-            handler.post { if (host == null) answered() else answerAll(Answer.BUSY) }
-        }
-    }
-
-    private fun answered() {
-        val allowed = granted()
-        refused = !allowed
-        answerAll(if (allowed) Answer.GRANTED else Answer.DENIED)
-    }
-
-    private fun answerAll(answer: Answer) {
-        val waiting = askers.toList()
-        askers.clear()
-        waiting.forEach { it(answer) }
+        prompt.ask(done)
     }
 
     private fun failure(code: String, message: String) = JavaOnlyMap().apply {

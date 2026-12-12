@@ -72,11 +72,40 @@ class WifiModule(context: Context, param: Any?) : LynxModule(context, param) {
     private val permissions = param as? PermissionHost
 
     /**
-     * The reads waiting for the person to answer the location prompt. The
-     * first one opens it, and those that come while it's open wait for the
-     * same answer, since the activity shows one prompt at a time.
+     * The location prompt, which the reads waiting for the person's answer
+     * share: the first one opens it, and those that come while it's open
+     * wait for the same answer, since the activity shows one prompt at a
+     * time. It's all on the main thread, so it runs its work at once. Each
+     * read waiting is handed what to do with its callback.
      */
-    private val waitingForLocation = mutableListOf<Callback>()
+    private val prompt = PermissionPrompt<(Callback) -> Unit>(
+        names = LOCATION_PERMISSIONS,
+        host = { permissions },
+        post = { it() },
+        postMain = { it() },
+    ) { ended ->
+        when (ended) {
+            // The person answered: each waiting read goes on or fails.
+            is PermissionPrompt.Ended.Answered -> if (locationGranted()) {
+                ::read
+            } else {
+                val answer = error("denied", REFUSED)
+                ({ it.invoke(answer) })
+            }
+            // Without a host the app can't ask, which is as good as
+            // refused; another module's prompt being open is only for now.
+            // A launcher that throws (once the activity is going) is
+            // answered as one that's busy.
+            PermissionPrompt.Ended.NoHost -> {
+                val answer = error("denied", NO_PROMPT)
+                ({ it.invoke(answer) })
+            }
+            PermissionPrompt.Ended.Busy, PermissionPrompt.Ended.Closed -> {
+                val answer = error("failed", PROMPT_OPEN)
+                ({ it.invoke(answer) })
+            }
+        }
+    }
 
     /** Set once Lynx lets the module go, after which it asks no more. */
     private var destroyed = false
@@ -106,39 +135,7 @@ class WifiModule(context: Context, param: Any?) : LynxModule(context, param) {
             callback.invoke(error("failed", PAGE_CLOSED))
             return
         }
-        waitingForLocation += callback
-        if (waitingForLocation.size > 1) return
-        val host = permissions
-        val asked = try {
-            host?.requestPermissions(LOCATION_PERMISSIONS) { locationAnswered() } ?: false
-        } catch (_: IllegalStateException) {
-            // The activity's launcher throws once the activity is going.
-            false
-        }
-        if (asked) return
-        // Without a host the app can't ask, which is as good as refused;
-        // another module's prompt being open is only for now.
-        val answer = when {
-            host == null -> error("denied", NO_PROMPT)
-            else -> error("failed", PROMPT_OPEN)
-        }
-        answerWaiting { it.invoke(answer) }
-    }
-
-    /** The person answered the prompt: each waiting read goes on or fails. */
-    private fun locationAnswered() {
-        if (locationGranted()) {
-            answerWaiting(::read)
-        } else {
-            val answer = error("denied", REFUSED)
-            answerWaiting { it.invoke(answer) }
-        }
-    }
-
-    private fun answerWaiting(answer: (Callback) -> Unit) {
-        val waiting = waitingForLocation.toList()
-        waitingForLocation.clear()
-        waiting.forEach(answer)
+        prompt.ask { answer -> answer(callback) }
     }
 
     /** Reads the network, once the app has the location permission. */
@@ -391,7 +388,7 @@ class WifiModule(context: Context, param: Any?) : LynxModule(context, param) {
             // angular-lynx:wifi-read
             destroyed = true
             val answer = error("failed", PAGE_CLOSED)
-            answerWaiting { it.invoke(answer) }
+            prompt.cancel { it.invoke(answer) }
             // /angular-lynx:wifi-read
             // angular-lynx:wifi-join
             for (request in requests.values) request.release("The app was reloaded.")

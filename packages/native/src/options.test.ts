@@ -770,6 +770,30 @@ describe('resolveAppOptions', () => {
       });
     });
 
+    it("pairs a shared imageWidth with each platform's own image", () => {
+      const { ios, android } = resolveAppOptions(
+        {
+          splash: { imageWidth: 150 },
+          ios: { splash: { image: 'logo.png' } },
+          android: { splash: { image: 'icon.png' } },
+        },
+        defaults,
+      ).splash;
+      expect(ios.imageWidth).toBe(150);
+      expect(ios.light.image).toBe('logo.png');
+      expect(android.light.image).toBe('icon.png');
+      // A platform that takes the shared splash as it is gets it checked.
+      expect(() =>
+        resolveAppOptions(
+          {
+            splash: { imageWidth: 150 },
+            android: { splash: { image: 'icon.png' } },
+          },
+          defaults,
+        ),
+      ).toThrow('splash.imageWidth needs splash.image');
+    });
+
     it("takes a platform's splash without a shared one", () => {
       const { ios, android } = resolveAppOptions(
         { ios: { splash: { backgroundColor: '#000' } } },

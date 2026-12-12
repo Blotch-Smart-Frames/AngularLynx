@@ -1542,15 +1542,16 @@ const resolveShortcuts = (
 
 /**
  * The shared splash with a platform's own over it: each value the platform
- * sets replaces the shared one, dark mode's too. Checked under the
- * platform's name (`android.splash`), the shared one under its own first.
+ * sets replaces the shared one, dark mode's too. Each platform's is checked
+ * whole, under the platform's name (`android.splash`): a shared `imageWidth`
+ * with a platform's `image` is a whole splash. The shared one is checked
+ * alone only for a platform that takes it as it is.
  */
 const resolvePlatformSplashes = (
   shared: SplashOptions,
   ios: SplashOptions | undefined,
   android: SplashOptions | undefined,
 ): ResolvedApp['splash'] => {
-  const resolved = resolveSplash(shared);
   const forPlatform = (
     own: SplashOptions | undefined,
     name: string,
@@ -1560,7 +1561,7 @@ const resolvePlatformSplashes = (
           { ...shared, ...own, dark: { ...shared.dark, ...own.dark } },
           name,
         )
-      : resolved;
+      : resolveSplash(shared);
   return {
     ios: forPlatform(ios, 'ios.splash'),
     android: forPlatform(android, 'android.splash'),

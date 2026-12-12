@@ -40,7 +40,10 @@ describe('resolveAppOptions', () => {
       trackingDomains: [],
       shortcuts: [],
       icon: undefined,
-      splash: { light: {}, dark: {} },
+      splash: {
+        ios: { light: {}, dark: {} },
+        android: { light: {}, dark: {} },
+      },
       productName: 'myapp',
       nativePlugins: [],
       artifactName: 'my-app',
@@ -658,8 +661,15 @@ describe('resolveAppOptions', () => {
   });
 
   describe('splash', () => {
-    const splash = (options: object) =>
-      resolveAppOptions({ splash: options }, defaults).splash;
+    const splash = (options: object) => {
+      const { ios, android } = resolveAppOptions(
+        { splash: options },
+        defaults,
+      ).splash;
+      // Without a platform's own, both are the shared splash.
+      expect(android).toEqual(ios);
+      return ios;
+    };
 
     it('gives dark mode the light image and color it leaves out', () => {
       expect(
@@ -724,6 +734,71 @@ describe('resolveAppOptions', () => {
       [{ imageWidth: 200 }, 'splash.imageWidth needs splash.image'],
     ])('rejects %j', (options, message) => {
       expect(() => splash(options)).toThrow(message);
+    });
+
+    it("gives a platform its own values over the shared splash's", () => {
+      const { ios, android } = resolveAppOptions(
+        {
+          splash: {
+            image: 'logo.png',
+            imageWidth: 150,
+            backgroundColor: '#f7f9fb',
+            dark: { backgroundColor: '#121820' },
+          },
+          android: {
+            splash: {
+              image: 'icon.png',
+              imageWidth: 120,
+              backgroundColor: '#009DD1',
+              dark: { image: 'mark.png' },
+            },
+          },
+        },
+        defaults,
+      ).splash;
+      expect(ios).toEqual({
+        imageWidth: 150,
+        light: { image: 'logo.png', backgroundColor: '#f7f9fb' },
+        dark: { image: 'logo.png', backgroundColor: '#121820' },
+      });
+      // Each value Android sets replaces the shared one, dark mode's too;
+      // the rest it takes from the shared splash.
+      expect(android).toEqual({
+        imageWidth: 120,
+        light: { image: 'icon.png', backgroundColor: '#009DD1' },
+        dark: { image: 'mark.png', backgroundColor: '#121820' },
+      });
+    });
+
+    it("takes a platform's splash without a shared one", () => {
+      const { ios, android } = resolveAppOptions(
+        { ios: { splash: { backgroundColor: '#000' } } },
+        defaults,
+      ).splash;
+      expect(ios.light.backgroundColor).toBe('#000');
+      expect(android.light.backgroundColor).toBeUndefined();
+    });
+
+    it.each([
+      [
+        { ios: { splash: { image: 'a.jpg', imageWidth: 100 } } },
+        'ios.splash.image "a.jpg" is not a PNG file',
+      ],
+      [
+        { android: { splash: { image: 'a.png' } } },
+        'android.splash.imageWidth is missing',
+      ],
+      [
+        {
+          splash: { backgroundColor: 'white' },
+          android: { splash: { backgroundColor: '#000' } },
+        },
+        'splash.backgroundColor "white" is not a color',
+      ],
+    ])("names the platform's option in %j", (options, message) => {
+      expect(() => resolveAppOptions(options as never, defaults)).toThrow(
+        message,
+      );
     });
   });
 

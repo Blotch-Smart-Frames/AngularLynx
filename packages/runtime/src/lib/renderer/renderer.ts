@@ -251,6 +251,14 @@ export class LynxRenderer implements Renderer2 {
     value: string | StaticBlock,
     _namespace?: string | null,
   ): void {
+    // Each element Angular makes with a static class has it written here
+    // (`class="box"`), so it's asked for first: no static block or input
+    // transform takes `class`, and the two lookups below were a step more
+    // for every element.
+    if (name === 'class') {
+      el.setAttribute(name, value);
+      return;
+    }
     // The build plugin's static blocks: the root's elements come from the
     // block, which Angular hands over as a static attribute of the root.
     if (name === STATIC_BLOCK_ATTRIBUTE && isStaticBlock(value)) {

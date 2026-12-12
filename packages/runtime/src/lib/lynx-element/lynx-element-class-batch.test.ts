@@ -404,6 +404,41 @@ describe('class changes during change detection', () => {
     expect(fake(els[1]!).classes).toEqual(['box', '_ngcontent-c1']);
   });
 
+  it('give the next element the same static class the same way, wherever it is', () => {
+    // The first row keeps the class string the rest are given (see
+    // #setClassAttribute's lastScopes).
+    const root = doc.createRootElement() as LynxElement;
+    const first = view();
+    const placed = view();
+    vi.stubGlobal('__CreateList', () => makeEl('list'));
+    const list = doc.createElement('list') as LynxElement;
+    const other = view();
+    cycle(() => {
+      first.addScopeClass('_ngcontent-c1');
+      first.setAttribute('class', 'box');
+      // In a parent already, so its rules are read (see #rulesUnread).
+      placed.addScopeClass('_ngcontent-c1');
+      root.appendChild(placed);
+      placed.setAttribute('class', 'box');
+      list.addScopeClass('_ngcontent-c1');
+      list.setAttribute('class', 'box');
+      other.addScopeClass('_ngcontent-c1');
+      other.setAttribute('class', 'cell');
+    });
+
+    expect(fake(first).classes).toEqual(['box', '_ngcontent-c1']);
+    expect(fake(placed).classes).toEqual(['box', '_ngcontent-c1']);
+    expect(fake(list).classes).toEqual(['box', '_ngcontent-c1']);
+    expect(fake(other).classes).toEqual(['cell', '_ngcontent-c1']);
+    // Outside change detection, it goes to native at once.
+    first.setAttribute('class', 'box');
+    expect(callsOn(first).at(-1)).toEqual([
+      'set',
+      fake(first).id,
+      'box _ngcontent-c1',
+    ]);
+  });
+
   it("give a new element another component's scope class first too", () => {
     const first = view();
     const second = view();

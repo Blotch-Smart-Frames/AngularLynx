@@ -149,11 +149,12 @@ repository names a chore (`git -C <repo> branch -r --sort=-committerdate | head`
 habits). `remote set-head` prints the default branch, read from origin itself: `fetch` doesn't
 move a local `origin/HEAD` after the repository renames its default. If an earlier refresh left
 that worktree in place, such as the release skill refreshing again after a skill change merges,
-skip `worktree add`: run the update in it and push to its PR. If a PR moving that repository to
-the release's version is already open, or the copy is only on an open PR's branch (the default
-branch's `skills-lock.json` has no `angular-lynx` entry, so the update would find nothing), check
-that PR's branch out in the worktree instead (`git -C <repo> worktree add <path> <PR branch>`,
-without `-b`), and push the copy to that PR.
+skip `worktree add`: run the update in it and push to its PR. If that PR has merged since, remove
+the worktree and its branch and start again from the default branch, with a new PR. If a PR moving
+that repository to the release's version is already open, or the copy is only on an open PR's
+branch (the default branch's `skills-lock.json` has no `angular-lynx` entry, so the update would
+find nothing), check that PR's branch out in the worktree instead
+(`git -C <repo> worktree add <path> <PR branch>`, without `-b`), and push the copy to that PR.
 
 ```bash
 git -C <repo> fetch origin

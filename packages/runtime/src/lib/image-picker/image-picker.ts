@@ -51,7 +51,9 @@ type NativeResult = {
  * - `denied`: the person didn't let the app use the camera (`source:
  *   'camera'` only). They can change that in the app's settings.
  * - `failed`: the picker couldn't open, a picker was already open, or the
- *   picked image couldn't be read.
+ *   picked image couldn't be read. For the camera on Android, also a camera
+ *   prompt that couldn't show: another permission prompt was open, or the
+ *   page was closing.
  */
 export type ImagePickerErrorCode = 'unavailable' | 'denied' | 'failed';
 

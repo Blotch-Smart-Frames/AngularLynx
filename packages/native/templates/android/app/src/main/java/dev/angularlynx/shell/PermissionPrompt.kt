@@ -109,6 +109,16 @@ class PermissionPrompt<A>(
         return names.any { host.canAskAgain(it) }
     }
 
+    /**
+     * The error a module answers its calls with when the prompt ended
+     * without the person refusing anything: [code] is one of the runtime's
+     * error codes for the module, which an app reads. A module's mapping of
+     * [Ended] to one is a plain function of it, so the shell's unit tests
+     * (PermissionAnswersTest) can check it on the JVM, where the module
+     * itself, a LynxModule, can't be made.
+     */
+    data class Error(val code: String, val message: String)
+
     private fun end(ended: Ended) {
         // Cleared before anyone's told, so a call answered can ask again
         // straight away, which opens a new prompt.

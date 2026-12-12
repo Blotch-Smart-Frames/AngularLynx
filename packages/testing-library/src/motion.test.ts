@@ -470,6 +470,23 @@ describe('the step counter', () => {
     await expect(motion.requestPermission()).resolves.toBe('denied');
   });
 
+  it('keeps steps stamped before a subscription began out of its count', async () => {
+    const { componentRef } = await render(Steps);
+    await settle();
+    takeSteps(5, { timestamp: 0 });
+    await settle();
+    expect(screen.getByText('0 steps')).toBeTruthy();
+    takeSteps(2);
+    await settle();
+    expect(screen.getByText('2 steps')).toBeTruthy();
+    // Still in the history.
+    await expect(
+      componentRef.injector
+        .get(LynxMotion)
+        .stepsBetween(new Date(0), new Date(0)),
+    ).resolves.toBe(5);
+  });
+
   it('stops counting for a subscription that ended', async () => {
     const { unmount } = await render(Steps);
     await settle();
@@ -478,18 +495,22 @@ describe('the step counter', () => {
     expect(() => takeSteps(3)).not.toThrow();
   });
 
-  it('takes only a whole number of steps, and needs the environment', () => {
+  it('takes only a whole number of steps at a finite time, and needs the environment', () => {
     expect(() => takeSteps(1.5)).toThrow(RangeError);
     expect(() => takeSteps(-1)).toThrow(/whole number/);
-    const env = (globalThis as any).lynxTestingEnv;
+    expect(() => takeSteps(1, { timestamp: Number.NaN })).toThrow(
+      /takes a timestamp/,
+    );
+    const testing = globalThis as { lynxTestingEnv?: unknown };
+    const env = testing.lynxTestingEnv;
     try {
-      (globalThis as any).lynxTestingEnv = undefined;
+      testing.lynxTestingEnv = undefined;
       expect(() => takeSteps()).toThrow(/takeSteps\(\) needs/);
       expect(() => setMotionPermission('granted')).toThrow(
         /setMotionPermission\(\) needs/,
       );
     } finally {
-      (globalThis as any).lynxTestingEnv = env;
+      testing.lynxTestingEnv = env;
     }
   });
 });

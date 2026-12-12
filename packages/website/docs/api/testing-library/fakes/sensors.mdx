@@ -179,7 +179,10 @@ expect(screen.getByText('12 steps')).toBeInTheDocument();
 function takeSteps(count?: number, options?: { timestamp?: number }): void;
 ```
 
-Walks `count` steps (1 by default). Each `steps()` subscription that's counting goes up by that much. `stepsBetween()` counts them at `timestamp`, which is `Date.now()` unless it's given, so steps taken before the app subscribes still show in the history.
+Walks `count` steps (1 by default). Each `steps()` subscription that's counting goes up by that much. `stepsBetween()` counts them at `timestamp`, which is `Date.now()` unless it's given.
+
+- **Steps stamped before a subscription began** go into the history only: that subscription doesn't count them, as on a phone.
+- **A `timestamp` that isn't a finite number** throws a `RangeError`.
 
 ### `setMotionPermission()`
 

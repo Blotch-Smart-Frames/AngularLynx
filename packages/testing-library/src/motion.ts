@@ -109,12 +109,12 @@ export type TakeStepsOptions = {
 type Done = (answer?: object) => void;
 
 /**
- * The fake step counter: the permission, each `steps()` subscription's count
- * by its id, and every step taken, for `stepsBetween()`.
+ * The fake step counter: the permission, each `steps()` subscription's
+ * start and count by its id, and every step taken, for `stepsBetween()`.
  */
 type FakePedometerModule = {
   permissionState: FakeMotionPermission;
-  readonly counting: Map<number, number>;
+  readonly counting: Map<number, { readonly since: number; steps: number }>;
   readonly taken: { readonly timestamp: number; readonly steps: number }[];
   permission(done: Done): void;
   requestPermission(done: Done): void;
@@ -147,8 +147,9 @@ const pedometerModule = (): FakePedometerModule => {
     startSteps: (id, done) => {
       const refused = ask();
       if (refused) return done(refused);
-      module.counting.set(id, 0);
-      done({ since: Date.now() });
+      const since = Date.now();
+      module.counting.set(id, { since, steps: 0 });
+      done({ since });
     },
     stopSteps: (id) => void module.counting.delete(id),
     stepsBetween: (start, end, done) => {
@@ -333,9 +334,8 @@ const nextTime = (module: FakeMotionModule, timestamp?: number): number => {
 const pedometer = (
   caller: string,
 ): { env: TestingEnvironment; module: FakePedometerModule } => {
-  const env = (globalThis as any).lynxTestingEnv as
-    | TestingEnvironment
-    | undefined;
+  const env = (globalThis as { lynxTestingEnv?: TestingEnvironment })
+    .lynxTestingEnv;
   const module = env?.backgroundThread.globalThis.NativeModules?.[
     PEDOMETER_MODULE
   ] as FakePedometerModule | undefined;
@@ -491,7 +491,7 @@ export const shakeDevice = (): void => {
  * app's `LynxMotion.steps()` subscriptions that's counting gets its count
  * that much higher, and `stepsBetween()` counts them at `timestamp`. Steps
  * taken while nothing counts still go into the history, as a phone records
- * them. It arrives through the background thread: wait for it with
+ * them, and a subscription doesn't count steps stamped before it began. It arrives through the background thread: wait for it with
  * `waitForUpdate()`.
  *
  * @example
@@ -511,11 +511,19 @@ export const takeSteps = (count = 1, options: TakeStepsOptions = {}): void => {
     );
   }
   const timestamp = options.timestamp ?? Date.now();
+  if (!Number.isFinite(timestamp)) {
+    throw new RangeError(
+      `takeSteps() takes a timestamp in milliseconds since the epoch, not ${timestamp}.`,
+    );
+  }
   module.taken.push({ timestamp, steps: count });
   if (count === 0) return;
-  for (const [id, steps] of module.counting) {
-    module.counting.set(id, steps + count);
-    send(env, { id, steps: steps + count, timestamp }, STEPS_EVENT);
+  for (const [id, watch] of module.counting) {
+    // Steps from before a subscription began are history it doesn't count,
+    // as a phone's count starts when the subscription does.
+    if (timestamp < watch.since) continue;
+    watch.steps += count;
+    send(env, { id, steps: watch.steps, timestamp }, STEPS_EVENT);
   }
 };
 

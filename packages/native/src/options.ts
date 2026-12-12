@@ -460,6 +460,11 @@ export const IOS_EXPORT_METHODS: readonly IosExportMethod[] = [
 
 export type IosOptions = {
   /**
+   * iOS's own launch screen, over the shared `splash`: each value it sets
+   * replaces the shared one, dark mode's too.
+   */
+  readonly splash?: SplashOptions;
+  /**
    * The Apple Developer team that signs the app. On its own, it signs the
    * development builds `--run --device <iPhone>` installs, with the Apple ID
    * signed in to Xcode; a free Apple ID's Personal Team works for those.
@@ -484,6 +489,13 @@ export type IosOptions = {
 };
 
 export type AndroidOptions = {
+  /**
+   * Android's own splash screen, over the shared `splash`: each value it
+   * sets replaces the shared one, dark mode's too. For Android's splash
+   * conventions, such as the app's icon on its brand color, where iOS's
+   * launch screen looks like the app's first screen.
+   */
+  readonly splash?: SplashOptions;
   /**
    * The upload key for Google Play. The `*Env` fields name environment
    * variables, so no secret is ever written to angular.json. A release
@@ -690,7 +702,14 @@ export type ResolvedApp = {
   readonly trackingDomains: readonly string[];
   readonly shortcuts: readonly ResolvedShortcut[];
   readonly icon?: string;
-  readonly splash: ResolvedSplash;
+  /**
+   * Each platform's splash: the shared `splash` with the platform's own
+   * (`ios.splash`, `android.splash`) over it.
+   */
+  readonly splash: {
+    readonly ios: ResolvedSplash;
+    readonly android: ResolvedSplash;
+  };
   /** `MyApp`: the iOS product (and so .app/.ipa) name. */
   readonly productName: string;
   /**
@@ -1050,7 +1069,6 @@ export const resolveAppOptions = (
 
   const textScaling = resolveTextScaling(options.textScaling);
   const shortcuts = resolveShortcuts(options.shortcuts ?? []);
-  const splash = resolveSplash(options.splash ?? {});
 
   const android = options.android ?? {};
   if (android.adaptiveIcon) {
@@ -1154,7 +1172,11 @@ export const resolveAppOptions = (
     trackingDomains,
     shortcuts,
     icon: options.icon,
-    splash,
+    splash: resolvePlatformSplashes(
+      options.splash ?? {},
+      options.ios?.splash,
+      android.splash,
+    ),
     productName,
     nativePlugins: nativePlugins as readonly NativePluginOptions[],
     artifactName,
@@ -1519,15 +1541,46 @@ const resolveShortcuts = (
 };
 
 /**
+ * The shared splash with a platform's own over it: each value the platform
+ * sets replaces the shared one, dark mode's too. Each platform's is checked
+ * whole, under the platform's name (`android.splash`): a shared `imageWidth`
+ * with a platform's `image` is a whole splash. The shared one is checked
+ * alone only for a platform that takes it as it is.
+ */
+const resolvePlatformSplashes = (
+  shared: SplashOptions,
+  ios: SplashOptions | undefined,
+  android: SplashOptions | undefined,
+): ResolvedApp['splash'] => {
+  const forPlatform = (
+    own: SplashOptions | undefined,
+    name: string,
+  ): ResolvedSplash =>
+    own
+      ? resolveSplash(
+          { ...shared, ...own, dark: { ...shared.dark, ...own.dark } },
+          name,
+        )
+      : resolveSplash(shared);
+  return {
+    ios: forPlatform(ios, 'ios.splash'),
+    android: forPlatform(android, 'android.splash'),
+  };
+};
+
+/**
  * Checks the splash options, and gives dark mode the light values it doesn't
  * set. The images themselves are read when the project is generated.
  */
-const resolveSplash = (splash: SplashOptions): ResolvedSplash => {
+const resolveSplash = (
+  splash: SplashOptions,
+  name = 'splash',
+): ResolvedSplash => {
   const { image, imageWidth, backgroundColor } = splash;
   const dark = splash.dark ?? {};
   for (const [option, file] of [
-    ['splash.image', image],
-    ['splash.dark.image', dark.image],
+    [`${name}.image`, image],
+    [`${name}.dark.image`, dark.image],
   ] as const) {
     if (
       file !== undefined &&
@@ -1539,8 +1592,8 @@ const resolveSplash = (splash: SplashOptions): ResolvedSplash => {
     }
   }
   for (const [option, color] of [
-    ['splash.backgroundColor', backgroundColor],
-    ['splash.dark.backgroundColor', dark.backgroundColor],
+    [`${name}.backgroundColor`, backgroundColor],
+    [`${name}.dark.backgroundColor`, dark.backgroundColor],
   ] as const) {
     if (
       color !== undefined &&
@@ -1555,7 +1608,7 @@ const resolveSplash = (splash: SplashOptions): ResolvedSplash => {
   // without an image while dark mode has one would be a mistake.
   if (dark.image !== undefined && image === undefined) {
     throw new NativeConfigError(
-      'splash.dark.image needs splash.image too: dark mode has an image of its own only where light mode has one.',
+      `${name}.dark.image needs ${name}.image too: dark mode has an image of its own only where light mode has one.`,
     );
   }
   if (image !== undefined) {
@@ -1565,12 +1618,12 @@ const resolveSplash = (splash: SplashOptions): ResolvedSplash => {
       imageWidth <= 0
     ) {
       throw new NativeConfigError(
-        `splash.imageWidth ${imageWidth === undefined ? 'is missing' : `${imageWidth} is not valid`}. Give the image's width on screen in points and dp, e.g. 200: a phone's screen is about 400 across.`,
+        `${name}.imageWidth ${imageWidth === undefined ? 'is missing' : `${imageWidth} is not valid`}. Give the image's width on screen in points and dp, e.g. 200: a phone's screen is about 400 across.`,
       );
     }
   } else if (imageWidth !== undefined) {
     throw new NativeConfigError(
-      'splash.imageWidth needs splash.image: it sets how wide the image is drawn.',
+      `${name}.imageWidth needs ${name}.image: it sets how wide the image is drawn.`,
     );
   }
   return {

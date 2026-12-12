@@ -1329,7 +1329,7 @@ export const infoPlistEntries = (
     '<dict>',
     '\t<key>UIColorName</key>',
     '\t<string>LaunchBackground</string>',
-    ...(app.splash.light.image
+    ...(app.splash.ios.light.image
       ? ['\t<key>UIImageName</key>', `\t<string>${IOS_IMAGE_SET}</string>`]
       : []),
     '</dict>',

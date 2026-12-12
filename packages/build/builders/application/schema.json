@@ -654,6 +654,41 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "splash": {
+          "type": "object",
+          "description": "iOS's own launch screen, over the shared splash: each value it sets replaces the shared one, dark mode's too.",
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "type": "string",
+              "description": "A PNG with transparency, relative to the project root, drawn centered. Without one, iOS shows the color alone and Android the launcher icon."
+            },
+            "imageWidth": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "The image's width on screen in points and dp, needed with image. Give the PNG at least three times as many pixels. Android shows the image inside a circle 192 dp across, and draws one whose corners reach past it smaller."
+            },
+            "backgroundColor": {
+              "type": "string",
+              "description": "The color behind the image, also painted behind the app (#RRGGBB or #RGB). Defaults to white, and on Android, to black in dark mode."
+            },
+            "dark": {
+              "type": "object",
+              "description": "The image and the color in dark mode. Each defaults to the light one.",
+              "additionalProperties": false,
+              "properties": {
+                "image": {
+                  "type": "string",
+                  "description": "A PNG with transparency, drawn at the same imageWidth."
+                },
+                "backgroundColor": {
+                  "type": "string",
+                  "description": "#RRGGBB or #RGB."
+                }
+              }
+            }
+          }
+        },
         "teamId": {
           "type": "string",
           "description": "The Apple Developer team ID that signs the app. On its own, it signs the builds --run --device installs on an iPhone, with the Apple ID signed in to Xcode (a free Apple ID's Personal Team works)."
@@ -685,6 +720,41 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "splash": {
+          "type": "object",
+          "description": "Android's own splash screen, over the shared splash: each value it sets replaces the shared one, dark mode's too. For Android's conventions, such as the app's icon on its brand color.",
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "type": "string",
+              "description": "A PNG with transparency, relative to the project root, drawn centered. Without one, iOS shows the color alone and Android the launcher icon."
+            },
+            "imageWidth": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "The image's width on screen in points and dp, needed with image. Give the PNG at least three times as many pixels. Android shows the image inside a circle 192 dp across, and draws one whose corners reach past it smaller."
+            },
+            "backgroundColor": {
+              "type": "string",
+              "description": "The color behind the image, also painted behind the app (#RRGGBB or #RGB). Defaults to white, and on Android, to black in dark mode."
+            },
+            "dark": {
+              "type": "object",
+              "description": "The image and the color in dark mode. Each defaults to the light one.",
+              "additionalProperties": false,
+              "properties": {
+                "image": {
+                  "type": "string",
+                  "description": "A PNG with transparency, drawn at the same imageWidth."
+                },
+                "backgroundColor": {
+                  "type": "string",
+                  "description": "#RRGGBB or #RGB."
+                }
+              }
+            }
+          }
+        },
         "signing": {
           "type": "object",
           "description": "The Google Play upload key. The *Env fields name the environment variables holding the values.",

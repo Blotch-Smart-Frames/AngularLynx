@@ -98,6 +98,31 @@ The splash screen is what the phone shows from the tap on the app's icon until t
 - **On Android,** it makes Android 12's splash screen, through AndroidX's `core-splashscreen`, which shows the same splash on Android 7 to 11.
 - **Android shows a splash image inside a circle 192 dp across.** A wide image, such as a logo with the name beside it, may have corners that reach past it. Android draws it smaller, and the build warns you, with the widest `imageWidth` that fits.
 
+### A splash for each platform
+
+```json
+"splash": {
+  "image": "src/assets/logo.png",
+  "imageWidth": 150,
+  "backgroundColor": "#F7F9FB",
+  "dark": { "backgroundColor": "#121820" }
+},
+"android": {
+  "splash": {
+    "image": "src/assets/icon.png",
+    "imageWidth": 120,
+    "backgroundColor": "#009DD1",
+    "dark": { "image": "src/assets/mark.png" }
+  }
+}
+```
+
+Here iOS shows the logo on the page's color. Android shows the icon on blue in light mode, and the mark on `#121820` in dark mode.
+
+`ios.splash` and `android.splash` take the same fields as `splash`. Each value a platform sets replaces the shared one, dark mode's too, and it takes the rest from `splash`.
+
+The platforms have different conventions. iOS's launch screen looks like the app's first screen. Android's splash screen often shows the app's icon on its brand color.
+
 ### When it goes
 
 The splash screen stays up until the app is drawn, and then fades out:

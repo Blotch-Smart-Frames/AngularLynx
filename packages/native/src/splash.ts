@@ -9,7 +9,7 @@ import path from 'node:path';
 
 import { DENSITIES } from './android/icon.ts';
 import type { Platform } from './generate.ts';
-import type { ResolvedApp, ResolvedSplash } from './options.ts';
+import type { ResolvedApp, ResolvedSplash, SplashOptions } from './options.ts';
 import {
   centerOnCanvas,
   decodePng,
@@ -65,16 +65,32 @@ export const androidSplashSize = (size: Size): Size => {
 };
 
 /**
- * The splash images, each once: light, then dark if it's another file.
+ * The splash images, each once: light, then dark if it's another file, each
+ * with the option it came from (`android.splash.image` for one a platform
+ * set itself).
  */
 const splashImages = (
   splash: ResolvedSplash,
+  own: SplashOptions | undefined,
+  platform: Platform,
 ): readonly { readonly option: string; readonly file: string }[] => [
   ...(splash.light.image
-    ? [{ option: 'splash.image', file: splash.light.image }]
+    ? [
+        {
+          option: own?.image ? `${platform}.splash.image` : 'splash.image',
+          file: splash.light.image,
+        },
+      ]
     : []),
   ...(splash.dark.image && splash.dark.image !== splash.light.image
-    ? [{ option: 'splash.dark.image', file: splash.dark.image }]
+    ? [
+        {
+          option: own?.dark?.image
+            ? `${platform}.splash.dark.image`
+            : 'splash.dark.image',
+          file: splash.dark.image,
+        },
+      ]
     : []),
 ];
 
@@ -89,10 +105,15 @@ export const splashWarnings = (
   projectRoot: string,
   platform: Platform,
 ): readonly string[] => {
-  const { imageWidth } = app.splash;
+  const splash = app.splash[platform];
+  const { imageWidth } = splash;
   if (imageWidth === undefined) return [];
   const warnings: string[] = [];
-  for (const { option, file } of splashImages(app.splash)) {
+  for (const { option, file } of splashImages(
+    splash,
+    app[platform].splash,
+    platform,
+  )) {
     const absolute = path.resolve(projectRoot, file);
     if (!existsSync(absolute)) continue;
     const pixels = readPngSize(absolute);
@@ -235,7 +256,7 @@ export const writeIosSplash = (
   app: ResolvedApp,
   projectRoot: string,
 ): void => {
-  const { splash } = app;
+  const splash = app.splash.ios;
   const assets = path.join(dir, 'App/Assets.xcassets');
   if (splash.light.backgroundColor || splash.dark.backgroundColor) {
     writeFileSync(
@@ -247,7 +268,7 @@ export const writeIosSplash = (
 
   const set = path.join(assets, `${IOS_IMAGE_SET}.imageset`);
   mkdirSync(set, { recursive: true });
-  const images = splashImages(splash);
+  const images = splashImages(splash, app.ios.splash, 'ios');
   for (const [index, { option, file }] of images.entries()) {
     const image = loadImage(projectRoot, option, file);
     const size = splashImageSize(image, splash.imageWidth);
@@ -304,7 +325,7 @@ export const writeAndroidSplash = (
   app: ResolvedApp,
   projectRoot: string,
 ): void => {
-  const { splash } = app;
+  const splash = app.splash.android;
   const res = path.join(dir, 'app/src/main/res');
   if (splash.light.backgroundColor) {
     setWindowBackground(
@@ -321,7 +342,11 @@ export const writeAndroidSplash = (
   if (!splash.light.image || splash.imageWidth === undefined) return;
 
   rmSync(path.join(dir, ANDROID_ICON_ALIAS), { force: true });
-  for (const [index, { option, file }] of splashImages(splash).entries()) {
+  for (const [index, { option, file }] of splashImages(
+    splash,
+    app.android.splash,
+    'android',
+  ).entries()) {
     const image = loadImage(projectRoot, option, file);
     const drawn = androidSplashSize(splashImageSize(image, splash.imageWidth));
     for (const [density, scale] of Object.entries(DENSITIES)) {

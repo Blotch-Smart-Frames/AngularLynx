@@ -128,11 +128,27 @@ describe('splashWarnings', () => {
       "splash.dark.image at 200 dp wide doesn't fit in the circle 192 dp across that Android shows of a splash screen's image, so Android draws it 186 dp wide. With an imageWidth of 186 or less, it's the same size on iOS and Android.",
     ]);
   });
+
+  it("checks each platform's own images, under its option's name", () => {
+    writeImage('logo.png', 600, 600);
+    writeImage('icon-wide.png', 800, 200);
+    const options = resolveAppOptions(
+      {
+        splash: { image: 'logo.png', imageWidth: 150 },
+        android: { splash: { image: 'icon-wide.png', imageWidth: 200 } },
+      },
+      { projectName: 'my-app' },
+    );
+    expect(splashWarnings(options, dir, 'ios')).toEqual([]);
+    expect(splashWarnings(options, dir, 'android')).toEqual([
+      "android.splash.image at 200 dp wide doesn't fit in the circle 192 dp across that Android shows of a splash screen's image, so Android draws it 186 dp wide. With an imageWidth of 186 or less, it's the same size on iOS and Android.",
+    ]);
+  });
 });
 
 describe('launchBackgroundColorSet', () => {
   const colors = (splash: SplashOptions) =>
-    JSON.parse(launchBackgroundColorSet(app(splash).splash)).colors;
+    JSON.parse(launchBackgroundColorSet(app(splash).splash.ios)).colors;
 
   it('gives one color for both modes when dark mode has the same', () => {
     expect(colors({ backgroundColor: '#FF8000' })).toEqual([
@@ -217,7 +233,7 @@ describe('writeIosSplash', () => {
         'utf8',
       ),
     ).toBe(
-      launchBackgroundColorSet(app({ backgroundColor: '#000000' }).splash),
+      launchBackgroundColorSet(app({ backgroundColor: '#000000' }).splash.ios),
     );
     expect(readFileSync(path.join(dir, set('Contents.json')), 'utf8')).toBe(
       launchImageSet(false),
@@ -307,6 +323,25 @@ describe('writeAndroidSplash', { timeout: 120_000 }, () => {
     );
     expect(windowBackground('values')).toBe('#fff');
     expect(windowBackground('values-night')).toBe('#09090B');
+  });
+
+  it("takes Android's own colors over the shared ones", () => {
+    writeAndroidSplash(
+      dir,
+      resolveAppOptions(
+        {
+          splash: {
+            backgroundColor: '#f7f9fb',
+            dark: { backgroundColor: '#121820' },
+          },
+          android: { splash: { backgroundColor: '#009DD1' } },
+        },
+        { projectName: 'my-app' },
+      ),
+      dir,
+    );
+    expect(windowBackground('values')).toBe('#009DD1');
+    expect(windowBackground('values-night')).toBe('#121820');
   });
 
   it('fails on a colors.xml without the window color', () => {

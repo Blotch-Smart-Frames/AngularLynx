@@ -293,8 +293,8 @@ const inputHash = ({
     app.icon,
     foreground,
     background,
-    app.splash.light.image,
-    app.splash.dark.image,
+    app.splash[platform].light.image,
+    app.splash[platform].dark.image,
     platform === 'android' ? app.notifications?.androidIcon : undefined,
   ]) {
     if (file && !ICON_BACKGROUND_COLOR.test(file)) {

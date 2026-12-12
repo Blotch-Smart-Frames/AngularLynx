@@ -26,6 +26,7 @@ const REASON = 'Why the app asks.';
 /** Options that turn another on, which it needs to build at all. */
 type Needs = {
   readonly calendar?: boolean;
+  readonly motion?: boolean;
   readonly permissions?: Readonly<Record<string, string>>;
 };
 

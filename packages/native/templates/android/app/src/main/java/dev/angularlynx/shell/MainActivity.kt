@@ -284,15 +284,13 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     }
 
     // Android's permission prompt, which the modules that need a runtime
-    // permission show through PermissionHost (PermissionRequests.kt), and who
-    // to tell what the person chose. Registered as the activity is created,
-    // as the Photo Picker's launcher is, and for the same reason.
-    private var permissionsAnswered: ((Map<String, Boolean>) -> Unit)? = null
+    // permission show through PermissionHost (PermissionRequests.kt).
+    // Registered as the activity is created, as the Photo Picker's launcher
+    // is, and for the same reason. PermissionRequests keeps who to tell what
+    // the person chose, and shows one prompt at a time.
     private val permissionPrompt =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
-            val done = permissionsAnswered ?: return@registerForActivityResult
-            permissionsAnswered = null
-            done(results)
+            permissionHost.permissionsAnswered(results)
         }
     // angular-lynx:step-history
     // Health Connect's permission screen, which StepHistory.kt asks to read
@@ -300,40 +298,21 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     // permissions. Registered as the activity is created, as the prompt
     // above is. Only an app whose angular.json sets permissions.stepHistory
     // keeps these lines, with Health Connect's client library.
-    private var healthPermissionsAnswered: ((Set<String>) -> Unit)? = null
     private val healthPermissionPrompt =
         registerForActivityResult(
             androidx.health.connect.client.PermissionController.createRequestPermissionResultContract(),
         ) { granted ->
-            val done = healthPermissionsAnswered ?: return@registerForActivityResult
-            healthPermissionsAnswered = null
-            done(granted)
+            permissionHost.healthPermissionsAnswered(granted)
         }
     // /angular-lynx:step-history
-    private val permissionHost = object : PermissionHost {
-        override fun requestPermissions(names: Array<String>, done: (Map<String, Boolean>) -> Unit): Boolean {
-            if (permissionsAnswered != null) return false
-            // angular-lynx:step-history
-            // Nor while Health Connect's screen is open: one at a time.
-            if (healthPermissionsAnswered != null) return false
-            // /angular-lynx:step-history
-            permissionsAnswered = done
-            permissionPrompt.launch(names)
-            return true
-        }
-
-        override fun canAskAgain(name: String): Boolean = shouldShowRequestPermissionRationale(name)
-
+    // Typed, as the launchers above and it name each other.
+    private val permissionHost: PermissionRequests = PermissionRequests(
+        prompt = { names -> permissionPrompt.launch(names) },
+        rationale = { name -> shouldShowRequestPermissionRationale(name) },
         // angular-lynx:step-history
-        override fun requestHealthPermissions(names: Set<String>, done: (Set<String>) -> Unit): Boolean {
-            // One screen at a time, Android's prompt included.
-            if (healthPermissionsAnswered != null || permissionsAnswered != null) return false
-            healthPermissionsAnswered = done
-            healthPermissionPrompt.launch(names)
-            return true
-        }
+        healthPrompt = { names -> healthPermissionPrompt.launch(names) },
         // /angular-lynx:step-history
-    }
+    )
 
     // The document picker and save screen behind LynxFilePicker (see
     // FilePickerModule), and who to tell what came back. Registered as the

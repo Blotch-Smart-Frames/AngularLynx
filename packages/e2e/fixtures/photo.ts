@@ -105,11 +105,13 @@ const upload = (blob: Blob): Promise<{ reply: string; bytes: number }> =>
  * rest of the row, and wraps there: only the iOS flow reads it, on a wider
  * screen.
  *
- * "Steps", before the save's status, asks to count steps with LynxMotion
+ * "Steps", before the photo's status, asks to count steps with LynxMotion
  * (issue #973), whose step counter the app has because the harness gives it
  * `permissions.motion`, and shows the permission and whether the phone has a
- * step counter (see readSteps()). The save's status takes the rest of the
- * row.
+ * step counter (see readSteps()). It's that high up because CI's Android
+ * emulator, 320x640, shows nothing below the motion row, and the page
+ * doesn't scroll. The photo's status takes the rest of the row, and wraps
+ * there.
  */
 @Component({
   selector: 'app-photo',
@@ -139,7 +141,12 @@ const upload = (blob: Blob): Promise<{ reply: string; bytes: number }> =>
         <text>Open web view</text>
       </view>
     </view>
-    <text flatten="false" style="margin-top: 8px;">Photo: {{ status() }}</text>
+    <view style="display: flex; flex-direction: row; margin-top: 8px;">
+      <text flatten="false" (bindtap)="readSteps()">Steps: {{ steps() }}</text>
+      <text flatten="false" style="margin-left: 16px; flex: 1;"
+        >Photo: {{ status() }}</text
+      >
+    </view>
     <view
       style="display: flex; flex-direction: row; margin-top: 8px; align-self: flex-start;"
     >
@@ -185,12 +192,7 @@ const upload = (blob: Blob): Promise<{ reply: string; bytes: number }> =>
         >Scan: {{ scanned() }}</text
       >
     </view>
-    <view style="display: flex; flex-direction: row; margin-top: 8px;">
-      <text flatten="false" (bindtap)="readSteps()">Steps: {{ steps() }}</text>
-      <text flatten="false" style="margin-left: 16px; flex: 1;"
-        >Saved: {{ saved() }}</text
-      >
-    </view>
+    <text flatten="false" style="margin-top: 8px;">Saved: {{ saved() }}</text>
     <view
       [flatten]="false"
       [accessibility-element]="true"

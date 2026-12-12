@@ -144,6 +144,19 @@ android {
         resValues = true
     }
 
+    // The shell's unit tests print a failed test's assertion and stack
+    // trace, which CI's log then shows (packages/native's test:android).
+    // The generator leaves these lines out of every app's project, with the
+    // tests.
+    // angular-lynx:unit-tests
+    testOptions.unitTests.all { test ->
+        test.testLogging {
+            events("failed")
+            exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        }
+    }
+    // /angular-lynx:unit-tests
+
     androidResources {
         // The bundle and lazy bundles are read with AssetManager.open(), which
         // works on compressed assets too, but leaving them uncompressed lets
@@ -216,6 +229,13 @@ dependencies {
     // angular-lynx:step-history
     implementation("androidx.health.connect:connect-client:1.1.0")
     // /angular-lynx:step-history
+    // The shell's own JVM unit tests (app/src/test), which packages/native's
+    // test:android runs in a project made from this template. The
+    // generator leaves the tests and these lines out of every app's project.
+    // angular-lynx:unit-tests
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    // /angular-lynx:unit-tests
 
     // The Lynx engine, its JavaScript runtime (PrimJS) and its JS SDK.
     implementation("org.lynxsdk.lynx:lynx:$lynxVersion")

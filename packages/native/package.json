@@ -14,7 +14,8 @@
   },
   "files": [
     "dist",
-    "templates"
+    "templates",
+    "!templates/android/app/src/test"
   ],
   "type": "module",
   "main": "./dist/index.js",
@@ -32,6 +33,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:ci:coverage": "vitest run --coverage",
+    "test:android": "node scripts/android-unit-tests.ts",
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
     "format": "oxfmt --write .",

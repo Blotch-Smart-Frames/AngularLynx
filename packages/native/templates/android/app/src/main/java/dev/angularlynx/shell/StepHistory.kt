@@ -2,16 +2,17 @@ package dev.angularlynx.shell
 
 import android.content.Context
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
+import androidx.core.content.ContextCompat
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.lynx.react.bridge.JavaOnlyMap
 import java.time.Instant
+import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -47,13 +48,27 @@ import kotlinx.coroutines.suspendCancellableCoroutine
  * to say why the app reads the steps (StepHistoryRationaleActivity.kt): the
  * generator deletes them, and the lines between `// angular-lynx:step-history`
  * markers, from the others.
+ *
+ * The internal constructor takes Health Connect ([Health]), the UI thread
+ * and the dispatcher apart, so the shell's unit tests (StepHistoryTest.kt,
+ * in app/src/test) can hold one read's permission check while another
+ * read's request is answered, which the emulator can't.
  */
-class StepHistory(context: Context) {
-    private val appContext = context.applicationContext
-
+class StepHistory internal constructor(
+    private val health: Health,
+    // MainActivity's launcher runs on the UI thread.
+    private val main: Executor,
     // Health Connect's calls are suspending binder calls, kept off Lynx's
     // JavaScript thread, which calls [read].
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    dispatcher: CoroutineDispatcher,
+) {
+    constructor(context: Context) : this(
+        HealthConnect(context.applicationContext),
+        ContextCompat.getMainExecutor(context),
+        Dispatchers.Default,
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
     // The latest request for the permission, which every read made while
     // it was open waits for and takes the answer of, rather than finding the
@@ -66,9 +81,6 @@ class StepHistory(context: Context) {
     private var prompt: Deferred<Asked>? = null
     private var opened = 0
     private val asking = Any()
-
-    // MainActivity's launcher runs on the UI thread.
-    private val main = Handler(Looper.getMainLooper())
 
     // Set once Lynx lets the module go (a reload), so a request posted to
     // the UI thread before then isn't opened after.
@@ -101,10 +113,6 @@ class StepHistory(context: Context) {
      * first if the app doesn't have it.
      */
     fun read(start: Double, end: Double, host: PermissionHost?, done: (JavaOnlyMap) -> Unit) {
-        // The client library's minimum: it reads with java.time.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            return done(failure(UNAVAILABLE, NO_HEALTH_CONNECT))
-        }
         // Taken now, as the call comes in, rather than once the coroutine
         // runs: a request may be opened and answered before then, and this
         // read still takes that answer rather than asking again.
@@ -126,32 +134,17 @@ class StepHistory(context: Context) {
     }
 
     private suspend fun answer(start: Double, end: Double, host: PermissionHost?, made: Made): JavaOnlyMap {
-        when (HealthConnectClient.getSdkStatus(appContext)) {
-            HealthConnectClient.SDK_AVAILABLE -> Unit
-            HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED ->
-                return failure(UNAVAILABLE, "Health Connect needs an update from Google Play before the app can read the steps.")
-            else -> return failure(UNAVAILABLE, NO_HEALTH_CONNECT)
-        }
-        val client = HealthConnectClient.getOrCreate(appContext)
-        when (val asked = allowed(client, host, made)) {
+        health.unavailable()?.let { return failure(UNAVAILABLE, it) }
+        when (val asked = allowed(host, made)) {
             is Asked.Answered -> if (READ_STEPS !in asked.granted) return failure(PERMISSION_DENIED, REFUSED)
             Asked.Busy -> return failure(BUSY, "Another permission prompt is open: try again once it's answered.")
             Asked.Closed -> return failure(FAILED, "The page closed before the person answered.")
         }
-        val from = Instant.ofEpochMilli(start.toLong())
-        val to = Instant.ofEpochMilli(end.toLong())
+        val from = start.toLong()
+        val to = end.toLong()
         // TimeRangeFilter refuses a range that ends where it starts, which
         // holds no steps.
-        val steps = if (from.isBefore(to)) {
-            client.aggregate(
-                AggregateRequest(
-                    metrics = setOf(StepsRecord.COUNT_TOTAL),
-                    timeRangeFilter = TimeRangeFilter.between(from, to),
-                ),
-            )[StepsRecord.COUNT_TOTAL] ?: 0L
-        } else {
-            0L
-        }
+        val steps = if (from < to) health.steps(from, to) else 0L
         return JavaOnlyMap().apply { putDouble("steps", steps.toDouble()) }
     }
 
@@ -159,8 +152,8 @@ class StepHistory(context: Context) {
      * The permissions the app has, after asking for [READ_STEPS] if it
      * doesn't have it yet.
      */
-    private suspend fun allowed(client: HealthConnectClient, host: PermissionHost?, made: Made): Asked {
-        val granted = client.permissionController.getGrantedPermissions()
+    private suspend fun allowed(host: PermissionHost?, made: Made): Asked {
+        val granted = health.granted()
         if (READ_STEPS in granted) return Asked.Answered(granted)
         val open = synchronized(asking) {
             made.open
@@ -180,9 +173,9 @@ class StepHistory(context: Context) {
      */
     private suspend fun ask(host: PermissionHost?): Asked =
         suspendCancellableCoroutine { continuation ->
-            main.post {
-                if (closed) return@post continuation.resume(Asked.Closed)
-                if (host == null) return@post continuation.resume(Asked.Answered(emptySet()))
+            main.execute {
+                if (closed) return@execute continuation.resume(Asked.Closed)
+                if (host == null) return@execute continuation.resume(Asked.Answered(emptySet()))
                 val asked = try {
                     host.requestHealthPermissions(setOf(READ_STEPS)) { granted ->
                         continuation.resume(Asked.Answered(granted))
@@ -190,7 +183,7 @@ class StepHistory(context: Context) {
                 } catch (_: IllegalStateException) {
                     // The activity's launcher throws once the activity is
                     // going.
-                    return@post continuation.resume(Asked.Closed)
+                    return@execute continuation.resume(Asked.Closed)
                 }
                 if (!asked) continuation.resume(Asked.Busy)
             }
@@ -199,6 +192,46 @@ class StepHistory(context: Context) {
     private fun failure(code: String, message: String) = JavaOnlyMap().apply {
         putString("error", code)
         putString("message", message)
+    }
+
+    /**
+     * What [StepHistory] asks Health Connect: [HealthConnect] on a phone,
+     * and a stand-in in the unit tests, which run on the JVM without it.
+     */
+    internal interface Health {
+        /** Why the app can't read Health Connect on this phone, or null when it can. */
+        fun unavailable(): String?
+
+        /** The Health Connect permissions the app has. */
+        suspend fun granted(): Set<String>
+
+        /** The steps recorded between [start] and [end], in milliseconds since the epoch. */
+        suspend fun steps(start: Long, end: Long): Long
+    }
+
+    private class HealthConnect(private val context: Context) : Health {
+        private val client by lazy { HealthConnectClient.getOrCreate(context) }
+
+        override fun unavailable(): String? {
+            // The client library's minimum: it reads with java.time.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return NO_HEALTH_CONNECT
+            return when (HealthConnectClient.getSdkStatus(context)) {
+                HealthConnectClient.SDK_AVAILABLE -> null
+                HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED ->
+                    "Health Connect needs an update from Google Play before the app can read the steps."
+                else -> NO_HEALTH_CONNECT
+            }
+        }
+
+        override suspend fun granted(): Set<String> = client.permissionController.getGrantedPermissions()
+
+        override suspend fun steps(start: Long, end: Long): Long =
+            client.aggregate(
+                AggregateRequest(
+                    metrics = setOf(StepsRecord.COUNT_TOTAL),
+                    timeRangeFilter = TimeRangeFilter.between(Instant.ofEpochMilli(start), Instant.ofEpochMilli(end)),
+                ),
+            )[StepsRecord.COUNT_TOTAL] ?: 0L
     }
 
     companion object {

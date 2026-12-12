@@ -66,11 +66,13 @@ What a navigation does to a `LynxStackOutlet`'s stack, when the URL doesn't say 
 - On a `routerLink`: `[info]="{ stack: 'push' }"`
 - From code: `router.navigate(commands, { info: { stack: 'root' } })`
 
-| `stack`  | The stack                                                                   |
-| -------- | --------------------------------------------------------------------------- |
-| `'push'` | Pushes the screen, sliding it in, even at the same depth or already in it.  |
-| `'pop'`  | Pops back to the screen. One that isn't in the stack slides in from behind. |
-| `'root'` | Starts a new stack with the screen, without a transition.                   |
+| `stack`  | The stack                                                                               |
+| -------- | --------------------------------------------------------------------------------------- |
+| `'push'` | Pushes the screen, sliding it in, even at the same depth or already in it.              |
+| `'pop'`  | Pops back to the screen. One that isn't in the stack slides in from behind.             |
+| `'root'` | Starts a new stack with the screen, without a transition, and the history over with it. |
+
+With `'root'`, the history goes back to the entry the old stack began at: Back goes to what was before the stack, and leaves the app when the stack began the history, so the end of a sign-in or a sign-out has nothing to go back to. A browser's history (another `LocationStrategy`) is left as it is.
 
 A [`LynxTabOutlet`](/api/angular-lynx/routing/tab-outlet) reads `'root'` too. A navigation to a hidden tab's own URL with `stack: 'root'` goes to that URL, rather than to where the tab was left.
 

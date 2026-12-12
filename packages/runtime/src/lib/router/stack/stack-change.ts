@@ -15,7 +15,10 @@
  * - `'pop'`: goes back to the page, sliding the pages above it away. A page
  *   that isn't in the stack slides in from behind and starts a new stack.
  * - `'root'`: starts a new stack with the page, without a transition, as a tab
- *   bar does.
+ *   bar does. With `LynxLocationStrategy`, the history starts over with the
+ *   stack: it goes back to the entry the old stack began at, so Back goes to
+ *   what was before the stack, and leaves the app when the stack began the
+ *   history. That's the end of a sign-in or a sign-out.
  */
 export type StackNavigationInfo = {
   readonly stack?: 'push' | 'pop' | 'root';

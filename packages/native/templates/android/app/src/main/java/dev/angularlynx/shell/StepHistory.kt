@@ -13,8 +13,10 @@ import java.time.Instant
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -55,9 +57,11 @@ class StepHistory(context: Context) {
     // JavaScript thread, which calls [read].
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    // One request for the permission at a time, so a second read waits for
-    // the person's answer to the first rather than finding the launcher
-    // busy.
+    // The open request for the permission, which every read that needs it
+    // meanwhile waits for and takes the answer of, rather than finding the
+    // launcher busy, or asking again once the person refused: Health Connect
+    // stops asking after two refusals. A read after it closes asks anew.
+    private var prompt: Deferred<Asked>? = null
     private val asking = Mutex()
 
     // MainActivity's launcher runs on the UI thread.
@@ -144,11 +148,10 @@ class StepHistory(context: Context) {
     private suspend fun allowed(client: HealthConnectClient, host: PermissionHost?): Asked {
         val granted = client.permissionController.getGrantedPermissions()
         if (READ_STEPS in granted) return Asked.Answered(granted)
-        return asking.withLock {
-            // Another read may have asked while this one waited.
-            val now = client.permissionController.getGrantedPermissions()
-            if (READ_STEPS in now) Asked.Answered(now) else ask(host)
+        val open = asking.withLock {
+            prompt?.takeIf { it.isActive } ?: scope.async { ask(host) }.also { prompt = it }
         }
+        return open.await()
     }
 
     /**

@@ -8399,3 +8399,19 @@ Lynx's main-thread `setTimeout` and `setInterval` throw when there's a second ar
 ### The fix
 
 The runtime's timer wrapper (`installBrowserTimers`, `uncaught-errors.ts`) passes Lynx a delay of 0 for anything but a positive finite number, and passes the arguments after the delay to the callback, as a browser does.
+
+---
+
+## Android: a view keeps the transform it had before a platform transition, and puts it back on layout
+
+### What you'd expect (web)
+
+Once a `transform` transition ends, the element is drawn with the value it moved to, whatever lays it out again afterwards.
+
+### What Lynx does
+
+With `enable-new-animator="false"` (the stack outlet's pages, `#animateOnPlatform`), Lynx's Android `TransitionAnimationManager` moves the view's translation itself and never hands the end value to the view's `BackgroundManager`, which still holds the transform from before the transition. The next layout that changes the view's size puts that one back. In the stack outlet, a page pushed with Material's motion (`translateX(108px)` to `translateX(0px)` on a 1080px-wide emulator) came to rest in place, then sat 108px (41dp) to the right as soon as the keyboard resized the page, and stayed there (found by Flock, 2026-12-11; reproduced with a bare page and one `<input>` on `system-images;android-37.0;google_apis;x86_64`).
+
+Taking the `transition` away and setting `translateX(0px)` again doesn't help: the value hasn't changed, so Lynx sends nothing. `transform: none`, in the same flush or the next turn, didn't help either. A value the view hasn't had, for the same place, does: `translate(0px, 0px)`, set as the transition is taken away, goes the animator-free way and replaces the stale transform (the probe's input stayed at x=0 with the keyboard up, after it closed, and after Back and a second push). The outlet's `finish` does that for an element left at rest (`settled` in `packages/runtime/src/lib/router/stack/lynx-stack-outlet.ts`).
+
+- A view moved by a platform transition and later resized can jump back to where the transition started. Leave it at rest with a transform written differently from its transition's end value.

@@ -1490,7 +1490,7 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
       // change to the page (a drag, or a page hidden) at once.
       for (const move of moves) {
         this.#renderer.removeStyle(move.element, 'transition');
-        this.#setStyles(move.element, move.to);
+        this.#setStyles(move.element, settled(move.to, width));
       }
       this.#dropScrim();
       this.#lower(top);
@@ -2172,6 +2172,30 @@ const screenSize = (): ScreenSize => {
   const view = globalThis as { innerWidth?: number; innerHeight?: number };
   return { width: view.innerWidth ?? 0, height: view.innerHeight ?? 0 };
 };
+
+/**
+ * The styles a transition leaves an element with once it's taken away: its
+ * `to` styles, with an element at rest given `translate(0px, 0px)` rather
+ * than the `translateX(0px)` it moved to.
+ *
+ * Lynx's Android animator (#animateOnPlatform) moves the view itself and
+ * never records where the transform ended: the view keeps the transform it
+ * had before the transition, and puts it back the next time it's laid out,
+ * as when the keyboard opens, so a pushed page jumped 10% of the screen to
+ * the right. Setting `translateX(0px)` again isn't a change Lynx passes on,
+ * and `none` doesn't reset it either; a transform it hasn't had, the same
+ * place written another way, replaces the old one.
+ */
+const settled = (
+  styles: Record<string, string>,
+  width: number,
+): Record<string, string> =>
+  styles['transform'] === lookStyles(AT_REST, width).transform
+    ? { ...styles, transform: SETTLED_TRANSFORM }
+    : styles;
+
+/** Where `settled` leaves an element at rest. */
+export const SETTLED_TRANSFORM = 'translate(0px, 0px)';
 
 /**
  * The `transition` that moves each of `styles` (`transform`, `opacity`)

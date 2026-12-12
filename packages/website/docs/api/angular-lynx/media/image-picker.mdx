@@ -154,8 +154,8 @@ class ImagePickerError extends Error {
 type ImagePickerErrorCode = 'unavailable' | 'denied' | 'failed';
 ```
 
-| `code`        | When                                                                                                                                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `unavailable` | The host has no photo picker. For the camera, also an app without `permissions.camera`, and a device without a camera, such as the iOS Simulator |
-| `denied`      | The person didn't let the app use the camera                                                                                                     |
-| `failed`      | The picker couldn't open, one was already open, or the picked photo couldn't be read or decoded                                                  |
+| `code`        | When                                                                                                                                                                                                                             |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unavailable` | The host has no photo picker. For the camera, also an app without `permissions.camera`, and a device without a camera, such as the iOS Simulator                                                                                 |
+| `denied`      | The person didn't let the app use the camera                                                                                                                                                                                     |
+| `failed`      | The picker couldn't open, one was already open, or the picked photo couldn't be read or decoded. For the camera on Android, also a camera prompt that couldn't show: another permission prompt was open, or the page was closing |

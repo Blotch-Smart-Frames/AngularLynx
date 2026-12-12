@@ -65,7 +65,10 @@ const PERMISSIONS: readonly PhotoLibraryPermission[] = [
  *   angular.json have one, and the web preview downloads the file instead;
  *   Lynx Explorer doesn't.
  * - `failed`: the file couldn't be written to the library, such as when the
- *   phone is out of space.
+ *   phone is out of space. On Android 7 to 9, also a storage prompt that
+ *   couldn't show: another permission prompt was open (try again once it
+ *   closes), or the page was closing. The message says which. The person
+ *   refused nothing then, so it isn't `permission-denied`.
  */
 export type PhotoLibraryErrorCode =
   | 'permission-denied'

@@ -69,10 +69,11 @@ class PhotoLibraryModule(context: Context, param: Any?) : LynxModule(context, pa
      * share: the first opens it, and those that come while it's open wait
      * for the same answer, since the activity shows one prompt at a time.
      * It's all on the main thread, so it runs its work at once. Each save
-     * then checks the permission itself: one the app couldn't ask for (no
-     * host, another prompt open, the activity going) is refused.
+     * gets [storagePromptError]'s answer: null once Android has answered (or
+     * without a host, which can't ask), when the save checks the permission
+     * itself, and otherwise the error for a prompt the person never saw.
      */
-    private val storagePrompt = PermissionPrompt<Unit>(
+    private val storagePrompt = PermissionPrompt<PermissionPrompt.Error?>(
         names = STORAGE,
         host = { permissions },
         post = { it() },
@@ -84,6 +85,7 @@ class PhotoLibraryModule(context: Context, param: Any?) : LynxModule(context, pa
         if (ended is PermissionPrompt.Ended.Answered && ended.results.isNotEmpty()) {
             preferences.edit().putBoolean(ASKED, true).apply()
         }
+        storagePromptError(ended)
     }
 
     // Whether the app has asked for the storage permission before. Android
@@ -105,7 +107,15 @@ class PhotoLibraryModule(context: Context, param: Any?) : LynxModule(context, pa
     @LynxMethod
     fun save(request: ReadableMap, callback: Callback) {
         if (needsStorage() && !storageGranted()) {
-            main.post { storagePrompt.ask { if (storageGranted()) write(request, callback) else refused(callback) } }
+            main.post {
+                storagePrompt.ask { notAsked ->
+                    when {
+                        notAsked != null -> callback.invoke(failure(notAsked.code, notAsked.message))
+                        storageGranted() -> write(request, callback)
+                        else -> refused(callback)
+                    }
+                }
+            }
             return
         }
         write(request, callback)
@@ -338,4 +348,19 @@ class PhotoLibraryModule(context: Context, param: Any?) : LynxModule(context, pa
         // One thread, so saves happen in the order the app made them.
         private val worker = Executors.newSingleThreadExecutor()
     }
+}
+
+/**
+ * What the saves waiting for the storage prompt are answered once it has
+ * ended: null when they check the permission themselves, after Android's
+ * answer (an empty one included, as the other modules do), or without a
+ * host, which can't ask and is as good as refused. Another module's prompt
+ * being open, or the activity going, refused nothing, so neither answers
+ * `permission-denied`, which sends the person to Settings: they're `failed`,
+ * as LynxCalendar's are, since PhotoLibraryErrorCode has no `busy`.
+ */
+internal fun storagePromptError(ended: PermissionPrompt.Ended): PermissionPrompt.Error? = when (ended) {
+    is PermissionPrompt.Ended.Answered, PermissionPrompt.Ended.NoHost -> null
+    PermissionPrompt.Ended.Busy -> PermissionPrompt.Error("failed", "Another permission prompt is already open.")
+    PermissionPrompt.Ended.Closed -> PermissionPrompt.Error("failed", "The page closed before the person answered.")
 }

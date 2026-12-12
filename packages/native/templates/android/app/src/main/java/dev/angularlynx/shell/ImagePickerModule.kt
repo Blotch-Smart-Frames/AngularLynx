@@ -149,6 +149,23 @@ class ImagePickerModule(context: Context, param: Any?) : LynxModule(context, par
 
     // angular-lynx:image-picker-camera
     /**
+     * The camera prompt, which the takePhoto calls waiting for the person's
+     * answer share: the first opens it, and those that come while it's open
+     * wait for the same answer, since the activity shows one prompt at a
+     * time. It's all on the main thread, so it runs its work at once, as
+     * Wi-Fi's does. Each call gets [cameraPromptError]'s answer: null when
+     * it checks the permission itself, and otherwise the error for a prompt
+     * the person never saw.
+     */
+    private val cameraPrompt = PermissionPrompt(
+        names = arrayOf(Manifest.permission.CAMERA),
+        host = { host.permissions },
+        post = { it() },
+        postMain = { it() },
+        settle = ::cameraPromptError,
+    )
+
+    /**
      * Opens the camera and calls back once with `{ base64, name, type }`, a
      * JPEG of the photo taken, `{ canceled: true }` when the person closes
      * it, or `{ error, message }`: `unavailable` on a phone without a camera,
@@ -172,14 +189,17 @@ class ImagePickerModule(context: Context, param: Any?) : LynxModule(context, par
                 capture(maxDimension, quality, callback)
                 return@post
             }
-            val asked = host.permissions.requestPermissions(arrayOf(Manifest.permission.CAMERA)) {
-                if (cameraGranted()) {
-                    capture(maxDimension, quality, callback)
-                } else {
-                    callback.invoke(error("denied", "The app isn't allowed to use the camera."))
+            // Through PermissionPrompt, which catches the launcher's
+            // IllegalStateException as the activity goes (it would end the
+            // app here otherwise), and lets a second takePhoto wait for the
+            // prompt that's open rather than fail.
+            cameraPrompt.ask { notAsked ->
+                when {
+                    notAsked != null -> callback.invoke(error(notAsked.code, notAsked.message))
+                    cameraGranted() -> capture(maxDimension, quality, callback)
+                    else -> callback.invoke(error("denied", "The app isn't allowed to use the camera."))
                 }
             }
-            if (!asked) callback.invoke(failed("Another permission prompt is open."))
         }
     }
 
@@ -668,3 +688,20 @@ class ImagePickerModule(context: Context, param: Any?) : LynxModule(context, par
         }
     }
 }
+
+// angular-lynx:image-picker-camera
+/**
+ * What the takePhoto calls waiting for the camera prompt are answered once
+ * it has ended, other than the photo: null once Android has answered, when
+ * each call checks the permission itself (the host is always lent, so there's
+ * no NoHost to answer). Another module's prompt being open, or the activity
+ * going (its launcher threw), refused nothing, so neither answers `denied`:
+ * both are `failed`, each saying which, as ImagePickerErrorCode has no
+ * `busy`.
+ */
+internal fun cameraPromptError(ended: PermissionPrompt.Ended): PermissionPrompt.Error? = when (ended) {
+    is PermissionPrompt.Ended.Answered, PermissionPrompt.Ended.NoHost -> null
+    PermissionPrompt.Ended.Busy -> PermissionPrompt.Error("failed", "Another permission prompt is open.")
+    PermissionPrompt.Ended.Closed -> PermissionPrompt.Error("failed", "The page closed before the person answered the camera prompt.")
+}
+// /angular-lynx:image-picker-camera

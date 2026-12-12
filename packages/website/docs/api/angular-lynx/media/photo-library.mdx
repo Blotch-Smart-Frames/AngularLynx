@@ -138,12 +138,12 @@ type PhotoLibraryErrorCode =
   'permission-denied' | 'unsupported-type' | 'unavailable' | 'failed';
 ```
 
-| `code`              | When                                                                                                                         |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `permission-denied` | The person didn't let the app add to the library, now or before. If `addPermission` is `denied`, only Settings can change it |
-| `unsupported-type`  | The file isn't an image or a video, by its Blob's type or its name's extension, or the library can't read its format         |
-| `unavailable`       | The host has no photo library: no `permissions.savePhotos`, or not a `--platform` app                                        |
-| `failed`            | The file couldn't be written to the library, such as when the phone is out of space                                          |
+| `code`              | When                                                                                                                                                                                                                                                             |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `permission-denied` | The person didn't let the app add to the library, now or before. If `addPermission` is `denied`, only Settings can change it                                                                                                                                     |
+| `unsupported-type`  | The file isn't an image or a video, by its Blob's type or its name's extension, or the library can't read its format                                                                                                                                             |
+| `unavailable`       | The host has no photo library: no `permissions.savePhotos`, or not a `--platform` app                                                                                                                                                                            |
+| `failed`            | The file couldn't be written to the library, such as when the phone is out of space. On Android 7 to 9, also a storage prompt that couldn't show: another permission prompt was open (try again once it closes), or the page was closing. The message says which |
 
 ## Reading the library
 

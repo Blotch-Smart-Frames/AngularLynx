@@ -54,8 +54,11 @@ Needs [XElement](/guide/glossary#xelement) in custom native apps (see [Embedding
 | `ios-auto-correct`         | `boolean`                                                         | `true`   | iOS only. Autocorrect.                                                                                                                                                 |
 | `ios-spell-check`          | `boolean`                                                         | `true`   | iOS only. Spell checking.                                                                                                                                              |
 | `android-fullscreen-mode`  | `boolean`                                                         | `true`   | Android only. In landscape, the keyboard and the field fill the screen.                                                                                                |
+| `android-incognito`        | `boolean`                                                         | `false`  | Android app builds only. The keyboard doesn't learn what's typed (`IME_FLAG_NO_PERSONALIZED_LEARNING`), for a password shown as text or an address.                    |
 
 Plus the [common attributes](/api/elements/view#attributes), such as `id` and `class`.
+
+**Android app builds.** `android-incognito`, and the text class `password` and `email` fields carry for autofill, come from the `<input>` the shell `ng build --platform android` generates registers (`InputUI.kt`). Lynx Explorer and apps that embed Lynx themselves don't have them.
 
 ### Bind the value
 

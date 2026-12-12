@@ -730,6 +730,9 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // In an edge-to-edge app an <overlay>'s window fills the screen as
             // the page does, under the navigation bar too (EdgeToEdgeOverlay.kt).
             if (edgeToEdge) addBehavior(EdgeToEdgeOverlay.behavior())
+            // XElement's <input>, with a password's and an address's text
+            // class, and android-incognito (InputUI.kt).
+            addBehavior(InputUI.behavior())
             // angular-lynx:canvas
             // The shell's own <canvas> (CanvasUI.kt): Lynx has none.
             addBehavior(CanvasUI.behavior())

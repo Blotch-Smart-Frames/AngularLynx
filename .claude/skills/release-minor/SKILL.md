@@ -301,7 +301,9 @@ The PR's own checks run only the default E2E configuration, while the release ga
 runs the full matrix. A failure first found at the tag means deleting and moving a pushed tag,
 which is what happened to 22.2.11's Windows leg. Wait for this run in the background along with
 the PR's checks, rerun a leg the runner failed, and fix a real failure on the branch before
-merging.
+merging. A run covers only the commit it started on: after a fix or a master merge lands on the
+branch, start the full matrix again on the new head, and merge only once a run on the branch's
+last commit has passed.
 
 If master moves while the PR is open, merge it into the branch. Run the range script again: it's
 safe to rerun, and it catches any example added since. Then resolve a `package-lock.json`

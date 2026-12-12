@@ -163,10 +163,45 @@ const divide = (a: Dimension, b: Dimension): Dimension | undefined =>
  * for `infinity`. In a production build Tailwind minifies with Lightning CSS,
  * which folds `rounded-full`'s `calc(infinity * 1px)` to the largest float,
  * `3.40282e38px`, and Lynx doesn't read an exponent.
+ *
+ * Only a word that is a number is clamped. A pattern run over the whole value
+ * also matched digits inside a hex colour, turning `#006e94` into `#9999`, so
+ * the value is parsed, and `#…` colours, identifiers, strings and `url()` are
+ * left alone by construction.
  */
-export const clampHugeNumbers = (value: string): string =>
-  value.replace(
-    /(-?)\d*\.?\d+e\+?(\d+)([a-z%]*)/gi,
-    (match: string, sign: string, exponent: string, unit: string) =>
-      Number(exponent) >= 7 ? `${sign}${INFINITY_VALUE}${unit}` : match,
-  );
+export const clampHugeNumbers = (value: string): string => {
+  // Most values have no exponent at all: skip parsing them.
+  if (!/\de\+?\d/i.test(value)) {
+    return value;
+  }
+  const parsed = valueParser(value);
+  let changed = false;
+  parsed.walk((node) => {
+    if (node.type === 'function' && node.value.toLowerCase() === 'url') {
+      return false;
+    }
+    if (node.type !== 'word') {
+      return undefined;
+    }
+    const clamped = clampWord(node.value);
+    if (clamped !== node.value) {
+      node.value = clamped;
+      changed = true;
+    }
+    return undefined;
+  });
+  return changed ? parsed.toString() : value;
+};
+
+const clampWord = (word: string): string => {
+  const dimension = valueParser.unit(word);
+  if (!dimension) {
+    return word;
+  }
+  const exponent = /e\+?(\d+)$/i.exec(dimension.number);
+  if (!exponent || Number(exponent[1]) < 7) {
+    return word;
+  }
+  const sign = dimension.number.startsWith('-') ? '-' : '';
+  return `${sign}${INFINITY_VALUE}${dimension.unit}`;
+};

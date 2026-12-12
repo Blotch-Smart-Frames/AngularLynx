@@ -52,4 +52,32 @@ describe('clampHugeNumbers', () => {
   it('keeps a small exponent and plain numbers', () => {
     expect(clampHugeNumbers('1e3px 12px')).toBe('1e3px 12px');
   });
+
+  it('replaces a huge number inside a function or a list', () => {
+    expect(clampHugeNumbers('calc(3.40282e38px - 1px)')).toBe(
+      'calc(9999px - 1px)',
+    );
+    expect(clampHugeNumbers('0 3.4e38px')).toBe('0 9999px');
+  });
+
+  // Digits in a hex colour can read as a number with an exponent: `#006e94`
+  // became `#9999`, a translucent grey.
+  it('leaves hex colours alone', () => {
+    for (const value of [
+      '#e1e7ed',
+      '#006e94',
+      '#a2e7bd',
+      '#3e6624',
+      '1px solid #006e94',
+      'linear-gradient(#e1e7ed, #a2e7bd)',
+    ]) {
+      expect(clampHugeNumbers(value)).toBe(value);
+    }
+  });
+
+  it('leaves identifiers, strings and urls alone', () => {
+    for (const value of ['var(--a1e10)', '"1e10px"', 'url(1e10.png)']) {
+      expect(clampHugeNumbers(value)).toBe(value);
+    }
+  });
 });

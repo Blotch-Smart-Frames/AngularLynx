@@ -7559,7 +7559,7 @@ Once an element's inline style string has declared a CSS variable, from a `[styl
 
 ---
 
-## Hex colors that read as an exponent compile wrong
+## Hex colors that read as an exponent compiled wrong (fixed)
 
 ### What you'd expect (web)
 
@@ -7567,9 +7567,11 @@ Once an element's inline style string has declared a CSS variable, from a `[styl
 
 ### What Lynx does
 
-The build minifies `rgba(92, 94, 102, 1)` to `#5c5e66` (lightningcss, correct), and the compiled stylesheet in the web preview then holds `--muted-foreground: #5c9999` (measured 2026-11-05 through `document.styleSheets` in the showcase example's preview). `rgba(62, 64, 72, 1)`, `#3e4048`, went the same way. Both hexes contain a digit, an `e` and digits (`5e66`, `3e4048`), which a CSS re-tokenizer between lightningcss and the page reads as a number in scientific notation. Neighboring hexes without such a run (`#71717a`, `#a6a49c`, `#3f3f46`) come through whole. Not yet checked on iOS and Android, whose bundle encodes CSS differently.
+Before the fix below, the build minified `rgba(92, 94, 102, 1)` to `#5c5e66` (lightningcss, correct), and the compiled stylesheet in the web preview then holds `--muted-foreground: #5c9999` (measured 2026-11-05 through `document.styleSheets` in the showcase example's preview). `rgba(62, 64, 72, 1)`, `#3e4048`, went the same way. Both hexes contain a digit, an `e` and digits (`5e66`, `3e4048`), which a CSS re-tokenizer between lightningcss and the page reads as a number in scientific notation. Neighboring hexes without such a run (`#71717a`, `#a6a49c`, `#3f3f46`) come through whole. Not yet checked on iOS and Android, whose bundle encodes CSS differently.
 
-- Until it's found, avoid a color whose hex has `[0-9]e[0-9]` in it. The showcase uses `rgba(92, 95, 102, 1)` and `rgba(63, 65, 73, 1)` in their place.
+### The cause and the fix
+
+It wasn't Lynx. The build's own `clampHugeNumbers` (`packages/rsbuild-plugin-angular-lynx/src/tailwind-v4/calc.ts`), which turns Lightning CSS's `3.40282e38px` (`rounded-full`) into `9999px` because Lynx doesn't read an exponent, ran a pattern over each whole value with no left boundary, so it matched digits inside a hex: `#5c5e66` became `#5c9999`, `#006e94` became `#9999` (a translucent grey) and `#e1e7ed` became `#e9999ed` (invalid, so a border fell back to black). It ran on both bundles, so iOS and Android drew the same wrong colors (found by Flock on both, 2026-12-11). It now parses the value and clamps only a word that is a number, so a `#…` color, an identifier, a string or a `url()` is left as written. Any hex works.
 
 ---
 

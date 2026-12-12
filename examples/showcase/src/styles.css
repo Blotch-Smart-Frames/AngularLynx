@@ -58,10 +58,6 @@ text {
  * Three values: ink, paper and the stone. Day is ink on paper; the theme's
  * tokens take those two so every component reads them. The stone comes in
  * through --primary, which the root view binds to the chosen stone.
- *
- * Colors are written so that none compiles to a hex with a digit-e-digit
- * run (#5c5e66, #3e4048): the CSS pipeline reads such a run as an exponent
- * and mangles the color (see investigations/lynx-vs-web-differences.md).
  */
 page {
   --paper: rgba(246, 243, 236, 1);

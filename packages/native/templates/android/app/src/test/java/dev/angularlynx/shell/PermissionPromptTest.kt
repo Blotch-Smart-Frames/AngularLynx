@@ -48,7 +48,8 @@ class PermissionPromptTest {
         host.answer(mapOf(CAMERA to true))
         // The answer comes on the module's thread, where its state is: the
         // module settles it there (setting `refused`, say), and only then
-        // are the calls answered.
+        // are the calls answered. Nothing of it runs on the main thread.
+        runMain()
         assertTrue(ended.isEmpty())
         assertTrue(answers.isEmpty())
         runThreads()
@@ -84,6 +85,9 @@ class PermissionPromptTest {
 
         microphone.ask { answers += "first: $it" }
         microphone.ask { answers += "second: $it" }
+        // Found busy on the main thread, and answered on the module's.
+        runMain()
+        assertTrue(ended.isEmpty())
         runThreads()
 
         // Busy, never refused: the person was asked nothing.
@@ -122,6 +126,9 @@ class PermissionPromptTest {
 
         ask("first")
         ask("second")
+        // Found closed on the main thread, and answered on the module's.
+        runMain()
+        assertTrue(ended.isEmpty())
         runThreads()
 
         assertEquals(listOf("first: closed", "second: closed"), answers)
@@ -233,6 +240,11 @@ class PermissionPromptTest {
         }
         ended += answer
         answer
+    }
+
+    /** Runs what's posted to the main thread, and nothing posted to the module's. */
+    private fun runMain() {
+        while (mainThread.isNotEmpty()) mainThread.removeFirst()()
     }
 
     /** Runs what's posted to the main thread and the module's, until neither has any. */

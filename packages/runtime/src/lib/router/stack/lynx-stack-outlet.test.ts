@@ -53,7 +53,11 @@ import {
   type StartedTransition,
   spyOnTransitions,
 } from '../../testing/transition-spy';
-import { keepsRightwardSlides, LynxStackOutlet } from './lynx-stack-outlet';
+import {
+  keepsRightwardSlides,
+  LynxStackOutlet,
+  SETTLED_TRANSFORM,
+} from './lynx-stack-outlet';
 import { LynxStackBottomBar } from './stack-bottom-bar';
 import { LynxStackChrome, STILL } from './stack-chrome';
 import { LynxStackPage } from './stack-page';
@@ -358,6 +362,16 @@ const transitionOf = (ms: number, easing = IOS_EASING) =>
  */
 const nextFrame = () => vi.advanceTimersByTimeAsync(20);
 
+/**
+ * SETTLED_TRANSFORM as a style reads it back (jsdom shortens
+ * `translate(0px, 0px)` to `translate(0px)`).
+ */
+const settledTransform = (() => {
+  const element = document.createElement('div');
+  element.style.transform = SETTLED_TRANSFORM;
+  return element.style.transform;
+})();
+
 describe('LynxStackOutlet', () => {
   /** The transitions started since the test began, or since cleared. */
   let started: StartedTransition[];
@@ -537,6 +551,23 @@ describe('LynxStackOutlet', () => {
       expect(shown()).toEqual([frames()[1]]);
       expect(frames()[1]!.style.borderRadius).toBe('');
       expect(made[0]!.destroyed).toBe(false);
+    });
+
+    // Lynx's Android animator leaves the view with the transform from before
+    // the slide, and puts it back on the next layout (the keyboard opening):
+    // an at-rest page gets a transform it hasn't had, which replaces it.
+    it('leaves a page at rest with a transform Lynx sees as new', async () => {
+      const { go, frames, settle, host, location } = await setup();
+      layOut(host);
+      await go('/notes/1');
+      await settle();
+      const top = frames()[1]!;
+      expect(top.style.transform).toBe(settledTransform);
+      expect(top.style.transition).toBe('');
+      location.back();
+      await settle();
+      expect(frames()[0]!.style.transform).toBe(settledTransform);
+      expect(frames()[0]!.style.transition).toBe('');
     });
 
     it('pops back to a page in the stack, which keeps its state', async () => {
@@ -1074,7 +1105,7 @@ describe('LynxStackOutlet', () => {
       await settle();
       expect(frames()).toHaveLength(2);
       expect(shown()).toEqual([top]);
-      expect(top.style.transform).toBe('translateX(0px)');
+      expect(top.style.transform).toBe(settledTransform);
     });
 
     it('brings the page back when the touch is canceled', async () => {
@@ -1098,7 +1129,7 @@ describe('LynxStackOutlet', () => {
       await harness.settle();
       expect(harness.frames()).toHaveLength(2);
       expect(harness.shown()).toEqual([top]);
-      expect(top.style.transform).toBe('translateX(0px)');
+      expect(top.style.transform).toBe(settledTransform);
     });
 
     it('leaves a touch that moves left or up to the page', async () => {
@@ -1107,7 +1138,7 @@ describe('LynxStackOutlet', () => {
       await drag(top.firstElementChild!, 200, 100);
       touch(top.firstElementChild!, 'touchend', 100);
       await settle();
-      expect(top.style.transform).toBe('translateX(0px)');
+      expect(top.style.transform).toBe(settledTransform);
       expect(started).toEqual([]);
     });
 
@@ -1143,13 +1174,13 @@ describe('LynxStackOutlet', () => {
       scroller.setAttribute('scroll-orientation', 'horizontal');
       top.firstElementChild!.appendChild(scroller);
       await drag(scroller, 100, 300);
-      expect(top.style.transform).toBe('translateX(0px)');
+      expect(top.style.transform).toBe(settledTransform);
       touch(scroller, 'touchend', 300);
 
       const swiper = document.createElement('viewpager');
       top.firstElementChild!.appendChild(swiper);
       await drag(swiper, 100, 300);
-      expect(top.style.transform).toBe('translateX(0px)');
+      expect(top.style.transform).toBe(settledTransform);
       touch(swiper, 'touchend', 300);
 
       await drag(scroller, 10, 210);
@@ -1169,7 +1200,7 @@ describe('LynxStackOutlet', () => {
       picture.appendChild(inner);
       top.firstElementChild!.appendChild(picture);
       await drag(inner, 100, 300);
-      expect(top.style.transform).toBe('translateX(0px)');
+      expect(top.style.transform).toBe(settledTransform);
       touch(inner, 'touchend', 300);
 
       const upward = document.createElement('view');
@@ -1201,7 +1232,7 @@ describe('LynxStackOutlet', () => {
       setInput(outlet, 'swipeBack', false);
       const top = frames()[1]!;
       await drag(top.firstElementChild!, 10, 210);
-      expect(top.style.transform).toBe('translateX(0px)');
+      expect(top.style.transform).toBe(settledTransform);
       touch(top.firstElementChild!, 'touchend', 210);
       setInput(outlet, 'swipeBack', true);
 
@@ -1220,7 +1251,7 @@ describe('LynxStackOutlet', () => {
       const top = frames()[1]!;
       expect(host.getBoundingClientRect().width).toBe(0);
       await drag(top.firstElementChild!, 10, 210);
-      expect(top.style.transform).toBe('translateX(0%)');
+      expect(top.style.transform).toBe(settledTransform);
     });
 
     it('lets go of a drag when a navigation comes', async () => {
@@ -1363,7 +1394,7 @@ describe('LynxStackOutlet', () => {
       for (let x = 110; x <= 150; x += 10) mouse('mousemove', x);
       mouse('mousemove', 150, 0);
       await settle();
-      expect(top.style.transform).toBe('translateX(0px)');
+      expect(top.style.transform).toBe(settledTransform);
       // Touches don't drive a mouse drag, nor the mouse a touch's.
       touch(target, 'touchstart', 100);
       mouse('mousemove', 300);
@@ -1402,7 +1433,7 @@ describe('LynxStackOutlet', () => {
       scroller.setAttribute('scroll-x', 'true');
       top.firstElementChild!.appendChild(scroller);
       await drag(scroller, 100, 300);
-      expect(top.style.transform).toBe('translateX(0px)');
+      expect(top.style.transform).toBe(settledTransform);
     });
 
     it('shrinks the page as Android’s predictive back does on Android', async () => {
@@ -1507,12 +1538,12 @@ describe('LynxStackOutlet', () => {
       await settle();
       expect(frames()).toHaveLength(2);
       expect(shown()).toEqual([top]);
-      expect(top.style.transform).toBe('translateX(0px)');
+      expect(top.style.transform).toBe(settledTransform);
       // Over: the follower moves nothing more.
       follower.progress(0.5);
       follower.cancel();
       expect(follower.commit()).toBe(false);
-      expect(top.style.transform).toBe('translateX(0px)');
+      expect(top.style.transform).toBe(settledTransform);
     });
 
     it('follows with swipeBack off, which only turns off the finger in the app', async () => {
@@ -1602,7 +1633,7 @@ describe('LynxStackOutlet', () => {
       const follower = backGesture()!;
       follower.progress(0.5);
       expect(innerFrames[1]!.style.transform).toBe('translateX(200px)');
-      expect(harness.frames()[1]!.style.transform).toBe('translateX(0px)');
+      expect(harness.frames()[1]!.style.transform).toBe(settledTransform);
       follower.commit();
       await harness.settle();
       expect(harness.router.url).toBe('/notes/1/nest');

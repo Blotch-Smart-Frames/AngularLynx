@@ -197,7 +197,8 @@ Run the wait in the background, since the run includes the full E2E matrix and t
 So far its shape has been:
 
 1. a version check
-2. the E2E release gate (`e2e.yml`)
+2. the release gate, in two halves side by side: the E2E tests (`e2e.yml`), and the builds, lint
+   and unit tests (`ci.yml`)
 3. the publish
 4. a wait for npm
 5. an install of the published packages into a fresh app
@@ -213,7 +214,8 @@ A red run isn't always a failed release. Read each failed job's log
   release didn't cause it. Report it, and offer to file an issue if none exists.
 - **The version check failed:** the tag doesn't match the repository, usually because it's on the
   wrong commit. Nothing was published.
-- **A required leg of the release gate failed:** nothing was published. Fix it on master in a PR,
+- **A required leg of the release gate failed:** an E2E leg, or any of `ci.yml`'s jobs. Nothing was
+  published. Fix it on master in a PR,
   then move the tag to the fixed commit. Moving a pushed tag means deleting it on origin, so ask
   the user before running `git push origin :refs/tags/v<version>`.
 - **The publish failed partway:** some packages may be on npm already. Run the status script from

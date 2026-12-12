@@ -45,7 +45,7 @@ To read [past steps](#stepsbetween) on Android too, add `permissions.stepHistory
 }
 ```
 
-- **Android:** declares Health Connect's `READ_STEPS`, adds Health Connect's client library, and adds the screen Health Connect opens from its permission screen to say why the app reads the steps, which shows the reason with any web address in it as a link. Health Connect asks only for an app with that screen.
+- **Android:** declares Health Connect's `READ_STEPS` and adds Health Connect's client library. It also adds a screen that shows the reason, which Health Connect links to from its permission screen. Any web address in the reason becomes a link there. Health Connect asks only for an app with that screen.
 - **iOS:** adds nothing. iOS reads its history with `permissions.motion` alone.
 
 **Google Play reviews `READ_STEPS`.** An app that declares it fills in the Health Connect declaration in Play Console (App content), says what it reads the steps for, and needs a privacy policy. Leave `stepHistory` out if the app only counts from now with `steps()`: it then ships neither the permission nor Health Connect's library.

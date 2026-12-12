@@ -3621,7 +3621,7 @@ Both phones let the person allow only an approximate location (iOS 14's Precise 
 
 ### How the runtime handles it
 
-`requestPermission({ precise })` calls the shells' `requestPrecisePermission(purpose)`, which asks for the location first if the person hasn't been asked, asks for the precise location only of an app allowed `approximate`, and answers the state; then it reads the state as without it (or asks for Always with `always`). The web preview reads the location as without it. A shell from before it has no method, and the runtime rejects with `unavailable`. The testing library's fake asks while the permission is `approximate`, and `setLocationPreciseAnswer()` sets the answer.
+`requestPermission({ precise })` calls the shells' `requestPrecisePermission(purpose)`, which asks for the location first if the person hasn't been asked, asks for the precise location only of an app allowed `approximate`, and answers the state, which it resolves with. With `always`, it then asks for the location all the time, but only of an app the person let find the phone: asking again after a refusal would show Android's prompt a second time for one call, and Android stops asking after two refusals. The web preview reads the location as without it. A shell from before it has no method, and the runtime rejects with `unavailable`. The testing library's fake asks while the permission is `approximate`, and `setLocationPreciseAnswer()` sets the answer.
 
 ---
 

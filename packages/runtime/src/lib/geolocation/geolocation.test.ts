@@ -403,10 +403,8 @@ describe('LynxGeolocation', () => {
       expect(module['requestPrecisePermission']!.mock.calls[0]![0]).toBe(
         'default',
       );
-      // Then the state, which the person has answered by now.
-      expect(module['requestPermission']).toHaveBeenCalledAfter(
-        module['requestPrecisePermission']!,
-      );
+      // Its answer is the state: nothing asks again.
+      expect(module['requestPermission']).not.toHaveBeenCalled();
       expect(geolocation.state()).toBe('precise');
     });
 
@@ -414,7 +412,6 @@ describe('LynxGeolocation', () => {
       const { module } = stubModule({
         getState: { state: 'approximate' },
         requestPrecisePermission: { state: 'approximate' },
-        requestPermission: { state: 'approximate' },
       });
       stubEmitter();
       const { geolocation } = await create();
@@ -444,6 +441,27 @@ describe('LynxGeolocation', () => {
       expect(precise).toBeLessThan(always);
       expect(module['requestPermission']).not.toHaveBeenCalled();
       expect(geolocation.always()).toBe(true);
+    });
+
+    it('asks nothing more once the person refuses the location it asks for first, with always too', async () => {
+      const { module } = stubModule({
+        getState: { state: 'unknown', always: false },
+        requestPrecisePermission: { state: 'denied', always: false },
+      });
+      stubEmitter();
+      const { geolocation } = await create();
+      await expect(
+        geolocation.requestPermission({ precise: true }),
+      ).resolves.toBe('denied');
+      // Android would show its prompt again for a second request, and stop
+      // asking after two refusals.
+      await expect(
+        geolocation.requestPermission({ precise: true, always: true }),
+      ).resolves.toBe('denied');
+      expect(module['requestPrecisePermission']).toHaveBeenCalledTimes(2);
+      expect(module['requestPermission']).not.toHaveBeenCalled();
+      expect(module['requestAlwaysPermission']).not.toHaveBeenCalled();
+      expect(geolocation.state()).toBe('denied');
     });
 
     it("rejects precise with the shell's unavailable for a purpose angular.json has no reason for", async () => {

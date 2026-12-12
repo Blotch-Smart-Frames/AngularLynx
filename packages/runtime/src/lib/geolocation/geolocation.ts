@@ -100,6 +100,12 @@ const STATES: ReadonlySet<string> = new Set<GeolocationState>([
   'unsupported',
 ]);
 
+/** The states in which the app may find the phone. */
+const ALLOWED: ReadonlySet<string> = new Set<GeolocationState>([
+  'approximate',
+  'precise',
+]);
+
 /**
  * Why a location call failed:
  * - `unavailable`: the host has no location module (see
@@ -868,23 +874,27 @@ export class LynxGeolocation {
       return this.#readBrowserState(browser);
     }
     // The precise location first, which asks for the location itself if the
-    // person hasn't been asked. The state is then read as without it, which
-    // answers at once now that the person has been asked, or asks for the
-    // location all the time, whose areas need the precise location too.
-    if (precise !== false) {
-      await callModule<NativeStatus>(
-        'requestPrecisePermission',
-        [precise === true ? DEFAULT_PRECISE_PURPOSE : precise],
-        PRECISE_UNAVAILABLE_MESSAGE,
+    // person hasn't been asked, and answers the state. Then the location all
+    // the time, whose areas need the precise location too, but only of an app
+    // the person let find the phone: after a refusal, asking again would show
+    // Android's prompt a second time for one call, and Android stops asking
+    // after two refusals.
+    let status =
+      precise === false
+        ? undefined
+        : await callModule<NativeStatus>(
+            'requestPrecisePermission',
+            [precise === true ? DEFAULT_PRECISE_PURPOSE : precise],
+            PRECISE_UNAVAILABLE_MESSAGE,
+          );
+    if (always && (status === undefined || ALLOWED.has(status.state))) {
+      status = await callModule<NativeStatus>(
+        'requestAlwaysPermission',
+        [],
+        ALWAYS_UNAVAILABLE_MESSAGE,
       );
     }
-    const status = await (always
-      ? callModule<NativeStatus>(
-          'requestAlwaysPermission',
-          [],
-          ALWAYS_UNAVAILABLE_MESSAGE,
-        )
-      : callModule<NativeStatus>('requestPermission', []));
+    status ??= await callModule<NativeStatus>('requestPermission', []);
     this.#reads++;
     this.#setStatus(status);
     return this.state();

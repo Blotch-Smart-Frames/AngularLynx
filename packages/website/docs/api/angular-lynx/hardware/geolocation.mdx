@@ -278,7 +278,7 @@ Once they've answered, it resolves at once without showing anything. Android is 
 
 With `{ always: true }`, it then asks for the location all the time, which `always` reports once the person has answered (see [Hear when the phone enters an area](#hear-when-the-phone-enters-an-area)). It rejects with `unavailable` in an app without `permissions.locationAlways`.
 
-With `{ precise }`, it asks for the precise location when the person allowed only `approximate` (see [Ask for the precise location](#ask-for-the-precise-location)), before the location all the time if `always` asks for that too. `precise` is `true`, for the one reason `permissions.preciseLocation` gives, or the purpose whose reason iOS shows. It rejects with `unavailable` on iOS for a purpose without a reason, and with a `RangeError` for an empty one.
+With `{ precise }`, it asks for the precise location when the person allowed only `approximate` (see [Ask for the precise location](#ask-for-the-precise-location)), before the location all the time if `always` asks for that too, which it asks only once the person has allowed the location. `precise` is `true`, for the one reason `permissions.preciseLocation` gives, or the purpose whose reason iOS shows. It rejects with `unavailable` on iOS for a purpose without a reason, and with a `RangeError` for an empty one.
 
 In the web preview, the browser asks only as the page reads the location, so it reads it once. That can take up to 10 seconds even when the browser already has its answer: show the app as busy until it resolves. `always` asks for nothing more there.
 

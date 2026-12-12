@@ -313,6 +313,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     private val permissionHost = object : PermissionHost {
         override fun requestPermissions(names: Array<String>, done: (Map<String, Boolean>) -> Unit): Boolean {
             if (permissionsAnswered != null) return false
+            // angular-lynx:step-history
+            // Nor while Health Connect's screen is open: one at a time.
+            if (healthPermissionsAnswered != null) return false
+            // /angular-lynx:step-history
             permissionsAnswered = done
             permissionPrompt.launch(names)
             return true

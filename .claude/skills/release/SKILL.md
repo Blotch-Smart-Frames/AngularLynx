@@ -278,7 +278,8 @@ A red run isn't always a failed release. Read each failed job's log
   its checks and merged as in step 5, and add the fix to the release PR's description. Then move
   the tag to the fixed commit. Nothing reached npm, so moving it breaks nothing and needs no
   question. Check first with step 8's status script that npm has none of the packages at the
-  version, then:
+  version: every line must say `not listed`. A `registry error` proves nothing, so run it again
+  until none is left. Then:
 
   ```bash
   git -C <main> push origin :refs/tags/v<version>

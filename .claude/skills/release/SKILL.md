@@ -207,7 +207,8 @@ git -C <worktree> log --oneline HEAD..origin/master
 gh pr view <pr> --json state --jq .state
 ```
 
-- **PRs merged since the branch was cut** ride into the squash merge. Add each one to the
+- **PRs merged since the branch was cut** ride into the squash merge. Check each one for a
+  migration as in step 3, and stop if one needs it, as there. Otherwise add each to the
   description's "In this release", and to `ng update` if an app would notice it, before merging.
 - **Someone has merged it already,** such as the user or a PR reviewer: go on to step 6.
 - **Otherwise merge it yourself,** since invoking the skill is the go-ahead:

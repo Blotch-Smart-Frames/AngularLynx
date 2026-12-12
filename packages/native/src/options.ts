@@ -114,7 +114,8 @@ export type NativeAppOptions = {
    * it shaken, with the runtime's `LynxMotion`: Core Motion and
    * `CLLocationManager`'s heading on iOS, and `SensorManager` on Android.
    * None of them needs a permission. Off by default, which leaves the native
-   * module out of both apps.
+   * module out of both apps. With `permissions.motion` too, `LynxMotion`
+   * also counts steps.
    */
   readonly motion?: boolean;
   /**
@@ -440,7 +441,8 @@ export type Permission =
   | 'biometrics'
   | 'bluetooth'
   | 'tracking'
-  | 'nfc';
+  | 'nfc'
+  | 'motion';
 
 /**
  * How the `.ipa` is signed, as Xcode's export methods name it:
@@ -784,6 +786,7 @@ const PERMISSIONS: readonly Permission[] = [
   'bluetooth',
   'tracking',
   'nfc',
+  'motion',
 ];
 
 /** A `nativePlugins` entry, for messages. */
@@ -945,6 +948,14 @@ export const resolveAppOptions = (
         `permissions.${permission} needs "calendar": true too: LynxCalendar's module, which reads and saves the events, is only in an app that turns it on.`,
       );
     }
+  }
+  // The step counter is LynxMotion's, whose module and registration only
+  // `motion` keeps: without it the permission would ship a usage
+  // description, and on Android a permission, that no code uses.
+  if (permissions.motion && !motion) {
+    throw new NativeConfigError(
+      'permissions.motion needs "motion": true too: LynxMotion counts the steps, and its native module is only in an app that turns it on.',
+    );
   }
   // From the compacted options: Angular CLI fills each property of the
   // object the schema declares, as undefined when it isn't set.

@@ -5,6 +5,15 @@
 # emulator has an accelerometer, at rest, so the sample shows gravity, about
 # 9.8, which only the shell's module and its event bring. The iOS Simulator
 # has no motion sensors, so it shows none.
+#
+# Then the step counter (issue #973): the harness gives the app
+# `permissions.motion`, so the shells have the pedometer module, and "Steps"
+# asks for the permission and shows it with whether the phone counts steps.
+# Without the module it would read `unsupported`. Android shows its physical
+# activity prompt, which the flow allows; iOS doesn't ask, since the harness
+# grants Motion & Fitness before the app runs (IOS_GRANTS in
+# src/native/ios.ts), and the Simulator has no pedometer to ask with. Neither
+# the Simulator nor the emulator counts steps, which only a phone shows.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
@@ -27,3 +36,25 @@ appId: ${APP_ID}
           visible: 'Motion: none'
           timeout: 15000
 - takeScreenshot: motion
+- tapOn: 'Steps: tap'
+# Android's prompt, or, on an emulator where an earlier run already answered
+# it, the answer.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: 'Allow|Steps: \w+, .*'
+          timeout: 60000
+      - runFlow:
+          when:
+            visible: Allow
+          commands:
+            - tapOn: Allow
+- extendedWaitUntil:
+    visible: 'Steps: \w+, .*|Steps: (busy|failed|unavailable)'
+    timeout: 60000
+    label: Wait for LynxMotion.requestPermission() to answer
+- assertVisible:
+    text: 'Steps: granted, (no counter|counter)'
+- takeScreenshot: steps

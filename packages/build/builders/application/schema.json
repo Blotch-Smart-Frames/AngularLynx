@@ -324,6 +324,10 @@
         "nfc": {
           "type": "string",
           "description": "Why the app reads or writes NFC tags (LynxNfc): iOS's NFCReaderUsageDescription. It also adds iOS's NFC Tag Reading entitlement, which a free Personal Team can't sign, and Android's NFC permission. Without it, the app has no NFC module."
+        },
+        "motion": {
+          "type": "string",
+          "description": "Why the app counts the person's steps with LynxMotion.steps() and stepsBetween(): iOS shows it when it asks for Motion & Fitness (NSMotionUsageDescription), and Android declares ACTIVITY_RECOGNITION, which Android 10 and later ask for with their own message. Needs \"motion\": true. Without it, the app has no step counter code; the other sensors need no permission."
         }
       }
     },
@@ -436,7 +440,7 @@
     "motion": {
       "type": "boolean",
       "default": false,
-      "description": "Whether the app reads the phone's motion sensors and compass, and hears it shaken, with LynxMotion: Core Motion and the compass heading on iOS, SensorManager on Android. Neither asks for a permission. false leaves the native module out of both apps."
+      "description": "Whether the app reads the phone's motion sensors and compass, and hears it shaken, with LynxMotion: Core Motion and the compass heading on iOS, SensorManager on Android. Neither asks for a permission. false leaves the native module out of both apps. With permissions.motion too, LynxMotion also counts steps."
     },
     "backgroundAudio": {
       "type": "boolean",

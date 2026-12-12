@@ -7,7 +7,11 @@
 
 import { Component, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { LYNX_ELEMENTS, LynxMotion } from '@blotch/angular-lynx';
+import {
+  LYNX_ELEMENTS,
+  LynxMotion,
+  type MotionError,
+} from '@blotch/angular-lynx';
 import { map } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -15,7 +19,9 @@ import {
   render,
   screen,
   setHeading,
+  setMotionPermission,
   shakeDevice,
+  takeSteps,
   waitForUpdate,
 } from './index.js';
 import { installMotionModule } from './motion.js';
@@ -381,6 +387,130 @@ describe('LynxMotion under the testing library', () => {
     installMotionModule(empty);
     expect(Object.keys(empty.NativeModules ?? {})).toEqual([
       'AngularLynxMotion',
+      'AngularLynxPedometer',
     ]);
+  });
+});
+
+@Component({
+  selector: 'step-readout',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <text>{{ steps() }} steps</text>
+    <text>Permission {{ permission() }}</text>
+    <text>Error {{ error() }}</text>
+  `,
+})
+class Steps {
+  readonly #motion = inject(LynxMotion);
+  readonly steps = signal(-1);
+  readonly error = signal('none');
+  readonly permission = this.#motion.permission;
+
+  constructor() {
+    this.#motion
+      .steps()
+      .pipe(takeUntilDestroyed())
+      .subscribe({
+        next: ({ steps }) => this.steps.set(steps),
+        error: (error: MotionError) => this.error.set(error.code),
+      });
+  }
+}
+
+describe('the step counter', () => {
+  it('asks, starts at 0, and counts the steps takeSteps() takes', async () => {
+    await render(Steps);
+    await settle();
+    expect(screen.getByText('0 steps')).toBeTruthy();
+    expect(screen.getByText('Permission granted')).toBeTruthy();
+
+    takeSteps(12);
+    await settle();
+    expect(screen.getByText('12 steps')).toBeTruthy();
+    takeSteps();
+    await settle();
+    expect(screen.getByText('13 steps')).toBeTruthy();
+  });
+
+  it('errors as the person refuses, or the phone has no step counter', async () => {
+    setMotionPermission('denied');
+    const { unmount } = await render(Steps);
+    await settle();
+    expect(screen.getByText('Error permission-denied')).toBeTruthy();
+    expect(screen.getByText('Permission denied')).toBeTruthy();
+    unmount();
+
+    setMotionPermission('unsupported');
+    await render(Steps);
+    await settle();
+    expect(screen.getByText('Error unavailable')).toBeTruthy();
+  });
+
+  it('counts the steps taken between two times, for stepsBetween()', async () => {
+    takeSteps(100, { timestamp: 1000 });
+    takeSteps(20, { timestamp: 5000 });
+    takeSteps(0, { timestamp: 6000 });
+    const { componentRef } = await render(Steps);
+    const motion = componentRef.injector.get(LynxMotion);
+    await expect(
+      motion.stepsBetween(new Date(0), new Date(4000)),
+    ).resolves.toBe(100);
+    await expect(
+      motion.stepsBetween(new Date(0), new Date(9000)),
+    ).resolves.toBe(120);
+    await expect(motion.availability()).resolves.toMatchObject({
+      steps: true,
+    });
+
+    setMotionPermission('denied');
+    await expect(
+      motion.stepsBetween(new Date(0), new Date(9000)),
+    ).rejects.toMatchObject({ code: 'permission-denied' });
+    await expect(motion.requestPermission()).resolves.toBe('denied');
+  });
+
+  it('keeps steps stamped before a subscription began out of its count', async () => {
+    const { componentRef } = await render(Steps);
+    await settle();
+    takeSteps(5, { timestamp: 0 });
+    await settle();
+    expect(screen.getByText('0 steps')).toBeTruthy();
+    takeSteps(2);
+    await settle();
+    expect(screen.getByText('2 steps')).toBeTruthy();
+    // Still in the history.
+    await expect(
+      componentRef.injector
+        .get(LynxMotion)
+        .stepsBetween(new Date(0), new Date(0)),
+    ).resolves.toBe(5);
+  });
+
+  it('stops counting for a subscription that ended', async () => {
+    const { unmount } = await render(Steps);
+    await settle();
+    unmount();
+    await settle();
+    expect(() => takeSteps(3)).not.toThrow();
+  });
+
+  it('takes only a whole number of steps at a finite time, and needs the environment', () => {
+    expect(() => takeSteps(1.5)).toThrow(RangeError);
+    expect(() => takeSteps(-1)).toThrow(/whole number/);
+    expect(() => takeSteps(1, { timestamp: Number.NaN })).toThrow(
+      /takes a timestamp/,
+    );
+    const testing = globalThis as { lynxTestingEnv?: unknown };
+    const env = testing.lynxTestingEnv;
+    try {
+      testing.lynxTestingEnv = undefined;
+      expect(() => takeSteps()).toThrow(/takeSteps\(\) needs/);
+      expect(() => setMotionPermission('granted')).toThrow(
+        /setMotionPermission\(\) needs/,
+      );
+    } finally {
+      testing.lynxTestingEnv = env;
+    }
   });
 });

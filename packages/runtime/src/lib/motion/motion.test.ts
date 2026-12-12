@@ -4,11 +4,19 @@ import {
   ErrorHandler,
   type EnvironmentInjector,
   Injector,
+  signal,
 } from '@angular/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LynxNativeModule } from '../native-module/native-module';
 import { LynxMotion } from './motion';
 import { matrixFromOrientation } from './motion-math';
+import { StepCounter } from './steps';
+
+/** A phone without a step counter, for the sensors' tests. */
+const stepCounter = {
+  permission: signal('unsupported'),
+  available: async () => false,
+};
 
 const EVENT = 'angularLynxMotion';
 
@@ -17,6 +25,8 @@ const createMotion = (errorHandler?: ErrorHandler) => {
     providers: [
       LynxMotion,
       LynxNativeModule,
+      // The step counter has tests of its own (steps.test.ts).
+      { provide: StepCounter, useValue: stepCounter },
       { provide: ErrorHandler, useValue: errorHandler ?? new ErrorHandler() },
     ],
   });
@@ -788,6 +798,7 @@ describe('LynxMotion', () => {
       rotation: false,
       orientation: false,
       heading: true,
+      steps: false,
     });
   });
 
@@ -800,6 +811,7 @@ describe('LynxMotion', () => {
       rotation: false,
       orientation: false,
       heading: false,
+      steps: false,
     });
     const stop = motion.watchAcceleration(() => undefined);
     await settle();
@@ -845,6 +857,7 @@ describe('LynxMotion', () => {
       rotation: true,
       orientation: true,
       heading: true,
+      steps: false,
     });
   });
 
@@ -1303,6 +1316,7 @@ describe('LynxMotion', () => {
         rotation: false,
         orientation: false,
         heading: false,
+        steps: false,
       });
     });
 
@@ -1313,6 +1327,7 @@ describe('LynxMotion', () => {
         rotation: true,
         orientation: true,
         heading: true,
+        steps: false,
       });
     });
   });

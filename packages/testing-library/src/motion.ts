@@ -1,6 +1,10 @@
+import type { LynxMotionPermission } from '@blotch/angular-lynx';
+
 /** What `LynxMotion` calls and hears, named as the shells name them. */
 const MODULE = 'AngularLynxMotion';
 const EVENT = 'angularLynxMotion';
+const PEDOMETER_MODULE = 'AngularLynxPedometer';
+const STEPS_EVENT = 'angularLynxSteps';
 
 type Sensor = 'acceleration' | 'rotation' | 'orientation' | 'heading' | 'shake';
 
@@ -90,6 +94,96 @@ export type EmittedHeading = {
   readonly timestamp?: number;
 };
 
+/** What {@link setMotionPermission} takes: `LynxMotion.permission()`'s values. */
+export type FakeMotionPermission = LynxMotionPermission;
+
+/** What {@link takeSteps} takes besides the count. */
+export type TakeStepsOptions = {
+  /**
+   * When the person took them, in milliseconds since the epoch, which
+   * `stepsBetween()` counts by. `Date.now()` unless it's given.
+   */
+  readonly timestamp?: number;
+};
+
+type Done = (answer?: object) => void;
+
+/**
+ * The fake step counter: the permission, each `steps()` subscription's
+ * start and count by its id, and every step taken, for `stepsBetween()`.
+ */
+type FakePedometerModule = {
+  permissionState: FakeMotionPermission;
+  readonly counting: Map<number, { readonly since: number; steps: number }>;
+  readonly taken: { readonly timestamp: number; readonly steps: number }[];
+  permission(done: Done): void;
+  requestPermission(done: Done): void;
+  availability(done: Done): void;
+  startSteps(id: number, done: Done): void;
+  stopSteps(id: number): void;
+  stepsBetween(start: number, end: number, done: Done): void;
+};
+
+const failure = (error: string, message: string) => ({ error, message });
+
+/**
+ * The step counter's module, as the apps `ng build --platform` makes with
+ * angular.json's `permissions.motion` have, on a phone with a step counter
+ * that keeps a history, as iOS does. Asked, the person allows it, unless
+ * {@link setMotionPermission} says otherwise.
+ */
+const pedometerModule = (): FakePedometerModule => {
+  const module: FakePedometerModule = {
+    permissionState: 'undetermined',
+    counting: new Map(),
+    taken: [],
+    permission: (done) => done({ permission: module.permissionState }),
+    requestPermission: (done) => {
+      ask();
+      done({ permission: module.permissionState });
+    },
+    availability: (done) =>
+      done({ steps: module.permissionState !== 'unsupported' }),
+    startSteps: (id, done) => {
+      const refused = ask();
+      if (refused) return done(refused);
+      const since = Date.now();
+      module.counting.set(id, { since, steps: 0 });
+      done({ since });
+    },
+    stopSteps: (id) => void module.counting.delete(id),
+    stepsBetween: (start, end, done) => {
+      const refused = ask();
+      if (refused) return done(refused);
+      done({
+        steps: module.taken
+          .filter(({ timestamp }) => timestamp >= start && timestamp <= end)
+          .reduce((sum, { steps }) => sum + steps, 0),
+      });
+    },
+  };
+  /**
+   * Asks the person, who allows it, if they haven't been asked, and says
+   * why counting can't go on, if it can't.
+   */
+  const ask = (): object | undefined => {
+    if (module.permissionState === 'undetermined') {
+      module.permissionState = 'granted';
+    }
+    if (module.permissionState === 'unsupported') {
+      return failure('unavailable', "The fake phone doesn't count steps.");
+    }
+    if (module.permissionState === 'denied') {
+      return failure(
+        'permission-denied',
+        "The person didn't allow the app to count their steps.",
+      );
+    }
+    return undefined;
+  };
+  return module;
+};
+
 /**
  * Gives the environment's background thread an `AngularLynxMotion` module,
  * as the apps `ng build --platform` makes with angular.json's `motion` have:
@@ -97,7 +191,9 @@ export type EmittedHeading = {
  * {@link setHeading} and {@link shakeDevice} send, and only while the app
  * watches the sensor, as a phone sends nothing for a sensor nobody watches.
  * Like the shells, it spaces each watch's samples by the watch's own
- * interval, and tags each sample with the watch it's for.
+ * interval, and tags each sample with the watch it's for. It also gives it
+ * the step counter's `AngularLynxPedometer`, which {@link takeSteps} and
+ * {@link setMotionPermission} steer.
  *
  * It runs each time the environment injects the background thread's
  * globals: when it's created, and on the reset after each test.
@@ -130,6 +226,7 @@ export const installMotionModule = (threadGlobals: {
   threadGlobals.NativeModules = {
     ...threadGlobals.NativeModules,
     [MODULE]: module,
+    [PEDOMETER_MODULE]: pedometerModule(),
   };
 };
 
@@ -232,19 +329,42 @@ const nextTime = (module: FakeMotionModule, timestamp?: number): number => {
 };
 
 /**
+ * The step counter's module, as {@link environment} finds the motion one.
+ */
+const pedometer = (
+  caller: string,
+): { env: TestingEnvironment; module: FakePedometerModule } => {
+  const env = (globalThis as { lynxTestingEnv?: TestingEnvironment })
+    .lynxTestingEnv;
+  const module = env?.backgroundThread.globalThis.NativeModules?.[
+    PEDOMETER_MODULE
+  ] as FakePedometerModule | undefined;
+  if (!env || !module) {
+    throw new Error(
+      `${caller}() needs the testing library's environment, which its setup file installs.`,
+    );
+  }
+  return { env, module };
+};
+
+/**
  * Sends the batch as the shells' global event. It arrives on the background
  * thread, whose listener calls the app's on the main thread through that
  * thread's `lynx`, so it's sent from there. Specs run on the main thread,
  * which comes back afterwards.
  */
-const send = (env: TestingEnvironment, batch: object): void => {
+const send = (
+  env: TestingEnvironment,
+  batch: object,
+  event: string = EVENT,
+): void => {
   // A phone sends nothing when no watch takes anything.
   if (Object.keys(batch).length === 0) return;
   env.switchToBackgroundThread();
   try {
     env.backgroundThread.globalThis.lynx
       ?.getJSModule?.('GlobalEventEmitter')
-      ?.emit(EVENT, [batch]);
+      ?.emit(event, [batch]);
   } finally {
     env.switchToMainThread();
   }
@@ -364,4 +484,61 @@ export const shakeDevice = (): void => {
       .filter(([, gate]) => gate.sensor === 'shake')
       .flatMap(([id]) => [id, t]),
   });
+};
+
+/**
+ * Walks `count` steps (1 unless it's given), as the person does: each of the
+ * app's `LynxMotion.steps()` subscriptions that's counting gets its count
+ * that much higher, and `stepsBetween()` counts them at `timestamp`. Steps
+ * taken while nothing counts still go into the history, as a phone records
+ * them, and a subscription doesn't count steps stamped before it began. It arrives through the background thread: wait for it with
+ * `waitForUpdate()`.
+ *
+ * @example
+ * ```ts
+ * await render(Walk);
+ * await waitForUpdate(); // The subscription asks, and starts at 0.
+ * takeSteps(12);
+ * await waitForUpdate();
+ * expect(screen.getByText('12 steps')).toBeInTheDocument();
+ * ```
+ */
+export const takeSteps = (count = 1, options: TakeStepsOptions = {}): void => {
+  const { env, module } = pedometer('takeSteps');
+  if (!Number.isInteger(count) || count < 0) {
+    throw new RangeError(
+      `takeSteps() takes a whole number of steps, not ${count}.`,
+    );
+  }
+  const timestamp = options.timestamp ?? Date.now();
+  if (!Number.isFinite(timestamp)) {
+    throw new RangeError(
+      `takeSteps() takes a timestamp in milliseconds since the epoch, not ${timestamp}.`,
+    );
+  }
+  module.taken.push({ timestamp, steps: count });
+  if (count === 0) return;
+  for (const [id, watch] of module.counting) {
+    // Steps from before a subscription began are history it doesn't count,
+    // as a phone's count starts when the subscription does.
+    if (timestamp < watch.since) continue;
+    watch.steps += count;
+    send(env, { id, steps: watch.steps, timestamp }, STEPS_EVENT);
+  }
+};
+
+/**
+ * Sets what the fake step counter answers about the person's permission, as
+ * `LynxMotion.permission()` reads it: `granted` counts, `denied` has
+ * `steps()` error and `stepsBetween()` reject with `permission-denied`, and
+ * `unsupported` with `unavailable`, as on a phone without a step counter.
+ * `undetermined`, where each test starts, has the next `steps()`,
+ * `stepsBetween()` or `requestPermission()` ask and the person allow it.
+ *
+ * Set it before the component that injects `LynxMotion` renders: the service
+ * reads the permission when it's created, and each time the app comes back
+ * to the foreground.
+ */
+export const setMotionPermission = (permission: FakeMotionPermission): void => {
+  pedometer('setMotionPermission').module.permissionState = permission;
 };

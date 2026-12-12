@@ -369,6 +369,9 @@ export const IOS_GRANTS = [
   'location-always',
   // record-audio.yaml and record-away.yaml.
   'microphone',
+  // motion.yaml's step counter. The Simulator has no pedometer, so Core
+  // Motion can't ask there: granted, the shell's module reads it as granted.
+  'motion',
 ] as const;
 
 /**

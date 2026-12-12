@@ -4,6 +4,7 @@ import {
   inject,
   Injectable,
   type Injector,
+  type Signal,
 } from '@angular/core';
 import { Observable, type Subscriber } from 'rxjs';
 import { callOnBackground } from '../background-call';
@@ -15,6 +16,12 @@ import {
   orientationFromMatrix,
   ShakeDetector,
 } from './motion-math';
+import {
+  inTestingEnvironment,
+  type LynxMotionPermission,
+  type LynxStepCount,
+  StepCounter,
+} from './steps';
 
 /**
  * The native module and global event of the apps `ng build --platform` makes
@@ -102,6 +109,12 @@ export type LynxMotionAvailability = {
   readonly rotation: boolean;
   readonly orientation: boolean;
   readonly heading: boolean;
+  /**
+   * Whether the phone counts steps, for {@link LynxMotion.steps}: false in
+   * an app built without angular.json's `permissions.motion`, on the iOS
+   * Simulator and on most Android emulators.
+   */
+  readonly steps: boolean;
 };
 
 /**
@@ -265,14 +278,6 @@ const pageWindow = (): BrowserWindow | undefined => {
 };
 
 /**
- * Whether this runs under the testing library, whose environment keeps
- * itself in the `lynxTestingEnv` global: a spec that renders as the web
- * preview still hears the testing library's fake module, not a browser.
- */
-const inTestingEnvironment = (): boolean =>
-  (globalThis as { lynxTestingEnv?: unknown }).lynxTestingEnv !== undefined;
-
-/**
  * The DestroyRef of whatever is being constructed, or null outside an
  * injection context. Angular has no public check for one, and `inject()`
  * throws outside it.
@@ -337,8 +342,18 @@ const monotonic = (): number =>
  * browser's events either way. None of the sensors here needs a
  * permission.
  *
+ * {@link steps} and {@link stepsBetween} count the person's steps, with
+ * `CMPedometer` on iOS and the step counter (`TYPE_STEP_COUNTER`) on Android.
+ * Counting needs the person's permission, Motion & Fitness on iOS and
+ * physical activity on Android 10 and later, which the first call asks for
+ * ({@link requestPermission} asks at a moment of the app's choosing), and
+ * angular.json's `permissions.motion` beside `motion`: the reason iOS shows
+ * (`NSMotionUsageDescription`), which also declares Android's
+ * `ACTIVITY_RECOGNITION`. Only an app with it has the step counter's module.
+ *
  * Under the testing library, `emitMotion()`, `setHeading()` and
- * `shakeDevice()` send the samples.
+ * `shakeDevice()` send the samples, and `takeSteps()` and
+ * `setMotionPermission()` steer the step counter.
  *
  * @usageNotes
  * ```typescript
@@ -413,6 +428,16 @@ export class LynxMotion {
   #web?: { remove(): void };
   /** The app is gone, so nothing may start a sensor again. */
   #destroyed = false;
+  /** The step counter, which shares nothing with the sensors but the service. */
+  readonly #steps = inject(StepCounter);
+
+  /**
+   * Whether the app may count the person's steps, kept up to date each time
+   * the app comes back to the foreground, since the person can change it in
+   * Settings meanwhile. Reading it never asks. The sensors need no
+   * permission.
+   */
+  readonly permission: Signal<LynxMotionPermission> = this.#steps.permission;
   /**
    * The subscriptions to {@link shakes} and the sensors' Observables, which
    * complete with the app.
@@ -660,15 +685,9 @@ export class LynxMotion {
    * Which sensors the phone has. Resolves with none in Lynx Explorer, in an
    * app built without angular.json's `motion`, and on the iOS Simulator,
    * which has no motion sensors. The web preview can't tell, and reports
-   * what the browser has events for.
+   * what the browser has events for, and no step counter.
    */
   async availability(): Promise<LynxMotionAvailability> {
-    const none = {
-      acceleration: false,
-      rotation: false,
-      orientation: false,
-      heading: false,
-    };
     const page = inTestingEnvironment() ? undefined : pageWindow();
     if (page) {
       const motion = page.DeviceMotionEvent !== undefined;
@@ -678,24 +697,80 @@ export class LynxMotion {
         rotation: motion,
         orientation,
         heading: orientation,
+        steps: false,
       };
     }
-    try {
-      const answer = (await callOnBackground(
-        'callNativeModuleAsync',
-        MOTION_MODULE,
-        'availability',
-        [],
-      )) as Partial<LynxMotionAvailability> | undefined;
-      return {
-        acceleration: answer?.acceleration === true,
-        rotation: answer?.rotation === true,
-        orientation: answer?.orientation === true,
-        heading: answer?.heading === true,
-      };
-    } catch {
-      return none;
-    }
+    const [answer, steps] = await Promise.all([
+      (
+        callOnBackground(
+          'callNativeModuleAsync',
+          MOTION_MODULE,
+          'availability',
+          [],
+        ) as Promise<Partial<LynxMotionAvailability> | undefined>
+      ).catch(() => undefined),
+      this.#steps.available(),
+    ]);
+    return {
+      acceleration: answer?.acceleration === true,
+      rotation: answer?.rotation === true,
+      orientation: answer?.orientation === true,
+      heading: answer?.heading === true,
+      steps,
+    };
+  }
+
+  /**
+   * Emits the steps the person takes, counted from when the subscription
+   * began: `0` once the phone starts counting, then each time the count
+   * goes up, every few seconds on iOS and with each step on Android. It
+   * counts on with the app in the background, and the first count after
+   * the app comes back has the steps taken meanwhile (on Android, while the
+   * phone hasn't restarted). Each subscription counts from its own start.
+   *
+   * Subscribing asks the person for the permission first if they haven't
+   * been asked (see {@link permission}). Errors with a {@link MotionError}:
+   * `permission-denied` when the person refuses, `unavailable` where the
+   * host can't count steps (an app without angular.json's
+   * `permissions.motion`, Lynx Explorer, the web preview) or the phone has
+   * no step counter (see {@link availability}), and `busy` while another of
+   * Android's permission prompts is open. Completes when the app is
+   * destroyed. End the subscription with `takeUntilDestroyed()`, or read it
+   * with `toSignal()`, as for any `Observable`.
+   */
+  steps(): Observable<LynxStepCount> {
+    return this.#steps.steps;
+  }
+
+  /**
+   * Resolves with the steps the person took between `start` and `end`, as
+   * the phone recorded them: on iOS, from `CMPedometer`, which keeps the
+   * last seven days. Asks the person first if they haven't been asked.
+   *
+   * Android keeps no history of steps (its step counter counts from the
+   * phone's start), so it rejects with `unavailable` there; count from now
+   * with {@link steps} instead. Rejects with a {@link MotionError}, as
+   * {@link steps} errors.
+   *
+   * @throws TypeError - When `start` or `end` isn't a `Date`.
+   * @throws RangeError - When either is an invalid `Date`, or `start` is
+   *   after `end`.
+   */
+  stepsBetween(start: Date, end: Date): Promise<number> {
+    return this.#steps.stepsBetween(start, end);
+  }
+
+  /**
+   * Asks the person to let the app count their steps, if they haven't been
+   * asked, and resolves with the {@link permission} after they answer.
+   * {@link steps} and {@link stepsBetween} ask by themselves: call this
+   * first to ask at a moment of the app's choosing, such as after a screen
+   * that says what the app does with the steps. Rejects with a
+   * {@link MotionError} `busy` while another of Android's permission
+   * prompts is open.
+   */
+  requestPermission(): Promise<LynxMotionPermission> {
+    return this.#steps.requestPermission();
   }
 
   /**

@@ -636,6 +636,13 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // angular-lynx:motion
             registerModule(MotionModule.NAME, MotionModule::class.java, this@MainActivity)
             // /angular-lynx:motion
+            // angular-lynx:pedometer
+            // The step counter behind LynxMotion.steps() (PedometerModule.kt),
+            // which asks for ACTIVITY_RECOGNITION through this activity's
+            // prompt. An app whose angular.json doesn't set permissions.motion
+            // is built without it.
+            registerModule(PedometerModule.NAME, PedometerModule::class.java, permissionHost)
+            // /angular-lynx:pedometer
             // The shortcuts the person runs from the app icon's menu, which
             // LynxShortcuts takes (ShortcutsModule.kt).
             registerModule(ShortcutsModule.NAME, ShortcutsModule::class.java, null)

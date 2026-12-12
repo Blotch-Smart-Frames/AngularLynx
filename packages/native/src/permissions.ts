@@ -219,4 +219,18 @@ export const PERMISSION_MAP: Record<
       'android.permission.RECEIVE_BOOT_COMPLETED',
     ],
   },
+  // Counting the person's steps with LynxMotion.steps() and stepsBetween().
+  // iOS asks for Motion & Fitness with this reason the first time the app
+  // reads the pedometer, and ends an app that does without one. Android 10
+  // and later ask for ACTIVITY_RECOGNITION at runtime, and earlier versions
+  // count steps without a permission. The step counter isn't required, so
+  // Google Play still offers the app to phones without one, where steps()
+  // errors `unavailable`. The other sensors need no permission. The shells'
+  // pedometer module is only in apps that ask for this, which needs
+  // `motion` too.
+  motion: {
+    ios: ['NSMotionUsageDescription'],
+    android: ['android.permission.ACTIVITY_RECOGNITION'],
+    androidFeatures: ['android.hardware.sensor.stepcounter'],
+  },
 };

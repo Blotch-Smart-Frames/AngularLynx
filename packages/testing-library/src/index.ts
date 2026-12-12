@@ -72,8 +72,20 @@ export type {
 } from './photo-library.js';
 export { openedAppSettings, openedURLs, openLink } from './linking.js';
 export { setOnline } from './network.js';
-export { emitMotion, setHeading, shakeDevice } from './motion.js';
-export type { EmittedHeading, EmittedMotion, MotionVector } from './motion.js';
+export {
+  emitMotion,
+  setHeading,
+  setMotionPermission,
+  shakeDevice,
+  takeSteps,
+} from './motion.js';
+export type {
+  EmittedHeading,
+  EmittedMotion,
+  FakeMotionPermission,
+  MotionVector,
+  TakeStepsOptions,
+} from './motion.js';
 export type { OpenedURL } from './linking.js';
 export { runShortcut } from './shortcuts.js';
 export { receiveShare } from './share-target.js';

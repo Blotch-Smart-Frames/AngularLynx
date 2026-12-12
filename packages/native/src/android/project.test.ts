@@ -33,6 +33,7 @@ import {
   ANDROID_GEOLOCATION_SOURCE,
   ANDROID_AUDIO_PLAYBACK_SERVICE_SOURCE,
   ANDROID_MOTION_SOURCE,
+  ANDROID_PEDOMETER_SOURCE,
   ANDROID_CRYPTO_SOURCE,
   ANDROID_WEBSOCKET_SOURCE,
   ANDROID_WEBGL_SOURCES,
@@ -147,6 +148,21 @@ describe('permissionEntries', () => {
       [
         '<uses-permission android:name="android.permission.NFC" />',
         '<uses-feature android:name="android.hardware.nfc" android:required="false" />',
+      ].join('\n'),
+    );
+  });
+
+  // Google Play still offers the app to a phone without a step counter,
+  // where LynxMotion.steps() errors unavailable.
+  it('declares ACTIVITY_RECOGNITION, and the step counter as not required, for motion', () => {
+    expect(
+      permissionEntries(
+        app({ motion: true, permissions: { motion: 'Counts your steps' } }),
+      ),
+    ).toBe(
+      [
+        '<uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />',
+        '<uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false" />',
       ].join('\n'),
     );
   });
@@ -878,6 +894,39 @@ describe('androidGenerator', () => {
     expect(kept).not.toContain('angular-lynx:motion');
     // The canvas's marked lines are another feature's, kept with the canvas.
     expect(kept).toContain('// angular-lynx:canvas');
+  });
+
+  it('keeps the step counter and its registration only in an app with permissions.motion', () => {
+    const module = path.join(dir, ANDROID_PEDOMETER_SOURCE);
+    const activity = path.join(
+      dir,
+      'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+    );
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+    };
+
+    generate({ motion: true, permissions: { motion: 'Counts your steps' } });
+    expect(existsSync(module)).toBe(true);
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'registerModule(PedometerModule.NAME, PedometerModule::class.java, permissionHost)',
+    );
+
+    // The sensors alone, which need no permission.
+    generate({ motion: true });
+    expect(existsSync(module)).toBe(false);
+    const kept = readFileSync(activity, 'utf8');
+    expect(kept).not.toContain('PedometerModule');
+    expect(kept).not.toContain('angular-lynx:pedometer');
+    expect(kept).toContain('registerModule(MotionModule.NAME');
   });
 
   it("keeps the barcode scanner's module and library only with the camera permission", () => {
@@ -2270,6 +2319,7 @@ describe('androidGenerator.leaveOut', () => {
       contacts: 'Finds your friends',
       location: 'Shows shops near you',
       notifications: 'Reminds you',
+      motion: 'Counts your steps',
     },
     filePicker: true,
     storeReview: true,

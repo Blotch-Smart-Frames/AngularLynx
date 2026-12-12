@@ -26,6 +26,7 @@ const REASON = 'Why the app asks.';
 /** Options that turn another on, which it needs to build at all. */
 type Needs = {
   readonly calendar?: boolean;
+  readonly motion?: boolean;
   readonly permissions?: Readonly<Record<string, string>>;
 };
 
@@ -34,6 +35,7 @@ const PERMISSION_NEEDS: Readonly<Record<string, Needs>> = {
   locationAlways: { permissions: { location: REASON } },
   calendar: { calendar: true },
   calendarWriteOnly: { calendar: true },
+  motion: { motion: true },
 };
 
 /** What each flag that can't stand alone needs beside it. */

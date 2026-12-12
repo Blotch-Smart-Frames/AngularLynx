@@ -160,6 +160,46 @@ Makes the app's `LynxMotion.shakes` emit, to the subscribers there are when it's
 - **A sample with one is stamped as given.** Each watch is spaced by its own `interval`, as on a phone: a sample stamped closer to the last one the watch got than its `interval` is held back. A sample up to a quarter of the `interval` early (4 ms at most) still counts, so with a 100 ms watch, `1097` after `1000` arrives at once.
 - **A held sample arrives an `interval` later,** by the timers, unless a newer sample comes first. With `1000` and then `1050`, a 100 ms watch gets the first at once and the second 100 ms later. Advance fake timers to see it, or stamp samples at least a watch's `interval` apart.
 
+### Steps
+
+Stands in for a step counter that keeps a history, as iOS's does, for `LynxMotion`'s [`steps()` and `stepsBetween()`](/api/angular-lynx/hardware/motion#count-steps). When the app asks for the permission, the person allows it.
+
+```typescript
+await render(Walk);
+await waitForUpdate(); // The subscription asks, and emits 0.
+takeSteps(12);
+await waitForUpdate();
+
+expect(screen.getByText('12 steps')).toBeInTheDocument();
+```
+
+### `takeSteps()`
+
+```typescript
+function takeSteps(count?: number, options?: { timestamp?: number }): void;
+```
+
+Walks `count` steps (1 by default), a whole number of 0 or more: another count throws a `RangeError`. Each `steps()` subscription that's counting goes up by that much. `stepsBetween()` counts them at `timestamp`, which is `Date.now()` unless it's given.
+
+- **Steps stamped before a subscription began** go into the history only: that subscription doesn't count them, as on a phone.
+- **A `timestamp` that isn't a finite number** throws a `RangeError`.
+
+### `setMotionPermission()`
+
+```typescript
+function setMotionPermission(
+  permission: 'granted' | 'denied' | 'undetermined' | 'unsupported',
+): void;
+```
+
+Sets the person's answer, which `LynxMotion.permission()` reads:
+
+- **`denied`** makes `steps()` error and `stepsBetween()` reject with `permission-denied`.
+- **`unsupported`** makes them fail with `unavailable`, as on a phone without a step counter.
+- **`undetermined`** (where each test starts) has the next call ask, and the person allow it.
+
+Set it before rendering: the service reads the permission when it's created, and when the app comes back to the foreground.
+
 ## Biometrics
 
 Fakes the phone behind [`LynxBiometrics`](/api/angular-lynx/hardware/biometrics) and [`LynxSecureStorage`](/api/angular-lynx/persistent-storage)'s `requireBiometrics`. They see it as they see the native module on a phone.

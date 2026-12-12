@@ -9,3 +9,9 @@ export type {
   LynxRotationRate,
   LynxShakeOptions,
 } from './motion';
+export { MotionError } from './steps';
+export type {
+  LynxMotionPermission,
+  LynxStepCount,
+  MotionErrorCode,
+} from './steps';

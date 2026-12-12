@@ -25,7 +25,7 @@
     "@blotch/angular-lynx-testing-library": "*",
     "@blotch/dolan": "*",
     "@blotch/rsbuild-plugin-angular-lynx": "*",
-    "@lynx-js/web-core": "0.28.0",
+    "@lynx-js/web-core": "0.29.0",
     "@playwright/test": "^1.65.2",
     "@types/node": "^22.0.0",
     "create-angular-lynx": "*",

@@ -708,13 +708,15 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
       return;
     }
 
+    const hint = (navigation?.extras.info as StackNavigationInfo | undefined)
+      ?.stack;
     const change = changeFor({
       stack: this.#stack.map((page) => urlOf(page.route)),
       url: urlOf(route),
       popstate,
       forward: top !== undefined && historyIndex > top.historyIndex,
       replaceUrl: navigation?.extras.replaceUrl === true,
-      hint: (navigation?.extras.info as StackNavigationInfo | undefined)?.stack,
+      hint,
     });
     // A page a swipe took away is gone already: whatever the navigation does,
     // nothing more slides.
@@ -776,6 +778,15 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
       change.kind === 'replace'
         ? this.#stack.splice(-1)
         : this.#stack.splice(0);
+    // A navigation that says root starts the stack over, and the history
+    // with it: it goes back to the entry the stack began at, so Back goes to
+    // what was before the stack (out of the app, when the stack began the
+    // history), not to a page that went with it. Signing in or out ends on a
+    // root Back can't leave. Back and a parked stack's return keep the
+    // history they went through, as a pop does.
+    if (hint === 'root' && !popstate && !parked && leaving[0]) {
+      page.historyIndex = this.#rewindTo(leaving[0]);
+    }
     this.#stack.push(page);
     this.#activate(page);
     if (

@@ -49,6 +49,7 @@ import {
 import { LynxAccessibilitySettings } from '../../accessibility/accessibility-settings';
 import { LynxElement } from '../../lynx-element/lynx-element';
 import { provideRouter } from '../lynx-router';
+import type { LynxLocationStrategy } from '../lynx-location-strategy';
 import {
   type StartedTransition,
   spyOnTransitions,
@@ -632,6 +633,42 @@ describe('LynxStackOutlet', () => {
       await settle();
       expect(router.url).toBe('/notes');
       expect(frames()).toHaveLength(1);
+    });
+
+    it('starts the history over with a navigation that says root', async () => {
+      const { go, router, frames, settle } = await setup();
+      const strategy = TestBed.inject(LocationStrategy) as LynxLocationStrategy;
+      // Where the stack began: the entry of its first page.
+      const start = strategy.historyIndex;
+      await go('/notes/1');
+      await settle();
+      // Signing in: the page that leads to it goes with the stack, and the
+      // history goes back to where the stack began, so Back goes to what was
+      // before it (leaves the app, when the stack began the history).
+      await go('/settings', { replaceUrl: true, info: { stack: 'root' } });
+      await settle();
+      expect(frames()).toHaveLength(1);
+      expect(strategy.historyIndex).toBe(start);
+      expect(router.url).toBe('/settings');
+      // Without replaceUrl too: the new page's entry moves back.
+      await go('/notes/1');
+      await go('/notes', { info: { stack: 'root' } });
+      await settle();
+      expect(strategy.historyIndex).toBe(start);
+      expect(router.url).toBe('/notes');
+    });
+
+    it("leaves a browser's history to the browser when a navigation says root", async () => {
+      const { go, router, location, settle } = await setup([], '/notes', [
+        provideAngularRouter(ROUTES),
+        { provide: LocationStrategy, useClass: MockLocationStrategy },
+      ]);
+      await go('/notes/1');
+      await go('/settings', { info: { stack: 'root' } });
+      await settle();
+      location.back();
+      await settle();
+      expect(router.url).toBe('/notes/1');
     });
 
     it("leaves a browser's history to the browser when a link pops back", async () => {

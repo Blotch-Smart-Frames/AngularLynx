@@ -87,14 +87,14 @@ When a screen should move otherwise, say so in the navigation's `info`. Angular 
 ```
 
 ```typescript
-router.navigate(['/home'], { info: { stack: 'root' } }); // a new stack, no slide
+router.navigate(['/home'], { info: { stack: 'root' } }); // a new stack, no slide; Back leaves the app
 ```
 
-| `stack`  | What it does                        |
-| -------- | ----------------------------------- |
-| `'push'` | Slides the screen in                |
-| `'pop'`  | Slides back to it                   |
-| `'root'` | Starts a new stack, without a slide |
+| `stack`  | What it does                                                                   |
+| -------- | ------------------------------------------------------------------------------ |
+| `'push'` | Slides the screen in                                                           |
+| `'pop'`  | Slides back to it                                                              |
+| `'root'` | Starts a new stack, without a slide, and the history over: Back leaves the app |
 
 The type is [`StackNavigationInfo`](/api/angular-lynx/routing/stack-outlet#stacknavigationinfo).
 

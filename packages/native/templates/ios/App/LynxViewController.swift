@@ -124,6 +124,13 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let motion = NSClassFromString("AngularLynxMotionModule") as? LynxModule.Type {
       config.register(motion)
     }
+    // The step counter behind LynxMotion.steps() (PedometerModule), by name
+    // too: the generator leaves its source out of an app whose angular.json
+    // doesn't set permissions.motion, since App Review asks about pedometer
+    // code without NSMotionUsageDescription.
+    if let pedometer = NSClassFromString("AngularLynxPedometerModule") as? LynxModule.Type {
+      config.register(pedometer)
+    }
     // <canvas>'s WebGL (AngularLynxWebGL.h), which the runtime calls from
     // the main thread. It's Objective-C, which Swift reaches without a
     // bridging header by name.

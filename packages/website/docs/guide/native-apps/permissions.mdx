@@ -28,7 +28,7 @@ That's why the features behind these keys are left out of your app until you giv
 
 Android shows its own message, not your reason. The build declares the matching permissions in the app's [**manifest**](/guide/glossary#android-manifest), `AndroidManifest.xml`.
 
-- **Some are asked for at runtime,** the first time the app needs them: the camera, the microphone, the location, the contacts, the calendar and Bluetooth.
+- **Some are asked for at runtime,** the first time the app needs them: the camera, the microphone, the location, the contacts, the calendar, Bluetooth and step counting.
 - **Some are granted at install,** such as NFC and biometrics.
 - **Hardware is declared not required.** Google Play still offers the app to phones without it, such as a tablet without a camera. There, the API reports that it can't.
 
@@ -53,6 +53,7 @@ The biometrics reason is the exception. It's also the prompt's default text, on 
 | `bluetooth`         | Connecting to Bluetooth LE devices                               | [`LynxBluetooth`](/api/angular-lynx/hardware/bluetooth)                                                                                                                                                                                                                   |
 | `tracking`          | The tracking prompt an app with ads or install attribution needs | [`LynxTracking`](/api/angular-lynx/accounts/tracking)                                                                                                                                                                                                                     |
 | `nfc`               | Reading and writing NFC tags                                     | [`LynxNfc`](/api/angular-lynx/hardware/nfc), and iOS's NFC Tag Reading [entitlement](/guide/glossary#entitlement)                                                                                                                                                         |
+| `motion`            | Counting the person's steps                                      | [`LynxMotion`](/api/angular-lynx/hardware/motion#count-steps)`.steps()` and `stepsBetween()`, with `"motion": true`. The other sensors need no permission                                                                                                                 |
 
 Without its key, a feature's native code is left out of the app. See [Without the setting](/guide/native-apps/device-features#without-the-setting).
 
@@ -67,9 +68,10 @@ Without its key, a feature's native code is left out of the app. See [Without th
 - **`nfc`:** a free Personal Team can't sign its entitlement. See [Why some need a paid Apple team](/guide/native-apps/device-features#why-some-need-a-paid-apple-team).
 - **`notifications`:** iOS asks for notifications without a reason, so it shows none. Android declares `RECEIVE_BOOT_COMPLETED` too, which needs no prompt, so a scheduled notification is set again after the phone restarts.
 - **`localNetwork`:** for an app that connects to a printer, a TV or a server on the local network. Android needs no permission for it.
+- **`motion`:** needs `"motion": true` too. iOS calls it Motion & Fitness. Android 10 and later ask for physical activity; earlier versions count steps without asking.
 
 :::details What each key writes
-The camera, microphone, location, Bluetooth LE and NFC hardware are also declared with `android:required="false"`.
+The camera, microphone, location, Bluetooth LE, NFC and step counter hardware are also declared with `android:required="false"`.
 
 | Key                 | iOS (Info.plist)                                                            | Android (manifest)                                                                                                 |
 | ------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -88,6 +90,7 @@ The camera, microphone, location, Bluetooth LE and NFC hardware are also declare
 | `bluetooth`         | `NSBluetoothAlwaysUsageDescription`                                         | `BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`, and up to Android 11 `BLUETOOTH`, `BLUETOOTH_ADMIN`, `ACCESS_FINE_LOCATION` |
 | `tracking`          | `NSUserTrackingUsageDescription`                                            | `com.google.android.gms.permission.AD_ID`                                                                          |
 | `nfc`               | `NFCReaderUsageDescription`                                                 | `NFC`                                                                                                              |
+| `motion`            | `NSMotionUsageDescription`                                                  | `ACTIVITY_RECOGNITION`                                                                                             |
 
 :::
 

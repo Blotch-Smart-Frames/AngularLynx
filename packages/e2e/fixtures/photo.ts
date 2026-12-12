@@ -11,6 +11,7 @@ import {
   LynxImagePicker,
   LynxMotion,
   LynxPhotoLibrary,
+  MotionError,
   PhotoLibraryError,
 } from '@blotch/angular-lynx';
 
@@ -103,6 +104,12 @@ const upload = (blob: Blob): Promise<{ reply: string; bytes: number }> =>
  * LynxAudioRecorder (issue #922; see record()). The scan's status takes the
  * rest of the row, and wraps there: only the iOS flow reads it, on a wider
  * screen.
+ *
+ * "Steps", before the save's status, asks to count steps with LynxMotion
+ * (issue #973), whose step counter the app has because the harness gives it
+ * `permissions.motion`, and shows the permission and whether the phone has a
+ * step counter (see readSteps()). The save's status takes the rest of the
+ * row.
  */
 @Component({
   selector: 'app-photo',
@@ -178,7 +185,12 @@ const upload = (blob: Blob): Promise<{ reply: string; bytes: number }> =>
         >Scan: {{ scanned() }}</text
       >
     </view>
-    <text flatten="false" style="margin-top: 8px;">Saved: {{ saved() }}</text>
+    <view style="display: flex; flex-direction: row; margin-top: 8px;">
+      <text flatten="false" (bindtap)="readSteps()">Steps: {{ steps() }}</text>
+      <text flatten="false" style="margin-left: 16px; flex: 1;"
+        >Saved: {{ saved() }}</text
+      >
+    </view>
     <view
       [flatten]="false"
       [accessibility-element]="true"
@@ -196,6 +208,7 @@ export class PhotoRoute {
   readonly #scanner = inject(LynxBarcodeScanner);
   readonly #motion = inject(LynxMotion);
   readonly motion = signal('tap');
+  readonly steps = signal('tap');
   readonly #recorder = inject(LynxAudioRecorder);
   readonly recorded = signal('tap');
   readonly #photos = inject(LynxPhotoLibrary);
@@ -273,6 +286,30 @@ export class PhotoRoute {
           this.motion.set(Math.hypot(x, y, z).toFixed(1)),
         );
     });
+  }
+
+  /**
+   * Asks to count the person's steps with LynxMotion (issue #973), and shows
+   * the permission the shell's step counter module answers with and whether
+   * the phone counts steps: `Steps: granted, no counter` on the simulators,
+   * which have no step counter. Without the module, the permission would be
+   * `unsupported`, so any other answer shows the shell registered it. Android
+   * shows its physical activity prompt first; iOS can't ask on the Simulator,
+   * which has no pedometer, and the harness grants Motion & Fitness there.
+   */
+  readSteps(): void {
+    this.steps.set('…');
+    void (async () => {
+      try {
+        const permission = await this.#motion.requestPermission();
+        const { steps } = await this.#motion.availability();
+        this.steps.set(`${permission}, ${steps ? 'counter' : 'no counter'}`);
+      } catch (error) {
+        this.steps.set(
+          error instanceof MotionError ? error.code : String(error),
+        );
+      }
+    })();
   }
 
   /**

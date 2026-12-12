@@ -147,10 +147,28 @@ describe('resolveAppOptions', () => {
     const permissions = Object.fromEntries(
       Object.keys(PERMISSION_MAP).map((permission) => [permission, 'Why']),
     );
-    // The calendar's are for LynxCalendar's module, which `calendar` keeps.
+    // The calendar's are for LynxCalendar's module, which `calendar` keeps,
+    // and motion's for LynxMotion's, which `motion` keeps.
     expect(
-      resolveAppOptions({ permissions, calendar: true }, defaults).permissions,
+      resolveAppOptions({ permissions, calendar: true, motion: true }, defaults)
+        .permissions,
     ).toEqual(permissions);
+  });
+
+  it('rejects permissions.motion without motion, whose module counts the steps', () => {
+    expect(() =>
+      resolveAppOptions({ permissions: { motion: 'Why' } }, defaults),
+    ).toThrow(
+      new NativeConfigError(
+        'permissions.motion needs "motion": true too: LynxMotion counts the steps, and its native module is only in an app that turns it on.',
+      ),
+    );
+    expect(
+      resolveAppOptions(
+        { permissions: { motion: 'Why' }, motion: true },
+        defaults,
+      ).permissions.motion,
+    ).toBe('Why');
   });
 
   it("rejects a calendar permission without calendar, whose module it's for", () => {

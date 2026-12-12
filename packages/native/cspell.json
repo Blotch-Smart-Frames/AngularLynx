@@ -153,6 +153,7 @@
     "srgb",
     "statfs",
     "statvfs",
+    "stepcounter",
     "stringsdict",
     "strncmp",
     "storyboardc",

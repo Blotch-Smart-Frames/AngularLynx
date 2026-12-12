@@ -80,8 +80,8 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * with `permissions.locationAlways`, and its foreground service only in one
  * with `backgroundLocation`), the audio recorder's foreground service only in
  * one with `backgroundRecording`, the contacts reading module only in one with
- * `permissions.contacts`, the motion module only in one with `motion`, the
- * audio player's background service only in one with `backgroundAudio`, and
+ * `permissions.contacts`, the motion module only in one with `motion` (and
+ * its step counter only in one with `permissions.motion`), the audio player's background service only in one with `backgroundAudio`, and
  * the Wi-Fi module only in one with `wifi`, with only the parts it turns on.
  */
 export const androidGenerator: PlatformGenerator = {
@@ -449,6 +449,17 @@ export const androidGenerator: PlatformGenerator = {
         'motion',
       );
     }
+    // As on iOS, the step counter is only for an app that says why it
+    // counts steps (`permissions.motion`, which also declares
+    // ACTIVITY_RECOGNITION): the module and MainActivity's lines that
+    // register it (`// angular-lynx:pedometer`).
+    if (!app.permissions.motion) {
+      removeTemplateFiles(dir, [ANDROID_PEDOMETER_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'pedometer',
+      );
+    }
     // As on iOS, LynxImagePicker's camera is only for an app that says why
     // it uses the camera (`permissions.camera`, which also declares CAMERA):
     // the module's takePhoto, MainActivity's camera launcher
@@ -675,6 +686,12 @@ const BACKGROUND_AUDIO_PERMISSIONS = [
 
 /** The module behind `LynxMotion`, which only `motion` keeps. */
 export const ANDROID_MOTION_SOURCE = `${SHELL_SOURCES}/MotionModule.kt`;
+
+/**
+ * The module behind `LynxMotion.steps()` and `stepsBetween()`, which only
+ * `permissions.motion` keeps.
+ */
+export const ANDROID_PEDOMETER_SOURCE = `${SHELL_SOURCES}/PedometerModule.kt`;
 
 /**
  * The module behind `crypto.getRandomValues()`, which only an app that calls

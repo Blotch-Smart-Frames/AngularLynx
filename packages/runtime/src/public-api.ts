@@ -99,16 +99,19 @@ export type {
 export { LynxFont } from './lib/font';
 export { LynxHaptics } from './lib/haptics';
 export type { HapticImpactStyle, HapticNotificationType } from './lib/haptics';
-export { LynxMotion } from './lib/motion';
+export { LynxMotion, MotionError } from './lib/motion';
 export type {
   LynxAcceleration,
   LynxHeading,
   LynxMotionAvailability,
   LynxMotionOptions,
+  LynxMotionPermission,
   LynxMotionSampleOptions,
   LynxOrientation,
   LynxRotationRate,
   LynxShakeOptions,
+  LynxStepCount,
+  MotionErrorCode,
 } from './lib/motion';
 export { reportFullyDrawn } from './lib/fully-drawn';
 export {

@@ -37,9 +37,9 @@ import {
  * build has the modules. Both are built
  * without `storeReview`, `calendar`, `motion`, `permissions.tracking`,
  * `permissions.nfc`, `permissions.microphone`, `permissions.contacts`,
- * `permissions.notifications` and `permissions.location`, which the E2E app
- * sets and most apps don't (#931, #926, #920, #935, #921, #922, #925, #929,
- * #916), and without `signInWithApple`, which leaves the iOS shell's
+ * `permissions.notifications`, `permissions.location` and
+ * `permissions.motion`, which the E2E app sets and most apps don't (#931,
+ * #926, #920, #935, #921, #922, #925, #929, #916, #973), and without `signInWithApple`, which leaves the iOS shell's
  * Sign in with Apple module and its entitlement out (#932), and without
  * `shareTarget`, which leaves the share target module out of both shells,
  * with the iOS Share Extension and its App Group (#936), and without
@@ -340,12 +340,15 @@ const LOCATION_ALWAYS_PROBES: Record<
 };
 
 /**
- * The motion module, which the variants build without, as for
- * STORE_REVIEW_PROBES (issue #920).
+ * The motion module and its step counter, which the variants build without,
+ * as for STORE_REVIEW_PROBES (issues #920 and #973).
  */
-const MOTION_PROBES: Record<Platform, string> = {
-  ios: 'App/MotionModule.swift',
-  android: 'app/src/main/java/dev/angularlynx/shell/MotionModule.kt',
+const MOTION_PROBES: Record<Platform, readonly string[]> = {
+  ios: ['App/MotionModule.swift', 'App/PedometerModule.swift'],
+  android: [
+    'app/src/main/java/dev/angularlynx/shell/MotionModule.kt',
+    'app/src/main/java/dev/angularlynx/shell/PedometerModule.kt',
+  ],
 };
 
 /**
@@ -485,6 +488,8 @@ export const compileFeatureVariants = async ({
                   permission !== 'microphone' &&
                   permission !== 'contacts' &&
                   permission !== 'notifications' &&
+                  // It needs `motion`, which the variants leave out.
+                  permission !== 'motion' &&
                   // Each needs `calendar`, which the variants leave out.
                   permission !== 'calendar' &&
                   permission !== 'calendarWriteOnly' &&
@@ -656,10 +661,12 @@ export const compileFeatureVariants = async ({
             `${name}: the generated project still has ${CALENDAR_PROBES[platform]}, though the variant builds without calendar.`,
           );
         }
-        if (existsSync(path.join(projectDir, MOTION_PROBES[platform]))) {
-          failures.push(
-            `${name}: the generated project still has ${MOTION_PROBES[platform]}, though the variant builds without motion.`,
-          );
+        for (const probe of MOTION_PROBES[platform]) {
+          if (existsSync(path.join(projectDir, probe))) {
+            failures.push(
+              `${name}: the generated project still has ${probe}, though the variant builds without motion.`,
+            );
+          }
         }
         const backgroundAudio = BACKGROUND_AUDIO_PROBES[platform];
         const backgroundAudioFile = path.join(projectDir, backgroundAudio.file);

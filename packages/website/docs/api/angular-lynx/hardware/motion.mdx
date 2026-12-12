@@ -2,7 +2,7 @@
 
 Reads the phone's motion sensors and compass, and hears it shaken: the accelerometer, the gyroscope, the orientation they make together, and the heading. Lynx has no `DeviceMotionEvent` or `DeviceOrientationEvent`. `import { LynxMotion } from '@blotch/angular-lynx';`
 
-Use it for shake to undo or to report a bug, cards that tilt with the phone, a level or a compass.
+Use it for shake to undo or to report a bug, cards that tilt with the phone, a level, a compass or a step count.
 
 ## Turn it on
 
@@ -20,6 +20,18 @@ What it adds:
 - **Android:** the module that reads `SensorManager`. It needs no permission either.
 
 Without it, the native code is left out of both apps, so they never sample anything. A sensor's `Observable` never emits, and [`availability()`](#availability) reports no sensors. Nothing rejects. The [web preview](/guide/glossary#web-preview) reads the browser's events either way.
+
+To [count steps](#count-steps), add `permissions.motion` beside it, with the reason the person sees:
+
+```json title="angular.json"
+"options": {
+  "motion": true,
+  "permissions": { "motion": "Counts your steps on today's walk" }
+}
+```
+
+- **iOS:** writes the reason as `NSMotionUsageDescription`, which the Motion & Fitness prompt shows, and adds the module that reads `CMPedometer`.
+- **Android:** declares `ACTIVITY_RECOGNITION`, which Android 10 and later ask for with their own message, and adds the module that reads the step counter.
 
 See [Turn on device features](/guide/native-apps/device-features) for every setting.
 
@@ -77,6 +89,10 @@ class LynxMotion {
   orientation(options?: LynxMotionSampleOptions): Observable<LynxOrientation>;
   heading(options?: LynxMotionSampleOptions): Observable<LynxHeading>;
   readonly shakes: Observable<void>;
+  steps(): Observable<LynxStepCount>;
+  stepsBetween(start: Date, end: Date): Promise<number>;
+  readonly permission: Signal<LynxMotionPermission>;
+  requestPermission(): Promise<LynxMotionPermission>;
   availability(): Promise<LynxMotionAvailability>;
   /** @deprecated Subscribe to `acceleration()`. */
   watchAcceleration(
@@ -211,14 +227,100 @@ type LynxMotionAvailability = {
   rotation: boolean;
   orientation: boolean;
   heading: boolean;
+  steps: boolean;
 };
 ```
 
 Which sensors the phone has. It resolves with none in Lynx Explorer, in an app built without `motion`, and on the iOS Simulator. The web preview can't tell, and reports what the browser has events for. It never rejects.
 
+`steps` is whether the phone counts steps. It's false without `permissions.motion`, in the web preview, on the iOS Simulator and on most Android emulators.
+
+## Count steps
+
+```typescript
+import { Component, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { LYNX_ELEMENTS, LynxMotion } from '@blotch/angular-lynx';
+import { catchError, map, of } from 'rxjs';
+
+@Component({
+  selector: 'app-walk',
+  imports: [LYNX_ELEMENTS],
+  template: `<text>{{ steps() }} steps</text>`,
+})
+export class Walk {
+  readonly #motion = inject(LynxMotion);
+  // Asks for the permission, then counts from now.
+  protected readonly steps = toSignal(
+    this.#motion.steps().pipe(
+      map(({ steps }) => steps),
+      catchError(() => of(0)),
+    ),
+    { initialValue: 0 },
+  );
+}
+```
+
+It needs [`permissions.motion`](#turn-it-on) as well as `motion`.
+
+### `steps()`
+
+```typescript
+type LynxStepCount = { steps: number; since: number; timestamp: number };
+```
+
+Emits the steps the person takes, counted from when the subscription began.
+
+- **It emits `0` first,** once the phone starts counting, then each new count: every few seconds on iOS, with each step on Android.
+- **It keeps counting in the background.** The first count after the app comes back includes the steps taken meanwhile.
+- **Each subscription counts from its own start.** `since` is that time, and `timestamp` when the phone counted, both in milliseconds since the epoch.
+- **Subscribing asks for the permission** if the person hasn't been asked.
+- **It completes when the app is destroyed.** End the subscription with `takeUntilDestroyed()`, or read it with `toSignal()`.
+
+It errors with a `MotionError`, whose `code` says why:
+
+| `code`              | When                                                                                                               |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `permission-denied` | The person refused. Only the phone's Settings can change it now                                                    |
+| `unavailable`       | The app has no `permissions.motion`, or runs in Lynx Explorer or the web preview, or the phone has no step counter |
+| `busy`              | Another of Android's permission prompts is open                                                                    |
+| `failed`            | Anything else. The message has the platform's reason                                                               |
+
+### `stepsBetween()`
+
+```typescript
+const midnight = new Date();
+midnight.setHours(0, 0, 0, 0);
+const today = await motion.stepsBetween(midnight, new Date());
+```
+
+Resolves with the steps the person took between two times, from the history iOS keeps: the last seven days.
+
+**Android keeps no step history.** Its step counter counts from the phone's start, so `stepsBetween()` rejects with `unavailable` there. Count from now with `steps()` instead.
+
+It asks for the permission first if it needs to, and rejects as `steps()` errors. It throws a `RangeError` when `start` is after `end`.
+
+### `permission` and `requestPermission()`
+
+```typescript
+type LynxMotionPermission =
+  'granted' | 'denied' | 'undetermined' | 'unsupported';
+```
+
+`permission` is a signal of whether the app may count steps. Reading it never asks. It's read again each time the app comes back to the foreground, since the person can change it in Settings.
+
+- **`granted`:** the person allowed it. Android 9 and earlier grant it at install.
+- **`denied`:** the person refused. iOS doesn't ask again, and Android stops asking after a second refusal.
+- **`undetermined`:** the person hasn't been asked yet.
+- **`unsupported`:** the app has no `permissions.motion`, or runs in Lynx Explorer or the web preview.
+
+`requestPermission()` asks, if the person hasn't been asked, and resolves with the answer. `steps()` and `stepsBetween()` ask by themselves. Call it to ask at a moment you choose, such as after a screen that says what the app does with the steps.
+
+The other sensors need no permission.
+
 ## Testing
 
-The testing library stands in for a phone with every sensor. [`emitMotion()`](/api/testing-library/fakes/sensors#motion) sends a sample, [`setHeading()`](/api/testing-library/fakes/sensors#motion) a compass heading and [`shakeDevice()`](/api/testing-library/fakes/sensors#motion) a shake, to the app's subscriptions:
+The testing library stands in for a phone with every sensor and a step counter. [`emitMotion()`](/api/testing-library/fakes/sensors#motion) sends a sample, [`setHeading()`](/api/testing-library/fakes/sensors#motion) a compass heading and [`shakeDevice()`](/api/testing-library/fakes/sensors#motion) a shake, to the app's subscriptions:
 
 ```typescript
 import {
@@ -234,7 +336,10 @@ await waitForUpdate();
 expect(screen.getByText('12°')).toBeInTheDocument();
 ```
 
+[`takeSteps()`](/api/testing-library/fakes/sensors#takesteps) walks steps, which each `steps()` subscription counts and `stepsBetween()` reads, and [`setMotionPermission()`](/api/testing-library/fakes/sensors#setmotionpermission) sets the person's answer.
+
 ## Related
 
 - [Turn on device features](/guide/native-apps/device-features): the `motion` option and the other opt-in build options
+- [Permissions](/guide/native-apps/permissions): `permissions.motion` and the others
 - [`LynxHaptics`](/api/angular-lynx/device/haptics): tap the phone back

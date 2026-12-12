@@ -88,6 +88,7 @@
 | Document picker and file save |            ✅ (`LynxFilePicker`)             |           ❌            |    ❌    |
 | Save to the photo library     |           ✅ (`LynxPhotoLibrary`)            |           ❌            |    ❌    |
 | Motion sensors and compass    |              ✅ (`LynxMotion`)               |           ❌            |    ❌    |
+| Step counting                 |          ✅ (`LynxMotion.steps()`)           |           ❌            |    ❌    |
 | Online and offline            |              ✅ (`LynxNetwork`)              |           ❌            |    ❌    |
 | System info service           |         ✅ (`LynxSystemInfoService`)         |      ❌ (raw API)       |    ❌    |
 

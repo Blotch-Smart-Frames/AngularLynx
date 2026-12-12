@@ -71,7 +71,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * unless it has `backgroundRecording`), the geolocation module only in one with
  * `permissions.location` (and its Always and area code only in one with
  * `permissions.locationAlways`), the contacts reading module only in one
- * with `permissions.contacts`, the motion module only in one with `motion`,
+ * with `permissions.contacts`, the motion module only in one with `motion`
+ * (and its step counter only in one with `permissions.motion`),
  * the Share Extension, its target and
  * its module only in one with `shareTarget`, and the Wi-Fi module only in
  * one with `wifi`, with only the parts it turns on.
@@ -347,6 +348,13 @@ export const iosGenerator: PlatformGenerator = {
     if (!app.motion) {
       removeTemplateFiles(dir, [IOS_MOTION_SOURCE]);
     }
+    // Nor without `permissions.motion` the step counter's: App Review asks
+    // about Core Motion's pedometer in an app without
+    // NSMotionUsageDescription, which only it writes, and iOS ends an app
+    // that reads the pedometer without it. Registered by name, as above.
+    if (!app.permissions.motion) {
+      removeTemplateFiles(dir, [IOS_PEDOMETER_SOURCE]);
+    }
     // An app whose code never calls crypto.getRandomValues() ships no
     // module for it (see NativeFeatures). Registered by name, as above.
     if (!features.secureRandom) {
@@ -595,6 +603,12 @@ export const IOS_WIFI_SOURCE = 'App/WifiModule.swift';
 
 /** The module behind `LynxMotion`, which only `motion` keeps. */
 export const IOS_MOTION_SOURCE = 'App/MotionModule.swift';
+
+/**
+ * The module behind `LynxMotion.steps()` and `stepsBetween()`, which only
+ * `permissions.motion` keeps.
+ */
+export const IOS_PEDOMETER_SOURCE = 'App/PedometerModule.swift';
 
 /**
  * The module behind `crypto.getRandomValues()`, which only an app that calls

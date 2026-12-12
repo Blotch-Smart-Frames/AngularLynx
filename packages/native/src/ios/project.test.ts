@@ -27,6 +27,7 @@ import {
   IOS_PHOTO_LIBRARY_SOURCES,
   IOS_BARCODE_SCANNER_SOURCE,
   IOS_MOTION_SOURCE,
+  IOS_PEDOMETER_SOURCE,
   IOS_CRYPTO_SOURCE,
   IOS_WEBSOCKET_SOURCE,
   IOS_CANVAS_SOURCES,
@@ -584,6 +585,51 @@ describe('iosGenerator', () => {
       'NSClassFromString("AngularLynxMotionModule")',
     );
     expect(controller).not.toContain('MotionModule.self');
+  });
+
+  it('keeps the step counter only in an app with permissions.motion', () => {
+    const module = path.join(dir, IOS_PEDOMETER_SOURCE);
+    // In the template, so a renamed file can't stay in every app unnoticed.
+    expect(existsSync(module)).toBe(true);
+    const counting = app({
+      motion: true,
+      permissions: { motion: 'Counts your steps' },
+    });
+    const features = {
+      canvas: true,
+      webgl: true,
+      secureRandom: true,
+      webSocket: true,
+    };
+    iosGenerator.configure(dir, counting, dir);
+    iosGenerator.leaveOut(dir, features, counting);
+    expect(existsSync(module)).toBe(true);
+    expect(readFileSync(path.join(dir, 'App/Info.plist'), 'utf8')).toMatch(
+      /<key>NSMotionUsageDescription<\/key>\s*<string>Counts your steps<\/string>/,
+    );
+
+    // The sensors alone, which need no permission.
+    rmSync(dir, { recursive: true, force: true });
+    cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+    const sensors = app({ motion: true });
+    iosGenerator.configure(dir, sensors, dir);
+    iosGenerator.leaveOut(dir, features, sensors);
+    expect(existsSync(module)).toBe(false);
+    expect(existsSync(path.join(dir, IOS_MOTION_SOURCE))).toBe(true);
+    expect(
+      readFileSync(path.join(dir, 'App/Info.plist'), 'utf8'),
+    ).not.toContain('NSMotionUsageDescription');
+    // Registered by the name the module gives itself, so the shell builds
+    // without it.
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_PEDOMETER_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxPedometerModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxPedometerModule")');
   });
 
   it('keeps the socket module only in an app that names WebSocket', () => {

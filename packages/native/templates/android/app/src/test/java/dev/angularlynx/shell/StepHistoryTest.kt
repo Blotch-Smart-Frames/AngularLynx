@@ -99,6 +99,22 @@ class StepHistoryTest {
     }
 
     @Test
+    fun aReadMadeWhileTheRequestIsOpenTakesItsAnswerWhenItStartsAfterItCloses() = test {
+        read()
+        advanceUntilIdle()
+        // The person refuses, and the second read comes in before the
+        // request's coroutine has taken the answer, so the request is still
+        // open. That read's coroutine starts after the request closes: what
+        // it takes is decided as the call comes in, not as it starts.
+        host.answer(granted = false)
+        read()
+        advanceUntilIdle()
+
+        assertEquals(listOf(DENIED, DENIED), errors())
+        assertEquals(1, host.requests.size)
+    }
+
+    @Test
     fun aReadMadeAfterARequestClosesAsksAgain() = test {
         read()
         advanceUntilIdle()

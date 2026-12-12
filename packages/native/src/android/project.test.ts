@@ -1009,12 +1009,11 @@ describe('androidGenerator', () => {
     expect(pedometer).toContain('history.read(start, end, host)');
     expect(pedometer).not.toContain('The step counter keeps no history');
     expect(pedometer).not.toMatch(/^\s*\/\/ angular-lynx:no-step-history$/m);
-    const withHistory = readFileSync(activity, 'utf8');
-    expect(withHistory).toContain('override fun requestHealthPermissions(');
-    // Android's prompt waits for Health Connect's screen, as that screen
-    // waits for Android's prompt.
-    expect(withHistory).toMatch(
-      /fun requestPermissions\([^]*?if \(healthPermissionsAnswered != null\) return false[^]*?permissionPrompt\.launch/,
+    // The activity lends PermissionRequests Health Connect's screen, which
+    // then shows it one request at a time with Android's prompt (the
+    // shell's PermissionRequestsTest).
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'healthPrompt = { names -> healthPermissionPrompt.launch(names) }',
     );
     expect(readFileSync(buildFile, 'utf8')).toContain(
       'androidx.health.connect:connect-client:',

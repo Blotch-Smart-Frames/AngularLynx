@@ -343,7 +343,7 @@ master, which has each merged PR's skill update: PRs update the skill themselves
 doesn't. It opens a PR in each repository whose copy changed, without asking.
 
 Run it while publish.yml runs. If a PR that changes the skill merges after that, refresh again
-before you report, onto the same PRs.
+before you report, in the worktrees the first refresh left, onto the same PRs.
 
 ## 11. Report
 

@@ -188,9 +188,12 @@ export class LynxPushNotifications {
   /**
    * The pushes that arrive while the app is running, as Angular's
    * `SwPush.messages` emits a web push's: on iOS while it's in front, and
-   * on Android while its process runs, in the background too for a push
-   * with data alone. One with a title shows as a notification as well. A
-   * push that came while nothing was subscribed isn't kept.
+   * on Android, one with a notification while the app is in front, and one
+   * with data alone while its process runs. Android shows a push with a
+   * notification that comes while the app is in the background itself,
+   * without handing it to the app: only its tap reaches {@link taps}. One
+   * that shows does so in front too. A push that came while nothing was
+   * subscribed isn't kept.
    *
    * It never errors, and completes when the app is destroyed. Subscribe
    * with `takeUntilDestroyed()`.

@@ -197,7 +197,7 @@ readonly messages: Observable<PushMessage>;
 Emits each push that arrives while the app is running, as Angular's [`SwPush.messages`](https://angular.dev/api/service-worker/SwPush#messages) does on the web:
 
 - **iOS:** while the app is in front. The push also shows as a notification there.
-- **Android:** while the app's process runs. A push with a title also shows as one of the app's notifications.
+- **Android:** a push with a `notification` object while the app is in front, where it also shows as one of the app's notifications. With the app in the background, Android shows it itself, and `messages` doesn't emit it: only its tap reaches the app, through `taps`. A push with `data` alone reaches `messages` while the app's process runs, in front or not.
 - **A push that came while nothing was subscribed isn't kept.** It never errors, and completes when the app is destroyed. Subscribe with `takeUntilDestroyed()`.
 
 ### `LynxPushNotifications.taps`

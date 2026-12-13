@@ -56,6 +56,20 @@ class PurchaseSheetTest {
     }
 
     @Test
+    fun anUpdateAboutAnotherProductLeavesThePurchaseHoldingIt() {
+        val sheet = PurchaseSheet<String>()
+        val pro = sheet.take("pro", "pro")!!
+        sheet.launched(pro)
+
+        // A pending purchase of coins goes through while pro's sheet is open.
+        assertNull(sheet.settle(sheet.launches) { it == "coins" })
+        assertNull(sheet.take("gems", "gems"))
+
+        // Play's answer for pro.
+        assertSame(pro, sheet.settle(sheet.launches) { it == "pro" })
+    }
+
+    @Test
     fun anUpdateAfterTheSheetLaunchedFreesIt() {
         val sheet = PurchaseSheet<String>()
         sheet.launched(sheet.take("coins", "first")!!)

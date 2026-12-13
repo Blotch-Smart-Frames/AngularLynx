@@ -361,12 +361,16 @@ class PurchasesModule : LynxContextModule {
     /** What Play hands the listener: the open purchase's answer, or one made outside it. */
     private fun purchasesUpdated(launches: Int, result: BillingResult, purchases: List<Purchase>?) {
         main.post {
-            // Only if the sheet had opened when Play called: Play also reports
-            // purchases made outside the app, such as a promo code redeemed in
-            // the Play Store, and one that arrives while a purchase is still
-            // connecting or reading its product isn't that purchase's answer.
-            val open = sheet.settle(launches)
+            // Only if the sheet had opened when Play called, and the update is
+            // about its product: Play also reports purchases made outside the
+            // app, such as a promo code redeemed in the Play Store, or a
+            // pending purchase of another product that went through. Neither
+            // is that purchase's answer.
             val bought = purchases.orEmpty()
+            val open = sheet.settle(launches) { productId ->
+                result.responseCode != BillingResponseCode.OK || bought.isEmpty() ||
+                    bought.any { productId in it.products }
+            }
             client?.let { client -> for (purchase in bought) acknowledge(client, purchase) }
             if (bought.isNotEmpty()) tell()
             if (open == null || destroyed) return@post
@@ -580,11 +584,11 @@ internal class PurchaseSheet<C> {
     /**
      * The purchase an update from Play answers, which frees the sheet: the one
      * holding it, if its sheet had launched by the time Play sent the update,
-     * when [launches] was `launches`. Null for an update sent before then,
-     * which leaves the purchase holding it.
+     * when [launches] was `launches`, and the update `answers` its product.
+     * Null for any other update, which leaves the purchase holding it.
      */
-    fun settle(launches: Int): Open<C>? {
-        val purchase = open?.takeIf { it.launch in 1..launches } ?: return null
+    fun settle(launches: Int, answers: (productId: String) -> Boolean = { true }): Open<C>? {
+        val purchase = open?.takeIf { it.launch in 1..launches && answers(it.productId) } ?: return null
         open = null
         return purchase
     }

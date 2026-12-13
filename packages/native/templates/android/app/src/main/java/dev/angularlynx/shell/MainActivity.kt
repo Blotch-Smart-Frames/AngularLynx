@@ -622,6 +622,13 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // angular-lynx:store-review
             registerModule(StoreReviewModule.NAME, StoreReviewModule::class.java, this@MainActivity)
             // /angular-lynx:store-review
+            // angular-lynx:google-sign-in
+            // Sign in with Google behind LynxGoogleSignIn
+            // (GoogleSignInModule.kt), whose account chooser opens over this
+            // activity. An app whose angular.json doesn't set googleSignIn is
+            // built without the module, these lines and Credential Manager.
+            registerModule(GoogleSignInModule.NAME, GoogleSignInModule::class.java, this@MainActivity)
+            // /angular-lynx:google-sign-in
             // angular-lynx:in-app-purchases
             // Google Play's billing behind LynxPurchases (PurchasesModule.kt),
             // whose purchase sheet opens over this activity. An app whose

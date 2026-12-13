@@ -1,0 +1,251 @@
+# LynxGoogleSignIn
+
+Signs the person in with Google natively, and gives you the ID token your server, Firebase Authentication or Supabase checks. `import { LynxGoogleSignIn, GoogleSignInError } from '@blotch/angular-lynx';`
+
+- **Android:** Google's account chooser, through Android's **Credential Manager**. One tap picks an account.
+- **iOS:** Google's own **GoogleSignIn SDK**, which opens Google's sign-in page in a sheet over the app.
+
+## Turn it on
+
+Add `googleSignIn` to the `build` target's options in angular.json, with your Google Cloud project's **OAuth client IDs** ([set them up](#set-up-google-cloud) first):
+
+```json title="angular.json"
+"options": {
+  "appId": "com.example.myapp",
+  "googleSignIn": {
+    "webClientId": "1234-web.apps.googleusercontent.com",
+    "iosClientId": "1234-ios.apps.googleusercontent.com"
+  }
+}
+```
+
+| Option        | Needed for       | What it is                                                                                                         |
+| ------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `webClientId` | Both platforms   | Your **Web application** client. Google issues the ID token for it on both platforms, so your server checks one ID |
+| `iosClientId` | Building for iOS | Your **iOS** client, made for the app's bundle ID (`appId`)                                                        |
+
+What it adds:
+
+- **iOS:** Google's GoogleSignIn SDK, as a Swift package Xcode fetches when it builds. Info.plist gets the clients, and the iOS client's reversed ID as a URL scheme, which Google's page returns to the app with.
+- **Android:** Credential Manager (`androidx.credentials`) and Google's ID library, with the web client's ID.
+
+Without it, the native code and Google's libraries are left out. `isAvailable()` resolves `false`, and `signIn()` rejects with `unsupported`.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
+
+## Usage
+
+```typescript
+import { Component, inject, signal } from '@angular/core';
+import {
+  GoogleSignInError,
+  LYNX_ELEMENTS,
+  LynxGoogleSignIn,
+} from '@blotch/angular-lynx';
+import { Auth } from './auth';
+
+@Component({
+  selector: 'app-sign-in',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    @if (googleAvailable()) {
+      <view
+        class="h-12 flex-row items-center justify-center rounded-lg border border-border bg-card"
+        [accessibility-element]="true"
+        accessibility-traits="button"
+        (bindtap)="signInWithGoogle()"
+      >
+        <text class="text-base">Sign in with Google</text>
+      </view>
+    }
+  `,
+})
+export class SignIn {
+  readonly #googleSignIn = inject(LynxGoogleSignIn);
+  readonly #auth = inject(Auth);
+  readonly googleAvailable = signal(false);
+
+  constructor() {
+    void this.#googleSignIn
+      .isAvailable()
+      .then((available) => this.googleAvailable.set(available));
+  }
+
+  async signInWithGoogle() {
+    try {
+      const { idToken } = await this.#googleSignIn.signIn();
+      // The server verifies the token and keys the account on its sub.
+      await this.#auth.signInWithGoogle(idToken);
+    } catch (error) {
+      if (error instanceof GoogleSignInError && error.code === 'canceled') {
+        return;
+      }
+      throw error;
+    }
+  }
+}
+```
+
+`Auth` stands for the app's own service, which sends the token to your server.
+
+**Use [`isAvailable()`](#isavailable) to choose a sign-in.** Where it's `false`, sign in with Google's web flow through [`LynxWebAuthSession`](/guide/web-sign-in) instead.
+
+**Follow Google's [branding guidelines](https://developers.google.com/identity/branding-guidelines)** for the button: the "G" logo, Google's wording ("Sign in with Google", "Continue with Google") and its colors.
+
+**On iOS, offer Sign in with Apple beside it.** App Store guideline 4.8 asks an app with a third-party login such as Google to also offer one that keeps the person's data private. [`LynxAppleSignIn`](/api/angular-lynx/accounts/apple-sign-in#when-app-review-asks-for-it) is the usual way.
+
+### Sign out
+
+```typescript
+await googleSignIn.signOut();
+await auth.signOut();
+```
+
+`signOut()` forgets the account on the phone, so the next sign-in asks which account to use. End your app's own session too: `signOut()` doesn't.
+
+### Check the token on your server
+
+The app can't trust what it gets back by itself. Send `idToken` to your server, which verifies it, a JWT, against Google's public keys. Google's client libraries do it in one call ([Authenticate with a backend server](https://developers.google.com/identity/sign-in/ios/backend-auth)). The server checks that:
+
+- its `aud` is your `webClientId`
+- its `iss` is `accounts.google.com` or `https://accounts.google.com`
+- it hasn't expired (`exp`)
+- its `nonce` is the hash of yours, if you sent one
+
+The token's `sub` is the account's ID. Key the account on it, never on a `user` or email the app sends alongside, which anyone can change.
+
+**Firebase Authentication and Supabase do this for you.** Pass them the token:
+
+- **Firebase:** `signInWithCredential(auth, GoogleAuthProvider.credential(idToken))`. Use the Firebase project's own web client as `webClientId`: Firebase makes one, named "Web client (auto created by Google Service)".
+- **Supabase:** `supabase.auth.signInWithIdToken({ provider: 'google', token: idToken })`, with the raw nonce if you sent one. Add `webClientId` to the Google provider's client IDs.
+
+### Use a nonce
+
+A **nonce** ties the ID token to one sign-in, so a token someone copies can't be replayed:
+
+1. Make a random string.
+2. Pass its SHA-256 as `nonce`: `signIn({ nonce })`.
+3. Send the string itself to the server, which checks that the token's `nonce` claim is the string's hash.
+
+## Set up Google Cloud
+
+Google signs a person in only for an app it knows. You make its **OAuth clients** once, in one [Google Cloud](https://console.cloud.google.com/) project. A Firebase project is a Google Cloud project, so use that one if you have it.
+
+1. **Open Google Auth Platform** (APIs & Services > OAuth consent screen) and fill in the **branding**: the app's name, a support email and its logo. People see them on Google's page.
+2. **Make a Web application client** under **Clients**. No redirect URIs or origins are needed. Its client ID is `webClientId`.
+3. **Make an iOS client** with the app's bundle ID (`appId`). Its client ID is `iosClientId`.
+4. **Make an Android client** with the app's package name (`appId`) and the **SHA-1** of the certificate that signs the app. The app never names this client: Google finds it by the package and the certificate, and refuses to sign in without it.
+
+**Make an Android client for every certificate.** A debug build, an upload-key build and the Play Store's build are each signed by a different one:
+
+| Build                                                                       | Where its SHA-1 is                                                                               |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Debug (`ng serve --platform android`, or a build without `android.signing`) | `keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android` |
+| Signed with your upload key                                                 | `keytool -list -v -keystore <your keystore> -alias <your alias>`                                 |
+| From Google Play                                                            | Play Console > your app > Test and release > App integrity > **App signing key certificate**     |
+
+**Publish the consent screen before you ship.** While it's in **Testing**, only the test users you list can sign in.
+
+## Platforms
+
+| Platform                                       | `signIn()`                                                                                                                         |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Android, with `googleSignIn`                   | Google's account chooser (Credential Manager), over the app                                                                        |
+| iOS, with `googleSignIn`                       | iOS asks whether the app may use accounts.google.com to sign in, then Google's page opens in a sheet                               |
+| Either, without `googleSignIn`                 | Rejects with `unsupported`                                                                                                         |
+| [Web preview](/guide/glossary#web-preview)     | Rejects with `unsupported`                                                                                                         |
+| Unit tests with the testing library            | What [`setGoogleSignInResult()`](/api/testing-library/fakes/accounts#setgooglesigninresult) says, and `canceled` until a spec says |
+| [Lynx Explorer](/guide/glossary#lynx-explorer) | Rejects with `unsupported`                                                                                                         |
+
+On an Android phone with no Google account, the chooser offers to add one. On an Android phone without Google Play services, `signIn()` rejects with `failed`.
+
+## API
+
+### `LynxGoogleSignIn`
+
+```typescript
+@Injectable({ providedIn: 'root' })
+class LynxGoogleSignIn {
+  isAvailable(): Promise<boolean>;
+  signIn(options?: GoogleSignInOptions): Promise<GoogleSignInResult>;
+  signOut(): Promise<void>;
+}
+```
+
+### `isAvailable()`
+
+Resolves `true` where `signIn()` signs in natively: an app built with `googleSignIn`. `false` everywhere else. It never rejects.
+
+### `signIn()`
+
+Shows Google's account chooser or page, and resolves with the account once the person signs in. Rejects with a [`GoogleSignInError`](#googlesigninerror).
+
+```typescript
+type GoogleSignInOptions = {
+  /** Put in the ID token's `nonce` claim as given. */
+  nonce?: string;
+};
+
+type GoogleSignInResult = {
+  /** The Google account's ID: the same on every sign-in and device, and the token's `sub`. */
+  user: string;
+  /** A JWT signed by Google, for your server to verify. Its `aud` is `webClientId`. */
+  idToken: string;
+  email: string;
+  /** The account's full name, when it has one. */
+  name?: string;
+  givenName?: string;
+  familyName?: string;
+  /** The account's profile photo, when it has one. */
+  photoUrl?: string;
+};
+```
+
+**Key the account on `user`, not the email,** which the person can change. Your server reads it from the verified token's `sub`.
+
+### `signOut()`
+
+Forgets the signed-in account on the phone. It doesn't end your app's session, or revoke its access, which the person does in their Google Account. Rejects with a `GoogleSignInError`: `unsupported` where `signIn()` would.
+
+### `GoogleSignInError`
+
+```typescript
+class GoogleSignInError extends Error {
+  readonly code: 'canceled' | 'unsupported' | 'failed';
+}
+```
+
+| `code`        | Why                                                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `canceled`    | The person closed Google's chooser or page, or answered Cancel to iOS's question                                                                 |
+| `unsupported` | The host has no native sign-in: the web preview, Lynx Explorer, or an app built without `googleSignIn`                                           |
+| `failed`      | Google couldn't sign the person in (a client it doesn't know, no Google Play services, no network), a sign-in was already open, or no token came |
+
+A `failed` error's message says why. On Android, a client Google doesn't know (a missing Android client, or one without this build's SHA-1) shows as `failed` with Credential Manager's error. On iOS, Google's page says so, and closing it shows as `canceled`.
+
+## Testing
+
+The testing library has a fake of the native module. Until a spec says how the person signs in, they close the chooser, and `signIn()` rejects with `canceled`:
+
+```typescript
+import {
+  fireEvent,
+  render,
+  screen,
+  setGoogleSignInResult,
+  waitForUpdate,
+} from '@blotch/angular-lynx-testing-library';
+
+setGoogleSignInResult({ email: 'ada@example.com', name: 'Ada Lovelace' });
+await render(SignIn);
+fireEvent.tap(screen.getByText('Sign in with Google'));
+await waitForUpdate();
+```
+
+See [`setGoogleSignInResult()`](/api/testing-library/fakes/accounts#setgooglesigninresult) for the rest: failing a sign-in, taking the native sign-in away, and checking the person signed out.
+
+## Related
+
+- [`LynxAppleSignIn`](/api/angular-lynx/accounts/apple-sign-in): Sign in with Apple, which iOS apps offer beside Google
+- [Sign in with a web page](/guide/web-sign-in): Google's web flow, where there's no native sign-in
+- [Turn on device features](/guide/native-apps/device-features): `googleSignIn` and the other opt-in settings

@@ -1,0 +1,31 @@
+# Layer 6, the app's own iOS build only: LynxGoogleSignIn starts Google's
+# sign-in through Google's GoogleSignIn SDK (issue #934). The harness sets
+# angular.json's googleSignIn with made-up clients, so the iOS shell has the
+# module, the SDK as a Swift package, and the clients and the reversed
+# client ID's URL scheme in Info.plist: without the scheme the SDK refuses to
+# start. iOS first asks whether the app may use accounts.google.com to sign
+# in, and Cancel there ends the sign-in, which the storage page's "Google"
+# line shows as canceled (held). Android isn't checked here: what Credential
+# Manager answers with made-up clients depends on the emulator's Google Play
+# services (the API 34 image's refuses Sign in with Google's option, which
+# the app reads as failed), not on the app.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open storage
+- extendedWaitUntil:
+    visible: 'Google: native'
+    timeout: 15000
+- tapOn: 'Google: native'
+- extendedWaitUntil:
+    visible: 'Google: never shown'
+    timeout: 3000
+    optional: true
+- takeScreenshot: google-sign-in-alert
+- tapOn:
+    text: Cancel
+    optional: true
+- extendedWaitUntil:
+    visible: 'Google: canceled \(held\)'
+    timeout: 20000
+- takeScreenshot: google-sign-in

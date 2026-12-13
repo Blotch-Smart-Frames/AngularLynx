@@ -174,6 +174,7 @@ export const scaffoldApp = async (
   addStoreReview(appDir);
   addCalendar(appDir);
   addSignInWithApple(appDir);
+  addGoogleSignIn(appDir);
   addShareTarget(appDir);
   addTracking(appDir);
   addNfc(appDir);
@@ -1771,6 +1772,38 @@ const addSignInWithApple = (appDir: string) => {
     "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addSignInWithApple() in packages/e2e/src/scaffold.ts.",
   );
   options['signInWithApple'] = true;
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Turns on angular.json's `googleSignIn`, so the native builds keep the
+ * Google sign-in module, with Google's SDK as a Swift package on iOS and
+ * Credential Manager on Android (#934): only a build shows that the SDK
+ * resolves, compiles and links, and that the app it makes starts Google's
+ * sign-in rather than ending on a missing URL scheme. The clients are made
+ * up: Google refuses them, so nobody signs in. native/google-sign-in.yaml
+ * starts the sign-in. compile-features.ts builds the shells without it, as
+ * most apps get them.
+ */
+const addGoogleSignIn = (appDir: string) => {
+  step('Layer 2: offer Sign in with Google, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addGoogleSignIn() in packages/e2e/src/scaffold.ts.",
+  );
+  options['googleSignIn'] = {
+    webClientId: '000000000000-e2e-web.apps.googleusercontent.com',
+    iosClientId: '000000000000-e2e-ios.apps.googleusercontent.com',
+  };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 

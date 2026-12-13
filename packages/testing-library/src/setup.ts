@@ -47,6 +47,7 @@ import {
   answerAppleSignInButtonOnMainThread,
   installAppleSignInModule,
 } from './apple-sign-in.js';
+import { installGoogleSignInModule } from './google-sign-in.js';
 import { installTrackingModule } from './tracking.js';
 import { installWifiModule } from './wifi.js';
 import { installGeolocationModule } from './geolocation.js';
@@ -192,6 +193,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxAppleSignIn's sign-ins, which setAppleSignInResult() and the other
   // setters in apple-sign-in.ts steer.
   installAppleSignInModule(threadGlobals);
+  // LynxGoogleSignIn's sign-ins, which setGoogleSignInResult() and the
+  // other setters in google-sign-in.ts steer.
+  installGoogleSignInModule(threadGlobals);
   // LynxPhotoLibrary saves into the library savedPhotos() lists, with the
   // permission setPhotoLibraryPermission() sets (see photo-library.ts).
   installPhotoLibraryModule(threadGlobals);

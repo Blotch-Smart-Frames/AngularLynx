@@ -1,6 +1,6 @@
 # Sign-in, purchase, review and tracking fakes
 
-Sign in with Apple, sell from a fake store, count rating requests, or answer the tracking prompt in a unit test. `import { setAppleSignInResult, addProduct, reviewRequests, setTrackingStatus } from '@blotch/angular-lynx-testing-library';`
+Sign in with Apple or Google, sell from a fake store, count rating requests, or answer the tracking prompt in a unit test. `import { setAppleSignInResult, setGoogleSignInResult, addProduct, reviewRequests, setTrackingStatus } from '@blotch/angular-lynx-testing-library';`
 
 ## Sign in with Apple
 
@@ -73,6 +73,72 @@ function appleSignInRequests(): readonly AppleSignInRequest[];
 ```
 
 Lists the sign-ins the app opened, with the `scopes`, `nonce` and `state` each asked for.
+
+## Sign in with Google
+
+Fakes [`LynxGoogleSignIn`](/api/angular-lynx/accounts/google-sign-in)'s native module.
+
+- **Each test starts** with the native sign-in there, no sign-ins and nobody signed in.
+- **Until a spec answers**, the person closes the chooser, and `signIn()` rejects with `canceled`.
+- **The answer reaches the app through the [background thread](/guide/glossary#background-thread)**, as on a phone. Wait for it with `waitForUpdate()`.
+
+```typescript
+setGoogleSignInResult({ email: 'ada@example.com', name: 'Ada Lovelace' });
+await render(SignIn);
+
+fireEvent.tap(screen.getByText('Sign in with Google'));
+await waitForUpdate();
+
+expect(screen.getByText('Signed in as Ada Lovelace')).toBeInTheDocument();
+expect(isSignedInWithGoogle()).toBe(true);
+```
+
+### `setGoogleSignInResult()`
+
+```typescript
+function setGoogleSignInResult(result?: FakeGoogleSignInResult): void;
+```
+
+Has the person sign in from now on in this test: `signIn()` resolves with `result`.
+
+- **What's left out takes a test value.** `user` is `test-google-user`, `idToken` is `test-id-token` and `email` is `test@example.com`.
+- **`name`, `givenName`, `familyName` and `photoUrl`** come back only when given, as for an account without them.
+- **The person is signed in** afterwards, until the app calls `signOut()`.
+
+### `setGoogleSignInError()`
+
+```typescript
+function setGoogleSignInError(
+  code: 'canceled' | 'failed',
+  message?: string,
+): void;
+```
+
+Has the next sign-ins reject with `code`.
+
+### `setGoogleSignInAvailable()`
+
+```typescript
+function setGoogleSignInAvailable(available: boolean): void;
+```
+
+`false` takes the native sign-in away, as in an app without `googleSignIn`: `isAvailable()` resolves `false`, and `signIn()` and `signOut()` reject with `unsupported`.
+
+### `googleSignInRequests()`
+
+```typescript
+function googleSignInRequests(): readonly GoogleSignInRequest[];
+```
+
+Lists the sign-ins the app opened, with the `nonce` each asked for.
+
+### `isSignedInWithGoogle()`
+
+```typescript
+function isSignedInWithGoogle(): boolean;
+```
+
+`true` after a sign-in that resolved, until the app calls `signOut()`.
 
 ## Purchases
 

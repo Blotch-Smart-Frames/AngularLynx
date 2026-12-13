@@ -48,7 +48,9 @@ import {
  * `shareTarget`, which leaves the share target module out of both shells,
  * with the iOS Share Extension and its App Group (#936), and without
  * `inAppPurchases`, which leaves the purchases module out of both shells,
- * with Android's Play Billing Library (#933), and without
+ * with Android's Play Billing Library (#933), and without `googleSignIn`,
+ * which leaves the Google sign-in module out of both shells, with Google's
+ * Swift package and Android's Credential Manager (#934), and without
  * `backgroundAudio`, which leaves Android's playback service and iOS's audio
  * background mode out (#928), and without `backgroundRecording`, which goes
  * with the microphone and leaves Android's recording service out (#1038).
@@ -249,6 +251,16 @@ const STORE_REVIEW_PROBES: Record<Platform, string> = {
 const PURCHASES_PROBES: Record<Platform, string> = {
   ios: 'App/PurchasesModule.swift',
   android: 'app/src/main/java/dev/angularlynx/shell/PurchasesModule.kt',
+};
+
+/**
+ * The Google sign-in module, which the variants build without for the same
+ * reason (issue #934): on iOS, Google's Swift package goes too, and on
+ * Android Credential Manager and MainActivity's registration.
+ */
+const GOOGLE_SIGN_IN_PROBES: Record<Platform, string> = {
+  ios: 'App/GoogleSignInModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/GoogleSignInModule.kt',
 };
 
 /**
@@ -545,6 +557,7 @@ export const compileFeatureVariants = async ({
             // As do pushes.
             pushNotifications: false,
             inAppPurchases: false,
+            googleSignIn: false,
             permissions: Object.fromEntries(
               Object.entries(appPermissions).filter(
                 ([permission]) =>
@@ -663,6 +676,26 @@ export const compileFeatureVariants = async ({
         if (purchasesLeft) {
           failures.push(
             `${name}: the generated project still has ${PURCHASES_PROBES[platform]}, Play's Billing Library or a StoreKit configuration, though the variant builds without inAppPurchases.`,
+          );
+        }
+        // The module, and Google's Swift package on iOS or Credential
+        // Manager on Android.
+        const googleSignInLeft =
+          existsSync(path.join(projectDir, GOOGLE_SIGN_IN_PROBES[platform])) ||
+          readFileSync(
+            path.join(
+              projectDir,
+              platform === 'ios'
+                ? 'App.xcodeproj/project.pbxproj'
+                : 'app/build.gradle.kts',
+            ),
+            'utf8',
+          ).includes(
+            platform === 'ios' ? 'GoogleSignIn' : 'androidx.credentials',
+          );
+        if (googleSignInLeft) {
+          failures.push(
+            `${name}: the generated project still has ${GOOGLE_SIGN_IN_PROBES[platform]}, Google's Swift package or Credential Manager, though the variant builds without googleSignIn.`,
           );
         }
         if (existsSync(path.join(projectDir, TRACKING_PROBES[platform]))) {

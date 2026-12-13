@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  angular.json's googleSignIn.webClientId, the web OAuth client that
+  GoogleSignInModule asks Credential Manager for an ID token for. The
+  generator writes it here, and leaves this file out of an app without
+  googleSignIn, with the module.
+-->
+<resources>
+    <string name="google_sign_in_web_client_id" translatable="false">angular-lynx-template.apps.googleusercontent.com</string>
+</resources>

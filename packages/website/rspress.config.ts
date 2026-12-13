@@ -542,6 +542,10 @@ export default defineConfig({
               link: '/api/angular-lynx/accounts/apple-sign-in',
             },
             {
+              text: 'LynxGoogleSignIn',
+              link: '/api/angular-lynx/accounts/google-sign-in',
+            },
+            {
               text: 'LynxPurchases',
               link: '/api/angular-lynx/accounts/purchases',
             },

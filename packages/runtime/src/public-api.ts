@@ -443,6 +443,12 @@ export type {
   PickContactOptions,
 } from './lib/contacts';
 export { AppleSignInError, LynxAppleSignIn } from './lib/apple-sign-in';
+export { GoogleSignInError, LynxGoogleSignIn } from './lib/google-sign-in';
+export type {
+  GoogleSignInErrorCode,
+  GoogleSignInOptions,
+  GoogleSignInResult,
+} from './lib/google-sign-in';
 export { LynxNfc, NfcError } from './lib/nfc';
 // The NDEF codec LynxNfc uses, for the testing library's fake NFC module,
 // which reads what the app writes and builds the tags a spec taps.

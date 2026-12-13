@@ -51,3 +51,14 @@ export const LYNX_APP_PROVIDERS: StaticProvider[] = [
   { provide: ɵINJECTOR_SCOPE, useValue: 'root' },
   { provide: ErrorHandler, useFactory: () => new ErrorHandler() },
 ];
+
+/**
+ * Providers that an on-demand part of the runtime adds to the next
+ * bootstrap's, between LYNX_APP_PROVIDERS and the app's own, where
+ * `bootstrapApplication()` has them on the web: `ɵenableDomRenderer()`'s
+ * DOM and key event plugins, which it adds where a module names one of the
+ * DOM renderer's names, so an app that never does doesn't load them. The
+ * build calls it at the top of that module, which runs before the app
+ * bootstraps when `main.ts` imports it.
+ */
+export const LYNX_ON_DEMAND_APP_PROVIDERS: StaticProvider[] = [];

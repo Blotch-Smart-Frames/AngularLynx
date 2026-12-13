@@ -1,8 +1,10 @@
 import {
   DOCUMENT,
   inject,
+  type InjectionToken,
   NgZone,
   type Provider,
+  type StaticProvider,
   type Type,
   ɵɵdefineInjectable,
 } from '@angular/core';
@@ -14,21 +16,41 @@ import {
   ɵKeyEventsPlugin,
   ɵSharedStylesHost,
 } from '@angular/platform-browser';
+import { LYNX_ON_DEMAND_APP_PROVIDERS } from '../bootstrap-providers';
 import { LynxRendererFactory2 } from './lynx-renderer-factory2';
 
 /**
  * Makes `token` a root service, made by `factory`, where the app provides it
- * no other way. Angular looks a class's `ɵprov` up when no injector has a
- * provider for it, so this reaches every injector, a lazy route's too, at
- * whatever time the module that asks for it loads: a provider list given at
- * bootstrap would miss a library a lazy route brings.
+ * no other way. Angular looks a class's or a token's `ɵprov` up when no
+ * injector has a provider for it, so this reaches every injector, a lazy
+ * route's too, at whatever time the module that asks for it loads: a
+ * provider list given at bootstrap would miss a library a lazy route brings.
  */
-const provideInRoot = <T>(token: Type<T>, factory: () => T): void => {
+const provideInRoot = <T>(
+  token: Type<T> | InjectionToken<T>,
+  factory: () => T,
+): void => {
   (token as unknown as { ɵprov: unknown }).ɵprov = ɵɵdefineInjectable({
     token,
     providedIn: 'root',
     factory,
   });
+};
+
+/** `bootstrapApplication()`'s DOM event plugin provider. */
+const DOM_EVENTS_PLUGIN: StaticProvider = {
+  provide: EVENT_MANAGER_PLUGINS,
+  useClass: ɵDomEventsPlugin,
+  deps: [DOCUMENT],
+  multi: true,
+};
+
+/** `bootstrapApplication()`'s key event plugin provider. */
+const KEY_EVENTS_PLUGIN: StaticProvider = {
+  provide: EVENT_MANAGER_PLUGINS,
+  useClass: ɵKeyEventsPlugin,
+  deps: [DOCUMENT],
+  multi: true,
 };
 
 /**
@@ -45,9 +67,14 @@ const provideInRoot = <T>(token: Type<T>, factory: () => T): void => {
  *   as angular-three's `provideNgtRenderer()` does, and on Lynx the renderer
  *   to wrap is Lynx's, so its three.js elements sit among Lynx's. So is it
  *   for `provideAnimations()`, which wraps it the same way.
- * - `EventManager` has the plugins `bootstrapApplication()` gave it (DOM
- *   events and key events), then the app's own `EVENT_MANAGER_PLUGINS`.
- *   Lynx's renderer listens without it, so only code that injects it uses it.
+ * - `EVENT_MANAGER_PLUGINS` lists the DOM and key event plugins, then the
+ *   app's own, as `bootstrapApplication()`'s providers do on the web: this
+ *   adds the two to the next bootstrap's providers, ahead of the app's
+ *   (LYNX_ON_DEMAND_APP_PROVIDERS). Where it runs after the app bootstraps,
+ *   in a module a lazy route loads, the token's root default lists the two,
+ *   so injecting it doesn't throw there either.
+ * - `EventManager` has those plugins. Lynx's renderer listens without it, so
+ *   only code that injects it uses it.
  * - `ɵSharedStylesHost` is made as Angular makes it.
  */
 export const ɵenableDomRenderer = (): void => {
@@ -55,17 +82,17 @@ export const ɵenableDomRenderer = (): void => {
     ɵDomRendererFactory2,
     () => inject(LynxRendererFactory2) as unknown as ɵDomRendererFactory2,
   );
-  provideInRoot(EventManager, () => {
+  if (!LYNX_ON_DEMAND_APP_PROVIDERS.includes(DOM_EVENTS_PLUGIN)) {
+    LYNX_ON_DEMAND_APP_PROVIDERS.push(DOM_EVENTS_PLUGIN, KEY_EVENTS_PLUGIN);
+  }
+  provideInRoot(EVENT_MANAGER_PLUGINS, () => {
     const document = inject(DOCUMENT);
-    return new EventManager(
-      [
-        new ɵDomEventsPlugin(document),
-        new ɵKeyEventsPlugin(document),
-        ...(inject(EVENT_MANAGER_PLUGINS, { optional: true }) ?? []),
-      ],
-      inject(NgZone),
-    );
+    return [new ɵDomEventsPlugin(document), new ɵKeyEventsPlugin(document)];
   });
+  provideInRoot(
+    EventManager,
+    () => new EventManager(inject(EVENT_MANAGER_PLUGINS), inject(NgZone)),
+  );
   provideInRoot(ɵSharedStylesHost, () =>
     (ɵSharedStylesHost as unknown as { ɵfac: () => ɵSharedStylesHost }).ɵfac(),
   );

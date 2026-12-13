@@ -30,6 +30,7 @@ import { carryOverLocation } from './router/lynx-location-strategy';
 import { hideSplashScreenUnlessProvided } from './splash-screen/splash-screen';
 import {
   LYNX_APP_PROVIDERS,
+  LYNX_ON_DEMAND_APP_PROVIDERS,
   LYNX_PLATFORM_PROVIDERS,
 } from './bootstrap-providers';
 
@@ -132,7 +133,11 @@ const bootstrapOnMainThread = async (
   // resources step is left out: apps are compiled ahead of time.
   const appRef = await ɵinternalCreateApplication({
     rootComponent,
-    appProviders: [...LYNX_APP_PROVIDERS, ...(options?.providers ?? [])],
+    appProviders: [
+      ...LYNX_APP_PROVIDERS,
+      ...LYNX_ON_DEMAND_APP_PROVIDERS,
+      ...(options?.providers ?? []),
+    ],
     platformProviders: LYNX_PLATFORM_PROVIDERS,
   });
   // Signal that the initial render is done. This is the point where control

@@ -550,6 +550,39 @@ describe('prepareProject', () => {
     expect(prepare('ios', options).regenerated).toBe(false);
   });
 
+  it("regenerates Android's project when google-services.json's content changes, and not iOS's", () => {
+    const firebase = (projectId: string) =>
+      writeFileSync(
+        path.join(root, 'google-services.json'),
+        JSON.stringify({
+          project_info: { project_number: '42', project_id: projectId },
+          client: [
+            {
+              client_info: {
+                mobilesdk_app_id: '1:42:android:abc',
+                android_client_info: { package_name: 'com.example.myapp' },
+              },
+              api_key: [{ current_key: 'AIza-key' }],
+            },
+          ],
+        }),
+      );
+    const options = {
+      appId: 'com.example.myapp',
+      permissions: { notifications: 'Tells you when a message arrives' },
+      pushNotifications: true,
+    };
+    firebase('chat');
+    expect(prepare('android', options).regenerated).toBe(true);
+    expect(prepare('ios', options).regenerated).toBe(true);
+    expect(prepare('android', options).regenerated).toBe(false);
+
+    // A new download of the file, which only Android reads.
+    firebase('chat-prod');
+    expect(prepare('android', options).regenerated).toBe(true);
+    expect(prepare('ios', options).regenerated).toBe(false);
+  });
+
   describe('native plugins', () => {
     const writePlugin = (swift = 'final class GreeterModule {}') => {
       const plugin = path.join(root, 'native/greeter');

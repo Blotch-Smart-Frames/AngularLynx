@@ -36,6 +36,7 @@ import { installCalendarModule } from './calendar.js';
 import { installContactsModule } from './contacts.js';
 import { installNfcModule } from './nfc.js';
 import { installNotificationsModule } from './notifications.js';
+import { installPushModule } from './push-notifications.js';
 import { installPhotoLibraryModule } from './photo-library.js';
 import { installLinkingModule } from './linking.js';
 import { installShortcutsModule } from './shortcuts.js';
@@ -163,6 +164,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxNotifications' notifications, which pendingNotifications() lists and
   // tapNotification() taps (see notifications.ts).
   installNotificationsModule(threadGlobals);
+  // LynxPushNotifications' token and pushes, which setPushToken() sets and
+  // receivePush() and tapPush() send (see push-notifications.ts).
+  installPushModule(threadGlobals);
   // LynxNfc's sessions, which tapNfcTag() brings tags to and nfcWrites()
   // lists the writes of (see nfc.ts).
   installNfcModule(threadGlobals);

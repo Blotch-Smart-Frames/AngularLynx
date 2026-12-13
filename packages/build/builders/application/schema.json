@@ -402,6 +402,41 @@
         }
       }
     },
+    "pushNotifications": {
+      "description": "Turns on LynxPushNotifications, which registers for push notifications and hears them arrive and tapped: Apple's Push Notification service (APNs) on iOS, and Firebase Cloud Messaging on Android. true for the defaults, or an object that sets each platform. Needs permissions.notifications. On iOS it adds the aps-environment entitlement, which needs a paid Apple Developer Program team; on Android it adds Firebase Cloud Messaging and reads the app's google-services.json. Leave it out, or set false, to leave the push module, the entitlement and Firebase out of both apps.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ios": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "environment": {
+                  "type": "string",
+                  "enum": ["development", "production"],
+                  "description": "APNs' environment, the aps-environment entitlement: development (the sandbox) or production. Defaults to development. Xcode signs a build exported for the App Store, TestFlight or ad hoc with production, from its distribution profile, whatever this says."
+                }
+              }
+            },
+            "android": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "googleServicesFile": {
+                  "type": "string",
+                  "description": "The google-services.json the Firebase console gives for the app's package (appId), relative to the project root. Defaults to google-services.json. Only Android builds read it."
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
     "signInWithApple": {
       "type": "boolean",
       "default": false,

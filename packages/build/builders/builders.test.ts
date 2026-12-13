@@ -1646,6 +1646,7 @@ describe('unit-test builder', () => {
       'storeReview',
       'calendar',
       'notifications',
+      'pushNotifications',
       'signInWithApple',
       'shareTarget',
       'wifi',

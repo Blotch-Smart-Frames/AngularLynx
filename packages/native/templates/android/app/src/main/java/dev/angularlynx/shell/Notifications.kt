@@ -65,6 +65,10 @@ internal object Notifications {
     const val EXTRA_ID = "angularLynxNotificationId"
     const val EXTRA_ROUTE = "angularLynxNotificationRoute"
     const val EXTRA_DATA = "angularLynxNotificationData"
+    // angular-lynx:push-notifications
+    /** Marks the tap on a push [show] posted (PushModule). */
+    const val EXTRA_PUSH = "angularLynxNotificationPush"
+    // /angular-lynx:push-notifications
 
     /** The revision of the notification an alarm is for. */
     const val EXTRA_REVISION = "angularLynxNotificationRevision"
@@ -233,6 +237,9 @@ internal object Notifications {
             .putExtra(EXTRA_ID, id)
         notification.optString("route").takeIf { it.isNotEmpty() }?.let { intent.putExtra(EXTRA_ROUTE, it) }
         notification.optString("data").takeIf { it.isNotEmpty() }?.let { intent.putExtra(EXTRA_DATA, it) }
+        // angular-lynx:push-notifications
+        if (notification.optBoolean("push")) intent.putExtra(EXTRA_PUSH, true)
+        // /angular-lynx:push-notifications
         return PendingIntent.getActivity(
             context,
             0,
@@ -274,6 +281,15 @@ internal object Notifications {
             Log.w(TAG, "Android refused the notification", error)
         }
     }
+
+    // angular-lynx:push-notifications
+    /**
+     * Shows a push that arrived while the app was running, as [post] shows
+     * the app's own, with `push` set so its tap reaches
+     * `LynxPushNotifications` (PushMessagingService).
+     */
+    fun show(context: Context, notification: JSONObject) = post(context, notification)
+    // /angular-lynx:push-notifications
 
     /** Whether Android shows this app's notifications. */
     fun canPost(context: Context): Boolean {

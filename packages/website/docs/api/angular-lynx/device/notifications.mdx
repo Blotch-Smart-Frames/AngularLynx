@@ -2,7 +2,7 @@
 
 Posts notifications from the app, such as a reminder, a timer that ends or "your order is ready", and hears the person tap them. They show on the lock screen and in the notification shade at the time the app sets, whether or not the app is running then. `import { LynxNotifications, NotificationsError } from '@blotch/angular-lynx';`
 
-The app schedules these notifications itself, on the phone. A server's push notifications (APNs, Firebase Cloud Messaging) aren't part of it.
+The app schedules these notifications itself, on the phone. For the ones your server sends, use [`LynxPushNotifications`](/api/angular-lynx/device/push-notifications).
 
 ## Turn it on
 
@@ -300,6 +300,7 @@ expect(screen.getByText('Your timer')).toBeInTheDocument();
 
 ## Related
 
+- [`LynxPushNotifications`](/api/angular-lynx/device/push-notifications)
 - [Permissions](/guide/native-apps/permissions)
 - [Turn on device features](/guide/native-apps/device-features)
 - [`LynxAppState`](/api/angular-lynx/device/app-state)

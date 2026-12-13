@@ -220,6 +220,15 @@ dependencies {
     // angular-lynx:tracking
     implementation("com.google.android.gms:play-services-ads-identifier:18.3.0")
     // /angular-lynx:tracking
+    // Firebase Cloud Messaging, which PushModule registers with and
+    // PushMessagingService hears pushes from. Firebase starts itself from
+    // the google-services.json values the generator writes into
+    // res/values/google_services.xml, rather than through Google's Gradle
+    // plugin. Only an app whose angular.json sets pushNotifications keeps
+    // these lines (@blotch/angular-lynx-native's android/project.ts).
+    // angular-lynx:push-notifications
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
+    // /angular-lynx:push-notifications
     // Health Connect's client library, which StepHistory reads the steps
     // behind LynxMotion.stepsBetween() with, and MainActivity asks for its
     // permission with. Only an app whose angular.json sets

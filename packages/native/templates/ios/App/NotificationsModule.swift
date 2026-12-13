@@ -36,6 +36,11 @@ final class NotificationTapCenter: NSObject, UNUserNotificationCenterDelegate {
     _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
+    // angular-lynx:push-notifications
+    // A push that arrives while the app is in front: LynxPushNotifications'
+    // messages hear it too (PushModule).
+    PushCenter.shared.arrived(notification)
+    // /angular-lynx:push-notifications
     completionHandler([.banner, .list, .sound, .badge])
   }
 
@@ -49,6 +54,14 @@ final class NotificationTapCenter: NSObject, UNUserNotificationCenterDelegate {
     defer { completionHandler() }
     guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
     let request = response.notification.request
+    // angular-lynx:push-notifications
+    // A tap on a push waits with the app's own, so the router handles it
+    // alike, and LynxPushNotifications' taps hand it over (PushModule).
+    if let tap = PushCenter.tap(response.notification) {
+      leave(tap)
+      return
+    }
+    // /angular-lynx:push-notifications
     let info = request.content.userInfo
     guard info[NotificationsModule.ownKey] as? Bool == true else { return }
     var tap = ["id": request.identifier]
@@ -58,6 +71,11 @@ final class NotificationTapCenter: NSObject, UNUserNotificationCenterDelegate {
     if let data = info[NotificationsModule.dataKey] as? String {
       tap["data"] = data
     }
+    leave(tap)
+  }
+
+  /// Leaves a tap for the runtime, and tells it one is waiting.
+  private func leave(_ tap: [String: String]) {
     lock.lock()
     waiting.append(tap)
     lock.unlock()

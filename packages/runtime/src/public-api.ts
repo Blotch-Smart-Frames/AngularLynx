@@ -420,6 +420,8 @@ export type {
   NotificationsErrorCode,
   NotificationsPermission,
 } from './lib/notifications';
+export { LynxPushNotifications } from './lib/push-notifications';
+export type { PushMessage } from './lib/push-notifications';
 export { ContactsError, LynxContacts } from './lib/contacts';
 export type {
   Contact,

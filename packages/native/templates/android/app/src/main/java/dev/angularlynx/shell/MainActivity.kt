@@ -404,6 +404,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     }
     // /angular-lynx:share-target
 
+    // angular-lynx:push-notifications
+    // Tells the runtime's LynxPushNotifications a push is waiting (see
+    // onCreate).
+    private val pushArrived: () -> Unit = {
+        lynxView.sendGlobalEvent(PushModule.EVENT, JavaOnlyArray())
+    }
+    // /angular-lynx:push-notifications
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         // Before the touch reaches Lynx, so the engine thread is on its way
         // to a faster core by the time the page's handler runs.
@@ -475,6 +483,12 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // for the runtime's LynxNotifications to take it.
             NotificationsModule.tapped(intent)
             // /angular-lynx:notifications
+            // angular-lynx:push-notifications
+            // A push the person tapped, which Firebase showed while the app
+            // wasn't running, and which started it: it waits with the
+            // notifications' taps (PushModule).
+            PushModule.tapped(intent)
+            // /angular-lynx:push-notifications
             // angular-lynx:share-target
             // A share that started the app, from another app's share sheet,
             // waits for the runtime's LynxShareTarget to take it.
@@ -487,6 +501,11 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         // activity is current once they're read (ShareTargetModule.arrived).
         ShareTargetModule.arrived = shareArrived
         // /angular-lynx:share-target
+        // angular-lynx:push-notifications
+        // Tells the runtime's LynxPushNotifications a push or a new token is
+        // waiting (see onDestroy).
+        PushModule.arrived = pushArrived
+        // /angular-lynx:push-notifications
         // A link that started the app, which the router starts at. Unlike a
         // shortcut it's read again when Android recreates the activity: the
         // app starts again then, and a link tapped after Android ended the
@@ -699,6 +718,13 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // module, its receivers and these lines.
             registerModule(NotificationsModule.NAME, NotificationsModule::class.java, permissionHost)
             // /angular-lynx:notifications
+            // angular-lynx:push-notifications
+            // Firebase Cloud Messaging behind LynxPushNotifications
+            // (PushModule.kt). An app whose angular.json doesn't set
+            // pushNotifications is built without it, Firebase and these
+            // lines.
+            registerModule(PushModule.NAME, PushModule::class.java, null)
+            // /angular-lynx:push-notifications
             // <canvas>'s WebGL (WebGLModule.kt), which the runtime calls from
             // the main thread, where Angular runs: main-thread modules let
             // it get its answers synchronously, with lynx.module(name). Lynx
@@ -931,6 +957,13 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             return
         }
         // /angular-lynx:notifications
+        // angular-lynx:push-notifications
+        // A push Firebase showed, tapped while the app is in the background.
+        if (PushModule.tapped(intent)) {
+            lynxView.sendGlobalEvent(NotificationsModule.EVENT, JavaOnlyArray())
+            return
+        }
+        // /angular-lynx:push-notifications
         // angular-lynx:share-target
         // A share from another app's share sheet while the app is open.
         if (ShareTargetModule.receive(this, intent)) return
@@ -1205,6 +1238,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         // Only this activity's own: a recreated one has set its own already.
         if (ShareTargetModule.arrived === shareArrived) ShareTargetModule.arrived = null
         // /angular-lynx:share-target
+        // angular-lynx:push-notifications
+        // As for the shares.
+        if (PushModule.arrived === pushArrived) PushModule.arrived = null
+        // /angular-lynx:push-notifications
         engineThreadHint?.close()
         networkStatus?.close()
         contentResolver.unregisterContentObserver(animationScaleObserver)

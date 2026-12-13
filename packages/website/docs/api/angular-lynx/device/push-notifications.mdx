@@ -142,6 +142,19 @@ Your server sends each push to the token `register()` gave. Put a `route` in its
 - **`channel_id` is one of your [`notifications.channels`](/api/angular-lynx/device/notifications#androids-channels-and-icon).** Without it, the push goes to the first. It shows with the notifications' icon.
 - **A push with no notification part shows nothing:** no `alert` in `aps` on iOS (`"content-available": 1` instead), and no `notification` object on Android, only `data`. While the app runs, `messages` still emits it. A push with a `notification` or an `alert` shows, with or without a title.
 
+## Coming from `SwPush`
+
+On the web, Angular's [`SwPush`](https://angular.dev/api/service-worker/SwPush) receives Web Push through a service worker. Lynx has no service worker, so `SwPush` can't run there: use `LynxPushNotifications`, which keeps `SwPush`'s shape where the platforms allow it.
+
+| `SwPush`                                   | `LynxPushNotifications` | What's different, and why                                                                                                                                                                                                                                                          |
+| ------------------------------------------ | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requestSubscription({ serverPublicKey })` | `register()`            | Resolves with a token string, not a `PushSubscription`, and takes no VAPID key: APNs and FCM address a phone by its token, and your server authenticates with its own key instead. Named after the platforms' own `register` calls                                                 |
+| `unsubscribe()`                            | `unregister()`          | The same job, named to pair with `register()`                                                                                                                                                                                                                                      |
+| `subscription`                             | `token`                 | A signal with the token, rather than an `Observable` of the subscription                                                                                                                                                                                                           |
+| `messages`                                 | `messages`              | The same. Emits only while the app is running: the phone shows a push that comes while it isn't                                                                                                                                                                                    |
+| `notificationClicks`                       | `taps`                  | Navigates to the push's `route` first, and keeps the tap that started the app for the first subscriber, so the screen the route opens still hears it. `SwPush` keeps no click. Named like [`LynxNotifications.taps`](/api/angular-lynx/device/notifications#lynxnotificationstaps) |
+| `isEnabled`                                | None                    | `register()` rejects with `unavailable` where there are no pushes                                                                                                                                                                                                                  |
+
 ## API
 
 ### `LynxPushNotifications`

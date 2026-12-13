@@ -192,7 +192,7 @@ Takes the notification `id` off: it won't go off, or go off again if it repeats,
 readonly taps: Observable<NotificationTap>;
 ```
 
-Emits each time the person taps one of the app's notifications, as Angular's [`SwPush.notificationClicks`](https://angular.dev/api/service-worker/SwPush#notificationClicks) does for a web push notification. The phone brings the app to the front, starting it if it has to.
+Emits each time the person taps one of the app's notifications, like Angular's [`SwPush.notificationClicks`](https://angular.dev/api/service-worker/SwPush#notificationClicks) for a web push notification. Unlike it, `taps` navigates to the notification's `route` first, and keeps a tap nothing heard (below). The phone brings the app to the front, starting it if it has to.
 
 - **A notification with a `route`** makes the router navigate to it first. `taps` emits once the navigation has finished, so the screen the route leads to can subscribe as it's created and still hear the tap. A navigation that fails or is canceled still hands the tap over.
 - **Routes need [`provideRouter()`](/api/angular-lynx/routing/) from `@blotch/angular-lynx`**, not Angular's, and no other code: it starts listening for taps as the app starts.

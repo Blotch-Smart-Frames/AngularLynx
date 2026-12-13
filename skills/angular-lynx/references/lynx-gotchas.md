@@ -20,7 +20,7 @@ Angular Router v21+ and the zoneless scheduler use these internally. Without pol
 
 ### `\p{…}` in a regex literal
 
-The build compiles the main thread's script to bytecode, and that compiler rejects every Unicode property escape in a regex literal (`/\p{L}/u`, `/[\p{P}\p{Z}]/u`, `/\p{Script=Latin}/u`): `Compile error: main-thread.js exception: SyntaxError: invalid escape sequence in regular expression`. **Fix:** The build writes each escape out as the characters it matches, in the app's own code and in its packages' JavaScript in `node_modules` alike, so both forms work everywhere. A package's file is only rewritten if it has one.
+The build compiles the main thread's script to bytecode, and that compiler rejects every Unicode property escape in a regex literal (`/\p{L}/u`, `/[\p{P}\p{Z}]/u`, `/\p{Script=Latin}/u`): `Compile error: main-thread.js exception: SyntaxError: invalid escape sequence in regular expression`. **Fix:** The build writes each escape out as the characters it matches, in the app's own code and in its packages' JavaScript in `node_modules` alike. A package's file is only rewritten if it has one. A pattern built from a string at run time, `new RegExp('\\p{L}', 'u')`, can't be written out, and the engine throws the same `SyntaxError` on the device: on Android on both threads, and on iOS on the main thread (its background thread untested). One built as a main-thread module loads blanks the app. Write a fixed pattern as a literal. For one built at run time, take the escape from a literal's `source`, which the build has written out: `new RegExp(/\p{L}/u.source + suffix, 'u')`.
 
 ---
 

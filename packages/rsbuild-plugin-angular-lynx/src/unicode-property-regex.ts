@@ -50,8 +50,9 @@ export const hasUnicodePropertyEscape = (file: string): boolean => {
  * That compiler, which the build runs on the main thread's script, fails the
  * build on any Unicode property escape in a regex literal ("invalid escape
  * sequence in regular expression"), `\p{L}` as much as `\p{Script=Hebrew}`,
- * though PrimJS on the device runs them (from `new RegExp()`). An app's own
- * code never reaches it with one: rspeedy's SWC rule runs
+ * and PrimJS on the device rejects them from `new RegExp()` too, where no
+ * build can write them out, so a literal is the only form that works. An
+ * app's own code never reaches the compiler with one: rspeedy's SWC rule runs
  * `transform-unicode-property-regex`. That rule skips `node_modules`, and the
  * plugin's own compile of a package (layers.ts) targets ES2019 on the main
  * thread, which keeps the escapes, so a package with one, such as a slug or

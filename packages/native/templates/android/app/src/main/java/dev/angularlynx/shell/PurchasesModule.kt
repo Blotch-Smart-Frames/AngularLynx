@@ -90,7 +90,11 @@ class PurchasesModule : LynxContextModule {
     /** The calls waiting for the connection to Play to be set up. */
     private val connecting = mutableListOf<(BillingResult, BillingClient) -> Unit>()
 
-    private val updates = PurchasesUpdatedListener { result, purchases -> purchasesUpdated(result, purchases) }
+    // Notes the sheet's launches as Play calls it, before the update waits its
+    // turn on the main thread behind a launch that was already queued.
+    private val updates = PurchasesUpdatedListener { result, purchases ->
+        purchasesUpdated(sheet.launches, result, purchases)
+    }
 
     // Made on the first call, so destroying a module the app never called
     // connects nothing, and made again after a connection that failed (see
@@ -355,13 +359,13 @@ class PurchasesModule : LynxContextModule {
     }
 
     /** What Play hands the listener: the open purchase's answer, or one made outside it. */
-    private fun purchasesUpdated(result: BillingResult, purchases: List<Purchase>?) {
+    private fun purchasesUpdated(launches: Int, result: BillingResult, purchases: List<Purchase>?) {
         main.post {
-            // Only once the sheet is open: Play also reports purchases made
-            // outside the app, such as a promo code redeemed in the Play
-            // Store, and one that arrives while a purchase is still connecting
-            // or reading its product isn't that purchase's answer.
-            val open = sheet.settle()
+            // Only if the sheet had opened when Play called: Play also reports
+            // purchases made outside the app, such as a promo code redeemed in
+            // the Play Store, and one that arrives while a purchase is still
+            // connecting or reading its product isn't that purchase's answer.
+            val open = sheet.settle(launches)
             val bought = purchases.orEmpty()
             client?.let { client -> for (purchase in bought) acknowledge(client, purchase) }
             if (bought.isNotEmpty()) tell()
@@ -532,16 +536,26 @@ class PurchasesModule : LynxContextModule {
 /**
  * The one purchase Play's sheet is open for, or about to be. A purchase takes
  * it before it connects to Play and reads its product, so a second one finds
- * it taken, and it's settled only by an update that comes after the sheet
+ * it taken, and it's settled only by an update Play sent after the sheet
  * launched. A plain class, which the JVM tests can make, where the module is
  * a LynxModule they can't.
  */
 internal class PurchaseSheet<C> {
-    /** A purchase holding the sheet, and whether the sheet has opened for it. */
+    /** A purchase holding the sheet, and which launch opened the sheet for it (0 before it opens). */
     class Open<C>(val productId: String, val caller: C) {
-        var launched = false
+        var launch = 0
             internal set
     }
+
+    /**
+     * How many times the sheet has launched. Play's listener reads it as Play
+     * calls it, on whichever thread, and the update's turn on the main thread
+     * can come after a later launch: the count says which launches it can
+     * answer.
+     */
+    @Volatile
+    var launches = 0
+        private set
 
     private var open: Open<C>? = null
 
@@ -551,9 +565,11 @@ internal class PurchaseSheet<C> {
         return Open(productId, caller).also { open = it }
     }
 
-    /** Marks the sheet as opened for `purchase`, so the next update answers it. */
+    /** Marks the sheet as opened for `purchase`, so an update Play sends after this answers it. */
     fun launched(purchase: Open<C>) {
-        if (open === purchase) purchase.launched = true
+        if (open !== purchase) return
+        launches += 1
+        purchase.launch = launches
     }
 
     /** Frees the sheet, if `purchase` still holds it, for a purchase that failed before Play answered. */
@@ -563,11 +579,12 @@ internal class PurchaseSheet<C> {
 
     /**
      * The purchase an update from Play answers, which frees the sheet: the one
-     * holding it, once the sheet has launched. Null for an update that came
-     * before then, which leaves the purchase holding it.
+     * holding it, if its sheet had launched by the time Play sent the update,
+     * when [launches] was `launches`. Null for an update sent before then,
+     * which leaves the purchase holding it.
      */
-    fun settle(): Open<C>? {
-        val purchase = open?.takeIf { it.launched } ?: return null
+    fun settle(launches: Int): Open<C>? {
+        val purchase = open?.takeIf { it.launch in 1..launches } ?: return null
         open = null
         return purchase
     }

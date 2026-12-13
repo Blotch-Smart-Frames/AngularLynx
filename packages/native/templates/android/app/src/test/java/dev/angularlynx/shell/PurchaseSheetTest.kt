@@ -29,13 +29,30 @@ class PurchaseSheetTest {
 
         // A purchase made outside the app, reported while the first one
         // reads its product.
-        assertNull(sheet.settle())
+        assertNull(sheet.settle(sheet.launches))
         assertNull(sheet.take("pro", "second"))
 
         // The first one's own answer, once its sheet launched.
         sheet.launched(first)
-        assertSame(first, sheet.settle())
+        assertSame(first, sheet.settle(sheet.launches))
         assertEquals("first", first.caller)
+    }
+
+    @Test
+    fun anUpdatePlaySentBeforeTheLaunchLeavesThePurchaseHoldingItThoughItsTurnComesAfter() {
+        val sheet = PurchaseSheet<String>()
+        val first = sheet.take("coins", "first")!!
+
+        // Play calls the listener while the product lookup's answer is
+        // already queued on the main thread, so the update's turn comes after
+        // the launch that answer makes.
+        val sent = sheet.launches
+        sheet.launched(first)
+        assertNull(sheet.settle(sent))
+        assertNull(sheet.take("pro", "second"))
+
+        // Play's answer to the sheet itself, sent after it launched.
+        assertSame(first, sheet.settle(sheet.launches))
     }
 
     @Test
@@ -43,9 +60,9 @@ class PurchaseSheetTest {
         val sheet = PurchaseSheet<String>()
         sheet.launched(sheet.take("coins", "first")!!)
 
-        assertNotNull(sheet.settle())
+        assertNotNull(sheet.settle(sheet.launches))
         // Answered once: a later update is one made outside the app.
-        assertNull(sheet.settle())
+        assertNull(sheet.settle(sheet.launches))
         assertNotNull(sheet.take("pro", "second"))
     }
 
@@ -62,7 +79,7 @@ class PurchaseSheetTest {
         sheet.release(first)
         sheet.launched(first)
         assertNull(sheet.take("gems", "third"))
-        assertNull(sheet.settle())
+        assertNull(sheet.settle(sheet.launches))
     }
 
     @Test
@@ -71,7 +88,7 @@ class PurchaseSheetTest {
         sheet.launched(sheet.take("coins", "first")!!)
 
         sheet.clear()
-        assertNull(sheet.settle())
+        assertNull(sheet.settle(sheet.launches))
         assertNotNull(sheet.take("pro", "second"))
     }
 }

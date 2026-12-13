@@ -486,7 +486,7 @@ const straightLength = (d: string): number | undefined => {
             : relative
               ? y + b
               : b;
-      // A moveto's first pair only moves; the pairs after it are linetos.
+      // A moveto's first pair only moves; the pairs after it draw lines.
       if (kind !== 'M' || i > 0) length += Math.hypot(toX - x, toY - y);
       x = toX;
       y = toY;

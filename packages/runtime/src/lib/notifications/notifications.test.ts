@@ -776,6 +776,27 @@ describe('NotificationTaps, as review found it', () => {
     expect(handler).toHaveBeenLastCalledWith({ id: 'b', route: '/nowhere' });
   });
 
+  it('hands the tap over, and runs the next, when the ErrorHandler throws for a failed navigation', async () => {
+    stubHost();
+    const navigate = vi.fn(() => Promise.reject(new Error('no such route')));
+    const notifications = create({
+      provide: NOTIFICATION_NAVIGATE,
+      useValue: navigate,
+    });
+    const handler = vi.fn();
+    notifications.taps.subscribe(handler);
+    await settle();
+    handleError.mockImplementationOnce(() => {
+      throw new Error('rethrown');
+    });
+
+    await tap({ id: 'a', route: '/nowhere' });
+    expect(handler).toHaveBeenLastCalledWith({ id: 'a', route: '/nowhere' });
+    // The queue still runs.
+    await tap({ id: 'b' });
+    expect(handler).toHaveBeenLastCalledWith({ id: 'b' });
+  });
+
   it('runs the taps in the order they came, each after its own navigation', async () => {
     waiting.push({ id: 'a', route: '/a' }, { id: 'b' });
     stubHost();

@@ -608,9 +608,13 @@ export class NotificationTaps {
       : [];
     for (const taken of taps) {
       if (taken) {
-        this.#running = this.#running.then(() =>
-          this.#run(taken.tap, taken.push ? this.#push : this.#local),
-        );
+        this.#running = this.#running
+          .then(() =>
+            this.#run(taken.tap, taken.push ? this.#push : this.#local),
+          )
+          // Only an ErrorHandler that throws gets here, its own error with
+          // nowhere left to go. Rejected, the queue would run no tap again.
+          .catch(() => undefined);
       }
     }
   }
@@ -619,6 +623,7 @@ export class NotificationTaps {
     // A tap queued behind another's navigation while the app went: the
     // router's injector has gone with it.
     if (this.#destroyed) return;
+    let failure: { error: unknown } | undefined;
     if (tap.route !== undefined && this.#navigate) {
       // Emitted once the router has finished, so the screen the route leads
       // to has subscribed by then. A navigation that fails or is canceled
@@ -626,11 +631,13 @@ export class NotificationTaps {
       try {
         await this.#navigate(tap.route);
       } catch (error) {
-        this.#errorHandler.handleError(error);
+        failure = { error };
       }
     }
-    if (this.#destroyed) return;
-    stream.emit(tap);
+    // Handed over before a failure is reported, so an ErrorHandler that
+    // throws doesn't keep the tap from the app.
+    if (!this.#destroyed) stream.emit(tap);
+    if (failure) this.#errorHandler.handleError(failure.error);
   }
 }
 

@@ -148,9 +148,10 @@ export const buildIos = async ({
   const common = ['-project', 'App.xcodeproj', '-scheme', 'App'];
   mkdirSync(outputDir, { recursive: true });
 
-  // The plugins' Swift packages, resolved first so the build refuses a
-  // package that brings one of the shell's libraries before compiling
-  // anything. The build then uses what this fetched, in the derived data.
+  // The plugins' Swift packages, and Google's sign-in SDK for an app with
+  // googleSignIn, resolved first so the build refuses a package that brings
+  // one of the shell's libraries before compiling anything. The build then
+  // uses what this fetched, in the derived data.
   const projectFile = path.join(project.dir, 'App.xcodeproj/project.pbxproj');
   if (
     existsSync(projectFile) &&
@@ -158,7 +159,7 @@ export const buildIos = async ({
       'isa = XCRemoteSwiftPackageReference;',
     )
   ) {
-    log("Resolving the plugins' Swift packages");
+    log("Resolving the app's Swift packages");
     await xcodebuild([
       '-resolvePackageDependencies',
       ...common,

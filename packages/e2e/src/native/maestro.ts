@@ -867,6 +867,17 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
   },
   {
+    file: 'google-sign-in.yaml',
+    seconds: 22,
+    description:
+      "starts Google's sign-in through Google's SDK, which iOS asks about first",
+    // Only the app's own builds have the module, and only with angular.json's
+    // googleSignIn, which the harness sets. Lynx Explorer has none, and on
+    // Android what Credential Manager answers depends on the emulator's Google
+    // Play services rather than the app.
+    only: { platform: 'ios', host: 'shell' },
+  },
+  {
     file: 'purchases.yaml',
     seconds: 20,
     description:

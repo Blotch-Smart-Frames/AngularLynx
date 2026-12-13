@@ -234,7 +234,15 @@ The App Store's and Google Play's test mode for in-app purchases: a test account
 
 ### Nonce
 
-A random string an app makes for one sign-in, so a copied sign-in token can't be used again. With Sign in with Apple, you pass its SHA-256 hash, and your server checks that the identity token carries it. See [Use a nonce](/api/angular-lynx/accounts/apple-sign-in#use-a-nonce).
+A random string an app makes for one sign-in, so a copied sign-in token can't be used again. With Sign in with Apple or Google, you pass its SHA-256 hash, and your server checks that the token carries it. See [Use a nonce](/api/angular-lynx/accounts/apple-sign-in#use-a-nonce).
+
+### OAuth client
+
+The identity a Google Cloud project gives an app that signs people in with Google. Each has a **client ID** ending in `.apps.googleusercontent.com`: one for a web app or server, one for an iOS bundle ID, and one for an Android package and its signing certificate's SHA-1. Google signs a person in only for an app it has a client for. See [Set up Google Cloud](/api/angular-lynx/accounts/google-sign-in#set-up-google-cloud).
+
+### Credential Manager
+
+Android's API for signing in: passkeys, saved passwords, and Sign in with Google's account chooser. [`LynxGoogleSignIn`](/api/angular-lynx/accounts/google-sign-in) uses it on Android. Phones before Android 14 get it through [Google Play services](#google-play-services).
 
 ### NFC
 

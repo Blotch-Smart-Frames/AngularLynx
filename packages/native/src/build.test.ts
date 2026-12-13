@@ -117,7 +117,7 @@ esac`,
       signing: undefined,
       log: (message) => messages.push(message),
     });
-    expect(messages).toContain("Resolving the plugins' Swift packages");
+    expect(messages).toContain("Resolving the app's Swift packages");
     const [resolve, build] = readFileSync(calls, 'utf8').trim().split('\n');
     expect(resolve).toBe(
       `-resolvePackageDependencies -project App.xcodeproj -scheme App -derivedDataPath ${options.buildDir}`,

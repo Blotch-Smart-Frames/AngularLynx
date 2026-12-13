@@ -10,7 +10,9 @@ import {
   LynxCalendar,
   LynxClipboard,
   FilePickerError,
+  GoogleSignInError,
   LynxFilePicker,
+  LynxGoogleSignIn,
   LynxLocalStorage,
   LynxPurchases,
   LynxSecureStorage,
@@ -159,6 +161,15 @@ const collectedFromArrays = async (): Promise<string> => {
  * product's ID and price, `none` when the store sells neither, or the
  * PurchaseError's code. `unavailable` means the shell has no module, as in
  * Lynx Explorer. Below the Android emulator's screen, like "Apple".
+ *
+ * "Google", on the row below that, shows whether LynxGoogleSignIn has the
+ * native sign-in once the page opens (issue #934): `native` in the app's own
+ * builds, which have the module and Google's SDK because the harness sets
+ * angular.json's `googleSignIn` with made-up clients, and `none` in Lynx
+ * Explorer. A tap signs in and shows how it ended, as "Apple" does: the
+ * error's code, with "(held)" when the sign-in stayed open for 2 seconds or
+ * more. On the iOS Simulator, iOS asks whether the app may use
+ * accounts.google.com to sign in, and Cancel there shows `canceled (held)`.
  */
 @Component({
   selector: 'app-storage',
@@ -232,6 +243,11 @@ const collectedFromArrays = async (): Promise<string> => {
         >Store: {{ store() }}</text
       >
     </view>
+    <view style="display: flex; flex-direction: row; margin-top: 8px;">
+      <text flatten="false" (bindtap)="signInWithGoogle()"
+        >Google: {{ google() }}</text
+      >
+    </view>
   `,
 })
 export class StorageRoute implements OnInit {
@@ -253,11 +269,16 @@ export class StorageRoute implements OnInit {
   readonly apple = signal('…');
   readonly #purchases = inject(LynxPurchases);
   readonly store = signal('tap');
+  readonly #googleSignIn = inject(LynxGoogleSignIn);
+  readonly google = signal('…');
 
   ngOnInit(): void {
     void this.#appleSignIn
       .isAvailable()
       .then((available) => this.apple.set(available ? 'native' : 'none'));
+    void this.#googleSignIn
+      .isAvailable()
+      .then((available) => this.google.set(available ? 'native' : 'none'));
     void this.#biometrics
       .availability()
       .then(({ type, enrolled }) =>
@@ -340,6 +361,21 @@ export class StorageRoute implements OnInit {
         // once, as it refuses an app without the entitlement, shows the
         // code alone.
         this.apple.set(Date.now() - start >= 2000 ? `${code} (held)` : code);
+      },
+    );
+  }
+
+  signInWithGoogle(): void {
+    this.google.set('…');
+    const start = Date.now();
+    this.#googleSignIn.signIn().then(
+      () => this.google.set('signed in'),
+      (error: unknown) => {
+        const code =
+          error instanceof GoogleSignInError ? error.code : String(error);
+        // "held" when the sign-in stayed open for a while, as it does behind
+        // iOS's alert until the flow answers it, as for Apple's.
+        this.google.set(Date.now() - start >= 2000 ? `${code} (held)` : code);
       },
     );
   }

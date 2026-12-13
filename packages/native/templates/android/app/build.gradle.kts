@@ -213,6 +213,18 @@ dependencies {
     // angular-lynx:store-review
     implementation("com.google.android.play:review:2.0.2")
     // /angular-lynx:store-review
+    // Credential Manager and Google's ID library, which GoogleSignInModule
+    // shows the Sign in with Google account chooser with. The Play services
+    // half carries the chooser to phones before Android 14. Only an app whose
+    // angular.json sets googleSignIn keeps these lines
+    // (@blotch/angular-lynx-native's android/project.ts).
+    // angular-lynx:google-sign-in
+    implementation("androidx.credentials:credentials:1.6.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
+    // 1.2.0, not 1.2.1: 1.2.1 is compiled with Kotlin 2.4, whose classes the
+    // shell's Kotlin 2.2 compiler can't read.
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.2.0")
+    // /angular-lynx:google-sign-in
     // Google Play's Billing Library, which PurchasesModule sells the app's
     // products and reads the person's purchases with. It declares the
     // BILLING permission. Only an app whose angular.json sets inAppPurchases

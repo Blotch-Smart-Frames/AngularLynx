@@ -707,7 +707,7 @@ const readPackages = (
  * A package's URL as Swift Package Manager tells packages apart: without
  * capitals, `.git` or a trailing slash.
  */
-const packageIdentity = (url: string): string =>
+export const packageIdentity = (url: string): string =>
   url
     .toLowerCase()
     .replace(/\/+$/, '')

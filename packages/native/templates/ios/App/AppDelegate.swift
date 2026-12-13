@@ -129,16 +129,27 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
   // A link with one of the app's schemes while the app is open, in front or
   // in the background: the runtime's LynxLinking takes it, and the router
-  // navigates to it.
+  // navigates to it, unless a module claims it first (Google's Device Policy
+  // app returning to a sign-in).
   func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
     for context in URLContexts {
       if Self.isShareLink(context.url) {
         Self.shareArrived()
-      } else {
+      } else if !Self.urlHandlers.contains(where: { $0.handleOpenURL(context.url) }) {
         LinkCenter.shared.open(context.url)
       }
     }
   }
+
+  /// The modules that take some of the app's links before LynxLinking does,
+  /// looked up by name because the generator deletes a module the app
+  /// doesn't use: GoogleSignInModule, only in an app with angular.json's
+  /// googleSignIn, resumes a sign-in that Google's Device Policy app sends
+  /// back to (GoogleSignIn's `handle(_:)`).
+  private static let urlHandlers: [AngularLynxURLHandler.Type] =
+    ["AngularLynxGoogleSignInModule"].compactMap {
+      NSClassFromString($0) as? AngularLynxURLHandler.Type
+    }
 
   // The Share Extension may not have managed to open the app, which then
   // comes to the front later, by hand: whatever was shared meanwhile is
@@ -186,4 +197,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   func sceneDidEnterBackground(_ scene: UIScene) {
     LynxEnv.sharedInstance().trimMemory(.moderate)
   }
+}
+
+/// A module that takes the app's links it knows before LynxLinking does.
+/// `handleOpenURL` answers whether it took the link, which then goes no
+/// further.
+protocol AngularLynxURLHandler {
+  static func handleOpenURL(_ url: URL) -> Bool
 }

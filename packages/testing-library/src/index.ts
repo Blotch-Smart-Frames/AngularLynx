@@ -207,6 +207,17 @@ export type {
   FakeAppleCredentialState,
   FakeAppleSignInResult,
 } from './apple-sign-in.js';
+export {
+  googleSignInRequests,
+  isSignedInWithGoogle,
+  setGoogleSignInAvailable,
+  setGoogleSignInError,
+  setGoogleSignInResult,
+} from './google-sign-in.js';
+export type {
+  FakeGoogleSignInResult,
+  GoogleSignInRequest,
+} from './google-sign-in.js';
 export { screen, within, getQueriesForElement, queries } from './queries.js';
 export type {
   BoundAccessibilityLabelQueries,

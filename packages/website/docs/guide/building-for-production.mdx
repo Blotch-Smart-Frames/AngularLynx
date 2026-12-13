@@ -146,6 +146,8 @@ The build reports code that builds but goes wrong on the phone. Each check print
 - **`intlChecks`**: code that needs an `Intl` API Lynx lacks and the `intl` option doesn't add. See [Use `Intl`](/guide/i18n/intl#the-build-tells-you-whats-missing).
 - **`scriptChecks`**: a Unicode property escape (`\p{L}`) given to `RegExp` in a string, which Lynx's engine rejects. See [JavaScript language level](/guide/concepts/javascript-environment#javascript-language-level).
 
+A build with Rsbuild's persistent cache (`performance.buildCache`) runs neither `intlChecks` nor `scriptChecks`, even set to `"error"`: it doesn't read cached modules again. Keep the cache off in the build your CI runs.
+
 `pluginAngularLynx()` takes the same options, and one set there in `lynx.config.ts` wins over `angular.json`'s: leave them out of it, or set them to `"error"` there too.
 
 ## Customize RSpeedy

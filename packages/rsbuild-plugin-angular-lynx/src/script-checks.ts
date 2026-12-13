@@ -48,9 +48,11 @@ export const resolveScriptChecks = (
 /**
  * A Unicode property escape (`\p{L}`, `\P{Script=Greek}`) in a pattern's
  * text, after an even number of backslashes: `\\p{L}` is a backslash and then
- * `p{L}`.
+ * `p{L}`. Between the braces, only what a property's name and value are
+ * made of (letters, digits, `_` and `=`), so a `\p{` that never closes stops
+ * at the first other character rather than reading on to the end.
  */
-const PROPERTY_ESCAPE = /(?<!\\)(?:\\\\)*(\\[pP]\{[^}]*\})/g;
+const PROPERTY_ESCAPE = /(?<!\\)(?:\\\\)*(\\[pP]\{[\w=]*\})/g;
 
 /**
  * Text a module needs before it's worth parsing: a `\\p` or `\\P`, which an
@@ -365,8 +367,10 @@ export const findPropertyEscapePatterns = (
   const consts = constValues(sourceFile);
   const textOf = textReader(consts);
   const found = new Map<string, PropertyEscapePattern>();
-  // The consts the calls read, whose exports aren't named again.
-  const passed = new Set<string>();
+  // For each const a call reads, the escapes that call reports: an export
+  // isn't named again for those, but is for one the call makes literal
+  // (`'[\\' + P + ']'`).
+  const passed = new Map<string, Set<string>>();
   const visit = (node: ts.Node): void => {
     if (
       (ts.isNewExpression(node) || ts.isCallExpression(node)) &&
@@ -376,7 +380,11 @@ export const findPropertyEscapePatterns = (
       const unicode = unicodeFlags(node.arguments[1], textOf);
       if (unicode !== false) {
         const pattern = textOf(node.arguments[0]);
-        for (const name of pattern.consts) passed.add(name);
+        for (const name of pattern.consts) {
+          const escapes = passed.get(name) ?? new Set();
+          for (const escape of pattern.escapes) escapes.add(escape);
+          passed.set(name, escapes);
+        }
         for (const escape of pattern.escapes) {
           const flagsKnown = unicode === true;
           const known = found.get(escape);
@@ -402,8 +410,9 @@ export const findPropertyEscapePatterns = (
     local: string,
     value: ts.Expression | undefined,
   ): void => {
-    if (!value || passed.has(local)) return;
+    if (!value) return;
     for (const escape of textOf(value).escapes) {
+      if (passed.get(local)?.has(escape)) continue;
       exported.set(`${name}\0${escape}`, {
         escape,
         flagsKnown: false,

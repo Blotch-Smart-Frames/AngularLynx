@@ -715,3 +715,27 @@ describe('scriptCheckMessages, properties of strings', () => {
     expect(both).toContain('no regular expression with them runs there');
   });
 });
+
+describe('findPropertyEscapePatterns, third review', () => {
+  it('names an export whose escape the call that reads it makes literal', () => {
+    expect(
+      found(
+        String.raw`export const P = '\\p{L}'; new RegExp('[\\' + P + ']', 'u');`,
+      ),
+    ).toEqual([String.raw`P: \p{L}?`]);
+    expect(
+      found(String.raw`export const P = '\\p{L}'; new RegExp(P, 'u');`),
+    ).toEqual([String.raw`\p{L}`]);
+  });
+
+  it('reads many unclosed escapes in time linear in the text', () => {
+    const fragments = String.raw`\\p{`.repeat(50_000);
+    const start = performance.now();
+    expect(found(`new RegExp('${fragments}', flags);`)).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it('leaves out an escape whose braces hold more than a property', () => {
+    expect(found(String.raw`new RegExp('\\p{L M}', 'u');`)).toEqual([]);
+  });
+});

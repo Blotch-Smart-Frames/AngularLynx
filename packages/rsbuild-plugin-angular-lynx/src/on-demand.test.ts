@@ -444,6 +444,50 @@ export const t = \`2d\${1}\`;`;
     expect(enableOnDemand(prose, '/app/src/m.ts')).toBe(prose);
   });
 
+  it("gives @angular/platform-browser's DOM renderer to a module that names it or its event plugins", () => {
+    for (const code of [
+      // angular-three's provideNgtRenderer().
+      `import { ɵDomRendererFactory2 } from '@angular/platform-browser';\nexport const p = { deps: [ɵDomRendererFactory2] };`,
+      `import { EventManager } from '@angular/platform-browser';\nexport const m = () => inject(EventManager);`,
+      `export const p = { provide: EVENT_MANAGER_PLUGINS, useClass: P, multi: true };`,
+      `export const imports = [HammerModule];`,
+    ]) {
+      expect(enableOnDemand(code, '/app/src/renderer.ts')).toBe(
+        calls('ɵenableDomRenderer') + code,
+      );
+    }
+    // Angular's animations wrap it, so they need it.
+    const animations = `import { DomRendererFactory2 } from './_dom_renderer-chunk.mjs';\nconst f = () => inject(DomRendererFactory2);`;
+    expect(
+      enableOnDemand(
+        animations,
+        '/app/node_modules/@angular/platform-browser/fesm2022/animations.mjs',
+      ),
+    ).toBe(calls('ɵenableDomRenderer') + animations);
+    // The modules that define it and bootstrap with it don't, which every
+    // app bundles.
+    const defining = `export class EventManager {}\nexport class DomRendererFactory2 { m = EventManager; }\nexport { HammerModule };`;
+    for (const file of [
+      '_dom_renderer-chunk.mjs',
+      '_browser-chunk.mjs',
+      'platform-browser.mjs',
+    ]) {
+      expect(
+        enableOnDemand(
+          defining,
+          `/app/node_modules/@angular/platform-browser/fesm2022/${file}`,
+        ),
+      ).toBe(defining);
+    }
+    // On Windows too.
+    expect(
+      enableOnDemand(
+        defining,
+        'C:\\app\\node_modules\\@angular\\platform-browser\\fesm2022\\_browser-chunk.mjs',
+      ),
+    ).toBe(defining);
+  });
+
   it("names WebGL2's object classes as the runtime does", () => {
     // The runtime makes a global of each (canvas/webgl2-brand.ts): one this
     // list leaves out would be undefined in an app whose code names it.
@@ -753,8 +797,12 @@ describe('the globals Angular’s packages name', () => {
   it('are each one ANGULAR_UNUSED leaves out, or the JIT compiler’s', () => {
     const left: Record<string, string[]> = {};
     for (const [module, found] of Object.entries(mentions)) {
-      const unused = ANGULAR_UNUSED[module.split('/').slice(0, 2).join('/')];
-      const names = [...found.keys()].filter((name) => !unused?.includes(name));
+      // The package's, and the module's own.
+      const unused = [
+        ...(ANGULAR_UNUSED[module.split('/').slice(0, 2).join('/')] ?? []),
+        ...(ANGULAR_UNUSED[module] ?? []),
+      ];
+      const names = [...found.keys()].filter((name) => !unused.includes(name));
       if (names.length > 0) left[module] = names.sort();
     }
     // The compiler compiles `@defer (on viewport)` at run time, where an app
@@ -771,6 +819,9 @@ describe('the globals Angular’s packages name', () => {
       '@angular/localize/_localize-chunk.mjs': ['TextEncoder'],
       // TestBed, which only tests load, and they run where there's one.
       '@angular/core/testing.mjs': ['EventTarget'],
+      // The animations wrap the DOM renderer, which an app with them needs.
+      '@angular/platform-browser/animations-async.mjs': ['DomRendererFactory2'],
+      '@angular/platform-browser/animations.mjs': ['DomRendererFactory2'],
     });
   });
 

@@ -70,6 +70,7 @@ import {
   ɵenableVideo,
   ɵenableXMLHttpRequest,
   ɵhideSplashScreenUnlessProvided,
+  ɵprovideLynxDomRendererFactory2,
 } from '@blotch/angular-lynx';
 import { type BoundLynxQueries, type LynxQueries, queries } from './queries.js';
 
@@ -638,6 +639,11 @@ const renderApp = async (
     // without Zone.js, so the app boots as an app's config boots it.
     providers: [
       provideRenderer(),
+      // BrowserModule's providers include Angular's DOM renderer factory,
+      // which an app on Lynx doesn't have: a library that wraps it, as
+      // angular-three does, wraps Lynx's renderer there (the runtime's
+      // ɵenableDomRenderer()), and so it does here.
+      ɵprovideLynxDomRendererFactory2(),
       // After render()'s own, as an app's config follows them, and ahead of
       // the spec's, so a spec can override one.
       ...testEnvironmentProviders(),

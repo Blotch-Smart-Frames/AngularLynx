@@ -50,6 +50,27 @@ export const WEBGL_OBJECT_NAMES: readonly string[] = [
 ];
 
 /**
+ * The names that ask for `@angular/platform-browser`'s DOM renderer (see
+ * GLOBALS): its classes, as `@angular/platform-browser` exports them and as
+ * its own modules name them, the event plugins' token, and `HammerModule`,
+ * which provides a plugin.
+ */
+const DOM_RENDERER_NAMES: readonly string[] = [
+  'DomRendererFactory2',
+  'ɵDomRendererFactory2',
+  'EventManager',
+  'EVENT_MANAGER_PLUGINS',
+  'EventManagerPlugin',
+  'DomEventsPlugin',
+  'ɵDomEventsPlugin',
+  'KeyEventsPlugin',
+  'ɵKeyEventsPlugin',
+  'SharedStylesHost',
+  'ɵSharedStylesHost',
+  'HammerModule',
+];
+
+/**
  * The main thread's globals the runtime installs only for the apps that use
  * them, each by the enable function the build calls, and the names in a
  * module's code that ask for it (namedGlobals()). Lynx's main thread has none
@@ -127,6 +148,18 @@ export const WEBGL_OBJECT_NAMES: readonly string[] = [
  *   and changes nothing else. Without it, a `<list>` an app builds at runtime
  *   is a view, and a `<video>` plays but can't be drawn on a canvas, and the
  *   console says so (lynx-document/optional-elements.ts).
+ * - `@angular/platform-browser`'s DOM renderer (#707): `ɵDomRendererFactory2`,
+ *   with its `SharedStylesHost`, and the `EventManager`, with its plugins,
+ *   which `bootstrapApplication()` provides on the web, and which Lynx's
+ *   renderer needs none of (the runtime's bootstrap-providers.ts). Any of them
+ *   or `EVENT_MANAGER_PLUGINS`, or `HammerModule`, which provides one, asks
+ *   for all of them, as root services (renderer/enable-dom-renderer.ts): a
+ *   library that wraps the DOM renderer injects its factory, as
+ *   angular-three's `provideNgtRenderer()` and `provideAnimations()` do, and
+ *   gets Lynx's. Only the modules of `@angular/platform-browser` that define
+ *   them or bootstrap with them, which every app bundles, don't count
+ *   (ANGULAR_UNUSED). Another library's class of its own named
+ *   `EventManager` brings them too, which costs bytes and changes nothing else.
  *
  * `names` count as an identifier or as a string of only the name, `strings`
  * only as a string, and `createElement` only as the tag a module passes to
@@ -228,6 +261,10 @@ const GLOBALS: readonly {
     names: [],
     strings: ['video'],
     createElement: ['video'],
+  },
+  {
+    enable: 'ɵenableDomRenderer',
+    names: DOM_RENDERER_NAMES,
   },
 ];
 
@@ -364,9 +401,18 @@ const mayName = (code: string): boolean =>
  * - `@angular/platform-browser` and `@angular/router`: `fetch` to load a
  *   component's `templateUrl` and `styleUrl`, only with JIT (`ngJitMode`),
  *   which AOT builds leave out.
+ * - The modules of `@angular/platform-browser` that define its DOM renderer
+ *   (`_dom_renderer-chunk.mjs`), provide it to `bootstrapApplication()`,
+ *   `createApplication()` and `BrowserModule`, which an app on Lynx doesn't
+ *   call (`_browser-chunk.mjs`), or export it and `HammerModule`
+ *   (`platform-browser.mjs`), each by its module, not its package: its
+ *   animations modules name the renderer to wrap it, which needs it (see
+ *   GLOBALS).
  *
- * A test checks every name Angular's packages use against this list, so a
- * new one is looked at when Angular adds it (on-demand.test.ts).
+ * An entry is a package, which counts for each of its modules, or one of its
+ * modules, as `@angular/<package>/<file>`. A test checks every name Angular's
+ * packages use against this list, so a new one is looked at when Angular
+ * adds it (on-demand.test.ts).
  */
 export const ANGULAR_UNUSED: Readonly<Record<string, readonly string[]>> = {
   '@angular/common': [
@@ -392,11 +438,25 @@ export const ANGULAR_UNUSED: Readonly<Record<string, readonly string[]>> = {
     'ɵɵdeferHydrateOnViewport',
   ],
   '@angular/platform-browser': ['fetch'],
+  '@angular/platform-browser/_dom_renderer-chunk.mjs': DOM_RENDERER_NAMES,
+  '@angular/platform-browser/_browser-chunk.mjs': DOM_RENDERER_NAMES,
+  '@angular/platform-browser/platform-browser.mjs': DOM_RENDERER_NAMES,
   '@angular/router': ['fetch'],
 };
 
 /** An Angular package's name, from the path of one of its modules. */
 const ANGULAR_PACKAGE = /[\\/]node_modules[\\/](@angular[\\/][^\\/]+)[\\/]/;
+
+/**
+ * An Angular module's name as ANGULAR_UNUSED gives it, `@angular/<package>/<file>`,
+ * from its path, or undefined for a module that isn't one of Angular's.
+ */
+const angularModule = (filename: string): string | undefined => {
+  const match = ANGULAR_PACKAGE.exec(filename);
+  if (!match) return undefined;
+  const name = match[1].replace('\\', '/');
+  return `${name}/${filename.split(/[\\/]/).pop()}`;
+};
 
 export const scriptKind = (filename: string): ts.ScriptKind =>
   /\.[cm]?tsx?$/.test(filename) ? ts.ScriptKind.TS : ts.ScriptKind.JS;
@@ -483,9 +543,10 @@ const createElementTag = (call: ts.CallExpression): string | undefined => {
  */
 const globalsAskedFor = (code: string, filename: string): string[] => {
   const names = namedGlobals(code, filename);
-  const angularPackage = ANGULAR_PACKAGE.exec(filename)?.[1].replace('\\', '/');
-  for (const name of (angularPackage && ANGULAR_UNUSED[angularPackage]) ?? []) {
-    names.delete(name);
+  const angularFile = angularModule(filename);
+  const angularPackage = angularFile?.split('/').slice(0, 2).join('/');
+  for (const key of [angularPackage, angularFile]) {
+    for (const name of (key && ANGULAR_UNUSED[key]) ?? []) names.delete(name);
   }
   return GLOBALS.filter(
     ({ names: identifiers, strings = [], createElement = [] }) =>
@@ -505,7 +566,8 @@ const globalsAskedFor = (code: string, filename: string): string[] => {
  * 37 kB of a minified main-thread script, #707), the canvas and its image
  * classes (about 25 kB, #707), the classes WebGL libraries check against and
  * `ResizeObserver` (#707), `<list>`, the drawn `<apple-sign-in-button>` and
- * `<video>`'s wrapper (#707), the 2D context (#729), the
+ * `<video>`'s wrapper (#707), `@angular/platform-browser`'s DOM renderer
+ * (#707), the 2D context (#729), the
  * relayed `fetch` and
  * `XMLHttpRequest`, `IntersectionObserver` (#719), and `TextEncoder`,
  * `TextDecoder`, `ReadableStream` and `Blob` (#760). The runtime keeps each

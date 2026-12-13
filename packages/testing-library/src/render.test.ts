@@ -7,9 +7,11 @@ import {
   Component,
   InjectionToken,
   inject,
+  RendererFactory2,
   signal,
   ɵZONELESS_ENABLED as ZONELESS_ENABLED,
 } from '@angular/core';
+import { ɵDomRendererFactory2 as DomRendererFactory2 } from '@angular/platform-browser';
 import { describe, it, expect } from 'vitest';
 import { render, cleanup, waitForUpdate } from './index.js';
 
@@ -733,6 +735,21 @@ describe('options.providers', () => {
         </page>
       </DocumentFragment>
     `);
+  });
+});
+
+describe("Angular's DOM renderer factory", () => {
+  it("is Lynx's, as an app's is, for a library that wraps it", async () => {
+    // angular-three's provideNgtRenderer() wraps what ɵDomRendererFactory2
+    // resolves to: in the app, Lynx's renderer (the runtime's
+    // ɵenableDomRenderer()), not BrowserModule's DOM one.
+    @Component({ selector: 'test-renderer', template: `<view></view>` })
+    class Renderer {
+      readonly dom = inject(DomRendererFactory2);
+      readonly lynx = inject(RendererFactory2);
+    }
+    const { componentRef } = await render(Renderer);
+    expect(componentRef.instance.dom).toBe(componentRef.instance.lynx);
   });
 });
 

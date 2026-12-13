@@ -284,6 +284,14 @@ export {
 // each test: the new element tree numbers its elements from the start again.
 export { ɵforgetElements } from './lib/lynx-element/lynx-element';
 // Called by the build plugin in each main-thread module that names
+// @angular/platform-browser's DOM renderer, its EventManager or an event
+// plugin, which bootstrapApplication() no longer provides on Lynx. The
+// testing library's render() provides the renderer factory as the app has it.
+export {
+  ɵenableDomRenderer,
+  ɵprovideLynxDomRendererFactory2,
+} from './lib/renderer/enable-dom-renderer';
+// Called by the build plugin in each main-thread module that names
 // structuredClone or EventTarget.
 export {
   ɵenableEventTarget,

@@ -1,5 +1,9 @@
-import type { ApplicationConfig, ApplicationRef, Type } from '@angular/core';
-import { bootstrapApplication as ngBootstrapApplication } from '@angular/platform-browser';
+import {
+  type ApplicationConfig,
+  type ApplicationRef,
+  type Type,
+  ɵinternalCreateApplication,
+} from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import {
   markFirstRenderComplete,
@@ -24,6 +28,10 @@ import { installLazyBundleLoader } from './lazy-bundle/chunk-loader';
 import { handOverPageToNextApp } from './lynx-document/page-ref';
 import { carryOverLocation } from './router/lynx-location-strategy';
 import { hideSplashScreenUnlessProvided } from './splash-screen/splash-screen';
+import {
+  LYNX_APP_PROVIDERS,
+  LYNX_PLATFORM_PROVIDERS,
+} from './bootstrap-providers';
 
 /**
  * Starts the background thread. The build calls it from the background
@@ -119,7 +127,14 @@ const bootstrapOnMainThread = async (
   // isRenderingPage).
   markRenderingPage();
 
-  const appRef = await ngBootstrapApplication(rootComponent, options);
+  // What `@angular/platform-browser`'s bootstrapApplication() does, with its
+  // providers less the DOM renderer's (see LYNX_APP_PROVIDERS). Its JIT
+  // resources step is left out: apps are compiled ahead of time.
+  const appRef = await ɵinternalCreateApplication({
+    rootComponent,
+    appProviders: [...LYNX_APP_PROVIDERS, ...(options?.providers ?? [])],
+    platformProviders: LYNX_PLATFORM_PROVIDERS,
+  });
   // Signal that the initial render is done. This is the point where control
   // has returned from Angular's whole bootstrap, so it's safe to run work that
   // must NOT happen while nested inside native's first renderPage() call —

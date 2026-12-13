@@ -182,6 +182,7 @@ const ICON_CATEGORIES: readonly IconCategory[] = [
       'user-plus',
       'user-check',
       'user-x',
+      'user-cog',
       'thumbs-up',
       'thumbs-down',
       'smile',

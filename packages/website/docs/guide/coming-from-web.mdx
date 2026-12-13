@@ -59,6 +59,8 @@ Here's one component in each:
 
 **Text belongs in `<text>`.** On the web, text can sit anywhere. On Lynx, only a `<text>` draws it. Text written straight in a `<view>` or `<div>` still shows: AngularLynx draws it, and the inline tags beside it, in a `<text>`, which takes the text styles its ancestors' classes set. A `<text>` you write yourself inherits only its font size, so set its other styles on it, and nest `<text>` elements to style part of a sentence.
 
+**Boolean attributes read as Angular's.** Write one bare for on, `<video muted>`, and `"false"` for off, `<scroll-view bounces="false">`, or bind a boolean. In HTML, `muted="false"` is still on. Here it's off, as Angular's [`booleanAttribute`](https://angular.dev/api/core/booleanAttribute) reads it.
+
 **Import `LYNX_ELEMENTS`.** Add it to every component that uses Lynx elements, as `ng generate component` does. It gives you type checking in your editor and makes `ng test` compile.
 
 ```typescript

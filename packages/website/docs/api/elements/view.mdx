@@ -32,7 +32,13 @@ Children stack vertically by default, and text goes in a [`<text>`](/api/element
 
 These attributes work on **every element**, not only `<view>`.
 
-Any element's `boolean` attribute, these and its own, takes a bound boolean or a static attribute, which reads as Angular's [`booleanAttribute`](https://angular.dev/api/core/booleanAttribute) reads one: bare or `"true"` for `true`, and `"false"` for `false`, such as `<scroll-view bounces="false">` or `<video muted loop>`. That's not HTML's rule, where any value of a boolean attribute is on.
+An element's `boolean` attributes, these and its own, take a bound boolean or a static attribute. A static one reads as Angular's [`booleanAttribute`](https://angular.dev/api/core/booleanAttribute) reads it:
+
+- Bare or `"true"` is `true`: `<video muted loop>`.
+- `"false"` is `false`: `<scroll-view bounces="false">`.
+- Bound to `undefined`, the attribute is removed, so Lynx's default applies. `booleanAttribute` would give `false`. Bind `false` to turn one off.
+
+HTML reads any value of a boolean attribute as on, `"false"` included.
 
 | Attribute                         | Type                 | Default | Description                                                                                                                                                        |
 | --------------------------------- | -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

@@ -198,6 +198,20 @@ const cases: readonly Case[] = [
     members: "protected label = 'on';",
     errors: [`Type 'string' is not assignable to type 'boolean | undefined'.`],
   },
+  // A true/false input written as a static attribute: bare for true, or
+  // spelled out.
+  {
+    name: 'a bare android-incognito',
+    template: '<input type="email" android-incognito />',
+    members: '',
+    errors: [],
+  },
+  {
+    name: 'android-incognito written as false',
+    template: '<input type="email" android-incognito="false" />',
+    members: '',
+    errors: [],
+  },
   {
     name: 'a handler declared apart from the template',
     template: '<image [src]="url" (bindload)="loaded($event)" />',

@@ -5,7 +5,7 @@ import {
   type SimpleChanges,
 } from '@angular/core';
 import type { BaseLynxElement } from '../lynx-element/types';
-import { LynxElementBase } from './base';
+import { booleanInput, LynxElementBase } from './base';
 
 /**
  * The switches of a field that are on while the attribute is there: the web
@@ -95,7 +95,7 @@ const applyFieldChanges = (
     'ios-auto-correct',
     'ios-spell-check',
     'android-fullscreen-mode',
-    'android-incognito',
+    { name: 'android-incognito', transform: booleanInput },
     'default-value',
   ],
 })
@@ -174,7 +174,8 @@ export class LynxInput extends LynxElementBase {
    *
    * Android app builds only (`ng build --platform android`): it comes from
    * the shell's `InputUI.kt`, so Lynx Explorer and apps that embed Lynx
-   * themselves ignore it.
+   * themselves ignore it. Write it bare, `<input android-incognito />`, or
+   * bind it.
    */
   declare 'android-incognito'?: boolean;
   /**

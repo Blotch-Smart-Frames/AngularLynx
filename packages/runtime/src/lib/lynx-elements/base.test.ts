@@ -16,6 +16,7 @@ import {
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { By } from '@angular/platform-browser';
 import { LynxElementBase, templateAttributeValue } from './base';
+import { LynxInput } from './input';
 import { LynxList, LynxListItem } from './list';
 import { LynxText } from './text';
 
@@ -225,6 +226,25 @@ describe('templateAttributeValue', () => {
       }
     }
     expect(transformed).toBe(18);
+  });
+
+  it("reads the input's android-incognito as LynxInput declares it", () => {
+    const inputs = getDirectiveDef(LynxInput)!.inputs as Record<
+      string,
+      [string, number, ((value: unknown) => unknown) | null]
+    >;
+    const transform = inputs['android-incognito']![2]!;
+    for (const value of samples) {
+      expect(templateAttributeValue('android-incognito', value)).toBe(
+        transform(value),
+      );
+    }
+    expect(templateAttributeValue('android-incognito', '')).toBe(true);
+    expect(templateAttributeValue('android-incognito', 'false')).toBe(false);
+    expect(templateAttributeValue('android-incognito', false)).toBe(false);
+    expect(templateAttributeValue('android-incognito', undefined)).toBe(
+      undefined,
+    );
   });
 
   it("reads the list's threshold item counts as LynxList declares them", () => {

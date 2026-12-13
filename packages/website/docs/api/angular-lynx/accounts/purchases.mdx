@@ -78,16 +78,30 @@ import {
     @if (pro()) {
       <text>You have Pro</text>
     } @else if (product.error()) {
-      <view (click)="product.reload()">
+      <view
+        [accessibility-element]="true"
+        accessibility-traits="button"
+        (click)="product.reload()"
+      >
         <text>Couldn't load the price. Tap to try again</text>
       </view>
     } @else if (product.value(); as product) {
-      <view (click)="subscribe()">
+      <view
+        [accessibility-element]="true"
+        accessibility-traits="button"
+        (click)="subscribe()"
+      >
         <text>Pro for {{ product.displayPrice }} a month</text>
       </view>
     }
     <text>{{ message() }}</text>
-    <view (click)="restore()"><text>Restore purchases</text></view>
+    <view
+      [accessibility-element]="true"
+      accessibility-traits="button"
+      (click)="restore()"
+    >
+      <text>Restore purchases</text>
+    </view>
   `,
 })
 export class Paywall {

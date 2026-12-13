@@ -2,12 +2,12 @@
 
 Signs the person in with Google natively, and gives you the ID token your server, Firebase Authentication or Supabase checks. `import { LynxGoogleSignIn, GoogleSignInError } from '@blotch/angular-lynx';`
 
-- **Android:** Google's account chooser, through Android's **Credential Manager**. One tap picks an account.
+- **Android:** Google's account chooser, through Android's **[Credential Manager](/guide/glossary#credential-manager)**. One tap picks an account.
 - **iOS:** Google's own **GoogleSignIn SDK**, which opens Google's sign-in page in a sheet over the app.
 
 ## Turn it on
 
-Add `googleSignIn` to the `build` target's options in angular.json, with your Google Cloud project's **OAuth client IDs** ([set them up](#set-up-google-cloud) first):
+Add `googleSignIn` to the `build` target's options in angular.json, with your Google Cloud project's **[OAuth client](/guide/glossary#oauth-client) IDs** ([set them up](#set-up-google-cloud) first):
 
 ```json title="angular.json"
 "options": {
@@ -144,7 +144,7 @@ Google signs a person in only for an app it knows. You make its **OAuth clients*
 | Signed with your upload key                                                 | `keytool -list -v -keystore <your keystore> -alias <your alias>`                                 |
 | From Google Play                                                            | Play Console > your app > Test and release > App integrity > **App signing key certificate**     |
 
-**Publish the consent screen before you ship.** While it's in **Testing**, only the test users you list can sign in.
+**Publish the consent screen before you ship.** While it's in **Testing**, any Google account can sign in, because Sign in with Google asks only for the name, email and profile, which Google exempts from the test-user list. Once the app asks for more, such as Drive or Calendar, only the test users you list can grant it, and only for 7 days.
 
 ## Platforms
 

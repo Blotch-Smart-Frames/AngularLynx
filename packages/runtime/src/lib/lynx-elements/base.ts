@@ -23,7 +23,7 @@ export type ExposureMargin = `${number}px` | `${number}rpx`;
  * so a binding can still remove the attribute and restore Lynx's default.
  */
 // oxlint-disable-next-line func-style, @blotch/no-function-declaration -- Angular's compiler takes a named input transform only as a function declaration (NG1010)
-function booleanInput(
+export function booleanInput(
   value: boolean | '' | 'true' | 'false' | undefined,
 ): boolean | undefined {
   return typeof value === 'string' ? value !== 'false' : value;
@@ -129,6 +129,7 @@ const INPUT_TRANSFORMS: ReadonlyMap<string, (value: never) => unknown> =
     ['lower-threshold-item-count', itemCountInput],
     ['item-key', itemKeyInput],
     ['scroll-event-throttle', numberInput],
+    ['android-incognito', booleanInput],
   ]);
 
 /**

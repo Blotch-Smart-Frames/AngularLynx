@@ -682,7 +682,9 @@
     "XCTCPU",
     "xctrace",
     "xelement",
-    "IDFA"
+    "IDFA",
+    "dumpsys",
+    "inputmethod"
   ],
   "patterns": [
     {

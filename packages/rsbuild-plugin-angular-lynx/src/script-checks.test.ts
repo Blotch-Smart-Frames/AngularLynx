@@ -13,7 +13,8 @@ import {
  */
 const found = (code: string): string[] =>
   findPropertyEscapePatterns(code, '/app/src/app.ts').map(
-    ({ escape, flagsKnown }) => (flagsKnown ? escape : `${escape}?`),
+    ({ escape, flagsKnown, exportedAs }) =>
+      `${exportedAs ? `${exportedAs}: ` : ''}${escape}${flagsKnown ? '' : '?'}`,
   );
 
 describe('resolveScriptChecks', () => {
@@ -47,6 +48,12 @@ describe('findPropertyEscapePatterns', () => {
     ]);
     expect(found(String.raw`RegExp("\\P{Script=Greek}", "gu");`)).toEqual([
       String.raw`\P{Script=Greek}`,
+    ]);
+  });
+
+  it('finds one given the v flag', () => {
+    expect(found(String.raw`new RegExp('[\\p{L}--a]', 'v');`)).toEqual([
+      String.raw`\p{L}`,
     ]);
   });
 
@@ -106,6 +113,31 @@ describe('findPropertyEscapePatterns', () => {
 
   it('leaves out a property escape in a string that never reaches RegExp', () => {
     expect(found(String.raw`const table = { alpha: '\\p{L}' };`)).toEqual([]);
+  });
+
+  it('names a string the module exports, which another module may give to RegExp', () => {
+    expect(found(String.raw`export const NAME = '^[\\p{L}\\p{M}]+$';`)).toEqual(
+      [String.raw`NAME: \p{L}?`, String.raw`NAME: \p{M}?`],
+    );
+    expect(
+      found(
+        String.raw`const WORD = '\\P{L}'; export { WORD as NOT_A_LETTER };`,
+      ),
+    ).toEqual([String.raw`NOT_A_LETTER: \P{L}?`]);
+  });
+
+  it('names an exported string once when the module also gives it to RegExp', () => {
+    expect(
+      found(String.raw`export const WORD = '\\p{L}'; new RegExp(WORD, 'u');`),
+    ).toEqual([String.raw`\p{L}`]);
+  });
+
+  it('leaves out a string in an exported object, or one the module keeps to itself', () => {
+    expect(
+      found(String.raw`export const grammar = { match: '\\p{L}' };`),
+    ).toEqual([]);
+    expect(found(String.raw`const LOCAL = '\\p{L}';`)).toEqual([]);
+    expect(found(String.raw`export let NAME = '\\p{L}';`)).toEqual([]);
   });
 
   it('leaves out a const the module declares again, which it can’t follow', () => {
@@ -181,6 +213,34 @@ describe('scriptCheckMessages', () => {
     );
     expect(message).toContain('on both threads');
     expect(message).toContain('if its flags include u');
+  });
+
+  it('names an exported string, which may reach RegExp in another module', () => {
+    const [message] = scriptCheckMessages(
+      [
+        {
+          file: '/app/src/patterns.ts',
+          layers: ['main'],
+          patterns: [
+            {
+              escape: String.raw`\p{L}`,
+              flagsKnown: false,
+              exportedAs: 'NAME',
+            },
+            {
+              escape: String.raw`\p{M}`,
+              flagsKnown: false,
+              exportedAs: 'NAME',
+            },
+          ],
+        },
+      ],
+      '/app',
+    );
+    expect(message).toContain(
+      String.raw`exports NAME, a string holding \p{L}, \p{M}`,
+    );
+    expect(message).toContain('if a module gives it to RegExp with the u flag');
   });
 
   it('says who can fix a package’s code', () => {
@@ -316,5 +376,173 @@ describe('applyScriptChecks', () => {
     expect(use).toHaveBeenCalledWith(ScriptChecksPlugin, [
       expect.objectContaining({ level: 'warning', rootPath: '/app' }),
     ]);
+  });
+});
+
+describe('findPropertyEscapePatterns, in the corners', () => {
+  it('reads through TypeScript’s as and !', () => {
+    expect(
+      found(String.raw`new RegExp(('\\p{L}' as string)!, 'u' as const);`),
+    ).toEqual([String.raw`\p{L}`]);
+  });
+
+  it('reads String.raw with substitutions', () => {
+    expect(found('new RegExp(String.raw`^\\p{L}${rest}\\p{N}`, "u");')).toEqual(
+      [String.raw`\p{L}`, String.raw`\p{N}`],
+    );
+  });
+
+  it('leaves out a RegExp that isn’t the global one, and other tags', () => {
+    expect(found(String.raw`new lib.RegExp('\\p{L}', 'u');`)).toEqual([]);
+    expect(found(String.raw`new globalThis.Other('\\p{L}', 'u');`)).toEqual([]);
+    expect(found('new RegExp(tag`\\\\p{L}`, "u");')).toEqual([]);
+    expect(found('new RegExp(other.raw`\\p{L}`, "u");')).toEqual([]);
+  });
+
+  it('reads no text from other operators, unknown names, or a const that names itself', () => {
+    expect(found(String.raw`new RegExp('\\p{L}' || p, 'u');`)).toEqual([]);
+    expect(found(String.raw`new RegExp(unknown, 'u'); x = '\\p{L}';`)).toEqual(
+      [],
+    );
+    expect(
+      found(String.raw`const P = '\\p{L}' + P; new RegExp(P, 'u');`),
+    ).toEqual([String.raw`\p{L}`]);
+  });
+
+  it('reads flags a const holds', () => {
+    expect(found(String.raw`const F = 'gu'; new RegExp('\\p{L}', F);`)).toEqual(
+      [String.raw`\p{L}`],
+    );
+    expect(found(String.raw`const F = 'g'; new RegExp('\\p{L}', F);`)).toEqual(
+      [],
+    );
+  });
+
+  it('counts an escape as known once any call gives it known flags', () => {
+    expect(
+      found(
+        String.raw`new RegExp('\\p{L}', f); new RegExp('\\p{L}', 'u'); new RegExp('\\p{L}', g);`,
+      ),
+    ).toEqual([String.raw`\p{L}`]);
+  });
+
+  it('leaves out a catch clause’s name, which isn’t a const', () => {
+    expect(
+      found(
+        String.raw`const P = '\\p{L}'; try {} catch (P) { new RegExp(P, 'u'); }`,
+      ),
+    ).toEqual([]);
+  });
+
+  it('leaves out exports it can’t read: a let, a pattern, another module’s', () => {
+    expect(found(String.raw`let L = '\\p{L}'; export { L };`)).toEqual([]);
+    expect(found(String.raw`export const { a } = { a: '\\p{L}' };`)).toEqual(
+      [],
+    );
+    expect(
+      found(
+        String.raw`export { P } from './p'; export * from './q'; '\\p{L}';`,
+      ),
+    ).toEqual([]);
+    expect(found(String.raw`export default '\\p{L}';`)).toEqual([]);
+  });
+});
+
+describe('createScriptProblemCollector, in the corners', () => {
+  it('merges a module met twice on one thread, keeping known flags', () => {
+    const collector = createScriptProblemCollector();
+    collector.record(
+      '/app/src/a.ts',
+      'main',
+      String.raw`new RegExp('\\p{L}', f);`,
+    );
+    collector.record(
+      '/app/src/a.ts',
+      'background',
+      String.raw`new RegExp('\\p{L}', 'u');`,
+    );
+    expect(
+      collector.problemsIn([
+        { file: '/app/src/a.ts', layer: 'main' },
+        { file: '/app/src/a.ts', layer: 'main' },
+        { file: '/app/src/a.ts', layer: 'background' },
+        { file: '/app/src/a.ts', layer: 'main' },
+      ]),
+    ).toEqual([
+      {
+        file: '/app/src/a.ts',
+        layers: ['main', 'background'],
+        patterns: [{ escape: String.raw`\p{L}`, flagsKnown: true }],
+      },
+    ]);
+  });
+});
+
+describe('scriptCheckMessages, in the corners', () => {
+  it('names calls and exports together, and a scoped package', () => {
+    const [message] = scriptCheckMessages(
+      [
+        {
+          file: '/app/node_modules/@scope/words/index.js',
+          layers: ['main'],
+          patterns: [
+            { escape: String.raw`\p{L}`, flagsKnown: true },
+            { escape: String.raw`\p{N}`, flagsKnown: false, exportedAs: 'NUM' },
+          ],
+        },
+      ],
+      '/app',
+    );
+    expect(message).toContain(
+      String.raw`passes \p{L} to RegExp in a string and exports NUM, a string holding \p{N} on the main thread.`,
+    );
+    expect(message).toContain('so the call throws');
+    expect(message).toContain("@scope/words's");
+  });
+});
+
+describe('ScriptChecksPlugin, in the corners', () => {
+  it('leaves out modules of other layers, and runs with a memory cache', () => {
+    const collector = createScriptProblemCollector();
+    collector.record(
+      '/app/src/slug.ts',
+      'main',
+      String.raw`new RegExp('\\p{L}', 'u');`,
+    );
+    expect(
+      runPlugin([{ nameForCondition: () => '/app/src/slug.ts' }], {
+        collector,
+        cache: { type: 'memory' },
+      }).warnings,
+    ).toEqual([]);
+    expect(
+      runPlugin([module('/app/src/slug.ts')], { collector, cache: true })
+        .warnings,
+    ).toHaveLength(1);
+  });
+});
+
+describe('findPropertyEscapePatterns, before parsing', () => {
+  it('parses only a module whose text can hold an escape, JavaScript as well', () => {
+    expect(
+      findPropertyEscapePatterns(`new RegExp('a', 'u');`, '/app/src/a.ts'),
+    ).toEqual([]);
+    expect(
+      findPropertyEscapePatterns(
+        String.raw`new RegExp('\\p{L}', 'u');`,
+        '/app/node_modules/words/index.js',
+      ),
+    ).toEqual([{ escape: String.raw`\p{L}`, flagsKnown: true }]);
+  });
+});
+
+describe('applyScriptChecks, off', () => {
+  it("adds nothing with 'off'", () => {
+    const modifyBundlerChain = vi.fn();
+    applyScriptChecks(
+      { modifyBundlerChain, context: { rootPath: '/app' } } as never,
+      { level: 'off', collector: createScriptProblemCollector() },
+    );
+    expect(modifyBundlerChain).not.toHaveBeenCalled();
   });
 });

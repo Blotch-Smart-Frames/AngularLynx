@@ -51,7 +51,10 @@ export const resolveScriptChecks = (
  */
 const PROPERTY_ESCAPE = /(?<!\\)(?:\\\\)*(\\[pP]\{[^}]*\}?)/g;
 
-/** Text a module needs before it's worth parsing. */
+/**
+ * Text a module needs before it's worth parsing. Not `RegExp` too: a module
+ * can export a pattern another module gives it.
+ */
 const HINT = /\\[pP]\{/;
 
 /** The globals code reaches `RegExp` through: `globalThis.RegExp`. */
@@ -71,6 +74,12 @@ export type PropertyEscapePattern = {
    * escape. False when the module passes flags the check can't read.
    */
   readonly flagsKnown: boolean;
+  /**
+   * The name a module exports the string under, when the module only
+   * exports it (`export const NAME = '\\p{L}+'`): another module may give it
+   * to `RegExp`, which the check can't follow, so `flagsKnown` is false.
+   */
+  readonly exportedAs?: string;
 };
 
 const unwrap = (node: ts.Expression): ts.Expression =>
@@ -151,14 +160,10 @@ const patternText = (
     expression.tag.expression.text === 'String' &&
     expression.tag.name.text === 'raw'
   ) {
-    // `String.raw` keeps the backslashes, which its parts' text drops.
-    const template = expression.template;
-    return ts.isNoSubstitutionTemplateLiteral(template)
-      ? (template.rawText ?? '')
-      : [
-          template.head.rawText ?? '',
-          ...template.templateSpans.map((span) => span.literal.rawText ?? ''),
-        ].join('');
+    // `String.raw` keeps the backslashes, which its parts' cooked text
+    // drops: the template as written, between its backticks. Any `${…}` in it
+    // is code, which holds no escape the pattern would.
+    return expression.template.getText().slice(1, -1);
   }
   if (
     ts.isBinaryExpression(expression) &&
@@ -215,7 +220,7 @@ export const findPropertyEscapePatterns = (
   code: string,
   file: string,
 ): PropertyEscapePattern[] => {
-  if (!code.includes('RegExp') || !HINT.test(code)) return [];
+  if (!HINT.test(code)) return [];
   const sourceFile = ts.createSourceFile(
     file,
     code,
@@ -247,7 +252,52 @@ export const findPropertyEscapePatterns = (
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
-  return [...found.values()];
+  // A pattern kept in a module of its own, `export const NAME = '…'` or
+  // `export { NAME }`, which another module gives to RegExp. Following it
+  // there would need the module graph's imports and re-exports, so the
+  // module that exports it is named instead, as a "may". A string in an
+  // object or array isn't counted: that's data, such as a syntax
+  // highlighter's grammars, more often than a pattern.
+  const exported = new Map<string, PropertyEscapePattern>();
+  const addExport = (name: string, value: ts.Expression | undefined): void => {
+    if (!value) return;
+    for (const [, escape] of patternText(value, consts).matchAll(
+      PROPERTY_ESCAPE,
+    )) {
+      if (found.has(escape!)) continue;
+      exported.set(`${name}\0${escape}`, {
+        escape: escape!,
+        flagsKnown: false,
+        exportedAs: name,
+      });
+    }
+  };
+  for (const statement of sourceFile.statements) {
+    if (
+      ts.isVariableStatement(statement) &&
+      statement.modifiers?.some(
+        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+      ) &&
+      (statement.declarationList.flags & ts.NodeFlags.Const) !== 0
+    ) {
+      for (const declaration of statement.declarationList.declarations) {
+        if (ts.isIdentifier(declaration.name)) {
+          addExport(declaration.name.text, declaration.initializer);
+        }
+      }
+    } else if (
+      ts.isExportDeclaration(statement) &&
+      !statement.moduleSpecifier &&
+      statement.exportClause &&
+      ts.isNamedExports(statement.exportClause)
+    ) {
+      for (const element of statement.exportClause.elements) {
+        const local = (element.propertyName ?? element.name).text;
+        addExport(element.name.text, consts.get(local));
+      }
+    }
+  }
+  return [...found.values(), ...exported.values()];
 };
 
 /** A module as the bundle has it: its file, and the thread's layer. */
@@ -307,9 +357,10 @@ export const createScriptProblemCollector = (): ScriptProblemCollector => {
         };
         if (!entry.layers.includes(layer)) entry.layers.push(layer);
         for (const pattern of patterns) {
-          const known = entry.patterns.get(pattern.escape);
+          const key = `${pattern.exportedAs ?? ''}\0${pattern.escape}`;
+          const known = entry.patterns.get(key);
           if (!known || (!known.flagsKnown && pattern.flagsKnown)) {
-            entry.patterns.set(pattern.escape, pattern);
+            entry.patterns.set(key, pattern);
           }
         }
         byFile.set(key, entry);
@@ -346,23 +397,42 @@ export const scriptCheckMessages = (
 ): string[] =>
   problems.map(({ file, layers, patterns }) => {
     const name = path.relative(rootPath, file).split(path.sep).join('/');
-    const escapes = patterns.map((pattern) => pattern.escape).join(', ');
+    const calls = patterns.filter((pattern) => !pattern.exportedAs);
+    const exports = new Map<string, string[]>();
+    for (const { exportedAs, escape } of patterns) {
+      if (exportedAs)
+        exports.set(exportedAs, [...(exports.get(exportedAs) ?? []), escape]);
+    }
+    const what = [
+      ...(calls.length > 0
+        ? [
+            `passes ${calls.map((pattern) => pattern.escape).join(', ')} to RegExp in a string`,
+          ]
+        : []),
+      ...[...exports].map(
+        ([exportName, escapes]) =>
+          `exports ${exportName}, a string holding ${escapes.join(', ')}`,
+      ),
+    ].join(' and ');
     const threads =
       layers.length > 1
         ? 'on both threads'
         : layers[0] === LAYERS.BACKGROUND
           ? 'on the background thread'
           : 'on the main thread';
-    const when = patterns.every((pattern) => !pattern.flagsKnown)
-      ? 'if its flags include u, '
-      : '';
+    const when =
+      calls.length === 0
+        ? 'if a module gives it to RegExp with the u flag, '
+        : calls.every((pattern) => !pattern.flagsKnown)
+          ? 'if its flags include u, '
+          : '';
     const pkg = packageOf(file);
     const escape = patterns[0]!.escape;
     const fix = `Write the pattern as a regex literal (/${escape}/u), which the build spells out as the characters it stands for, or build it from a literal's source: new RegExp(/${escape}/u.source + rest, 'u').`;
     const who = pkg
       ? ` The code is ${pkg}'s, so its authors can make that change.`
       : '';
-    return `${name} passes ${escapes} to RegExp in a string ${threads}. Lynx's engine rejects Unicode property escapes in a pattern built from a string, so ${when}the call throws "SyntaxError: invalid escape sequence in regular expression" on the device; if that happens on the main thread as the app starts, the screen stays blank. ${fix}${who} If the code never runs on Lynx, set "scriptChecks": "off".`;
+    return `${name} ${what} ${threads}. Lynx's engine rejects Unicode property escapes in a pattern built from a string, so ${when}the call throws "SyntaxError: invalid escape sequence in regular expression" on the device; if that happens on the main thread as the app starts, the screen stays blank. ${fix}${who} If the code never runs on Lynx, set "scriptChecks": "off".`;
   });
 
 /**

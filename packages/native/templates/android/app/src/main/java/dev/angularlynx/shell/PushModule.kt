@@ -257,8 +257,11 @@ class PushMessagingService : FirebaseMessagingService() {
 
     // Firebase registered the app: as it starts with the registration on,
     // when it refreshes it, and after PushModule's register(). Only a new ID
-    // reaches the runtime.
+    // reaches the runtime. Firebase queues the call on its own worker, so
+    // one can come after unregister() has turned auto-init off again: the
+    // app no longer wants pushes, and the runtime has let the ID go.
     override fun onRegistered(installationId: String) {
+        if (!FirebaseMessaging.getInstance().isAutoInitEnabled) return
         PushModule.remember(installationId, changed = true)
     }
 }

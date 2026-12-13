@@ -309,6 +309,22 @@ The page's root font size grows by the person's scale, so everything sized in `r
 
 A `<text>` with no font size of its own takes its parent's. That's the page's unless an element above it sets one, so it grows too. It doesn't if that size is in `px`: under a `<view>` with `font-size: 18px`, it stays 18px.
 
+### Keep spacing from growing
+
+Tailwind's spacing is in `rem` too, so padding, gaps, margins and sizes such as `size-24` grow with the text. With the [UI components' theme](/dolan/theming), a `p-4` that's 16px at the default size is 32px at Android's 2×, and about 50px at iOS's largest. That space takes the room the larger text needs: rows of controls run out of width, and their labels get squeezed.
+
+To let the text grow and keep the layout as written, set Tailwind 4's spacing unit in `px`, after Tailwind's imports in your stylesheet:
+
+```css title="src/styles.css"
+@theme {
+  --spacing: 4px;
+}
+```
+
+Every utility built on it (`p-*`, `m-*`, `gap-*`, `w-*`, `h-*`, `size-*`) then keeps its size, and the `text-*` sizes still grow. So does a numbered line height (`leading-6` is 24px), which then crowds the larger text: leave out `leading-*` to keep the `text-*` size's own, which grows with it, or use a named one such as `leading-normal`. A box that holds text then has to make room for the text itself: give it `min-h-12` rather than `h-12`, or no height at all, or the larger text is cut off. The UI components' theme already sets its corners in `px` (`--radius`), so they don't grow either.
+
+With Tailwind 3, write a size that mustn't grow in `px`, such as `p-[16px]`.
+
 To change a layout that can't simply grow, such as a row that puts its label under the icon at a large size, read `textScale()`:
 
 ```typescript title="src/app/row.ts"

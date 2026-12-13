@@ -1,5 +1,5 @@
 import { Directive } from '@angular/core';
-import { LynxElementBase } from './base';
+import { booleanInput, LynxElementBase } from './base';
 
 /**
  * Displays text content. Supports inline child `<text>` elements for mixed styling.
@@ -9,13 +9,13 @@ import { LynxElementBase } from './base';
   inputs: [
     'text-maxline',
     'text-single-line-vertical-align',
-    'text-selection',
-    'custom-context-menu',
-    'include-font-padding',
-    'tail-color-convert',
-    'text-fake-bold',
-    'custom-text-selection',
-    'android-emoji-compat',
+    { name: 'text-selection', transform: booleanInput },
+    { name: 'custom-context-menu', transform: booleanInput },
+    { name: 'include-font-padding', transform: booleanInput },
+    { name: 'tail-color-convert', transform: booleanInput },
+    { name: 'text-fake-bold', transform: booleanInput },
+    { name: 'custom-text-selection', transform: booleanInput },
+    { name: 'android-emoji-compat', transform: booleanInput },
   ],
 })
 export class LynxText extends LynxElementBase {

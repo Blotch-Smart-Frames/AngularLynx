@@ -1,5 +1,5 @@
 import { Directive } from '@angular/core';
-import { LynxElementBase } from './base';
+import { booleanInput, LynxElementBase } from './base';
 
 /**
  * Embeds a separate Lynx bundle as a nested page.
@@ -10,11 +10,11 @@ import { LynxElementBase } from './base';
     'src',
     'data',
     'global-props',
-    'auto-width',
-    'auto-height',
+    { name: 'auto-width', transform: booleanInput },
+    { name: 'auto-height', transform: booleanInput },
     'preset-width',
     'preset-height',
-    'enable-multi-async-thread',
+    { name: 'enable-multi-async-thread', transform: booleanInput },
   ],
 })
 export class LynxFrame extends LynxElementBase {

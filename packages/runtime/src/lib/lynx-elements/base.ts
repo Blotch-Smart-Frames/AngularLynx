@@ -132,12 +132,66 @@ const INPUT_TRANSFORMS: ReadonlyMap<string, (value: never) => unknown> =
     ['android-incognito', booleanInput],
     // The fields' keyboard settings (see input.ts's KEYBOARD_SWITCH_INPUTS).
     // Not `readonly` and `disabled`, which other elements' HTML tags take
-    // too (see FIELD_SWITCH_INPUTS there), nor `<textarea>`'s `bounces` and
-    // `enable-scroll-bar`, which other elements take as written.
+    // too (see FIELD_SWITCH_INPUTS there).
     ['show-soft-input-on-focus', booleanInput],
     ['ios-auto-correct', booleanInput],
     ['ios-spell-check', booleanInput],
     ['android-fullscreen-mode', booleanInput],
+    // The other elements' true/false attributes (#1385). Each name is one
+    // every element that takes it declares with booleanInput (`bounces` on
+    // `<scroll-view>`, `<list>`, `<viewpager>`, `<scroll-coordinator>`,
+    // `<webview>` and `<textarea>`; a test checks it), and that no HTML tag
+    // the renderer maps (see web-tags.ts) reads as anything else.
+    ['enable-scroll', booleanInput],
+    ['bounces', booleanInput],
+    ['scroll-bar-enable', booleanInput],
+    ['enable-scroll-bar', booleanInput],
+    ['enable-nested-scroll', booleanInput],
+    ['experimental-android-enable-new-overflow', booleanInput],
+    ['sticky', booleanInput],
+    ['need-visible-item-info', booleanInput],
+    ['need-layout-complete-info', booleanInput],
+    ['enable-async-list', booleanInput],
+    ['enable-insert-platform-view-operation', booleanInput],
+    ['harmony-scroll-edge-effect', booleanInput],
+    ['full-span', booleanInput],
+    ['sticky-top', booleanInput],
+    ['sticky-bottom', booleanInput],
+    ['recyclable', booleanInput],
+    ['auto-size', booleanInput],
+    ['autoplay', booleanInput],
+    ['defer-src-invalidation', booleanInput],
+    ['loop', booleanInput],
+    ['muted', booleanInput],
+    ['visible', booleanInput],
+    ['ios-enable-swipe-back', booleanInput],
+    ['text-selection', booleanInput],
+    ['custom-context-menu', booleanInput],
+    ['include-font-padding', booleanInput],
+    ['tail-color-convert', booleanInput],
+    ['text-fake-bold', booleanInput],
+    ['custom-text-selection', booleanInput],
+    ['android-emoji-compat', booleanInput],
+    ['android-always-overscroll', booleanInput],
+    ['android-force-can-scroll', booleanInput],
+    ['ios-gesture-direction', booleanInput],
+    ['keep-item-view', booleanInput],
+    ['header-over-slot', booleanInput],
+    ['android-nested-scroll-as-child', booleanInput],
+    ['ios-force-scroll-detach', booleanInput],
+    ['ios-scrolls-to-top', booleanInput],
+    ['android-adapt-to-empty-slot', booleanInput],
+    ['enable-drag', booleanInput],
+    ['enable-debug', booleanInput],
+    ['use-osr', booleanInput],
+    ['auto-width', booleanInput],
+    ['auto-height', booleanInput],
+    ['enable-multi-async-thread', booleanInput],
+    ['enable-auto-blur', booleanInput],
+    ['experimental-update-blur-radius', booleanInput],
+    ['glass-interactive', booleanInput],
+    ['enable-refresh', booleanInput],
+    ['moveable', booleanInput],
   ]);
 
 /**

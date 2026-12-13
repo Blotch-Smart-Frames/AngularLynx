@@ -228,9 +228,8 @@ export class LynxInput extends LynxElementBase {
     ...FIELD_SWITCH_INPUTS,
     'confirm-type',
     'input-filter',
-    // As FIELD_SWITCH_INPUTS: `<scroll-view>` and `<list>` take `bounces`
-    // too, and `<scroll-coordinator>` `enable-scroll-bar`, so
-    // INPUT_TRANSFORMS leaves them as written.
+    // The scrolling elements take these too, with the same transform, so
+    // INPUT_TRANSFORMS has them for every element (#1385).
     { name: 'bounces', transform: booleanInput },
     { name: 'enable-scroll-bar', transform: booleanInput },
     ...KEYBOARD_SWITCH_INPUTS,

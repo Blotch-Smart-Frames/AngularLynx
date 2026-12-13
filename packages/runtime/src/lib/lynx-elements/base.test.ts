@@ -16,6 +16,7 @@ import {
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { By } from '@angular/platform-browser';
 import { LynxElementBase, templateAttributeValue } from './base';
+import { LYNX_ELEMENTS } from './index';
 import { LynxInput, LynxTextarea } from './input';
 import { LynxList, LynxListItem } from './list';
 import { LynxText } from './text';
@@ -248,15 +249,10 @@ describe('templateAttributeValue', () => {
   });
 
   // Issue #1383. The renderer reads the fields' keyboard settings as their
-  // directives do. Not the names other elements take too, as the map holds
-  // them for every element: an HTML `<button disabled>` keeps the string a
+  // directives do. Not `readonly` and `disabled`, as the map holds names for
+  // every element: an HTML `<button disabled>` keeps the string a
   // `[disabled]` selector matches, and the field's directive reads its own.
-  const SHARED_NAMES = new Set([
-    'readonly',
-    'disabled',
-    'bounces',
-    'enable-scroll-bar',
-  ]);
+  const SHARED_NAMES = new Set(['readonly', 'disabled']);
   it.each([
     { name: 'LynxInput', Cls: LynxInput },
     { name: 'LynxTextarea', Cls: LynxTextarea },
@@ -294,6 +290,50 @@ describe('templateAttributeValue', () => {
       expect(transform('false')).toBe(false);
       expect(transform(undefined)).toBeUndefined();
     }
+  });
+
+  // Issue #1385. Under the Lynx renderer no declaration-only directive runs,
+  // so the renderer reads each element's static attributes with this alone:
+  // a bare `<scroll-view bounces>` is true, `<video muted="false">` false.
+  // Every element directive's own inputs, so a transform added to one
+  // without the map fails here.
+  it("reads every element directive's own inputs as it declares them", () => {
+    const inherited = getDirectiveDef(LynxElementBase)!.inputs;
+    let transformed = 0;
+    for (const directive of LYNX_ELEMENTS) {
+      const inputs = (getDirectiveDef(directive)?.inputs ?? {}) as Record<
+        string,
+        [string, number, ((value: unknown) => unknown) | null]
+      >;
+      for (const [name, [, , transform]] of Object.entries(inputs)) {
+        if (name in inherited || SHARED_NAMES.has(name)) continue;
+        if (transform) transformed++;
+        for (const value of samples) {
+          expect(
+            templateAttributeValue(name, value),
+            `${directive.name}'s ${name} given ${String(value)}`,
+          ).toBe(transform ? transform(value) : value);
+        }
+      }
+    }
+    // The ones #1385 gave a transform, on the elements the issue names
+    // among others, besides the fields' and the list's earlier ones.
+    expect(transformed).toBeGreaterThan(70);
+  });
+
+  it.each([
+    ['scroll-view', 'bounces'],
+    ['list', 'enable-scroll'],
+    ['list-item', 'full-span'],
+    ['video', 'muted'],
+    ['overlay', 'visible'],
+    ['text', 'text-selection'],
+  ])("reads <%s>'s %s written bare as true and as false", (_tag, name) => {
+    expect(templateAttributeValue(name, '')).toBe(true);
+    expect(templateAttributeValue(name, 'true')).toBe(true);
+    expect(templateAttributeValue(name, 'false')).toBe(false);
+    expect(templateAttributeValue(name, false)).toBe(false);
+    expect(templateAttributeValue(name, undefined)).toBeUndefined();
   });
 
   it("reads the list's threshold item counts as LynxList declares them", () => {

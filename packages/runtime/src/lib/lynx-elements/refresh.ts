@@ -1,12 +1,12 @@
 import { Directive } from '@angular/core';
-import { LynxElementBase } from './base';
+import { booleanInput, LynxElementBase } from './base';
 
 /**
  * Pull-to-refresh container. Accepts `<refresh-header>` and a scrollable `<view>` as direct children.
  */
 @Directive({
   selector: 'refresh',
-  inputs: ['enable-refresh'],
+  inputs: [{ name: 'enable-refresh', transform: booleanInput }],
 })
 export class LynxRefresh extends LynxElementBase {
   /**

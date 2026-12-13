@@ -1,5 +1,5 @@
 import { Directive } from '@angular/core';
-import { LynxElementBase } from './base';
+import { booleanInput, LynxElementBase } from './base';
 
 /**
  * Backdrop blur: blurs the content rendered behind the element, like CSS
@@ -17,13 +17,13 @@ import { LynxElementBase } from './base';
   inputs: [
     'blur-radius',
     'blur-sampling',
-    'enable-auto-blur',
+    { name: 'enable-auto-blur', transform: booleanInput },
     'android-capture-target',
-    'experimental-update-blur-radius',
+    { name: 'experimental-update-blur-radius', transform: booleanInput },
     'blur-effect',
     'blur-material',
     'spacing',
-    'glass-interactive',
+    { name: 'glass-interactive', transform: booleanInput },
     'glass-tint-color',
     'glass-style',
     'ios-user-interface-style',

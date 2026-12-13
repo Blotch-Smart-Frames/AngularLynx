@@ -1,5 +1,5 @@
 import { Directive } from '@angular/core';
-import { LynxElementBase } from './base';
+import { booleanInput, LynxElementBase } from './base';
 
 /**
  * Draggable region of a custom window title bar, like CSS `app-region: drag`
@@ -7,7 +7,7 @@ import { LynxElementBase } from './base';
  */
 @Directive({
   selector: 'title-bar-view',
-  inputs: ['moveable'],
+  inputs: [{ name: 'moveable', transform: booleanInput }],
 })
 export class LynxTitleBarView extends LynxElementBase {
   /**

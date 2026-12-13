@@ -1,5 +1,5 @@
 import { Directive } from '@angular/core';
-import { LynxElementBase } from './base';
+import { booleanInput, LynxElementBase } from './base';
 
 /**
  * Native web view that loads a URL or an inline HTML string. Use `<frame>`
@@ -10,14 +10,14 @@ import { LynxElementBase } from './base';
   inputs: [
     'src',
     'html',
-    'bounces',
-    'scroll-bar-enable',
+    { name: 'bounces', transform: booleanInput },
+    { name: 'scroll-bar-enable', transform: booleanInput },
     'params',
     'webview-type',
-    'enable-debug',
+    { name: 'enable-debug', transform: booleanInput },
     'initjs',
     'cookies',
-    'use-osr',
+    { name: 'use-osr', transform: booleanInput },
   ],
 })
 export class LynxWebView extends LynxElementBase {

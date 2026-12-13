@@ -32,6 +32,8 @@ Children stack vertically by default, and text goes in a [`<text>`](/api/element
 
 These attributes work on **every element**, not only `<view>`.
 
+Any element's `boolean` attribute, these and its own, takes a bound boolean or a static attribute, which reads as Angular's [`booleanAttribute`](https://angular.dev/api/core/booleanAttribute) reads one: bare or `"true"` for `true`, and `"false"` for `false`, such as `<scroll-view bounces="false">` or `<video muted loop>`. That's not HTML's rule, where any value of a boolean attribute is on.
+
 | Attribute                         | Type                 | Default | Description                                                                                                                                                        |
 | --------------------------------- | -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `id`                              | `string`             | —       | Unique id on the page. Selectors such as `#id` match it.                                                                                                           |

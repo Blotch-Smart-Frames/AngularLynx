@@ -1,5 +1,5 @@
 import { Directive } from '@angular/core';
-import { LynxElementBase } from './base';
+import { booleanInput, LynxElementBase } from './base';
 
 /**
  * Horizontally swipeable paging container.
@@ -8,15 +8,15 @@ import { LynxElementBase } from './base';
   selector: 'viewpager',
   inputs: [
     'initial-select-index',
-    'enable-scroll',
-    'bounces',
-    'android-always-overscroll',
-    'android-force-can-scroll',
-    'ios-gesture-direction',
+    { name: 'enable-scroll', transform: booleanInput },
+    { name: 'bounces', transform: booleanInput },
+    { name: 'android-always-overscroll', transform: booleanInput },
+    { name: 'android-force-can-scroll', transform: booleanInput },
+    { name: 'ios-gesture-direction', transform: booleanInput },
     'ios-gesture-offset',
     'ios-recognized-gesture-class',
     'ios-recognized-view-tag',
-    'keep-item-view',
+    { name: 'keep-item-view', transform: booleanInput },
   ],
 })
 export class LynxViewPager extends LynxElementBase {

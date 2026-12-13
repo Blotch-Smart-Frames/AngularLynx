@@ -565,6 +565,15 @@ export class LynxPurchases {
         consume: options.consume === true,
       },
     ]);
+    if (options.consume === true) {
+      // Gone from what the person owns now, whether or not the read below
+      // answers, and newer than any read still waiting, which started
+      // before the consume and would bring it back.
+      this.#kept = ++this.#reads;
+      this.#entitlements.update((owned) =>
+        owned.filter((other) => other.id !== purchase.id),
+      );
+    }
     await this.#read();
   }
 

@@ -539,6 +539,35 @@ describe('LynxPurchases', () => {
       expect(store.entitlements()).toEqual([]);
     });
 
+    it('leaves a consumed purchase out, though a read from before it answers after and the next fails', async () => {
+      const waiting: Callback[] = [];
+      stubHost({
+        module: {
+          entitlements: (done: Callback) => waiting.push(done),
+          finish: (_: unknown, done: Callback) => done({}),
+        },
+      });
+      const store = await create();
+      waiting.shift()!({
+        purchases: [nativePurchase(), nativePurchase({ id: 'other' })],
+      });
+      await settle();
+      // A read starts, such as the one a purchase makes, then the consume.
+      listeners['angularLynxPurchases']!();
+      await settle();
+      const finished = store.finish(purchase, { consume: true });
+      await settle();
+      expect(store.entitlements().map((p) => p.id)).toEqual(['other']);
+
+      waiting[1]!({ error: 'network', message: 'Offline.' });
+      await finished;
+      waiting[0]!({
+        purchases: [nativePurchase(), nativePurchase({ id: 'other' })],
+      });
+      await settle();
+      expect(store.entitlements().map((p) => p.id)).toEqual(['other']);
+    });
+
     it('resolves when the shell answers with nothing', async () => {
       const store = await create();
       answers['finish'] = () => undefined;

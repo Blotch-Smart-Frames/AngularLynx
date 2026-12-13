@@ -740,15 +740,15 @@ describe('options.providers', () => {
 
 describe("Angular's DOM renderer factory", () => {
   it("is Lynx's, as an app's is, for a library that wraps it", async () => {
-    // angular-three's provideNgtRenderer() wraps what ɵDomRendererFactory2
-    // resolves to: in the app, Lynx's renderer (the runtime's
-    // ɵenableDomRenderer()), not BrowserModule's DOM one.
     @Component({ selector: 'test-renderer', template: `<view></view>` })
     class Renderer {
       readonly dom = inject(DomRendererFactory2);
       readonly lynx = inject(RendererFactory2);
     }
     const { componentRef } = await render(Renderer);
+    // angular-three's provideNgtRenderer() wraps what ɵDomRendererFactory2
+    // resolves to: in the app, Lynx's renderer (the runtime's
+    // ɵenableDomRenderer()), not BrowserModule's DOM one.
     expect(componentRef.instance.dom).toBe(componentRef.instance.lynx);
   });
 });

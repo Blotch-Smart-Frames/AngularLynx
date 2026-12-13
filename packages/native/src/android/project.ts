@@ -1368,7 +1368,9 @@ export const googleServicesXml = (
   }
   return [
     '<?xml version="1.0" encoding="utf-8"?>',
-    `<!-- Written by @blotch/angular-lynx-native from ${escapeXml(file)} (angular.json's pushNotifications). -->`,
+    // Without the file's name, which may hold `--`, which ends an XML
+    // comment, and escapeXml() leaves alone.
+    '<!-- Written by @blotch/angular-lynx-native from pushNotifications.android.googleServicesFile in angular.json. -->',
     `<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="${values.map(([name]) => `@string/${name}`).join(',')}">`,
     ...values.map(
       ([name, value]) =>

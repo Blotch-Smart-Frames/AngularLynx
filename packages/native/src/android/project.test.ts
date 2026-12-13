@@ -2919,7 +2919,7 @@ describe('googleServicesXml', () => {
     ).toBe(
       [
         '<?xml version="1.0" encoding="utf-8"?>',
-        "<!-- Written by @blotch/angular-lynx-native from google-services.json (angular.json's pushNotifications). -->",
+        '<!-- Written by @blotch/angular-lynx-native from pushNotifications.android.googleServicesFile in angular.json. -->',
         '<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@string/google_app_id,@string/gcm_defaultSenderId,@string/google_api_key,@string/project_id,@string/google_storage_bucket">',
         '    <string name="google_app_id" translatable="false">1:42:android:abc</string>',
         '    <string name="gcm_defaultSenderId" translatable="false">42</string>',
@@ -2930,6 +2930,19 @@ describe('googleServicesXml', () => {
         '',
       ].join('\n'),
     );
+  });
+
+  it("keeps the file's name, which may hold --, out of the XML comment", () => {
+    const xml = googleServicesXml(
+      googleServicesJson('com.example.chat'),
+      'firebase/google-services--prod.json',
+      'com.example.chat',
+    );
+    // XML forbids -- inside a comment, so the Android build would reject
+    // the resources.
+    for (const [, comment] of xml.matchAll(/<!--([\s\S]*?)-->/g)) {
+      expect(comment).not.toContain('--');
+    }
   });
 
   it('picks the client for the app among several, and leaves out a bucket the project has none of', () => {

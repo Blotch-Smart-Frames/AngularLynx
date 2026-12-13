@@ -259,6 +259,118 @@ const cases: readonly Case[] = [
       },
     ]),
   ),
+  // Every other element's true/false inputs (#1385), the same four ways.
+  ...(
+    [
+      [
+        'scroll-view',
+        [
+          'enable-scroll',
+          'bounces',
+          'scroll-bar-enable',
+          'enable-nested-scroll',
+          'experimental-android-enable-new-overflow',
+        ],
+      ],
+      [
+        'list',
+        [
+          'enable-scroll',
+          'enable-nested-scroll',
+          'bounces',
+          'sticky',
+          'scroll-bar-enable',
+          'need-visible-item-info',
+          'need-layout-complete-info',
+          'enable-async-list',
+          'enable-insert-platform-view-operation',
+          'harmony-scroll-edge-effect',
+        ],
+      ],
+      ['list-item', ['full-span', 'sticky-top', 'sticky-bottom', 'recyclable']],
+      ['image', ['auto-size', 'autoplay', 'defer-src-invalidation']],
+      ['video', ['loop', 'muted']],
+      ['overlay', ['visible', 'ios-enable-swipe-back']],
+      [
+        'text',
+        [
+          'text-selection',
+          'custom-context-menu',
+          'include-font-padding',
+          'tail-color-convert',
+          'text-fake-bold',
+          'custom-text-selection',
+          'android-emoji-compat',
+        ],
+      ],
+      [
+        'viewpager',
+        [
+          'enable-scroll',
+          'bounces',
+          'android-always-overscroll',
+          'android-force-can-scroll',
+          'ios-gesture-direction',
+          'keep-item-view',
+        ],
+      ],
+      [
+        'scroll-coordinator',
+        [
+          'enable-scroll',
+          'bounces',
+          'header-over-slot',
+          'enable-scroll-bar',
+          'android-nested-scroll-as-child',
+          'ios-force-scroll-detach',
+          'ios-scrolls-to-top',
+          'android-adapt-to-empty-slot',
+        ],
+      ],
+      ['scroll-coordinator-slot-drag', ['enable-drag']],
+      ['webview', ['bounces', 'scroll-bar-enable', 'enable-debug', 'use-osr']],
+      ['frame', ['auto-width', 'auto-height', 'enable-multi-async-thread']],
+      [
+        'blur-view',
+        [
+          'enable-auto-blur',
+          'experimental-update-blur-radius',
+          'glass-interactive',
+        ],
+      ],
+      ['refresh', ['enable-refresh']],
+      ['title-bar-view', ['moveable']],
+    ] as const
+  ).flatMap(([tag, names]) =>
+    names.flatMap((name): Case[] => [
+      {
+        name: `a bare ${name} on <${tag}>`,
+        template: `<${tag} ${name}></${tag}>`,
+        members: '',
+        errors: [],
+      },
+      {
+        name: `${name} written as false on <${tag}>`,
+        template: `<${tag} ${name}="false"></${tag}>`,
+        members: '',
+        errors: [],
+      },
+      {
+        name: `${name} bound to a boolean on <${tag}>`,
+        template: `<${tag} [${name}]="on"></${tag}>`,
+        members: 'protected on = true;',
+        errors: [],
+      },
+      {
+        name: `${name} bound to a number on <${tag}>`,
+        template: `<${tag} [${name}]="count"></${tag}>`,
+        members: 'protected count = 1;',
+        errors: [
+          `Type 'number' is not assignable to type 'boolean | "" | "true" | "false" | undefined'.`,
+        ],
+      },
+    ]),
+  ),
   {
     name: 'a handler declared apart from the template',
     template: '<image [src]="url" (bindload)="loaded($event)" />',

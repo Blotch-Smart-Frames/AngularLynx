@@ -267,7 +267,7 @@ export class LynxRenderer implements Renderer2 {
     }
     // A static attribute reaches here as a string: `flatten="false"` is
     // read as false, as the element directive's input reads it.
-    el.setAttribute(name, templateAttributeValue(name, value));
+    el.setAttribute(name, templateAttributeValue(el.tagName, name, value));
   }
   removeAttribute(
     el: BaseLynxElement,
@@ -311,7 +311,7 @@ export class LynxRenderer implements Renderer2 {
    * inputs did.
    */
   setProperty(el: BaseLynxElement, name: string, value: any): void {
-    el.setProperty(name, templateAttributeValue(name, value));
+    el.setProperty(name, templateAttributeValue(el.tagName, name, value));
   }
   /**
    * Angular calls setValue for text nodes created via createText(). In the

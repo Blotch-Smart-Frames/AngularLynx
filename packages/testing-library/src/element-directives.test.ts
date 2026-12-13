@@ -112,6 +112,25 @@ class FieldSwitches {
   readonly off = false;
 }
 
+/**
+ * Other elements' true/false attributes written as a static attribute (#1385),
+ * on elements whose directives only declare them, and so match no element.
+ */
+@Component({
+  selector: 'element-switches',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <scroll-view class="scroller" bounces enable-scroll="false"></scroll-view>
+    <list class="list" sticky scroll-bar-enable="false"></list>
+    <video class="clip" muted loop="false"></video>
+    <text class="label" text-selection include-font-padding="false">Hi</text>
+    <scroll-view class="bound" [bounces]="off"></scroll-view>
+  `,
+})
+class ElementSwitches {
+  readonly off = false;
+}
+
 describe('element directives under the Lynx renderer', () => {
   it('makes no directive for an element whose directive only declares its attributes', async () => {
     probes.length = 0;
@@ -162,6 +181,25 @@ describe('element directives under the Lynx renderer', () => {
     expect(container.querySelector('.send')!.getAttribute('disabled')).toBe(
       'false',
     );
+  });
+
+  // Issue #1385: the renderer reads another element's true/false attributes
+  // as its directive's input does, a bare one as true where Lynx was handed
+  // `""`, which iOS and Android read as false.
+  it("sets other elements' true/false attributes written bare or as false", async () => {
+    const { container } = await render(ElementSwitches);
+    const attribute = (selector: string, name: string): string | null =>
+      container.querySelector(selector)!.getAttribute(name);
+
+    expect(attribute('.scroller', 'bounces')).toBe('true');
+    expect(attribute('.scroller', 'enable-scroll')).toBe('false');
+    expect(attribute('.list', 'sticky')).toBe('true');
+    expect(attribute('.list', 'scroll-bar-enable')).toBe('false');
+    expect(attribute('.clip', 'muted')).toBe('true');
+    expect(attribute('.clip', 'loop')).toBe('false');
+    expect(attribute('.label', 'text-selection')).toBe('true');
+    expect(attribute('.label', 'include-font-padding')).toBe('false');
+    expect(attribute('.bound', 'bounces')).toBe('false');
   });
 
   it('sets bound attributes, follows them, and removes one bound to undefined', async () => {

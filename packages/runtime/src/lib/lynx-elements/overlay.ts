@@ -1,5 +1,5 @@
 import { Directive } from '@angular/core';
-import { LynxElementBase } from './base';
+import { booleanInput, LynxElementBase } from './base';
 
 /**
  * Floating layer rendered above the main document flow.
@@ -7,10 +7,10 @@ import { LynxElementBase } from './base';
 @Directive({
   selector: 'overlay',
   inputs: [
-    'visible',
+    { name: 'visible', transform: booleanInput },
     'level',
     'mode',
-    'ios-enable-swipe-back',
+    { name: 'ios-enable-swipe-back', transform: booleanInput },
     'android-navigation-bar-style',
     'android-overlay-scope',
   ],

@@ -1,5 +1,5 @@
 import { Directive } from '@angular/core';
-import { LynxElementBase } from './base';
+import { booleanInput, LynxElementBase } from './base';
 
 /**
  * Displays raster images, base64 data URIs, and animated GIFs.
@@ -13,14 +13,14 @@ import { LynxElementBase } from './base';
     'blur-radius',
     'cap-insets',
     'cap-insets-scale',
-    'auto-size',
-    'autoplay',
+    { name: 'auto-size', transform: booleanInput },
+    { name: 'autoplay', transform: booleanInput },
     'loop-count',
     'tint-color',
     'image-config',
     'prefetch-width',
     'prefetch-height',
-    'defer-src-invalidation',
+    { name: 'defer-src-invalidation', transform: booleanInput },
   ],
 })
 export class LynxImage extends LynxElementBase {

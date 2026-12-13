@@ -1,5 +1,5 @@
 import { Directive } from '@angular/core';
-import { LynxElementBase, numberInput } from './base';
+import { booleanInput, LynxElementBase, numberInput } from './base';
 
 /**
  * Scrollable single-child container.
@@ -8,15 +8,18 @@ import { LynxElementBase, numberInput } from './base';
   selector: 'scroll-view',
   inputs: [
     'scroll-orientation',
-    'enable-scroll',
-    'bounces',
-    'scroll-bar-enable',
+    { name: 'enable-scroll', transform: booleanInput },
+    { name: 'bounces', transform: booleanInput },
+    { name: 'scroll-bar-enable', transform: booleanInput },
     'upper-threshold',
     'lower-threshold',
     'initial-scroll-offset',
     'initial-scroll-to-index',
-    'enable-nested-scroll',
-    'experimental-android-enable-new-overflow',
+    { name: 'enable-nested-scroll', transform: booleanInput },
+    {
+      name: 'experimental-android-enable-new-overflow',
+      transform: booleanInput,
+    },
     { name: 'scroll-event-throttle', transform: numberInput },
   ],
 })

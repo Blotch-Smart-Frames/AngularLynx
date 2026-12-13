@@ -1,5 +1,5 @@
 import { Directive } from '@angular/core';
-import { LynxElementBase } from './base';
+import { booleanInput, LynxElementBase } from './base';
 
 /**
  * Nested scroll coordination container. Synchronizes a foldable header, sticky toolbar, and scrollable content slot.
@@ -7,16 +7,16 @@ import { LynxElementBase } from './base';
 @Directive({
   selector: 'scroll-coordinator',
   inputs: [
-    'enable-scroll',
-    'bounces',
+    { name: 'enable-scroll', transform: booleanInput },
+    { name: 'bounces', transform: booleanInput },
     'granularity',
-    'header-over-slot',
+    { name: 'header-over-slot', transform: booleanInput },
     'refresh-mode',
-    'enable-scroll-bar',
-    'android-nested-scroll-as-child',
-    'ios-force-scroll-detach',
-    'ios-scrolls-to-top',
-    'android-adapt-to-empty-slot',
+    { name: 'enable-scroll-bar', transform: booleanInput },
+    { name: 'android-nested-scroll-as-child', transform: booleanInput },
+    { name: 'ios-force-scroll-detach', transform: booleanInput },
+    { name: 'ios-scrolls-to-top', transform: booleanInput },
+    { name: 'android-adapt-to-empty-slot', transform: booleanInput },
   ],
 })
 export class LynxScrollCoordinator extends LynxElementBase {
@@ -92,7 +92,7 @@ export class LynxScrollCoordinatorSlot extends LynxElementBase {}
  */
 @Directive({
   selector: 'scroll-coordinator-slot-drag',
-  inputs: ['enable-drag'],
+  inputs: [{ name: 'enable-drag', transform: booleanInput }],
 })
 export class LynxScrollCoordinatorSlotDrag extends LynxElementBase {
   /**

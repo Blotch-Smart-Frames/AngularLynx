@@ -32,6 +32,15 @@ Children stack vertically by default, and text goes in a [`<text>`](/api/element
 
 These attributes work on **every element**, not only `<view>`.
 
+An element's `boolean` attributes, these and its own, take a bound boolean or a static attribute. A static one reads as Angular's [`booleanAttribute`](https://angular.dev/api/core/booleanAttribute) reads it:
+
+- Bare or `"true"` is `true`: `<video muted loop>`.
+- `"false"` is `false`: `<scroll-view bounces="false">`.
+- Bound to `undefined`, the attribute is removed, so Lynx's default applies. `booleanAttribute` would give `false`. Bind `false` to turn one off.
+- An [attribute binding](https://angular.dev/guide/templates/binding#attribute-binding) reads the same way. `[attr.visible]="open()"` hands Lynx a boolean, not the string Angular makes. Prefer `[visible]="open()"`.
+
+HTML reads any value of a boolean attribute as on, `"false"` included. So does a `[muted]` selector on the web. Here `muted="false"` is off, and a `[muted]` selector doesn't match it.
+
 | Attribute                         | Type                 | Default | Description                                                                                                                                                        |
 | --------------------------------- | -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `id`                              | `string`             | —       | Unique id on the page. Selectors such as `#id` match it.                                                                                                           |

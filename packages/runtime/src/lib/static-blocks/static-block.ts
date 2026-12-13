@@ -128,7 +128,7 @@ export const staticBlockSteps = (
     for (let i = 0; i < names.length; i += 2) {
       // `flatten="false"` is false, as Angular's static attribute is when the
       // renderer sets it (see LynxRenderer.setAttribute).
-      const value = templateAttributeValue(names[i]!, names[i + 1]);
+      const value = templateAttributeValue(tag, names[i]!, names[i + 1]);
       attributes.push(names[i], value);
       const entries = attributeSelectorsOf(names[i]!);
       if (entries !== undefined) {

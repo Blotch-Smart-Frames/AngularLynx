@@ -1,5 +1,5 @@
 import { Directive } from '@angular/core';
-import { LynxElementBase } from './base';
+import { booleanInput, LynxElementBase } from './base';
 
 /**
  * Native video player (experimental, Lynx 4.1+). Control playback with the
@@ -9,9 +9,9 @@ import { LynxElementBase } from './base';
   selector: 'video',
   inputs: [
     'src',
-    'loop',
+    { name: 'loop', transform: booleanInput },
     'volume',
-    'muted',
+    { name: 'muted', transform: booleanInput },
     'speed',
     'object-fit',
     'mode',

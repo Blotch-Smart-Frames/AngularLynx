@@ -16,6 +16,7 @@ import {
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { By } from '@angular/platform-browser';
 import { LynxElementBase, templateAttributeValue } from './base';
+import { LYNX_ELEMENTS } from './index';
 import { LynxInput, LynxTextarea } from './input';
 import { LynxList, LynxListItem } from './list';
 import { LynxText } from './text';
@@ -220,7 +221,7 @@ describe('templateAttributeValue', () => {
     ][]) {
       if (transform) transformed++;
       for (const value of samples) {
-        expect(templateAttributeValue(name, value)).toBe(
+        expect(templateAttributeValue('view', name, value)).toBe(
           transform ? transform(value) : value,
         );
       }
@@ -235,32 +236,30 @@ describe('templateAttributeValue', () => {
     >;
     const transform = inputs['android-incognito']![2]!;
     for (const value of samples) {
-      expect(templateAttributeValue('android-incognito', value)).toBe(
+      expect(templateAttributeValue('input', 'android-incognito', value)).toBe(
         transform(value),
       );
     }
-    expect(templateAttributeValue('android-incognito', '')).toBe(true);
-    expect(templateAttributeValue('android-incognito', 'false')).toBe(false);
-    expect(templateAttributeValue('android-incognito', false)).toBe(false);
-    expect(templateAttributeValue('android-incognito', undefined)).toBe(
-      undefined,
+    expect(templateAttributeValue('input', 'android-incognito', '')).toBe(true);
+    expect(templateAttributeValue('input', 'android-incognito', 'false')).toBe(
+      false,
     );
+    expect(templateAttributeValue('input', 'android-incognito', false)).toBe(
+      false,
+    );
+    expect(
+      templateAttributeValue('input', 'android-incognito', undefined),
+    ).toBe(undefined);
   });
 
   // Issue #1383. The renderer reads the fields' keyboard settings as their
-  // directives do. Not the names other elements take too, as the map holds
-  // them for every element: an HTML `<button disabled>` keeps the string a
-  // `[disabled]` selector matches, and the field's directive reads its own.
-  const SHARED_NAMES = new Set([
-    'readonly',
-    'disabled',
-    'bounces',
-    'enable-scroll-bar',
-  ]);
+  // directives do. Not `readonly` and `disabled`, which the field's
+  // directive reads itself (see input.ts's FIELD_SWITCH_INPUTS).
+  const SHARED_NAMES = new Set(['readonly', 'disabled']);
   it.each([
-    { name: 'LynxInput', Cls: LynxInput },
-    { name: 'LynxTextarea', Cls: LynxTextarea },
-  ])("reads $name's true/false inputs as it declares them", ({ Cls }) => {
+    { name: 'LynxInput', Cls: LynxInput, tag: 'input' },
+    { name: 'LynxTextarea', Cls: LynxTextarea, tag: 'textarea' },
+  ])("reads $name's true/false inputs as it declares them", ({ Cls, tag }) => {
     const inputs = getDirectiveDef(Cls)!.inputs as Record<
       string,
       [string, number, ((value: unknown) => unknown) | null]
@@ -286,7 +285,7 @@ describe('templateAttributeValue', () => {
     for (const name of transformed) {
       const transform = inputs[name]![2]!;
       for (const value of samples) {
-        expect(templateAttributeValue(name, value)).toBe(
+        expect(templateAttributeValue(tag, name, value)).toBe(
           SHARED_NAMES.has(name) ? value : transform(value),
         );
       }
@@ -294,6 +293,107 @@ describe('templateAttributeValue', () => {
       expect(transform('false')).toBe(false);
       expect(transform(undefined)).toBeUndefined();
     }
+  });
+
+  /**
+   * Each element directive's tag, and its own inputs with their transforms.
+   */
+  const elementInputs = (): {
+    tag: string;
+    inputs: [string, ((value: unknown) => unknown) | null][];
+  }[] => {
+    const inherited = getDirectiveDef(LynxElementBase)!.inputs;
+    return LYNX_ELEMENTS.flatMap((directive) => {
+      const definition = getDirectiveDef(directive)!;
+      const [selector] = definition.selectors;
+      // The directives that select by attribute (the value accessors,
+      // `*lynxListFor`) take no element's attributes.
+      if (definition.selectors.length !== 1 || selector!.length !== 1) {
+        return [];
+      }
+      const inputs = definition.inputs as Record<
+        string,
+        [string, number, ((value: unknown) => unknown) | null]
+      >;
+      return [
+        {
+          tag: selector![0] as string,
+          inputs: Object.entries(inputs)
+            .filter(([name]) => !(name in inherited) && !SHARED_NAMES.has(name))
+            .map(([name, [, , transform]]) => [name, transform]),
+        },
+      ];
+    });
+  };
+
+  // Issue #1385. Under the Lynx renderer no declaration-only directive runs,
+  // so the renderer reads each element's static attributes with this alone:
+  // a bare `<scroll-view bounces>` is true, `<video muted="false">` false.
+  // Every element directive's own inputs, so a transform added to one
+  // without the map fails here.
+  it("reads every element directive's own inputs as it declares them", () => {
+    let transformed = 0;
+    for (const { tag, inputs } of elementInputs()) {
+      for (const [name, transform] of inputs) {
+        if (transform) transformed++;
+        for (const value of samples) {
+          expect(
+            templateAttributeValue(tag, name, value),
+            `<${tag}>'s ${name} given ${String(value)}`,
+          ).toBe(transform ? transform(value) : value);
+        }
+      }
+    }
+    // The ones #1385 gave a transform, on the elements the issue names
+    // among others, besides the fields' and the list's earlier ones.
+    expect(transformed).toBeGreaterThan(70);
+  });
+
+  // As only the directives that declare one match: `<view loop="preview">`
+  // or an app's `<app-player loop="preview">` keeps its string, which a
+  // `[loop="preview"]` selector matches, as Angular leaves it.
+  it("keeps an element's own attribute as written on an element that doesn't declare it", () => {
+    const elements = elementInputs();
+    const tags = [...elements.map(({ tag }) => tag), 'app-player'];
+    let kept = 0;
+    for (const { inputs } of elements) {
+      for (const [name, transform] of inputs) {
+        if (!transform) continue;
+        for (const tag of tags) {
+          const declared = elements.some(
+            (element) =>
+              element.tag === tag &&
+              element.inputs.some(([other]) => other === name),
+          );
+          if (declared) continue;
+          kept++;
+          for (const value of samples) {
+            expect(
+              templateAttributeValue(tag, name, value),
+              `<${tag}>'s ${name} given ${String(value)}`,
+            ).toBe(value);
+          }
+        }
+      }
+    }
+    expect(kept).toBeGreaterThan(0);
+    expect(templateAttributeValue('view', 'loop', 'preview')).toBe('preview');
+    expect(templateAttributeValue('video', 'loop', '')).toBe(true);
+  });
+
+  it.each([
+    ['scroll-view', 'bounces'],
+    ['list', 'enable-scroll'],
+    ['list-item', 'full-span'],
+    ['video', 'muted'],
+    ['overlay', 'visible'],
+    ['text', 'text-selection'],
+  ])("reads <%s>'s %s written bare as true and as false", (tag, name) => {
+    expect(templateAttributeValue(tag, name, '')).toBe(true);
+    expect(templateAttributeValue(tag, name, 'true')).toBe(true);
+    expect(templateAttributeValue(tag, name, 'false')).toBe(false);
+    expect(templateAttributeValue(tag, name, false)).toBe(false);
+    expect(templateAttributeValue(tag, name, undefined)).toBeUndefined();
   });
 
   it("reads the list's threshold item counts as LynxList declares them", () => {
@@ -307,12 +407,14 @@ describe('templateAttributeValue', () => {
     ]) {
       const transform = inputs[name]![2]!;
       for (const value of samples) {
-        expect(templateAttributeValue(name, value)).toBe(transform(value));
+        expect(templateAttributeValue('list', name, value)).toBe(
+          transform(value),
+        );
       }
-      expect(templateAttributeValue(name, '5')).toBe(5);
-      expect(templateAttributeValue(name, 3)).toBe(3);
-      expect(templateAttributeValue(name, 'x')).toBeUndefined();
-      expect(templateAttributeValue(name, '')).toBeUndefined();
+      expect(templateAttributeValue('list', name, '5')).toBe(5);
+      expect(templateAttributeValue('list', name, 3)).toBe(3);
+      expect(templateAttributeValue('list', name, 'x')).toBeUndefined();
+      expect(templateAttributeValue('list', name, '')).toBeUndefined();
     }
   });
 
@@ -320,13 +422,17 @@ describe('templateAttributeValue', () => {
   // number input without a transform would reject in a strict template.
   // scroll-event-throttle.test.ts renders both elements.
   it('reads scroll-event-throttle as a number, a numeric string included', () => {
-    expect(templateAttributeValue('scroll-event-throttle', '50')).toBe(50);
-    expect(templateAttributeValue('scroll-event-throttle', 16)).toBe(16);
     expect(
-      templateAttributeValue('scroll-event-throttle', 'x'),
+      templateAttributeValue('scroll-view', 'scroll-event-throttle', '50'),
+    ).toBe(50);
+    expect(
+      templateAttributeValue('scroll-view', 'scroll-event-throttle', 16),
+    ).toBe(16);
+    expect(
+      templateAttributeValue('scroll-view', 'scroll-event-throttle', 'x'),
     ).toBeUndefined();
     expect(
-      templateAttributeValue('scroll-event-throttle', undefined),
+      templateAttributeValue('scroll-view', 'scroll-event-throttle', undefined),
     ).toBeUndefined();
   });
 
@@ -337,14 +443,16 @@ describe('templateAttributeValue', () => {
     >;
     const transform = inputs['item-key']![2]!;
     for (const value of samples) {
-      expect(templateAttributeValue('item-key', value)).toBe(transform(value));
+      expect(templateAttributeValue('list-item', 'item-key', value)).toBe(
+        transform(value),
+      );
     }
-    expect(templateAttributeValue('item-key', 42)).toBe('42');
-    expect(templateAttributeValue('item-key', 'a')).toBe('a');
+    expect(templateAttributeValue('list-item', 'item-key', 42)).toBe('42');
+    expect(templateAttributeValue('list-item', 'item-key', 'a')).toBe('a');
   });
 
   it('passes an attribute no element directive declares as it is', () => {
-    expect(templateAttributeValue('class', 'a b')).toBe('a b');
-    expect(templateAttributeValue('data-index', '0')).toBe('0');
+    expect(templateAttributeValue('view', 'class', 'a b')).toBe('a b');
+    expect(templateAttributeValue('view', 'data-index', '0')).toBe('0');
   });
 });

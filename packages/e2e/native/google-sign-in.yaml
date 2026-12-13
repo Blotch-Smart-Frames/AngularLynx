@@ -17,14 +17,20 @@ appId: ${APP_ID}
     visible: 'Google: native'
     timeout: 15000
 - tapOn: 'Google: native'
+# Holds the sign-in open for 3 seconds (a wait for text that never shows),
+# so the line's "(held)" says the alert kept it open rather than an answer
+# that came at once.
 - extendedWaitUntil:
     visible: 'Google: never shown'
     timeout: 3000
     optional: true
+# The alert can come up late on a busy runner: give it a minute, then the
+# tap must find its Cancel.
+- extendedWaitUntil:
+    visible: Cancel
+    timeout: 60000
 - takeScreenshot: google-sign-in-alert
-- tapOn:
-    text: Cancel
-    optional: true
+- tapOn: Cancel
 - extendedWaitUntil:
     visible: 'Google: canceled \(held\)'
     timeout: 20000

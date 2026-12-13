@@ -1,6 +1,6 @@
-# Sign-in, review and tracking fakes
+# Sign-in, purchase, review and tracking fakes
 
-Sign in with Apple, count rating requests, or answer the tracking prompt in a unit test. `import { setAppleSignInResult, reviewRequests, setTrackingStatus } from '@blotch/angular-lynx-testing-library';`
+Sign in with Apple, sell from a fake store, count rating requests, or answer the tracking prompt in a unit test. `import { setAppleSignInResult, addProduct, reviewRequests, setTrackingStatus } from '@blotch/angular-lynx-testing-library';`
 
 ## Sign in with Apple
 
@@ -73,6 +73,65 @@ function appleSignInRequests(): readonly AppleSignInRequest[];
 ```
 
 Lists the sign-ins the app opened, with the `scopes`, `nonce` and `state` each asked for.
+
+## Purchases
+
+A fake App Store or Google Play for [`LynxPurchases`](/api/angular-lynx/accounts/purchases).
+
+- **Each test starts** with no products, nothing owned, and purchases that go through.
+- **Answers reach the app through the [background thread](/guide/glossary#background-thread)**, as on a phone. Wait for them with `findByText()` or `waitForUpdate()`.
+
+```typescript
+addProduct({ id: 'coins_100', displayPrice: '£0.99' });
+await render(Shop);
+
+fireEvent.tap(screen.getByText('100 coins for £0.99'));
+expect(await screen.findByText('You have 100 coins')).toBeInTheDocument();
+```
+
+### `addProduct()`
+
+```typescript
+function addProduct(product: FakeProduct): void;
+```
+
+Puts a product in the fake store: `products()` reads it, and `purchase()` sells it.
+
+- **Only `id` is needed.** The `type` is `oneTime`, the `title` the ID, the `price` `0.99` in `USD`, and the `displayPrice` `$0.99`. A `subscription` renews every month.
+- **A product it didn't add** is left out of `products()`, and `purchase()` rejects with `notFound`, as for an ID the store doesn't have.
+
+### `setPurchaseOutcome()`
+
+```typescript
+function setPurchaseOutcome(outcome: FakePurchaseOutcome): void;
+```
+
+Sets how each `purchase()` ends from now on:
+
+| `outcome`                           | `purchase()`                                                                                                   |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `'purchased'` (the default)         | Resolves `purchased`. The product joins `entitlements()`, and stays until it's consumed                        |
+| `'pending'`                         | Resolves `pending`. Nothing is owned until [`setEntitlements()`](#setentitlements) says so                     |
+| `'canceled'`                        | Resolves `canceled`                                                                                            |
+| `{ error: 'notAllowed', message? }` | Rejects with a `PurchaseError` of that `code`: `notAllowed`, `notFound`, `alreadyOwned`, `network` or `failed` |
+
+### `setEntitlements()`
+
+```typescript
+function setEntitlements(purchases: readonly FakePurchase[]): void;
+```
+
+Sets what the person owns, and tells the app, as a purchase approved later, a renewal, a refund or a purchase on another device does. `entitlements()` follows once the app has read it again.
+
+- **Only `productId` is needed.** The `id` is made up, `purchasedAt` is now, and `token` is `fake-token-<id>`.
+- **An empty list** takes everything away, as a refund or a lapsed subscription does.
+
+```typescript
+await render(Settings);
+setEntitlements([{ productId: 'pro_monthly' }]);
+
+expect(await screen.findByText('You have Pro')).toBeInTheDocument();
+```
 
 ## Store review
 
@@ -187,10 +246,14 @@ expect(
 | `FakeAppleCredentialState` | What `setAppleCredentialState()` takes                                                            |
 | `AppleSignInRequest`       | One of `appleSignInRequests()`: `scopes`, `nonce` and `state`                                     |
 | `FakeTrackingStatus`       | What `setTrackingStatus()` takes, the same values as `TrackingStatus`                             |
+| `FakeProduct`              | What `addProduct()` takes: an `id`, and the rest of a `Product`                                   |
+| `FakePurchaseOutcome`      | What `setPurchaseOutcome()` takes                                                                 |
+| `FakePurchase`             | One of what `setEntitlements()` takes: a `productId`, and the rest of a `Purchase`                |
 
 ## Related
 
 - [Device fakes](/api/testing-library/fakes/)
 - [`LynxAppleSignIn`](/api/angular-lynx/accounts/apple-sign-in)
+- [`LynxPurchases`](/api/angular-lynx/accounts/purchases)
 - [`LynxStoreReview`](/api/angular-lynx/accounts/store-review)
 - [`LynxTracking`](/api/angular-lynx/accounts/tracking)

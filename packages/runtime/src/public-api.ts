@@ -400,6 +400,16 @@ export type {
   ShareTargetHandler,
 } from './lib/share-target';
 export { LynxStoreReview } from './lib/store-review';
+export { LynxPurchases, PurchaseError } from './lib/purchases';
+export type {
+  FinishPurchaseOptions,
+  Product,
+  ProductType,
+  Purchase,
+  PurchaseErrorCode,
+  PurchaseResult,
+  SubscriptionPeriod,
+} from './lib/purchases';
 export { LynxTracking } from './lib/tracking';
 export type { TrackingStatus } from './lib/tracking';
 export { CalendarError, LynxCalendar } from './lib/calendar';

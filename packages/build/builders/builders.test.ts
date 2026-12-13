@@ -1648,6 +1648,7 @@ describe('unit-test builder', () => {
       'notifications',
       'pushNotifications',
       'signInWithApple',
+      'inAppPurchases',
       'shareTarget',
       'wifi',
       'motion',

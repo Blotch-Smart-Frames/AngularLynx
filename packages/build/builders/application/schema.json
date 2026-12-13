@@ -442,6 +442,24 @@
       "default": false,
       "description": "Whether the app offers Sign in with Apple's native sheet with LynxAppleSignIn (ASAuthorizationAppleIDProvider). iOS only: on Android, sign in with Apple's web flow through LynxWebAuthSession. true adds the com.apple.developer.applesignin entitlement, which a free Personal Team can't sign; false leaves it and the native module out of the app."
     },
+    "inAppPurchases": {
+      "description": "Turns on LynxPurchases, which sells digital goods and subscriptions in the app: StoreKit 2 on iOS, and Google Play's Billing Library on Android. true, or an object naming a StoreKit configuration file to test purchases with on iOS. On Android it adds Play's Billing Library, which declares the BILLING permission. Leave it out, or set false, to leave the purchases module and the library out of both apps.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "storeKitConfig": {
+              "type": "string",
+              "description": "A StoreKit configuration file (.storekit, which Xcode makes with File > New > File > StoreKit Configuration File), relative to the project root. The iOS project's scheme runs with it, so purchases are tested on its products, at its prices, without App Store Connect, when Xcode runs the app. App Store builds ignore it."
+            }
+          }
+        }
+      ]
+    },
     "shareTarget": {
       "description": "Puts the app in other apps' share sheets for the MIME types listed, so LynxShareTarget receives what the person shares to it: an ACTION_SEND intent filter on Android, and a Share Extension on iOS that hands the share to the app through an App Group (group.<appId>), which a free Personal Team can't sign. Leave it out, or set false, to leave the native module, the extension and the entitlement out of both apps.",
       "oneOf": [

@@ -622,6 +622,13 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // angular-lynx:store-review
             registerModule(StoreReviewModule.NAME, StoreReviewModule::class.java, this@MainActivity)
             // /angular-lynx:store-review
+            // angular-lynx:in-app-purchases
+            // Google Play's billing behind LynxPurchases (PurchasesModule.kt),
+            // whose purchase sheet opens over this activity. An app whose
+            // angular.json doesn't set inAppPurchases is built without the
+            // module, these lines and Play's Billing Library.
+            registerModule(PurchasesModule.NAME, PurchasesModule::class.java, this@MainActivity)
+            // /angular-lynx:in-app-purchases
             // angular-lynx:calendar
             // The calendar app's editor behind LynxCalendar (CalendarModule.kt),
             // which this activity opens. An app whose angular.json doesn't set

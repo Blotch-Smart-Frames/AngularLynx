@@ -181,6 +181,7 @@ export const scaffoldApp = async (
   addContacts(appDir);
   addNotifications(appDir);
   addPushNotifications(appDir);
+  addInAppPurchases(appDir);
   addLocation(appDir);
   addSavePhotosPermission(appDir);
   addWifi(appDir);
@@ -1872,6 +1873,37 @@ const addNotifications = (appDir: string) => {
       },
     ],
   };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Turns on `inAppPurchases` (#933), with a StoreKit configuration file, so
+ * the native builds keep the shells' purchases module, Android's Play
+ * Billing Library, and the iOS scheme's Run that names the file. Only a
+ * build shows they still compile and link. native/purchases.yaml reads the
+ * products through the module. compile-features.ts builds the shells
+ * without it, as most apps get them.
+ */
+const addInAppPurchases = (appDir: string) => {
+  step('Layer 2: sell in-app purchases, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addInAppPurchases() in packages/e2e/src/scaffold.ts.",
+  );
+  copyFileSync(
+    path.join(FIXTURES_DIR, 'Products.storekit'),
+    path.join(appDir, 'src/Products.storekit'),
+  );
+  options['inAppPurchases'] = { storeKitConfig: 'src/Products.storekit' };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 

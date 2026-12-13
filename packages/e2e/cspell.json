@@ -22,6 +22,9 @@
     "udid",
     "USERCONFIG",
     "xcrun",
+    "xcscheme",
+    "xcschemes",
+    "xcshareddata",
     "xctest",
     "xelement",
     "xpcservice"

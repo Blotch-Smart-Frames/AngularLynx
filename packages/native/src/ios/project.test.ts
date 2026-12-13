@@ -32,6 +32,9 @@ import {
   IOS_WEBSOCKET_SOURCE,
   IOS_CANVAS_SOURCES,
   IOS_STORE_REVIEW_SOURCE,
+  IOS_PURCHASES_SOURCE,
+  IOS_SCHEME,
+  withStoreKitConfig,
   IOS_CALENDAR_SOURCE,
   IOS_NOTIFICATIONS_SOURCE,
   IOS_PUSH_MARKED,
@@ -820,6 +823,97 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxStoreReviewModule")');
+  });
+
+  it('keeps the purchases module only in an app with inAppPurchases', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return existsSync(path.join(dir, IOS_PURCHASES_SOURCE));
+    };
+    expect(generate({ inAppPurchases: true })).toBe(true);
+    expect(generate({})).toBe(false);
+    // LynxViewController registers it by the name the module gives itself.
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_PURCHASES_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxPurchasesModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxPurchasesModule")');
+    // No StoreKit configuration without one named.
+    expect(readFileSync(path.join(dir, IOS_SCHEME), 'utf8')).not.toContain(
+      'StoreKitConfigurationFileReference',
+    );
+  });
+
+  it("copies inAppPurchases' StoreKit configuration into Config/, and runs the scheme with it", () => {
+    const project = mkdtempSync(path.join(os.tmpdir(), 'storekit-'));
+    try {
+      mkdirSync(path.join(project, 'src'));
+      writeFileSync(
+        path.join(project, 'src/Products.storekit'),
+        '{"products":[]}',
+      );
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      iosGenerator.configure(
+        dir,
+        app({ inAppPurchases: { storeKitConfig: 'src/Products.storekit' } }),
+        project,
+      );
+      expect(
+        readFileSync(path.join(dir, 'Config/Products.storekit'), 'utf8'),
+      ).toBe('{"products":[]}');
+      const scheme = readFileSync(path.join(dir, IOS_SCHEME), 'utf8');
+      expect(scheme).toContain(
+        [
+          '      <StoreKitConfigurationFileReference',
+          '         identifier = "../../Config/Products.storekit">',
+          '      </StoreKitConfigurationFileReference>',
+          '   </LaunchAction>',
+        ].join('\n'),
+      );
+      // Only Run applies it: once, inside the LaunchAction.
+      expect(scheme.match(/<StoreKitConfigurationFileReference/g)).toHaveLength(
+        1,
+      );
+      expect(
+        scheme.indexOf('<StoreKitConfigurationFileReference'),
+      ).toBeGreaterThan(scheme.indexOf('<LaunchAction'));
+
+      // A file that isn't there fails the build, naming it.
+      rmSync(path.join(project, 'src/Products.storekit'));
+      expect(() =>
+        iosGenerator.configure(
+          dir,
+          app({ inAppPurchases: { storeKitConfig: 'src/Products.storekit' } }),
+          project,
+        ),
+      ).toThrow(
+        /inAppPurchases\.storeKitConfig names src\/Products\.storekit, which isn't in the project/,
+      );
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a scheme without a Run action to add the StoreKit configuration to', () => {
+    expect(() =>
+      withStoreKitConfig('<Scheme></Scheme>', 'Config/a.storekit'),
+    ).toThrow(/no Run action/);
+    expect(
+      withStoreKitConfig('   </LaunchAction>', 'Config/A & B.storekit'),
+    ).toContain('identifier = "../../Config/A &amp; B.storekit">');
   });
 
   it('keeps the tracking module only in an app with permissions.tracking, with its usage description', () => {

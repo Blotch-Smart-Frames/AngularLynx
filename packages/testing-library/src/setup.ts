@@ -42,6 +42,7 @@ import { installLinkingModule } from './linking.js';
 import { installShortcutsModule } from './shortcuts.js';
 import { installShareTargetModule } from './share-target.js';
 import { installStoreReviewModule } from './store-review.js';
+import { installPurchasesModule } from './purchases.js';
 import {
   answerAppleSignInButtonOnMainThread,
   installAppleSignInModule,
@@ -155,6 +156,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxStoreReview's requests, which reviewRequests() counts (see
   // store-review.ts).
   installStoreReviewModule(threadGlobals);
+  // LynxPurchases' store, which addProduct(), setPurchaseOutcome() and
+  // setEntitlements() fill and steer (see purchases.ts).
+  installPurchasesModule(threadGlobals);
   // LynxTracking's status and prompt, which setTrackingStatus() and
   // setTrackingAnswer() steer and trackingPrompts() counts (see tracking.ts).
   installTrackingModule(threadGlobals);

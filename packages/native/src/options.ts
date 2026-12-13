@@ -107,6 +107,19 @@ export type NativeAppOptions = {
    */
   readonly signInWithApple?: boolean;
   /**
+   * Whether the app sells digital goods and subscriptions with the
+   * runtime's `LynxPurchases`: StoreKit 2 on iOS, and Google Play's Billing
+   * Library on Android. `true`, or an object (see
+   * {@link InAppPurchasesOptions}) that names a StoreKit configuration file
+   * for testing on iOS without App Store Connect.
+   *
+   * Off by default, which leaves the purchases module out of both apps, and
+   * Play's Billing Library, with the BILLING permission it declares, out of
+   * the Android one: Play asks an app that declares it to sell through
+   * Play.
+   */
+  readonly inAppPurchases?: boolean | InAppPurchasesOptions;
+  /**
    * Puts the app in other apps' share sheets for the types it lists, e.g.
    * `{ "mimeTypes": ["text/plain", "text/uri-list", "image/*"] }`, so the
    * runtime's `LynxShareTarget` receives what the person shares to it: an
@@ -654,6 +667,24 @@ const APNS_ENVIRONMENTS: readonly ApnsEnvironment[] = [
   'production',
 ];
 
+/** angular.json's `inAppPurchases` as an object. */
+export type InAppPurchasesOptions = {
+  /**
+   * A StoreKit configuration file (`.storekit`), relative to the project
+   * root, which Xcode makes in File > New > File > StoreKit Configuration
+   * File. The iOS project's scheme runs with it, so the app sells its
+   * products, at its prices, without App Store Connect, when it's run from
+   * Xcode (or once Xcode has run it on that simulator). Builds for the App
+   * Store ignore it.
+   */
+  readonly storeKitConfig?: string;
+};
+
+/** {@link InAppPurchasesOptions}, checked. */
+export type ResolvedInAppPurchases = {
+  readonly storeKitConfig?: string;
+};
+
 /** {@link ShareTargetOptions}, checked, with each type in lowercase once. */
 export type ResolvedShareTarget = {
   readonly mimeTypes: readonly string[];
@@ -768,6 +799,11 @@ export type ResolvedApp = {
    */
   readonly pushNotifications: ResolvedPushNotifications | undefined;
   readonly signInWithApple: boolean;
+  /**
+   * {@link NativeAppOptions.inAppPurchases}, or undefined when it's off,
+   * which leaves the purchases module out of both apps.
+   */
+  readonly inAppPurchases: ResolvedInAppPurchases | undefined;
   /** {@link NativeAppOptions.shareTarget}, or undefined when it's off. */
   readonly shareTarget: ResolvedShareTarget | undefined;
   readonly wifi: ResolvedWifi;
@@ -1003,6 +1039,10 @@ export const resolveAppOptions = (
     rawOptions.signInWithApple,
     "to offer Sign in with Apple's native sheet with LynxAppleSignIn",
   );
+
+  // Read from the options as given, as pushNotifications: compact() drops
+  // an empty object, which turns purchases on.
+  const inAppPurchases = resolveInAppPurchases(rawOptions.inAppPurchases);
 
   const wifi = resolveWifi(options.wifi, permissions);
   // As for calendar.
@@ -1258,6 +1298,7 @@ export const resolveAppOptions = (
     notifications,
     pushNotifications,
     signInWithApple,
+    inAppPurchases,
     shareTarget: resolveShareTarget(options.shareTarget),
     wifi,
     motion,
@@ -1593,6 +1634,47 @@ const resolveSwitch = (
     );
   }
   return value;
+};
+
+/**
+ * Checks `inAppPurchases`: off for `false` or nothing, on for `true` or an
+ * object. Whether the StoreKit configuration file is there is checked when
+ * the iOS project is generated, which has the project root to find it in,
+ * and only then, so an app built for Android alone needs none.
+ */
+const resolveInAppPurchases = (
+  value: unknown,
+): ResolvedInAppPurchases | undefined => {
+  if (value === undefined || value === false) return undefined;
+  const example = '{ "storeKitConfig": "src/Products.storekit" }';
+  if (
+    value !== true &&
+    (typeof value !== 'object' || value === null || Array.isArray(value))
+  ) {
+    throw new NativeConfigError(
+      `inAppPurchases ${JSON.stringify(value)} is not valid. Use true, false, or an object, e.g. ${example}.`,
+    );
+  }
+  const settings = (value === true ? {} : value) as Record<string, unknown>;
+  for (const key of Object.keys(settings)) {
+    if (key !== 'storeKitConfig') {
+      throw new NativeConfigError(
+        `Unknown inAppPurchases option "${key}". Supported: storeKitConfig.`,
+      );
+    }
+  }
+  // Angular CLI fills each property the schema declares as undefined.
+  const { storeKitConfig } = settings;
+  if (storeKitConfig === undefined) return {};
+  if (
+    typeof storeKitConfig !== 'string' ||
+    !storeKitConfig.toLowerCase().endsWith('.storekit')
+  ) {
+    throw new NativeConfigError(
+      `inAppPurchases.storeKitConfig ${JSON.stringify(storeKitConfig)} is not a StoreKit configuration file. Give the path of the .storekit file Xcode makes (File > New > File > StoreKit Configuration File), relative to the project root, e.g. ${example}.`,
+    );
+  }
+  return { storeKitConfig };
 };
 
 /**

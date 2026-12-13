@@ -213,6 +213,13 @@ dependencies {
     // angular-lynx:store-review
     implementation("com.google.android.play:review:2.0.2")
     // /angular-lynx:store-review
+    // Google Play's Billing Library, which PurchasesModule sells the app's
+    // products and reads the person's purchases with. It declares the
+    // BILLING permission. Only an app whose angular.json sets inAppPurchases
+    // keeps these lines (@blotch/angular-lynx-native's android/project.ts).
+    // angular-lynx:in-app-purchases
+    implementation("com.android.billingclient:billing:9.2.1")
+    // /angular-lynx:in-app-purchases
     // Google Play's advertising ID library, which TrackingModule asks whether
     // the person has opted out of personalized ads or deleted their ID. It
     // also declares AD_ID, which the manifest does too. Only an app whose

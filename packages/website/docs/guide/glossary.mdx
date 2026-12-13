@@ -224,6 +224,14 @@ Firebase Cloud Messaging: Google's service that delivers push notifications to A
 
 A Google Cloud identity for a program rather than a person, with a key file it signs its requests with. A server uses your Firebase project's service account to send pushes through [FCM](#fcm). Keep its key secret: it never goes in the app.
 
+### StoreKit configuration file
+
+A `.storekit` file listing in-app products and their prices, which Xcode sells from instead of the App Store, so you can test purchases on the Simulator without App Store Connect. It applies only when Xcode runs the app. See [Test on iOS without App Store Connect](/api/angular-lynx/accounts/purchases#test-on-ios-without-app-store-connect).
+
+### Sandbox
+
+The App Store's and Google Play's test mode for in-app purchases: a test account buys with no money changing hands. Development and TestFlight builds use Apple's sandbox, and Play's license testers buy from a testing track's build without being charged. See [`LynxPurchases`](/api/angular-lynx/accounts/purchases#set-up-the-app-store).
+
 ### Nonce
 
 A random string an app makes for one sign-in, so a copied sign-in token can't be used again. With Sign in with Apple, you pass its SHA-256 hash, and your server checks that the identity token carries it. See [Use a nonce](/api/angular-lynx/accounts/apple-sign-in#use-a-nonce).

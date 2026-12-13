@@ -3,7 +3,7 @@
 Google, GitHub, Apple and most other sign-in providers use OAuth or OpenID Connect: the person signs in on the provider's web page, which then redirects back with a code or a token. Lynx has no popups or redirects, so that page can't run inside your app. `LynxWebAuthSession` opens it in the phone's own sign-in sheet instead, and gives you the URL the page redirects back to.
 
 :::tip Google and Apple have native sign-ins
-[`LynxGoogleSignIn`](/api/angular-lynx/accounts/google-sign-in) shows Google's account chooser on Android and uses Google's SDK on iOS, and [`LynxAppleSignIn`](/api/angular-lynx/accounts/apple-sign-in) opens Apple's sheet on iOS. Use this page's web flow where they're not available.
+[`LynxGoogleSignIn`](/api/angular-lynx/accounts/google-sign-in) shows Google's account chooser on Android and uses Google's SDK on iOS, and [`LynxAppleSignIn`](/api/angular-lynx/accounts/apple-sign-in) opens Apple's sheet on iOS. In an app built with `ng build --platform` that doesn't turn them on, this page's web flow signs in instead. Neither works in Lynx Explorer or the web preview, so try sign-in in a platform build.
 :::
 
 ## Open the sign-in page

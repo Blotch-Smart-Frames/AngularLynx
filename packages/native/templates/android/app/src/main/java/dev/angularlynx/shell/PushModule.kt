@@ -56,10 +56,11 @@ class PushModule(context: Context, param: Any?) : LynxModule(context, param) {
         // checks it as the app starts, which the manifest leaves off so an
         // app registers nothing before it asks.
         messaging.isAutoInitEnabled = true
-        messaging.register().addOnCompleteListener { registered ->
-            if (!registered.isSuccessful) {
+        synchronized(lock) { registered = true }
+        messaging.register().addOnCompleteListener { result ->
+            if (!result.isSuccessful) {
                 return@addOnCompleteListener callback.invoke(
-                    failure(registered.exception?.message ?: "Firebase couldn't register the app."),
+                    failure(result.exception?.message ?: "Firebase couldn't register the app."),
                 )
             }
             // The ID FCM now delivers to, which the app's server sends to.
@@ -80,14 +81,21 @@ class PushModule(context: Context, param: Any?) : LynxModule(context, param) {
         val messaging = messaging() ?: return callback.invoke(failure(NOT_SET_UP))
         // Or Firebase registers the app again as it next starts.
         messaging.isAutoInitEnabled = false
+        // Before Firebase unregisters, and together, so a registration it
+        // hands the service from now on finds the app unregistered
+        // ([remember]) rather than putting the ID back.
+        synchronized(lock) {
+            registered = false
+            token = null
+            tokenChanged = false
+        }
         messaging.unregister().addOnCompleteListener { task ->
             if (task.isSuccessful) {
-                synchronized(lock) {
-                    token = null
-                    tokenChanged = false
-                }
                 callback.invoke(JavaOnlyMap())
             } else {
+                // Still registered with FCM, so its refreshes count again.
+                synchronized(lock) { registered = true }
+                messaging.isAutoInitEnabled = true
                 callback.invoke(failure(task.exception?.message ?: "Firebase couldn't unregister the app."))
             }
         }
@@ -150,6 +158,13 @@ class PushModule(context: Context, param: Any?) : LynxModule(context, param) {
         private var token: String? = null
         private var tokenChanged = false
 
+        /**
+         * Whether the app has called register() since it started, and not
+         * unregister() since: the refreshes Firebase hands the service count
+         * only then. An app registers again each time it starts.
+         */
+        private var registered = false
+
         private val main = Handler(Looper.getMainLooper())
 
         /**
@@ -170,6 +185,10 @@ class PushModule(context: Context, param: Any?) : LynxModule(context, param) {
          */
         fun remember(newToken: String, changed: Boolean) {
             val tell = synchronized(lock) {
+                // Checked under the lock unregister() clears the token with,
+                // so a registration can't pass the check before unregister()
+                // and keep its ID after.
+                if (changed && !registered) return
                 val different = token != newToken
                 token = newToken
                 if (changed && different) tokenChanged = true
@@ -257,11 +276,10 @@ class PushMessagingService : FirebaseMessagingService() {
 
     // Firebase registered the app: as it starts with the registration on,
     // when it refreshes it, and after PushModule's register(). Only a new ID
-    // reaches the runtime. Firebase queues the call on its own worker, so
-    // one can come after unregister() has turned auto-init off again: the
-    // app no longer wants pushes, and the runtime has let the ID go.
+    // reaches the runtime, and only while the app is registered: Firebase
+    // queues the call on its own worker, so one can come after
+    // unregister(), when the runtime has let the ID go.
     override fun onRegistered(installationId: String) {
-        if (!FirebaseMessaging.getInstance().isAutoInitEnabled) return
         PushModule.remember(installationId, changed = true)
     }
 }

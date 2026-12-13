@@ -1,0 +1,77 @@
+package dev.angularlynx.shell
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Test
+
+/**
+ * How PurchasesModule holds Play's one purchase sheet. A regression answers
+ * a purchase with an update meant for something else (a purchase made outside
+ * the app, which Play's listener also reports), lets a second purchase take
+ * the sheet while the first is still connecting, or leaves the sheet held
+ * after a purchase failed, so every later one answers `busy`.
+ */
+class PurchaseSheetTest {
+    @Test
+    fun aSecondPurchaseFindsTheSheetTakenWhileTheFirstConnects() {
+        val sheet = PurchaseSheet<String>()
+
+        assertNotNull(sheet.take("coins", "first"))
+        assertNull(sheet.take("pro", "second"))
+    }
+
+    @Test
+    fun anUpdateBeforeTheSheetLaunchedLeavesThePurchaseHoldingIt() {
+        val sheet = PurchaseSheet<String>()
+        val first = sheet.take("coins", "first")!!
+
+        // A purchase made outside the app, reported while the first one
+        // reads its product.
+        assertNull(sheet.settle())
+        assertNull(sheet.take("pro", "second"))
+
+        // The first one's own answer, once its sheet launched.
+        sheet.launched(first)
+        assertSame(first, sheet.settle())
+        assertEquals("first", first.caller)
+    }
+
+    @Test
+    fun anUpdateAfterTheSheetLaunchedFreesIt() {
+        val sheet = PurchaseSheet<String>()
+        sheet.launched(sheet.take("coins", "first")!!)
+
+        assertNotNull(sheet.settle())
+        // Answered once: a later update is one made outside the app.
+        assertNull(sheet.settle())
+        assertNotNull(sheet.take("pro", "second"))
+    }
+
+    @Test
+    fun aPurchaseThatFailsBeforePlayAnswersFreesTheSheet() {
+        val sheet = PurchaseSheet<String>()
+        val first = sheet.take("coins", "first")!!
+
+        sheet.release(first)
+        val second = sheet.take("pro", "second")
+        assertNotNull(second)
+
+        // A late release from the first leaves the second holding it.
+        sheet.release(first)
+        sheet.launched(first)
+        assertNull(sheet.take("gems", "third"))
+        assertNull(sheet.settle())
+    }
+
+    @Test
+    fun clearingFreesTheSheetWithoutAnsweringIt() {
+        val sheet = PurchaseSheet<String>()
+        sheet.launched(sheet.take("coins", "first")!!)
+
+        sheet.clear()
+        assertNull(sheet.settle())
+        assertNotNull(sheet.take("pro", "second"))
+    }
+}

@@ -84,8 +84,8 @@ class PurchasesModule : LynxContextModule {
     /** What Play said about the products the app read, by ID, to buy them. */
     private val details = mutableMapOf<String, ProductDetails>()
 
-    /** The open purchase's product and callback: Play shows one sheet at a time. */
-    private var waiting: Pair<String, Callback>? = null
+    /** The open purchase: Play shows one sheet at a time. */
+    private val sheet = PurchaseSheet<Callback>()
 
     /** The calls waiting for the connection to Play to be set up. */
     private val connecting = mutableListOf<(BillingResult, BillingClient) -> Unit>()
@@ -110,7 +110,7 @@ class PurchasesModule : LynxContextModule {
     override fun destroy() {
         destroyed = true
         main.post {
-            waiting = null
+            sheet.clear()
             client?.endConnection()
             client = null
         }
@@ -146,22 +146,24 @@ class PurchasesModule : LynxContextModule {
                 id.isNullOrEmpty() -> callback.invoke(error("failed", "purchase() needs a product ID."))
                 activity == null || activity.isFinishing ->
                     callback.invoke(error("failed", "There's no screen to show Google Play's sheet over."))
-                waiting != null -> callback.invoke(error("busy", "Another purchase is still open."))
                 else -> {
                     // Taken before connecting and reading the product, which
                     // answer later: a purchase from another instance of the
                     // runtime's service meanwhile finds it taken, rather than
                     // replacing this one's callback.
-                    val open = id to callback
-                    waiting = open
+                    val open = sheet.take(id, callback)
+                    if (open == null) {
+                        callback.invoke(error("busy", "Another purchase is still open."))
+                        return@post
+                    }
                     val fail = { answer: JavaOnlyMap ->
-                        if (waiting === open) waiting = null
+                        sheet.release(open)
                         callback.invoke(answer)
                     }
                     connected(fail) { client ->
                         val known = details[id]
                         if (known != null) {
-                            launch(client, activity, known, fail)
+                            launch(client, activity, known, open, fail)
                             return@connected
                         }
                         queryDetails(client, listOf(id)) { result, found ->
@@ -169,7 +171,7 @@ class PurchasesModule : LynxContextModule {
                             when {
                                 result.responseCode != BillingResponseCode.OK -> fail(failure(result))
                                 product == null -> fail(error("notFound", "Google Play sells no product $id here."))
-                                else -> launch(client, activity, product, fail)
+                                else -> launch(client, activity, product, open, fail)
                             }
                         }
                     }
@@ -329,14 +331,23 @@ class PurchasesModule : LynxContextModule {
     }
 
     /**
-     * Opens Play's sheet to buy `product`. The callback `purchase` keeps in
-     * `waiting` hears how it ends; `fail` answers it, and frees `waiting`, if
+     * Opens Play's sheet to buy `product`. The purchase `open` holds hears how
+     * it ends in purchasesUpdated; `fail` answers it, and frees the sheet, if
      * the sheet doesn't open.
      */
-    private fun launch(client: BillingClient, activity: Activity, product: ProductDetails, fail: (JavaOnlyMap) -> Unit) {
+    private fun launch(
+        client: BillingClient,
+        activity: Activity,
+        product: ProductDetails,
+        open: PurchaseSheet.Open<Callback>,
+        fail: (JavaOnlyMap) -> Unit,
+    ) {
         val params = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(product)
         offerToken(product)?.let { params.setOfferToken(it) }
         val flow = BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(params.build())).build()
+        // Before launching: Play answers through the listener, which posts to
+        // this thread, so its answer always finds the sheet launched.
+        sheet.launched(open)
         val result = client.launchBillingFlow(activity, flow)
         if (result.responseCode != BillingResponseCode.OK) {
             fail(if (result.responseCode == BillingResponseCode.USER_CANCELED) status("canceled") else failure(result))
@@ -346,13 +357,17 @@ class PurchasesModule : LynxContextModule {
     /** What Play hands the listener: the open purchase's answer, or one made outside it. */
     private fun purchasesUpdated(result: BillingResult, purchases: List<Purchase>?) {
         main.post {
-            val open = waiting
-            waiting = null
+            // Only once the sheet is open: Play also reports purchases made
+            // outside the app, such as a promo code redeemed in the Play
+            // Store, and one that arrives while a purchase is still connecting
+            // or reading its product isn't that purchase's answer.
+            val open = sheet.settle()
             val bought = purchases.orEmpty()
             client?.let { client -> for (purchase in bought) acknowledge(client, purchase) }
             if (bought.isNotEmpty()) tell()
             if (open == null || destroyed) return@post
-            val (productId, callback) = open
+            val productId = open.productId
+            val callback = open.caller
             when (result.responseCode) {
                 BillingResponseCode.OK -> {
                     val purchase = bought.firstOrNull { productId in it.products }
@@ -511,5 +526,54 @@ class PurchasesModule : LynxContextModule {
                 ?: "Google Play answered with code ${result.responseCode}."
             return error(code, message)
         }
+    }
+}
+
+/**
+ * The one purchase Play's sheet is open for, or about to be. A purchase takes
+ * it before it connects to Play and reads its product, so a second one finds
+ * it taken, and it's settled only by an update that comes after the sheet
+ * launched. A plain class, which the JVM tests can make, where the module is
+ * a LynxModule they can't.
+ */
+internal class PurchaseSheet<C> {
+    /** A purchase holding the sheet, and whether the sheet has opened for it. */
+    class Open<C>(val productId: String, val caller: C) {
+        var launched = false
+            internal set
+    }
+
+    private var open: Open<C>? = null
+
+    /** Takes the sheet for `productId`, or answers null when a purchase holds it. */
+    fun take(productId: String, caller: C): Open<C>? {
+        if (open != null) return null
+        return Open(productId, caller).also { open = it }
+    }
+
+    /** Marks the sheet as opened for `purchase`, so the next update answers it. */
+    fun launched(purchase: Open<C>) {
+        if (open === purchase) purchase.launched = true
+    }
+
+    /** Frees the sheet, if `purchase` still holds it, for a purchase that failed before Play answered. */
+    fun release(purchase: Open<C>) {
+        if (open === purchase) open = null
+    }
+
+    /**
+     * The purchase an update from Play answers, which frees the sheet: the one
+     * holding it, once the sheet has launched. Null for an update that came
+     * before then, which leaves the purchase holding it.
+     */
+    fun settle(): Open<C>? {
+        val purchase = open?.takeIf { it.launched } ?: return null
+        open = null
+        return purchase
+    }
+
+    /** Frees the sheet without answering, as the module goes away. */
+    fun clear() {
+        open = null
     }
 }

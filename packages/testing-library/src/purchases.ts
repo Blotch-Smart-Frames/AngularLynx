@@ -104,12 +104,18 @@ type TestingEnvironment = {
 
 /**
  * A purchase the fake made up an id for, or took from {@link FakePurchase}.
+ * A made-up id skips the ids in `taken`, so `finish()`, which finds a
+ * purchase by its id, consumes the one the app means.
  */
 const toNative = (
   module: FakePurchasesModule,
   purchase: FakePurchase,
+  taken: ReadonlySet<string>,
 ): NativePurchase => {
-  const id = purchase.id ?? `fake-purchase-${++module.count}`;
+  let id = purchase.id;
+  while (id === undefined || (purchase.id === undefined && taken.has(id))) {
+    id = `fake-purchase-${++module.count}`;
+  }
   return {
     id,
     productId: purchase.productId,
@@ -168,7 +174,11 @@ export const installPurchasesModule = (threadGlobals: {
         });
       }
       if (outcome !== 'purchased') return done({ status: outcome });
-      const purchase = toNative(this, { productId: id });
+      const purchase = toNative(
+        this,
+        { productId: id },
+        new Set(this.owned.map((owned) => owned.id)),
+      );
       this.owned.unshift(purchase);
       done({ status: 'purchased', purchase });
     },
@@ -300,6 +310,10 @@ export const setPurchaseOutcome = (outcome: FakePurchaseOutcome): void => {
  */
 export const setEntitlements = (purchases: readonly FakePurchase[]): void => {
   const { env, module } = fakeModule('setEntitlements');
-  module.owned = purchases.map((purchase) => toNative(module, purchase));
+  const taken = new Set(purchases.flatMap((purchase) => purchase.id ?? []));
+  // Newest first, as the shells list them and `entitlements` promises.
+  module.owned = purchases
+    .map((purchase) => toNative(module, purchase, taken))
+    .sort((a, b) => b.purchasedAt - a.purchasedAt);
   send(env);
 };

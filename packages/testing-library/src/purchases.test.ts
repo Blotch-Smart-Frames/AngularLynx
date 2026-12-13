@@ -171,6 +171,38 @@ describe('the purchases fake', () => {
     expect(await screen.findByText('Owned: nothing')).toBeInTheDocument();
   });
 
+  it('lists what setEntitlements() sets newest first, with ids that never collide', async () => {
+    const { componentRef } = await render(Paywall);
+    const store = componentRef.injector.get(LynxPurchases);
+    await settle();
+    setEntitlements([
+      {
+        productId: 'old',
+        id: 'fake-purchase-1',
+        purchasedAt: new Date(Date.UTC(2026, 0, 1)),
+      },
+      { productId: 'new', purchasedAt: new Date(Date.UTC(2026, 5, 1)) },
+    ]);
+    await screen.findByText('Owned: new,old');
+    const [newer, older] = store.entitlements();
+    expect(older!.id).toBe('fake-purchase-1');
+    expect(newer!.id).not.toBe('fake-purchase-1');
+
+    // Consuming the made-up one leaves the other.
+    await store.finish(newer!, { consume: true });
+    expect(store.entitlements().map((purchase) => purchase.id)).toEqual([
+      'fake-purchase-1',
+    ]);
+
+    // A purchase skips the ids the person already owns, too.
+    addProduct({ id: 'coins_100' });
+    setEntitlements([{ productId: 'old', id: 'fake-purchase-3' }]);
+    const result = await store.purchase('coins_100');
+    expect(result.status === 'purchased' && result.purchase.id).toBe(
+      'fake-purchase-4',
+    );
+  });
+
   it('starts each test with no products, nothing owned and purchases that go through', async () => {
     await render(Paywall);
     await settle();

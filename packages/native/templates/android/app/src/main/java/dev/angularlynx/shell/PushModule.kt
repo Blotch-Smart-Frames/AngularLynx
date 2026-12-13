@@ -84,18 +84,27 @@ class PushModule(context: Context, param: Any?) : LynxModule(context, param) {
         // Before Firebase unregisters, and together, so a registration it
         // hands the service from now on finds the app unregistered
         // ([remember]) rather than putting the ID back.
-        synchronized(lock) {
+        val (kept, keptChanged) = synchronized(lock) {
+            val before = token to tokenChanged
             registered = false
             token = null
             tokenChanged = false
+            before
         }
         messaging.unregister().addOnCompleteListener { task ->
             if (task.isSuccessful) {
                 callback.invoke(JavaOnlyMap())
             } else {
-                // Still registered with FCM, so its refreshes count again.
-                synchronized(lock) { registered = true }
+                // Still registered with FCM: its refreshes count again, and
+                // an ID it refreshed that the runtime hadn't taken yet is
+                // still the app's, so it's put back for the runtime.
+                synchronized(lock) {
+                    registered = true
+                    token = kept
+                    tokenChanged = keptChanged
+                }
                 messaging.isAutoInitEnabled = true
+                if (keptChanged) tell()
                 callback.invoke(failure(task.exception?.message ?: "Firebase couldn't unregister the app."))
             }
         }

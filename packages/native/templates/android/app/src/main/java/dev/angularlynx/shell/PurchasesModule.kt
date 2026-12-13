@@ -275,11 +275,13 @@ class PurchasesModule : LynxContextModule {
             }
         }
         // Play's service retries a failing connection itself, which can take
-        // a while; a call shouldn't wait on it for ever.
+        // a while; a call shouldn't wait on it for ever. Answered as
+        // unavailable, which the runtime reads as `network`: Billing 9
+        // deprecates SERVICE_TIMEOUT.
         giveUp = Runnable {
             settle(
                 BillingResult.newBuilder()
-                    .setResponseCode(BillingResponseCode.SERVICE_TIMEOUT)
+                    .setResponseCode(BillingResponseCode.SERVICE_UNAVAILABLE)
                     .setDebugMessage("Google Play's billing service didn't answer.")
                     .build(),
             )
@@ -369,7 +371,7 @@ class PurchasesModule : LynxContextModule {
             val bought = purchases.orEmpty()
             val open = sheet.settle(launches) { productId ->
                 result.responseCode != BillingResponseCode.OK || bought.isEmpty() ||
-                    bought.any { productId in it.products }
+                    bought.any { productId in it.productIds }
             }
             client?.let { client -> for (purchase in bought) acknowledge(client, purchase) }
             if (bought.isNotEmpty()) tell()
@@ -378,7 +380,7 @@ class PurchasesModule : LynxContextModule {
             val callback = open.caller
             when (result.responseCode) {
                 BillingResponseCode.OK -> {
-                    val purchase = bought.firstOrNull { productId in it.products }
+                    val purchase = bought.firstOrNull { productId in it.productIds }
                     callback.invoke(
                         when (purchase?.purchaseState) {
                             Purchase.PurchaseState.PURCHASED ->
@@ -504,10 +506,11 @@ class PurchasesModule : LynxContextModule {
             // A purchase Play gave no order ID, such as a pending one, is
             // known by its token.
             putString("id", purchase.orderId?.takeIf { it.isNotEmpty() } ?: purchase.purchaseToken)
-            putString("productId", purchase.products.firstOrNull() ?: "")
+            val product = purchase.productsList.firstOrNull()
+            putString("productId", product?.productId ?: "")
             putDouble("purchasedAt", purchase.purchaseTime.toDouble())
             putString("token", purchase.purchaseToken)
-            putInt("quantity", purchase.quantity)
+            putInt("quantity", product?.quantity ?: 1)
         }
 
         fun status(status: String) = JavaOnlyMap().apply { putString("status", status) }
@@ -525,7 +528,6 @@ class PurchasesModule : LynxContextModule {
                 BillingResponseCode.ITEM_ALREADY_OWNED -> "alreadyOwned"
                 BillingResponseCode.SERVICE_DISCONNECTED,
                 BillingResponseCode.SERVICE_UNAVAILABLE,
-                BillingResponseCode.SERVICE_TIMEOUT,
                 BillingResponseCode.NETWORK_ERROR,
                 -> "network"
                 else -> "failed"
@@ -536,6 +538,12 @@ class PurchasesModule : LynxContextModule {
         }
     }
 }
+
+/**
+ * The IDs of the products in a purchase, from Billing 9's `productsList`,
+ * which replaces the deprecated `products`.
+ */
+private val Purchase.productIds: List<String> get() = productsList.map { it.productId }
 
 /**
  * The one purchase Play's sheet is open for, or about to be. A purchase takes

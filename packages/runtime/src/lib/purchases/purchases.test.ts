@@ -389,6 +389,16 @@ describe('LynxPurchases', () => {
       expect(error.message).toBe('Offline.');
     });
 
+    it("keeps the shell's busy, from another instance's open purchase", async () => {
+      answers['purchase'] = {
+        error: 'busy',
+        message: 'Another purchase is still open.',
+      };
+      const store = await create();
+      const error = await reject(store.purchase('pro_monthly'));
+      expect(error.code).toBe('busy');
+    });
+
     it('reads a code it does not know as failed', async () => {
       answers['products'] = { error: 'somethingNew' };
       const store = await create();

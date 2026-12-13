@@ -148,6 +148,10 @@ const NATIVE_ERROR_CODES: ReadonlySet<string> = new Set<PurchaseErrorCode>([
   'notFound',
   'alreadyOwned',
   'network',
+  // Android's module holds one purchase sheet for the whole app, so a
+  // purchase from another instance of this service (one a component
+  // provides) can find it taken.
+  'busy',
   'failed',
 ]);
 

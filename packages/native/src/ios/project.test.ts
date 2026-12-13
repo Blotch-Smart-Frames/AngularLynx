@@ -1832,6 +1832,40 @@ describe('iosGenerator and the file picker', () => {
   });
 });
 
+describe('infoPlistEntries for permissions.preciseLocation', () => {
+  it("writes the precise location's reasons by purpose, escaped, and nothing without it", () => {
+    const entries = infoPlistEntries(
+      app({
+        permissions: {
+          location: 'Shows shops near you',
+          preciseLocation: {
+            parking: 'Finds your parked car',
+            'turn & turn': 'Gives <turn-by-turn> directions',
+          },
+        },
+      }),
+    );
+    expect(entries).toContain(
+      '<key>NSLocationTemporaryUsageDescriptionDictionary</key>\n<dict>\n\t<key>parking</key>\n\t<string>Finds your parked car</string>\n\t<key>turn &amp; turn</key>\n\t<string>Gives &lt;turn-by-turn&gt; directions</string>\n</dict>',
+    );
+    expect(
+      infoPlistEntries(
+        app({
+          permissions: {
+            location: 'Shows shops near you',
+            preciseLocation: 'Finds your parked car',
+          },
+        }),
+      ),
+    ).toContain(
+      '<key>NSLocationTemporaryUsageDescriptionDictionary</key>\n<dict>\n\t<key>default</key>\n\t<string>Finds your parked car</string>\n</dict>',
+    );
+    expect(
+      infoPlistEntries(app({ permissions: { location: 'Shows shops' } })),
+    ).not.toContain('NSLocationTemporaryUsageDescriptionDictionary');
+  });
+});
+
 describe('iosGenerator.leaveOut', () => {
   let dir: string;
   beforeEach(() => {

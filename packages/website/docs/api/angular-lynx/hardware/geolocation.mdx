@@ -2,7 +2,7 @@
 
 Finds where the phone is, once or as it moves, even with your app in the background, and hears when it enters or leaves an area. Lynx has no `navigator.geolocation`, so this is its stand-in, shaped like it. `import { LynxGeolocation } from '@blotch/angular-lynx';`
 
-- **iOS:** Core Location. iOS asks the person the first time, and lets them turn off Precise Location, which reads as `approximate`.
+- **iOS:** Core Location. iOS asks the person the first time, and lets them turn off Precise Location, which reads as `approximate`. The app can [ask for the precise location](#ask-for-the-precise-location) for a moment that needs it.
 - **Android:** `LocationManager`, without Google Play services. Android 12 and later let the person choose approximate or precise in the prompt.
 
 ## Turn it on
@@ -22,22 +22,24 @@ What it adds:
 
 Without it, the native code behind `LynxGeolocation` is left out of both apps. App Store Connect would flag an app whose code uses Core Location without saying why. `state()` is then `unsupported`, and every call rejects with `unavailable`.
 
-Two more settings go further. Each needs `permissions.location` too:
+Three more settings go further. Each needs `permissions.location` too:
 
 ```json title="angular.json"
 "options": {
   "backgroundLocation": true,
   "permissions": {
     "location": "Follows your run on the map",
-    "locationAlways": "Tells you when you reach the shop"
+    "locationAlways": "Tells you when you reach the shop",
+    "preciseLocation": "Finds where you parked"
   }
 }
 ```
 
-| Setting                      | Lets the app                                                                                                      | Adds                                                                                                                                                                                 |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `backgroundLocation`         | Keep a watch going with the app in the background and the phone locked (`watchPosition({ background: true })`)    | **iOS:** the `location` background mode (`UIBackgroundModes`). **Android:** a foreground service of the `location` type, with `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_LOCATION` |
-| `permissions.locationAlways` | Ask for the location all the time (`requestPermission({ always: true })`), and hear about areas (`watchRegion()`) | **iOS:** `NSLocationAlwaysAndWhenInUseUsageDescription`, the reason its Always prompt shows. **Android:** `ACCESS_BACKGROUND_LOCATION`                                               |
+| Setting                       | Lets the app                                                                                                      | Adds                                                                                                                                                                                 |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `backgroundLocation`          | Keep a watch going with the app in the background and the phone locked (`watchPosition({ background: true })`)    | **iOS:** the `location` background mode (`UIBackgroundModes`). **Android:** a foreground service of the `location` type, with `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_LOCATION` |
+| `permissions.locationAlways`  | Ask for the location all the time (`requestPermission({ always: true })`), and hear about areas (`watchRegion()`) | **iOS:** `NSLocationAlwaysAndWhenInUseUsageDescription`, the reason its Always prompt shows. **Android:** `ACCESS_BACKGROUND_LOCATION`                                               |
+| `permissions.preciseLocation` | Ask for the precise location when the person allowed only approximate (`requestPermission({ precise: true })`)    | **iOS:** `NSLocationTemporaryUsageDescriptionDictionary`, the reasons its prompt shows. **Android:** nothing: it asks with its own message                                           |
 
 **A run tracker needs only `backgroundLocation`.** A watch the app starts on the screen carries on in the background with the usual "while using the app" permission. Google Play reviews every app that declares `ACCESS_BACKGROUND_LOCATION`, and asks for a video of the app's disclosure, so leave `locationAlways` out unless the app watches areas.
 
@@ -178,6 +180,44 @@ export class ShopArrival {
 - **iOS** asks once. If the person hasn't been asked for the location at all, it's one prompt: "Allow While Using App" grants Always for now, and iOS asks the person whether to keep it the first time it would tell the app about an area in the background. Otherwise it's a second prompt, to change to Always. iOS doesn't say when the person keeps "While Using" there, nor that it showed no prompt (as after "Allow Once"), so it resolves as the prompt closes, or after 20 seconds without one. `always()` follows a later answer.
 - **Android 10** asks in a prompt. **Android 11 and later** open the app's location settings, where the person picks "Allow all the time", and resolve as they come back.
 
+### Ask for the precise location
+
+A person who turned off Precise Location gets positions kilometers off. For a moment that needs a precise one, such as directions or finding a parked car, give the reason in `permissions.preciseLocation` and ask with `requestPermission({ precise: true })`:
+
+```typescript
+async findCar() {
+  const state = await this.#geolocation.requestPermission({ precise: true });
+  if (state !== 'precise') {
+    this.hint.set('Turn on Precise Location to find your car');
+    return;
+  }
+  this.car.set(await this.#geolocation.getCurrentPosition());
+}
+```
+
+- **It asks only an app allowed `approximate`.** It asks for the location first if the person hasn't been asked, and resolves at once with the state when the app has the precise location already, or none.
+- **iOS** shows a prompt with your reason, and gives the precise location for now: until the app is no longer in use, when `state` goes back to `approximate`.
+- **Android 12 and later** ask to change to the precise location for good. A person who refused twice isn't asked again, and it resolves with `approximate`.
+- **The web preview** reads the location as without it: a browser doesn't say how precise it is.
+
+The app can give a reason for each moment it asks, by a purpose of its choosing, and name it in `precise`:
+
+```json title="angular.json"
+"permissions": {
+  "location": "Shows the shops near you",
+  "preciseLocation": {
+    "parking": "Finds where you parked",
+    "directions": "Gives turn-by-turn directions"
+  }
+}
+```
+
+```typescript
+await this.#geolocation.requestPermission({ precise: 'directions' });
+```
+
+`precise: true` asks with the one reason a string gives. iOS rejects with `unavailable` for a purpose angular.json gives no reason for, even with the precise location allowed already, so the mistake shows on any iPhone. Android needs no reason, and doesn't check.
+
 ## API
 
 ### `LynxGeolocation`
@@ -237,6 +277,8 @@ Shows the system's prompt if the person hasn't been asked, and resolves with the
 Once they've answered, it resolves at once without showing anything. Android is the exception: it asks again after a refusal, until the system stops asking (see `denied` below).
 
 With `{ always: true }`, it then asks for the location all the time, which `always` reports once the person has answered (see [Hear when the phone enters an area](#hear-when-the-phone-enters-an-area)). It rejects with `unavailable` in an app without `permissions.locationAlways`.
+
+With `{ precise }`, it asks for the precise location when the person allowed only `approximate` (see [Ask for the precise location](#ask-for-the-precise-location)), before the location all the time if `always` asks for that too, which it asks only once the person has allowed the location. `precise` is `true`, for the one reason `permissions.preciseLocation` gives, or the purpose whose reason iOS shows. It rejects with `unavailable` on iOS for a purpose without a reason, and with a `RangeError` for an empty one.
 
 In the web preview, the browser asks only as the page reads the location, so it reads it once. That can take up to 10 seconds even when the browser already has its answer: show the app as busy until it resolves. `always` asks for nothing more there.
 
@@ -325,7 +367,7 @@ Calls `onChange` with `enter` when the phone comes into `region`, and with `exit
 | ------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `unknown`     | The person hasn't been asked yet, so `requestPermission()` shows the prompt. Also briefly after the service is created |
 | `denied`      | The person refused, or a policy such as parental controls forbids it                                                   |
-| `approximate` | Allowed, to within a few kilometers                                                                                    |
+| `approximate` | Allowed, to within a few kilometers. `requestPermission({ precise: true })` asks for the precise location              |
 | `precise`     | Allowed, as closely as the phone can tell                                                                              |
 | `off`         | Location is off for the whole phone, whatever the app was allowed                                                      |
 | `unsupported` | The host has no location: Lynx Explorer, or an app without `permissions.location`                                      |
@@ -337,14 +379,14 @@ Calls `onChange` with `enter` when the phone comes into `region`, and with `exit
 
 An `Error` with a `code`:
 
-| Code          | When                                                                                                                                                                                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `unavailable` | The host has no location module, or the app's angular.json doesn't turn on what the call needs: `backgroundLocation` for a background watch, `permissions.locationAlways` for `always` and areas |
-| `denied`      | The app isn't allowed                                                                                                                                                                            |
-| `off`         | Location is off                                                                                                                                                                                  |
-| `timeout`     | No position came in time                                                                                                                                                                         |
-| `busy`        | Another permission prompt is open, as Android shows one at a time                                                                                                                                |
-| `failed`      | Anything else. The message has the platform's reason                                                                                                                                             |
+| Code          | When                                                                                                                                                                                                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `unavailable` | The host has no location module, or the app's angular.json doesn't turn on what the call needs: `backgroundLocation` for a background watch, `permissions.locationAlways` for `always` and areas, and on iOS a reason in `permissions.preciseLocation` for `precise`'s purpose |
+| `denied`      | The app isn't allowed                                                                                                                                                                                                                                                          |
+| `off`         | Location is off                                                                                                                                                                                                                                                                |
+| `timeout`     | No position came in time                                                                                                                                                                                                                                                       |
+| `busy`        | Another permission prompt is open, as Android shows one at a time                                                                                                                                                                                                              |
+| `failed`      | Anything else. The message has the platform's reason                                                                                                                                                                                                                           |
 
 ## Testing
 
@@ -353,11 +395,11 @@ Each test starts where a fresh install does. The person hasn't been asked, and a
 - [`setLocation()`](/api/testing-library/fakes/sensors#setlocation) puts the phone somewhere, sends each running watch the new position, and each area `enter` or `exit` as the phone crosses it.
 - [`setLocationPermission()`](/api/testing-library/fakes/sensors#setlocationpermission) sets what the app is allowed.
 - [`setLocationAlways()`](/api/testing-library/fakes/sensors#setlocationalways) sets whether it's allowed all the time.
-- [`setLocationAnswer()`](/api/testing-library/fakes/sensors#setlocationanswer) and [`setLocationAlwaysAnswer()`](/api/testing-library/fakes/sensors#setlocationalwaysanswer) set what the prompts answer.
+- [`setLocationAnswer()`](/api/testing-library/fakes/sensors#setlocationanswer), [`setLocationAlwaysAnswer()`](/api/testing-library/fakes/sensors#setlocationalwaysanswer) and [`setLocationPreciseAnswer()`](/api/testing-library/fakes/sensors#setlocationpreciseanswer) set what the prompts answer.
 - [`setLocationEnabled()`](/api/testing-library/fakes/sensors#setlocationenabled) turns Location off.
 - [`locationPrompts()`](/api/testing-library/fakes/sensors#locationprompts) counts the prompts shown.
 
-A background watch runs as any other: the fake is an app with both settings.
+A background watch runs as any other: the fake is an app with every setting, a reason for any purpose `precise` names included.
 
 ```typescript
 import {

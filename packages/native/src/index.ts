@@ -48,6 +48,7 @@ export type {
   NativeAppOptions,
   Orientation,
   Permission,
+  PermissionOptions,
   ResolvedApp,
   SplashOptions,
 } from './options.ts';

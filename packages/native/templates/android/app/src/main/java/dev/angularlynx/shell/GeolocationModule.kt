@@ -234,6 +234,31 @@ class GeolocationModule : LynxContextModule {
     }
 
     /**
+     * Asks for the location permissions again when only the coarse one is
+     * granted, which Android 12 and later show as a prompt to change to the
+     * precise location, and answers `{ state, always }` once the person has
+     * chosen. With neither granted it asks as [requestPermission] does. A
+     * person who refused the change twice isn't asked again: Android closes
+     * the prompt at once, and the state stays `approximate`. [purpose] picks
+     * the reason iOS shows; Android shows its own.
+     */
+    @LynxMethod
+    @Suppress("UNUSED_PARAMETER")
+    fun requestPrecisePermission(purpose: String, callback: Callback) = serve(callback) { reply ->
+        if (manager == null || granted() == PRECISE) {
+            stateChanged()
+            return@serve reply.ok(stateResult())
+        }
+        ask(reply) { answer ->
+            when (answer) {
+                Answer.ANSWERED -> reply.ok(stateResult())
+                Answer.BUSY -> reply.fail(BUSY, PROMPT_OPEN)
+                Answer.CLOSED -> reply.fail(FAILED, PAGE_CLOSED)
+            }
+        }
+    }
+
+    /**
      * Finds the phone once: `options.accuracy` (`precise` or
      * `approximate`), `options.timeout` in milliseconds, and
      * `options.maximumAge`, the oldest position already known that answers

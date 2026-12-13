@@ -55,6 +55,7 @@ export {
   setLocationAnswer,
   setLocationEnabled,
   setLocationPermission,
+  setLocationPreciseAnswer,
 } from './geolocation.js';
 export type { FakeLocation, FakeLocationPermission } from './geolocation.js';
 export { addBluetoothDevice, setBluetoothState } from './bluetooth.js';

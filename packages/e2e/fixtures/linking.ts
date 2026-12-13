@@ -71,9 +71,14 @@ const UNDECLARED_URL = 'angularlynx-e2e-undeclared://x';
  * fill the Android emulator's screen, finds the phone once with
  * LynxGeolocation (issue #916), which
  * the app has because the harness asks for `permissions.location`, and shows
- * where it is to two decimals, or why it couldn't. geolocation.yaml puts the
- * simulator or the emulator at a known place first, and answers the prompt.
- * Lynx Explorer has no module: `unavailable`.
+ * where it is to two decimals, or why it couldn't. Then it asks for the
+ * precise location (issue #1008), for the purpose the harness gives
+ * `permissions.preciseLocation`, and shows the state that leaves: `precise`
+ * on a simulator or an emulator allowed it already, which shows that the
+ * shell has the method and, on iOS, finds the purpose in Info.plist (it
+ * answers `unavailable` otherwise). geolocation.yaml puts the simulator or
+ * the emulator at a known place first, and answers the prompt. Lynx
+ * Explorer has no module: `unavailable`.
  */
 @Component({
   selector: 'app-linking',
@@ -183,11 +188,14 @@ export class LinkingRoute implements OnInit {
     // wait for a fix that never comes. The flow sets it moments before.
     this.#geolocation
       .getCurrentPosition({ timeout: 30_000, maximumAge: 120_000 })
-      .then(
-        ({ latitude, longitude }) =>
-          this.location.set(`${latitude.toFixed(2)}, ${longitude.toFixed(2)}`),
-        (error: GeolocationError) => this.location.set(error.code),
-      );
+      .then(async ({ latitude, longitude }) => {
+        const here = `${latitude.toFixed(2)}, ${longitude.toFixed(2)}`;
+        const state = await this.#geolocation
+          .requestPermission({ precise: 'e2e' })
+          .catch((error: GeolocationError) => error.code);
+        this.location.set(`${here}, ${state}`);
+      })
+      .catch((error: GeolocationError) => this.location.set(error.code));
   }
 
   openSettings(): void {

@@ -10,7 +10,14 @@
 # src/native/ios.ts), since iOS's prompts come up late on GitHub's runners.
 # Seeing the coordinates proves the shell registered the module, asked, and
 # read Core Location or LocationManager. A host without the module shows
-# "unavailable", which the flow doesn't accept.
+# "unavailable", which the flow doesn't accept. After them the line shows
+# what asking for the precise location (issue #1008) leaves: "precise", as
+# the location is allowed precisely already, which needs the shell's method
+# and, on iOS, the purpose the harness writes to Info.plist
+# (NSLocationTemporaryUsageDescriptionDictionary), or it says "unavailable".
+# The flow never sees the prompt for it, which only an app allowed the
+# approximate location gets: the harness grants the simulator the precise
+# location, and Android's prompt picks precise unless the person changes it.
 #
 # The Wi-Fi and geolocation modules share the location permission, so when
 # wifi.yaml ran first in the same session (FLOWS in src/native/maestro.ts
@@ -34,7 +41,7 @@ appId: ${APP_ID}
       platform: Android
     commands:
       - extendedWaitUntil:
-          visible: '(Allow only while|While) using the app|Location: 51\.50, -0\.12'
+          visible: '(Allow only while|While) using the app|Location: 51\.50, -0\.12.*'
           timeout: 60000
       - runFlow:
           when:
@@ -43,7 +50,7 @@ appId: ${APP_ID}
             - takeScreenshot: geolocation-prompt
             - tapOn: '(Allow only while|While) using the app'
 - extendedWaitUntil:
-    visible: 'Location: 51\.50, -0\.12'
+    visible: 'Location: 51\.50, -0\.12, precise'
     timeout: 30000
-    label: 'The phone is where Maestro put it (on failure the "Location:" line says why)'
+    label: 'The phone is where Maestro put it, and the precise location is allowed (on failure the "Location:" line says why)'
 - takeScreenshot: geolocation

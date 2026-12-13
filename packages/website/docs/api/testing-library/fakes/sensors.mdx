@@ -4,7 +4,7 @@ Put the phone somewhere, tilt it, ask for Face ID, record audio or play it in a 
 
 ## Location
 
-Fakes the phone behind [`LynxGeolocation`](/api/angular-lynx/hardware/geolocation). Each test starts with permission `unknown`, not allowed all the time, and no location. It acts as an app with `backgroundLocation` and `permissions.locationAlways`, so a background watch runs as any other, and areas work.
+Fakes the phone behind [`LynxGeolocation`](/api/angular-lynx/hardware/geolocation). Each test starts with permission `unknown`, not allowed all the time, and no location. It acts as an app with `backgroundLocation`, `permissions.locationAlways` and a `permissions.preciseLocation` reason for every purpose, so a background watch runs as any other, and areas and `requestPermission({ precise })` work.
 
 ```typescript
 setLocationPermission('precise');
@@ -85,6 +85,23 @@ function setLocationAlwaysAnswer(allowed: boolean): void;
 
 What the person answers when `requestPermission({ always: true })` or `watchRegion()` asks for the location all the time: `true` (allow it) by default. It asks once, after the location prompt if that shows too, as iOS does, and not after `setLocationAlways()`.
 
+### `setLocationPreciseAnswer()`
+
+```typescript
+function setLocationPreciseAnswer(allowed: boolean): void;
+```
+
+What the person answers when `requestPermission({ precise })` asks for the precise location: `true` (allow it) by default, and `false` keeps it `approximate`. It asks only while the permission is `approximate`, after the location prompt if that shows too, and again each time the app asks.
+
+```typescript
+setLocationPermission('approximate');
+setLocationPreciseAnswer(false);
+await render(ParkedCar);
+fireEvent.tap(screen.getByText('Find my car'));
+
+expect(await screen.findByText('Turn on Precise Location')).toBeInTheDocument();
+```
+
 ### `setLocationEnabled()`
 
 ```typescript
@@ -99,7 +116,7 @@ Turns Location on or off for the whole phone. Off, `state()` is `off` whatever t
 function locationPrompts(): number;
 ```
 
-How many times a location prompt showed in this test, the one for the location all the time included. A spec can check the app asks at the right moment, and only once. Each test starts at 0.
+How many times a location prompt showed in this test, those for the location all the time and the precise location included. A spec can check the app asks at the right moment, and only once. Each test starts at 0.
 
 ## Motion
 

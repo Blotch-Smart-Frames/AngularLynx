@@ -1379,6 +1379,23 @@ export const infoPlistEntries = (
   for (const [key, reason] of reasons) {
     lines.push(`<key>${key}</key>`, `<string>${escapeXml(reason)}</string>`);
   }
+  // The reasons iOS shows when LynxGeolocation asks for the precise location
+  // once (`requestPermission({ precise })`), by the purpose key it asks
+  // with: GeolocationModule reads the dictionary, and answers `unavailable`
+  // for a purpose it doesn't hold.
+  if (app.preciseLocation) {
+    lines.push(
+      '<key>NSLocationTemporaryUsageDescriptionDictionary</key>',
+      '<dict>',
+    );
+    for (const [purpose, reason] of Object.entries(app.preciseLocation)) {
+      lines.push(
+        `\t<key>${escapeXml(purpose)}</key>`,
+        `\t<string>${escapeXml(reason)}</string>`,
+      );
+    }
+    lines.push('</dict>');
+  }
 
   // `ng serve --platform ios`'s development app loads from the dev server at
   // the Mac's address on the local network, which iOS (14 and later) lets an

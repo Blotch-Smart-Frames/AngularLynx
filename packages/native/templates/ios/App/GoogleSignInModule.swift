@@ -158,3 +158,13 @@ final class GoogleSignInModule: NSObject, LynxModule {
     return top
   }
 }
+
+// Google's Device Policy app, which a managed Google account may have to set
+// up first, sends the person back to the app with a link on the iOS client's
+// scheme, and only GIDSignIn can resume the sign-in from it. The scene
+// delegate hands it each link before LynxLinking (AppDelegate.swift).
+extension GoogleSignInModule: AngularLynxURLHandler {
+  static func handleOpenURL(_ url: URL) -> Bool {
+    GIDSignIn.sharedInstance.handle(url)
+  }
+}

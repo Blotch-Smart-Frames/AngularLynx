@@ -2987,19 +2987,31 @@ describe('googleServicesXml', () => {
     );
     expect(fails('null')).toThrow(/it has no project_info/);
     expect(fails('{"project_info":{}}')).toThrow(/it has no client list/);
+    /** googleServicesJson()'s file, with the fields these cases take out. */
+    type Fixture = {
+      project_info: { project_number?: string; project_id: string };
+      client: [
+        {
+          client_info: { mobilesdk_app_id?: string };
+          api_key: { current_key: string }[];
+        },
+      ];
+    };
     for (const [key, change] of [
       [
         'mobilesdk_app_id',
-        (json: any) => delete json.client[0].client_info.mobilesdk_app_id,
+        (json: Fixture) => delete json.client[0].client_info.mobilesdk_app_id,
       ],
       [
         'project_number',
-        (json: any) => delete json.project_info.project_number,
+        (json: Fixture) => delete json.project_info.project_number,
       ],
-      ['api_key', (json: any) => (json.client[0].api_key = [])],
-      ['project_id', (json: any) => (json.project_info.project_id = '')],
+      ['api_key', (json: Fixture) => (json.client[0].api_key = [])],
+      ['project_id', (json: Fixture) => (json.project_info.project_id = '')],
     ] as const) {
-      const json = JSON.parse(googleServicesJson('com.example.chat'));
+      const json = JSON.parse(
+        googleServicesJson('com.example.chat'),
+      ) as Fixture;
       change(json);
       expect(fails(JSON.stringify(json))).toThrow(`it has no ${key}.`);
     }

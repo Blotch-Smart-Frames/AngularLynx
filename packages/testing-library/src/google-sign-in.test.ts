@@ -36,7 +36,7 @@ const settle = async () => {
   selector: 'google-sign-in-screen',
   imports: [LYNX_ELEMENTS],
   template: `
-    <view (bindtap)="signIn()"><text>Sign in with Google</text></view>
+    <view (click)="signIn()"><text>Sign in with Google</text></view>
     <text>{{ status() }}</text>
   `,
 })

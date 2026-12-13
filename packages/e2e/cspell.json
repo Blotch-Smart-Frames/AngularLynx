@@ -10,6 +10,7 @@
     "logcat",
     "noasan",
     "osservice",
+    "posterkit",
     "runningboard",
     "runningboardd",
     "screencap",

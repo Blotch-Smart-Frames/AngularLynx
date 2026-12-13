@@ -1,0 +1,465 @@
+import path from 'node:path';
+import type { RsbuildPluginAPI, Rspack } from '@lynx-js/rspeedy';
+import * as ts from 'typescript';
+import { LAYERS } from './layers.js';
+
+/**
+ * How the build reports JavaScript that builds but that Lynx's engine can't
+ * run on the device:
+ *
+ * - `'warning'`, the default: as warnings, which leave the build passing.
+ * - `'error'`: as errors, which fail it.
+ * - `'off'`: not at all.
+ *
+ * The same levels as `elementChecks` and `intlChecks`.
+ */
+export type ScriptChecks = 'warning' | 'error' | 'off';
+
+/** The values `scriptChecks` takes, for checking angular.json's. */
+const LEVELS: readonly ScriptChecks[] = ['warning', 'error', 'off'];
+
+/**
+ * The level a build uses: the plugin's own option wins, as `intlChecks`'
+ * does, since a plain rspeedy app has no Angular CLI build options to set it
+ * in. Otherwise angular.json's `scriptChecks` build option, and `'warning'`
+ * without either.
+ *
+ * @param option - The plugin's `scriptChecks` option.
+ * @param buildOptions - The Angular CLI's build options, under `ng build` or
+ *   `ng serve`.
+ * @returns The level to report at.
+ */
+export const resolveScriptChecks = (
+  option: ScriptChecks | undefined,
+  buildOptions: Readonly<Record<string, unknown>> | undefined,
+): ScriptChecks => {
+  const value = option ?? buildOptions?.['scriptChecks'] ?? 'warning';
+  if (!LEVELS.includes(value as ScriptChecks)) {
+    // A plain rspeedy app's lynx.config.ts may be JavaScript, which nothing
+    // type-checks.
+    throw new Error(
+      `pluginAngularLynx(): scriptChecks must be 'warning', 'error' or 'off', not ${JSON.stringify(value)}.`,
+    );
+  }
+  return value as ScriptChecks;
+};
+
+/**
+ * A Unicode property escape (`\p{L}`, `\P{Script=Greek}`) in a pattern's
+ * text, after an even number of backslashes: `\\p{L}` is a backslash and then
+ * `p{L}`.
+ */
+const PROPERTY_ESCAPE = /(?<!\\)(?:\\\\)*(\\[pP]\{[^}]*\}?)/g;
+
+/** Text a module needs before it's worth parsing. */
+const HINT = /\\[pP]\{/;
+
+/** The globals code reaches `RegExp` through: `globalThis.RegExp`. */
+const GLOBAL_OBJECTS: ReadonlySet<string> = new Set([
+  'globalThis',
+  'window',
+  'self',
+  'global',
+]);
+
+/** A Unicode property escape in a pattern a module builds from a string. */
+export type PropertyEscapePattern = {
+  /** The escape, as written in the pattern: `\p{L}`. */
+  readonly escape: string;
+  /**
+   * Whether the flags are known to hold `u` or `v`, which make `\p{…}` an
+   * escape. False when the module passes flags the check can't read.
+   */
+  readonly flagsKnown: boolean;
+};
+
+const unwrap = (node: ts.Expression): ts.Expression =>
+  ts.isParenthesizedExpression(node) ||
+  ts.isAsExpression(node) ||
+  ts.isNonNullExpression(node)
+    ? unwrap(node.expression)
+    : node;
+
+/**
+ * Whether `node` names the global `RegExp`: `RegExp` or `globalThis.RegExp`.
+ */
+const isRegExp = (node: ts.Expression): boolean => {
+  const expression = unwrap(node);
+  if (ts.isIdentifier(expression)) return expression.text === 'RegExp';
+  return (
+    ts.isPropertyAccessExpression(expression) &&
+    expression.name.text === 'RegExp' &&
+    ts.isIdentifier(expression.expression) &&
+    GLOBAL_OBJECTS.has(expression.expression.text)
+  );
+};
+
+/**
+ * The `const`s a module declares with a value, by name, for a pattern kept in
+ * one (`const WORD = '\\p{L}+'`). A name declared more than once, in any
+ * scope, is left out: which declaration a use reads would need scopes.
+ */
+const constValues = (
+  sourceFile: ts.SourceFile,
+): ReadonlyMap<string, ts.Expression> => {
+  const values = new Map<string, ts.Expression | undefined>();
+  const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      const name = node.name.text;
+      const isConst =
+        ts.isVariableDeclarationList(node.parent) &&
+        (node.parent.flags & ts.NodeFlags.Const) !== 0;
+      values.set(
+        name,
+        values.has(name) || !isConst ? undefined : node.initializer,
+      );
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return new Map(
+    [...values].filter(
+      (entry): entry is [string, ts.Expression] => entry[1] !== undefined,
+    ),
+  );
+};
+
+/**
+ * The text a pattern argument holds that the module writes out: a string, a
+ * template's literal parts, `String.raw`'s raw text, strings joined with
+ * `+`, and a `const` holding one of these. What it can't read counts as no
+ * text, so `/\p{L}/u.source + '+'` holds none (the build spells the literal
+ * out, which is the fix).
+ */
+const patternText = (
+  node: ts.Expression,
+  consts: ReadonlyMap<string, ts.Expression>,
+  followed: ReadonlySet<string> = new Set(),
+): string => {
+  const expression = unwrap(node);
+  if (ts.isStringLiteralLike(expression)) return expression.text;
+  if (ts.isTemplateExpression(expression)) {
+    return [
+      expression.head.text,
+      ...expression.templateSpans.map((span) => span.literal.text),
+    ].join('');
+  }
+  if (
+    ts.isTaggedTemplateExpression(expression) &&
+    ts.isPropertyAccessExpression(expression.tag) &&
+    ts.isIdentifier(expression.tag.expression) &&
+    expression.tag.expression.text === 'String' &&
+    expression.tag.name.text === 'raw'
+  ) {
+    // `String.raw` keeps the backslashes, which its parts' text drops.
+    const template = expression.template;
+    return ts.isNoSubstitutionTemplateLiteral(template)
+      ? (template.rawText ?? '')
+      : [
+          template.head.rawText ?? '',
+          ...template.templateSpans.map((span) => span.literal.rawText ?? ''),
+        ].join('');
+  }
+  if (
+    ts.isBinaryExpression(expression) &&
+    expression.operatorToken.kind === ts.SyntaxKind.PlusToken
+  ) {
+    return (
+      patternText(expression.left, consts, followed) +
+      patternText(expression.right, consts, followed)
+    );
+  }
+  if (ts.isIdentifier(expression) && !followed.has(expression.text)) {
+    const value = consts.get(expression.text);
+    return value
+      ? patternText(value, consts, new Set([...followed, expression.text]))
+      : '';
+  }
+  return '';
+};
+
+/**
+ * Whether `flags` holds `u` or `v`; `undefined` when the module passes flags
+ * the check can't read.
+ */
+const unicodeFlags = (
+  flags: ts.Expression | undefined,
+  consts: ReadonlyMap<string, ts.Expression>,
+): boolean | undefined => {
+  if (!flags) return false;
+  const expression = unwrap(flags);
+  const readable =
+    ts.isStringLiteralLike(expression) ||
+    (ts.isIdentifier(expression) && consts.has(expression.text));
+  if (!readable) return undefined;
+  return /[uv]/.test(patternText(expression, consts));
+};
+
+/**
+ * The Unicode property escapes a module passes to `RegExp` in a string:
+ * `new RegExp('\\p{L}+', 'u')`, or `RegExp(...)` without `new`.
+ *
+ * Lynx's engine (PrimJS) rejects every one of these, on both threads, with
+ * "SyntaxError: invalid escape sequence in regular expression" (measured on
+ * Lynx 4.1 on Android, and on iOS's main thread). It runs them only in a
+ * regex literal, `/\p{L}+/u`, which the build spells out as the characters
+ * the escape stands for (unicode-property-regex.ts). The build can't see a
+ * pattern a module assembles from data at run time, so that one goes
+ * unreported.
+ *
+ * @param code - The module's code, as it's bundled.
+ * @param file - The module's file, which says whether it's TypeScript.
+ * @returns Each escape once, in the order the module writes them.
+ */
+export const findPropertyEscapePatterns = (
+  code: string,
+  file: string,
+): PropertyEscapePattern[] => {
+  if (!code.includes('RegExp') || !HINT.test(code)) return [];
+  const sourceFile = ts.createSourceFile(
+    file,
+    code,
+    ts.ScriptTarget.Latest,
+    true,
+    /\.[cm]?tsx?$/.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.JS,
+  );
+  const consts = constValues(sourceFile);
+  const found = new Map<string, PropertyEscapePattern>();
+  const visit = (node: ts.Node): void => {
+    if (
+      (ts.isNewExpression(node) || ts.isCallExpression(node)) &&
+      isRegExp(node.expression) &&
+      node.arguments?.[0]
+    ) {
+      const unicode = unicodeFlags(node.arguments[1], consts);
+      if (unicode !== false) {
+        const text = patternText(node.arguments[0], consts);
+        for (const [, escape] of text.matchAll(PROPERTY_ESCAPE)) {
+          const flagsKnown = unicode === true;
+          const known = found.get(escape!);
+          // An escape seen with known flags anywhere is known.
+          if (!known || (!known.flagsKnown && flagsKnown)) {
+            found.set(escape!, { escape: escape!, flagsKnown });
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return [...found.values()];
+};
+
+/** A module as the bundle has it: its file, and the thread's layer. */
+export type BundledFile = { file: string; layer: string };
+
+/** A bundled module's escapes, with the layers whose copy has them. */
+export type ScriptProblem = {
+  readonly file: string;
+  /** In the order `problemsIn` met them. */
+  readonly layers: readonly string[];
+  readonly patterns: readonly PropertyEscapePattern[];
+};
+
+/**
+ * Keeps, for each module of the `lynx` environment and each thread's copy of
+ * it, the escapes it passes to `RegExp` in a string, as angular.ts's
+ * transform reports them.
+ */
+export type ScriptProblemCollector = {
+  /**
+   * Records one thread's copy of a module, as it's bundled. The copy
+   * transformed again (a watch rebuild) replaces what it said.
+   */
+  record(file: string, layer: string, code: string): void;
+  /** The problems of the modules among `modules`, a file once. */
+  problemsIn(modules: Iterable<BundledFile>): ScriptProblem[];
+};
+
+export const createScriptProblemCollector = (): ScriptProblemCollector => {
+  // By layer, then file.
+  const found = new Map<string, Map<string, PropertyEscapePattern[]>>();
+  return {
+    record(file, layer, code) {
+      const key = path.normalize(file);
+      const patterns = findPropertyEscapePatterns(code, file);
+      let layerPatterns = found.get(layer);
+      if (patterns.length > 0) {
+        if (!layerPatterns) found.set(layer, (layerPatterns = new Map()));
+        layerPatterns.set(key, patterns);
+      } else {
+        layerPatterns?.delete(key);
+      }
+    },
+    problemsIn(modules) {
+      type Entry = {
+        layers: string[];
+        patterns: Map<string, PropertyEscapePattern>;
+      };
+      const byFile = new Map<string, Entry>();
+      for (const { file, layer } of modules) {
+        const key = path.normalize(file);
+        const patterns = found.get(layer)?.get(key);
+        if (!patterns) continue;
+        const entry: Entry = byFile.get(key) ?? {
+          layers: [],
+          patterns: new Map(),
+        };
+        if (!entry.layers.includes(layer)) entry.layers.push(layer);
+        for (const pattern of patterns) {
+          const known = entry.patterns.get(pattern.escape);
+          if (!known || (!known.flagsKnown && pattern.flagsKnown)) {
+            entry.patterns.set(pattern.escape, pattern);
+          }
+        }
+        byFile.set(key, entry);
+      }
+      return [...byFile].map(([file, { layers, patterns }]) => ({
+        file,
+        layers,
+        patterns: [...patterns.values()],
+      }));
+    },
+  };
+};
+
+/**
+ * The package a file in `node_modules` belongs to: `@scope/name` or `name`.
+ */
+const packageOf = (file: string): string | undefined =>
+  /[\\/]node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)[\\/](?!.*[\\/]node_modules[\\/])/
+    .exec(file)?.[1]
+    ?.split(path.sep)
+    .join('/');
+
+/**
+ * The message for each module that passes a property escape to `RegExp` in a
+ * string: the file, the escapes, the threads, what happens and the fix.
+ *
+ * @param problems - The bundle's (ScriptProblemCollector.problemsIn).
+ * @param rootPath - The project's folder, which file names are relative to.
+ * @returns One message per module, in `problems`' order.
+ */
+export const scriptCheckMessages = (
+  problems: readonly ScriptProblem[],
+  rootPath: string,
+): string[] =>
+  problems.map(({ file, layers, patterns }) => {
+    const name = path.relative(rootPath, file).split(path.sep).join('/');
+    const escapes = patterns.map((pattern) => pattern.escape).join(', ');
+    const threads =
+      layers.length > 1
+        ? 'on both threads'
+        : layers[0] === LAYERS.BACKGROUND
+          ? 'on the background thread'
+          : 'on the main thread';
+    const when = patterns.every((pattern) => !pattern.flagsKnown)
+      ? 'if its flags include u, '
+      : '';
+    const pkg = packageOf(file);
+    const escape = patterns[0]!.escape;
+    const fix = `Write the pattern as a regex literal (/${escape}/u), which the build spells out as the characters it stands for, or build it from a literal's source: new RegExp(/${escape}/u.source + rest, 'u').`;
+    const who = pkg
+      ? ` The code is ${pkg}'s, so its authors can make that change.`
+      : '';
+    return `${name} passes ${escapes} to RegExp in a string ${threads}. Lynx's engine rejects Unicode property escapes in a pattern built from a string, so ${when}the call throws "SyntaxError: invalid escape sequence in regular expression" on the device; if that happens on the main thread as the app starts, the screen stays blank. ${fix}${who} If the code never runs on Lynx, set "scriptChecks": "off".`;
+  });
+
+/**
+ * A module as rspack's `finishModules` passes it: its file and its layer.
+ */
+type BundledModule = {
+  nameForCondition(): string | null | undefined;
+  readonly layer?: string | null;
+};
+
+const PLUGIN_NAME = 'lynx:angular:script-checks';
+
+export type ScriptChecksOptions = {
+  readonly collector: ScriptProblemCollector;
+  readonly level: Exclude<ScriptChecks, 'off'>;
+  readonly rootPath: string;
+};
+
+/**
+ * Reports, for the `lynx` environment, the bundle's modules that pass a
+ * Unicode property escape to `RegExp` in a string, from rspack's module graph
+ * once it's built (`finishModules`), so a file only reached for its types, or
+ * left out of this build, doesn't count.
+ *
+ * A module rspack takes from its persistent cache isn't transformed again,
+ * so the collector never hears about it. With that cache on, nothing is
+ * reported, as with `intlChecks`: a check that sees only some modules would
+ * come and go.
+ */
+export class ScriptChecksPlugin {
+  readonly #options: ScriptChecksOptions;
+
+  constructor(options: ScriptChecksOptions) {
+    this.#options = options;
+  }
+
+  apply(compiler: Rspack.Compiler): void {
+    const cache = compiler.options.cache;
+    if (
+      typeof cache === 'object' &&
+      cache !== null &&
+      cache.type === 'persistent'
+    ) {
+      return;
+    }
+    const { collector, level, rootPath } = this.#options;
+    compiler.hooks.thisCompilation.tap(PLUGIN_NAME, (compilation) => {
+      compilation.hooks.finishModules.tap(PLUGIN_NAME, (modules) => {
+        const files: BundledFile[] = [];
+        for (const module of modules as Iterable<BundledModule>) {
+          const file = module.nameForCondition();
+          if (
+            file &&
+            (module.layer === LAYERS.MAIN_THREAD ||
+              module.layer === LAYERS.BACKGROUND)
+          ) {
+            files.push({ file, layer: module.layer });
+          }
+        }
+        const reports =
+          level === 'error' ? compilation.errors : compilation.warnings;
+        for (const message of scriptCheckMessages(
+          collector.problemsIn(files),
+          rootPath,
+        )) {
+          const error = new Error(message) as Error & { hideStack?: boolean };
+          error.name =
+            level === 'error' ? 'ScriptCheckError' : 'ScriptCheckWarning';
+          // The stack would point into this plugin, not at the app's code.
+          error.hideStack = true;
+          reports.push(error as never);
+        }
+      });
+    });
+  }
+}
+
+/**
+ * Adds ScriptChecksPlugin to the `lynx` environment, unless `level` is
+ * `'off'`. The `web` environment runs in a browser, which runs the escapes.
+ */
+export const applyScriptChecks = (
+  api: Pick<RsbuildPluginAPI, 'modifyBundlerChain' | 'context'>,
+  {
+    level,
+    collector,
+  }: {
+    readonly level: ScriptChecks;
+    readonly collector: ScriptProblemCollector;
+  },
+): void => {
+  if (level === 'off') return;
+  const rootPath = api.context.rootPath;
+  api.modifyBundlerChain((chain, { environment }) => {
+    if (environment.name !== 'lynx') return;
+    chain
+      .plugin(PLUGIN_NAME)
+      .use(ScriptChecksPlugin, [{ collector, level, rootPath }]);
+  });
+};

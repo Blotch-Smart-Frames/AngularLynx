@@ -1631,6 +1631,7 @@ describe('unit-test builder', () => {
       'backgroundTreeShaking',
       'eagerImports',
       'elementChecks',
+      'scriptChecks',
       'appName',
       'appId',
       'version',

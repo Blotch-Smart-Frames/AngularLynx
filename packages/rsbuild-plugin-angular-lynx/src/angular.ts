@@ -87,6 +87,11 @@ import {
   resolveIntlChecks,
 } from './intl/checks.js';
 import {
+  applyScriptChecks,
+  createScriptProblemCollector,
+  resolveScriptChecks,
+} from './script-checks.js';
+import {
   createAngularCompilation,
   DiagnosticModes,
   JavaScriptTransformer,
@@ -242,6 +247,18 @@ export const applyAngularRules = async (
       apis: intlApis,
       collector: intlUsage,
     });
+  }
+  // A pattern given to RegExp as a string with a Unicode property escape
+  // builds fine and throws only on the device, so the build says so (see
+  // script-checks.ts). The transform below records each module.
+  const scriptChecks = resolveScriptChecks(
+    pluginOptions.scriptChecks,
+    cli?.buildOptions,
+  );
+  const scriptProblems =
+    scriptChecks === 'off' ? undefined : createScriptProblemCollector();
+  if (scriptProblems) {
+    applyScriptChecks(api, { level: scriptChecks, collector: scriptProblems });
   }
   // A module the background thread loads that names a main-thread-only global
   // as it loads builds fine and fails only on the device, so the build warns
@@ -1184,6 +1201,16 @@ export const applyAngularRules = async (
     // drop a use the main thread's keeps.
     if (context.environment.name === 'lynx') {
       intlUsage?.record(
+        context.resourcePath,
+        background ? LAYERS.BACKGROUND : LAYERS.MAIN_THREAD,
+        code,
+      );
+    }
+    // The property escapes it passes to RegExp in a string, from the device
+    // bundle, on either thread: the web bundle runs in a browser, which runs
+    // them. Each thread's copy apart, as with Intl.
+    if (context.environment.name === 'lynx') {
+      scriptProblems?.record(
         context.resourcePath,
         background ? LAYERS.BACKGROUND : LAYERS.MAIN_THREAD,
         code,

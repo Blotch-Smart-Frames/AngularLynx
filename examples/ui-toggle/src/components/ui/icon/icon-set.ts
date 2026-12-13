@@ -30,6 +30,13 @@
 // as <line>). Replace it with a filled circle of radius = stroke-width/2, which
 // routes through the dedicated DrawCircle primitive and always paints:
 // <path d="M12 8h.01"/> becomes <circle cx="12" cy="8" r="1" fill="currentColor" stroke="none"/>.
+//
+// Nor does it paint a short stroke on its own, such as a cog's tooth: Lucide's
+// user-cog draws each tooth one unit long, which a browser paints and the
+// device leaves out, so the cog shows as a bare ring. A stroke that stands
+// alone is drawn at least as long as the set's test asks, which is the
+// shortest seen to paint on device: user-cog's teeth keep Lucide's angles and
+// reach further out.
 
 export const checkIcon = {
   name: 'check' as const,
@@ -509,6 +516,10 @@ export const userXIcon = {
   name: 'user-x' as const,
   body: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /> <circle cx="9" cy="7" r="4" /> <path d="M17 8 L22 13"/> <path d="M22 8 L17 13"/>',
 };
+export const userCogIcon = {
+  name: 'user-cog' as const,
+  body: '<path d="M10 15H6a4 4 0 0 0-4 4v2"/><path d="M15.228 16.148L13.842 16.722"/><path d="M15.228 13.852L13.842 13.277"/><path d="M16.852 12.228L16.277 10.842"/><path d="M16.852 17.772L16.278 19.158"/><path d="M19.148 12.228L19.723 10.842"/><path d="M19.147 17.772L19.721 19.158"/><path d="M20.772 13.852L22.158 13.278"/><path d="M20.772 16.148L22.158 16.722"/><circle cx="18" cy="15" r="3"/><circle cx="9" cy="7" r="4"/>',
+};
 export const thumbsUpIcon = {
   name: 'thumbs-up' as const,
   body: '<path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" /> <path d="M7 10v12" />',
@@ -800,6 +811,14 @@ export const awardIcon = {
 export const trophyIcon = {
   name: 'trophy' as const,
   body: '<path d="M10 14.66V17a1 1 0 0 1-1 1 2 2 0 0 0-2 2v2" /> <path d="M14 14.66V17a1 1 0 0 0 1 1 2 2 0 0 1 2 2v2" /> <path d="M17.916 10H19.5A2.5 2.5 0 0 0 22 7.5V5a1 1 0 0 0-1-1h-3" /> <path d="M4 22h16" /> <path d="M6 9a6 6 0 0 0 12 0V3a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1z" /> <path d="M6.084 10H4.5A2.5 2.5 0 0 1 2 7.5V5a1 1 0 0 1 1-1h3" />',
+};
+export const gemIcon = {
+  name: 'gem' as const,
+  body: '<path d="M10.5 3 8 9l4 13 4-13-2.5-6" /> <path d="M17 3a2 2 0 0 1 1.6.8l3 4a2 2 0 0 1 .013 2.382l-7.99 10.986a2 2 0 0 1-3.247 0l-7.99-10.986A2 2 0 0 1 2.4 7.8l2.998-3.997A2 2 0 0 1 7 3z" /> <path d="M2 9h20" />',
+};
+export const landmarkIcon = {
+  name: 'landmark' as const,
+  body: '<path d="M10 18v-7" /> <path d="M11.12 2.198a2 2 0 0 1 1.76.006l7.866 3.847c.476.233.31.949-.22.949H3.474c-.53 0-.695-.716-.22-.949z" /> <path d="M14 18v-7" /> <path d="M18 18v-7" /> <path d="M3 22h18" /> <path d="M6 18v-7" />',
 };
 export const crownIcon = {
   name: 'crown' as const,

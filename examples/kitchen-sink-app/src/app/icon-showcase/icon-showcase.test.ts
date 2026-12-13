@@ -16,14 +16,14 @@ describe('IconShowcase', () => {
   // only materialized the first outer @for iteration, so these used to be the
   // only checks of the other categories. `ng test` compiles the templates
   // ahead of time, as the app build does, and renders them all.)
-  it('exposes all 195 icons across 14 categories with no query', async () => {
+  it('exposes all 198 icons across 14 categories with no query', async () => {
     const { instance, destroy } = await renderOnce(IconShowcase);
     destroyDemo = destroy;
 
     const categories = instance['filteredCategories']();
     expect(categories.length).toBe(14);
     const total = categories.reduce((sum, c) => sum + c.icons.length, 0);
-    expect(total).toBe(195);
+    expect(total).toBe(198);
 
     const allIcons = categories.flatMap((c) => c.icons);
     for (const name of [
@@ -35,7 +35,7 @@ describe('IconShowcase', () => {
     ]) {
       expect(allIcons).toContain(name);
     }
-    expect(new Set(allIcons).size).toBe(195); // no duplicates across categories
+    expect(new Set(allIcons).size).toBe(198); // no duplicates across categories
   });
 
   it('filters to exactly the icons matching the query', async () => {
@@ -55,10 +55,10 @@ describe('IconShowcase', () => {
     expect(instance['filteredCategories']().length).toBe(14);
   });
 
-  it('renders every category — 195 tiles + the preview icon', async () => {
+  it('renders every category — 198 tiles + the preview icon', async () => {
     const { container, destroy } = await renderOnce(IconShowcase);
     destroyDemo = destroy;
-    expect(container.querySelectorAll('svg').length).toBe(196);
+    expect(container.querySelectorAll('svg').length).toBe(199);
   });
 
   it('wires (bindtap) correctly on a tile deep in the rendered category', async () => {

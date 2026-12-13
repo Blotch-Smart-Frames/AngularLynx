@@ -144,6 +144,8 @@ The build reports code that builds but goes wrong on the phone. Each check print
 - **`elementChecks`**: a component used in a template but left out of `imports`, or a mistyped input. On the phone, these are a blank space or a binding that goes nowhere. See [What the build checks](/api/angular-lynx/elements/#what-the-build-checks).
 - **`intlChecks`**: code that needs an `Intl` API Lynx lacks and the `intl` option doesn't add. See [Use `Intl`](/guide/i18n/intl#the-build-tells-you-whats-missing).
 
+`pluginAngularLynx()` takes the same options, and one set there in `lynx.config.ts` wins over `angular.json`'s: leave them out of it, or set them to `"error"` there too.
+
 ## Customize RSpeedy
 
 An app doesn't need a `lynx.config.ts`. Add one to change something RSpeedy does, such as its environments, its entries or the AngularLynx plugin's options. Whatever it doesn't set still comes from `angular.json`.

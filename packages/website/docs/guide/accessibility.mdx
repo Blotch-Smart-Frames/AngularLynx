@@ -321,7 +321,7 @@ To let the text grow and keep the layout as written, set Tailwind 4's spacing un
 }
 ```
 
-Every utility built on it (`p-*`, `m-*`, `gap-*`, `w-*`, `h-*`, `size-*`) then keeps its size, and the `text-*` sizes still grow. A box that holds text then has to make room for the text itself: give it `min-h-12` rather than `h-12`, or no height at all, or the larger text is cut off. The UI components' theme already sets its corners in `px` (`--radius`), so they don't grow either.
+Every utility built on it (`p-*`, `m-*`, `gap-*`, `w-*`, `h-*`, `size-*`) then keeps its size, and the `text-*` sizes still grow. So does a numbered line height (`leading-6` is 24px), which then crowds the larger text: leave out `leading-*` to keep the `text-*` size's own, which grows with it, or use a named one such as `leading-normal`. A box that holds text then has to make room for the text itself: give it `min-h-12` rather than `h-12`, or no height at all, or the larger text is cut off. The UI components' theme already sets its corners in `px` (`--radius`), so they don't grow either.
 
 With Tailwind 3, write a size that mustn't grow in `px`, such as `p-[16px]`.
 

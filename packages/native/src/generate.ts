@@ -284,9 +284,9 @@ const inputHash = ({
     hash.update(file.relative);
     hash.update(readFileSync(file.absolute));
   }
-  // The images and Firebase's file, not just their paths (which the options
-  // above hold), so replacing one with a new file of the same name
-  // regenerates the project.
+  // The images, Firebase's file and the StoreKit configuration, not just
+  // their paths (which the options above hold), so replacing one with a new
+  // file of the same name regenerates the project.
   // A missing file is hashed as such: generation then fails and says so.
   const { foreground, background } =
     (platform === 'android' && app.android.adaptiveIcon) || {};
@@ -301,6 +301,9 @@ const inputHash = ({
     platform === 'android'
       ? app.pushNotifications?.android.googleServicesFile
       : undefined,
+    // The products the scheme tests purchases with, which an edit in Xcode
+    // changes.
+    platform === 'ios' ? app.inAppPurchases?.storeKitConfig : undefined,
   ]) {
     if (file && !ICON_BACKGROUND_COLOR.test(file)) {
       const absolute = path.resolve(projectRoot, file);

@@ -1,0 +1,504 @@
+package dev.angularlynx.shell
+
+import android.app.Activity
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import com.android.billingclient.api.AcknowledgePurchaseParams
+import com.android.billingclient.api.BillingClient
+import com.android.billingclient.api.BillingClient.BillingResponseCode
+import com.android.billingclient.api.BillingClient.ProductType
+import com.android.billingclient.api.BillingClientStateListener
+import com.android.billingclient.api.BillingFlowParams
+import com.android.billingclient.api.BillingResult
+import com.android.billingclient.api.ConsumeParams
+import com.android.billingclient.api.PendingPurchasesParams
+import com.android.billingclient.api.ProductDetails
+import com.android.billingclient.api.Purchase
+import com.android.billingclient.api.PurchasesUpdatedListener
+import com.android.billingclient.api.QueryProductDetailsParams
+import com.android.billingclient.api.QueryPurchasesParams
+import com.lynx.jsbridge.LynxContextModule
+import com.lynx.jsbridge.LynxMethod
+import com.lynx.react.bridge.Callback
+import com.lynx.react.bridge.JavaOnlyArray
+import com.lynx.react.bridge.JavaOnlyMap
+import com.lynx.react.bridge.ReadableMap
+import com.lynx.tasm.behavior.LynxContext
+
+// cspell:words INAPP DWMY
+
+/**
+ * The native module behind the runtime's `LynxPurchases`, which calls it as
+ * `NativeModules.AngularLynxPurchases` (from the background thread, where
+ * NativeModules lives). MainActivity registers it with itself as the param:
+ * Google Play's purchase sheet opens over it. iOS's shell has one of the
+ * same name, over StoreKit 2.
+ *
+ * - `products({ ids })` answers `{ products }`: each product Play sells
+ *   here, as `{ id, type, title, description, displayPrice, price,
+ *   currency, subscriptionPeriod? }`, a subscription's at its base plan's
+ *   price.
+ * - `purchase({ productId })` opens Play's sheet and answers
+ *   `{ status: 'purchased', purchase }`, `{ status: 'pending' }` or
+ *   `{ status: 'canceled' }`.
+ * - `finish({ token, consume })` consumes the purchase when `consume` is
+ *   true, and answers `{}`.
+ * - `restore()` and `entitlements()` answer `{ purchases }`: what the person
+ *   owns.
+ *
+ * Each purchase is `{ id, productId, purchasedAt, token, quantity }`, `token`
+ * being Play's purchase token. A call that fails answers `{ error, message }`,
+ * `error` being `notAllowed`, `notFound`, `alreadyOwned`, `network`, `busy`
+ * or `failed`. The module sends the `angularLynxPurchases` global event when what
+ * the person owns changes.
+ *
+ * Play refunds a purchase the app doesn't acknowledge within 3 days, so the
+ * module acknowledges each one as it sees it go through: from the sheet, or
+ * as it reads the entitlements (a pending purchase paid later, or one made
+ * on another device). Consuming a purchase acknowledges it too, and Play
+ * lets an acknowledged one be consumed.
+ *
+ * The generator leaves this file, the lines in MainActivity that register it
+ * and Play's Billing Library out of an app whose angular.json doesn't set
+ * `inAppPurchases`.
+ */
+class PurchasesModule : LynxContextModule {
+    // Lynx creates a module through whichever of its constructors it finds.
+    constructor(context: LynxContext) : super(context)
+    constructor(context: LynxContext, param: Any?) : super(context, param) {
+        activity = param as? Activity
+    }
+
+    private var activity: Activity? = null
+
+    // Every field below is read and written on the main thread. Lynx calls
+    // the methods from its JavaScript thread, which post here, and Play calls
+    // its listeners here.
+    private val main = Handler(Looper.getMainLooper())
+
+    // Set once Lynx destroys the module: nothing is sent after it.
+    @Volatile
+    private var destroyed = false
+
+    /** What Play said about the products the app read, by ID, to buy them. */
+    private val details = mutableMapOf<String, ProductDetails>()
+
+    /** The open purchase's product and callback: Play shows one sheet at a time. */
+    private var waiting: Pair<String, Callback>? = null
+
+    /** The calls waiting for the connection to Play to be set up. */
+    private val connecting = mutableListOf<(BillingResult, BillingClient) -> Unit>()
+
+    private val updates = PurchasesUpdatedListener { result, purchases -> purchasesUpdated(result, purchases) }
+
+    // Made on the first call, so destroying a module the app never called
+    // connects nothing, and made again after a connection that failed (see
+    // connected).
+    private var client: BillingClient? = null
+
+    private fun newClient(): BillingClient = BillingClient.newBuilder(mContext.applicationContext)
+        .setListener(updates)
+        // A purchase paid later, such as in cash at a shop, comes back as
+        // pending rather than failing.
+        .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
+        // Play's service can drop the connection while the app runs; this
+        // has the library reconnect on the next call.
+        .enableAutoServiceReconnection()
+        .build()
+
+    override fun destroy() {
+        destroyed = true
+        main.post {
+            waiting = null
+            client?.endConnection()
+            client = null
+        }
+        super.destroy()
+    }
+
+    @LynxMethod
+    fun products(options: ReadableMap?, callback: Callback) {
+        val ids = options?.getArray("ids")?.let { array ->
+            (0 until array.size()).mapNotNull { array.getString(it) }
+        } ?: emptyList()
+        main.post {
+            connected(callback) { client ->
+                queryDetails(client, ids) { result, found ->
+                    if (result.responseCode != BillingResponseCode.OK) {
+                        callback.invoke(failure(result))
+                        return@queryDetails
+                    }
+                    val products = JavaOnlyArray()
+                    for (product in found) encode(product)?.let { products.pushMap(it) }
+                    callback.invoke(JavaOnlyMap().apply { putArray("products", products) })
+                }
+            }
+        }
+    }
+
+    @LynxMethod
+    fun purchase(options: ReadableMap?, callback: Callback) {
+        val id = options?.getString("productId")
+        main.post {
+            val activity = activity
+            when {
+                id.isNullOrEmpty() -> callback.invoke(error("failed", "purchase() needs a product ID."))
+                activity == null || activity.isFinishing ->
+                    callback.invoke(error("failed", "There's no screen to show Google Play's sheet over."))
+                waiting != null -> callback.invoke(error("busy", "Another purchase is still open."))
+                else -> connected(callback) { client ->
+                    val known = details[id]
+                    if (known != null) {
+                        launch(client, activity, known, callback)
+                        return@connected
+                    }
+                    queryDetails(client, listOf(id)) { result, found ->
+                        val product = found.firstOrNull()
+                        when {
+                            result.responseCode != BillingResponseCode.OK -> callback.invoke(failure(result))
+                            product == null ->
+                                callback.invoke(error("notFound", "Google Play sells no product $id here."))
+                            else -> launch(client, activity, product, callback)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @LynxMethod
+    fun finish(options: ReadableMap?, callback: Callback) {
+        val token = options?.getString("token")
+        val consume = options?.getBoolean("consume", false) ?: false
+        main.post {
+            // The module acknowledged the purchase as it went through, so
+            // without `consume` there's nothing left to do.
+            if (!consume || token.isNullOrEmpty()) {
+                callback.invoke(JavaOnlyMap())
+                return@post
+            }
+            connected(callback) { client ->
+                val params = ConsumeParams.newBuilder().setPurchaseToken(token).build()
+                client.consumeAsync(params) { result, _ ->
+                    main.post {
+                        if (result.responseCode == BillingResponseCode.OK) {
+                            callback.invoke(JavaOnlyMap())
+                            tell()
+                        } else {
+                            callback.invoke(failure(result))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Play keeps the person's purchases for the account the Play Store is
+    // signed in with, and hands them to every install, so restoring is
+    // reading them again.
+    @LynxMethod
+    fun restore(callback: Callback) = entitlements(callback)
+
+    @LynxMethod
+    fun entitlements(callback: Callback) {
+        main.post {
+            connected(callback) { client ->
+                owned(client) { result, purchases ->
+                    if (result.responseCode != BillingResponseCode.OK) {
+                        callback.invoke(failure(result))
+                        return@owned
+                    }
+                    val list = JavaOnlyArray()
+                    for (purchase in purchases.sortedByDescending { it.purchaseTime }) {
+                        list.pushMap(encode(purchase))
+                    }
+                    callback.invoke(JavaOnlyMap().apply { putArray("purchases", list) })
+                }
+            }
+        }
+    }
+
+    /**
+     * Runs `then` with the client once the connection to Play is set up, or
+     * answers `callback` with why it couldn't be.
+     */
+    private fun connected(callback: Callback, then: (BillingClient) -> Unit) {
+        client?.takeIf { it.isReady }?.let {
+            then(it)
+            return
+        }
+        connecting += { result, client ->
+            if (result.responseCode == BillingResponseCode.OK) then(client) else callback.invoke(failure(result))
+        }
+        if (connecting.size > 1) return
+        val setting = client ?: newClient().also { client = it }
+        var settled = false
+        lateinit var giveUp: Runnable
+        val settle = { result: BillingResult ->
+            if (!settled) {
+                settled = true
+                main.removeCallbacks(giveUp)
+                if (result.responseCode != BillingResponseCode.OK) {
+                    // A client whose setup failed stays "connecting" in the
+                    // library, which queues the next startConnection's
+                    // listener and never calls it (seen with Billing 9.2 on
+                    // an emulator whose Play Store has no account). A new
+                    // client for the next call tries again from the start.
+                    setting.endConnection()
+                    if (client === setting) client = null
+                }
+                val calls = connecting.toList()
+                connecting.clear()
+                for (call in calls) call(result, setting)
+                // Purchases that went through while the app wasn't
+                // connected, such as pending ones paid since, are
+                // acknowledged as they're read.
+                if (result.responseCode == BillingResponseCode.OK) tell()
+            }
+        }
+        // Play's service retries a failing connection itself, which can take
+        // a while; a call shouldn't wait on it for ever.
+        giveUp = Runnable {
+            settle(
+                BillingResult.newBuilder()
+                    .setResponseCode(BillingResponseCode.SERVICE_TIMEOUT)
+                    .setDebugMessage("Google Play's billing service didn't answer.")
+                    .build(),
+            )
+        }
+        main.postDelayed(giveUp, CONNECT_TIMEOUT_MS)
+        setting.startConnection(object : BillingClientStateListener {
+            override fun onBillingSetupFinished(result: BillingResult) {
+                main.post { settle(result) }
+            }
+
+            override fun onBillingServiceDisconnected() {
+                // The library reconnects on the next call
+                // (enableAutoServiceReconnection).
+            }
+        })
+    }
+
+    /**
+     * Asks Play about the products with these IDs: one-time products and
+     * subscriptions in a query each, since a query is of one type.
+     */
+    private fun queryDetails(client: BillingClient, ids: List<String>, done: (BillingResult, List<ProductDetails>) -> Unit) {
+        if (ids.isEmpty()) {
+            done(BillingResult.newBuilder().setResponseCode(BillingResponseCode.OK).build(), emptyList())
+            return
+        }
+        val found = mutableListOf<ProductDetails>()
+        var left = 2
+        var failed: BillingResult? = null
+        for (type in listOf(ProductType.INAPP, ProductType.SUBS)) {
+            val products = ids.map {
+                QueryProductDetailsParams.Product.newBuilder().setProductId(it).setProductType(type).build()
+            }
+            val params = QueryProductDetailsParams.newBuilder().setProductList(products).build()
+            client.queryProductDetailsAsync(params) { result, answer ->
+                main.post {
+                    if (result.responseCode == BillingResponseCode.OK) {
+                        found += answer.productDetailsList
+                    } else if (failed == null) {
+                        failed = result
+                    }
+                    left--
+                    if (left > 0) return@post
+                    for (product in found) details[product.productId] = product
+                    // One query that failed still fails the call, unless the
+                    // other found every product.
+                    val result = failed?.takeIf { found.size < ids.size }
+                        ?: BillingResult.newBuilder().setResponseCode(BillingResponseCode.OK).build()
+                    done(result, found)
+                }
+            }
+        }
+    }
+
+    /** Opens Play's sheet to buy `product`, and keeps `callback` for its answer. */
+    private fun launch(client: BillingClient, activity: Activity, product: ProductDetails, callback: Callback) {
+        val params = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(product)
+        offerToken(product)?.let { params.setOfferToken(it) }
+        val flow = BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(params.build())).build()
+        waiting = product.productId to callback
+        val result = client.launchBillingFlow(activity, flow)
+        if (result.responseCode != BillingResponseCode.OK) {
+            waiting = null
+            callback.invoke(
+                if (result.responseCode == BillingResponseCode.USER_CANCELED) status("canceled") else failure(result),
+            )
+        }
+    }
+
+    /** What Play hands the listener: the open purchase's answer, or one made outside it. */
+    private fun purchasesUpdated(result: BillingResult, purchases: List<Purchase>?) {
+        main.post {
+            val open = waiting
+            waiting = null
+            val bought = purchases.orEmpty()
+            client?.let { client -> for (purchase in bought) acknowledge(client, purchase) }
+            if (bought.isNotEmpty()) tell()
+            if (open == null || destroyed) return@post
+            val (productId, callback) = open
+            when (result.responseCode) {
+                BillingResponseCode.OK -> {
+                    val purchase = bought.firstOrNull { productId in it.products }
+                    callback.invoke(
+                        when (purchase?.purchaseState) {
+                            Purchase.PurchaseState.PURCHASED ->
+                                status("purchased").apply { putMap("purchase", encode(purchase)) }
+                            Purchase.PurchaseState.PENDING -> status("pending")
+                            else -> error("failed", "Google Play answered without the purchase.")
+                        },
+                    )
+                }
+                BillingResponseCode.USER_CANCELED -> callback.invoke(status("canceled"))
+                else -> callback.invoke(failure(result))
+            }
+        }
+    }
+
+    /**
+     * The purchases the person owns, one-time products and subscriptions,
+     * leaving out the pending ones. Each one not yet acknowledged is.
+     */
+    private fun owned(client: BillingClient, done: (BillingResult, List<Purchase>) -> Unit) {
+        val found = mutableListOf<Purchase>()
+        var left = 2
+        var failed: BillingResult? = null
+        for (type in listOf(ProductType.INAPP, ProductType.SUBS)) {
+            val params = QueryPurchasesParams.newBuilder().setProductType(type).build()
+            client.queryPurchasesAsync(params) { result, purchases ->
+                main.post {
+                    if (result.responseCode == BillingResponseCode.OK) {
+                        found += purchases.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+                    } else if (failed == null) {
+                        failed = result
+                    }
+                    left--
+                    if (left > 0) return@post
+                    for (purchase in found) acknowledge(client, purchase)
+                    done(failed ?: BillingResult.newBuilder().setResponseCode(BillingResponseCode.OK).build(), found)
+                }
+            }
+        }
+    }
+
+    /** Acknowledges a purchase that went through, which Play refunds after 3 days without. */
+    private fun acknowledge(client: BillingClient, purchase: Purchase) {
+        if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED || purchase.isAcknowledged) return
+        val params = AcknowledgePurchaseParams.newBuilder().setPurchaseToken(purchase.purchaseToken).build()
+        client.acknowledgePurchase(params) { result ->
+            if (result.responseCode != BillingResponseCode.OK) {
+                // Read again with the entitlements, at the latest as the app
+                // comes back to the front.
+                Log.w(TAG, "Google Play didn't acknowledge a purchase: ${result.debugMessage}")
+            }
+        }
+    }
+
+    /** Tells the runtime the person's purchases changed. */
+    private fun tell() {
+        if (destroyed) return
+        mLynxContext.sendGlobalEvent(EVENT, JavaOnlyArray())
+    }
+
+    companion object {
+        const val NAME = "AngularLynxPurchases"
+        private const val EVENT = "angularLynxPurchases"
+        private const val TAG = "AngularLynxPurchases"
+        private const val CONNECT_TIMEOUT_MS = 30_000L
+
+        /** The base plan's offer of a subscription, or a one-time product's first. */
+        fun offerToken(product: ProductDetails): String? =
+            if (product.productType == ProductType.SUBS) {
+                val offers = product.subscriptionOfferDetails.orEmpty()
+                (offers.firstOrNull { it.offerId == null } ?: offers.firstOrNull())?.offerToken
+            } else {
+                product.oneTimePurchaseOfferDetailsList?.firstOrNull()?.offerToken
+            }
+
+        /** A product as the runtime reads one, or null for one Play gave no price. */
+        fun encode(product: ProductDetails): JavaOnlyMap? {
+            val map = JavaOnlyMap().apply {
+                putString("id", product.productId)
+                putString("title", product.name)
+                putString("description", product.description)
+            }
+            if (product.productType == ProductType.SUBS) {
+                val offers = product.subscriptionOfferDetails.orEmpty()
+                val offer = offers.firstOrNull { it.offerId == null } ?: offers.firstOrNull() ?: return null
+                // The base plan's recurring price: its last phase, after any
+                // free trial or introductory price.
+                val phase = offer.pricingPhases.pricingPhaseList.lastOrNull() ?: return null
+                map.putString("type", "subscription")
+                map.putString("displayPrice", phase.formattedPrice)
+                map.putDouble("price", phase.priceAmountMicros / 1_000_000.0)
+                map.putString("currency", phase.priceCurrencyCode)
+                period(phase.billingPeriod)?.let { map.putMap("subscriptionPeriod", it) }
+            } else {
+                val offer = product.oneTimePurchaseOfferDetailsList?.firstOrNull()
+                    ?: product.oneTimePurchaseOfferDetails
+                    ?: return null
+                map.putString("type", "oneTime")
+                map.putString("displayPrice", offer.formattedPrice)
+                map.putDouble("price", offer.priceAmountMicros / 1_000_000.0)
+                map.putString("currency", offer.priceCurrencyCode)
+            }
+            return map
+        }
+
+        /** An ISO 8601 period such as P1M, as `{ unit, value }`. */
+        fun period(iso: String): JavaOnlyMap? {
+            val match = Regex("^P(\\d+)([DWMY])$").matchEntire(iso) ?: return null
+            val unit = when (match.groupValues[2]) {
+                "D" -> "day"
+                "W" -> "week"
+                "M" -> "month"
+                else -> "year"
+            }
+            return JavaOnlyMap().apply {
+                putString("unit", unit)
+                putInt("value", match.groupValues[1].toInt())
+            }
+        }
+
+        /** A purchase as the runtime reads one, its time in milliseconds since 1970. */
+        fun encode(purchase: Purchase): JavaOnlyMap = JavaOnlyMap().apply {
+            // A purchase Play gave no order ID, such as a pending one, is
+            // known by its token.
+            putString("id", purchase.orderId?.takeIf { it.isNotEmpty() } ?: purchase.purchaseToken)
+            putString("productId", purchase.products.firstOrNull() ?: "")
+            putDouble("purchasedAt", purchase.purchaseTime.toDouble())
+            putString("token", purchase.purchaseToken)
+            putInt("quantity", purchase.quantity)
+        }
+
+        fun status(status: String) = JavaOnlyMap().apply { putString("status", status) }
+
+        fun error(code: String, message: String) = JavaOnlyMap().apply {
+            putString("error", code)
+            putString("message", message)
+        }
+
+        /** The answer for a failed Play call, with the code the runtime knows it by. */
+        fun failure(result: BillingResult): JavaOnlyMap {
+            val code = when (result.responseCode) {
+                BillingResponseCode.BILLING_UNAVAILABLE, BillingResponseCode.FEATURE_NOT_SUPPORTED -> "notAllowed"
+                BillingResponseCode.ITEM_UNAVAILABLE, BillingResponseCode.ITEM_NOT_OWNED -> "notFound"
+                BillingResponseCode.ITEM_ALREADY_OWNED -> "alreadyOwned"
+                BillingResponseCode.SERVICE_DISCONNECTED,
+                BillingResponseCode.SERVICE_UNAVAILABLE,
+                BillingResponseCode.SERVICE_TIMEOUT,
+                BillingResponseCode.NETWORK_ERROR,
+                -> "network"
+                else -> "failed"
+            }
+            val message = result.debugMessage.takeIf { it.isNotEmpty() }
+                ?: "Google Play answered with code ${result.responseCode}."
+            return error(code, message)
+        }
+    }
+}

@@ -416,6 +416,49 @@ describe('resolveAppOptions', () => {
     });
   });
 
+  describe('inAppPurchases', () => {
+    const resolve = (inAppPurchases: unknown) =>
+      resolveAppOptions({ inAppPurchases } as NativeAppOptions, defaults)
+        .inAppPurchases;
+    const rejects = (inAppPurchases: unknown, message: string | RegExp) =>
+      expect(() => resolve(inAppPurchases)).toThrow(message);
+
+    it('is off unless set, or set false', () => {
+      expect(resolveAppOptions({}, defaults).inAppPurchases).toBeUndefined();
+      expect(resolve(undefined)).toBeUndefined();
+      expect(resolve(false)).toBeUndefined();
+    });
+
+    it('turns on for true or an object, and keeps the StoreKit configuration', () => {
+      expect(resolve(true)).toEqual({});
+      // compact() would drop the empty object, which reads as on here.
+      expect(resolve({})).toEqual({});
+      // Angular CLI fills the properties the schema declares as undefined.
+      expect(resolve({ storeKitConfig: undefined })).toEqual({});
+      expect(resolve({ storeKitConfig: 'src/Products.storekit' })).toEqual({
+        storeKitConfig: 'src/Products.storekit',
+      });
+    });
+
+    it("rejects what it can't read, naming the option", () => {
+      rejects('yes', /inAppPurchases "yes" is not valid\. Use true, false/);
+      rejects(null, /inAppPurchases null is not valid/);
+      rejects([], /inAppPurchases \[\] is not valid/);
+      rejects(
+        { products: [] },
+        'Unknown inAppPurchases option "products". Supported: storeKitConfig.',
+      );
+      rejects(
+        { storeKitConfig: 'src/Products.json' },
+        /inAppPurchases\.storeKitConfig "src\/Products\.json" is not a StoreKit configuration file/,
+      );
+      rejects(
+        { storeKitConfig: 3 },
+        /inAppPurchases\.storeKitConfig 3 is not a StoreKit configuration file/,
+      );
+    });
+  });
+
   it('rejects unknown permissions and permissions without a reason', () => {
     expect(() =>
       resolveAppOptions({ permissions: { telepathy: 'x' } as never }, defaults),

@@ -12,8 +12,10 @@ import {
   FilePickerError,
   LynxFilePicker,
   LynxLocalStorage,
+  LynxPurchases,
   LynxSecureStorage,
   LynxStoreReview,
+  PurchaseError,
 } from '@blotch/angular-lynx';
 
 const KEY = 'e2e';
@@ -150,6 +152,13 @@ const collectedFromArrays = async (): Promise<string> => {
  * request stayed open for 2 seconds or more. On a Simulator signed in to no
  * Apple Account that's `failed (held)` once iOS's alert closes, and
  * `unsupported` without the module.
+ *
+ * "Store", on a row below it, reads two products with LynxPurchases (issue
+ * #933), which the app has because the harness sets angular.json's
+ * `inAppPurchases`: the shell's module asks StoreKit, which shows each
+ * product's ID and price, `none` when the store sells neither, or the
+ * PurchaseError's code. `unavailable` means the shell has no module, as in
+ * Lynx Explorer. Below the Android emulator's screen, like "Apple".
  */
 @Component({
   selector: 'app-storage',
@@ -218,6 +227,11 @@ const collectedFromArrays = async (): Promise<string> => {
         (bindtap)="signInWithApple()"
       />
     </view>
+    <view style="display: flex; flex-direction: row; margin-top: 8px;">
+      <text flatten="false" (bindtap)="readProducts()"
+        >Store: {{ store() }}</text
+      >
+    </view>
   `,
 })
 export class StorageRoute implements OnInit {
@@ -237,6 +251,8 @@ export class StorageRoute implements OnInit {
   readonly calendar = signal('tap');
   readonly #appleSignIn = inject(LynxAppleSignIn);
   readonly apple = signal('…');
+  readonly #purchases = inject(LynxPurchases);
+  readonly store = signal('tap');
 
   ngOnInit(): void {
     void this.#appleSignIn
@@ -325,6 +341,20 @@ export class StorageRoute implements OnInit {
         // code alone.
         this.apple.set(Date.now() - start >= 2000 ? `${code} (held)` : code);
       },
+    );
+  }
+
+  readProducts(): void {
+    this.store.set('…');
+    this.#purchases.products(['e2e.coins', 'e2e.pro.monthly']).then(
+      (products) =>
+        this.store.set(
+          products.map((p) => `${p.id} ${p.displayPrice}`).join(', ') || 'none',
+        ),
+      (error: unknown) =>
+        this.store.set(
+          error instanceof PurchaseError ? error.code : String(error),
+        ),
     );
   }
 

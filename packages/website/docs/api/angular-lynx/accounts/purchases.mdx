@@ -1,0 +1,293 @@
+# LynxPurchases
+
+Sells digital goods and subscriptions in your app, such as a Pro tier, a pack of coins or an ad-free upgrade, through the App Store and Google Play. `import { LynxPurchases } from '@blotch/angular-lynx';`
+
+Both stores require their own billing for anything unlocked in the app: Apple's guideline 3.1.1 and Google Play's payments policy. Physical goods and services used outside the app, such as a taxi ride, are paid for some other way.
+
+- **iOS:** StoreKit 2.
+- **Android:** Google Play's Billing Library.
+
+## Turn it on
+
+Add `inAppPurchases` to the `build` target's options in angular.json:
+
+```json title="angular.json"
+"options": {
+  "inAppPurchases": { "storeKitConfig": "src/Products.storekit" }
+}
+```
+
+`true` turns it on too. `storeKitConfig` is optional: it's a [**StoreKit configuration file**](/guide/glossary#storekit-configuration-file) to [test with on iOS](#test-on-ios-without-app-store-connect).
+
+What it adds:
+
+- **iOS:** the native code behind StoreKit's purchases. iOS needs no capability or entitlement for it, so a free Personal Team can sign the app.
+- **Android:** the native code, and Google Play's Billing Library, which declares the `com.android.vending.BILLING` permission.
+
+Without it, all of that is left out of both apps, and every call rejects with `unavailable`. Google Play reads the BILLING permission as the app selling through Play, so an app that doesn't sell anything shouldn't have it.
+
+Then set up your products in each store, below. Each takes an afternoon the first time, mostly the agreements.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
+
+### Set up the App Store
+
+1. **Sign the Paid Apps Agreement** in [App Store Connect](https://appstoreconnect.apple.com/) → Business, with your bank and tax details. Until it's active, the App Store sells nothing, and `products()` finds nothing, even in the sandbox.
+2. **Add the app** in App Store Connect, with your angular.json `appId` as its bundle ID.
+3. **Add the products** in the app's Monetization section: an In-App Purchase for each one-time product (consumable or non-consumable), and a subscription group with a subscription for each plan. Each needs a product ID, which is what your code asks for, a price and a display name. A product is for sale once its status is Ready to Submit.
+4. **Send the first products with an app version** for review. Later ones can be reviewed alone.
+
+To buy in the [**sandbox**](/guide/glossary#sandbox), with no money changing hands, make a Sandbox Apple Account in Users and Access → Sandbox, and sign in with it on the phone in Settings → Developer → Sandbox Apple Account. Builds from Xcode, `ng build --platform ios` and TestFlight buy from the sandbox; only an App Store build charges.
+
+### Set up Google Play
+
+1. **Make a payments profile** in the [Play Console](https://play.google.com/console/) → Settings → Payments profile, and link it to your developer account.
+2. **Upload a build with `inAppPurchases`** to a testing track, such as Internal testing. Play lets you add products only to an app whose uploaded build declares the BILLING permission.
+3. **Add the products** in the app's Monetize with Play section: an in-app product for each one-time product, and a subscription with a base plan for each plan. Activate each one. The product ID is what your code asks for.
+4. **Add testers** in Settings → License testing: their purchases go through without being charged.
+
+Test on a phone, or an emulator with a Google Play system image, signed in to the Play Store with a tester account that has joined the track. Install the app from the track: Play sells only to the app it knows, and shows nothing to another build of it.
+
+### Test on iOS without App Store Connect
+
+Xcode can sell the app's products itself, from a **StoreKit configuration file**, without App Store Connect, an agreement or a sandbox account. Make one in Xcode with File → New → File from Template → StoreKit Configuration File. Add your products with the same IDs as in App Store Connect, or tick Sync to copy them from it. Save it in your project, and name it in `storeKitConfig`.
+
+The build copies the file into the iOS project and sets its scheme to run with it. StoreKit reads it only when **Xcode** runs the app:
+
+1. Run `ng build --platform ios`.
+2. Open the project it generated in Xcode, `.angular/cache/<Angular version>/<project>/lynx-native/ios/App.xcodeproj` (or `ios/App.xcodeproj` in an [ejected](/guide/native-apps/eject) project), and run the app on a simulator with Product → Run.
+
+Every purchase then goes through at once, at the file's prices. Xcode's Debug → StoreKit → Manage Transactions lists them, and can refund one, approve a pending one (Ask to Buy) or expire a subscription.
+
+The file is for testing only: an App Store build ignores it.
+
+## Usage
+
+```typescript
+import { Component, computed, inject, resource, signal } from '@angular/core';
+import {
+  LYNX_ELEMENTS,
+  LynxPurchases,
+  PurchaseError,
+} from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-paywall',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    @if (pro()) {
+      <text>You have Pro</text>
+    } @else if (product.value(); as product) {
+      <view (click)="subscribe()">
+        <text>Pro for {{ product.displayPrice }} a month</text>
+      </view>
+    }
+    <text>{{ message() }}</text>
+    <view (click)="restore()"><text>Restore purchases</text></view>
+  `,
+})
+export class Paywall {
+  readonly #store = inject(LynxPurchases);
+  readonly message = signal('');
+
+  readonly product = resource({
+    loader: async () => (await this.#store.products(['pro_monthly']))[0],
+  });
+
+  // What the person owns, which follows the store: renewals, refunds,
+  // and purchases made on another device.
+  readonly pro = computed(() =>
+    this.#store.entitlements().some((p) => p.productId === 'pro_monthly'),
+  );
+
+  async subscribe() {
+    try {
+      const result = await this.#store.purchase('pro_monthly');
+      if (result.status === 'pending') {
+        this.message.set('Waiting for approval');
+      }
+    } catch (error) {
+      if (!(error instanceof PurchaseError)) throw error;
+      this.message.set(error.message);
+    }
+  }
+
+  async restore() {
+    await this.#store.restore();
+  }
+}
+```
+
+**Unlock features from `entitlements()`,** not from what `purchase()` resolved with. It lists what the person owns now, so the feature goes when a subscription lapses or a purchase is refunded, and comes back on a new phone.
+
+**Show the store's `displayPrice`,** which is in the person's currency, with its tax, as the store's sheet shows it.
+
+**Add a "Restore purchases" button** if you sell non-consumables or subscriptions. App Review asks for one.
+
+### Sell a consumable
+
+A consumable, such as a pack of coins, can be bought again and again. It stays in `entitlements()` until the app has credited it and calls `finish()` with `consume: true`. That's what lets the person buy it again, and it means a crash between paying and crediting loses nothing: the purchase is still there at the next launch.
+
+```typescript
+async buyCoins() {
+  const result = await this.#store.purchase('coins_100');
+  if (result.status === 'purchased') {
+    // Credit the coins first, on your server if it keeps them.
+    await this.#wallet.add(100, result.purchase);
+    await this.#store.finish(result.purchase, { consume: true });
+  }
+}
+```
+
+`#wallet` stands for the app's own service. Credit a consumable that's waiting in `entitlements()` as the app starts too: one bought just before a crash, or approved while the app was closed.
+
+**Only consume a consumable.** A consumed non-consumable is gone from the person's purchases, and they would have to pay for it again.
+
+### Check purchases on your server
+
+The phone checks that each purchase came from the store, but your server can't trust what an app sends it. If it grants anything (content behind a subscription, coins in an account), send it the purchase's `token`, and check it with the store:
+
+- **App Store:** the token is the transaction as Apple signed it (a JWS). Verify it with Apple's [App Store Server Library](https://developer.apple.com/documentation/appstoreserverapi/simplifying-your-implementation-by-using-the-app-store-server-library), and hear renewals and refunds with App Store Server Notifications.
+- **Google Play:** the token is Play's purchase token. Look it up with the Google Play Developer API (its products or subscriptions purchase resource), and hear renewals and refunds with Real-time developer notifications.
+
+## API
+
+### `LynxPurchases`
+
+```typescript
+@Injectable({ providedIn: 'root' })
+class LynxPurchases {
+  readonly entitlements: Signal<readonly Purchase[]>;
+  products(ids: readonly string[]): Promise<readonly Product[]>;
+  purchase(productId: string): Promise<PurchaseResult>;
+  finish(purchase: Purchase, options?: FinishPurchaseOptions): Promise<void>;
+  restore(): Promise<void>;
+}
+```
+
+### `entitlements`
+
+What the person owns now, newest first: the one-time products they bought and haven't consumed, and the subscriptions in their current period. It's read as the app starts and each time it comes back to the front, and it follows the store while the app runs: a purchase going through, one approved later, a renewal, a refund.
+
+It's empty until the first read answers, and where the host can't sell purchases.
+
+### `products(ids)`
+
+Reads the products with these IDs from the store, with their prices in the person's currency. A product the store doesn't sell here, or that isn't ready for sale yet, is left out rather than failing the others, so check you got the ones you need.
+
+### `purchase(productId)`
+
+Shows the store's sheet to buy the product, and resolves once it closes:
+
+| `status`    | When                                                                                                                                                              |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `purchased` | The person paid. `purchase` is the [`Purchase`](#purchase), which also joins `entitlements()`                                                                     |
+| `pending`   | It waits on someone else: a parent approving it (Ask to Buy), or a payment made later, such as in cash at a shop. Once it goes through, it joins `entitlements()` |
+| `canceled`  | The person closed the sheet                                                                                                                                       |
+
+Only one purchase can be open at a time: a second rejects with `busy`.
+
+The shells finish every purchase but a consumable's as it goes through. On Android that's required: Google Play refunds a purchase the app doesn't acknowledge within 3 days.
+
+### `finish(purchase, options?)`
+
+Tells the store the app has delivered a purchase. With `consume: true`, it uses up a consumable: it leaves `entitlements()`, and the person can buy it again. Without it, it does only what the shells did already, so it's safe to call for any purchase.
+
+### `restore()`
+
+Asks the store for the person's purchases again, and resolves once `entitlements()` has them. On iOS it signs in to the App Store, which may ask for a password, so call it only from a "Restore purchases" button. If the person cancels signing in, it resolves with the purchases as they were.
+
+### `Product`
+
+```typescript
+type Product = {
+  readonly id: string;
+  readonly type: 'oneTime' | 'subscription';
+  readonly title: string;
+  readonly description: string;
+  readonly displayPrice: string; // '£4.99'
+  readonly price: number; // 4.99
+  readonly currency: string; // 'GBP'
+  readonly subscriptionPeriod?: {
+    readonly unit: 'day' | 'week' | 'month' | 'year';
+    readonly value: number;
+  };
+};
+```
+
+`oneTime` covers App Store Connect's consumables, non-consumables and non-renewing subscriptions, and Play's in-app products. A subscription's price is its base plan's, after any free trial or introductory offer.
+
+### `Purchase`
+
+```typescript
+type Purchase = {
+  readonly id: string;
+  readonly productId: string;
+  readonly purchasedAt: Date;
+  readonly expiresAt?: Date;
+  readonly token: string;
+  readonly quantity: number;
+};
+```
+
+| Field       | iOS                                               | Android                                                  |
+| ----------- | ------------------------------------------------- | -------------------------------------------------------- |
+| `id`        | The transaction ID                                | The order ID, or the purchase token when Play gives none |
+| `expiresAt` | When a subscription's period ends                 | Undefined: your server asks Play with the token          |
+| `token`     | The signed transaction (JWS) your server verifies | The purchase token your server looks up                  |
+
+### `PurchaseError`
+
+Every method rejects with a `PurchaseError`, whose `code` says why:
+
+| `code`         | When                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------- |
+| `unavailable`  | The host can't sell purchases: Lynx Explorer, the web preview, or an app without `inAppPurchases` |
+| `notAllowed`   | The person can't pay in apps: Screen Time forbids it, or the phone has no Play Store account      |
+| `notFound`     | The store doesn't sell the product here, or has no such purchase to consume                       |
+| `alreadyOwned` | Android: the person owns it and hasn't consumed it. iOS restores it instead                       |
+| `network`      | The store couldn't be reached                                                                     |
+| `busy`         | Another `purchase()` is still open                                                                |
+| `failed`       | Anything else; the message has the store's reason                                                 |
+
+### Platforms
+
+| Platform                                       | Store                                                                                                                                                                                                                                           |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| iOS                                            | The App Store, through StoreKit 2. iOS 15 and later                                                                                                                                                                                             |
+| Android                                        | Google Play, through its Billing Library. A phone or emulator without the Play Store, or with no account signed in to it, rejects with `notAllowed`                                                                                             |
+| [Web preview](/guide/glossary#web-preview)     | None: `unavailable`                                                                                                                                                                                                                             |
+| Unit tests with the testing library            | A fake store: [`addProduct()`](/api/testing-library/fakes/accounts#addproduct), [`setPurchaseOutcome()`](/api/testing-library/fakes/accounts#setpurchaseoutcome) and [`setEntitlements()`](/api/testing-library/fakes/accounts#setentitlements) |
+| [Lynx Explorer](/guide/glossary#lynx-explorer) | None: `unavailable`                                                                                                                                                                                                                             |
+
+## Testing
+
+The testing library's fake store sells what [`addProduct()`](/api/testing-library/fakes/accounts#addproduct) adds, and each purchase goes through unless [`setPurchaseOutcome()`](/api/testing-library/fakes/accounts#setpurchaseoutcome) says otherwise:
+
+```typescript
+import {
+  addProduct,
+  fireEvent,
+  render,
+  screen,
+  setEntitlements,
+  setPurchaseOutcome,
+} from '@blotch/angular-lynx-testing-library';
+
+addProduct({ id: 'pro_monthly', type: 'subscription', displayPrice: '£4.99' });
+await render(Paywall);
+expect(await screen.findByText('Pro for £4.99 a month')).toBeInTheDocument();
+
+setPurchaseOutcome('pending');
+fireEvent.tap(screen.getByText('Pro for £4.99 a month'));
+expect(await screen.findByText('Waiting for approval')).toBeInTheDocument();
+
+// A parent approves it.
+setEntitlements([{ productId: 'pro_monthly' }]);
+expect(await screen.findByText('You have Pro')).toBeInTheDocument();
+```
+
+## Related
+
+- [Turn on device features](/guide/native-apps/device-features): `inAppPurchases` and the other opt-in settings
+- [`LynxStoreReview`](/api/angular-lynx/accounts/store-review): ask for a rating after a purchase

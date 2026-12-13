@@ -66,6 +66,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * notifications module only in one with `permissions.notifications`, the
  * push module and the code that registers with APNs only in one with
  * `pushNotifications`, the Sign in with Apple module only in one with `signInWithApple`, the
+ * purchases module only in one with `inAppPurchases` (whose StoreKit
+ * configuration file the scheme's Run applies), the
  * tracking module only in one with `permissions.tracking`, the NFC module
  * only in one with `permissions.nfc`, the audio recorder's module only in one
  * with `permissions.microphone` (which pauses as the app leaves the screen
@@ -190,6 +192,27 @@ export const iosGenerator: PlatformGenerator = {
     }
 
     writeIosSplash(dir, app, projectRoot);
+
+    // The StoreKit configuration file, for testing purchases without App
+    // Store Connect: Xcode applies the file the scheme's Run names, and
+    // only a Run from Xcode does (xcodebuild, simctl and devicectl don't).
+    // In Config/ for the same reason as the entitlements.
+    const storeKitConfig = app.inAppPurchases?.storeKitConfig;
+    if (storeKitConfig) {
+      const source = path.resolve(projectRoot, storeKitConfig);
+      if (!existsSync(source)) {
+        throw new NativeConfigError(
+          `inAppPurchases.storeKitConfig names ${storeKitConfig}, which isn't in the project. Make it in Xcode with File > New > File > StoreKit Configuration File, or leave storeKitConfig out to test with App Store Connect's sandbox.`,
+        );
+      }
+      const copy = `Config/${path.basename(source)}`;
+      copyFileSync(source, path.join(dir, copy));
+      const scheme = path.join(dir, IOS_SCHEME);
+      writeFileSync(
+        scheme,
+        withStoreKitConfig(readFileSync(scheme, 'utf8'), copy),
+      );
+    }
   },
   // The plugins' Swift, under App/ like the shell's own: App/ is a
   // synchronized folder, which compiles every source file in it, so the
@@ -252,6 +275,12 @@ export const iosGenerator: PlatformGenerator = {
       for (const file of IOS_PUSH_MARKED) {
         removeMarkedLines(path.join(dir, file), 'push-notifications');
       }
+    }
+    // In-app purchases are only for an app that sells them
+    // (`inAppPurchases`): an app without them ships no StoreKit purchase
+    // code, and LynxViewController registers the module by name.
+    if (!app.inAppPurchases) {
+      removeTemplateFiles(dir, [IOS_PURCHASES_SOURCE]);
     }
     // Notifications are only for an app that asks for the permission
     // (`permissions.notifications`), as on Android, where it's declared:
@@ -573,6 +602,36 @@ export const privacyManifest = (
 
 /** The module behind `LynxStoreReview`, which only `storeReview` keeps. */
 export const IOS_STORE_REVIEW_SOURCE = 'App/StoreReviewModule.swift';
+
+/** The module behind `LynxPurchases`, which only `inAppPurchases` keeps. */
+export const IOS_PURCHASES_SOURCE = 'App/PurchasesModule.swift';
+
+/** The shared scheme `xcodebuild` builds and Xcode runs. */
+export const IOS_SCHEME = 'App.xcodeproj/xcshareddata/xcschemes/App.xcscheme';
+
+/**
+ * The scheme with its Run set to apply the StoreKit configuration file at
+ * `file`, relative to the folder `App.xcodeproj` is in. Xcode reads the
+ * path from `App.xcodeproj/xcshareddata`, so it starts with `../../`, as
+ * Xcode writes it for a project outside a workspace.
+ */
+export const withStoreKitConfig = (scheme: string, file: string): string => {
+  const end = '   </LaunchAction>';
+  if (!scheme.includes(end)) {
+    throw new Error(
+      "The iOS template's scheme has no Run action to add the StoreKit configuration to.",
+    );
+  }
+  return scheme.replace(
+    end,
+    [
+      `      <StoreKitConfigurationFileReference`,
+      `         identifier = "../../${escapeXml(file)}">`,
+      `      </StoreKitConfigurationFileReference>`,
+      end,
+    ].join('\n'),
+  );
+};
 
 /** The module behind `LynxCalendar`, which only `calendar` keeps. */
 export const IOS_CALENDAR_SOURCE = 'App/CalendarModule.swift';

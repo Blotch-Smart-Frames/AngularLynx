@@ -80,7 +80,8 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * module and the library behind it stay only in an app with the `camera`
  * permission, and the Bluetooth module only in an app with the `bluetooth`
  * permission. The store review module stays only in an app with
- * `storeReview`, the calendar module only in one with `calendar`, the
+ * `storeReview`, the purchases module and Play's Billing Library only in one
+ * with `inAppPurchases`, the calendar module only in one with `calendar`, the
  * notifications module, its receivers and channels only in one with
  * `permissions.notifications`, the push module, Firebase Cloud Messaging and
  * the values it reads from `google-services.json` only in one with
@@ -329,6 +330,17 @@ export const androidGenerator: PlatformGenerator = {
       removeTemplateFiles(dir, [ANDROID_STORE_REVIEW_SOURCE]);
       for (const file of ANDROID_STORE_REVIEW_MARKED) {
         removeMarkedLines(path.join(dir, file), 'store-review');
+      }
+    }
+    // As on iOS, an app that doesn't sell in-app purchases
+    // (`inAppPurchases`) leaves out the module, the lines that register it
+    // and Play's Billing Library (`// angular-lynx:in-app-purchases`). The
+    // library declares the BILLING permission, which Play reads as the app
+    // selling through Play.
+    if (!app.inAppPurchases) {
+      removeTemplateFiles(dir, [ANDROID_PURCHASES_SOURCE]);
+      for (const file of ANDROID_PURCHASES_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'in-app-purchases');
       }
     }
     // An app that doesn't add events to the calendar (angular.json's
@@ -770,6 +782,19 @@ const ANDROID_TRACKING_MARKED = [
  * The files with lines for the store review module: MainActivity registers
  * it, and app/build.gradle.kts adds Google Play's review library.
  */
+/** The module behind `LynxPurchases`, which only `inAppPurchases` keeps. */
+export const ANDROID_PURCHASES_SOURCE = `${SHELL_SOURCES}/PurchasesModule.kt`;
+
+/**
+ * The files whose lines between `// angular-lynx:in-app-purchases` markers
+ * register the purchases module and pull in Play's Billing Library, which
+ * only `inAppPurchases` keeps.
+ */
+export const ANDROID_PURCHASES_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+] as const;
+
 const ANDROID_STORE_REVIEW_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   'app/build.gradle.kts',

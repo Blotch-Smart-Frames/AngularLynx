@@ -530,7 +530,7 @@ export default defineConfig({
           ],
         },
         {
-          text: 'Sign-in, Reviews and Ads',
+          text: 'Sign-in, Purchases, Reviews and Ads',
           collapsed: true,
           items: [
             {
@@ -540,6 +540,10 @@ export default defineConfig({
             {
               text: 'LynxAppleSignIn',
               link: '/api/angular-lynx/accounts/apple-sign-in',
+            },
+            {
+              text: 'LynxPurchases',
+              link: '/api/angular-lynx/accounts/purchases',
             },
             {
               text: 'LynxStoreReview',
@@ -684,7 +688,7 @@ export default defineConfig({
                   link: '/api/testing-library/fakes/sharing',
                 },
                 {
-                  text: 'Sign-in, Reviews and Tracking',
+                  text: 'Sign-in, Purchases, Reviews and Tracking',
                   link: '/api/testing-library/fakes/accounts',
                 },
               ],

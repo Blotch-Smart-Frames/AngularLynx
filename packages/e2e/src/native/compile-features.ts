@@ -47,6 +47,8 @@ import {
  * Sign in with Apple module and its entitlement out (#932), and without
  * `shareTarget`, which leaves the share target module out of both shells,
  * with the iOS Share Extension and its App Group (#936), and without
+ * `inAppPurchases`, which leaves the purchases module out of both shells,
+ * with Android's Play Billing Library (#933), and without
  * `backgroundAudio`, which leaves Android's playback service and iOS's audio
  * background mode out (#928), and without `backgroundRecording`, which goes
  * with the microphone and leaves Android's recording service out (#1038).
@@ -236,6 +238,17 @@ const PROBES: Record<
 const STORE_REVIEW_PROBES: Record<Platform, string> = {
   ios: 'App/StoreReviewModule.swift',
   android: 'app/src/main/java/dev/angularlynx/shell/StoreReviewModule.kt',
+};
+
+/**
+ * The purchases module, which the variants build without for the same
+ * reason (issue #933): on Android, Play's Billing Library and MainActivity's
+ * registration go too, and on iOS the scheme names no StoreKit
+ * configuration.
+ */
+const PURCHASES_PROBES: Record<Platform, string> = {
+  ios: 'App/PurchasesModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/PurchasesModule.kt',
 };
 
 /**
@@ -531,6 +544,7 @@ export const compileFeatureVariants = async ({
             notifications: undefined,
             // As do pushes.
             pushNotifications: false,
+            inAppPurchases: false,
             permissions: Object.fromEntries(
               Object.entries(appPermissions).filter(
                 ([permission]) =>
@@ -627,6 +641,28 @@ export const compileFeatureVariants = async ({
         if (existsSync(path.join(projectDir, STORE_REVIEW_PROBES[platform]))) {
           failures.push(
             `${name}: the generated project still has ${STORE_REVIEW_PROBES[platform]}, though the variant builds without storeReview.`,
+          );
+        }
+        // The module, and on Android Play's Billing Library, which declares
+        // the BILLING permission, and on iOS the scheme's StoreKit
+        // configuration.
+        const purchasesLeft =
+          existsSync(path.join(projectDir, PURCHASES_PROBES[platform])) ||
+          (platform === 'ios'
+            ? readFileSync(
+                path.join(
+                  projectDir,
+                  'App.xcodeproj/xcshareddata/xcschemes/App.xcscheme',
+                ),
+                'utf8',
+              ).includes('StoreKitConfigurationFileReference')
+            : readFileSync(
+                path.join(projectDir, 'app/build.gradle.kts'),
+                'utf8',
+              ).includes('billingclient'));
+        if (purchasesLeft) {
+          failures.push(
+            `${name}: the generated project still has ${PURCHASES_PROBES[platform]}, Play's Billing Library or a StoreKit configuration, though the variant builds without inAppPurchases.`,
           );
         }
         if (existsSync(path.join(projectDir, TRACKING_PROBES[platform]))) {

@@ -22,6 +22,8 @@ import {
   ANDROID_BARCODE_SCANNER_SOURCE,
   ANDROID_CANVAS_SOURCES,
   ANDROID_STORE_REVIEW_SOURCE,
+  ANDROID_PURCHASES_SOURCE,
+  ANDROID_PURCHASES_MARKED,
   ANDROID_CALENDAR_SOURCE,
   ANDROID_SHARE_TARGET_SOURCE,
   ANDROID_TRACKING_SOURCE,
@@ -1118,6 +1120,46 @@ describe('androidGenerator', () => {
     );
     expect(activity).toContain('"dev.angularlynx.shell.BarcodeScannerModule"');
     expect(activity).not.toContain('BarcodeScannerModule::class');
+  });
+
+  it("keeps the purchases module, its registration and Play's Billing Library only in an app with inAppPurchases", () => {
+    const module = path.join(dir, ANDROID_PURCHASES_SOURCE);
+    const activity = path.join(
+      dir,
+      'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+    );
+    const gradle = path.join(dir, 'app/build.gradle.kts');
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+    };
+
+    generate({ inAppPurchases: { storeKitConfig: 'src/Products.storekit' } });
+    expect(existsSync(module)).toBe(true);
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'registerModule(PurchasesModule.NAME',
+    );
+    expect(readFileSync(gradle, 'utf8')).toContain(
+      'com.android.billingclient:billing:',
+    );
+
+    generate({});
+    expect(existsSync(module)).toBe(false);
+    for (const file of ANDROID_PURCHASES_MARKED) {
+      expect(readFileSync(path.join(dir, file), 'utf8')).not.toContain(
+        'angular-lynx:in-app-purchases',
+      );
+    }
+    expect(readFileSync(activity, 'utf8')).not.toContain('PurchasesModule');
+    // The library declares BILLING, which Play reads as selling through it.
+    expect(readFileSync(gradle, 'utf8')).not.toContain('billingclient');
   });
 
   it("keeps the store review module, its registration and Play's review library only in an app with storeReview", () => {
@@ -2581,6 +2623,7 @@ describe('androidGenerator.leaveOut', () => {
     },
     filePicker: true,
     storeReview: true,
+    inAppPurchases: true,
     calendar: true,
     shareTarget: { mimeTypes: ['text/plain'] },
     wifi: { join: true },

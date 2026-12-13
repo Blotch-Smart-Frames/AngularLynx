@@ -150,6 +150,12 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let storeReview = NSClassFromString("AngularLynxStoreReviewModule") as? LynxModule.Type {
       config.register(storeReview)
     }
+    // StoreKit's purchases behind LynxPurchases (PurchasesModule), by name
+    // too: the generator leaves its source out of an app whose angular.json
+    // doesn't set inAppPurchases.
+    if let purchases = NSClassFromString("AngularLynxPurchasesModule") as? LynxModule.Type {
+      config.register(purchases)
+    }
     // The event editor behind LynxCalendar (CalendarModule), by name too:
     // the generator leaves its source out of an app whose angular.json
     // doesn't set calendar.

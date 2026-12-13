@@ -4,8 +4,8 @@ Receives **push notifications**: messages your server sends to the phone, such a
 
 The pushes travel through each platform's service:
 
-- **iOS:** Apple's Push Notification service (**APNs**).
-- **Android:** Firebase Cloud Messaging (**FCM**).
+- **iOS:** Apple's Push Notification service ([**APNs**](/guide/glossary#apns)).
+- **Android:** Google's Firebase Cloud Messaging ([**FCM**](/guide/glossary#fcm)).
 
 For notifications the app schedules itself, such as a reminder, use [`LynxNotifications`](/api/angular-lynx/device/notifications).
 
@@ -44,7 +44,7 @@ Without it, none of that is in either app, and `register()` rejects with `unavai
 1. **Make a Firebase project** in the [Firebase console](https://console.firebase.google.com/), or use one you have.
 2. **Add an Android app** to it, with your angular.json `appId` as its package name.
 3. **Download its `google-services.json`** into your project's root, next to angular.json. Commit it: it holds no secret.
-4. **Give your server a service account** (Project settings → Service accounts), which it sends pushes to FCM's HTTP v1 API with.
+4. **Give your server a [service account](/guide/glossary#service-account)**: a key file that lets a server, rather than a person, use your Firebase project. Make one in Project settings → Service accounts. Your server signs its requests to FCM's HTTP v1 API with it, so keep it secret, off the phone.
 
 The build reads the file and fails when it's missing or doesn't list `appId`. Keep it elsewhere with `android.googleServicesFile`:
 

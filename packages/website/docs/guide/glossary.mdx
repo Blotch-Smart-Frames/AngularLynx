@@ -212,6 +212,18 @@ iOS's built-in screen reader. It reads the element under the person's finger alo
 
 Android's built-in screen reader, its counterpart to [VoiceOver](#voiceover). See [Test with a screen reader](/guide/accessibility#test-with-a-screen-reader).
 
+### APNs
+
+Apple Push Notification service: the server Apple runs to deliver push notifications to iPhones. Your server sends each push there, with your Apple team's APNs key, addressed to the token the phone gave the app. See [`LynxPushNotifications`](/api/angular-lynx/device/push-notifications).
+
+### FCM
+
+Firebase Cloud Messaging: Google's service that delivers push notifications to Android phones with [Google Play services](#google-play-services). Your server sends each push there, for your Firebase project, addressed to the ID the phone gave the app. See [`LynxPushNotifications`](/api/angular-lynx/device/push-notifications).
+
+### Service account
+
+A Google Cloud identity for a program rather than a person, with a key file it signs its requests with. A server uses your Firebase project's service account to send pushes through [FCM](#fcm). Keep its key secret: it never goes in the app.
+
 ### Nonce
 
 A random string an app makes for one sign-in, so a copied sign-in token can't be used again. With Sign in with Apple, you pass its SHA-256 hash, and your server checks that the identity token carries it. See [Use a nonce](/api/angular-lynx/accounts/apple-sign-in#use-a-nonce).

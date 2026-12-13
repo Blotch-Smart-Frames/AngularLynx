@@ -88,11 +88,16 @@ export const installGoogleSignInModule = (
         return;
       }
       const { result } = outcome;
-      this.signedIn = true;
+      const user = result.user ?? 'test-google-user';
+      const idToken = result.idToken ?? 'test-id-token';
+      const email = result.email ?? 'test@example.com';
+      // LynxGoogleSignIn rejects an account without these with `failed`, so
+      // the app isn't signed in after one (isSignedInWithGoogle()).
+      if (user && idToken && email) this.signedIn = true;
       done({
-        user: result.user ?? 'test-google-user',
-        idToken: result.idToken ?? 'test-id-token',
-        email: result.email ?? 'test@example.com',
+        user,
+        idToken,
+        email,
         ...(result.name !== undefined && { name: result.name }),
         ...(result.givenName !== undefined && { givenName: result.givenName }),
         ...(result.familyName !== undefined && {

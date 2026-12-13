@@ -87,6 +87,18 @@ describe('the fake Sign in with Google module', () => {
     expect(isSignedInWithGoogle()).toBe(false);
   });
 
+  // LynxGoogleSignIn rejects an account without an email, so the app never
+  // signed in.
+  it("doesn't sign the person in with an account LynxGoogleSignIn rejects", async () => {
+    setGoogleSignInResult({ email: '' });
+    await render(SignInScreen);
+
+    await tapSignIn();
+
+    expect(screen.getByText('error: failed')).toBeInTheDocument();
+    expect(isSignedInWithGoogle()).toBe(false);
+  });
+
   it('fails the sign-ins setGoogleSignInError() says to', async () => {
     setGoogleSignInError('failed', 'No network');
     await expect(service().signIn()).rejects.toMatchObject({

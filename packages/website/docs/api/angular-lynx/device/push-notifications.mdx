@@ -93,7 +93,9 @@ export class Inbox {
   async turnOn() {
     try {
       const token = await this.#push.register();
-      await firstValueFrom(this.#http.post('/api/devices', { token }));
+      await firstValueFrom(
+        this.#http.post('https://api.example.com/devices', { token }),
+      );
     } catch (error) {
       // The person didn't allow notifications, or the host has no pushes.
       if (!(error instanceof NotificationsError)) throw error;
@@ -101,6 +103,8 @@ export class Inbox {
   }
 }
 ```
+
+**Send the token to an absolute URL.** A phone has no page address to resolve `/api/devices` against. See [What's different on a device](/guide/http#whats-different-on-a-device).
 
 **Call `register()` each time the app starts** once the person has turned pushes on, and send the token to your server if it changed. Apple and Firebase both advise it: the token can change, and `token()` is undefined until `register()` resolves.
 

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@angular/compiler';
 import {
+  Component,
   ElementRef,
   type SimpleChange,
   type SimpleChanges,
@@ -11,6 +12,7 @@ import {
   platformBrowserTesting,
 } from '@angular/platform-browser/testing';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { By } from '@angular/platform-browser';
 import { LynxInput, LynxTextarea } from './input';
 
 const change = (currentValue: unknown): SimpleChange =>
@@ -188,4 +190,94 @@ describe.each([
       expect(fakeEl.removeAttribute).not.toHaveBeenCalled();
     },
   );
+});
+
+// Issue #1383: the fields' true/false inputs failed a strict template when
+// written as a static attribute, `<input readonly>` or
+// `ios-auto-correct="false"`, as Angular's own boolean inputs take them.
+describe.each([
+  { tag: 'input', end: '', Cls: LynxInput, own: [] },
+  // `<textarea>` isn't a void element, so it has a closing tag.
+  {
+    tag: 'textarea',
+    end: '</textarea>',
+    Cls: LynxTextarea,
+    own: ['bounces', 'enable-scroll-bar'],
+  },
+] as const)('<$tag> true/false attributes', ({ tag, end, Cls, own }) => {
+  const SWITCHES = [
+    'readonly',
+    'disabled',
+    'show-soft-input-on-focus',
+    'ios-auto-correct',
+    'ios-spell-check',
+    'android-fullscreen-mode',
+    ...own,
+  ];
+
+  /**
+   * The field's directive and element, from `attributes` on the field, with
+   * `on` as the host's `on` for a binding to read.
+   */
+  const render = (
+    attributes: string,
+    on?: boolean,
+  ): { field: Record<string, unknown>; element: HTMLElement } => {
+    @Component({
+      imports: [Cls],
+      template: `<${tag} ${attributes}>${end}`,
+    })
+    class Host {
+      on = on;
+    }
+    TestBed.resetTestingModule();
+    const fixture = TestBed.createComponent(Host);
+    fixture.detectChanges();
+    const debug = fixture.debugElement.query(By.directive(Cls));
+    return {
+      field: debug.injector.get(Cls) as unknown as Record<string, unknown>,
+      element: debug.nativeElement as HTMLElement,
+    };
+  };
+
+  it.each(SWITCHES)('reads a bare %s as true', (name) => {
+    const { field, element } = render(name);
+
+    expect(field[name]).toBe(true);
+    expect(element.getAttribute(name)).toBe('true');
+  });
+
+  it.each(SWITCHES)('reads %s="true" as true', (name) => {
+    expect(render(`${name}="true"`).field[name]).toBe(true);
+  });
+
+  it.each(['readonly', 'disabled'])(
+    'takes %s="false" away, as a field that is neither',
+    (name) => {
+      const { field, element } = render(`${name}="false"`);
+
+      expect(field[name]).toBe(false);
+      // The web preview's field reads any value of the attribute as on.
+      expect(element.hasAttribute(name)).toBe(false);
+    },
+  );
+
+  it.each(
+    SWITCHES.filter((name) => name !== 'readonly' && name !== 'disabled'),
+  )('sets %s="false" as false', (name) => {
+    const { field, element } = render(`${name}="false"`);
+
+    expect(field[name]).toBe(false);
+    expect(element.getAttribute(name)).toBe('false');
+  });
+
+  // Bound, each takes the boolean or undefined as it did before the
+  // transform: true and false as they are, undefined for no attribute.
+  it.each(SWITCHES)('keeps %s bound to a boolean, or undefined', (name) => {
+    expect(render(`[${name}]="on"`, true).field[name]).toBe(true);
+    expect(render(`[${name}]="on"`, false).field[name]).toBe(false);
+    const { field, element } = render(`[${name}]="on"`);
+    expect(field[name]).toBeUndefined();
+    expect(element.hasAttribute(name)).toBe(false);
+  });
 });

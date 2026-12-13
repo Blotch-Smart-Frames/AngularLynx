@@ -93,6 +93,25 @@ class AnnouncedCard {
   readonly label = signal('New message');
 }
 
+/**
+ * Fields with their true/false attributes written as a static attribute, as
+ * HTML writes them, beside a `<button>` (a `<text>`) that has `disabled` too.
+ */
+@Component({
+  selector: 'field-switches',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <input class="locked" readonly disabled ios-auto-correct="false" />
+    <input class="open" readonly="false" disabled="false" />
+    <textarea class="note" bounces="false" show-soft-input-on-focus></textarea>
+    <input class="bound" [disabled]="off" [ios-spell-check]="off" />
+    <button class="send" disabled="false">Send</button>
+  `,
+})
+class FieldSwitches {
+  readonly off = false;
+}
+
 describe('element directives under the Lynx renderer', () => {
   it('makes no directive for an element whose directive only declares its attributes', async () => {
     probes.length = 0;
@@ -117,6 +136,31 @@ describe('element directives under the Lynx renderer', () => {
     expect(view.getAttribute('pan-intercept-scope')).toBe('5');
     expect(container.querySelector('.avatar')!.getAttribute('mode')).toBe(
       'aspectFill',
+    );
+  });
+
+  // Issue #1383: a field's true/false attributes read as Angular's boolean
+  // inputs read them, and a bound one as it always was.
+  it("sets a field's true/false attributes written bare or as false", async () => {
+    const { container } = await render(FieldSwitches);
+    const locked = container.querySelector('.locked')!;
+    const open = container.querySelector('.open')!;
+    const note = container.querySelector('.note')!;
+    const bound = container.querySelector('.bound')!;
+
+    expect(locked.getAttribute('readonly')).toBe('true');
+    expect(locked.getAttribute('disabled')).toBe('true');
+    expect(locked.getAttribute('ios-auto-correct')).toBe('false');
+    // A field that's neither has neither attribute, as a bound false gives.
+    expect(open.hasAttribute('readonly')).toBe(false);
+    expect(open.hasAttribute('disabled')).toBe(false);
+    expect(note.getAttribute('bounces')).toBe('false');
+    expect(note.getAttribute('show-soft-input-on-focus')).toBe('true');
+    expect(bound.hasAttribute('disabled')).toBe(false);
+    expect(bound.getAttribute('ios-spell-check')).toBe('false');
+    // Not a field: its `disabled` stays as written, as on the web.
+    expect(container.querySelector('.send')!.getAttribute('disabled')).toBe(
+      'false',
     );
   });
 

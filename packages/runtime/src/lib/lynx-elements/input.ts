@@ -15,6 +15,38 @@ import { booleanInput, LynxElementBase } from './base';
 const FIELD_SWITCHES = ['disabled', 'readonly'] as const;
 
 /**
+ * The field switches as inputs that also take a static attribute, as
+ * Angular's own boolean inputs do with `booleanAttribute`: `<input readonly>`
+ * or `<input disabled="false">` would otherwise fail a strict template, the
+ * string not being a boolean. A bare one is true and `"false"` is false, so
+ * ngOnChanges takes `disabled="false"` away (see applyFieldChanges), where
+ * the renderer had set the string; a bound boolean or `undefined` reaches it
+ * as it did before. They aren't in base.ts's INPUT_TRANSFORMS, which the
+ * renderer reads for every element by name: an HTML `<button disabled>` is a
+ * `<text>`, and its `disabled` stays the string a `[disabled]` selector
+ * matches, as on the web (see attribute-selectors.ts). Written out rather
+ * than mapped from FIELD_SWITCHES: Angular's compiler reads a directive's
+ * `inputs` without running the code.
+ */
+const FIELD_SWITCH_INPUTS = [
+  { name: 'readonly', transform: booleanInput },
+  { name: 'disabled', transform: booleanInput },
+] as const;
+
+/**
+ * The keyboard's true/false settings both fields take, written bare for
+ * true or spelled out (`ios-auto-correct="false"`), as `android-incognito`
+ * is. No other element takes these names, so INPUT_TRANSFORMS has them too,
+ * and the renderer sets a static one as its boolean.
+ */
+const KEYBOARD_SWITCH_INPUTS = [
+  { name: 'show-soft-input-on-focus', transform: booleanInput },
+  { name: 'ios-auto-correct', transform: booleanInput },
+  { name: 'ios-spell-check', transform: booleanInput },
+  { name: 'android-fullscreen-mode', transform: booleanInput },
+] as const;
+
+/**
  * The `maxlength` of a field with no limit: the largest `int`, the limit
  * XElement's Android field starts with. iOS's starts with a larger one, and
  * takes this as its `int` prop.
@@ -87,14 +119,10 @@ const applyFieldChanges = (
     'placeholder',
     'value',
     'maxlength',
-    'readonly',
-    'disabled',
+    ...FIELD_SWITCH_INPUTS,
     'confirm-type',
     'input-filter',
-    'show-soft-input-on-focus',
-    'ios-auto-correct',
-    'ios-spell-check',
-    'android-fullscreen-mode',
+    ...KEYBOARD_SWITCH_INPUTS,
     { name: 'android-incognito', transform: booleanInput },
     'default-value',
   ],
@@ -197,16 +225,15 @@ export class LynxInput extends LynxElementBase {
     'maxlength',
     'maxlines',
     'line-spacing',
-    'readonly',
-    'disabled',
+    ...FIELD_SWITCH_INPUTS,
     'confirm-type',
     'input-filter',
-    'show-soft-input-on-focus',
-    'bounces',
-    'enable-scroll-bar',
-    'ios-auto-correct',
-    'ios-spell-check',
-    'android-fullscreen-mode',
+    // As FIELD_SWITCH_INPUTS: `<scroll-view>` and `<list>` take `bounces`
+    // too, and `<scroll-coordinator>` `enable-scroll-bar`, so
+    // INPUT_TRANSFORMS leaves them as written.
+    { name: 'bounces', transform: booleanInput },
+    { name: 'enable-scroll-bar', transform: booleanInput },
+    ...KEYBOARD_SWITCH_INPUTS,
     'default-value',
   ],
 })

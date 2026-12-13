@@ -212,6 +212,53 @@ const cases: readonly Case[] = [
     members: '',
     errors: [],
   },
+  // The fields' other true/false inputs, on both fields, as Angular's own
+  // boolean inputs take `<x disabled>`. Bound, each still takes a boolean
+  // and nothing else.
+  // `<textarea>` isn't a void element, so it has a closing tag.
+  ...(
+    [
+      ['input', ' />'],
+      ['textarea', '></textarea>'],
+    ] as const
+  ).flatMap(([tag, end]) =>
+    [
+      'readonly',
+      'disabled',
+      'show-soft-input-on-focus',
+      'ios-auto-correct',
+      'ios-spell-check',
+      'android-fullscreen-mode',
+      ...(tag === 'textarea' ? ['bounces', 'enable-scroll-bar'] : []),
+    ].flatMap((name): Case[] => [
+      {
+        name: `a bare ${name} on <${tag}>`,
+        template: `<${tag} ${name}${end}`,
+        members: '',
+        errors: [],
+      },
+      {
+        name: `${name} written as false on <${tag}>`,
+        template: `<${tag} ${name}="false"${end}`,
+        members: '',
+        errors: [],
+      },
+      {
+        name: `${name} bound to a boolean on <${tag}>`,
+        template: `<${tag} [${name}]="on"${end}`,
+        members: 'protected on = true;',
+        errors: [],
+      },
+      {
+        name: `${name} bound to a number on <${tag}>`,
+        template: `<${tag} [${name}]="count"${end}`,
+        members: 'protected count = 1;',
+        errors: [
+          `Type 'number' is not assignable to type 'boolean | "" | "true" | "false" | undefined'.`,
+        ],
+      },
+    ]),
+  ),
   {
     name: 'a handler declared apart from the template',
     template: '<image [src]="url" (bindload)="loaded($event)" />',

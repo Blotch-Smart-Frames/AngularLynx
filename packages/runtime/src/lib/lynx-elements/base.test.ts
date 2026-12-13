@@ -16,7 +16,7 @@ import {
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { By } from '@angular/platform-browser';
 import { LynxElementBase, templateAttributeValue } from './base';
-import { LynxInput } from './input';
+import { LynxInput, LynxTextarea } from './input';
 import { LynxList, LynxListItem } from './list';
 import { LynxText } from './text';
 
@@ -245,6 +245,55 @@ describe('templateAttributeValue', () => {
     expect(templateAttributeValue('android-incognito', undefined)).toBe(
       undefined,
     );
+  });
+
+  // Issue #1383. The renderer reads the fields' keyboard settings as their
+  // directives do. Not the names other elements take too, as the map holds
+  // them for every element: an HTML `<button disabled>` keeps the string a
+  // `[disabled]` selector matches, and the field's directive reads its own.
+  const SHARED_NAMES = new Set([
+    'readonly',
+    'disabled',
+    'bounces',
+    'enable-scroll-bar',
+  ]);
+  it.each([
+    { name: 'LynxInput', Cls: LynxInput },
+    { name: 'LynxTextarea', Cls: LynxTextarea },
+  ])("reads $name's true/false inputs as it declares them", ({ Cls }) => {
+    const inputs = getDirectiveDef(Cls)!.inputs as Record<
+      string,
+      [string, number, ((value: unknown) => unknown) | null]
+    >;
+    // Its own, not those it has from LynxElementBase, checked above.
+    const inherited = getDirectiveDef(LynxElementBase)!.inputs;
+    const transformed = Object.keys(inputs).filter(
+      (name) => inputs[name]![2] && !(name in inherited),
+    );
+    expect(transformed.sort()).toEqual(
+      [
+        'android-fullscreen-mode',
+        ...(Cls === LynxInput
+          ? ['android-incognito']
+          : ['bounces', 'enable-scroll-bar']),
+        'disabled',
+        'ios-auto-correct',
+        'ios-spell-check',
+        'readonly',
+        'show-soft-input-on-focus',
+      ].sort(),
+    );
+    for (const name of transformed) {
+      const transform = inputs[name]![2]!;
+      for (const value of samples) {
+        expect(templateAttributeValue(name, value)).toBe(
+          SHARED_NAMES.has(name) ? value : transform(value),
+        );
+      }
+      expect(transform('')).toBe(true);
+      expect(transform('false')).toBe(false);
+      expect(transform(undefined)).toBeUndefined();
+    }
   });
 
   it("reads the list's threshold item counts as LynxList declares them", () => {

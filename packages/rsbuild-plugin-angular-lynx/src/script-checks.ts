@@ -52,10 +52,11 @@ export const resolveScriptChecks = (
 const PROPERTY_ESCAPE = /(?<!\\)(?:\\\\)*(\\[pP]\{[^}]*\}?)/g;
 
 /**
- * Text a module needs before it's worth parsing. Not `RegExp` too: a module
- * can export a pattern another module gives it.
+ * Text a module needs before it's worth parsing: a `\\p` or `\\P`, which an
+ * escape needs however its pattern is split (`'\\\\p' + '{L}'`). Not
+ * `RegExp` too: a module can export a pattern another module gives it.
  */
-const HINT = /\\[pP]\{/;
+const HINT = /\\[pP]/;
 
 /** The globals code reaches `RegExp` through: `globalThis.RegExp`. */
 const GLOBAL_OBJECTS: ReadonlySet<string> = new Set([
@@ -104,9 +105,29 @@ const isRegExp = (node: ts.Expression): boolean => {
 };
 
 /**
+ * The declarations, other than a `const`'s, that bind a name: a parameter,
+ * a destructured name, a function, a class, an import or an enum.
+ */
+const OTHER_BINDINGS: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.Parameter,
+  ts.SyntaxKind.BindingElement,
+  ts.SyntaxKind.FunctionDeclaration,
+  ts.SyntaxKind.FunctionExpression,
+  ts.SyntaxKind.ClassDeclaration,
+  ts.SyntaxKind.ClassExpression,
+  ts.SyntaxKind.ImportClause,
+  ts.SyntaxKind.ImportSpecifier,
+  ts.SyntaxKind.NamespaceImport,
+  ts.SyntaxKind.ImportEqualsDeclaration,
+  ts.SyntaxKind.EnumDeclaration,
+]);
+
+/**
  * The `const`s a module declares with a value, by name, for a pattern kept in
- * one (`const WORD = '\\p{L}+'`). A name declared more than once, in any
- * scope, is left out: which declaration a use reads would need scopes.
+ * one (`const WORD = '\\p{L}+'`). A name bound more than once, in any scope
+ * and in any way (another `const`, a `let`, a parameter, an import), is left
+ * out: which binding a use reads would need scopes, and reading the wrong
+ * one would report a pattern the code never builds.
  */
 const constValues = (
   sourceFile: ts.SourceFile,
@@ -122,6 +143,9 @@ const constValues = (
         name,
         values.has(name) || !isConst ? undefined : node.initializer,
       );
+    } else if (OTHER_BINDINGS.has(node.kind)) {
+      const name = (node as ts.Node & { readonly name?: ts.Node }).name;
+      if (name && ts.isIdentifier(name)) values.set(name.text, undefined);
     }
     ts.forEachChild(node, visit);
   };
@@ -133,71 +157,109 @@ const constValues = (
   );
 };
 
+/** The text an expression holds that the module writes out. */
+type Text = {
+  readonly text: string;
+  /** Whether that's all of it: no part comes from code the check can't read. */
+  readonly complete: boolean;
+};
+
+const UNREAD: Text = { text: '', complete: false };
+
 /**
- * The text a pattern argument holds that the module writes out: a string, a
+ * The most text a join keeps. `const b = a + a; const c = b + b; …` doubles
+ * at each step, past what a string can hold; its escapes are all in the
+ * first copy.
+ */
+const MAX_TEXT = 65_536;
+
+/**
+ * Reads the text an expression holds that the module writes out: a string, a
  * template's literal parts, `String.raw`'s raw text, strings joined with
  * `+`, and a `const` holding one of these. What it can't read counts as no
  * text, so `/\p{L}/u.source + '+'` holds none (the build spells the literal
  * out, which is the fix).
+ *
+ * Each `const` is read once, as `const b = a + a; const c = b + b; …` would
+ * otherwise double the work at each step. One that names itself reads as
+ * nothing there.
  */
-const patternText = (
-  node: ts.Expression,
+const textReader = (
   consts: ReadonlyMap<string, ts.Expression>,
-  followed: ReadonlySet<string> = new Set(),
-): string => {
-  const expression = unwrap(node);
-  if (ts.isStringLiteralLike(expression)) return expression.text;
-  if (ts.isTemplateExpression(expression)) {
-    return [
-      expression.head.text,
-      ...expression.templateSpans.map((span) => span.literal.text),
-    ].join('');
-  }
-  if (
-    ts.isTaggedTemplateExpression(expression) &&
-    ts.isPropertyAccessExpression(expression.tag) &&
-    ts.isIdentifier(expression.tag.expression) &&
-    expression.tag.expression.text === 'String' &&
-    expression.tag.name.text === 'raw'
-  ) {
-    // `String.raw` keeps the backslashes, which its parts' cooked text
-    // drops: the template as written, between its backticks. Any `${…}` in it
-    // is code, which holds no escape the pattern would.
-    return expression.template.getText().slice(1, -1);
-  }
-  if (
-    ts.isBinaryExpression(expression) &&
-    expression.operatorToken.kind === ts.SyntaxKind.PlusToken
-  ) {
-    return (
-      patternText(expression.left, consts, followed) +
-      patternText(expression.right, consts, followed)
-    );
-  }
-  if (ts.isIdentifier(expression) && !followed.has(expression.text)) {
-    const value = consts.get(expression.text);
-    return value
-      ? patternText(value, consts, new Set([...followed, expression.text]))
-      : '';
-  }
-  return '';
+): ((node: ts.Expression) => Text) => {
+  const read = new Map<string, Text>();
+  const reading = new Set<string>();
+  const textOf = (node: ts.Expression): Text => {
+    const expression = unwrap(node);
+    if (ts.isStringLiteralLike(expression)) {
+      return { text: expression.text, complete: true };
+    }
+    if (ts.isTemplateExpression(expression)) {
+      return {
+        text: [
+          expression.head.text,
+          ...expression.templateSpans.map((span) => span.literal.text),
+        ].join(''),
+        complete: false,
+      };
+    }
+    if (
+      ts.isTaggedTemplateExpression(expression) &&
+      ts.isPropertyAccessExpression(expression.tag) &&
+      ts.isIdentifier(expression.tag.expression) &&
+      expression.tag.expression.text === 'String' &&
+      expression.tag.name.text === 'raw'
+    ) {
+      // `String.raw` keeps the backslashes, which its parts' cooked text
+      // drops: the template as written, between its backticks. Any `${…}` in
+      // it is code, which holds no escape the pattern would.
+      return {
+        text: expression.template.getText().slice(1, -1),
+        complete: ts.isNoSubstitutionTemplateLiteral(expression.template),
+      };
+    }
+    if (
+      ts.isBinaryExpression(expression) &&
+      expression.operatorToken.kind === ts.SyntaxKind.PlusToken
+    ) {
+      const left = textOf(expression.left);
+      const right = textOf(expression.right);
+      const room = Math.max(MAX_TEXT - left.text.length, 0);
+      return {
+        text: left.text + right.text.slice(0, room),
+        complete: left.complete && right.complete && right.text.length <= room,
+      };
+    }
+    if (ts.isIdentifier(expression)) {
+      const name = expression.text;
+      const value = consts.get(name);
+      if (!value || reading.has(name)) return UNREAD;
+      let text = read.get(name);
+      if (!text) {
+        reading.add(name);
+        text = textOf(value);
+        reading.delete(name);
+        read.set(name, text);
+      }
+      return text;
+    }
+    return UNREAD;
+  };
+  return textOf;
 };
 
 /**
  * Whether `flags` holds `u` or `v`; `undefined` when the module passes flags
- * the check can't read.
+ * the check can't read all of.
  */
 const unicodeFlags = (
   flags: ts.Expression | undefined,
-  consts: ReadonlyMap<string, ts.Expression>,
+  textOf: (node: ts.Expression) => Text,
 ): boolean | undefined => {
   if (!flags) return false;
-  const expression = unwrap(flags);
-  const readable =
-    ts.isStringLiteralLike(expression) ||
-    (ts.isIdentifier(expression) && consts.has(expression.text));
-  if (!readable) return undefined;
-  return /[uv]/.test(patternText(expression, consts));
+  const { text, complete } = textOf(flags);
+  if (/[uv]/.test(text)) return true;
+  return complete ? false : undefined;
 };
 
 /**
@@ -229,6 +291,7 @@ export const findPropertyEscapePatterns = (
     /\.[cm]?tsx?$/.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.JS,
   );
   const consts = constValues(sourceFile);
+  const textOf = textReader(consts);
   const found = new Map<string, PropertyEscapePattern>();
   const visit = (node: ts.Node): void => {
     if (
@@ -236,9 +299,9 @@ export const findPropertyEscapePatterns = (
       isRegExp(node.expression) &&
       node.arguments?.[0]
     ) {
-      const unicode = unicodeFlags(node.arguments[1], consts);
+      const unicode = unicodeFlags(node.arguments[1], textOf);
       if (unicode !== false) {
-        const text = patternText(node.arguments[0], consts);
+        const text = textOf(node.arguments[0]).text;
         for (const [, escape] of text.matchAll(PROPERTY_ESCAPE)) {
           const flagsKnown = unicode === true;
           const known = found.get(escape!);
@@ -261,9 +324,7 @@ export const findPropertyEscapePatterns = (
   const exported = new Map<string, PropertyEscapePattern>();
   const addExport = (name: string, value: ts.Expression | undefined): void => {
     if (!value) return;
-    for (const [, escape] of patternText(value, consts).matchAll(
-      PROPERTY_ESCAPE,
-    )) {
+    for (const [, escape] of textOf(value).text.matchAll(PROPERTY_ESCAPE)) {
       if (found.has(escape!)) continue;
       exported.set(`${name}\0${escape}`, {
         escape: escape!,

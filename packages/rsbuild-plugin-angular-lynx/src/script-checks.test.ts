@@ -546,3 +546,55 @@ describe('applyScriptChecks, off', () => {
     expect(modifyBundlerChain).not.toHaveBeenCalled();
   });
 });
+
+describe('findPropertyEscapePatterns, as reviewed', () => {
+  it('leaves a name to its nearest binding: a parameter or a destructured name isn’t the module’s const', () => {
+    expect(
+      found(
+        String.raw`export const P = '\\p{L}'; export function safe(P) { return new RegExp(P, 'u'); }`,
+      ),
+    ).toEqual([String.raw`P: \p{L}?`]);
+    expect(
+      found(
+        String.raw`const P = '\\p{L}'; const f = ({ P }) => new RegExp(P, 'u');`,
+      ),
+    ).toEqual([]);
+    expect(
+      found(
+        String.raw`const P = '\\p{L}'; (function () {}); (class {}); const g = ({ a }) => a; new RegExp(P, 'u');`,
+      ),
+    ).toEqual([String.raw`\p{L}`]);
+  });
+
+  it('reads a long chain of consts once each', () => {
+    const chain = Array.from(
+      { length: 40 },
+      (_, i) => `const a${i + 1} = a${i} + a${i};`,
+    ).join(' ');
+    expect(
+      found(
+        String.raw`const a0 = '\\p{L}'; ` + chain + ` new RegExp(a40, 'u');`,
+      ),
+    ).toEqual([String.raw`\p{L}`]);
+  });
+
+  it('is unsure of flags a const holds but can’t read all of', () => {
+    expect(
+      found(String.raw`const FLAGS = getFlags(); new RegExp('\\p{L}', FLAGS);`),
+    ).toEqual([String.raw`\p{L}?`]);
+    expect(found('new RegExp("\\\\p{L}", `g${more}`);')).toEqual([
+      String.raw`\p{L}?`,
+    ]);
+    expect(found('new RegExp("\\\\p{L}", `${more}u`);')).toEqual([
+      String.raw`\p{L}`,
+    ]);
+  });
+
+  it('finds an escape split across strings', () => {
+    expect(
+      found(
+        String.raw`const head = '\\p'; const tail = '{L}'; new RegExp(head + tail, 'u');`,
+      ),
+    ).toEqual([String.raw`\p{L}`]);
+  });
+});

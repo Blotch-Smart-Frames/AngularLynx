@@ -58,7 +58,7 @@ Needs [XElement](/guide/glossary#xelement) in custom native apps (see [Embedding
 
 Plus the [common attributes](/api/elements/view#attributes), such as `id` and `class`.
 
-Write a `boolean` attribute bound, or as written in HTML: bare for `true` and `"false"` for `false`, such as `<textarea readonly></textarea>` or `<textarea bounces="false"></textarea>`.
+Write a `boolean` attribute bound, or as a static attribute, which reads as Angular's `booleanAttribute` reads one: bare or `"true"` for `true`, and `"false"` for `false`, such as `<textarea readonly></textarea>` or `<textarea bounces="false"></textarea>`. That's not HTML's rule, where any value of `disabled`, `"false"` included, disables a field: here `disabled="false"` and `readonly="false"` take the attribute away, as a bound `false` does.
 
 ### Bind the value
 

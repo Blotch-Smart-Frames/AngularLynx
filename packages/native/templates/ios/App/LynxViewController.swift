@@ -164,6 +164,13 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     {
       config.register(notifications)
     }
+    // The device token and pushes behind LynxPushNotifications
+    // (PushModule), by name too: the generator leaves its source out of an
+    // app whose angular.json doesn't set pushNotifications, with the
+    // aps-environment entitlement it needs.
+    if let push = NSClassFromString("AngularLynxPushModule") as? LynxModule.Type {
+      config.register(push)
+    }
     // Sign in with Apple's sheet behind LynxAppleSignIn (AppleSignInModule),
     // by name too: the generator leaves its source out of an app whose
     // angular.json doesn't set signInWithApple, with the entitlement it needs.

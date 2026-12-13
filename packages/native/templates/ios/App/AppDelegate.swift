@@ -46,6 +46,39 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     return true
   }
 
+  // angular-lynx:push-notifications
+  // The device token APNs gave the app, or why it couldn't, once
+  // PushModule has called registerForRemoteNotifications(). iOS hands them
+  // only to the app's delegate. Only an app whose angular.json sets
+  // pushNotifications has these lines and the module.
+  func application(
+    _ application: UIApplication,
+    didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
+  ) {
+    PushCenter.shared.registered(deviceToken)
+  }
+
+  func application(
+    _ application: UIApplication,
+    didFailToRegisterForRemoteNotificationsWithError error: Error
+  ) {
+    PushCenter.shared.failed(error)
+  }
+
+  // A push without an alert (content-available) while the app is in front.
+  // One with an alert comes to NotificationTapCenter instead. Without the
+  // remote-notification background mode, iOS doesn't wake the app for one
+  // in the background.
+  func application(
+    _ application: UIApplication,
+    didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+    fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+  ) {
+    PushCenter.shared.received(userInfo)
+    completionHandler(.newData)
+  }
+  // /angular-lynx:push-notifications
+
   // Lynx leaves it to the host app to report memory pressure. Critical
   // pressure runs a full collection of each LynxView's main-thread
   // JavaScript heap and empties Lynx's text layout cache.

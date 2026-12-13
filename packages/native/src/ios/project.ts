@@ -64,7 +64,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `bluetooth` permission, the store review module only in an app with
  * `storeReview`, the calendar module only in one with `calendar`, the
  * notifications module only in one with `permissions.notifications`, the
- * Sign in with Apple module only in one with `signInWithApple`, the
+ * push module and the code that registers with APNs only in one with
+ * `pushNotifications`, the Sign in with Apple module only in one with `signInWithApple`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
  * only in one with `permissions.nfc`, the audio recorder's module only in one
  * with `permissions.microphone` (which pauses as the app leaves the screen
@@ -237,6 +238,20 @@ export const iosGenerator: PlatformGenerator = {
         app.permissions,
         { writeOnlyMarkers: true },
       );
+    }
+    // Push only for an app that turns it on (`pushNotifications`), with the
+    // entitlement it needs (see IOS_ENTITLEMENTS): the module, AppDelegate's
+    // lines that hand it the device token, and the notifications module's
+    // lines that hand it the pushes (`// angular-lynx:push-notifications`).
+    // App Store Connect warns about an app whose code calls
+    // registerForRemoteNotifications() without aps-environment
+    // (ITMS-90078), so an app without it has none of that code. First, while
+    // the notifications module, which push needs, is still there.
+    if (!app.pushNotifications) {
+      removeTemplateFiles(dir, [IOS_PUSH_SOURCE]);
+      for (const file of IOS_PUSH_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'push-notifications');
+      }
     }
     // Notifications are only for an app that asks for the permission
     // (`permissions.notifications`), as on Android, where it's declared:
@@ -567,6 +582,22 @@ export const IOS_CALENDAR_SOURCE = 'App/CalendarModule.swift';
  * `permissions.notifications` keeps.
  */
 export const IOS_NOTIFICATIONS_SOURCE = 'App/NotificationsModule.swift';
+
+/**
+ * The module behind `LynxPushNotifications`, which only `pushNotifications`
+ * keeps.
+ */
+export const IOS_PUSH_SOURCE = 'App/PushModule.swift';
+
+/**
+ * The files whose lines between `// angular-lynx:push-notifications` markers
+ * hand the push module the device token and the pushes, which only
+ * `pushNotifications` keeps.
+ */
+export const IOS_PUSH_MARKED = [
+  'App/AppDelegate.swift',
+  IOS_NOTIFICATIONS_SOURCE,
+] as const;
 
 /**
  * The module behind `LynxAppleSignIn` and the `<apple-sign-in-button>`
@@ -1120,6 +1151,18 @@ export const IOS_ENTITLEMENTS: readonly {
               (domain) => `applinks:${domain}`,
             ),
           },
+  },
+  {
+    // registerForRemoteNotifications() fails without it ("no valid
+    // aps-environment entitlement string found for application"), behind
+    // LynxPushNotifications.register(). Xcode signs a build exported for
+    // distribution with `production`, from its profile, whatever this says.
+    option: 'pushNotifications',
+    capability: 'Push Notifications',
+    entitlements: (app): Entitlements =>
+      app.pushNotifications
+        ? { 'aps-environment': app.pushNotifications.ios.environment }
+        : {},
   },
   {
     // ASAuthorizationAppleIDProvider's sheet fails without it

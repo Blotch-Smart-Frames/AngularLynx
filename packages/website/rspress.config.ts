@@ -454,6 +454,10 @@ export default defineConfig({
               text: 'LynxNotifications',
               link: '/api/angular-lynx/device/notifications',
             },
+            {
+              text: 'LynxPushNotifications',
+              link: '/api/angular-lynx/device/push-notifications',
+            },
           ],
         },
         {

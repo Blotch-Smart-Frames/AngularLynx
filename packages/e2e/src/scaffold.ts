@@ -180,6 +180,7 @@ export const scaffoldApp = async (
   addMicrophone(appDir);
   addContacts(appDir);
   addNotifications(appDir);
+  addPushNotifications(appDir);
   addLocation(appDir);
   addSavePhotosPermission(appDir);
   addWifi(appDir);
@@ -1871,6 +1872,72 @@ const addNotifications = (appDir: string) => {
       },
     ],
   };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Turns on `pushNotifications` (#930), so the native builds keep the shells'
+ * push module: on iOS the `aps-environment` entitlement and the lines that
+ * hand the module the device token, and on Android Firebase Cloud Messaging,
+ * its service and the values the generator reads from google-services.json.
+ * Only a build shows they still compile, and the Android app starts with
+ * Firebase in it. There's no Firebase project behind it: the file is a
+ * placeholder with the app's package name, so Firebase starts, but makes no
+ * token. compile-features.ts builds the shells without it, as most apps get
+ * them. Needs `permissions.notifications`, which addNotifications() sets.
+ */
+const addPushNotifications = (appDir: string) => {
+  step('Layer 2: turn on push notifications, so the native builds keep them');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const [projectName, project] = Object.entries(workspace.projects)[0] ?? [];
+  const options = project?.architect?.['build']?.options;
+  check(
+    projectName !== undefined && options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addPushNotifications() in packages/e2e/src/scaffold.ts.",
+  );
+  options['pushNotifications'] = {
+    android: { googleServicesFile: 'google-services.json' },
+  };
+  // The app's id, which the file's client has to name: angular.json's, or
+  // the one the native builder makes from the project's name
+  // (resolveAppOptions in packages/native/src/options.ts).
+  const segment = projectName.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const appId =
+    (options['appId'] as string | undefined) ??
+    `com.example.${/^[a-z]/.test(segment) ? segment : `app${segment}`}`;
+  writeFileSync(
+    path.join(appDir, 'google-services.json'),
+    `${JSON.stringify(
+      {
+        project_info: {
+          project_number: '123456789012',
+          project_id: 'angular-lynx-e2e-placeholder',
+        },
+        client: [
+          {
+            client_info: {
+              mobilesdk_app_id: '1:123456789012:android:0123456789abcdef',
+              android_client_info: { package_name: appId },
+            },
+            oauth_client: [],
+            api_key: [
+              { current_key: 'AIzaSyE2EPlaceholderPlaceholderPlace00' },
+            ],
+            services: {},
+          },
+        ],
+        configuration_version: '1',
+      },
+      null,
+      2,
+    )}\n`,
+  );
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 

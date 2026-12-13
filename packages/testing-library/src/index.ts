@@ -127,6 +127,8 @@ export type {
   FakeNotificationPermission,
   FakePendingNotification,
 } from './notifications.js';
+export { receivePush, setPushToken, tapPush } from './push-notifications.js';
+export type { FakePush } from './push-notifications.js';
 export {
   addContact,
   answerContactPicker,

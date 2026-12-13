@@ -48,6 +48,7 @@ In this table, `permissions.camera` means a `camera` key in `permissions`, with 
 | [Step history from Health Connect](/api/angular-lynx/hardware/motion#stepsbetween) (`LynxMotion.stepsBetween()`)                              | `permissions.stepHistory`, `"motion": true`, `permissions.motion`                              | No               | Android          |
 | [NFC tags](/api/angular-lynx/hardware/nfc#turn-it-on) (`LynxNfc`)                                                                             | `permissions.nfc`                                                                              | Yes              | iOS, Android     |
 | [Notifications](/api/angular-lynx/device/notifications#turn-it-on) (`LynxNotifications`), with Android's channels and icon in `notifications` | `permissions.notifications`                                                                    | No               | iOS, Android     |
+| [Push notifications](/api/angular-lynx/device/push-notifications#turn-it-on) (`LynxPushNotifications`), with APNs and Firebase                | `"pushNotifications": true`, `permissions.notifications`                                       | Yes              | iOS, Android     |
 | [Save to the photo library](/api/angular-lynx/media/photo-library#turn-it-on) (`LynxPhotoLibrary`)                                            | `permissions.savePhotos`                                                                       | No               | iOS, Android     |
 | [Share target](/api/angular-lynx/sharing/share-target#turn-it-on) (`LynxShareTarget`)                                                         | `"shareTarget": { "mimeTypes": [...] }`                                                        | Yes              | iOS, Android     |
 | [Sign in with Apple](/api/angular-lynx/accounts/apple-sign-in#turn-it-on) (`LynxAppleSignIn`)                                                 | `"signInWithApple": true`                                                                      | Yes              | iOS              |
@@ -62,6 +63,7 @@ In this table, `permissions.camera` means a `camera` key in `permissions`, with 
 - **Two `permissions` keys turn on no feature:** `photos` and `localNetwork` only declare a permission. See [Permissions](/guide/native-apps/permissions#every-key).
 - **A tracking app lists the domains it tracks with** in `trackingDomains`, beside `permissions.tracking`, so the iOS app's privacy manifest declares them. See [`LynxTracking`](/api/angular-lynx/accounts/tracking#turn-it-on).
 - **Sign in with Apple on Android** uses Apple's [web flow](/guide/web-sign-in) instead.
+- **Push notifications need a service of each platform's too:** an APNs key and a Firebase project. See [Set up iOS](/api/angular-lynx/device/push-notifications#set-up-ios).
 - **`<canvas>` and WebGL follow your code,** with no setting. The build leaves them out of an app that never draws. See [What the build includes](/guide/canvas/#what-the-build-includes).
 
 ## Links and shortcuts
@@ -86,7 +88,7 @@ These options let other apps, websites and Siri reach your app, or add your own 
 The build leaves the feature's native code out of both apps. Your code still compiles and runs, but the API can't reach the phone:
 
 - **Most calls reject with `unavailable`,** such as `LynxCalendar.addEvent()` and `LynxBarcodeScanner.scan()`.
-- **`LynxNfc` and `LynxAppleSignIn` reject with `unsupported`.**
+- **`LynxNfc` and `LynxAppleSignIn` reject with `unsupported`.** `LynxPushNotifications.register()` rejects with `unavailable`.
 - **Status signals read `unsupported`:** `state()` for Bluetooth and geolocation, `permission()` for contacts, the calendar and notifications, `addPermission()` for the photo library and `status()` for tracking.
 - **Availability checks find nothing.** `LynxBiometrics.availability()` reports `none`, and `LynxMotion.availability()` lists no sensors.
 - **Some do nothing.** `LynxStoreReview.request()` resolves without showing anything, and `LynxShareTarget` never receives a share.
@@ -94,7 +96,7 @@ The build leaves the feature's native code out of both apps. Your code still com
 - **`backgroundRecording` leaves out only what it adds.** With `permissions.microphone` alone, `LynxAudioRecorder` records while the app is on the screen, and pauses when it leaves.
 - **`backgroundLocation` and `permissions.locationAlways` leave out only what they add.** With `permissions.location` alone, `LynxGeolocation` finds the phone while the app is in use; a background watch, `requestPermission({ always: true })` and `watchRegion()` reject with `unavailable`.
 
-Some features bring a library too, which stays out with them. The barcode scanner brings Google Play services' code scanner, `storeReview` Google Play's review library, and `tracking` Google Play's advertising ID library.
+Some features bring a library too, which stays out with them. The barcode scanner brings Google Play services' code scanner, `storeReview` Google Play's review library, `tracking` Google Play's advertising ID library, and `pushNotifications` Firebase Cloud Messaging.
 
 Leaving code out is on purpose. App Store Connect flags an app whose code uses the camera, the location or Bluetooth without saying why. See [Permissions](/guide/native-apps/permissions#where-ios-shows-it).
 
@@ -105,6 +107,7 @@ Some features need an [**entitlement**](/guide/glossary#entitlement): a capabili
 | Option                    | Capability              |
 | ------------------------- | ----------------------- |
 | `permissions.nfc`         | NFC Tag Reading         |
+| `pushNotifications`       | Push Notifications      |
 | `signInWithApple`         | Sign in with Apple      |
 | `shareTarget`             | App Groups              |
 | `wifi.join`               | Hotspot Configuration   |

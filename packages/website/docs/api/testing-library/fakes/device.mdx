@@ -184,6 +184,46 @@ function badgeCount(): number;
 
 The number the app last put on its icon with `setBadgeCount()`. 0 for none.
 
+## Push notifications
+
+The fake behind [`LynxPushNotifications`](/api/angular-lynx/device/push-notifications). `register()` asks for the notifications permission as on a phone, so [`setNotificationPermission()`](#setnotificationpermission) steers it too. Each test starts unregistered, with no push waiting.
+
+### `setPushToken()`
+
+```typescript
+function setPushToken(token: string | null): void;
+```
+
+Sets the token `register()` resolves with: `'fake-push-token'` as each test starts. `null` makes `register()` reject with `failed`, as it does while the phone is offline. Set while the app is registered, it's a new token the platform gave by itself, and [`token`](/api/angular-lynx/device/push-notifications#lynxpushnotificationstoken) follows it.
+
+### `receivePush()`
+
+```typescript
+function receivePush(push: FakePush): void;
+```
+
+Sends `push` to the running app, as your server would. [`messages`](/api/angular-lynx/device/push-notifications#lynxpushnotificationsmessages) emits it, with the `route` in its `data` apart. It arrives whether or not the app registered. Wait for what it changes with `findByText()`:
+
+```typescript
+receivePush({ title: 'Ana', body: 'Lunch today?', data: { chatId: '7' } });
+expect(await screen.findByText('Lunch today?')).toBeInTheDocument();
+```
+
+### `tapPush()`
+
+```typescript
+function tapPush(push: FakePush): void;
+```
+
+Taps `push`, as the person does in the shade. With a `route` in its `data`, the router goes there, and [`taps`](/api/angular-lynx/device/push-notifications#lynxpushnotificationstaps) emits it once the navigation has finished. Like [`tapNotification()`](#tapnotification), a tap before `render()` waits for the app.
+
+```typescript
+await render(App, { providers: [provideRouter(routes)] });
+tapPush({ title: 'Ana', data: { route: '/chats/7' } });
+
+expect(await screen.findByText('Chat with Ana')).toBeInTheDocument();
+```
+
 ## Types
 
 | Type                         | Description                                                                                                      |
@@ -191,6 +231,7 @@ The number the app last put on its icon with `setBadgeCount()`. 0 for none.
 | `AppState`                   | What `setAppState()` takes: `'active'`, `'inactive'` or `'background'`                                           |
 | `FakeNotificationPermission` | What `setNotificationPermission()` takes                                                                         |
 | `FakePendingNotification`    | What `pendingNotifications()` lists: a notification's `id`, `title`, `body`, `at`, `channel`, `route` and `data` |
+| `FakePush`                   | What `receivePush()` and `tapPush()` take: a push's `id` (made up when left out), `title`, `body` and `data`     |
 
 ## Related
 

@@ -83,6 +83,21 @@ export type NativeAppOptions = {
    */
   readonly notifications?: NotificationsOptions;
   /**
+   * Whether the app receives push notifications with the runtime's
+   * `LynxPushNotifications`: Apple's Push Notification service (APNs) on iOS,
+   * and Firebase Cloud Messaging (FCM) on Android. `true`, or an object
+   * that sets each platform (see {@link PushNotificationsOptions}). Needs
+   * `permissions.notifications`, whose prompt it asks with and whose taps
+   * it routes.
+   *
+   * Off by default, which leaves the push module, the `aps-environment`
+   * entitlement and Firebase out of both apps. That matters on iOS: App
+   * Store Connect warns about an app whose code registers for remote
+   * notifications without the entitlement (ITMS-90078), and a free Personal
+   * Team can't sign it.
+   */
+  readonly pushNotifications?: boolean | PushNotificationsOptions;
+  /**
    * Whether the app offers Sign in with Apple's native sheet with the
    * runtime's `LynxAppleSignIn` (`ASAuthorizationAppleIDProvider`). iOS only:
    * Android has no native sheet, and signs in with Apple's web flow through
@@ -599,6 +614,46 @@ export type ShareTargetOptions = {
   readonly mimeTypes: readonly string[];
 };
 
+/**
+ * APNs' environment, which iOS's `aps-environment` entitlement names: the
+ * sandbox for apps signed for development, and production for the App Store,
+ * TestFlight and ad hoc builds. Xcode writes `production` into an archive it
+ * exports for distribution whatever the file says, so `development` suits
+ * both.
+ */
+export type ApnsEnvironment = 'development' | 'production';
+
+/** angular.json's `pushNotifications` as an object. */
+export type PushNotificationsOptions = {
+  readonly ios?: {
+    /** Defaults to `development`. */
+    readonly environment?: ApnsEnvironment;
+  };
+  readonly android?: {
+    /**
+     * The `google-services.json` the Firebase console gives for the app's
+     * Android package, relative to the project root. Defaults to
+     * `google-services.json` at the root. Only Android builds read it, so an
+     * app built for iOS alone needs none.
+     */
+    readonly googleServicesFile?: string;
+  };
+};
+
+/** {@link PushNotificationsOptions}, checked, with its defaults. */
+export type ResolvedPushNotifications = {
+  readonly ios: { readonly environment: ApnsEnvironment };
+  readonly android: { readonly googleServicesFile: string };
+};
+
+/** Where Android looks for Firebase's file when angular.json names none. */
+export const DEFAULT_GOOGLE_SERVICES_FILE = 'google-services.json';
+
+const APNS_ENVIRONMENTS: readonly ApnsEnvironment[] = [
+  'development',
+  'production',
+];
+
 /** {@link ShareTargetOptions}, checked, with each type in lowercase once. */
 export type ResolvedShareTarget = {
   readonly mimeTypes: readonly string[];
@@ -707,6 +762,11 @@ export type ResolvedApp = {
    * `permissions.notifications`, which has no notifications module.
    */
   readonly notifications: ResolvedNotifications | undefined;
+  /**
+   * {@link NativeAppOptions.pushNotifications}, or undefined when it's off,
+   * which leaves the push module out of both apps.
+   */
+  readonly pushNotifications: ResolvedPushNotifications | undefined;
   readonly signInWithApple: boolean;
   /** {@link NativeAppOptions.shareTarget}, or undefined when it's off. */
   readonly shareTarget: ResolvedShareTarget | undefined;
@@ -1018,6 +1078,12 @@ export const resolveAppOptions = (
     options.notifications,
     permissions,
   );
+  // Read from the options as given: compact() drops an empty object, which
+  // turns push on with its defaults.
+  const pushNotifications = resolvePushNotifications(
+    rawOptions.pushNotifications,
+    permissions,
+  );
   const preciseLocation = resolvePreciseLocation(
     rawPreciseLocation,
     permissions,
@@ -1190,6 +1256,7 @@ export const resolveAppOptions = (
     storeReview,
     calendar,
     notifications,
+    pushNotifications,
     signInWithApple,
     shareTarget: resolveShareTarget(options.shareTarget),
     wifi,
@@ -1427,6 +1494,86 @@ const resolveNotifications = (
   return {
     ...(androidIcon !== undefined && { androidIcon: androidIcon as string }),
     channels: resolved.length > 0 ? resolved : [DEFAULT_NOTIFICATION_CHANNEL],
+  };
+};
+
+const PUSH_EXAMPLE =
+  '{ "ios": { "environment": "production" }, "android": { "googleServicesFile": "google-services.json" } }';
+
+/**
+ * Checks `pushNotifications`: off for `false` or nothing, on with the
+ * defaults for `true`, and on with what it sets for an object. It needs
+ * `permissions.notifications`: a push shows as a notification, which the
+ * person has to allow, and its tap goes through the notifications module.
+ * Whether the Firebase file is there is checked when the Android project is
+ * generated, which has the project root to find it in, and only then, so an
+ * app built for iOS alone needs none.
+ */
+const resolvePushNotifications = (
+  value: unknown,
+  permissions: Partial<Record<Permission, string>>,
+): ResolvedPushNotifications | undefined => {
+  if (value === undefined || value === false) return undefined;
+  if (
+    value !== true &&
+    (typeof value !== 'object' || value === null || Array.isArray(value))
+  ) {
+    throw new NativeConfigError(
+      `pushNotifications ${JSON.stringify(value)} is not valid. Use true, false, or an object, e.g. ${PUSH_EXAMPLE}.`,
+    );
+  }
+  const settings = (value === true ? {} : value) as Record<string, unknown>;
+  for (const key of Object.keys(settings)) {
+    if (key !== 'ios' && key !== 'android') {
+      throw new NativeConfigError(
+        `Unknown pushNotifications option "${key}". Supported: ios, android.`,
+      );
+    }
+  }
+  const platform = (name: 'ios' | 'android', keys: readonly string[]) => {
+    const entry = settings[name] ?? {};
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      throw new NativeConfigError(
+        `pushNotifications.${name} ${JSON.stringify(entry)} is not valid. Use an object, e.g. ${PUSH_EXAMPLE}.`,
+      );
+    }
+    for (const key of Object.keys(entry)) {
+      if (!keys.includes(key)) {
+        throw new NativeConfigError(
+          `Unknown pushNotifications.${name} option "${key}". Supported: ${keys.join(', ')}.`,
+        );
+      }
+    }
+    return entry as Record<string, unknown>;
+  };
+  // Angular CLI fills each property the schema declares as undefined, so
+  // an unset one reads as its default.
+  const { environment = 'development' } = platform('ios', ['environment']);
+  if (!APNS_ENVIRONMENTS.includes(environment as ApnsEnvironment)) {
+    throw new NativeConfigError(
+      `pushNotifications.ios.environment "${String(environment)}" is not valid. Use ${APNS_ENVIRONMENTS.join(' or ')}.`,
+    );
+  }
+  const { googleServicesFile = DEFAULT_GOOGLE_SERVICES_FILE } = platform(
+    'android',
+    ['googleServicesFile'],
+  );
+  if (
+    typeof googleServicesFile !== 'string' ||
+    !googleServicesFile.toLowerCase().endsWith('.json')
+  ) {
+    throw new NativeConfigError(
+      `pushNotifications.android.googleServicesFile "${String(googleServicesFile)}" is not a JSON file. Give the path of the google-services.json the Firebase console gives for the app, relative to the project root.`,
+    );
+  }
+  if (!permissions.notifications) {
+    throw new NativeConfigError(
+      'pushNotifications needs permissions.notifications too: a push shows as a notification, which LynxPushNotifications asks the person to allow, and its tap goes through LynxNotifications\' module. Add it, e.g. "permissions": { "notifications": "Tells you when a message arrives" }.',
+    );
+  }
+  return {
+    ios: { environment: environment as ApnsEnvironment },
+    android: { googleServicesFile },
   };
 };
 

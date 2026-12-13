@@ -40,7 +40,10 @@ import {
  * `permissions.notifications`, `permissions.location` and
  * `permissions.stepHistory` (and `no-canvas` without `motion` and
  * `permissions.motion`), which the E2E app sets and most apps don't (#931,
- * #926, #920, #935, #921, #922, #925, #929, #916, #973), and without `signInWithApple`, which leaves the iOS shell's
+ * #926, #920, #935, #921, #922, #925, #929, #916, #973), and without
+ * `pushNotifications`, which leaves the push module out of both shells, with
+ * iOS's aps-environment entitlement and Android's Firebase (#930), and
+ * without `signInWithApple`, which leaves the iOS shell's
  * Sign in with Apple module and its entitlement out (#932), and without
  * `shareTarget`, which leaves the share target module out of both shells,
  * with the iOS Share Extension and its App Group (#936), and without
@@ -300,6 +303,18 @@ const NOTIFICATIONS_PROBES: Record<Platform, string> = {
 };
 
 /**
+ * The push module, which the variants build without, as most apps are: the
+ * E2E app sets angular.json's `pushNotifications` (issue #930). With it go
+ * iOS's aps-environment entitlement, whose absence beside code that
+ * registers for remote notifications App Store Connect warns about
+ * (ITMS-90078), and Android's Firebase library.
+ */
+const PUSH_PROBES: Record<Platform, string> = {
+  ios: 'App/PushModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/PushModule.kt',
+};
+
+/**
  * The audio recorder's module, which the variants build without, as most
  * apps are: the E2E app sets angular.json's `permissions.microphone` (issue
  * #922).
@@ -514,6 +529,8 @@ export const compileFeatureVariants = async ({
             // Its channels need permissions.notifications, which the
             // variants leave out; compact() drops the undefined.
             notifications: undefined,
+            // As do pushes.
+            pushNotifications: false,
             permissions: Object.fromEntries(
               Object.entries(appPermissions).filter(
                 ([permission]) =>
@@ -674,6 +691,30 @@ export const compileFeatureVariants = async ({
         if (existsSync(path.join(projectDir, NOTIFICATIONS_PROBES[platform]))) {
           failures.push(
             `${name}: the generated project still has ${NOTIFICATIONS_PROBES[platform]}, though the variant builds without permissions.notifications.`,
+          );
+        }
+        // The module, and on iOS any code that registers with APNs and the
+        // entitlement, and on Android Firebase's library.
+        const pushLeft =
+          existsSync(path.join(projectDir, PUSH_PROBES[platform])) ||
+          (platform === 'ios'
+            ? (existsSync(entitlements) &&
+                readFileSync(entitlements, 'utf8').includes(
+                  'aps-environment',
+                )) ||
+              /registerForRemoteNotifications/i.test(
+                readFileSync(
+                  path.join(projectDir, 'App/AppDelegate.swift'),
+                  'utf8',
+                ),
+              )
+            : readFileSync(
+                path.join(projectDir, 'app/build.gradle.kts'),
+                'utf8',
+              ).includes('firebase-messaging'));
+        if (pushLeft) {
+          failures.push(
+            `${name}: the generated project still has ${PUSH_PROBES[platform]}, its entitlement or Firebase, though the variant builds without pushNotifications.`,
           );
         }
         const wifiModule = path.join(projectDir, WIFI_PROBES[platform]);

@@ -163,8 +163,18 @@ final class GoogleSignInModule: NSObject, LynxModule {
 // up first, sends the person back to the app with a link on the iOS client's
 // scheme, and only GIDSignIn can resume the sign-in from it. The scene
 // delegate hands it each link before LynxLinking (AppDelegate.swift).
+// Only a link on that scheme is Google's: GIDSignIn checks a link's path,
+// not its scheme, so it would also take one of the app's own links with
+// Device Policy's path, which belongs to LynxLinking.
 extension GoogleSignInModule: AngularLynxURLHandler {
   static func handleOpenURL(_ url: URL) -> Bool {
-    GIDSignIn.sharedInstance.handle(url)
+    guard let scheme = url.scheme?.lowercased(), scheme == googleScheme else { return false }
+    return GIDSignIn.sharedInstance.handle(url)
   }
+
+  /// The iOS client's reversed ID (`com.googleusercontent.apps.<id>`), the
+  /// scheme Google returns to the app on, from Info.plist's `GIDClientID`.
+  private static let googleScheme: String? =
+    (Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String)
+    .map { $0.split(separator: ".").reversed().joined(separator: ".").lowercased() }
 }

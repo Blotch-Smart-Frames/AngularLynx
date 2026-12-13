@@ -77,6 +77,10 @@ import {
   template: `
     @if (pro()) {
       <text>You have Pro</text>
+    } @else if (product.error()) {
+      <view (click)="product.reload()">
+        <text>Couldn't load the price. Tap to try again</text>
+      </view>
     } @else if (product.value(); as product) {
       <view (click)="subscribe()">
         <text>Pro for {{ product.displayPrice }} a month</text>
@@ -119,6 +123,8 @@ export class Paywall {
 ```
 
 **Unlock features from `entitlements()`,** not from what `purchase()` resolved with. It lists what the person owns now, so the feature goes when a subscription lapses or a purchase is refunded, and comes back on a new phone.
+
+**Check `error()` before `value()`.** `products()` rejects when the store can't be reached, and a resource's `value()` throws while it's in error.
 
 **Show the store's `displayPrice`,** which is in the person's currency, with its tax, as the store's sheet shows it.
 

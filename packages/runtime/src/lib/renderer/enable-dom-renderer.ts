@@ -72,7 +72,10 @@ const KEY_EVENTS_PLUGIN: StaticProvider = {
  *   adds the two to the next bootstrap's providers, ahead of the app's
  *   (LYNX_ON_DEMAND_APP_PROVIDERS). Where it runs after the app bootstraps,
  *   in a module a lazy route loads, the token's root default lists the two,
- *   so injecting it doesn't throw there either.
+ *   so injecting it doesn't throw there either. An app that provides
+ *   plugins at its root by a name the build can't see, and names the token
+ *   only in a lazy route, calls this itself before it bootstraps: providers
+ *   can't join an injector after it's made.
  * - `EventManager` has those plugins. Lynx's renderer listens without it, so
  *   only code that injects it uses it.
  * - `ɵSharedStylesHost` is made as Angular makes it.

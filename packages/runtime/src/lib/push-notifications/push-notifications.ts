@@ -162,6 +162,12 @@ export class LynxPushNotifications {
    * one left.
    */
   #last: Promise<unknown> = Promise.resolve();
+  /**
+   * How many times `unregister()` has cleared the token. A take that began
+   * before the latest one may answer after it, with the token from before:
+   * its token is left out (#handle).
+   */
+  #unregistered = 0;
 
   /**
    * The pushes the person taps, as Angular's `SwPush.notificationClicks`
@@ -243,6 +249,7 @@ export class LynxPushNotifications {
    */
   async #take(): Promise<void> {
     if (this.#destroyed) return;
+    const unregistered = this.#unregistered;
     let answer: Answer | typeof NO_MODULE;
     try {
       answer = await callShellModule(PUSH_MODULE, 'take', []);
@@ -250,11 +257,20 @@ export class LynxPushNotifications {
       return;
     }
     if (answer === NO_MODULE || this.#destroyed) return;
-    this.#handle(answer);
+    this.#handle(answer, unregistered);
   }
 
-  #handle(answer: Answer): void {
-    if (typeof answer.token === 'string' && answer.token) {
+  /**
+   * Hands over the pushes `answer` has, and keeps its token, unless
+   * `unregister()` has cleared the token since the take it answers began
+   * (`unregistered`, what #unregistered was then).
+   */
+  #handle(answer: Answer, unregistered: number): void {
+    if (
+      typeof answer.token === 'string' &&
+      answer.token &&
+      unregistered === this.#unregistered
+    ) {
       this.#token.set(answer.token);
     }
     const messages = Array.isArray(answer.messages)
@@ -303,7 +319,8 @@ export class LynxPushNotifications {
       if (waiting === NO_MODULE) {
         throw new NotificationsError('unavailable', MESSAGES.unavailable);
       }
-      this.#handle(waiting);
+      // Run in order with unregister(), so none can come between.
+      this.#handle(waiting, this.#unregistered);
       const permission = await this.#notifications.requestPermission();
       if (permission === 'unsupported') {
         throw new NotificationsError('unavailable', MESSAGES.unavailable);
@@ -341,6 +358,7 @@ export class LynxPushNotifications {
       if (answer === NO_MODULE) {
         throw new NotificationsError('unavailable', MESSAGES.unavailable);
       }
+      this.#unregistered++;
       this.#token.set(undefined);
     });
   }

@@ -269,6 +269,37 @@ describe('LynxPushNotifications.unregister', () => {
     expect(push.token()).toBeUndefined();
   });
 
+  it("doesn't take back the token from a take that began before it and answers after", async () => {
+    let answerTake!: () => void;
+    stubHost({
+      push: {
+        register: method('push', 'register'),
+        unregister: method('push', 'unregister'),
+        // The take the event starts answers late, with the token as it was
+        // before the unregister, as Android's may: its callback can reach
+        // JavaScript after unregister's.
+        take: (done: Callback) => {
+          answerTake = () => done({ messages: [], token: 'f00d' });
+        },
+      },
+    });
+    const push = create();
+    await settle();
+    answerTake();
+    await settle();
+    const registered = push.register();
+    await settle();
+    answerTake();
+    expect(await registered).toBe('f00d');
+
+    listeners['angularLynxPush']!();
+    await settle();
+    await push.unregister();
+    answerTake();
+    await settle();
+    expect(push.token()).toBeUndefined();
+  });
+
   it("rejects with unavailable without the module, and with the shell's failure", async () => {
     stubHost({ push: null });
     expect((await rejection(create().unregister())).code).toBe('unavailable');

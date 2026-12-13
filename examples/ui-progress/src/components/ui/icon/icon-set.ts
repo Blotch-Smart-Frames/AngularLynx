@@ -30,6 +30,13 @@
 // as <line>). Replace it with a filled circle of radius = stroke-width/2, which
 // routes through the dedicated DrawCircle primitive and always paints:
 // <path d="M12 8h.01"/> becomes <circle cx="12" cy="8" r="1" fill="currentColor" stroke="none"/>.
+//
+// Nor does it paint a short stroke on its own, such as a cog's tooth: Lucide's
+// user-cog draws each tooth one unit long, which a browser paints and the
+// device leaves out, so the cog shows as a bare ring. A stroke that stands
+// alone is drawn at least as long as the set's test asks, which is the
+// shortest seen to paint on device: user-cog's teeth keep Lucide's angles and
+// reach further out.
 
 export const checkIcon = {
   name: 'check' as const,
@@ -511,7 +518,7 @@ export const userXIcon = {
 };
 export const userCogIcon = {
   name: 'user-cog' as const,
-  body: '<path d="M10 15H6a4 4 0 0 0-4 4v2"/><path d="m14.305 16.53.923-.382"/><path d="m15.228 13.852-.923-.383"/><path d="m16.852 12.228-.383-.923"/><path d="m16.852 17.772-.383.924"/><path d="m19.148 12.228.383-.923"/><path d="m19.53 18.696-.382-.924"/><path d="m20.772 13.852.924-.383"/><path d="m20.772 16.148.924.383"/><circle cx="18" cy="15" r="3"/><circle cx="9" cy="7" r="4"/>',
+  body: '<path d="M10 15H6a4 4 0 0 0-4 4v2"/><path d="M15.228 16.148L13.842 16.722"/><path d="M15.228 13.852L13.842 13.277"/><path d="M16.852 12.228L16.277 10.842"/><path d="M16.852 17.772L16.278 19.158"/><path d="M19.148 12.228L19.723 10.842"/><path d="M19.147 17.772L19.721 19.158"/><path d="M20.772 13.852L22.158 13.278"/><path d="M20.772 16.148L22.158 16.722"/><circle cx="18" cy="15" r="3"/><circle cx="9" cy="7" r="4"/>',
 };
 export const thumbsUpIcon = {
   name: 'thumbs-up' as const,

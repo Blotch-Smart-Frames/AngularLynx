@@ -446,6 +446,55 @@ describe('provideAllIcons', () => {
   });
 });
 
+/**
+ * The shortest stroke standing on its own that the device was seen to paint,
+ * in the set's 24-unit view box. One unit was left out on iOS, though a
+ * browser painted it.
+ */
+const SHORTEST_PAINTED_STROKE = 1.5;
+
+/**
+ * The length of a path that is one run of straight segments, however it's
+ * written: absolute or relative, with explicit commands or the pairs that
+ * follow a moveto. Undefined for a path with curves, arcs, a close or a second
+ * moveto, which the device paints by its other parts.
+ */
+const straightLength = (d: string): number | undefined => {
+  if (/[^MmLlHhVv\d\s,.-]/.test(d)) return undefined;
+  const commands = [...d.matchAll(/([MmLlHhVv])([^MmLlHhVv]*)/g)];
+  const moves = commands.filter(([, command]) => /[Mm]/.test(command ?? ''));
+  if (moves.length !== 1 || commands[0] !== moves[0]) return undefined;
+  let x = 0;
+  let y = 0;
+  let length = 0;
+  for (const [, command = '', args = ''] of commands) {
+    const numbers = (args.match(/-?(?:\d+\.?\d*|\.\d+)/g) ?? []).map(Number);
+    const relative = command === command.toLowerCase();
+    const kind = command.toUpperCase();
+    const step = kind === 'H' || kind === 'V' ? 1 : 2;
+    for (let i = 0; i < numbers.length; i += step) {
+      const a = numbers[i] ?? 0;
+      const b = numbers[i + 1] ?? 0;
+      const toX = kind === 'V' ? x : relative ? x + a : a;
+      const toY =
+        kind === 'H'
+          ? y
+          : kind === 'V'
+            ? relative
+              ? y + a
+              : a
+            : relative
+              ? y + b
+              : b;
+      // A moveto's first pair only moves; the pairs after it are linetos.
+      if (kind !== 'M' || i > 0) length += Math.hypot(toX - x, toY - y);
+      x = toX;
+      y = toY;
+    }
+  }
+  return length;
+};
+
 describe('the icon set', () => {
   const icons = Object.entries(iconSet);
 
@@ -463,18 +512,18 @@ describe('the icon set', () => {
     for (const [, icon] of icons) expect(icon.body).not.toContain('<line');
   });
 
-  // Nor does it paint a round cap on a path too short to see, which is how
-  // a dot is often drawn (see icon-set.ts): a dot is a filled <circle>.
-  it('draws no dot as a path too short to see', () => {
-    const segment =
-      /<path d="M\s*([\d.]+)[ ,]([\d.]+)\s*(?:L\s*([\d.]+)[ ,]([\d.]+)|([hv])\s*(-?[\d.]+))\s*"/g;
+  // Nor does it paint a stroke too short on its own (see icon-set.ts): a dot
+  // drawn as a zero-length path, which Lucide relies on a round cap for, or a
+  // cog's tooth. A dot is a filled <circle>, and a stroke that stands alone is
+  // at least as long as the shortest the device was seen to paint.
+  it('draws no stroke too short for the device to paint', () => {
     for (const [, icon] of icons) {
-      for (const [, x1, y1, x2, y2, , delta] of icon.body.matchAll(segment)) {
-        const length =
-          delta === undefined
-            ? Math.hypot(Number(x2) - Number(x1), Number(y2) - Number(y1))
-            : Math.abs(Number(delta));
-        expect(length, icon.name).toBeGreaterThanOrEqual(1);
+      for (const [, path] of icon.body.matchAll(/<path d="([^"]+)"/g)) {
+        const length = straightLength(path);
+        if (length === undefined) continue;
+        expect(length, `${icon.name}: ${path}`).toBeGreaterThanOrEqual(
+          SHORTEST_PAINTED_STROKE,
+        );
       }
     }
   });

@@ -381,10 +381,13 @@ export class LynxPurchases {
   /** Whether a `purchase()` is open, which the store shows one at a time. */
   #purchasing = false;
   /**
-   * How many reads of the entitlements have started, so one that answers
-   * after a later one leaves the later one's.
+   * How many reads of the entitlements have started, numbering each, and
+   * the number of the one {@link entitlements} holds. A read that answers
+   * after a later one was kept leaves the later one's; a later read that
+   * failed doesn't stop an earlier one from being kept.
    */
   #reads = 0;
+  #kept = 0;
 
   /**
    * What the person owns now: the one-time products they bought and haven't
@@ -438,7 +441,7 @@ export class LynxPurchases {
 
   /**
    * Asks the shell what the person owns, and keeps it unless a later read
-   * has answered first. A read that fails leaves what the app knows.
+   * has been kept first. A read that fails leaves what the app knows.
    */
   async #read(): Promise<void> {
     if (this.#destroyed) return;
@@ -449,9 +452,10 @@ export class LynxPurchases {
     } catch {
       return;
     }
-    if (answer === NO_MODULE || this.#destroyed || read !== this.#reads) {
+    if (answer === NO_MODULE || this.#destroyed || read < this.#kept) {
       return;
     }
+    this.#kept = read;
     this.#entitlements.set(toPurchases(answer.purchases));
   }
 
@@ -578,7 +582,8 @@ export class LynxPurchases {
    */
   async restore(): Promise<void> {
     const answer = await call('restore', []);
-    this.#reads++;
+    // Newer than any read still waiting, which started before this answer.
+    this.#kept = ++this.#reads;
     this.#entitlements.set(toPurchases(answer.purchases));
   }
 }

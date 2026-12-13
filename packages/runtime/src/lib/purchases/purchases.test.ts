@@ -207,6 +207,24 @@ describe('LynxPurchases', () => {
       expect(store.entitlements().map((p) => p.id)).toEqual(['later']);
     });
 
+    it('keeps an earlier read when a later one fails', async () => {
+      const waiting: Callback[] = [];
+      stubHost({
+        module: {
+          entitlements: (done: Callback) => waiting.push(done),
+        },
+      });
+      const store = await create();
+      listeners['angularLynxPurchases']!();
+      await settle();
+      expect(waiting).toHaveLength(2);
+      waiting[1]!({ error: 'network', message: 'Offline.' });
+      await settle();
+      waiting[0]!({ purchases: [nativePurchase({ id: 'earlier' })] });
+      await settle();
+      expect(store.entitlements().map((p) => p.id)).toEqual(['earlier']);
+    });
+
     it('keeps what it knows when a read fails', async () => {
       answers['entitlements'] = { purchases: [nativePurchase()] };
       const store = await create();

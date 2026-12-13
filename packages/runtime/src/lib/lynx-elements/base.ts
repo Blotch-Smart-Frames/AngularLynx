@@ -130,6 +130,14 @@ const INPUT_TRANSFORMS: ReadonlyMap<string, (value: never) => unknown> =
     ['item-key', itemKeyInput],
     ['scroll-event-throttle', numberInput],
     ['android-incognito', booleanInput],
+    // The fields' keyboard settings (see input.ts's KEYBOARD_SWITCH_INPUTS).
+    // Not `readonly` and `disabled`, which other elements' HTML tags take
+    // too (see FIELD_SWITCH_INPUTS there), nor `<textarea>`'s `bounces` and
+    // `enable-scroll-bar`, which other elements take as written.
+    ['show-soft-input-on-focus', booleanInput],
+    ['ios-auto-correct', booleanInput],
+    ['ios-spell-check', booleanInput],
+    ['android-fullscreen-mode', booleanInput],
   ]);
 
 /**

@@ -123,7 +123,7 @@ class PurchasesModule : LynxContextModule {
             (0 until array.size()).mapNotNull { array.getString(it) }
         } ?: emptyList()
         main.post {
-            connected(callback) { client ->
+            connected({ callback.invoke(it) }) { client ->
                 queryDetails(client, ids) { result, found ->
                     if (result.responseCode != BillingResponseCode.OK) {
                         callback.invoke(failure(result))
@@ -147,19 +147,30 @@ class PurchasesModule : LynxContextModule {
                 activity == null || activity.isFinishing ->
                     callback.invoke(error("failed", "There's no screen to show Google Play's sheet over."))
                 waiting != null -> callback.invoke(error("busy", "Another purchase is still open."))
-                else -> connected(callback) { client ->
-                    val known = details[id]
-                    if (known != null) {
-                        launch(client, activity, known, callback)
-                        return@connected
+                else -> {
+                    // Taken before connecting and reading the product, which
+                    // answer later: a purchase from another instance of the
+                    // runtime's service meanwhile finds it taken, rather than
+                    // replacing this one's callback.
+                    val open = id to callback
+                    waiting = open
+                    val fail = { answer: JavaOnlyMap ->
+                        if (waiting === open) waiting = null
+                        callback.invoke(answer)
                     }
-                    queryDetails(client, listOf(id)) { result, found ->
-                        val product = found.firstOrNull()
-                        when {
-                            result.responseCode != BillingResponseCode.OK -> callback.invoke(failure(result))
-                            product == null ->
-                                callback.invoke(error("notFound", "Google Play sells no product $id here."))
-                            else -> launch(client, activity, product, callback)
+                    connected(fail) { client ->
+                        val known = details[id]
+                        if (known != null) {
+                            launch(client, activity, known, fail)
+                            return@connected
+                        }
+                        queryDetails(client, listOf(id)) { result, found ->
+                            val product = found.firstOrNull()
+                            when {
+                                result.responseCode != BillingResponseCode.OK -> fail(failure(result))
+                                product == null -> fail(error("notFound", "Google Play sells no product $id here."))
+                                else -> launch(client, activity, product, fail)
+                            }
                         }
                     }
                 }
@@ -178,7 +189,7 @@ class PurchasesModule : LynxContextModule {
                 callback.invoke(JavaOnlyMap())
                 return@post
             }
-            connected(callback) { client ->
+            connected({ callback.invoke(it) }) { client ->
                 val params = ConsumeParams.newBuilder().setPurchaseToken(token).build()
                 client.consumeAsync(params) { result, _ ->
                     main.post {
@@ -203,7 +214,7 @@ class PurchasesModule : LynxContextModule {
     @LynxMethod
     fun entitlements(callback: Callback) {
         main.post {
-            connected(callback) { client ->
+            connected({ callback.invoke(it) }) { client ->
                 owned(client) { result, purchases ->
                     if (result.responseCode != BillingResponseCode.OK) {
                         callback.invoke(failure(result))
@@ -221,15 +232,15 @@ class PurchasesModule : LynxContextModule {
 
     /**
      * Runs `then` with the client once the connection to Play is set up, or
-     * answers `callback` with why it couldn't be.
+     * calls `fail` with why it couldn't be.
      */
-    private fun connected(callback: Callback, then: (BillingClient) -> Unit) {
+    private fun connected(fail: (JavaOnlyMap) -> Unit, then: (BillingClient) -> Unit) {
         client?.takeIf { it.isReady }?.let {
             then(it)
             return
         }
         connecting += { result, client ->
-            if (result.responseCode == BillingResponseCode.OK) then(client) else callback.invoke(failure(result))
+            if (result.responseCode == BillingResponseCode.OK) then(client) else fail(failure(result))
         }
         if (connecting.size > 1) return
         val setting = client ?: newClient().also { client = it }
@@ -317,18 +328,18 @@ class PurchasesModule : LynxContextModule {
         }
     }
 
-    /** Opens Play's sheet to buy `product`, and keeps `callback` for its answer. */
-    private fun launch(client: BillingClient, activity: Activity, product: ProductDetails, callback: Callback) {
+    /**
+     * Opens Play's sheet to buy `product`. The callback `purchase` keeps in
+     * `waiting` hears how it ends; `fail` answers it, and frees `waiting`, if
+     * the sheet doesn't open.
+     */
+    private fun launch(client: BillingClient, activity: Activity, product: ProductDetails, fail: (JavaOnlyMap) -> Unit) {
         val params = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(product)
         offerToken(product)?.let { params.setOfferToken(it) }
         val flow = BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(params.build())).build()
-        waiting = product.productId to callback
         val result = client.launchBillingFlow(activity, flow)
         if (result.responseCode != BillingResponseCode.OK) {
-            waiting = null
-            callback.invoke(
-                if (result.responseCode == BillingResponseCode.USER_CANCELED) status("canceled") else failure(result),
-            )
+            fail(if (result.responseCode == BillingResponseCode.USER_CANCELED) status("canceled") else failure(result))
         }
     }
 

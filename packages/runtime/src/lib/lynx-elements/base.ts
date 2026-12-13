@@ -101,114 +101,160 @@ export function itemKeyInput(
   return typeof value === 'number' ? String(value) : value;
 }
 
-/**
- * The inputs below that transform what a template gives them, by name, with
- * the transform each declares. A test checks it against the declarations.
- */
-const INPUT_TRANSFORMS: ReadonlyMap<string, (value: never) => unknown> =
-  new Map<string, (value: never) => unknown>([
-    ['accessibility-element', booleanInput],
-    ['accessibility-elements-hidden', booleanInput],
-    ['accessibility-exclusive-focus', booleanInput],
-    ['accessibility-heading', booleanInput],
-    ['accessibility-enable-tap', booleanInput],
-    ['accessibility-auto-scroll-if-focused', booleanInput],
-    ['android-accessibility-keep-focused', booleanInput],
-    ['user-interaction-enabled', booleanInput],
-    ['native-interaction-enabled', booleanInput],
-    ['event-through', booleanInput],
-    ['block-native-event', booleanInput],
-    ['ignore-focus', booleanInput],
-    ['ios-enable-simultaneous-touch', booleanInput],
-    ['flatten', booleanInput],
-    ['pan-intercept-direction', panInterceptDirectionInput],
-    ['pan-intercept-scope', panInterceptScopeInput],
-    ['enable-touch-pseudo-propagation', booleanInput],
-    ['enable-exposure-ui-margin', booleanInput],
-    ['upper-threshold-item-count', itemCountInput],
-    ['lower-threshold-item-count', itemCountInput],
-    ['item-key', itemKeyInput],
-    ['scroll-event-throttle', numberInput],
-    ['android-incognito', booleanInput],
-    // The fields' keyboard settings (see input.ts's KEYBOARD_SWITCH_INPUTS).
-    // Not `readonly` and `disabled`, which other elements' HTML tags take
-    // too (see FIELD_SWITCH_INPUTS there).
-    ['show-soft-input-on-focus', booleanInput],
-    ['ios-auto-correct', booleanInput],
-    ['ios-spell-check', booleanInput],
-    ['android-fullscreen-mode', booleanInput],
-    // The other elements' true/false attributes (#1385). Each name is one
-    // every element that takes it declares with booleanInput (`bounces` on
-    // `<scroll-view>`, `<list>`, `<viewpager>`, `<scroll-coordinator>`,
-    // `<webview>` and `<textarea>`; a test checks it), and that no HTML tag
-    // the renderer maps (see web-tags.ts) reads as anything else.
-    ['enable-scroll', booleanInput],
-    ['bounces', booleanInput],
-    ['scroll-bar-enable', booleanInput],
-    ['enable-scroll-bar', booleanInput],
-    ['enable-nested-scroll', booleanInput],
-    ['experimental-android-enable-new-overflow', booleanInput],
-    ['sticky', booleanInput],
-    ['need-visible-item-info', booleanInput],
-    ['need-layout-complete-info', booleanInput],
-    ['enable-async-list', booleanInput],
-    ['enable-insert-platform-view-operation', booleanInput],
-    ['harmony-scroll-edge-effect', booleanInput],
-    ['full-span', booleanInput],
-    ['sticky-top', booleanInput],
-    ['sticky-bottom', booleanInput],
-    ['recyclable', booleanInput],
-    ['auto-size', booleanInput],
-    ['autoplay', booleanInput],
-    ['defer-src-invalidation', booleanInput],
-    ['loop', booleanInput],
-    ['muted', booleanInput],
-    ['visible', booleanInput],
-    ['ios-enable-swipe-back', booleanInput],
-    ['text-selection', booleanInput],
-    ['custom-context-menu', booleanInput],
-    ['include-font-padding', booleanInput],
-    ['tail-color-convert', booleanInput],
-    ['text-fake-bold', booleanInput],
-    ['custom-text-selection', booleanInput],
-    ['android-emoji-compat', booleanInput],
-    ['android-always-overscroll', booleanInput],
-    ['android-force-can-scroll', booleanInput],
-    ['ios-gesture-direction', booleanInput],
-    ['keep-item-view', booleanInput],
-    ['header-over-slot', booleanInput],
-    ['android-nested-scroll-as-child', booleanInput],
-    ['ios-force-scroll-detach', booleanInput],
-    ['ios-scrolls-to-top', booleanInput],
-    ['android-adapt-to-empty-slot', booleanInput],
-    ['enable-drag', booleanInput],
-    ['enable-debug', booleanInput],
-    ['use-osr', booleanInput],
-    ['auto-width', booleanInput],
-    ['auto-height', booleanInput],
-    ['enable-multi-async-thread', booleanInput],
-    ['enable-auto-blur', booleanInput],
-    ['experimental-update-blur-radius', booleanInput],
-    ['glass-interactive', booleanInput],
-    ['enable-refresh', booleanInput],
-    ['moveable', booleanInput],
-  ]);
+type InputTransform = (value: never) => unknown;
 
 /**
- * A template's value for an attribute, as the element directive's input
- * reads it: `flatten="false"` is `false`, a bare `ignore-focus` is `true`,
- * and `pan-intercept-scope="5"` is `5`. Under the Lynx renderer no
- * declaration-only directive takes the value (see declaration-only.ts), so
- * the renderer reads it with this as it sets the attribute. Without it, Lynx
- * would get the string as it's written: `""` for a bare `ignore-focus`,
- * which the directive read as true.
+ * LynxElementBase's inputs that transform what a template gives them, by
+ * name, with the transform each declares. Every element directive has them,
+ * so the renderer reads them on every element. A test checks it against the
+ * declarations.
+ */
+const COMMON_TRANSFORMS: ReadonlyMap<string, InputTransform> = new Map<
+  string,
+  InputTransform
+>([
+  ['accessibility-element', booleanInput],
+  ['accessibility-elements-hidden', booleanInput],
+  ['accessibility-exclusive-focus', booleanInput],
+  ['accessibility-heading', booleanInput],
+  ['accessibility-enable-tap', booleanInput],
+  ['accessibility-auto-scroll-if-focused', booleanInput],
+  ['android-accessibility-keep-focused', booleanInput],
+  ['user-interaction-enabled', booleanInput],
+  ['native-interaction-enabled', booleanInput],
+  ['event-through', booleanInput],
+  ['block-native-event', booleanInput],
+  ['ignore-focus', booleanInput],
+  ['ios-enable-simultaneous-touch', booleanInput],
+  ['flatten', booleanInput],
+  ['pan-intercept-direction', panInterceptDirectionInput],
+  ['pan-intercept-scope', panInterceptScopeInput],
+  ['enable-touch-pseudo-propagation', booleanInput],
+  ['enable-exposure-ui-margin', booleanInput],
+]);
+
+/**
+ * An element's own input that transforms: its transform, and the tags of
+ * the directives that declare it.
+ */
+type OwnTransform = readonly [InputTransform, ReadonlySet<string>];
+
+const own = (transform: InputTransform, ...tags: string[]): OwnTransform => [
+  transform,
+  new Set(tags),
+];
+
+/**
+ * The element directives' own inputs that transform, by name, with the tags
+ * that take each. Only those tags read it, as only their directives match:
+ * `<video loop>` is true, but a `<view loop="preview">` or an app's
+ * `<app-player loop="preview">` keeps its string, which a
+ * `[loop="preview"]` selector matches. A test checks it against every
+ * directive in LYNX_ELEMENTS. Not the fields' `readonly` and `disabled`,
+ * which their directive reads itself (see input.ts's FIELD_SWITCH_INPUTS).
+ */
+const OWN_TRANSFORMS: ReadonlyMap<string, OwnTransform> = new Map<
+  string,
+  OwnTransform
+>([
+  ['upper-threshold-item-count', own(itemCountInput, 'list')],
+  ['lower-threshold-item-count', own(itemCountInput, 'list')],
+  ['item-key', own(itemKeyInput, 'list-item')],
+  ['scroll-event-throttle', own(numberInput, 'scroll-view', 'list')],
+  ['android-incognito', own(booleanInput, 'input')],
+  // The fields' keyboard settings (see input.ts's KEYBOARD_SWITCH_INPUTS).
+  ['show-soft-input-on-focus', own(booleanInput, 'input', 'textarea')],
+  ['ios-auto-correct', own(booleanInput, 'input', 'textarea')],
+  ['ios-spell-check', own(booleanInput, 'input', 'textarea')],
+  ['android-fullscreen-mode', own(booleanInput, 'input', 'textarea')],
+  // The other elements' true/false attributes (#1385).
+  [
+    'enable-scroll',
+    own(booleanInput, 'scroll-view', 'list', 'viewpager', 'scroll-coordinator'),
+  ],
+  [
+    'bounces',
+    own(
+      booleanInput,
+      'scroll-view',
+      'list',
+      'viewpager',
+      'scroll-coordinator',
+      'webview',
+      'textarea',
+    ),
+  ],
+  ['scroll-bar-enable', own(booleanInput, 'scroll-view', 'list', 'webview')],
+  ['enable-scroll-bar', own(booleanInput, 'scroll-coordinator', 'textarea')],
+  ['enable-nested-scroll', own(booleanInput, 'scroll-view', 'list')],
+  [
+    'experimental-android-enable-new-overflow',
+    own(booleanInput, 'scroll-view'),
+  ],
+  ['sticky', own(booleanInput, 'list')],
+  ['need-visible-item-info', own(booleanInput, 'list')],
+  ['need-layout-complete-info', own(booleanInput, 'list')],
+  ['enable-async-list', own(booleanInput, 'list')],
+  ['enable-insert-platform-view-operation', own(booleanInput, 'list')],
+  ['harmony-scroll-edge-effect', own(booleanInput, 'list')],
+  ['full-span', own(booleanInput, 'list-item')],
+  ['sticky-top', own(booleanInput, 'list-item')],
+  ['sticky-bottom', own(booleanInput, 'list-item')],
+  ['recyclable', own(booleanInput, 'list-item')],
+  ['auto-size', own(booleanInput, 'image')],
+  ['autoplay', own(booleanInput, 'image')],
+  ['defer-src-invalidation', own(booleanInput, 'image')],
+  ['loop', own(booleanInput, 'video')],
+  ['muted', own(booleanInput, 'video')],
+  ['visible', own(booleanInput, 'overlay')],
+  ['ios-enable-swipe-back', own(booleanInput, 'overlay')],
+  ['text-selection', own(booleanInput, 'text')],
+  ['custom-context-menu', own(booleanInput, 'text')],
+  ['include-font-padding', own(booleanInput, 'text')],
+  ['tail-color-convert', own(booleanInput, 'text')],
+  ['text-fake-bold', own(booleanInput, 'text')],
+  ['custom-text-selection', own(booleanInput, 'text')],
+  ['android-emoji-compat', own(booleanInput, 'text')],
+  ['android-always-overscroll', own(booleanInput, 'viewpager')],
+  ['android-force-can-scroll', own(booleanInput, 'viewpager')],
+  ['ios-gesture-direction', own(booleanInput, 'viewpager')],
+  ['keep-item-view', own(booleanInput, 'viewpager')],
+  ['header-over-slot', own(booleanInput, 'scroll-coordinator')],
+  ['android-nested-scroll-as-child', own(booleanInput, 'scroll-coordinator')],
+  ['ios-force-scroll-detach', own(booleanInput, 'scroll-coordinator')],
+  ['ios-scrolls-to-top', own(booleanInput, 'scroll-coordinator')],
+  ['android-adapt-to-empty-slot', own(booleanInput, 'scroll-coordinator')],
+  ['enable-drag', own(booleanInput, 'scroll-coordinator-slot-drag')],
+  ['enable-debug', own(booleanInput, 'webview')],
+  ['use-osr', own(booleanInput, 'webview')],
+  ['auto-width', own(booleanInput, 'frame')],
+  ['auto-height', own(booleanInput, 'frame')],
+  ['enable-multi-async-thread', own(booleanInput, 'frame')],
+  ['enable-auto-blur', own(booleanInput, 'blur-view')],
+  ['experimental-update-blur-radius', own(booleanInput, 'blur-view')],
+  ['glass-interactive', own(booleanInput, 'blur-view')],
+  ['enable-refresh', own(booleanInput, 'refresh')],
+  ['moveable', own(booleanInput, 'title-bar-view')],
+]);
+
+/**
+ * A template's value for an attribute of a `tag` element, as the element
+ * directive's input reads it: `flatten="false"` is `false`, a bare
+ * `ignore-focus` is `true`, and `pan-intercept-scope="5"` is `5`. Under the
+ * Lynx renderer no declaration-only directive takes the value (see
+ * declaration-only.ts), so the renderer reads it with this as it sets the
+ * attribute. Without it, Lynx would get the string as it's written: `""` for
+ * a bare `ignore-focus`, which the directive read as true.
  */
 export const templateAttributeValue = (
+  tag: string,
   name: string,
   value: unknown,
 ): unknown => {
-  const transform = INPUT_TRANSFORMS.get(name);
-  return transform ? transform(value as never) : value;
+  const common = COMMON_TRANSFORMS.get(name);
+  if (common) return common(value as never);
+  const element = OWN_TRANSFORMS.get(name);
+  return element && element[1].has(tag) ? element[0](value as never) : value;
 };
 
 /**

@@ -362,6 +362,8 @@ describe('LynxRenderer', () => {
     it("hands a list's threshold item counts to Lynx as numbers", () => {
       const { renderer } = createRenderer();
       const el = new InMemoryElement();
+      // Only a `<list>` takes them: its directive declares them.
+      el.tagName = 'list';
       const spy = vi.spyOn(el, 'setAttribute');
 
       renderer.setAttribute(el, 'lower-threshold-item-count', '5');
@@ -371,6 +373,23 @@ describe('LynxRenderer', () => {
         ['lower-threshold-item-count', 5],
         ['upper-threshold-item-count', 2],
       ]);
+    });
+    // Issue #1385: an element's own attribute is read only on the elements
+    // whose directives declare it, so another keeps the string as written.
+    it("keeps another element's attribute as written", () => {
+      const { renderer } = createRenderer();
+      const video = new InMemoryElement();
+      video.tagName = 'video';
+      const view = new InMemoryElement();
+      view.tagName = 'view';
+
+      renderer.setAttribute(video, 'loop', '');
+      renderer.setAttribute(view, 'loop', 'preview');
+      renderer.setProperty(view, 'muted', 'false');
+
+      expect(video.getAttribute('loop')).toBe(true);
+      expect(view.getAttribute('loop')).toBe('preview');
+      expect(view.getAttribute('muted')).toBe('false');
     });
   });
 

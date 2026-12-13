@@ -21,10 +21,10 @@ const FIELD_SWITCHES = ['disabled', 'readonly'] as const;
  * string not being a boolean. A bare one is true and `"false"` is false, so
  * ngOnChanges takes `disabled="false"` away (see applyFieldChanges), where
  * the renderer had set the string; a bound boolean or `undefined` reaches it
- * as it did before. They aren't in base.ts's INPUT_TRANSFORMS, which the
- * renderer reads for every element by name: an HTML `<button disabled>` is a
- * `<text>`, and its `disabled` stays the string a `[disabled]` selector
- * matches, as on the web (see attribute-selectors.ts). Written out rather
+ * as it did before. They aren't in base.ts's OWN_TRANSFORMS, as the field's
+ * directive reads them itself, and an HTML `<button disabled>` (a `<text>`)
+ * keeps the string a `[disabled]` selector matches, as on the web (see
+ * attribute-selectors.ts). Written out rather
  * than mapped from FIELD_SWITCHES: Angular's compiler reads a directive's
  * `inputs` without running the code.
  */
@@ -36,8 +36,8 @@ const FIELD_SWITCH_INPUTS = [
 /**
  * The keyboard's true/false settings both fields take, written bare for
  * true or spelled out (`ios-auto-correct="false"`), as `android-incognito`
- * is. No other element takes these names, so INPUT_TRANSFORMS has them too,
- * and the renderer sets a static one as its boolean.
+ * is. base.ts's OWN_TRANSFORMS has them for both fields, so the renderer
+ * sets a static one as its boolean.
  */
 const KEYBOARD_SWITCH_INPUTS = [
   { name: 'show-soft-input-on-focus', transform: booleanInput },
@@ -228,8 +228,8 @@ export class LynxInput extends LynxElementBase {
     ...FIELD_SWITCH_INPUTS,
     'confirm-type',
     'input-filter',
-    // The scrolling elements take these too, with the same transform, so
-    // INPUT_TRANSFORMS has them for every element (#1385).
+    // The scrolling elements take these too, with the same transform (see
+    // base.ts's OWN_TRANSFORMS, #1385).
     { name: 'bounces', transform: booleanInput },
     { name: 'enable-scroll-bar', transform: booleanInput },
     ...KEYBOARD_SWITCH_INPUTS,

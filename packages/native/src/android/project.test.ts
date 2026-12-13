@@ -24,6 +24,9 @@ import {
   ANDROID_STORE_REVIEW_SOURCE,
   ANDROID_PURCHASES_SOURCE,
   ANDROID_PURCHASES_MARKED,
+  ANDROID_GOOGLE_SIGN_IN_SOURCE,
+  ANDROID_GOOGLE_SIGN_IN_MARKED,
+  googleSignInStringsXml,
   ANDROID_CALENDAR_SOURCE,
   ANDROID_SHARE_TARGET_SOURCE,
   ANDROID_TRACKING_SOURCE,
@@ -1120,6 +1123,63 @@ describe('androidGenerator', () => {
     );
     expect(activity).toContain('"dev.angularlynx.shell.BarcodeScannerModule"');
     expect(activity).not.toContain('BarcodeScannerModule::class');
+  });
+
+  it('keeps the Google sign-in module, its registration, its client and Credential Manager only in an app with googleSignIn', () => {
+    const module = path.join(dir, ANDROID_GOOGLE_SIGN_IN_SOURCE);
+    const strings = path.join(
+      dir,
+      'app/src/main/res/values/google_sign_in.xml',
+    );
+    const activity = path.join(
+      dir,
+      'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+    );
+    const gradle = path.join(dir, 'app/build.gradle.kts');
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+    };
+
+    // Android reads only the web client: an app built for it alone needs no
+    // iOS client.
+    generate({
+      googleSignIn: { webClientId: '1234-web.apps.googleusercontent.com' },
+    });
+    expect(existsSync(module)).toBe(true);
+    expect(readFileSync(strings, 'utf8')).toBe(
+      googleSignInStringsXml('1234-web.apps.googleusercontent.com'),
+    );
+    expect(readFileSync(strings, 'utf8')).toContain(
+      '<string name="google_sign_in_web_client_id" translatable="false">1234-web.apps.googleusercontent.com</string>',
+    );
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'registerModule(GoogleSignInModule.NAME',
+    );
+    expect(readFileSync(gradle, 'utf8')).toContain(
+      'androidx.credentials:credentials:',
+    );
+    expect(readFileSync(gradle, 'utf8')).toContain(
+      'com.google.android.libraries.identity.googleid:googleid:',
+    );
+
+    generate({});
+    expect(existsSync(module)).toBe(false);
+    expect(existsSync(strings)).toBe(false);
+    for (const file of ANDROID_GOOGLE_SIGN_IN_MARKED) {
+      expect(readFileSync(path.join(dir, file), 'utf8')).not.toContain(
+        'angular-lynx:google-sign-in',
+      );
+    }
+    expect(readFileSync(activity, 'utf8')).not.toContain('GoogleSignInModule');
+    expect(readFileSync(gradle, 'utf8')).not.toMatch(/credentials|googleid/);
   });
 
   it("keeps the purchases module, its registration and Play's Billing Library only in an app with inAppPurchases", () => {
@@ -2624,6 +2684,7 @@ describe('androidGenerator.leaveOut', () => {
     filePicker: true,
     storeReview: true,
     inAppPurchases: true,
+    googleSignIn: { webClientId: '1234-web.apps.googleusercontent.com' },
     calendar: true,
     shareTarget: { mimeTypes: ['text/plain'] },
     wifi: { join: true },

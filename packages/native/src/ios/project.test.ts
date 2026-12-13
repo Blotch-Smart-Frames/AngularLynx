@@ -20,6 +20,9 @@ import {
   entitlementsPlist,
   infoPlistEntries,
   IOS_APPLE_SIGN_IN_SOURCES,
+  GOOGLE_SIGN_IN_PACKAGE,
+  IOS_GOOGLE_SIGN_IN_SOURCE,
+  withShellPackages,
   IOS_BIOMETRICS_SOURCES,
   IOS_ENTITLEMENTS,
   iosEntitlements,
@@ -1218,6 +1221,82 @@ describe('iosGenerator', () => {
     ).toContain('NSClassFromString("AngularLynxAppleSignInButton")');
   });
 
+  it("keeps the Google sign-in module and Google's SDK only in an app with googleSignIn", () => {
+    const googleSignIn = {
+      webClientId: '1234-web.apps.googleusercontent.com',
+      iosClientId: '1234-ios.apps.googleusercontent.com',
+    };
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return {
+        module: existsSync(path.join(dir, IOS_GOOGLE_SIGN_IN_SOURCE)),
+        project: readFileSync(
+          path.join(dir, 'App.xcodeproj/project.pbxproj'),
+          'utf8',
+        ),
+        plist: readFileSync(path.join(dir, 'App/Info.plist'), 'utf8'),
+      };
+    };
+
+    const on = generate({ googleSignIn });
+    expect(on.module).toBe(true);
+    expect(on.project).toContain(
+      'repositoryURL = "https://github.com/google/GoogleSignIn-iOS";',
+    );
+    expect(on.project).toContain('productName = "GoogleSignIn";');
+    expect(on.plist).toContain(
+      '<key>GIDClientID</key>\n\t<string>1234-ios.apps.googleusercontent.com</string>',
+    );
+    expect(on.plist).toContain(
+      '<key>GIDServerClientID</key>\n\t<string>1234-web.apps.googleusercontent.com</string>',
+    );
+    expect(on.plist).toContain(
+      '<string>com.googleusercontent.apps.1234-ios</string>',
+    );
+    // Google's sign-in needs no capability, so the app signs with none.
+    expect(existsSync(path.join(dir, 'Config/App.entitlements'))).toBe(false);
+
+    const off = generate({});
+    expect(off.module).toBe(false);
+    expect(off.project).not.toContain('GoogleSignIn');
+    expect(off.plist).not.toContain('GID');
+    // LynxViewController registers the module by the name it gives itself.
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_GOOGLE_SIGN_IN_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxGoogleSignInModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxGoogleSignInModule")');
+  });
+
+  it('refuses to build for iOS with googleSignIn but no iOS client', () => {
+    rmSync(dir, { recursive: true, force: true });
+    cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+    expect(() =>
+      iosGenerator.configure(
+        dir,
+        app({
+          appId: 'com.example.app',
+          googleSignIn: { webClientId: '1234-web.apps.googleusercontent.com' },
+        }),
+        dir,
+      ),
+    ).toThrow(
+      /googleSignIn needs iosClientId to build for iOS: the ID of an iOS OAuth client made for the bundle ID com\.example\.app/,
+    );
+  });
+
   it('keeps the NFC module, its usage description and its entitlement only in an app with permissions.nfc', () => {
     const generate = (options: object) => {
       rmSync(dir, { recursive: true, force: true });
@@ -2240,6 +2319,48 @@ describe('withoutFrameworks', () => {
         withoutFrameworks(template, ['libEGL', 'libGLESv2']),
         packages,
       ),
+    );
+  });
+});
+
+describe('withShellPackages', () => {
+  const googleSignIn = app({
+    googleSignIn: { webClientId: '1234-web.apps.googleusercontent.com' },
+  });
+  const kit = {
+    url: 'https://github.com/example/Kit.git',
+    version: '1.2.0',
+    products: ['Kit'],
+  };
+
+  it('adds nothing to an app without googleSignIn', () => {
+    const packages = [kit];
+    expect(withShellPackages(packages, app())).toBe(packages);
+  });
+
+  it("adds Google's SDK after the plugins' packages", () => {
+    expect(withShellPackages([kit], googleSignIn)).toEqual([
+      kit,
+      GOOGLE_SIGN_IN_PACKAGE,
+    ]);
+  });
+
+  // SwiftPM links a package once, so a plugin that uses Google's SDK shares
+  // it, at the version the shell's module is written for.
+  it("links a plugin's own copy of Google's SDK once, with both's products", () => {
+    const plugin = {
+      url: 'https://github.com/google/GoogleSignIn-iOS.git',
+      version: GOOGLE_SIGN_IN_PACKAGE.version,
+      products: ['GoogleSignInSwift'],
+    };
+    expect(withShellPackages([kit, plugin], googleSignIn)).toEqual([
+      kit,
+      { ...plugin, products: ['GoogleSignInSwift', 'GoogleSignIn'] },
+    ]);
+    expect(() =>
+      withShellPackages([{ ...plugin, version: '9.0.0' }], googleSignIn),
+    ).toThrow(
+      `A plugin's Swift packages name https://github.com/google/GoogleSignIn-iOS.git at 9.0.0, but googleSignIn links it at ${GOOGLE_SIGN_IN_PACKAGE.version}`,
     );
   });
 });

@@ -23,6 +23,7 @@ import {
   NativeConfigError,
   type Orientation,
   type ResolvedApp,
+  reversedGoogleClientId,
   shortcutIdentifier,
 } from '../options.ts';
 import { PERMISSION_MAP } from '../permissions.ts';
@@ -33,6 +34,7 @@ import {
   copyPluginSources,
   iosPackages,
   iosPluginsSwift,
+  packageIdentity,
   readNativePlugins,
   SHELL_IOS_FRAMEWORKS,
   type SwiftPackage,
@@ -66,6 +68,7 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * notifications module only in one with `permissions.notifications`, the
  * push module and the code that registers with APNs only in one with
  * `pushNotifications`, the Sign in with Apple module only in one with `signInWithApple`, the
+ * Google sign-in module and Google's SDK only in one with `googleSignIn`, the
  * purchases module only in one with `inAppPurchases` (whose StoreKit
  * configuration file the scheme's Run applies), the
  * tracking module only in one with `permissions.tracking`, the NFC module
@@ -134,12 +137,14 @@ export const iosGenerator: PlatformGenerator = {
       writeFileSync(path.join(dir, ENTITLEMENTS), entitlementsPlist(app));
     }
 
-    // The plugins' Swift packages, which Xcode fetches and builds with the
-    // app. In configure rather than writePlugins: angular.json's packages
-    // are in the options' hash, so a change to them generates the project
-    // again, from the template, rather than editing an edited project.
-    const packages = iosPackages(
-      readNativePlugins(app.nativePlugins, projectRoot),
+    // The plugins' Swift packages, and Google's sign-in SDK for an app with
+    // `googleSignIn`, which Xcode fetches and builds with the app. In
+    // configure rather than writePlugins: angular.json's packages are in the
+    // options' hash, so a change to them generates the project again, from
+    // the template, rather than editing an edited project.
+    const packages = withShellPackages(
+      iosPackages(readNativePlugins(app.nativePlugins, projectRoot)),
+      app,
     );
     if (packages.length > 0) {
       const projectFile = path.join(dir, PROJECT_FILE);
@@ -299,6 +304,13 @@ export const iosGenerator: PlatformGenerator = {
     // LynxViewController registers the module by name.
     if (!app.signInWithApple) {
       removeTemplateFiles(dir, IOS_APPLE_SIGN_IN_SOURCES);
+    }
+    // Google's sign-in goes with its SDK, which only `googleSignIn` adds
+    // (withShellPackages): the module imports it, so an app without the
+    // option has neither, and LynxViewController registers the module by
+    // name.
+    if (!app.googleSignIn) {
+      removeTemplateFiles(dir, [IOS_GOOGLE_SIGN_IN_SOURCE]);
     }
     // App Tracking Transparency's prompt is only for an app that says why it
     // tracks (`permissions.tracking`): iOS ends an app that asks without
@@ -657,6 +669,59 @@ export const IOS_PUSH_MARKED = [
   'App/AppDelegate.swift',
   IOS_NOTIFICATIONS_SOURCE,
 ] as const;
+
+/**
+ * The module behind `LynxGoogleSignIn`, which only `googleSignIn` keeps,
+ * with Google's SDK.
+ */
+export const IOS_GOOGLE_SIGN_IN_SOURCE = 'App/GoogleSignInModule.swift';
+
+/**
+ * Google's sign-in SDK, which GoogleSignInModule.swift signs in with, as the
+ * Swift package Google publishes it. It brings AppAuth, GTMAppAuth, GTM
+ * Session Fetcher and App Check Core with it. Only an app with
+ * `googleSignIn` has it.
+ */
+export const GOOGLE_SIGN_IN_PACKAGE: SwiftPackage = {
+  url: 'https://github.com/google/GoogleSignIn-iOS',
+  version: '10.1.0',
+  products: ['GoogleSignIn'],
+};
+
+/**
+ * The Swift packages the app links: the plugins', and the shell's own for
+ * the options that need one (Google's sign-in SDK for `googleSignIn`). A
+ * package is linked once at one version, so a plugin that names the shell's
+ * at another version is refused rather than built against the version the
+ * shell's module wasn't written for.
+ *
+ * @throws NativeConfigError naming the package and both versions.
+ */
+export const withShellPackages = (
+  packages: readonly SwiftPackage[],
+  app: ResolvedApp,
+): readonly SwiftPackage[] => {
+  if (!app.googleSignIn) return packages;
+  const shell = GOOGLE_SIGN_IN_PACKAGE;
+  const identity = packageIdentity(shell.url);
+  const plugin = packages.find(
+    (entry) => packageIdentity(entry.url) === identity,
+  );
+  if (plugin === undefined) return [...packages, shell];
+  if (plugin.version !== shell.version) {
+    throw new NativeConfigError(
+      `A plugin's Swift packages name ${plugin.url} at ${plugin.version}, but googleSignIn links it at ${shell.version}, which the shell's sign-in module is written for. Use ${shell.version} in the plugin.`,
+    );
+  }
+  return packages.map((entry) =>
+    entry === plugin
+      ? {
+          ...entry,
+          products: [...new Set([...entry.products, ...shell.products])],
+        }
+      : entry,
+  );
+};
 
 /**
  * The module behind `LynxAppleSignIn` and the `<apple-sign-in-button>`
@@ -1556,12 +1621,36 @@ export const infoPlistEntries = (
   // for any other. UIApplication.open needs none of them.
   array('LSApplicationQueriesSchemes', app.canOpenURLSchemes);
 
+  // Google's sign-in SDK reads the clients from GIDClientID and
+  // GIDServerClientID: it signs in as the iOS client, and asks for an ID
+  // token issued for the web client, as Android's Credential Manager does,
+  // so the server checks one audience. Google's page sends the person back
+  // with the iOS client's reversed ID as the URL scheme, which the SDK
+  // refuses to sign in without in CFBundleURLSchemes.
+  const googleSignIn = app.googleSignIn;
+  if (googleSignIn) {
+    if (googleSignIn.iosClientId === undefined) {
+      throw new NativeConfigError(
+        `googleSignIn needs iosClientId to build for iOS: the ID of an iOS OAuth client made for the bundle ID ${app.id} in the same Google Cloud project as the web client, e.g. "googleSignIn": { "webClientId": "${googleSignIn.webClientId}", "iosClientId": "1234-def.apps.googleusercontent.com" }.`,
+      );
+    }
+    lines.push(
+      '<key>GIDClientID</key>',
+      `<string>${escapeXml(googleSignIn.iosClientId)}</string>`,
+      '<key>GIDServerClientID</key>',
+      `<string>${escapeXml(googleSignIn.webClientId)}</string>`,
+    );
+  }
+
   // The Share Extension opens the app with a scheme of its own, which
   // SceneDelegate tells from a deep link, and leaves the share in the App
   // Group ShareTargetModule reads.
   const schemes = [
     ...app.deepLinkSchemes,
     ...(app.shareTarget ? [shareScheme(app)] : []),
+    ...(googleSignIn?.iosClientId
+      ? [reversedGoogleClientId(googleSignIn.iosClientId)]
+      : []),
   ];
   if (app.shareTarget) {
     lines.push(

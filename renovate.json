@@ -98,6 +98,13 @@
       "dependencyDashboardApproval": true
     },
     {
+      "description": "Google's googleid library is compiled with Kotlin 2.4 from 1.2.1, and the Android template's Kotlin 2.2 compiler can't read its classes, so an app with googleSignIn stops building (GoogleSignInModule.kt). It moves when the template's Kotlin does.",
+      "matchPackageNames": [
+        "com.google.android.libraries.identity.googleid:googleid"
+      ],
+      "allowedVersions": "<1.2.1"
+    },
+    {
       "description": "The react-lynx benchmark pins ReactLynx and its build tools exactly, and lynx-stack releases them together. As separate PRs each rewrote the app's lockfile, so the first to merge left the others in conflict (#938, #939, #941, #942), and while rspeedy lagged a release the React plugin nested a second web-core under itself. They come as one PR. Its README lists the exact versions, so update that line in the PR too.",
       "matchFileNames": ["benchmarks/apps/react-lynx/**"],
       "matchPackageNames": ["@lynx-js/**"],

@@ -6,6 +6,7 @@ import {
   type NativePluginOptions,
   compact,
   resolveAppOptions,
+  reversedGoogleClientId,
 } from './options.ts';
 import { PERMISSION_MAP } from './permissions.ts';
 
@@ -412,6 +413,68 @@ describe('resolveAppOptions', () => {
       rejects(
         { android: { googleServicesFile: 3 } },
         /googleServicesFile "3" is not a JSON file/,
+      );
+    });
+  });
+
+  describe('googleSignIn', () => {
+    const WEB = '1234-web.apps.googleusercontent.com';
+    const IOS = '1234-ios.apps.googleusercontent.com';
+    const resolve = (googleSignIn: unknown) =>
+      resolveAppOptions({ googleSignIn } as NativeAppOptions, defaults)
+        .googleSignIn;
+    const rejects = (googleSignIn: unknown, message: string | RegExp) =>
+      expect(() => resolve(googleSignIn)).toThrow(message);
+
+    it('is off unless set, or set false', () => {
+      expect(resolveAppOptions({}, defaults).googleSignIn).toBeUndefined();
+      expect(resolve(undefined)).toBeUndefined();
+      expect(resolve(false)).toBeUndefined();
+    });
+
+    it('keeps the client IDs', () => {
+      expect(resolve({ webClientId: WEB, iosClientId: IOS })).toEqual({
+        webClientId: WEB,
+        iosClientId: IOS,
+      });
+      // An app built for Android alone needs no iOS client, and Angular CLI
+      // fills the properties the schema declares as undefined.
+      expect(resolve({ webClientId: WEB, iosClientId: undefined })).toEqual({
+        webClientId: WEB,
+      });
+    });
+
+    it("rejects what it can't read, naming the option", () => {
+      rejects(true, /googleSignIn true is not valid\. Use an object/);
+      rejects(null, /googleSignIn null is not valid/);
+      rejects([], /googleSignIn \[\] is not valid/);
+      // compact() would drop the empty object, which would read as off.
+      rejects({}, /googleSignIn needs webClientId/);
+      rejects({ iosClientId: IOS }, /googleSignIn needs webClientId/);
+      rejects(
+        { webClientId: WEB, androidClientId: 'x' },
+        'Unknown googleSignIn option "androidClientId". Supported: webClientId, iosClientId.',
+      );
+      rejects(
+        { webClientId: 'a-client-secret' },
+        /googleSignIn\.webClientId "a-client-secret" is not a Google OAuth client ID/,
+      );
+      rejects(
+        { webClientId: WEB, iosClientId: 3 },
+        /googleSignIn\.iosClientId 3 is not a Google OAuth client ID/,
+      );
+      rejects(
+        {
+          webClientId: WEB,
+          iosClientId: 'com.googleusercontent.apps.1234-ios',
+        },
+        /googleSignIn\.iosClientId "com\.googleusercontent\.apps\.1234-ios" is not a Google OAuth client ID/,
+      );
+    });
+
+    it("reverses the iOS client's ID into the URL scheme Google returns with", () => {
+      expect(reversedGoogleClientId(IOS)).toBe(
+        'com.googleusercontent.apps.1234-ios',
       );
     });
   });

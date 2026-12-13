@@ -107,6 +107,17 @@ export type NativeAppOptions = {
    */
   readonly signInWithApple?: boolean;
   /**
+   * Turns on native Sign in with Google with the runtime's
+   * `LynxGoogleSignIn`: Google's GoogleSignIn SDK on iOS, and Credential
+   * Manager's Sign in with Google on Android. Names the OAuth clients the app
+   * signs in with (see {@link GoogleSignInOptions}).
+   *
+   * Off by default, which leaves the sign-in module, Google's SDK and its
+   * Swift packages out of the iOS app, and Credential Manager and Google's
+   * ID library out of the Android one.
+   */
+  readonly googleSignIn?: GoogleSignInOptions | false;
+  /**
    * Whether the app sells digital goods and subscriptions with the
    * runtime's `LynxPurchases`: StoreKit 2 on iOS, and Google Play's Billing
    * Library on Android. `true`, or an object (see
@@ -667,6 +678,30 @@ const APNS_ENVIRONMENTS: readonly ApnsEnvironment[] = [
   'production',
 ];
 
+/** angular.json's `googleSignIn`: the Google Cloud OAuth clients. */
+export type GoogleSignInOptions = {
+  /**
+   * The ID of the project's Web application OAuth client
+   * (`….apps.googleusercontent.com`). The ID token is issued for it on both
+   * platforms (it's the token's `aud`), so the app's server checks tokens
+   * against this one ID. Credential Manager needs it to sign in at all.
+   */
+  readonly webClientId?: string;
+  /**
+   * The ID of the project's iOS OAuth client, made for the app's bundle ID
+   * (`appId`). Only iOS builds need it: the iOS app signs in as this client,
+   * and opens Google's page with its reversed ID as a URL scheme.
+   */
+  readonly iosClientId?: string;
+};
+
+/** {@link GoogleSignInOptions}, checked. */
+export type ResolvedGoogleSignIn = {
+  readonly webClientId: string;
+  /** Checked when the iOS project is generated, which is the only one to need it. */
+  readonly iosClientId?: string;
+};
+
 /** angular.json's `inAppPurchases` as an object. */
 export type InAppPurchasesOptions = {
   /**
@@ -799,6 +834,11 @@ export type ResolvedApp = {
    */
   readonly pushNotifications: ResolvedPushNotifications | undefined;
   readonly signInWithApple: boolean;
+  /**
+   * {@link NativeAppOptions.googleSignIn}, or undefined when it's off, which
+   * leaves Google's sign-in out of both apps.
+   */
+  readonly googleSignIn: ResolvedGoogleSignIn | undefined;
   /**
    * {@link NativeAppOptions.inAppPurchases}, or undefined when it's off,
    * which leaves the purchases module out of both apps.
@@ -1039,6 +1079,10 @@ export const resolveAppOptions = (
     rawOptions.signInWithApple,
     "to offer Sign in with Apple's native sheet with LynxAppleSignIn",
   );
+
+  // Read from the options as given: compact() drops an empty object, which
+  // would then read as off rather than be rejected for its missing client.
+  const googleSignIn = resolveGoogleSignIn(rawOptions.googleSignIn);
 
   // Read from the options as given, as pushNotifications: compact() drops
   // an empty object, which turns purchases on.
@@ -1298,6 +1342,7 @@ export const resolveAppOptions = (
     notifications,
     pushNotifications,
     signInWithApple,
+    googleSignIn,
     inAppPurchases,
     shareTarget: resolveShareTarget(options.shareTarget),
     wifi,
@@ -1635,6 +1680,70 @@ const resolveSwitch = (
   }
   return value;
 };
+
+/** What a Google OAuth client's ID looks like. */
+const GOOGLE_CLIENT_ID = /^[A-Za-z0-9-]+\.apps\.googleusercontent\.com$/;
+
+const GOOGLE_SIGN_IN_EXAMPLE =
+  '{ "webClientId": "1234-abc.apps.googleusercontent.com", "iosClientId": "1234-def.apps.googleusercontent.com" }';
+
+/**
+ * Checks `googleSignIn`: off for `false` or nothing, and on for an object
+ * with the web client's ID, which both platforms sign in for. The iOS
+ * client's ID is checked as an ID here, and for being there when the iOS
+ * project is generated, so an app built for Android alone needs none.
+ */
+const resolveGoogleSignIn = (
+  value: unknown,
+): ResolvedGoogleSignIn | undefined => {
+  if (value === undefined || value === false) return undefined;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new NativeConfigError(
+      `googleSignIn ${JSON.stringify(value)} is not valid. Use an object of the app's Google OAuth client IDs, e.g. ${GOOGLE_SIGN_IN_EXAMPLE}, or false.`,
+    );
+  }
+  const settings = value as Record<string, unknown>;
+  for (const key of Object.keys(settings)) {
+    if (key !== 'webClientId' && key !== 'iosClientId') {
+      throw new NativeConfigError(
+        `Unknown googleSignIn option "${key}". Supported: webClientId, iosClientId.`,
+      );
+    }
+  }
+  // Angular CLI fills each property the schema declares as undefined.
+  const { webClientId, iosClientId } = settings;
+  if (webClientId === undefined) {
+    throw new NativeConfigError(
+      `googleSignIn needs webClientId: the ID of the Google Cloud project's Web application OAuth client, which the ID token is issued for on both platforms, e.g. ${GOOGLE_SIGN_IN_EXAMPLE}.`,
+    );
+  }
+  for (const [key, id] of [
+    ['webClientId', webClientId],
+    ['iosClientId', iosClientId],
+  ] as const) {
+    if (
+      id !== undefined &&
+      (typeof id !== 'string' || !GOOGLE_CLIENT_ID.test(id))
+    ) {
+      throw new NativeConfigError(
+        `googleSignIn.${key} ${JSON.stringify(id)} is not a Google OAuth client ID. Copy the client ID from the Google Cloud console's Credentials page: it ends in .apps.googleusercontent.com.`,
+      );
+    }
+  }
+  return {
+    webClientId: webClientId as string,
+    ...(iosClientId !== undefined && { iosClientId: iosClientId as string }),
+  };
+};
+
+/**
+ * The URL scheme Google's page sends the iOS app back with: the iOS client's
+ * ID backwards (`com.googleusercontent.apps.1234-def` for
+ * `1234-def.apps.googleusercontent.com`), as the Google Cloud console shows
+ * it. GoogleSignIn refuses to sign in unless Info.plist lists it.
+ */
+export const reversedGoogleClientId = (clientId: string): string =>
+  clientId.split('.').reverse().join('.');
 
 /**
  * Checks `inAppPurchases`: off for `false` or nothing, on for `true` or an

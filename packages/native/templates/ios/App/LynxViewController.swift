@@ -183,6 +183,12 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let appleSignIn = NSClassFromString("AngularLynxAppleSignInModule") as? LynxModule.Type {
       config.register(appleSignIn)
     }
+    // Google's sign-in behind LynxGoogleSignIn (GoogleSignInModule), by name
+    // too: the generator leaves its source, and Google's SDK it imports, out
+    // of an app whose angular.json doesn't set googleSignIn.
+    if let googleSignIn = NSClassFromString("AngularLynxGoogleSignInModule") as? LynxModule.Type {
+      config.register(googleSignIn)
+    }
     // What other apps share to this one, behind LynxShareTarget
     // (ShareTargetModule), by name too: the generator leaves its source, and
     // the Share Extension that leaves the shares, out of an app whose

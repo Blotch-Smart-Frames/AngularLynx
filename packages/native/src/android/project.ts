@@ -81,7 +81,8 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * permission, and the Bluetooth module only in an app with the `bluetooth`
  * permission. The store review module stays only in an app with
  * `storeReview`, the purchases module and Play's Billing Library only in one
- * with `inAppPurchases`, the calendar module only in one with `calendar`, the
+ * with `inAppPurchases`, the Google sign-in module and Credential Manager only
+ * in one with `googleSignIn`, the calendar module only in one with `calendar`, the
  * notifications module, its receivers and channels only in one with
  * `permissions.notifications`, the push module, Firebase Cloud Messaging and
  * the values it reads from `google-services.json` only in one with
@@ -230,6 +231,16 @@ export const androidGenerator: PlatformGenerator = {
     writeAndroidIcon(dir, app, projectRoot);
     writeAndroidSplash(dir, app, projectRoot);
 
+    // The web client GoogleSignInModule asks Credential Manager for an ID
+    // token for. leaveOut deletes the file, with the module, without
+    // googleSignIn.
+    if (app.googleSignIn) {
+      writeFileSync(
+        path.join(dir, GOOGLE_SIGN_IN_STRINGS),
+        googleSignInStringsXml(app.googleSignIn.webClientId),
+      );
+    }
+
     // The types ShareTargetModule checks each shared file against.
     if (app.shareTarget) {
       writeFileSync(
@@ -330,6 +341,19 @@ export const androidGenerator: PlatformGenerator = {
       removeTemplateFiles(dir, [ANDROID_STORE_REVIEW_SOURCE]);
       for (const file of ANDROID_STORE_REVIEW_MARKED) {
         removeMarkedLines(path.join(dir, file), 'store-review');
+      }
+    }
+    // As on iOS, an app that doesn't sign in with Google (`googleSignIn`)
+    // leaves out the module, the lines that register it, Credential Manager
+    // and Google's ID library (`// angular-lynx:google-sign-in`), and the
+    // web client's ID.
+    if (!app.googleSignIn) {
+      removeTemplateFiles(dir, [
+        ANDROID_GOOGLE_SIGN_IN_SOURCE,
+        GOOGLE_SIGN_IN_STRINGS,
+      ]);
+      for (const file of ANDROID_GOOGLE_SIGN_IN_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'google-sign-in');
       }
     }
     // As on iOS, an app that doesn't sell in-app purchases
@@ -782,6 +806,22 @@ const ANDROID_TRACKING_MARKED = [
  * The files with lines for the store review module: MainActivity registers
  * it, and app/build.gradle.kts adds Google Play's review library.
  */
+/** The module behind `LynxGoogleSignIn`, which only `googleSignIn` keeps. */
+export const ANDROID_GOOGLE_SIGN_IN_SOURCE = `${SHELL_SOURCES}/GoogleSignInModule.kt`;
+
+/**
+ * The files whose lines between `// angular-lynx:google-sign-in` markers
+ * register the Google sign-in module and pull in Credential Manager and
+ * Google's ID library, which only `googleSignIn` keeps.
+ */
+export const ANDROID_GOOGLE_SIGN_IN_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+] as const;
+
+/** res/values/google_sign_in.xml, the web client's ID. */
+const GOOGLE_SIGN_IN_STRINGS = 'app/src/main/res/values/google_sign_in.xml';
+
 /** The module behind `LynxPurchases`, which only `inAppPurchases` keeps. */
 export const ANDROID_PURCHASES_SOURCE = `${SHELL_SOURCES}/PurchasesModule.kt`;
 
@@ -1444,6 +1484,20 @@ export const notificationChannelsXml = (
     '',
   ].join('\n');
 };
+
+/**
+ * res/values/google_sign_in.xml: the web OAuth client GoogleSignInModule
+ * asks for an ID token for.
+ */
+export const googleSignInStringsXml = (webClientId: string): string =>
+  [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<!-- Written by @blotch/angular-lynx-native from googleSignIn in angular.json. -->',
+    '<resources>',
+    `    <string name="google_sign_in_web_client_id" translatable="false">${escapeXml(webClientId)}</string>`,
+    '</resources>',
+    '',
+  ].join('\n');
 
 /** res/values/share_target.xml: the types the app takes, for ShareTargetModule. */
 export const shareTargetStringsXml = (mimeTypes: readonly string[]): string =>

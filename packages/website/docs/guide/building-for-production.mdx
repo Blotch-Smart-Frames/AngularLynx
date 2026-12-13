@@ -130,6 +130,20 @@ It's off by default because it changes when your code runs:
 
 The [build plugin's README](https://github.com/Blotch-Smart-Frames/AngularLynx/tree/master/packages/rsbuild-plugin-angular-lynx#budgets) explains what every budget type measures.
 
+## Make the build's checks fail it
+
+The build reports code that builds but goes wrong on the phone. Each check prints a warning and the build passes, so you can fix things as you go. Set them to `"error"` in the build your CI runs, so a problem can't ship:
+
+```json title="angular.json"
+"options": {
+  "elementChecks": "error",
+  "intlChecks": "error"
+}
+```
+
+- **`elementChecks`**: a component used in a template but left out of `imports`, or a mistyped input. On the phone, these are a blank space or a binding that goes nowhere. See [What the build checks](/api/angular-lynx/elements/#what-the-build-checks).
+- **`intlChecks`**: code that needs an `Intl` API Lynx lacks and the `intl` option doesn't add. See [Use `Intl`](/guide/i18n/intl#the-build-tells-you-whats-missing).
+
 ## Customize RSpeedy
 
 An app doesn't need a `lynx.config.ts`. Add one to change something RSpeedy does, such as its environments, its entries or the AngularLynx plugin's options. Whatever it doesn't set still comes from `angular.json`.

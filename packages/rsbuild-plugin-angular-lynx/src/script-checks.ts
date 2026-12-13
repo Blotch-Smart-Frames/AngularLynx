@@ -49,16 +49,39 @@ export const resolveScriptChecks = (
  * text, after an even number of backslashes: `\\p{L}` is a backslash and then
  * `p{L}`.
  */
-const PROPERTY_ESCAPE = /(?<!\\)(?:\\\\)*(\\[pP]\{[^}]*\}?)/g;
+const PROPERTY_ESCAPE = /(?<!\\)(?:\\\\)*(\\[pP]\{[^}]*\})/g;
 
 /**
  * Text a module needs before it's worth parsing: a `\\p` or `\\P`, which an
  * escape needs unless its pattern is split right after the backslash
  * (`'\\\\' + 'p{L}'`, which isn't seen: looking for a lone backslash would
- * parse nearly every module). `'\\\\p' + '{L}'` is seen. Not `RegExp` too: a
- * module can export a pattern another module gives it.
+ * parse nearly every module), or a backslash written as an escape of its own
+ * (`'\\x5cp{L}'`, `'\\u005cp{L}'`), which the parse decodes. `'\\\\p' + '{L}'`
+ * is seen. Not `RegExp` too: a module can export a pattern another module
+ * gives it.
  */
-const HINT = /\\[pP]/;
+const HINT = /\\[pP]|\\(?:x5[cC]|u005[cC]|u\{0*5[cC]\})/;
+
+/**
+ * The properties of strings (`\\p{RGI_Emoji}`), which match a sequence of
+ * characters rather than one, and so only the `v` flag allows. Lynx's engine
+ * has no `v` flag at all, so no regular expression with one runs there.
+ */
+const STRING_PROPERTIES: ReadonlySet<string> = new Set([
+  'Basic_Emoji',
+  'Emoji_Keycap_Sequence',
+  'RGI_Emoji',
+  'RGI_Emoji_Flag_Sequence',
+  'RGI_Emoji_Modifier_Sequence',
+  'RGI_Emoji_Tag_Sequence',
+  'RGI_Emoji_ZWJ_Sequence',
+]);
+
+/**
+ * Whether `escape` is a property of strings, which needs the `v` flag.
+ */
+const needsV = (escape: string): boolean =>
+  STRING_PROPERTIES.has(escape.slice(3, -1));
 
 /** The globals code reaches `RegExp` through: `globalThis.RegExp`. */
 const GLOBAL_OBJECTS: ReadonlySet<string> = new Set([
@@ -160,27 +183,29 @@ const constValues = (
 };
 
 /**
- * How many characters of each end of a text are kept, for the escapes a join
- * makes across them. An escape is far shorter (`\\p{Script_Extensions=Greek}`).
+ * The most text one pattern can hold before the check stops joining it: a
+ * pattern is a line or two, but `const b = a + a; const c = b + b; …` doubles
+ * at each step, past what a string can hold.
  */
-const EDGE = 256;
+const MAX_TEXT = 1 << 20;
 
-/**
- * What the check keeps of the text an expression holds that the module
- * writes out: the escapes in it, and its ends. Not the whole text, which
- * `const b = a + a; const c = b + b; …` doubles at each step, past what a
- * string can hold.
- */
+/** What the check reads of an expression the module writes out. */
 type Text = {
+  /**
+   * The text, when all of it is known: no part comes from code the check
+   * can't read, and it isn't past {@link MAX_TEXT}.
+   */
+  readonly text: string | undefined;
+  /**
+   * The escapes in it: in the text when it's known, otherwise in each part
+   * that is, on its own.
+   */
   readonly escapes: ReadonlySet<string>;
-  /** Its first {@link EDGE} characters, or all of it if it's shorter. */
-  readonly head: string;
-  /** Its last {@link EDGE} characters, or all of it if it's shorter. */
-  readonly tail: string;
-  readonly length: number;
-  /** Whether that's all of it: no part comes from code the check can't read. */
-  readonly complete: boolean;
+  /** The `const`s it reads, so an export a call reads isn't named again. */
+  readonly consts: ReadonlySet<string>;
 };
+
+const NONE: ReadonlySet<string> = new Set();
 
 /**
  * The escapes in `text`, in the order it writes them.
@@ -188,50 +213,56 @@ type Text = {
 const escapesIn = (text: string): Set<string> =>
   new Set(Array.from(text.matchAll(PROPERTY_ESCAPE), (match) => match[1]!));
 
-const textOfString = (text: string, complete: boolean): Text => ({
+const knownText = (text: string): Text => ({
+  text,
   escapes: escapesIn(text),
-  head: text.slice(0, EDGE),
-  tail: text.slice(-EDGE),
-  length: text.length,
-  complete,
+  consts: NONE,
 });
 
-const UNREAD: Text = textOfString('', false);
+/**
+ * Text of which only `parts` are known, with code the check can't read
+ * between or around them. Each part is read on its own: one ending in `\\p`
+ * and the next starting `{L}` aren't an escape with code between them.
+ */
+const partsOf = (parts: readonly string[]): Text => ({
+  text: undefined,
+  escapes: new Set(parts.flatMap((part) => [...escapesIn(part)])),
+  consts: NONE,
+});
+
+const UNREAD: Text = partsOf([]);
 
 /**
- * The text of `left` and then `right`: the escapes of each, and those that
- * start in `left` and end in `right` (`'\\p' + '{L}'`).
+ * The text of `left` and then `right`. When both are known it's read whole,
+ * so an escape split across them (`'\\p' + '{L}'`) counts and a backslash
+ * that ends `left` escapes what starts `right`.
  */
 const joined = (left: Text, right: Text): Text => {
-  const edge = left.tail + right.head;
-  const across = Array.from(edge.matchAll(PROPERTY_ESCAPE)).flatMap((match) => {
-    const escape = match[1]!;
-    const start = match.index + match[0].length - escape.length;
-    return start < left.tail.length && start + escape.length > left.tail.length
-      ? [escape]
-      : [];
-  });
+  const consts = new Set([...left.consts, ...right.consts]);
+  if (
+    left.text !== undefined &&
+    right.text !== undefined &&
+    left.text.length + right.text.length <= MAX_TEXT
+  ) {
+    return { ...knownText(left.text + right.text), consts };
+  }
   return {
-    escapes: new Set([...left.escapes, ...right.escapes, ...across]),
-    head:
-      left.length < EDGE ? (left.head + right.head).slice(0, EDGE) : left.head,
-    tail:
-      right.length < EDGE ? (left.tail + right.tail).slice(-EDGE) : right.tail,
-    length: left.length + right.length,
-    complete: left.complete && right.complete,
+    text: undefined,
+    escapes: new Set([...left.escapes, ...right.escapes]),
+    consts,
   };
 };
 
 /**
  * Reads the text an expression holds that the module writes out: a string, a
  * template's literal parts, `String.raw`'s raw text, strings joined with
- * `+`, and a `const` holding one of these. What it can't read counts as no
- * text, so `/\p{L}/u.source + '+'` holds none (the build spells the literal
- * out, which is the fix).
+ * `+`, and a `const` holding one of these. What it can't read counts as an
+ * unknown part, so `/\p{L}/u.source + '+'` holds no escape (the build spells
+ * the literal out, which is the fix).
  *
  * Each `const` is read once, as `const b = a + a; const c = b + b; …` would
  * otherwise double the work at each step. One that names itself reads as
- * nothing there.
+ * unknown there.
  */
 const textReader = (
   consts: ReadonlyMap<string, ts.Expression>,
@@ -240,17 +271,12 @@ const textReader = (
   const reading = new Set<string>();
   const textOf = (node: ts.Expression): Text => {
     const expression = unwrap(node);
-    if (ts.isStringLiteralLike(expression)) {
-      return textOfString(expression.text, true);
-    }
+    if (ts.isStringLiteralLike(expression)) return knownText(expression.text);
     if (ts.isTemplateExpression(expression)) {
-      return textOfString(
-        [
-          expression.head.text,
-          ...expression.templateSpans.map((span) => span.literal.text),
-        ].join(''),
-        false,
-      );
+      return partsOf([
+        expression.head.text,
+        ...expression.templateSpans.map((span) => span.literal.text),
+      ]);
     }
     if (
       ts.isTaggedTemplateExpression(expression) &&
@@ -259,13 +285,15 @@ const textReader = (
       expression.tag.expression.text === 'String' &&
       expression.tag.name.text === 'raw'
     ) {
-      // `String.raw` keeps the backslashes, which its parts' cooked text
-      // drops: the template as written, between its backticks. Any `${…}` in
-      // it is code, which holds no escape the pattern would.
-      return textOfString(
-        expression.template.getText().slice(1, -1),
-        ts.isNoSubstitutionTemplateLiteral(expression.template),
-      );
+      // `String.raw` keeps the backslashes, which the parts' cooked text
+      // drops. The parser always sets a template's raw text.
+      const template = expression.template;
+      return ts.isNoSubstitutionTemplateLiteral(template)
+        ? knownText(template.rawText!)
+        : partsOf([
+            template.head.rawText!,
+            ...template.templateSpans.map((span) => span.literal.rawText!),
+          ]);
     }
     if (
       ts.isBinaryExpression(expression) &&
@@ -280,8 +308,9 @@ const textReader = (
       let text = read.get(name);
       if (!text) {
         reading.add(name);
-        text = textOf(value);
+        const valueText = textOf(value);
         reading.delete(name);
+        text = { ...valueText, consts: new Set([name, ...valueText.consts]) };
         read.set(name, text);
       }
       return text;
@@ -300,10 +329,8 @@ const unicodeFlags = (
   textOf: (node: ts.Expression) => Text,
 ): boolean | undefined => {
   if (!flags) return false;
-  // Flags are a few letters, all in the ends a text keeps.
-  const { head, tail, complete } = textOf(flags);
-  if (/[uv]/.test(head + tail)) return true;
-  return complete ? false : undefined;
+  const { text } = textOf(flags);
+  return text === undefined ? undefined : /[uv]/.test(text);
 };
 
 /**
@@ -337,6 +364,8 @@ export const findPropertyEscapePatterns = (
   const consts = constValues(sourceFile);
   const textOf = textReader(consts);
   const found = new Map<string, PropertyEscapePattern>();
+  // The consts the calls read, whose exports aren't named again.
+  const passed = new Set<string>();
   const visit = (node: ts.Node): void => {
     if (
       (ts.isNewExpression(node) || ts.isCallExpression(node)) &&
@@ -345,7 +374,9 @@ export const findPropertyEscapePatterns = (
     ) {
       const unicode = unicodeFlags(node.arguments[1], textOf);
       if (unicode !== false) {
-        for (const escape of textOf(node.arguments[0]).escapes) {
+        const pattern = textOf(node.arguments[0]);
+        for (const name of pattern.consts) passed.add(name);
+        for (const escape of pattern.escapes) {
           const flagsKnown = unicode === true;
           const known = found.get(escape);
           // An escape seen with known flags anywhere is known.
@@ -365,10 +396,13 @@ export const findPropertyEscapePatterns = (
   // object or array isn't counted: that's data, such as a syntax
   // highlighter's grammars, more often than a pattern.
   const exported = new Map<string, PropertyEscapePattern>();
-  const addExport = (name: string, value: ts.Expression | undefined): void => {
-    if (!value) return;
+  const addExport = (
+    name: string,
+    local: string,
+    value: ts.Expression | undefined,
+  ): void => {
+    if (!value || passed.has(local)) return;
     for (const escape of textOf(value).escapes) {
-      if (found.has(escape)) continue;
       exported.set(`${name}\0${escape}`, {
         escape,
         flagsKnown: false,
@@ -386,7 +420,8 @@ export const findPropertyEscapePatterns = (
     ) {
       for (const declaration of statement.declarationList.declarations) {
         if (ts.isIdentifier(declaration.name)) {
-          addExport(declaration.name.text, declaration.initializer);
+          const name = declaration.name.text;
+          addExport(name, name, declaration.initializer);
         }
       }
     } else if (
@@ -397,7 +432,7 @@ export const findPropertyEscapePatterns = (
     ) {
       for (const element of statement.exportClause.elements) {
         const local = (element.propertyName ?? element.name).text;
-        addExport(element.name.text, consts.get(local));
+        addExport(element.name.text, local, consts.get(local));
       }
     }
   }
@@ -446,34 +481,36 @@ export const createScriptProblemCollector = (): ScriptProblemCollector => {
       }
     },
     problemsIn(modules) {
-      type Entry = {
-        layers: string[];
-        patterns: Map<string, PropertyEscapePattern>;
-      };
-      const byFile = new Map<string, Entry>();
+      // By file, then layer: each thread's copy apart, as their flags can
+      // differ (`flags` read on one, `'u'` written on the other).
+      const byFile = new Map<string, Map<string, PropertyEscapePattern[]>>();
       for (const { file, layer } of modules) {
         const key = path.normalize(file);
         const patterns = found.get(layer)?.get(key);
         if (!patterns) continue;
-        const entry: Entry = byFile.get(key) ?? {
-          layers: [],
-          patterns: new Map(),
-        };
-        if (!entry.layers.includes(layer)) entry.layers.push(layer);
-        for (const pattern of patterns) {
-          const key = `${pattern.exportedAs ?? ''}\0${pattern.escape}`;
-          const known = entry.patterns.get(key);
-          if (!known || (!known.flagsKnown && pattern.flagsKnown)) {
-            entry.patterns.set(key, pattern);
-          }
-        }
-        byFile.set(key, entry);
+        const layers = byFile.get(key) ?? new Map();
+        layers.set(layer, patterns);
+        byFile.set(key, layers);
       }
-      return [...byFile].map(([file, { layers, patterns }]) => ({
-        file,
-        layers,
-        patterns: [...patterns.values()],
-      }));
+      // One problem per file and set of findings, with the threads that
+      // have them: both threads only when both copies say the same.
+      return [...byFile].flatMap(([file, layers]) => {
+        const groups = new Map<
+          string,
+          { layers: string[]; patterns: readonly PropertyEscapePattern[] }
+        >();
+        for (const [layer, patterns] of layers) {
+          const signature = JSON.stringify(patterns);
+          const group = groups.get(signature);
+          if (group) group.layers.push(layer);
+          else groups.set(signature, { layers: [layer], patterns });
+        }
+        return [...groups.values()].map(({ layers, patterns }) => ({
+          file,
+          layers,
+          patterns,
+        }));
+      });
     },
   };
 };
@@ -526,13 +563,26 @@ export const scriptCheckMessages = (
           : 'on the main thread';
     const when =
       calls.length === 0
-        ? 'if a module gives it to RegExp with the u flag, '
+        ? 'if a module gives it to RegExp with the u or v flag, '
         : calls.every((pattern) => !pattern.flagsKnown)
-          ? 'if its flags include u, '
+          ? 'if its flags include u or v, '
           : '';
     const pkg = packageOf(file);
-    const escape = patterns[0]!.escape;
-    const fix = `Write the pattern as a regex literal (/${escape}/u), which the build spells out as the characters it stands for, or build it from a literal's source: new RegExp(/${escape}/u.source + rest, 'u').`;
+    const escapes = [...new Set(patterns.map((pattern) => pattern.escape))];
+    const strings = escapes.filter(needsV);
+    const escape = escapes.find((candidate) => !needsV(candidate));
+    const fix = [
+      ...(escape
+        ? [
+            `Write the pattern as a regex literal (/${escape}/u), which the build spells out as the characters it stands for, or build it from a literal's source: new RegExp(/${escape}/u.source + rest, 'u').`,
+          ]
+        : []),
+      ...(strings.length > 0
+        ? [
+            `${strings.join(', ')} match${strings.length > 1 ? '' : 'es'} strings of characters, which only the v flag allows, and Lynx's engine has no v flag: no regular expression with ${strings.length > 1 ? 'them' : 'it'} runs there, so match those characters another way.`,
+          ]
+        : []),
+    ].join(' ');
     const who = pkg
       ? ` The code is ${pkg}'s, so its authors can make that change.`
       : '';

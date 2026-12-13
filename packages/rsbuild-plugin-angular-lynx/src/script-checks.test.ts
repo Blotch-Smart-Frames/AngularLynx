@@ -240,7 +240,9 @@ describe('scriptCheckMessages', () => {
     expect(message).toContain(
       String.raw`exports NAME, a string holding \p{L}, \p{M}`,
     );
-    expect(message).toContain('if a module gives it to RegExp with the u flag');
+    expect(message).toContain(
+      'if a module gives it to RegExp with the u or v flag',
+    );
   });
 
   it('says who can fix a package’s code', () => {
@@ -449,7 +451,7 @@ describe('findPropertyEscapePatterns, in the corners', () => {
 });
 
 describe('createScriptProblemCollector, in the corners', () => {
-  it('merges a module met twice on one thread, keeping known flags', () => {
+  it('keeps apart the threads whose copies differ, and a module met twice on one thread once', () => {
     const collector = createScriptProblemCollector();
     collector.record(
       '/app/src/a.ts',
@@ -471,7 +473,12 @@ describe('createScriptProblemCollector, in the corners', () => {
     ).toEqual([
       {
         file: '/app/src/a.ts',
-        layers: ['main', 'background'],
+        layers: ['main'],
+        patterns: [{ escape: String.raw`\p{L}`, flagsKnown: false }],
+      },
+      {
+        file: '/app/src/a.ts',
+        layers: ['background'],
         patterns: [{ escape: String.raw`\p{L}`, flagsKnown: true }],
       },
     ]);
@@ -586,7 +593,7 @@ describe('findPropertyEscapePatterns, as reviewed', () => {
       String.raw`\p{L}?`,
     ]);
     expect(found('new RegExp("\\\\p{L}", `${more}u`);')).toEqual([
-      String.raw`\p{L}`,
+      String.raw`\p{L}?`,
     ]);
   });
 
@@ -616,7 +623,95 @@ describe('findPropertyEscapePatterns, past long text', () => {
     ).toEqual([String.raw`\p{L}`, String.raw`\p{N}`, String.raw`\p{M}`]);
   });
 
-  it('leaves out an escaped backslash before p across a join', () => {
-    expect(found(String.raw`new RegExp('a\\\\' + 'p{L}', 'u');`)).toEqual([]);
+  it('reads a backslash across a join: escaped, or the start of an escape', () => {
+    // The comment makes the module worth parsing, so the join is what's tested.
+    expect(
+      found(String.raw`/* \p */ new RegExp('[\\\\' + 'p{L}]', 'u');`),
+    ).toEqual([]);
+    expect(found(String.raw`new RegExp('[\\p' + '{L}]', 'u');`)).toEqual([
+      String.raw`\p{L}`,
+    ]);
+    expect(found(String.raw`new RegExp('[\\' + '\\p{L}]', 'u');`)).toEqual([]);
+    expect(found(String.raw`new RegExp('[' + '\\p{L}]', 'u');`)).toEqual([
+      String.raw`\p{L}`,
+    ]);
+  });
+});
+
+describe('findPropertyEscapePatterns, second review', () => {
+  it('counts an escape only once its brace closes', () => {
+    expect(found(String.raw`new RegExp('\\p{' + 'L}', 'u');`)).toEqual([
+      String.raw`\p{L}`,
+    ]);
+    expect(found(String.raw`new RegExp('\\p{', 'u');`)).toEqual([]);
+  });
+
+  it('reads a backslash written as an escape of its own', () => {
+    expect(found(String.raw`new RegExp('\x5cp{L}', 'u');`)).toEqual([
+      String.raw`\p{L}`,
+    ]);
+    expect(found(String.raw`new RegExp('\u005cP{N}', 'u');`)).toEqual([
+      String.raw`\P{N}`,
+    ]);
+  });
+
+  it('reads String.raw’s literal parts each on its own, not its substitutions', () => {
+    expect(found("new RegExp(String.raw`${'\\\\p{L}'.length}`, 'u');")).toEqual(
+      [],
+    );
+    expect(found('new RegExp(String.raw`\\p${x}{L}`, "u");')).toEqual([]);
+  });
+
+  it('keeps an escape beside text it can’t read', () => {
+    expect(found(String.raw`new RegExp(f() + '\\p{L}', 'u');`)).toEqual([
+      String.raw`\p{L}`,
+    ]);
+  });
+
+  it('names an export a call doesn’t read, even with the same escape', () => {
+    expect(
+      found(
+        String.raw`export const WORD = '\\p{L}+'; new RegExp('\\p{L}', flags);`,
+      ),
+    ).toEqual([String.raw`\p{L}?`, String.raw`WORD: \p{L}?`]);
+  });
+});
+
+describe('scriptCheckMessages, properties of strings', () => {
+  it('says no regular expression with one runs on Lynx, rather than suggest a literal', () => {
+    const [one] = scriptCheckMessages(
+      [
+        {
+          file: '/app/src/emoji.ts',
+          layers: ['main'],
+          patterns: [{ escape: String.raw`\p{RGI_Emoji}`, flagsKnown: true }],
+        },
+      ],
+      '/app',
+    );
+    expect(one).toContain(
+      String.raw`\p{RGI_Emoji} matches strings of characters, which only the v flag allows`,
+    );
+    expect(one).toContain('no regular expression with it runs there');
+    expect(one).not.toContain('regex literal');
+    const [both] = scriptCheckMessages(
+      [
+        {
+          file: '/app/src/emoji.ts',
+          layers: ['main'],
+          patterns: [
+            { escape: String.raw`\p{L}`, flagsKnown: true },
+            { escape: String.raw`\p{RGI_Emoji}`, flagsKnown: true },
+            { escape: String.raw`\p{Basic_Emoji}`, flagsKnown: true },
+          ],
+        },
+      ],
+      '/app',
+    );
+    expect(both).toContain(String.raw`regex literal (/\p{L}/u)`);
+    expect(both).toContain(
+      String.raw`\p{RGI_Emoji}, \p{Basic_Emoji} match strings of characters`,
+    );
+    expect(both).toContain('no regular expression with them runs there');
   });
 });

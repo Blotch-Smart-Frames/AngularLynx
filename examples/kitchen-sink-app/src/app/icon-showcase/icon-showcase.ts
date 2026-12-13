@@ -283,6 +283,8 @@ const ICON_CATEGORIES: readonly IconCategory[] = [
     icons: [
       'award',
       'trophy',
+      'gem',
+      'landmark',
       'crown',
       'rocket',
       'lightbulb',

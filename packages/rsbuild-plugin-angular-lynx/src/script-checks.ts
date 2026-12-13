@@ -1,3 +1,4 @@
+// cspell:words Keycap
 import path from 'node:path';
 import type { RsbuildPluginAPI, Rspack } from '@lynx-js/rspeedy';
 import * as ts from 'typescript';

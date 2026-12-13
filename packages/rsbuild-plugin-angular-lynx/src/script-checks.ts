@@ -53,8 +53,10 @@ const PROPERTY_ESCAPE = /(?<!\\)(?:\\\\)*(\\[pP]\{[^}]*\}?)/g;
 
 /**
  * Text a module needs before it's worth parsing: a `\\p` or `\\P`, which an
- * escape needs however its pattern is split (`'\\\\p' + '{L}'`). Not
- * `RegExp` too: a module can export a pattern another module gives it.
+ * escape needs unless its pattern is split right after the backslash
+ * (`'\\\\' + 'p{L}'`, which isn't seen: looking for a lone backslash would
+ * parse nearly every module). `'\\\\p' + '{L}'` is seen. Not `RegExp` too: a
+ * module can export a pattern another module gives it.
  */
 const HINT = /\\[pP]/;
 
@@ -157,21 +159,68 @@ const constValues = (
   );
 };
 
-/** The text an expression holds that the module writes out. */
+/**
+ * How many characters of each end of a text are kept, for the escapes a join
+ * makes across them. An escape is far shorter (`\\p{Script_Extensions=Greek}`).
+ */
+const EDGE = 256;
+
+/**
+ * What the check keeps of the text an expression holds that the module
+ * writes out: the escapes in it, and its ends. Not the whole text, which
+ * `const b = a + a; const c = b + b; …` doubles at each step, past what a
+ * string can hold.
+ */
 type Text = {
-  readonly text: string;
+  readonly escapes: ReadonlySet<string>;
+  /** Its first {@link EDGE} characters, or all of it if it's shorter. */
+  readonly head: string;
+  /** Its last {@link EDGE} characters, or all of it if it's shorter. */
+  readonly tail: string;
+  readonly length: number;
   /** Whether that's all of it: no part comes from code the check can't read. */
   readonly complete: boolean;
 };
 
-const UNREAD: Text = { text: '', complete: false };
+/**
+ * The escapes in `text`, in the order it writes them.
+ */
+const escapesIn = (text: string): Set<string> =>
+  new Set(Array.from(text.matchAll(PROPERTY_ESCAPE), (match) => match[1]!));
+
+const textOfString = (text: string, complete: boolean): Text => ({
+  escapes: escapesIn(text),
+  head: text.slice(0, EDGE),
+  tail: text.slice(-EDGE),
+  length: text.length,
+  complete,
+});
+
+const UNREAD: Text = textOfString('', false);
 
 /**
- * The most text a join keeps. `const b = a + a; const c = b + b; …` doubles
- * at each step, past what a string can hold; its escapes are all in the
- * first copy.
+ * The text of `left` and then `right`: the escapes of each, and those that
+ * start in `left` and end in `right` (`'\\p' + '{L}'`).
  */
-const MAX_TEXT = 65_536;
+const joined = (left: Text, right: Text): Text => {
+  const edge = left.tail + right.head;
+  const across = Array.from(edge.matchAll(PROPERTY_ESCAPE)).flatMap((match) => {
+    const escape = match[1]!;
+    const start = match.index + match[0].length - escape.length;
+    return start < left.tail.length && start + escape.length > left.tail.length
+      ? [escape]
+      : [];
+  });
+  return {
+    escapes: new Set([...left.escapes, ...right.escapes, ...across]),
+    head:
+      left.length < EDGE ? (left.head + right.head).slice(0, EDGE) : left.head,
+    tail:
+      right.length < EDGE ? (left.tail + right.tail).slice(-EDGE) : right.tail,
+    length: left.length + right.length,
+    complete: left.complete && right.complete,
+  };
+};
 
 /**
  * Reads the text an expression holds that the module writes out: a string, a
@@ -192,16 +241,16 @@ const textReader = (
   const textOf = (node: ts.Expression): Text => {
     const expression = unwrap(node);
     if (ts.isStringLiteralLike(expression)) {
-      return { text: expression.text, complete: true };
+      return textOfString(expression.text, true);
     }
     if (ts.isTemplateExpression(expression)) {
-      return {
-        text: [
+      return textOfString(
+        [
           expression.head.text,
           ...expression.templateSpans.map((span) => span.literal.text),
         ].join(''),
-        complete: false,
-      };
+        false,
+      );
     }
     if (
       ts.isTaggedTemplateExpression(expression) &&
@@ -213,22 +262,16 @@ const textReader = (
       // `String.raw` keeps the backslashes, which its parts' cooked text
       // drops: the template as written, between its backticks. Any `${…}` in
       // it is code, which holds no escape the pattern would.
-      return {
-        text: expression.template.getText().slice(1, -1),
-        complete: ts.isNoSubstitutionTemplateLiteral(expression.template),
-      };
+      return textOfString(
+        expression.template.getText().slice(1, -1),
+        ts.isNoSubstitutionTemplateLiteral(expression.template),
+      );
     }
     if (
       ts.isBinaryExpression(expression) &&
       expression.operatorToken.kind === ts.SyntaxKind.PlusToken
     ) {
-      const left = textOf(expression.left);
-      const right = textOf(expression.right);
-      const room = Math.max(MAX_TEXT - left.text.length, 0);
-      return {
-        text: left.text + right.text.slice(0, room),
-        complete: left.complete && right.complete && right.text.length <= room,
-      };
+      return joined(textOf(expression.left), textOf(expression.right));
     }
     if (ts.isIdentifier(expression)) {
       const name = expression.text;
@@ -257,8 +300,9 @@ const unicodeFlags = (
   textOf: (node: ts.Expression) => Text,
 ): boolean | undefined => {
   if (!flags) return false;
-  const { text, complete } = textOf(flags);
-  if (/[uv]/.test(text)) return true;
+  // Flags are a few letters, all in the ends a text keeps.
+  const { head, tail, complete } = textOf(flags);
+  if (/[uv]/.test(head + tail)) return true;
   return complete ? false : undefined;
 };
 
@@ -301,13 +345,12 @@ export const findPropertyEscapePatterns = (
     ) {
       const unicode = unicodeFlags(node.arguments[1], textOf);
       if (unicode !== false) {
-        const text = textOf(node.arguments[0]).text;
-        for (const [, escape] of text.matchAll(PROPERTY_ESCAPE)) {
+        for (const escape of textOf(node.arguments[0]).escapes) {
           const flagsKnown = unicode === true;
-          const known = found.get(escape!);
+          const known = found.get(escape);
           // An escape seen with known flags anywhere is known.
           if (!known || (!known.flagsKnown && flagsKnown)) {
-            found.set(escape!, { escape: escape!, flagsKnown });
+            found.set(escape, { escape, flagsKnown });
           }
         }
       }
@@ -324,10 +367,10 @@ export const findPropertyEscapePatterns = (
   const exported = new Map<string, PropertyEscapePattern>();
   const addExport = (name: string, value: ts.Expression | undefined): void => {
     if (!value) return;
-    for (const [, escape] of textOf(value).text.matchAll(PROPERTY_ESCAPE)) {
-      if (found.has(escape!)) continue;
+    for (const escape of textOf(value).escapes) {
+      if (found.has(escape)) continue;
       exported.set(`${name}\0${escape}`, {
-        escape: escape!,
+        escape,
         flagsKnown: false,
         exportedAs: name,
       });

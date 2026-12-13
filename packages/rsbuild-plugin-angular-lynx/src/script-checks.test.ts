@@ -598,3 +598,25 @@ describe('findPropertyEscapePatterns, as reviewed', () => {
     ).toEqual([String.raw`\p{L}`]);
   });
 });
+
+describe('findPropertyEscapePatterns, past long text', () => {
+  /** `const a0 = 'a'; const a1 = a0 + a0; …`, so a16 is 65,536 characters. */
+  const doubling = Array.from(
+    { length: 16 },
+    (_, i) => `const a${i + 1} = a${i} + a${i};`,
+  ).join(' ');
+
+  it('keeps an escape after a long text, and one split across a long text’s end', () => {
+    expect(
+      found(
+        String.raw`const a0 = 'a'; ` +
+          doubling +
+          String.raw` new RegExp(a16 + '\\p{L}', 'u'); new RegExp(a16 + '\\p' + '{N}', 'u'); new RegExp('\\p{M}' + a16, 'u');`,
+      ),
+    ).toEqual([String.raw`\p{L}`, String.raw`\p{N}`, String.raw`\p{M}`]);
+  });
+
+  it('leaves out an escaped backslash before p across a join', () => {
+    expect(found(String.raw`new RegExp('a\\\\' + 'p{L}', 'u');`)).toEqual([]);
+  });
+});

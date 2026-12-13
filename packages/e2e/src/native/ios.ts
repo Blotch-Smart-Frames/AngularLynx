@@ -25,9 +25,16 @@ import {
   type Shard,
   withoutAndroidSdk,
 } from './maestro.ts';
+import { repairPosterStore } from './poster-store.ts';
 
 /** The simulator the E2E tests create and reuse, so a developer's own stays untouched. */
 const DEVICE_NAME = 'AngularLynx E2E';
+
+/**
+ * A simulator's own files, which CoreSimulator keeps on the Mac.
+ */
+const deviceData = (udid: string) =>
+  path.join(homedir(), 'Library/Developer/CoreSimulator/Devices', udid, 'data');
 
 type SimctlList = {
   devices: Record<string, { name: string; udid: string; state: string }[]>;
@@ -78,12 +85,7 @@ const simctl = async (args: string[], logFile: string) =>
  * daemon already migrated, and runs fine with it.
  */
 const emptySamplePhotoLibrary = (udid: string) => {
-  const media = path.join(
-    homedir(),
-    'Library/Developer/CoreSimulator/Devices',
-    udid,
-    'data/Media',
-  );
+  const media = path.join(deviceData(udid), 'Media');
   if (!existsSync(media)) {
     console.warn(
       `${DEVICE_NAME} has no photo library at ${media}; booting it as it is.`,
@@ -163,6 +165,16 @@ const bootSimulator = async (
     }
     if (device?.state === 'Booted') {
       return udid;
+    }
+    // Only while it's shut down: a booting simulator's PosterBoard may be
+    // writing the store. A new simulator has no store until its first boot.
+    if (device?.state === 'Shutdown') {
+      const broken = repairPosterStore(deviceData(udid));
+      if (broken.length > 0) {
+        console.warn(
+          `${DEVICE_NAME}'s PosterBoard store had ${broken.length} StandBy poster(s) naming no descriptor (${broken.join(', ')}), which crash PosterBoard on every boot ("PosterBoard quit unexpectedly" on the Mac). Removed the store, so PosterBoard builds a new one.`,
+        );
+      }
     }
     // Fails harmlessly when an earlier prepareIos() already started booting.
     await runAllowFailure('xcrun', ['simctl', 'boot', udid], {

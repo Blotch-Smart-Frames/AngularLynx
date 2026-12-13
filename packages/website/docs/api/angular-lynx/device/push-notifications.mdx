@@ -140,7 +140,7 @@ Your server sends each push to the token `register()` gave. Put a `route` in its
 
 - **FCM's data holds strings only.** APNs' payload can hold any JSON.
 - **`channel_id` is one of your [`notifications.channels`](/api/angular-lynx/device/notifications#androids-channels-and-icon).** Without it, the push goes to the first. It shows with the notifications' icon.
-- **A push without a title** shows nothing. While the app runs, `messages` still emits it. On iOS, that's `"content-available": 1` in `aps`.
+- **A push with no notification part shows nothing:** no `alert` in `aps` on iOS (`"content-available": 1` instead), and no `notification` object on Android, only `data`. While the app runs, `messages` still emits it. A push with a `notification` or an `alert` shows, with or without a title.
 
 ## API
 

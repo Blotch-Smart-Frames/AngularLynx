@@ -1,0 +1,265 @@
+# LynxPushNotifications
+
+Receives **push notifications**: messages your server sends to the phone, such as "Ana sent you a message". They show on the lock screen whether or not the app is running, and a tap opens the app on the screen the push names. `import { LynxPushNotifications } from '@blotch/angular-lynx';`
+
+The pushes travel through each platform's service:
+
+- **iOS:** Apple's Push Notification service ([**APNs**](/guide/glossary#apns)).
+- **Android:** Google's Firebase Cloud Messaging ([**FCM**](/guide/glossary#fcm)).
+
+For notifications the app schedules itself, such as a reminder, use [`LynxNotifications`](/api/angular-lynx/device/notifications).
+
+## Turn it on
+
+Add `pushNotifications` to the `build` target's options in angular.json, beside `permissions.notifications`: a push shows as a notification, which the person has to allow.
+
+```json title="angular.json"
+"options": {
+  "permissions": {
+    "notifications": "Tells you when a message arrives"
+  },
+  "pushNotifications": true
+}
+```
+
+Then do the setup below for each platform. Each takes about ten minutes, once.
+
+What it adds:
+
+- **iOS:** the `aps-environment` [entitlement](/guide/glossary#entitlement) (the Push Notifications capability), and the code that registers with APNs and hears pushes.
+- **Android:** Firebase Cloud Messaging's library, the service that receives the pushes, and your Firebase project's settings, read from `google-services.json`.
+
+Without it, none of that is in either app, and `register()` rejects with `unavailable`. That matters on iOS: App Store Connect warns about an app whose code registers for pushes without the entitlement (ITMS-90078).
+
+### Set up iOS
+
+1. **Join the paid [Apple Developer Program](https://developer.apple.com/programs/)** and set `ios.teamId`. A free Personal Team can't sign the Push Notifications capability. The iOS Simulator needs no team.
+2. **Make an APNs key** for your server: in [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/authkeys/list), add a key with Apple Push Notifications service (APNs) turned on, and download the `.p8` file. Note its Key ID and your Team ID. One key works for every app of the team.
+3. **Give the key to your server,** which sends each push to APNs with it.
+
+`ios.environment` picks APNs' server: `development` (the default, for the apps you run from Xcode or `ng build`) or `production`. A build for the App Store, TestFlight or ad hoc gets `production` from its distribution profile, whatever this says. A token from one server doesn't work on the other.
+
+### Set up Android
+
+1. **Make a Firebase project** in the [Firebase console](https://console.firebase.google.com/), or use one you have.
+2. **Add an Android app** to it, with your angular.json `appId` as its package name.
+3. **Download its `google-services.json`** into your project's root, next to angular.json. Commit it: it holds no secret.
+4. **Give your server a [service account](/guide/glossary#service-account)**: a key file that lets a server, rather than a person, use your Firebase project. Make one in Project settings → Service accounts. Your server signs its requests to FCM's HTTP v1 API with it, so keep it secret, off the phone.
+
+The build reads the file and fails when it's missing or doesn't list `appId`. Keep it elsewhere with `android.googleServicesFile`:
+
+```json title="angular.json"
+"pushNotifications": {
+  "ios": { "environment": "development" },
+  "android": { "googleServicesFile": "firebase/google-services.json" }
+}
+```
+
+Your iOS app doesn't need to be in the Firebase project: it talks to APNs directly.
+
+## Usage
+
+```typescript
+import { HttpClient } from '@angular/common/http';
+import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import {
+  LYNX_ELEMENTS,
+  LynxPushNotifications,
+  NotificationsError,
+} from '@blotch/angular-lynx';
+import { firstValueFrom } from 'rxjs';
+
+@Component({
+  selector: 'app-inbox',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <view (click)="turnOn()"><text>Tell me about new messages</text></view>
+    <text>{{ latest() }}</text>
+  `,
+})
+export class Inbox {
+  readonly #push = inject(LynxPushNotifications);
+  readonly #http = inject(HttpClient);
+  readonly latest = signal('');
+
+  constructor() {
+    // Pushes that arrive while the app is open.
+    this.#push.messages
+      .pipe(takeUntilDestroyed())
+      .subscribe((message) => this.latest.set(message.body ?? ''));
+  }
+
+  async turnOn() {
+    try {
+      const token = await this.#push.register();
+      await firstValueFrom(
+        this.#http.post('https://api.example.com/devices', { token }),
+      );
+    } catch (error) {
+      // The person didn't allow notifications, or the host has no pushes.
+      if (!(error instanceof NotificationsError)) throw error;
+    }
+  }
+}
+```
+
+**Send the token to an absolute URL.** A phone has no page address to resolve `/api/devices` against. See [What's different on a device](/guide/http#whats-different-on-a-device).
+
+**Call `register()` each time the app starts** once the person has turned pushes on, and send the token to your server if it changed. Apple and Firebase both advise it: the token can change, and `token()` is undefined until `register()` resolves.
+
+## Send a push
+
+Your server sends each push to the token `register()` gave. Put a `route` in its data to open the app on that screen when it's tapped.
+
+**To iOS,** through APNs, with your `.p8` key. `route` and your own keys sit beside `aps`:
+
+```json
+{
+  "aps": {
+    "alert": { "title": "Ana", "body": "Lunch today?" },
+    "sound": "default"
+  },
+  "route": "/chats/7",
+  "chatId": "7"
+}
+```
+
+**To Android,** through FCM's HTTP v1 API. The token is the app's Firebase installation ID, so it goes in `fid` (Firebase deprecated registration tokens in 2026):
+
+```json
+{
+  "message": {
+    "fid": "<the token>",
+    "notification": { "title": "Ana", "body": "Lunch today?" },
+    "data": { "route": "/chats/7", "chatId": "7" },
+    "android": { "notification": { "channel_id": "messages" } }
+  }
+}
+```
+
+- **FCM's data holds strings only.** APNs' payload can hold any JSON.
+- **`channel_id` is one of your [`notifications.channels`](/api/angular-lynx/device/notifications#androids-channels-and-icon).** Without it, the push goes to the first. It shows with the notifications' icon.
+- **A push with no notification part shows nothing:** no `alert` in `aps` on iOS (`"content-available": 1` instead), and no `notification` object on Android, only `data`. While the app runs, `messages` still emits it. A push with a `notification` or an `alert` shows, with or without a title.
+
+## Coming from `SwPush`
+
+On the web, Angular's [`SwPush`](https://angular.dev/api/service-worker/SwPush) receives Web Push through a service worker. Lynx has no service worker, so `SwPush` can't run there: use `LynxPushNotifications`, which keeps `SwPush`'s shape where the platforms allow it.
+
+| `SwPush`                                   | `LynxPushNotifications` | What's different, and why                                                                                                                                                                                                                                                          |
+| ------------------------------------------ | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requestSubscription({ serverPublicKey })` | `register()`            | Resolves with a token string, not a `PushSubscription`, and takes no VAPID key: APNs and FCM address a phone by its token, and your server authenticates with its own key instead. Named after the platforms' own `register` calls                                                 |
+| `unsubscribe()`                            | `unregister()`          | The same job, named to pair with `register()`                                                                                                                                                                                                                                      |
+| `subscription`                             | `token`                 | A signal with the token, rather than an `Observable` of the subscription                                                                                                                                                                                                           |
+| `messages`                                 | `messages`              | The same. Emits only while the app is running: the phone shows a push that comes while it isn't                                                                                                                                                                                    |
+| `notificationClicks`                       | `taps`                  | Navigates to the push's `route` first, and keeps the tap that started the app for the first subscriber, so the screen the route opens still hears it. `SwPush` keeps no click. Named like [`LynxNotifications.taps`](/api/angular-lynx/device/notifications#lynxnotificationstaps) |
+| `isEnabled`                                | None                    | `register()` rejects with `unavailable` where there are no pushes                                                                                                                                                                                                                  |
+
+## API
+
+### `LynxPushNotifications`
+
+```typescript
+@Injectable({ providedIn: 'root' })
+class LynxPushNotifications {}
+```
+
+| Host                                                                                 | Pushes                                               |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| iOS (`ng build --platform ios`)                                                      | APNs                                                 |
+| Android (`ng build --platform android`)                                              | Firebase Cloud Messaging. Needs Google Play services |
+| Web preview, Lynx Explorer                                                           | None: `register()` rejects with `unavailable`        |
+| Unit tests ([testing library](/api/testing-library/fakes/device#push-notifications)) | A fake the spec sends pushes through                 |
+
+### `LynxPushNotifications.register()`
+
+```typescript
+register(): Promise<string>;
+```
+
+Asks the person to allow notifications, if they haven't answered, then registers the app with APNs or FCM, and resolves with the [`token`](#lynxpushnotificationstoken). It asks as [`LynxNotifications.requestPermission()`](/api/angular-lynx/device/notifications#lynxnotificationsrequestpermission) does, so ask at a moment that explains why: iOS asks only once.
+
+Rejects with a [`NotificationsError`](/api/angular-lynx/device/notifications#notificationserror):
+
+- **`unavailable`** where the host can't receive pushes, before anything is asked.
+- **`permission-denied`** when the person didn't allow notifications.
+- **`failed`** when APNs or Firebase gave no token, such as while the phone is offline. The message says why.
+
+### `LynxPushNotifications.unregister()`
+
+```typescript
+unregister(): Promise<void>;
+```
+
+Stops the pushes to this phone until the app registers again, such as when the person signs out. Tell your server to forget the token too. `token()` is undefined once it resolves. Rejects with `unavailable` where the host can't receive pushes, and `failed` when Firebase couldn't unregister the app.
+
+### `LynxPushNotifications.token`
+
+```typescript
+readonly token: Signal<string | undefined>;
+```
+
+The token your server sends pushes to: APNs' device token in hex on iOS, and the app's Firebase installation ID on Android. It's undefined until `register()` resolves. It changes when Firebase registers the app again with a new one: send the new one to your server.
+
+### `LynxPushNotifications.messages`
+
+```typescript
+readonly messages: Observable<PushMessage>;
+```
+
+Emits each push that arrives while the app is running, as Angular's [`SwPush.messages`](https://angular.dev/api/service-worker/SwPush#messages) does on the web:
+
+- **iOS:** while the app is in front. The push also shows as a notification there.
+- **Android:** a push with a `notification` object while the app is in front, where it also shows as one of the app's notifications. With the app in the background, Android shows it itself, and `messages` doesn't emit it: only its tap reaches the app, through `taps`. A push with `data` alone reaches `messages` while the app's process runs, in front or not.
+- **A push that came while nothing was subscribed isn't kept.** It never errors, and completes when the app is destroyed. Subscribe with `takeUntilDestroyed()`.
+
+### `LynxPushNotifications.taps`
+
+```typescript
+readonly taps: Observable<NotificationTap>;
+```
+
+Emits each time the person taps a push, as [`LynxNotifications.taps`](/api/angular-lynx/device/notifications#lynxnotificationstaps) does for the app's own notifications, and works the same way:
+
+- **A push with a `route`** makes the router navigate there first, with [`provideRouter()`](/api/angular-lynx/routing/) from `@blotch/angular-lynx`. `taps` emits once it has finished.
+- **The tap that started the app waits** for the first subscriber.
+- **The tap's `data`** is the push's data, without `route`. Its `id` is the one APNs or Firebase gave the push.
+
+### `PushMessage`
+
+```typescript
+type PushMessage = {
+  readonly id: string;
+  readonly title?: string;
+  readonly body?: string;
+  readonly route?: string;
+  readonly data: Readonly<Record<string, unknown>>;
+};
+```
+
+| Field   | Description                                                                         |
+| ------- | ----------------------------------------------------------------------------------- |
+| `id`    | The id APNs or Firebase gave it                                                     |
+| `title` | The notification's title, for a push that shows one                                 |
+| `body`  | The notification's text, for a push that shows one                                  |
+| `route` | The payload's `route`, when it's a path starting with `/`                           |
+| `data`  | The payload's own keys, without `route`: those beside `aps`, or FCM's `data` object |
+
+## Unit tests
+
+The testing library's setup gives `LynxPushNotifications` a fake. `register()` resolves with `'fake-push-token'`, unless [`setPushToken()`](/api/testing-library/fakes/device#setpushtoken) says otherwise. [`receivePush()`](/api/testing-library/fakes/device#receivepush) sends a push to the running app, and [`tapPush()`](/api/testing-library/fakes/device#tappush) taps one:
+
+```typescript
+await render(App, { providers: [provideRouter(routes)] });
+receivePush({ title: 'Ana', body: 'Lunch today?' });
+expect(await screen.findByText('Lunch today?')).toBeInTheDocument();
+
+tapPush({ title: 'Ana', data: { route: '/chats/7' } });
+expect(await screen.findByText('Chat with Ana')).toBeInTheDocument();
+```
+
+## Related
+
+- [`LynxNotifications`](/api/angular-lynx/device/notifications)
+- [Turn on device features](/guide/native-apps/device-features)
+- [Permissions](/guide/native-apps/permissions)

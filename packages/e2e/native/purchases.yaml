@@ -1,0 +1,17 @@
+# Layer 6, the app's own iOS build only: LynxPurchases reads two products
+# through the shell's purchases module (issue #933). The harness sets
+# angular.json's `inAppPurchases`, so the app has the module, and its
+# StoreKit configuration file, which only a run from Xcode applies: this run
+# asks the App Store itself, which sells the E2E app nothing. The line shows
+# `none`, or a PurchaseError's code from StoreKit: anything but
+# `unavailable`, which would mean the shell registered no module.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open storage
+- tapOn: 'Store: tap'
+- extendedWaitUntil:
+    visible: 'Store: .*'
+    notVisible: 'Store: (tap|…|unavailable)'
+    timeout: 30000
+- takeScreenshot: purchases

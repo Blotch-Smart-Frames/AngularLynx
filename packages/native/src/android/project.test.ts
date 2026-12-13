@@ -22,6 +22,8 @@ import {
   ANDROID_BARCODE_SCANNER_SOURCE,
   ANDROID_CANVAS_SOURCES,
   ANDROID_STORE_REVIEW_SOURCE,
+  ANDROID_PURCHASES_SOURCE,
+  ANDROID_PURCHASES_MARKED,
   ANDROID_CALENDAR_SOURCE,
   ANDROID_SHARE_TARGET_SOURCE,
   ANDROID_TRACKING_SOURCE,
@@ -39,7 +41,11 @@ import {
   ANDROID_WEBSOCKET_SOURCE,
   ANDROID_WEBGL_SOURCES,
   ANDROID_NOTIFICATIONS_SOURCES,
+  ANDROID_PUSH_MARKED,
+  ANDROID_PUSH_SOURCE,
   androidGenerator,
+  googleServicesXml,
+  pushNotificationsEntries,
   biometricsStringsXml,
   ANDROID_PHOTO_LIBRARY_SOURCES,
   deepLinkEntries,
@@ -68,6 +74,31 @@ import {
 
 const app = (options = {}) =>
   resolveAppOptions(options, { projectName: 'my-app' });
+
+/**
+ * A google-services.json as the Firebase console gives it, for one Android
+ * app with the package name `packageName`.
+ */
+const googleServicesJson = (packageName: string, app = 'abc') =>
+  JSON.stringify({
+    project_info: {
+      project_number: '42',
+      project_id: 'chat-app',
+      storage_bucket: 'chat-app.appspot.com',
+    },
+    client: [
+      {
+        client_info: {
+          mobilesdk_app_id: `1:42:android:${app}`,
+          android_client_info: { package_name: packageName },
+        },
+        oauth_client: [],
+        api_key: [{ current_key: 'AIza-key' }],
+        services: { appinvite_service: { other_platform_oauth_client: [] } },
+      },
+    ],
+    configuration_version: '1',
+  });
 
 describe('properties', () => {
   it('writes the identity build.gradle.kts reads', () => {
@@ -1091,6 +1122,46 @@ describe('androidGenerator', () => {
     expect(activity).not.toContain('BarcodeScannerModule::class');
   });
 
+  it("keeps the purchases module, its registration and Play's Billing Library only in an app with inAppPurchases", () => {
+    const module = path.join(dir, ANDROID_PURCHASES_SOURCE);
+    const activity = path.join(
+      dir,
+      'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+    );
+    const gradle = path.join(dir, 'app/build.gradle.kts');
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+    };
+
+    generate({ inAppPurchases: { storeKitConfig: 'src/Products.storekit' } });
+    expect(existsSync(module)).toBe(true);
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'registerModule(PurchasesModule.NAME',
+    );
+    expect(readFileSync(gradle, 'utf8')).toContain(
+      'com.android.billingclient:billing:',
+    );
+
+    generate({});
+    expect(existsSync(module)).toBe(false);
+    for (const file of ANDROID_PURCHASES_MARKED) {
+      expect(readFileSync(path.join(dir, file), 'utf8')).not.toContain(
+        'angular-lynx:in-app-purchases',
+      );
+    }
+    expect(readFileSync(activity, 'utf8')).not.toContain('PurchasesModule');
+    // The library declares BILLING, which Play reads as selling through it.
+    expect(readFileSync(gradle, 'utf8')).not.toContain('billingclient');
+  });
+
   it("keeps the store review module, its registration and Play's review library only in an app with storeReview", () => {
     const module = path.join(dir, ANDROID_STORE_REVIEW_SOURCE);
     const activity = path.join(
@@ -1914,6 +1985,100 @@ describe('androidGenerator', () => {
     );
   });
 
+  it('keeps the push module, Firebase and the lines that hand them the pushes only in an app with pushNotifications', () => {
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const manifest = 'app/src/main/AndroidManifest.xml';
+    const values = 'app/src/main/res/values/google_services.xml';
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      writeFileSync(
+        path.join(dir, 'google-services.json'),
+        googleServicesJson('com.example.chat'),
+      );
+      const resolved = app({ appId: 'com.example.chat', ...options });
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+    };
+    /**
+     * A file's code, without its comments, which may name what the code
+     * around them is for.
+     */
+    const code = (file: string) =>
+      read(file)
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .split('\n')
+        .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+        .join('\n');
+    /**
+     * The project's files whose code names Firebase or the push module.
+     */
+    const pushCode = () =>
+      [
+        ...ANDROID_PUSH_MARKED,
+        ANDROID_PUSH_SOURCE,
+        manifest,
+        'app/src/main/java/dev/angularlynx/shell/ShortcutsModule.kt',
+      ]
+        .filter((file) => existsSync(path.join(dir, file)))
+        .filter((file) =>
+          /firebase|PushModule|PushMessagingService|EXTRA_PUSH/i.test(
+            code(file),
+          ),
+        )
+        .sort();
+
+    generate({
+      pushNotifications: true,
+      permissions: { notifications: 'News' },
+    });
+    expect(pushCode()).toEqual(
+      [...ANDROID_PUSH_MARKED, ANDROID_PUSH_SOURCE, manifest].sort(),
+    );
+    expect(read('app/build.gradle.kts')).toMatch(
+      /implementation\("com\.google\.firebase:firebase-messaging:[\d.]+"\)/,
+    );
+    expect(read(manifest)).toContain(
+      '<service android:name=".PushMessagingService" android:exported="false">',
+    );
+    expect(
+      read(manifest).indexOf('android:name=".PushMessagingService"'),
+    ).toBeGreaterThan(read(manifest).indexOf('<application'));
+    expect(read(values)).toContain(
+      '<string name="google_app_id" translatable="false">1:42:android:abc</string>',
+    );
+
+    // With notifications but without push, and without either: no Firebase
+    // and no push code, nor its settings.
+    for (const options of [{ permissions: { notifications: 'News' } }, {}]) {
+      generate(options);
+      expect(pushCode()).toEqual([]);
+      expect(existsSync(path.join(dir, values))).toBe(false);
+    }
+  });
+
+  it("fails for a missing google-services.json, naming the app's package", () => {
+    expect(() =>
+      androidGenerator.configure(
+        dir,
+        app({
+          appId: 'com.example.chat',
+          pushNotifications: {
+            android: { googleServicesFile: 'firebase/app.json' },
+          },
+          permissions: { notifications: 'News' },
+        }),
+        dir,
+      ),
+    ).toThrow(
+      /needs Firebase's firebase\/app\.json for Android.*package name com\.example\.chat/,
+    );
+  });
+
   it("puts notifications.androidIcon in place of the bell, at the screen's own size", () => {
     const bell = path.join(
       dir,
@@ -2458,11 +2623,13 @@ describe('androidGenerator.leaveOut', () => {
     },
     filePicker: true,
     storeReview: true,
+    inAppPurchases: true,
     calendar: true,
     shareTarget: { mimeTypes: ['text/plain'] },
     wifi: { join: true },
     motion: true,
     backgroundAudio: true,
+    pushNotifications: true,
   });
   const mainActivity = () =>
     readFileSync(path.join(shell(), 'MainActivity.kt'), 'utf8');
@@ -2744,6 +2911,152 @@ describe('notificationsEntries', () => {
       expect(entries).toContain(
         `<action android:name="android.intent.action.${action}" />`,
       );
+    }
+  });
+});
+
+describe('pushNotificationsEntries', () => {
+  it('writes nothing for an app without pushNotifications', () => {
+    expect(
+      pushNotificationsEntries(app({ permissions: { notifications: 'News' } })),
+    ).toBe('');
+  });
+
+  it("declares Firebase's service, registers by installation ID and not before the app asks, and posts to the first channel with the notifications' icon", () => {
+    const entries = pushNotificationsEntries(
+      app({
+        pushNotifications: true,
+        permissions: { notifications: 'News' },
+        notifications: {
+          channels: [
+            { id: 'messages', name: 'Messages' },
+            { id: 'news', name: 'News' },
+          ],
+        },
+      }),
+    );
+    expect(entries).toBe(
+      [
+        '<service android:name=".PushMessagingService" android:exported="false">',
+        '    <intent-filter>',
+        '        <action android:name="com.google.firebase.MESSAGING_EVENT" />',
+        '    </intent-filter>',
+        '</service>',
+        '<meta-data android:name="firebase_messaging_installation_id_enabled" android:value="true" />',
+        '<meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />',
+        '<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="messages" />',
+        '<meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_angular_lynx_notification" />',
+      ].join('\n'),
+    );
+  });
+});
+
+describe('googleServicesXml', () => {
+  it("writes the app's client's values, as Google's plugin would, kept from the shrinker", () => {
+    expect(
+      googleServicesXml(
+        googleServicesJson('com.example.chat'),
+        'google-services.json',
+        'com.example.chat',
+      ),
+    ).toBe(
+      [
+        '<?xml version="1.0" encoding="utf-8"?>',
+        '<!-- Written by @blotch/angular-lynx-native from pushNotifications.android.googleServicesFile in angular.json. -->',
+        '<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@string/google_app_id,@string/gcm_defaultSenderId,@string/google_api_key,@string/project_id,@string/google_storage_bucket">',
+        '    <string name="google_app_id" translatable="false">1:42:android:abc</string>',
+        '    <string name="gcm_defaultSenderId" translatable="false">42</string>',
+        '    <string name="google_api_key" translatable="false">AIza-key</string>',
+        '    <string name="project_id" translatable="false">chat-app</string>',
+        '    <string name="google_storage_bucket" translatable="false">chat-app.appspot.com</string>',
+        '</resources>',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it("keeps the file's name, which may hold --, out of the XML comment", () => {
+    const xml = googleServicesXml(
+      googleServicesJson('com.example.chat'),
+      'firebase/google-services--prod.json',
+      'com.example.chat',
+    );
+    // XML forbids -- inside a comment, so the Android build would reject
+    // the resources.
+    for (const [, comment] of xml.matchAll(/<!--([\s\S]*?)-->/g)) {
+      expect(comment).not.toContain('--');
+    }
+  });
+
+  it('picks the client for the app among several, and leaves out a bucket the project has none of', () => {
+    const json = JSON.parse(googleServicesJson('com.example.other'));
+    json.client.push(
+      JSON.parse(googleServicesJson('com.example.chat', 'def')).client[0],
+    );
+    delete json.project_info.storage_bucket;
+    const xml = googleServicesXml(
+      JSON.stringify(json),
+      'google-services.json',
+      'com.example.chat',
+    );
+    expect(xml).toContain('>1:42:android:def<');
+    expect(xml).not.toContain('google_storage_bucket');
+  });
+
+  it('fails for a file without a client for the app, naming the packages it has', () => {
+    expect(() =>
+      googleServicesXml(
+        googleServicesJson('com.example.other'),
+        'google-services.json',
+        'com.example.chat',
+      ),
+    ).toThrow(
+      "google-services.json has no Android app with the package name com.example.chat, angular.json's appId (it has com.example.other).",
+    );
+    expect(() =>
+      googleServicesXml(
+        JSON.stringify({ project_info: {}, client: [{}] }),
+        'google-services.json',
+        'com.example.chat',
+      ),
+    ).toThrow(/package name com\.example\.chat, angular.json's appId\. Add/);
+  });
+
+  it("fails for a file that isn't the Firebase console's, saying what it lacks", () => {
+    const fails = (json: string) => () =>
+      googleServicesXml(json, 'firebase.json', 'com.example.chat');
+    expect(fails('{')).toThrow(
+      "firebase.json isn't a google-services.json the Firebase console gives: it isn't JSON.",
+    );
+    expect(fails('null')).toThrow(/it has no project_info/);
+    expect(fails('{"project_info":{}}')).toThrow(/it has no client list/);
+    /** googleServicesJson()'s file, with the fields these cases take out. */
+    type Fixture = {
+      project_info: { project_number?: string; project_id: string };
+      client: [
+        {
+          client_info: { mobilesdk_app_id?: string };
+          api_key: { current_key: string }[];
+        },
+      ];
+    };
+    for (const [key, change] of [
+      [
+        'mobilesdk_app_id',
+        (json: Fixture) => delete json.client[0].client_info.mobilesdk_app_id,
+      ],
+      [
+        'project_number',
+        (json: Fixture) => delete json.project_info.project_number,
+      ],
+      ['api_key', (json: Fixture) => (json.client[0].api_key = [])],
+      ['project_id', (json: Fixture) => (json.project_info.project_id = '')],
+    ] as const) {
+      const json = JSON.parse(
+        googleServicesJson('com.example.chat'),
+      ) as Fixture;
+      change(json);
+      expect(fails(JSON.stringify(json))).toThrow(`it has no ${key}.`);
     }
   });
 });

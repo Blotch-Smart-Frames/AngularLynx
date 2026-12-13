@@ -408,10 +408,63 @@
         }
       }
     },
+    "pushNotifications": {
+      "description": "Turns on LynxPushNotifications, which registers for push notifications and hears them arrive and tapped: Apple's Push Notification service (APNs) on iOS, and Firebase Cloud Messaging on Android. true for the defaults, or an object that sets each platform. Needs permissions.notifications. On iOS it adds the aps-environment entitlement, which needs a paid Apple Developer Program team; on Android it adds Firebase Cloud Messaging and reads the app's google-services.json. Leave it out, or set false, to leave the push module, the entitlement and Firebase out of both apps.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ios": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "environment": {
+                  "type": "string",
+                  "enum": ["development", "production"],
+                  "description": "APNs' environment, the aps-environment entitlement: development (the sandbox) or production. Defaults to development. Xcode signs a build exported for the App Store, TestFlight or ad hoc with production, from its distribution profile, whatever this says."
+                }
+              }
+            },
+            "android": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "googleServicesFile": {
+                  "type": "string",
+                  "description": "The google-services.json the Firebase console gives for the app's package (appId), relative to the project root. Defaults to google-services.json. Only Android builds read it."
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
     "signInWithApple": {
       "type": "boolean",
       "default": false,
       "description": "Whether the app offers Sign in with Apple's native sheet with LynxAppleSignIn (ASAuthorizationAppleIDProvider). iOS only: on Android, sign in with Apple's web flow through LynxWebAuthSession. true adds the com.apple.developer.applesignin entitlement, which a free Personal Team can't sign; false leaves it and the native module out of the app."
+    },
+    "inAppPurchases": {
+      "description": "Turns on LynxPurchases, which sells digital goods and subscriptions in the app: StoreKit 2 on iOS, and Google Play's Billing Library on Android. true, or an object naming a StoreKit configuration file to test purchases with on iOS. On Android it adds Play's Billing Library, which declares the BILLING permission. Leave it out, or set false, to leave the purchases module and the library out of both apps.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "storeKitConfig": {
+              "type": "string",
+              "description": "A StoreKit configuration file (.storekit, which Xcode makes with File > New > File > StoreKit Configuration File), relative to the project root. The iOS project's scheme runs with it, so purchases are tested on its products, at its prices, without App Store Connect, when Xcode runs the app. App Store builds ignore it."
+            }
+          }
+        }
+      ]
     },
     "shareTarget": {
       "description": "Puts the app in other apps' share sheets for the MIME types listed, so LynxShareTarget receives what the person shares to it: an ACTION_SEND intent filter on Android, and a Share Extension on iOS that hands the share to the app through an App Group (group.<appId>), which a free Personal Team can't sign. Leave it out, or set false, to leave the native module, the extension and the entitlement out of both apps.",

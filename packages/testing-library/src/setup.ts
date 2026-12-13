@@ -36,11 +36,13 @@ import { installCalendarModule } from './calendar.js';
 import { installContactsModule } from './contacts.js';
 import { installNfcModule } from './nfc.js';
 import { installNotificationsModule } from './notifications.js';
+import { installPushModule } from './push-notifications.js';
 import { installPhotoLibraryModule } from './photo-library.js';
 import { installLinkingModule } from './linking.js';
 import { installShortcutsModule } from './shortcuts.js';
 import { installShareTargetModule } from './share-target.js';
 import { installStoreReviewModule } from './store-review.js';
+import { installPurchasesModule } from './purchases.js';
 import {
   answerAppleSignInButtonOnMainThread,
   installAppleSignInModule,
@@ -154,6 +156,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxStoreReview's requests, which reviewRequests() counts (see
   // store-review.ts).
   installStoreReviewModule(threadGlobals);
+  // LynxPurchases' store, which addProduct(), setPurchaseOutcome() and
+  // setEntitlements() fill and steer (see purchases.ts).
+  installPurchasesModule(threadGlobals);
   // LynxTracking's status and prompt, which setTrackingStatus() and
   // setTrackingAnswer() steer and trackingPrompts() counts (see tracking.ts).
   installTrackingModule(threadGlobals);
@@ -163,6 +168,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxNotifications' notifications, which pendingNotifications() lists and
   // tapNotification() taps (see notifications.ts).
   installNotificationsModule(threadGlobals);
+  // LynxPushNotifications' token and pushes, which setPushToken() sets and
+  // receivePush() and tapPush() send (see push-notifications.ts).
+  installPushModule(threadGlobals);
   // LynxNfc's sessions, which tapNfcTag() brings tags to and nfcWrites()
   // lists the writes of (see nfc.ts).
   installNfcModule(threadGlobals);

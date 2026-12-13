@@ -332,6 +332,133 @@ describe('resolveAppOptions', () => {
     });
   });
 
+  describe('pushNotifications', () => {
+    const permissions = { notifications: 'Tells you when a message arrives' };
+    const resolve = (pushNotifications: unknown) =>
+      resolveAppOptions(
+        { permissions, pushNotifications } as NativeAppOptions,
+        defaults,
+      ).pushNotifications;
+    const rejects = (pushNotifications: unknown, message: string | RegExp) =>
+      expect(() => resolve(pushNotifications)).toThrow(message);
+    const defaultsOn = {
+      ios: { environment: 'development' },
+      android: { googleServicesFile: 'google-services.json' },
+    };
+
+    it('is off unless set, or set false', () => {
+      expect(resolveAppOptions({}, defaults).pushNotifications).toBeUndefined();
+      expect(resolve(undefined)).toBeUndefined();
+      expect(resolve(false)).toBeUndefined();
+    });
+
+    it('turns on with its defaults for true or an empty object, and keeps what it sets', () => {
+      expect(resolve(true)).toEqual(defaultsOn);
+      // compact() would drop the empty object, which reads as on here.
+      expect(resolve({})).toEqual(defaultsOn);
+      // Angular CLI fills the properties the schema declares as undefined.
+      expect(
+        resolve({
+          ios: { environment: undefined },
+          android: { googleServicesFile: undefined },
+        }),
+      ).toEqual(defaultsOn);
+      expect(
+        resolve({
+          ios: { environment: 'production' },
+          android: { googleServicesFile: 'firebase/google-services.json' },
+        }),
+      ).toEqual({
+        ios: { environment: 'production' },
+        android: { googleServicesFile: 'firebase/google-services.json' },
+      });
+    });
+
+    it('needs permissions.notifications, which the pushes show and are tapped through', () => {
+      expect(() =>
+        resolveAppOptions({ pushNotifications: true }, defaults),
+      ).toThrow(
+        new NativeConfigError(
+          'pushNotifications needs permissions.notifications too: a push shows as a notification, which LynxPushNotifications asks the person to allow, and its tap goes through LynxNotifications\' module. Add it, e.g. "permissions": { "notifications": "Tells you when a message arrives" }.',
+        ),
+      );
+    });
+
+    it("rejects what it can't read, naming the option", () => {
+      rejects('yes', /pushNotifications "yes" is not valid\. Use true, false/);
+      rejects(null, /pushNotifications null is not valid/);
+      rejects([], /pushNotifications \[\] is not valid/);
+      rejects(
+        { web: {} },
+        'Unknown pushNotifications option "web". Supported: ios, android.',
+      );
+      rejects(
+        { ios: 'production' },
+        /pushNotifications\.ios "production" is not valid/,
+      );
+      rejects({ android: [] }, /pushNotifications\.android \[\] is not valid/);
+      rejects(
+        { ios: { team: 'x' } },
+        'Unknown pushNotifications.ios option "team". Supported: environment.',
+      );
+      rejects(
+        { ios: { environment: 'sandbox' } },
+        'pushNotifications.ios.environment "sandbox" is not valid. Use development or production.',
+      );
+      rejects(
+        { android: { googleServicesFile: 'google-services.plist' } },
+        /googleServicesFile "google-services\.plist" is not a JSON file/,
+      );
+      rejects(
+        { android: { googleServicesFile: 3 } },
+        /googleServicesFile "3" is not a JSON file/,
+      );
+    });
+  });
+
+  describe('inAppPurchases', () => {
+    const resolve = (inAppPurchases: unknown) =>
+      resolveAppOptions({ inAppPurchases } as NativeAppOptions, defaults)
+        .inAppPurchases;
+    const rejects = (inAppPurchases: unknown, message: string | RegExp) =>
+      expect(() => resolve(inAppPurchases)).toThrow(message);
+
+    it('is off unless set, or set false', () => {
+      expect(resolveAppOptions({}, defaults).inAppPurchases).toBeUndefined();
+      expect(resolve(undefined)).toBeUndefined();
+      expect(resolve(false)).toBeUndefined();
+    });
+
+    it('turns on for true or an object, and keeps the StoreKit configuration', () => {
+      expect(resolve(true)).toEqual({});
+      // compact() would drop the empty object, which reads as on here.
+      expect(resolve({})).toEqual({});
+      // Angular CLI fills the properties the schema declares as undefined.
+      expect(resolve({ storeKitConfig: undefined })).toEqual({});
+      expect(resolve({ storeKitConfig: 'src/Products.storekit' })).toEqual({
+        storeKitConfig: 'src/Products.storekit',
+      });
+    });
+
+    it("rejects what it can't read, naming the option", () => {
+      rejects('yes', /inAppPurchases "yes" is not valid\. Use true, false/);
+      rejects(null, /inAppPurchases null is not valid/);
+      rejects([], /inAppPurchases \[\] is not valid/);
+      rejects(
+        { products: [] },
+        'Unknown inAppPurchases option "products". Supported: storeKitConfig.',
+      );
+      rejects(
+        { storeKitConfig: 'src/Products.json' },
+        /inAppPurchases\.storeKitConfig "src\/Products\.json" is not a StoreKit configuration file/,
+      );
+      rejects(
+        { storeKitConfig: 3 },
+        /inAppPurchases\.storeKitConfig 3 is not a StoreKit configuration file/,
+      );
+    });
+  });
+
   it('rejects unknown permissions and permissions without a reason', () => {
     expect(() =>
       resolveAppOptions({ permissions: { telepathy: 'x' } as never }, defaults),

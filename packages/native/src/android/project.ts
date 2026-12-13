@@ -22,6 +22,7 @@ import {
   type Orientation,
   type ResolvedApp,
   type ResolvedNotificationChannel,
+  NativeConfigError,
   shortcutIdentifier,
 } from '../options.ts';
 import { type AndroidPermission, PERMISSION_MAP } from '../permissions.ts';
@@ -79,10 +80,12 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * module and the library behind it stay only in an app with the `camera`
  * permission, and the Bluetooth module only in an app with the `bluetooth`
  * permission. The store review module stays only in an app with
- * `storeReview`, the calendar module only in one with `calendar`, the
+ * `storeReview`, the purchases module and Play's Billing Library only in one
+ * with `inAppPurchases`, the calendar module only in one with `calendar`, the
  * notifications module, its receivers and channels only in one with
- * `permissions.notifications`, the
- * tracking module only in one with `permissions.tracking`, the NFC module
+ * `permissions.notifications`, the push module, Firebase Cloud Messaging and
+ * the values it reads from `google-services.json` only in one with
+ * `pushNotifications`, the tracking module only in one with `permissions.tracking`, the NFC module
  * only in one with `permissions.nfc`, the audio recorder's module only in one
  * with `permissions.microphone`, the geolocation module only in one with
  * `permissions.location` (its Always and area code and receiver only in one
@@ -134,6 +137,11 @@ export const androidGenerator: PlatformGenerator = {
       'notifications',
       notificationsEntries(app),
     );
+    manifest = replaceMarker(
+      manifest,
+      'push-notifications',
+      pushNotificationsEntries(app),
+    );
     manifest = replaceMarker(manifest, 'step-history', stepHistoryEntries(app));
     writeFileSync(manifestPath, manifest);
 
@@ -167,6 +175,23 @@ export const androidGenerator: PlatformGenerator = {
           ),
         );
       }
+    }
+
+    // Firebase's settings for the app, from the google-services.json the
+    // Firebase console gave for it. leaveOut deletes the push module, and
+    // Firebase, from an app without pushNotifications.
+    if (app.pushNotifications) {
+      const file = app.pushNotifications.android.googleServicesFile;
+      const source = path.resolve(projectRoot, file);
+      if (!existsSync(source)) {
+        throw new NativeConfigError(
+          `pushNotifications needs Firebase's ${file} for Android, which isn't in the project. Add the app to a Firebase project with the package name ${app.id}, download google-services.json from its settings into the project root, or set pushNotifications.android.googleServicesFile to where it is.`,
+        );
+      }
+      writeFileSync(
+        path.join(dir, GOOGLE_SERVICES_VALUES),
+        googleServicesXml(readFileSync(source, 'utf8'), file, app.id),
+      );
     }
 
     // The template's shortcuts.xml is an empty list, which an app without
@@ -307,6 +332,17 @@ export const androidGenerator: PlatformGenerator = {
         removeMarkedLines(path.join(dir, file), 'store-review');
       }
     }
+    // As on iOS, an app that doesn't sell in-app purchases
+    // (`inAppPurchases`) leaves out the module, the lines that register it
+    // and Play's Billing Library (`// angular-lynx:in-app-purchases`). The
+    // library declares the BILLING permission, which Play reads as the app
+    // selling through Play.
+    if (!app.inAppPurchases) {
+      removeTemplateFiles(dir, [ANDROID_PURCHASES_SOURCE]);
+      for (const file of ANDROID_PURCHASES_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'in-app-purchases');
+      }
+    }
     // An app that doesn't add events to the calendar (angular.json's
     // `calendar`) leaves out the module and MainActivity's lines that open
     // the calendar app's editor for it (`// angular-lynx:calendar`).
@@ -413,6 +449,18 @@ export const androidGenerator: PlatformGenerator = {
           path.join(dir, ANDROID_GEOLOCATION_SOURCE),
           'location-always',
         );
+      }
+    }
+    // As on iOS, push is only for an app that turns it on
+    // (`pushNotifications`, whose manifest entries configure writes): the
+    // module and its service, Firebase's library, and the lines in
+    // MainActivity and the notifications module that hand them the pushes
+    // and their taps (`// angular-lynx:push-notifications`). First, while
+    // the notifications module, which push needs, is still there.
+    if (!app.pushNotifications) {
+      removeTemplateFiles(dir, [ANDROID_PUSH_SOURCE]);
+      for (const file of ANDROID_PUSH_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'push-notifications');
       }
     }
     // As on iOS, notifications are only for an app that asks for the
@@ -641,6 +689,27 @@ export const ANDROID_NOTIFICATIONS_SOURCES = [
   'app/src/main/res/values/notification_channels.xml',
 ] as const;
 
+/**
+ * `LynxPushNotifications`' module and the Firebase service that hears the
+ * pushes, which only `pushNotifications` keeps.
+ */
+export const ANDROID_PUSH_SOURCE = `${SHELL_SOURCES}/PushModule.kt`;
+
+/**
+ * The files whose lines between `// angular-lynx:push-notifications` markers
+ * register the push module, pull in Firebase and hand the module the pushes
+ * and their taps, which only `pushNotifications` keeps.
+ */
+export const ANDROID_PUSH_MARKED = [
+  APP_BUILD_FILE,
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  `${SHELL_SOURCES}/NotificationsModule.kt`,
+  `${SHELL_SOURCES}/Notifications.kt`,
+] as const;
+
+/** Firebase's settings from google-services.json, which Firebase reads. */
+const GOOGLE_SERVICES_VALUES = 'app/src/main/res/values/google_services.xml';
+
 /** angular.json's `notifications.channels`, which Notifications.kt reads. */
 const NOTIFICATION_CHANNELS =
   'app/src/main/res/values/notification_channels.xml';
@@ -713,6 +782,19 @@ const ANDROID_TRACKING_MARKED = [
  * The files with lines for the store review module: MainActivity registers
  * it, and app/build.gradle.kts adds Google Play's review library.
  */
+/** The module behind `LynxPurchases`, which only `inAppPurchases` keeps. */
+export const ANDROID_PURCHASES_SOURCE = `${SHELL_SOURCES}/PurchasesModule.kt`;
+
+/**
+ * The files whose lines between `// angular-lynx:in-app-purchases` markers
+ * register the purchases module and pull in Play's Billing Library, which
+ * only `inAppPurchases` keeps.
+ */
+export const ANDROID_PURCHASES_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+] as const;
+
 const ANDROID_STORE_REVIEW_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   'app/build.gradle.kts',
@@ -1218,6 +1300,111 @@ export const notificationsEntries = (app: ResolvedApp): string =>
         '</receiver>',
       ].join('\n')
     : '';
+
+/**
+ * The manifest's entries for `pushNotifications`: the service Firebase
+ * hands the pushes to (PushMessagingService), and Firebase's settings. It
+ * registers the app by its installation ID, which `register()` needs, and
+ * not before the app asks, posts the pushes it shows itself to
+ * angular.json's first channel, and draws them with the notifications'
+ * icon.
+ */
+export const pushNotificationsEntries = (app: ResolvedApp): string =>
+  app.pushNotifications && app.notifications
+    ? [
+        '<service android:name=".PushMessagingService" android:exported="false">',
+        '    <intent-filter>',
+        '        <action android:name="com.google.firebase.MESSAGING_EVENT" />',
+        '    </intent-filter>',
+        '</service>',
+        '<meta-data android:name="firebase_messaging_installation_id_enabled" android:value="true" />',
+        '<meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />',
+        `<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="${escapeXml(app.notifications.channels[0]!.id)}" />`,
+        '<meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_angular_lynx_notification" />',
+      ].join('\n')
+    : '';
+
+/**
+ * res/values/google_services.xml: what Firebase starts itself with, read
+ * from `google-services.json` (`file`, for messages) for the client whose
+ * package is the app's id, as Google's google-services Gradle plugin writes
+ * it. Written here rather than by the plugin, so the shell needs no Gradle
+ * plugin, and a file for another package, or one that isn't the Firebase
+ * console's, fails with a message that names it. `tools:keep` keeps the
+ * values from the resource shrinker, as Firebase looks them up by name.
+ */
+export const googleServicesXml = (
+  json: string,
+  file: string,
+  appId: string,
+): string => {
+  const invalid = (why: string) =>
+    new NativeConfigError(
+      `${file} isn't a google-services.json the Firebase console gives: ${why}. Download it again from the Android app's settings in the Firebase project.`,
+    );
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    throw invalid("it isn't JSON");
+  }
+  const project = (parsed as { project_info?: Record<string, unknown> })
+    ?.project_info;
+  const clients = (parsed as { client?: unknown })?.client;
+  if (typeof project !== 'object' || project === null) {
+    throw invalid('it has no project_info');
+  }
+  if (!Array.isArray(clients)) throw invalid('it has no client list');
+  type Client = {
+    client_info?: {
+      mobilesdk_app_id?: unknown;
+      android_client_info?: { package_name?: unknown };
+    };
+    api_key?: { current_key?: unknown }[];
+  };
+  const client = (clients as Client[]).find(
+    (entry) => entry?.client_info?.android_client_info?.package_name === appId,
+  );
+  if (!client) {
+    const packages = (clients as Client[])
+      .map((entry) => entry?.client_info?.android_client_info?.package_name)
+      .filter((name): name is string => typeof name === 'string');
+    throw new NativeConfigError(
+      `${file} has no Android app with the package name ${appId}, angular.json's appId${packages.length > 0 ? ` (it has ${packages.join(', ')})` : ''}. Add an Android app with that package name to the Firebase project, and download its google-services.json.`,
+    );
+  }
+  // Each resource Firebase reads, with the key the file holds it under.
+  const required: [resource: string, key: string, value: unknown][] = [
+    ['google_app_id', 'mobilesdk_app_id', client.client_info?.mobilesdk_app_id],
+    ['gcm_defaultSenderId', 'project_number', project['project_number']],
+    ['google_api_key', 'api_key', client.api_key?.[0]?.current_key],
+    ['project_id', 'project_id', project['project_id']],
+  ];
+  const values: [string, string][] = [];
+  for (const [resource, key, value] of required) {
+    if (typeof value !== 'string' || !value) {
+      throw invalid(`it has no ${key}`);
+    }
+    values.push([resource, value]);
+  }
+  const bucket = project['storage_bucket'];
+  if (typeof bucket === 'string' && bucket) {
+    values.push(['google_storage_bucket', bucket]);
+  }
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    // Without the file's name, which may hold `--`, which ends an XML
+    // comment, and escapeXml() leaves alone.
+    '<!-- Written by @blotch/angular-lynx-native from pushNotifications.android.googleServicesFile in angular.json. -->',
+    `<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="${values.map(([name]) => `@string/${name}`).join(',')}">`,
+    ...values.map(
+      ([name, value]) =>
+        `    <string name="${name}" translatable="false">${stringResource(value)}</string>`,
+    ),
+    '</resources>',
+    '',
+  ].join('\n');
+};
 
 /**
  * res/values/notification_channels.xml: angular.json's

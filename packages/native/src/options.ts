@@ -83,6 +83,21 @@ export type NativeAppOptions = {
    */
   readonly notifications?: NotificationsOptions;
   /**
+   * Whether the app receives push notifications with the runtime's
+   * `LynxPushNotifications`: Apple's Push Notification service (APNs) on iOS,
+   * and Firebase Cloud Messaging (FCM) on Android. `true`, or an object
+   * that sets each platform (see {@link PushNotificationsOptions}). Needs
+   * `permissions.notifications`, whose prompt it asks with and whose taps
+   * it routes.
+   *
+   * Off by default, which leaves the push module, the `aps-environment`
+   * entitlement and Firebase out of both apps. That matters on iOS: App
+   * Store Connect warns about an app whose code registers for remote
+   * notifications without the entitlement (ITMS-90078), and a free Personal
+   * Team can't sign it.
+   */
+  readonly pushNotifications?: boolean | PushNotificationsOptions;
+  /**
    * Whether the app offers Sign in with Apple's native sheet with the
    * runtime's `LynxAppleSignIn` (`ASAuthorizationAppleIDProvider`). iOS only:
    * Android has no native sheet, and signs in with Apple's web flow through
@@ -91,6 +106,19 @@ export type NativeAppOptions = {
    * Personal Team can't sign that entitlement.
    */
   readonly signInWithApple?: boolean;
+  /**
+   * Whether the app sells digital goods and subscriptions with the
+   * runtime's `LynxPurchases`: StoreKit 2 on iOS, and Google Play's Billing
+   * Library on Android. `true`, or an object (see
+   * {@link InAppPurchasesOptions}) that names a StoreKit configuration file
+   * for testing on iOS without App Store Connect.
+   *
+   * Off by default, which leaves the purchases module out of both apps, and
+   * Play's Billing Library, with the BILLING permission it declares, out of
+   * the Android one: Play asks an app that declares it to sell through
+   * Play.
+   */
+  readonly inAppPurchases?: boolean | InAppPurchasesOptions;
   /**
    * Puts the app in other apps' share sheets for the types it lists, e.g.
    * `{ "mimeTypes": ["text/plain", "text/uri-list", "image/*"] }`, so the
@@ -599,6 +627,64 @@ export type ShareTargetOptions = {
   readonly mimeTypes: readonly string[];
 };
 
+/**
+ * APNs' environment, which iOS's `aps-environment` entitlement names: the
+ * sandbox for apps signed for development, and production for the App Store,
+ * TestFlight and ad hoc builds. Xcode writes `production` into an archive it
+ * exports for distribution whatever the file says, so `development` suits
+ * both.
+ */
+export type ApnsEnvironment = 'development' | 'production';
+
+/** angular.json's `pushNotifications` as an object. */
+export type PushNotificationsOptions = {
+  readonly ios?: {
+    /** Defaults to `development`. */
+    readonly environment?: ApnsEnvironment;
+  };
+  readonly android?: {
+    /**
+     * The `google-services.json` the Firebase console gives for the app's
+     * Android package, relative to the project root. Defaults to
+     * `google-services.json` at the root. Only Android builds read it, so an
+     * app built for iOS alone needs none.
+     */
+    readonly googleServicesFile?: string;
+  };
+};
+
+/** {@link PushNotificationsOptions}, checked, with its defaults. */
+export type ResolvedPushNotifications = {
+  readonly ios: { readonly environment: ApnsEnvironment };
+  readonly android: { readonly googleServicesFile: string };
+};
+
+/** Where Android looks for Firebase's file when angular.json names none. */
+export const DEFAULT_GOOGLE_SERVICES_FILE = 'google-services.json';
+
+const APNS_ENVIRONMENTS: readonly ApnsEnvironment[] = [
+  'development',
+  'production',
+];
+
+/** angular.json's `inAppPurchases` as an object. */
+export type InAppPurchasesOptions = {
+  /**
+   * A StoreKit configuration file (`.storekit`), relative to the project
+   * root, which Xcode makes in File > New > File > StoreKit Configuration
+   * File. The iOS project's scheme runs with it, so the app sells its
+   * products, at its prices, without App Store Connect, when it's run from
+   * Xcode (or once Xcode has run it on that simulator). Builds for the App
+   * Store ignore it.
+   */
+  readonly storeKitConfig?: string;
+};
+
+/** {@link InAppPurchasesOptions}, checked. */
+export type ResolvedInAppPurchases = {
+  readonly storeKitConfig?: string;
+};
+
 /** {@link ShareTargetOptions}, checked, with each type in lowercase once. */
 export type ResolvedShareTarget = {
   readonly mimeTypes: readonly string[];
@@ -707,7 +793,17 @@ export type ResolvedApp = {
    * `permissions.notifications`, which has no notifications module.
    */
   readonly notifications: ResolvedNotifications | undefined;
+  /**
+   * {@link NativeAppOptions.pushNotifications}, or undefined when it's off,
+   * which leaves the push module out of both apps.
+   */
+  readonly pushNotifications: ResolvedPushNotifications | undefined;
   readonly signInWithApple: boolean;
+  /**
+   * {@link NativeAppOptions.inAppPurchases}, or undefined when it's off,
+   * which leaves the purchases module out of both apps.
+   */
+  readonly inAppPurchases: ResolvedInAppPurchases | undefined;
   /** {@link NativeAppOptions.shareTarget}, or undefined when it's off. */
   readonly shareTarget: ResolvedShareTarget | undefined;
   readonly wifi: ResolvedWifi;
@@ -944,6 +1040,10 @@ export const resolveAppOptions = (
     "to offer Sign in with Apple's native sheet with LynxAppleSignIn",
   );
 
+  // Read from the options as given, as pushNotifications: compact() drops
+  // an empty object, which turns purchases on.
+  const inAppPurchases = resolveInAppPurchases(rawOptions.inAppPurchases);
+
   const wifi = resolveWifi(options.wifi, permissions);
   // As for calendar.
   const motion = resolveSwitch(
@@ -1016,6 +1116,12 @@ export const resolveAppOptions = (
   // object the schema declares, as undefined when it isn't set.
   const notifications = resolveNotifications(
     options.notifications,
+    permissions,
+  );
+  // Read from the options as given: compact() drops an empty object, which
+  // turns push on with its defaults.
+  const pushNotifications = resolvePushNotifications(
+    rawOptions.pushNotifications,
     permissions,
   );
   const preciseLocation = resolvePreciseLocation(
@@ -1190,7 +1296,9 @@ export const resolveAppOptions = (
     storeReview,
     calendar,
     notifications,
+    pushNotifications,
     signInWithApple,
+    inAppPurchases,
     shareTarget: resolveShareTarget(options.shareTarget),
     wifi,
     motion,
@@ -1430,6 +1538,86 @@ const resolveNotifications = (
   };
 };
 
+const PUSH_EXAMPLE =
+  '{ "ios": { "environment": "production" }, "android": { "googleServicesFile": "google-services.json" } }';
+
+/**
+ * Checks `pushNotifications`: off for `false` or nothing, on with the
+ * defaults for `true`, and on with what it sets for an object. It needs
+ * `permissions.notifications`: a push shows as a notification, which the
+ * person has to allow, and its tap goes through the notifications module.
+ * Whether the Firebase file is there is checked when the Android project is
+ * generated, which has the project root to find it in, and only then, so an
+ * app built for iOS alone needs none.
+ */
+const resolvePushNotifications = (
+  value: unknown,
+  permissions: Partial<Record<Permission, string>>,
+): ResolvedPushNotifications | undefined => {
+  if (value === undefined || value === false) return undefined;
+  if (
+    value !== true &&
+    (typeof value !== 'object' || value === null || Array.isArray(value))
+  ) {
+    throw new NativeConfigError(
+      `pushNotifications ${JSON.stringify(value)} is not valid. Use true, false, or an object, e.g. ${PUSH_EXAMPLE}.`,
+    );
+  }
+  const settings = (value === true ? {} : value) as Record<string, unknown>;
+  for (const key of Object.keys(settings)) {
+    if (key !== 'ios' && key !== 'android') {
+      throw new NativeConfigError(
+        `Unknown pushNotifications option "${key}". Supported: ios, android.`,
+      );
+    }
+  }
+  const platform = (name: 'ios' | 'android', keys: readonly string[]) => {
+    const entry = settings[name] ?? {};
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      throw new NativeConfigError(
+        `pushNotifications.${name} ${JSON.stringify(entry)} is not valid. Use an object, e.g. ${PUSH_EXAMPLE}.`,
+      );
+    }
+    for (const key of Object.keys(entry)) {
+      if (!keys.includes(key)) {
+        throw new NativeConfigError(
+          `Unknown pushNotifications.${name} option "${key}". Supported: ${keys.join(', ')}.`,
+        );
+      }
+    }
+    return entry as Record<string, unknown>;
+  };
+  // Angular CLI fills each property the schema declares as undefined, so
+  // an unset one reads as its default.
+  const { environment = 'development' } = platform('ios', ['environment']);
+  if (!APNS_ENVIRONMENTS.includes(environment as ApnsEnvironment)) {
+    throw new NativeConfigError(
+      `pushNotifications.ios.environment "${String(environment)}" is not valid. Use ${APNS_ENVIRONMENTS.join(' or ')}.`,
+    );
+  }
+  const { googleServicesFile = DEFAULT_GOOGLE_SERVICES_FILE } = platform(
+    'android',
+    ['googleServicesFile'],
+  );
+  if (
+    typeof googleServicesFile !== 'string' ||
+    !googleServicesFile.toLowerCase().endsWith('.json')
+  ) {
+    throw new NativeConfigError(
+      `pushNotifications.android.googleServicesFile "${String(googleServicesFile)}" is not a JSON file. Give the path of the google-services.json the Firebase console gives for the app, relative to the project root.`,
+    );
+  }
+  if (!permissions.notifications) {
+    throw new NativeConfigError(
+      'pushNotifications needs permissions.notifications too: a push shows as a notification, which LynxPushNotifications asks the person to allow, and its tap goes through LynxNotifications\' module. Add it, e.g. "permissions": { "notifications": "Tells you when a message arrives" }.',
+    );
+  }
+  return {
+    ios: { environment: environment as ApnsEnvironment },
+    android: { googleServicesFile },
+  };
+};
+
 /**
  * A boolean option that's off by default, checked so that anything but
  * `true` or `false`, such as the string "false", is an error naming it.
@@ -1446,6 +1634,47 @@ const resolveSwitch = (
     );
   }
   return value;
+};
+
+/**
+ * Checks `inAppPurchases`: off for `false` or nothing, on for `true` or an
+ * object. Whether the StoreKit configuration file is there is checked when
+ * the iOS project is generated, which has the project root to find it in,
+ * and only then, so an app built for Android alone needs none.
+ */
+const resolveInAppPurchases = (
+  value: unknown,
+): ResolvedInAppPurchases | undefined => {
+  if (value === undefined || value === false) return undefined;
+  const example = '{ "storeKitConfig": "src/Products.storekit" }';
+  if (
+    value !== true &&
+    (typeof value !== 'object' || value === null || Array.isArray(value))
+  ) {
+    throw new NativeConfigError(
+      `inAppPurchases ${JSON.stringify(value)} is not valid. Use true, false, or an object, e.g. ${example}.`,
+    );
+  }
+  const settings = (value === true ? {} : value) as Record<string, unknown>;
+  for (const key of Object.keys(settings)) {
+    if (key !== 'storeKitConfig') {
+      throw new NativeConfigError(
+        `Unknown inAppPurchases option "${key}". Supported: storeKitConfig.`,
+      );
+    }
+  }
+  // Angular CLI fills each property the schema declares as undefined.
+  const { storeKitConfig } = settings;
+  if (storeKitConfig === undefined) return {};
+  if (
+    typeof storeKitConfig !== 'string' ||
+    !storeKitConfig.toLowerCase().endsWith('.storekit')
+  ) {
+    throw new NativeConfigError(
+      `inAppPurchases.storeKitConfig ${JSON.stringify(storeKitConfig)} is not a StoreKit configuration file. Give the path of the .storekit file Xcode makes (File > New > File > StoreKit Configuration File), relative to the project root, e.g. ${example}.`,
+    );
+  }
+  return { storeKitConfig };
 };
 
 /**

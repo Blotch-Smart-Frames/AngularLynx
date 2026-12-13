@@ -226,10 +226,13 @@
   ],
   "words": [
     "accessibilityaction",
+    "appinvite",
+    "appspot",
     "describedby",
     "labelledby",
     "menuitemcheckbox",
     "menuitemradio",
+    "mobilesdk",
     "spinbutton",
     "valuemax",
     "valuemin",
@@ -254,6 +257,8 @@
     "Hotspot",
     "privaterelay",
     "Supabase",
+    "storekit",
+    "billingclient",
     "animationcancel",
     "animationend",
     "animationiteration",
@@ -697,6 +702,11 @@
       "pattern": "/\\b(?:handleOnBackCancelled|CODE_SCANNER_CANCELLED)\\b/g"
     },
     {
+      "// apple-api-names": "Apple's own names, in their British spelling, which flagWords would otherwise flag: StoreKit's userCancelled.",
+      "name": "apple-api-names",
+      "pattern": "/\\buserCancelled\\b/g"
+    },
+    {
       "// web-api-names": "The browser's own names, in their British spelling, which flagWords would otherwise flag.",
       "name": "web-api-names",
       "pattern": "/\\bcreateAnalyser\\b/g"
@@ -715,6 +725,7 @@
   "ignoreRegExpList": [
     "angular-internal-symbols",
     "android-api-names",
+    "apple-api-names",
     "web-api-names",
     "github-actions-names"
   ],

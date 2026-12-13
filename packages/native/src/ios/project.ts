@@ -64,7 +64,10 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `bluetooth` permission, the store review module only in an app with
  * `storeReview`, the calendar module only in one with `calendar`, the
  * notifications module only in one with `permissions.notifications`, the
- * Sign in with Apple module only in one with `signInWithApple`, the
+ * push module and the code that registers with APNs only in one with
+ * `pushNotifications`, the Sign in with Apple module only in one with `signInWithApple`, the
+ * purchases module only in one with `inAppPurchases` (whose StoreKit
+ * configuration file the scheme's Run applies), the
  * tracking module only in one with `permissions.tracking`, the NFC module
  * only in one with `permissions.nfc`, the audio recorder's module only in one
  * with `permissions.microphone` (which pauses as the app leaves the screen
@@ -189,6 +192,27 @@ export const iosGenerator: PlatformGenerator = {
     }
 
     writeIosSplash(dir, app, projectRoot);
+
+    // The StoreKit configuration file, for testing purchases without App
+    // Store Connect: Xcode applies the file the scheme's Run names, and
+    // only a Run from Xcode does (xcodebuild, simctl and devicectl don't).
+    // In Config/ for the same reason as the entitlements.
+    const storeKitConfig = app.inAppPurchases?.storeKitConfig;
+    if (storeKitConfig) {
+      const source = path.resolve(projectRoot, storeKitConfig);
+      if (!existsSync(source)) {
+        throw new NativeConfigError(
+          `inAppPurchases.storeKitConfig names ${storeKitConfig}, which isn't in the project. Make it in Xcode with File > New > File > StoreKit Configuration File, or leave storeKitConfig out to test with App Store Connect's sandbox.`,
+        );
+      }
+      const copy = `Config/${path.basename(source)}`;
+      copyFileSync(source, path.join(dir, copy));
+      const scheme = path.join(dir, IOS_SCHEME);
+      writeFileSync(
+        scheme,
+        withStoreKitConfig(readFileSync(scheme, 'utf8'), copy),
+      );
+    }
   },
   // The plugins' Swift, under App/ like the shell's own: App/ is a
   // synchronized folder, which compiles every source file in it, so the
@@ -237,6 +261,26 @@ export const iosGenerator: PlatformGenerator = {
         app.permissions,
         { writeOnlyMarkers: true },
       );
+    }
+    // Push only for an app that turns it on (`pushNotifications`), with the
+    // entitlement it needs (see IOS_ENTITLEMENTS): the module, AppDelegate's
+    // lines that hand it the device token, and the notifications module's
+    // lines that hand it the pushes (`// angular-lynx:push-notifications`).
+    // App Store Connect warns about an app whose code calls
+    // registerForRemoteNotifications() without aps-environment
+    // (ITMS-90078), so an app without it has none of that code. First, while
+    // the notifications module, which push needs, is still there.
+    if (!app.pushNotifications) {
+      removeTemplateFiles(dir, [IOS_PUSH_SOURCE]);
+      for (const file of IOS_PUSH_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'push-notifications');
+      }
+    }
+    // In-app purchases are only for an app that sells them
+    // (`inAppPurchases`): an app without them ships no StoreKit purchase
+    // code, and LynxViewController registers the module by name.
+    if (!app.inAppPurchases) {
+      removeTemplateFiles(dir, [IOS_PURCHASES_SOURCE]);
     }
     // Notifications are only for an app that asks for the permission
     // (`permissions.notifications`), as on Android, where it's declared:
@@ -559,6 +603,36 @@ export const privacyManifest = (
 /** The module behind `LynxStoreReview`, which only `storeReview` keeps. */
 export const IOS_STORE_REVIEW_SOURCE = 'App/StoreReviewModule.swift';
 
+/** The module behind `LynxPurchases`, which only `inAppPurchases` keeps. */
+export const IOS_PURCHASES_SOURCE = 'App/PurchasesModule.swift';
+
+/** The shared scheme `xcodebuild` builds and Xcode runs. */
+export const IOS_SCHEME = 'App.xcodeproj/xcshareddata/xcschemes/App.xcscheme';
+
+/**
+ * The scheme with its Run set to apply the StoreKit configuration file at
+ * `file`, relative to the folder `App.xcodeproj` is in. Xcode reads the
+ * path from `App.xcodeproj/xcshareddata`, so it starts with `../../`, as
+ * Xcode writes it for a project outside a workspace.
+ */
+export const withStoreKitConfig = (scheme: string, file: string): string => {
+  const end = '   </LaunchAction>';
+  if (!scheme.includes(end)) {
+    throw new Error(
+      "The iOS template's scheme has no Run action to add the StoreKit configuration to.",
+    );
+  }
+  return scheme.replace(
+    end,
+    [
+      `      <StoreKitConfigurationFileReference`,
+      `         identifier = "../../${escapeXml(file)}">`,
+      `      </StoreKitConfigurationFileReference>`,
+      end,
+    ].join('\n'),
+  );
+};
+
 /** The module behind `LynxCalendar`, which only `calendar` keeps. */
 export const IOS_CALENDAR_SOURCE = 'App/CalendarModule.swift';
 
@@ -567,6 +641,22 @@ export const IOS_CALENDAR_SOURCE = 'App/CalendarModule.swift';
  * `permissions.notifications` keeps.
  */
 export const IOS_NOTIFICATIONS_SOURCE = 'App/NotificationsModule.swift';
+
+/**
+ * The module behind `LynxPushNotifications`, which only `pushNotifications`
+ * keeps.
+ */
+export const IOS_PUSH_SOURCE = 'App/PushModule.swift';
+
+/**
+ * The files whose lines between `// angular-lynx:push-notifications` markers
+ * hand the push module the device token and the pushes, which only
+ * `pushNotifications` keeps.
+ */
+export const IOS_PUSH_MARKED = [
+  'App/AppDelegate.swift',
+  IOS_NOTIFICATIONS_SOURCE,
+] as const;
 
 /**
  * The module behind `LynxAppleSignIn` and the `<apple-sign-in-button>`
@@ -1120,6 +1210,18 @@ export const IOS_ENTITLEMENTS: readonly {
               (domain) => `applinks:${domain}`,
             ),
           },
+  },
+  {
+    // registerForRemoteNotifications() fails without it ("no valid
+    // aps-environment entitlement string found for application"), behind
+    // LynxPushNotifications.register(). Xcode signs a build exported for
+    // distribution with `production`, from its profile, whatever this says.
+    option: 'pushNotifications',
+    capability: 'Push Notifications',
+    entitlements: (app): Entitlements =>
+      app.pushNotifications
+        ? { 'aps-environment': app.pushNotifications.ios.environment }
+        : {},
   },
   {
     // ASAuthorizationAppleIDProvider's sheet fails without it

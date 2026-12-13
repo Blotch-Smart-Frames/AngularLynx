@@ -40,10 +40,15 @@ import {
  * `permissions.notifications`, `permissions.location` and
  * `permissions.stepHistory` (and `no-canvas` without `motion` and
  * `permissions.motion`), which the E2E app sets and most apps don't (#931,
- * #926, #920, #935, #921, #922, #925, #929, #916, #973), and without `signInWithApple`, which leaves the iOS shell's
+ * #926, #920, #935, #921, #922, #925, #929, #916, #973), and without
+ * `pushNotifications`, which leaves the push module out of both shells, with
+ * iOS's aps-environment entitlement and Android's Firebase (#930), and
+ * without `signInWithApple`, which leaves the iOS shell's
  * Sign in with Apple module and its entitlement out (#932), and without
  * `shareTarget`, which leaves the share target module out of both shells,
  * with the iOS Share Extension and its App Group (#936), and without
+ * `inAppPurchases`, which leaves the purchases module out of both shells,
+ * with Android's Play Billing Library (#933), and without
  * `backgroundAudio`, which leaves Android's playback service and iOS's audio
  * background mode out (#928), and without `backgroundRecording`, which goes
  * with the microphone and leaves Android's recording service out (#1038).
@@ -236,6 +241,17 @@ const STORE_REVIEW_PROBES: Record<Platform, string> = {
 };
 
 /**
+ * The purchases module, which the variants build without for the same
+ * reason (issue #933): on Android, Play's Billing Library and MainActivity's
+ * registration go too, and on iOS the scheme names no StoreKit
+ * configuration.
+ */
+const PURCHASES_PROBES: Record<Platform, string> = {
+  ios: 'App/PurchasesModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/PurchasesModule.kt',
+};
+
+/**
  * The calendar module, which the variants build without for the same reason
  * (issue #926): on Android, MainActivity's launcher for it goes too.
  */
@@ -297,6 +313,18 @@ const CONTACTS_PROBES: Record<Platform, string> = {
 const NOTIFICATIONS_PROBES: Record<Platform, string> = {
   ios: 'App/NotificationsModule.swift',
   android: 'app/src/main/java/dev/angularlynx/shell/NotificationsModule.kt',
+};
+
+/**
+ * The push module, which the variants build without, as most apps are: the
+ * E2E app sets angular.json's `pushNotifications` (issue #930). With it go
+ * iOS's aps-environment entitlement, whose absence beside code that
+ * registers for remote notifications App Store Connect warns about
+ * (ITMS-90078), and Android's Firebase library.
+ */
+const PUSH_PROBES: Record<Platform, string> = {
+  ios: 'App/PushModule.swift',
+  android: 'app/src/main/java/dev/angularlynx/shell/PushModule.kt',
 };
 
 /**
@@ -514,6 +542,9 @@ export const compileFeatureVariants = async ({
             // Its channels need permissions.notifications, which the
             // variants leave out; compact() drops the undefined.
             notifications: undefined,
+            // As do pushes.
+            pushNotifications: false,
+            inAppPurchases: false,
             permissions: Object.fromEntries(
               Object.entries(appPermissions).filter(
                 ([permission]) =>
@@ -612,6 +643,28 @@ export const compileFeatureVariants = async ({
             `${name}: the generated project still has ${STORE_REVIEW_PROBES[platform]}, though the variant builds without storeReview.`,
           );
         }
+        // The module, and on Android Play's Billing Library, which declares
+        // the BILLING permission, and on iOS the scheme's StoreKit
+        // configuration.
+        const purchasesLeft =
+          existsSync(path.join(projectDir, PURCHASES_PROBES[platform])) ||
+          (platform === 'ios'
+            ? readFileSync(
+                path.join(
+                  projectDir,
+                  'App.xcodeproj/xcshareddata/xcschemes/App.xcscheme',
+                ),
+                'utf8',
+              ).includes('StoreKitConfigurationFileReference')
+            : readFileSync(
+                path.join(projectDir, 'app/build.gradle.kts'),
+                'utf8',
+              ).includes('billingclient'));
+        if (purchasesLeft) {
+          failures.push(
+            `${name}: the generated project still has ${PURCHASES_PROBES[platform]}, Play's Billing Library or a StoreKit configuration, though the variant builds without inAppPurchases.`,
+          );
+        }
         if (existsSync(path.join(projectDir, TRACKING_PROBES[platform]))) {
           failures.push(
             `${name}: the generated project still has ${TRACKING_PROBES[platform]}, though the variant builds without permissions.tracking.`,
@@ -674,6 +727,30 @@ export const compileFeatureVariants = async ({
         if (existsSync(path.join(projectDir, NOTIFICATIONS_PROBES[platform]))) {
           failures.push(
             `${name}: the generated project still has ${NOTIFICATIONS_PROBES[platform]}, though the variant builds without permissions.notifications.`,
+          );
+        }
+        // The module, and on iOS any code that registers with APNs and the
+        // entitlement, and on Android Firebase's library.
+        const pushLeft =
+          existsSync(path.join(projectDir, PUSH_PROBES[platform])) ||
+          (platform === 'ios'
+            ? (existsSync(entitlements) &&
+                readFileSync(entitlements, 'utf8').includes(
+                  'aps-environment',
+                )) ||
+              /registerForRemoteNotifications/i.test(
+                readFileSync(
+                  path.join(projectDir, 'App/AppDelegate.swift'),
+                  'utf8',
+                ),
+              )
+            : readFileSync(
+                path.join(projectDir, 'app/build.gradle.kts'),
+                'utf8',
+              ).includes('firebase-messaging'));
+        if (pushLeft) {
+          failures.push(
+            `${name}: the generated project still has ${PUSH_PROBES[platform]}, its entitlement or Firebase, though the variant builds without pushNotifications.`,
           );
         }
         const wifiModule = path.join(projectDir, WIFI_PROBES[platform]);

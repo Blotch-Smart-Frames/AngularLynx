@@ -304,9 +304,21 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
                 put("id", id)
                 intent.getStringExtra(Notifications.EXTRA_ROUTE)?.let { put("route", it) }
                 intent.getStringExtra(Notifications.EXTRA_DATA)?.let { put("data", it) }
+                // angular-lynx:push-notifications
+                if (intent.getBooleanExtra(Notifications.EXTRA_PUSH, false)) put("push", "true")
+                // /angular-lynx:push-notifications
             }
-            synchronized(taps) { taps.add(tap) }
+            leave(tap)
             return true
+        }
+
+        /**
+         * Leaves [tap] for the runtime to take: one [tapped] read, or a tap
+         * on a push (PushModule), which goes with them so the router
+         * handles both alike.
+         */
+        fun leave(tap: Map<String, String>) {
+            synchronized(taps) { taps.add(tap) }
         }
 
         private fun takeTaps(): List<Map<String, String>> =

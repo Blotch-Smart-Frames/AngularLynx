@@ -867,6 +867,16 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
   },
   {
+    file: 'purchases.yaml',
+    seconds: 20,
+    description:
+      'reads two products through StoreKit, which sells the E2E app none',
+    // Only the app's own builds have the purchases module, and only with
+    // angular.json's inAppPurchases, which the harness sets. Lynx Explorer
+    // has none, and the row is below the Android emulator's screen.
+    only: { platform: 'ios', host: 'shell' },
+  },
+  {
     file: 'tracking.yaml',
     seconds: 27,
     description:

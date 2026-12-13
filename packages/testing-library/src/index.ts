@@ -93,6 +93,16 @@ export { receiveShare } from './share-target.js';
 export type { FakeShare } from './share-target.js';
 export { reviewRequests } from './store-review.js';
 export {
+  addProduct,
+  setEntitlements,
+  setPurchaseOutcome,
+} from './purchases.js';
+export type {
+  FakeProduct,
+  FakePurchase,
+  FakePurchaseOutcome,
+} from './purchases.js';
+export {
   FAKE_ADVERTISING_ID,
   setAdvertisingId,
   setTrackingAnswer,
@@ -127,6 +137,8 @@ export type {
   FakeNotificationPermission,
   FakePendingNotification,
 } from './notifications.js';
+export { receivePush, setPushToken, tapPush } from './push-notifications.js';
+export type { FakePush } from './push-notifications.js';
 export {
   addContact,
   answerContactPicker,

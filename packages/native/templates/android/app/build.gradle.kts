@@ -213,6 +213,13 @@ dependencies {
     // angular-lynx:store-review
     implementation("com.google.android.play:review:2.0.2")
     // /angular-lynx:store-review
+    // Google Play's Billing Library, which PurchasesModule sells the app's
+    // products and reads the person's purchases with. It declares the
+    // BILLING permission. Only an app whose angular.json sets inAppPurchases
+    // keeps these lines (@blotch/angular-lynx-native's android/project.ts).
+    // angular-lynx:in-app-purchases
+    implementation("com.android.billingclient:billing:9.2.1")
+    // /angular-lynx:in-app-purchases
     // Google Play's advertising ID library, which TrackingModule asks whether
     // the person has opted out of personalized ads or deleted their ID. It
     // also declares AD_ID, which the manifest does too. Only an app whose
@@ -220,6 +227,15 @@ dependencies {
     // angular-lynx:tracking
     implementation("com.google.android.gms:play-services-ads-identifier:18.3.0")
     // /angular-lynx:tracking
+    // Firebase Cloud Messaging, which PushModule registers with and
+    // PushMessagingService hears pushes from. Firebase starts itself from
+    // the google-services.json values the generator writes into
+    // res/values/google_services.xml, rather than through Google's Gradle
+    // plugin. Only an app whose angular.json sets pushNotifications keeps
+    // these lines (@blotch/angular-lynx-native's android/project.ts).
+    // angular-lynx:push-notifications
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
+    // /angular-lynx:push-notifications
     // Health Connect's client library, which StepHistory reads the steps
     // behind LynxMotion.stepsBetween() with, and MainActivity asks for its
     // permission with. Only an app whose angular.json sets

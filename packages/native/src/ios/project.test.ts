@@ -32,8 +32,13 @@ import {
   IOS_WEBSOCKET_SOURCE,
   IOS_CANVAS_SOURCES,
   IOS_STORE_REVIEW_SOURCE,
+  IOS_PURCHASES_SOURCE,
+  IOS_SCHEME,
+  withStoreKitConfig,
   IOS_CALENDAR_SOURCE,
   IOS_NOTIFICATIONS_SOURCE,
+  IOS_PUSH_MARKED,
+  IOS_PUSH_SOURCE,
   IOS_SHARE_EXTENSION_DIR,
   IOS_SHARE_TARGET_SOURCE,
   IOS_TRACKING_SOURCE,
@@ -118,6 +123,7 @@ describe('entitlements', () => {
       { signInWithApple: true },
       { shareTarget: { mimeTypes: ['text/plain'] } },
       { permissions: { nfc: 'Reads your card' } },
+      { pushNotifications: true, permissions: { notifications: 'News' } },
     ]) {
       expect(xcconfig(app(options))).toContain(
         'CODE_SIGN_ENTITLEMENTS = Config/App.entitlements\n',
@@ -150,6 +156,29 @@ describe('entitlements', () => {
         '\t\t<string>Default</string>',
         '\t</array>',
       ].join('\n'),
+    );
+  });
+
+  it("adds APNs' environment with pushNotifications, development unless it says production", () => {
+    const push = (pushNotifications: unknown) =>
+      iosEntitlements(
+        app({ pushNotifications, permissions: { notifications: 'News' } }),
+      );
+    expect(push(true)).toEqual({ 'aps-environment': 'development' });
+    expect(push({ ios: { environment: 'production' } })).toEqual({
+      'aps-environment': 'production',
+    });
+    expect(
+      entitlementsPlist(
+        app({
+          pushNotifications: true,
+          permissions: { notifications: 'News' },
+        }),
+      ),
+    ).toContain(
+      ['\t<key>aps-environment</key>', '\t<string>development</string>'].join(
+        '\n',
+      ),
     );
   });
 
@@ -222,6 +251,7 @@ describe('entitlements', () => {
       IOS_ENTITLEMENTS.map(({ option, capability }) => [option, capability]),
     ).toEqual([
       ['appLinkDomains', 'Associated Domains'],
+      ['pushNotifications', 'Push Notifications'],
       ['signInWithApple', 'Sign In with Apple'],
       ['shareTarget', 'App Groups'],
       ['permissions.nfc', 'NFC Tag Reading'],
@@ -795,6 +825,97 @@ describe('iosGenerator', () => {
     ).toContain('NSClassFromString("AngularLynxStoreReviewModule")');
   });
 
+  it('keeps the purchases module only in an app with inAppPurchases', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return existsSync(path.join(dir, IOS_PURCHASES_SOURCE));
+    };
+    expect(generate({ inAppPurchases: true })).toBe(true);
+    expect(generate({})).toBe(false);
+    // LynxViewController registers it by the name the module gives itself.
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_PURCHASES_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxPurchasesModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxPurchasesModule")');
+    // No StoreKit configuration without one named.
+    expect(readFileSync(path.join(dir, IOS_SCHEME), 'utf8')).not.toContain(
+      'StoreKitConfigurationFileReference',
+    );
+  });
+
+  it("copies inAppPurchases' StoreKit configuration into Config/, and runs the scheme with it", () => {
+    const project = mkdtempSync(path.join(os.tmpdir(), 'storekit-'));
+    try {
+      mkdirSync(path.join(project, 'src'));
+      writeFileSync(
+        path.join(project, 'src/Products.storekit'),
+        '{"products":[]}',
+      );
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      iosGenerator.configure(
+        dir,
+        app({ inAppPurchases: { storeKitConfig: 'src/Products.storekit' } }),
+        project,
+      );
+      expect(
+        readFileSync(path.join(dir, 'Config/Products.storekit'), 'utf8'),
+      ).toBe('{"products":[]}');
+      const scheme = readFileSync(path.join(dir, IOS_SCHEME), 'utf8');
+      expect(scheme).toContain(
+        [
+          '      <StoreKitConfigurationFileReference',
+          '         identifier = "../../Config/Products.storekit">',
+          '      </StoreKitConfigurationFileReference>',
+          '   </LaunchAction>',
+        ].join('\n'),
+      );
+      // Only Run applies it: once, inside the LaunchAction.
+      expect(scheme.match(/<StoreKitConfigurationFileReference/g)).toHaveLength(
+        1,
+      );
+      expect(
+        scheme.indexOf('<StoreKitConfigurationFileReference'),
+      ).toBeGreaterThan(scheme.indexOf('<LaunchAction'));
+
+      // A file that isn't there fails the build, naming it.
+      rmSync(path.join(project, 'src/Products.storekit'));
+      expect(() =>
+        iosGenerator.configure(
+          dir,
+          app({ inAppPurchases: { storeKitConfig: 'src/Products.storekit' } }),
+          project,
+        ),
+      ).toThrow(
+        /inAppPurchases\.storeKitConfig names src\/Products\.storekit, which isn't in the project/,
+      );
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a scheme without a Run action to add the StoreKit configuration to', () => {
+    expect(() =>
+      withStoreKitConfig('<Scheme></Scheme>', 'Config/a.storekit'),
+    ).toThrow(/no Run action/);
+    expect(
+      withStoreKitConfig('   </LaunchAction>', 'Config/A & B.storekit'),
+    ).toContain('identifier = "../../Config/A &amp; B.storekit">');
+  });
+
   it('keeps the tracking module only in an app with permissions.tracking, with its usage description', () => {
     const generate = (options: object) => {
       rmSync(dir, { recursive: true, force: true });
@@ -981,6 +1102,69 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxNotificationsModule")');
+  });
+
+  it('keeps the push module, and the lines that hand it the token and the pushes, only in an app with pushNotifications', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+    };
+    /**
+     * Every Swift file of the project that calls one of APNs' registration
+     * methods, which App Store Connect checks against aps-environment
+     * (ITMS-90078), or names the push module's code.
+     */
+    const pushCode = () =>
+      readdirSync(path.join(dir, 'App'))
+        .filter((file) => file.endsWith('.swift'))
+        .filter((file) =>
+          /registerForRemoteNotifications|PushCenter|UNPushNotificationTrigger|angular-lynx:push-notifications/.test(
+            readFileSync(path.join(dir, 'App', file), 'utf8'),
+          ),
+        )
+        .sort();
+
+    generate({
+      pushNotifications: true,
+      permissions: { notifications: 'News' },
+    });
+    expect(existsSync(path.join(dir, IOS_PUSH_SOURCE))).toBe(true);
+    expect(pushCode()).toEqual([
+      'AppDelegate.swift',
+      'NotificationsModule.swift',
+      'PushModule.swift',
+    ]);
+    // The device token comes only to the app's delegate.
+    expect(
+      readFileSync(path.join(dir, 'App/AppDelegate.swift'), 'utf8'),
+    ).toContain('didRegisterForRemoteNotificationsWithDeviceToken');
+    expect(
+      readFileSync(path.join(dir, 'Config/App.entitlements'), 'utf8'),
+    ).toContain('aps-environment');
+
+    // With notifications but without push, and without either: no push
+    // code at all, nor the entitlement.
+    for (const options of [{ permissions: { notifications: 'News' } }, {}]) {
+      generate(options);
+      expect(existsSync(path.join(dir, IOS_PUSH_SOURCE))).toBe(false);
+      expect(pushCode()).toEqual([]);
+      expect(existsSync(path.join(dir, 'Config/App.entitlements'))).toBe(false);
+    }
+    expect(existsSync(path.join(dir, IOS_NOTIFICATIONS_SOURCE))).toBe(false);
+    expect(IOS_PUSH_MARKED).toContain(IOS_NOTIFICATIONS_SOURCE);
+    expect(
+      readFileSync(path.join(TEMPLATES_DIR, 'ios', IOS_PUSH_SOURCE), 'utf8'),
+    ).toContain('@objc(AngularLynxPushModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxPushModule")');
   });
 
   it('keeps the Sign in with Apple module and button only in an app with signInWithApple', () => {

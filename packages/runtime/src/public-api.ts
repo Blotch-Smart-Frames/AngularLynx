@@ -400,6 +400,16 @@ export type {
   ShareTargetHandler,
 } from './lib/share-target';
 export { LynxStoreReview } from './lib/store-review';
+export { LynxPurchases, PurchaseError } from './lib/purchases';
+export type {
+  FinishPurchaseOptions,
+  Product,
+  ProductType,
+  Purchase,
+  PurchaseErrorCode,
+  PurchaseResult,
+  SubscriptionPeriod,
+} from './lib/purchases';
 export { LynxTracking } from './lib/tracking';
 export type { TrackingStatus } from './lib/tracking';
 export { CalendarError, LynxCalendar } from './lib/calendar';
@@ -420,6 +430,8 @@ export type {
   NotificationsErrorCode,
   NotificationsPermission,
 } from './lib/notifications';
+export { LynxPushNotifications } from './lib/push-notifications';
+export type { PushMessage } from './lib/push-notifications';
 export { ContactsError, LynxContacts } from './lib/contacts';
 export type {
   Contact,

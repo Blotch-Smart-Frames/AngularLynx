@@ -141,19 +141,25 @@ export class NotificationsError extends Error {
   }
 }
 
-/** What the native module answers with. */
-type Answer = {
+/** What the native modules answer with. */
+export type Answer = {
   readonly permission?: string;
   readonly taps?: unknown;
+  readonly token?: unknown;
+  readonly messages?: unknown;
   readonly error?: string;
   readonly message?: string;
 };
 
-/** A tap as the native module hands it over, with its data as JSON. */
+/**
+ * A tap as the native module hands it over, with its data as JSON. `push`
+ * marks a tap on a push (LynxPushNotifications), whose route is in its data.
+ */
 type NativeTap = {
   readonly id?: unknown;
   readonly route?: unknown;
   readonly data?: unknown;
+  readonly push?: unknown;
 };
 
 const PERMISSIONS: ReadonlySet<string> = new Set<NotificationsPermission>([
@@ -178,8 +184,8 @@ const MESSAGES: Record<NotificationsErrorCode, string> = {
   failed: "The notification couldn't be posted.",
 };
 
-/** What {@link callModule} resolves with where the host has no module. */
-const NO_MODULE = Symbol('no notifications module');
+/** What {@link callShellModule} resolves with where the host has no module. */
+export const NO_MODULE = Symbol('no native module');
 
 /**
  * A permission the module answered with, or `denied` for one it made up.
@@ -190,12 +196,13 @@ const toPermission = (value: unknown): NotificationsPermission =>
     : 'denied';
 
 /**
- * Calls the shells' module, and resolves with {@link NO_MODULE} when there's
- * none (Lynx Explorer, the web preview, or an app without
- * `permissions.notifications`). Rejects with a {@link NotificationsError}
- * for an answer with an error.
+ * Calls the shells' `module`, and resolves with {@link NO_MODULE} when
+ * there's none (Lynx Explorer, the web preview, or an app without the
+ * angular.json option that keeps it). Rejects with a
+ * {@link NotificationsError} for an answer with an error.
  */
-const callModule = async (
+export const callShellModule = async (
+  module: string,
   method: string,
   args: readonly unknown[],
 ): Promise<Answer | typeof NO_MODULE> => {
@@ -206,12 +213,9 @@ const callModule = async (
     // callNativeModuleAsync keeps the module's callback on the background
     // thread, where NativeModules lives, so nothing stays registered once
     // it answers.
-    answer = (await callOnBackground(
-      'callNativeModuleAsync',
-      NOTIFICATIONS_MODULE,
-      method,
-      [...args],
-    )) as Answer | undefined;
+    answer = (await callOnBackground('callNativeModuleAsync', module, method, [
+      ...args,
+    ])) as Answer | undefined;
   } catch {
     return NO_MODULE;
   }
@@ -223,6 +227,15 @@ const callModule = async (
   }
   return answer ?? {};
 };
+
+/**
+ * Calls the shells' notifications module, as {@link callShellModule}.
+ */
+const callModule = (
+  method: string,
+  args: readonly unknown[],
+): Promise<Answer | typeof NO_MODULE> =>
+  callShellModule(NOTIFICATIONS_MODULE, method, args);
 
 /**
  * Whether `value` is a whole number from `min` to `max`.
@@ -342,31 +355,71 @@ const toNative = (notification: LynxNotification, now: number) => {
 };
 
 /**
- * A tap the shells handed over, or undefined for one without an id. Data
- * that isn't an object's JSON, which the app can't have scheduled, is left
- * out.
+ * The object `json` holds, or undefined for anything else, which the app
+ * can't have sent.
  */
-const fromNative = (tap: NativeTap): NotificationTap | undefined => {
-  if (typeof tap?.id !== 'string') return undefined;
-  let data: Record<string, unknown> | undefined;
-  if (typeof tap.data === 'string') {
-    try {
-      const parsed: unknown = JSON.parse(tap.data);
-      if (
-        typeof parsed === 'object' &&
-        parsed !== null &&
-        !Array.isArray(parsed)
-      ) {
-        data = parsed as Record<string, unknown>;
-      }
-    } catch {
-      // Not the app's own: left out.
+export const parseData = (
+  json: unknown,
+): Record<string, unknown> | undefined => {
+  if (typeof json !== 'string') return undefined;
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+    ) {
+      return parsed as Record<string, unknown>;
     }
+  } catch {
+    // Not the app's own: left out.
+  }
+  return undefined;
+};
+
+/**
+ * A push's `route` and the rest of its data: the app's server puts the path
+ * to open in the payload's own keys, beside the rest, as `route`. A route
+ * that isn't a path, which the router can't navigate to, stays in the data.
+ */
+export const splitRoute = (
+  data: Record<string, unknown> | undefined,
+): { route?: string; data: Record<string, unknown> } => {
+  const { route, ...rest } = data ?? {};
+  return typeof route === 'string' && route.startsWith('/')
+    ? { route, data: rest }
+    : { data: { ...data } };
+};
+
+/**
+ * A tap the shells handed over, and whether it's on a push, or undefined
+ * for one without an id. Data that isn't an object's JSON, which the app
+ * can't have scheduled, is left out.
+ */
+const fromNative = (
+  tap: NativeTap,
+): { readonly tap: NotificationTap; readonly push: boolean } | undefined => {
+  if (typeof tap?.id !== 'string') return undefined;
+  const data = parseData(tap.data);
+  if (tap.push === 'true' || tap.push === true) {
+    // A push always hands its data over, if only empty, as its messages do.
+    const split = splitRoute(data);
+    return {
+      tap: {
+        id: tap.id,
+        ...(split.route !== undefined && { route: split.route }),
+        data: split.data,
+      },
+      push: true,
+    };
   }
   return {
-    id: tap.id,
-    ...(typeof tap.route === 'string' && { route: tap.route }),
-    ...(data !== undefined && { data }),
+    tap: {
+      id: tap.id,
+      ...(typeof tap.route === 'string' && { route: tap.route }),
+      ...(data !== undefined && { data }),
+    },
+    push: false,
   };
 };
 
@@ -386,35 +439,92 @@ type GlobalEventEmitter = {
 };
 
 /**
- * Takes the notifications the person taps from the shell, navigates to their
- * routes and hands them to {@link LynxNotifications.taps}' subscribers.
- *
- * Apart from LynxNotifications so that `provideRouter()` can start it with
- * the app, which a tap's route needs, as the tap that launched the app comes
- * before anything else: without the permission signal, which would read the
- * permission in every app with routes.
+ * One stream of taps: the app's own notifications', or pushes'. Each keeps
+ * its subscribers and the tap waiting for its first one apart, so a tap on a
+ * push never reaches LynxNotifications' subscribers, nor the other way.
  */
-@Injectable({ providedIn: 'root' })
-export class NotificationTaps {
+class TapStream {
   /**
    * One entry for each subscription, rather than each function: the same
    * function subscribed twice hears each tap twice, until both end.
    */
-  readonly #subscribers = new Set<Subscriber<NotificationTap>>();
+  readonly subscribers = new Set<Subscriber<NotificationTap>>();
   /**
    * The latest tap that came before any subscriber, which waits for the
    * first one. Only the latest: an app that routes its taps without
    * subscribing would otherwise keep every tap, and hand them all to a
    * subscriber that came later, though the router took each long before.
    */
-  #unhandled: NotificationTap | undefined;
+  unhandled: NotificationTap | undefined;
+
+  readonly taps: Observable<NotificationTap>;
+
+  constructor(destroyed: () => boolean) {
+    this.taps = new Observable<NotificationTap>((subscriber) => {
+      if (destroyed()) {
+        subscriber.complete();
+        return;
+      }
+      this.subscribers.add(subscriber);
+      if (this.unhandled) {
+        // After the caller has finished: a constructor that subscribes
+        // first hasn't yet set the fields its subscriber reads. A newer tap
+        // handed over before then hands this one over first (emit).
+        queueMicrotask(() => this.replay());
+      }
+      return () => this.subscribers.delete(subscriber);
+    });
+  }
+
   /**
-   * The taps being run, one after another: each waits for its navigation,
-   * and the next mustn't overtake it.
+   * Hands the tap waiting for a subscriber to the first one still there,
+   * so one that unsubscribed before its turn leaves the tap for the next.
    */
-  #running: Promise<void> = Promise.resolve();
-  readonly #navigate = inject(NOTIFICATION_NAVIGATE, { optional: true });
-  readonly #errorHandler = inject(ErrorHandler);
+  replay(): void {
+    const tap = this.unhandled;
+    const first = this.subscribers.values().next().value;
+    if (!tap || !first) return;
+    this.unhandled = undefined;
+    first.next(tap);
+  }
+
+  /**
+   * Hands `tap` to the subscribers, or keeps it for the first.
+   */
+  emit(tap: NotificationTap): void {
+    // A subscriber that came while this tap navigated hasn't had the one
+    // waiting before it yet: that one goes first, so the newest is last.
+    this.replay();
+    // Checked after the replay: a subscriber that ends with the waiting tap,
+    // as take(1) does, can leave none, and this tap then waits in its turn.
+    if (this.subscribers.size === 0) {
+      this.unhandled = tap;
+      return;
+    }
+    // The subscribers as the tap is handed over: one that subscribes as
+    // another is called waits for the next tap, and one that unsubscribes
+    // before its turn is skipped. A subscriber that throws doesn't keep the
+    // tap from the others: RxJS reports the error on its own.
+    for (const subscriber of Array.from(this.subscribers)) {
+      if (this.subscribers.has(subscriber)) subscriber.next(tap);
+    }
+  }
+}
+
+/**
+ * Takes the notifications the person taps from the shell, navigates to their
+ * routes and hands them to {@link LynxNotifications.taps}' subscribers, or
+ * to `LynxPushNotifications.taps`' for a push.
+ *
+ * Apart from LynxNotifications so that `provideRouter()` can start it with
+ * the app, which a tap's route needs, as the tap that launched the app comes
+ * before anything else: without the permission signal, which would read the
+ * permission in every app with routes. A tap on a push comes from the same
+ * shell module as the app's own, so the router handles both alike, one after
+ * another.
+ */
+@Injectable({ providedIn: 'root' })
+export class NotificationTaps {
   /**
    * Set once the injector that made the service is destroyed, such as when
    * the testing library renders another app. A take after that would hand
@@ -422,26 +532,25 @@ export class NotificationTaps {
    * than leave them for the next app's.
    */
   #destroyed = false;
+  readonly #local = new TapStream(() => this.#destroyed);
+  readonly #push = new TapStream(() => this.#destroyed);
+  /**
+   * The taps being run, one after another: each waits for its navigation,
+   * and the next mustn't overtake it.
+   */
+  #running: Promise<void> = Promise.resolve();
+  readonly #navigate = inject(NOTIFICATION_NAVIGATE, { optional: true });
+  readonly #errorHandler = inject(ErrorHandler);
 
   /**
    * See {@link LynxNotifications.taps}.
    */
-  readonly taps: Observable<NotificationTap> = new Observable<NotificationTap>(
-    (subscriber) => {
-      if (this.#destroyed) {
-        subscriber.complete();
-        return;
-      }
-      this.#subscribers.add(subscriber);
-      if (this.#unhandled) {
-        // After the caller has finished: a constructor that subscribes
-        // first hasn't yet set the fields its subscriber reads. A newer tap
-        // handed over before then hands this one over first (#run).
-        queueMicrotask(() => this.#replay());
-      }
-      return () => this.#subscribers.delete(subscriber);
-    },
-  );
+  readonly taps: Observable<NotificationTap> = this.#local.taps;
+
+  /**
+   * The taps on pushes: see `LynxPushNotifications.taps`.
+   */
+  readonly pushTaps: Observable<NotificationTap> = this.#push.taps;
 
   constructor() {
     // The shell keeps each tap until it's taken, and sends the event when
@@ -463,7 +572,8 @@ export class NotificationTaps {
       .then(() => this.#take());
     inject(DestroyRef).onDestroy(() => {
       this.#destroyed = true;
-      this.#unhandled = undefined;
+      this.#local.unhandled = undefined;
+      this.#push.unhandled = undefined;
       /**
        * Called after either outcome: the main thread's relay keeps the
        * listener before it sends addListener, so it's let go even when
@@ -474,20 +584,11 @@ export class NotificationTaps {
       void added.then(remove, remove).catch(() => {
         // Without a background thread there's nothing to take off.
       });
-      completeSubscribers(this.#subscribers, this.#errorHandler);
+      completeSubscribers(
+        new Set([...this.#local.subscribers, ...this.#push.subscribers]),
+        this.#errorHandler,
+      );
     });
-  }
-
-  /**
-   * Hands the tap waiting for a subscriber to the first one still there,
-   * so one that unsubscribed before its turn leaves the tap for the next.
-   */
-  #replay(): void {
-    const tap = this.#unhandled;
-    const first = this.#subscribers.values().next().value;
-    if (!tap || !first) return;
-    this.#unhandled = undefined;
-    first.next(tap);
   }
 
   /**
@@ -505,15 +606,24 @@ export class NotificationTaps {
     const taps = Array.isArray(answer.taps)
       ? (answer.taps as NativeTap[]).map(fromNative)
       : [];
-    for (const tap of taps) {
-      if (tap) this.#running = this.#running.then(() => this.#run(tap));
+    for (const taken of taps) {
+      if (taken) {
+        this.#running = this.#running
+          .then(() =>
+            this.#run(taken.tap, taken.push ? this.#push : this.#local),
+          )
+          // Only an ErrorHandler that throws gets here, its own error with
+          // nowhere left to go. Rejected, the queue would run no tap again.
+          .catch(() => undefined);
+      }
     }
   }
 
-  async #run(tap: NotificationTap): Promise<void> {
+  async #run(tap: NotificationTap, stream: TapStream): Promise<void> {
     // A tap queued behind another's navigation while the app went: the
     // router's injector has gone with it.
     if (this.#destroyed) return;
+    let failure: { error: unknown } | undefined;
     if (tap.route !== undefined && this.#navigate) {
       // Emitted once the router has finished, so the screen the route leads
       // to has subscribed by then. A navigation that fails or is canceled
@@ -521,26 +631,13 @@ export class NotificationTaps {
       try {
         await this.#navigate(tap.route);
       } catch (error) {
-        this.#errorHandler.handleError(error);
+        failure = { error };
       }
     }
-    if (this.#destroyed) return;
-    // A subscriber that came while this tap navigated hasn't had the one
-    // waiting before it yet: that one goes first, so the newest is last.
-    this.#replay();
-    // Checked after the replay: a subscriber that ends with the waiting tap,
-    // as take(1) does, can leave none, and this tap then waits in its turn.
-    if (this.#subscribers.size === 0) {
-      this.#unhandled = tap;
-      return;
-    }
-    // The subscribers as the tap is handed over: one that subscribes as
-    // another is called waits for the next tap, and one that unsubscribes
-    // before its turn is skipped. A subscriber that throws doesn't keep the
-    // tap from the others: RxJS reports the error on its own.
-    for (const subscriber of Array.from(this.#subscribers)) {
-      if (this.#subscribers.has(subscriber)) subscriber.next(tap);
-    }
+    // Handed over before a failure is reported, so an ErrorHandler that
+    // throws doesn't keep the tap from the app.
+    if (!this.#destroyed) stream.emit(tap);
+    if (failure) this.#errorHandler.handleError(failure.error);
   }
 }
 

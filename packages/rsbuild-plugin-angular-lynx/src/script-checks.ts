@@ -375,7 +375,8 @@ const textReader = (
  * Whether code at `node` runs only when a function is called: inside a
  * function, method or constructor, or an instance field's initializer,
  * rather than while the module loads. A function called where it's written,
- * `(() => …)()`, runs as the module loads.
+ * `(() => …)()`, one an array method runs (`[a].map(() => …)`), and a class
+ * created where it's written run where they are.
  */
 const runsOnCall = (node: ts.Node): boolean => {
   let from = node;
@@ -383,7 +384,9 @@ const runsOnCall = (node: ts.Node): boolean => {
     if (
       ts.isFunctionLike(at) &&
       !isEvaluatedWhereDefined(at, from) &&
-      !isCalledWhereWritten(at)
+      !isCalledWhereWritten(at) &&
+      !isRunByItsCallee(at) &&
+      !(ts.isConstructorDeclaration(at) && isCreatedWhereWritten(at.parent))
     ) {
       return true;
     }
@@ -392,7 +395,8 @@ const runsOnCall = (node: ts.Node): boolean => {
       at.initializer === from &&
       !at.modifiers?.some(
         (modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword,
-      )
+      ) &&
+      !isCreatedWhereWritten(at.parent)
     ) {
       return true;
     }
@@ -421,6 +425,65 @@ const isCalledWhereWritten = (fn: ts.Node): boolean => {
     (ts.isCallExpression(at.parent) || ts.isNewExpression(at.parent)) &&
     at.parent.expression === at
   );
+};
+
+/**
+ * Whether a class is created where it's written,
+ * `new (class { r = …; constructor() { … } })()`, so its instance fields
+ * and constructor run there too.
+ */
+const isCreatedWhereWritten = (node: ts.Node): boolean =>
+  ts.isClassExpression(node) && isCalledWhereWritten(node);
+
+/**
+ * Methods that call the function they're given before they return: an
+ * array's (a `Map`'s or `Set`'s `forEach` too) and a string's `replace`.
+ */
+const CALLS_ITS_CALLBACK = new Set([
+  'every',
+  'filter',
+  'find',
+  'findIndex',
+  'findLast',
+  'findLastIndex',
+  'flatMap',
+  'forEach',
+  'map',
+  'reduce',
+  'reduceRight',
+  'replace',
+  'replaceAll',
+  'some',
+  'sort',
+  'toSorted',
+]);
+
+/**
+ * Whether a function is an argument to a call that runs it before it
+ * returns, so it runs where that call does: one of
+ * {@link CALLS_ITS_CALLBACK} (`[a, b].map((x) => …)`), `Array.from`, or
+ * `new Promise`'s executor. A function given to any other call, which may
+ * keep it for later (`setTimeout`, `addEventListener`, Zod's `z.lazy`),
+ * counts as run when that call calls it.
+ */
+const isRunByItsCallee = (fn: ts.Node): boolean => {
+  let at = fn;
+  while (ts.isParenthesizedExpression(at.parent)) at = at.parent;
+  const call = at.parent;
+  if (
+    !(ts.isCallExpression(call) || ts.isNewExpression(call)) ||
+    !call.arguments?.some((argument) => argument === at)
+  ) {
+    return false;
+  }
+  const callee = unwrap(call.expression);
+  if (ts.isNewExpression(call)) {
+    return ts.isIdentifier(callee) && callee.text === 'Promise';
+  }
+  if (!ts.isPropertyAccessExpression(callee)) return false;
+  return callee.name.text === 'from'
+    ? ts.isIdentifier(callee.expression) && callee.expression.text === 'Array'
+    : CALLS_ITS_CALLBACK.has(callee.name.text);
 };
 
 /**

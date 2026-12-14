@@ -194,7 +194,7 @@ The build warns about a `\p{…}` pattern it can read in a string given to `RegE
 
 It also warns about a module that exports such a string as a `const` of its own. Another module may pass it to `RegExp`.
 
-[`scriptChecks`](/api/build#build-options) can make these errors. A pattern built inside a function stays a warning, because it throws only when that function runs.
+[`scriptChecks`](/api/build#build-options) can make these errors. A pattern built inside a function stays a warning, because it throws only when that function runs. A function that runs where it's written counts as the module loading: one called there, `(() => …)()`, a class created there, and a callback that an array method, `Array.from` or `new Promise` runs, `[a, b].map((x) => …)`. A callback given to any other function, such as `setTimeout`, `addEventListener` or Zod's `z.lazy`, stays a warning.
 
 The build can't see a string inside an object or array, or one passed to a function as an argument. It can't see a pattern built from data at run time either.
 

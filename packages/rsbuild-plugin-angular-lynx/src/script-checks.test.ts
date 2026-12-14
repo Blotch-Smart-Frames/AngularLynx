@@ -807,6 +807,37 @@ describe('findPropertyEscapePatterns, from the Cairn Stack', () => {
     expect(patterns(`const r = ${regExp};`)).toEqual([load]);
     // Run where they're written, as the module loads.
     expect(patterns(`new (function () { ${regExp}; })();`)).toEqual([load]);
+    expect(patterns(`new (class { r = ${regExp}; })();`)).toEqual([load]);
+    expect(patterns(`new (class { constructor() { ${regExp}; } })();`)).toEqual(
+      [load],
+    );
+    // Its methods run only when called, and a class only declared is not
+    // created.
+    expect(patterns(`new (class { m() { ${regExp}; } })();`)).toEqual([call]);
+    expect(patterns(`(class { r = ${regExp}; });`)).toEqual([call]);
+    // A callback an array method, Array.from or new Promise runs at once.
+    for (const runs of [
+      `[1].map(() => ${regExp});`,
+      `new Set([1]).forEach((x) => { ${regExp}; });`,
+      `'a'.replace(/a/, () => ${regExp}.source);`,
+      `Array.from([1], (() => ${regExp}));`,
+      `new Promise(function () { ${regExp}; });`,
+    ]) {
+      expect(patterns(runs)).toEqual([load]);
+    }
+    // One another call may keep for later counts as run when it's called.
+    for (const kept of [
+      `setTimeout(() => ${regExp});`,
+      `z.lazy(() => ${regExp});`,
+      `Other.from([1], () => ${regExp});`,
+      `new Other(() => ${regExp});`,
+      `[1].map(...[() => ${regExp}]);`,
+      `map(() => ${regExp});`,
+      `const f = () => ${regExp};`,
+      `function g() { [1].map(() => ${regExp}); }`,
+    ]) {
+      expect(patterns(kept)).toEqual([call]);
+    }
     expect(patterns(`class A { [${regExp}.source]() {} }`)).toEqual([load]);
     expect(
       patterns(`const o = { get [${regExp}.source]() { return 1; } };`),

@@ -275,7 +275,9 @@ changes the notes promise. Keep the tag only when it's on the commit you're rele
 delete it:
 
 ```bash
-git -C <main> ls-remote --tags origin v<version>   # nothing, or <commit>
+# An annotated tag's own line is the tag object; its `^{}` line is the commit it's on. Compare
+# the `^{}` line when there is one, the plain line otherwise.
+git -C <main> ls-remote --tags origin 'v<version>' 'v<version>^{}'   # nothing, or <commit>
 git -C <main> push origin :refs/tags/v<version>    # only when it names another commit
 gh release create v<version> --target <commit> --title v<version> --notes-file <notes file> --generate-notes --latest
 gh release view v<version>

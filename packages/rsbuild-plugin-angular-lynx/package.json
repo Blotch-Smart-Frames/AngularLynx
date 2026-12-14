@@ -70,6 +70,7 @@
     "@formatjs/intl-numberformat": "^10.2.1",
     "@formatjs/intl-pluralrules": "^7.2.1",
     "@formatjs/intl-relativetimeformat": "^13.0.6",
+    "@formatjs/intl-segmenter": "^12.3.5",
     "@rsbuild/core": "~2.3.0",
     "@rslib/core": "^1.1.1",
     "@rspack/core": "~2.3.3",
@@ -94,6 +95,7 @@
     "@formatjs/intl-numberformat": "^10.0.2",
     "@formatjs/intl-pluralrules": "^7.0.2",
     "@formatjs/intl-relativetimeformat": "^13.0.1",
+    "@formatjs/intl-segmenter": "^12.3.4",
     "@lynx-js/rspeedy": "^0.18.5 || ^0.19.0"
   },
   "peerDependenciesMeta": {
@@ -122,6 +124,9 @@
       "optional": true
     },
     "@formatjs/intl-relativetimeformat": {
+      "optional": true
+    },
+    "@formatjs/intl-segmenter": {
       "optional": true
     }
   },

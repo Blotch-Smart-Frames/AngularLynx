@@ -122,7 +122,7 @@ export type PluginAngularLynxOptions = {
    * The `Intl` APIs to add to the Lynx bundle, with data for angular.json's
    * `i18n.sourceLocale` and `i18n.locales`: any of `Collator`,
    * `DateTimeFormat`, `DisplayNames`, `ListFormat`, `NumberFormat`,
-   * `PluralRules` and `RelativeTimeFormat`. Lynx has no `Intl`. The same as
+   * `PluralRules`, `RelativeTimeFormat` and `Segmenter`. Lynx has no `Intl`. The same as
    * the `intl` build option in angular.json, which this replaces when set.
    * The FormatJS packages they use must be installed.
    */

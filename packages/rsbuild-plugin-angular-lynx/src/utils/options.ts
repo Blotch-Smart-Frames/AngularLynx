@@ -2,6 +2,7 @@ import type { BackgroundTreeShaking } from '../background-tree-shaking.js';
 import type { ElementChecks } from '../element-checks.js';
 import type { IntlApi } from '../intl/apis.js';
 import type { IntlChecks } from '../intl/checks.js';
+import type { ScriptChecks } from '../script-checks.js';
 
 /** The frame rates Lynx's `preferredFps` page config takes. */
 export type PreferredFps = 'high' | 'auto' | 'low';
@@ -54,6 +55,17 @@ export type PluginAngularLynxOptions = {
    * when set.
    */
   elementChecks?: ElementChecks | undefined;
+  /**
+   * How the build reports JavaScript that builds but that Lynx's engine
+   * can't run on the device, the app's or a package's: a Unicode property
+   * escape in a pattern given to `RegExp` as a string, such as
+   * `new RegExp('\\p{L}+', 'u')`, which throws a SyntaxError there.
+   * `'warning'`, the default, prints the file, the threads and the fix and
+   * the build passes; `'error'` fails the build; `'off'` leaves them out.
+   * The same as the `scriptChecks` build option in angular.json, which this
+   * replaces when set.
+   */
+  scriptChecks?: ScriptChecks | undefined;
   /**
    * Make `overflow: visible` the default for every element, as on the web.
    * With `false`, elements clip their children unless they set `overflow`,
@@ -251,6 +263,10 @@ export const normalizeOptions = (
     // element-checks.ts); 'warning' unless one of them says otherwise.
     //@ts-expect-error
     elementChecks: undefined,
+    // Undefined so angular.json's `scriptChecks` build option decides (see
+    // script-checks.ts); 'warning' unless one of them says otherwise.
+    //@ts-expect-error
+    scriptChecks: undefined,
     // True like React Lynx: on Android, Lynx uses real Views for accessibility
     // while TalkBack is on. The cost is that while it's off, Lynx draws the
     // page flat and UiAutomator-based test tools (Maestro, Appium) see no

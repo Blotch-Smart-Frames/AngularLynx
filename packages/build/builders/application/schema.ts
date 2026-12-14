@@ -48,6 +48,12 @@ export type ApplicationBuilderOptions = NativeAppOptions & {
    */
   readonly elementChecks?: 'warning' | 'error' | 'off';
   /**
+   * How the build reports JavaScript Lynx's engine can't run on the device,
+   * which @blotch/rsbuild-plugin-angular-lynx reads from the build options
+   * it's passed.
+   */
+  readonly scriptChecks?: 'warning' | 'error' | 'off';
+  /**
    * The Angular compiler options `ng new` puts in the build target (browser,
    * tsConfig, polyfills, styles, optimization, ...).
    * @blotch/rsbuild-plugin-angular-lynx and `ng test` read them;

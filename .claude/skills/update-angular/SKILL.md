@@ -54,7 +54,7 @@ Set every published package (the list in `packages/release/src/packages.ts`) to 
 npm run set-version TARGET_MAJOR.0.0
 ```
 
-The `consistent-package-versions` lint rule fails if they disagree, and `publish.yml` refuses a tag that doesn't match them.
+The `consistent-package-versions` lint rule fails if they disagree, and `publish.yml` refuses a release that doesn't match them.
 
 ### 4. Update peer dependencies
 
@@ -212,7 +212,7 @@ Angular update: OLD_MAJOR → TARGET_MAJOR
 
 Remind the user:
 1. Review the diff before committing
-2. Release is triggered by: `git tag vTARGET_MAJOR.0.0 && git push origin vTARGET_MAJOR.0.0`
+2. Once it's merged, publish it the way the `release` skill's step 6 does: publishing the GitHub release `vTARGET_MAJOR.0.0` on the merge commit starts `publish.yml` (pushing a tag on its own publishes nothing)
 3. Test on-device if possible (kitchen-sink-app on iPhone)
 
 ## Common issues

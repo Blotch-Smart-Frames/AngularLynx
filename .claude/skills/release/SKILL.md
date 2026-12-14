@@ -1,6 +1,6 @@
 ---
 name: release
-description: Cut an AngularLynx release from start to finish without stopping for the user. Pick the version, open the PR that sets every published package to the version, merge it once its checks pass, tag it, watch publish.yml through the release gate (rerunning a leg the runner failed) and the npm publish, write the GitHub release's notes, and open PRs that refresh the installed copies of the angular-lynx skill. Use when the user asks to cut, ship or publish a release, bump the published version, or release what's on master.
+description: Cut an AngularLynx release from start to finish without stopping for the user. Pick the version, open the PR that sets every published package to the version, merge it once its checks pass, publish the GitHub release with its notes, which starts publish.yml, watch that through the release gate (rerunning a leg the runner failed) and the npm publish, and open PRs that refresh the installed copies of the angular-lynx skill. Use when the user asks to cut, ship or publish a release, bump the published version, or release what's on master.
 invocationControl: user
 metadata:
   internal: true
@@ -9,12 +9,13 @@ metadata:
 # Release: publish what's on master to npm
 
 The packages in `packages/release/src/packages.ts` publish together, at one version, when a
-`v<version>` tag is pushed: the tag starts `.github/workflows/publish.yml`. The workflow refuses a
-tag that doesn't match the version in the repository (see `packages/release/README.md`). So the
-version reaches master through a PR first, and the tag goes on that PR's merge commit.
+GitHub release `v<version>` is published: publishing it starts `.github/workflows/publish.yml`.
+Pushing a tag on its own starts nothing. The release makes its tag on the commit it names, and the
+workflow refuses one whose commit isn't at that version (see `packages/release/README.md`). So the
+version reaches master through a PR first, and the release goes on that PR's merge commit.
 
 This skill describes the process. The details change from release to release, so read the current
-ones from the repository as you go: the last tag and release PR, `packages.ts`, `publish.yml` and
+ones from the repository as you go: the last release and its PR, `packages.ts`, `publish.yml` and
 `e2e.yml`. Where the skill and those files disagree, the files are right, so say what changed when
 you report.
 
@@ -25,10 +26,10 @@ write each command out in full.
 ## Run it to the end without stopping
 
 The user types `/release` and comes back to a published release and one report. Invoking the skill
-is their go-ahead for every step in it: merging the release PR, tagging, rerunning a failed job,
-moving a tag that published nothing, creating the GitHub release, and opening PRs in other
-repositories for the skill copies. Don't ask before any of them, and don't stop between steps to
-check in.
+is their go-ahead for every step in it: merging the release PR, publishing the GitHub release,
+rerunning a failed job, making the release again on another commit when it published nothing, and
+opening PRs in other repositories for the skill copies. Don't ask before any of them, and don't
+stop between steps to check in.
 
 - **Stop only where a step says to, and early.** A master that fails for a reason in the code, and
   a change that needs a migration, stop the release in steps 1 and 3, before anything is pushed.
@@ -36,9 +37,9 @@ check in.
   a publish that stopped partway or a fresh-app install that fails for a reason other than
   registry lag.
 - **Post one line at each milestone, with no question in it:** the release PR is open, merged,
-  tagged, through the gate, on npm. The user may be following from another device.
+  released on GitHub, through the gate, on npm. The user may be following from another device.
 - **Wait in the background, and do other work meanwhile.** Draft the PR's notes while master's
-  checks run, and refresh the skill copies (step 10) while publish.yml runs: they come from
+  checks run, and refresh the skill copies (step 9) while publish.yml runs: they come from
   master, not the release.
 - **Rerun a failure the runner caused, without asking.** Some failures are the machine, not the
   code: the hosted runner lost communication, `simctl` hung or exited with an error (`addmedia`,
@@ -47,7 +48,7 @@ check in.
   PR, master or the latest nightly). Run `gh run rerun <run> --failed`, at most twice for one run.
   A third failure of the same leg, or a failure in the code (an assertion, a build or type error,
   or a flow that fails the same way each time), is real: handle it as the step says.
-- **If the harness refuses a step** (a merge, deleting a tag), tell the user in one line what to
+- **If the harness refuses a step** (a merge, deleting a release), tell the user in one line what to
   run or click, carry on with whatever doesn't depend on it, and pick up again once it's done.
 - **A restarted session loses its background waits.** On resuming, read the state again from
   GitHub (`gh pr view`, `gh run list --workflow publish.yml`) rather than from a task's output
@@ -57,7 +58,7 @@ check in.
 
 ```bash
 git -C <main> fetch --prune origin
-git -C <main> tag --list 'v*' --sort=-creatordate | head -1
+git -C <main> tag --list 'v*' --sort=-v:refname | head -1
 git -C <main> log --oneline <last tag>..origin/master
 gh run list --branch master --limit 6 --json name,status,conclusion,headSha
 gh pr list --state open
@@ -72,7 +73,7 @@ gh pr list --state merged --search "chore: Release in:title" --limit 1
   one should go in. One that merges before the release PR does rides into it (step 5).
 
 The last release PR (the final command) is the model for this one: its version reasoning, its
-description, and how its tag and GitHub release were made.
+description, and its GitHub release's notes (`gh release view <last tag>`).
 
 ## 2. Pick the version
 
@@ -146,11 +147,11 @@ needs no `npm install`.
 Commit it as `chore: Release <version>`, with no attribution trailer (CLAUDE.md rules them out),
 push the branch, and open a PR with that title. Write the description the way the last release
 PR's is written (`gh pr view <number> --json body`). Its `ng update` and "In this release" sections
-become the GitHub release's notes in step 9, so write them for an app developer. So far the
+become the GitHub release's notes in step 6, so write them for an app developer. So far the
 description has been:
 
 ```markdown
-Sets every published package to <version>, ready to tag `v<version>`. It releases everything
+Sets every published package to <version>, ready to release as `v<version>`. It releases everything
 merged since <previous> (#<first> to #<last>). <Why this version: for a patch, that it stays in
 step with Angular's, naming Angular's `latest`.>
 
@@ -178,7 +179,8 @@ Since <previous>: <n> features, <n> fixes and <n> <other kind>.
 
 - `npm run set-version <version>` exits 0.
 - `check-version.ts <version>` passes: every package, pin and peer floor is at <version>.
-- `publish.yml` runs the release gate on the tag before it publishes anything.
+- Publishing the GitHub release `v<version>` starts `publish.yml`, which runs the release gate on
+  its commit before it publishes anything.
 ```
 
 Count the published packages in `packages.ts`. Sort the commits by their prefix (`feat`, `fix`,
@@ -215,37 +217,76 @@ gh pr view <pr> --json state --jq .state
   `gh pr merge <pr> --squash`. If the harness refuses, tell the user in one line that the PR is
   green and needs their merge, and wait for it to merge (poll `gh pr view <pr> --json state`).
 
-## 6. After the merge: clean up and tag
+## 6. After the merge: clean up, and publish the GitHub release
+
+Publishing the GitHub release is what starts `publish.yml`, and it makes the tag. Pushing a tag
+on its own starts nothing.
 
 Clean up `chore/release-<version>` the way the `post-merge-cleanup` skill does: prove it merged,
 remove its worktree, delete the branch, and fast-forward master in the main checkout. Then check
-the version, and tag the merge commit the way the last tag was made:
+the version, and that no tag has the name yet:
 
 ```bash
 gh pr view <pr> --json state,mergeCommit --jq '"\(.state) \(.mergeCommit.oid)"'
 node <main>/packages/release/src/check-version.ts <version>
-git -C <main> cat-file -t <last tag>
-git -C <main> tag --list --format='%(contents:subject)' <last tag>
-git -C <main> tag -a v<version> -m "v<version>" <merge commit>
-git -C <main> push origin v<version>
+git -C <main> ls-remote --tags origin v<version>
 ```
 
-`cat-file -t` prints `tag` for an annotated tag: make this one annotated too, with the same kind of
-message (so far, just the version). If it prints `commit`, the last tag was lightweight, so tag
-without `-a` and `-m`. Tag the merge commit by its hash, not HEAD, in case master has moved on.
+`ls-remote` should print nothing. `gh release create` makes the tag on the commit given as
+`--target`, but if a tag of that name already exists it uses that one, wherever it is, and ignores
+`--target`. A tag pushed by habit started nothing, so if `ls-remote` prints one, keep it in mind
+until the commit to release is settled below (the merge commit, or a newer one when late PRs ride
+along), and check it again right before publishing.
 
-Before tagging, check for a migration, as in step 3, each PR in
+Before publishing, check for a migration, as in step 3, each PR in
 `git -C <main> log --oneline <last tag>..<merge commit>` that step 3 or step 5 hasn't checked: one
 can merge after step 5's fetch and ride into the squash merge, and when someone else merged the
 release PR, step 5 checked none. Stop if one needs a migration, as step 3 does.
 
 The exception is a PR that was meant to ship in this release but merged after the release PR, for
-example because someone merged the release PR early. Then tag the newest master commit instead,
-once master's checks on it pass and you've checked each PR it brings for a migration as in step 3.
-If one needs a migration, tag the merge commit after all, which step 3 cleared: the late PRs wait
-for the next release, with the migration, and the report says so. `check-version.ts` passes on
-any commit up to the next `set-version`. Add the PRs it brings to the release PR's description,
-which step 9's notes come from.
+example because someone merged the release PR early. Then release the newest master commit
+instead, once master's checks on it pass and you've checked each PR it brings for a migration as
+in step 3. If one needs a migration, release the merge commit after all, which step 3 cleared: the
+late PRs wait for the next release, with the migration, and the report says so.
+`check-version.ts` passes on any commit up to the next `set-version`. Add the PRs it brings to the
+release PR's description, which the notes below come from.
+
+Write the notes to a file in the scratchpad, for an app developer, from the release PR's
+description as it stands after any late PRs. GitHub's generated list ("What's Changed" and the
+full changelog) follows them:
+
+````markdown
+Releases everything merged since <previous>: #<first> to #<last>. Update an app with:
+
+```sh
+ng update @blotch/angular-lynx
+```
+
+<The change most apps will want to know about, in a short paragraph, such as a fix for something
+that broke on the previous release. Leave it out when nothing stands out.>
+
+<The description's `ng update` and "In this release" sections, as they are.>
+````
+
+Then publish the release on the commit, by its full hash rather than `master`, in case master has
+moved on. First check the tag once more, against that commit: a tag on any other commit, even the
+merge commit when late PRs moved the release on, would publish that commit instead, without the
+changes the notes promise. Keep the tag only when it's on the commit you're releasing; otherwise
+delete it:
+
+```bash
+# An annotated tag's own line is the tag object; its `^{}` line is the commit it's on. Compare
+# the `^{}` line when there is one, the plain line otherwise.
+git -C <main> ls-remote --tags origin 'v<version>' 'v<version>^{}'   # nothing, or <commit>
+git -C <main> push origin :refs/tags/v<version>    # only when it names another commit
+gh release create v<version> --target <commit> --title v<version> --notes-file <notes file> --generate-notes --latest
+gh release view v<version>
+```
+
+`gh` puts the file's notes ahead of the generated ones when both are given. The tag the release
+makes is lightweight, where earlier releases pushed annotated tags by hand; nothing reads the
+difference. The release shows on GitHub, marked latest, for the hour or so `publish.yml` takes to
+put it on npm. Keep the notes file: step 7 makes the release again from it if the gate fails.
 
 ## 7. Watch publish.yml
 
@@ -253,13 +294,17 @@ Read the workflow's jobs first, so you know which run before the publish and whi
 
 ```bash
 sed -n '/^jobs:/,$p' <main>/.github/workflows/publish.yml | grep -E '^  [a-z-]+:$'
-gh run list --workflow publish.yml --limit 1 --json databaseId,headBranch,status
+# A release run's headBranch is its tag. Select by it, not by recency: a release with another
+# tag, such as a hand-made lynx-ios-*, starts publish.yml too (its version job skips it), and a
+# newer one would otherwise be picked. If no run is listed yet, wait a minute and list again.
+gh run list --workflow publish.yml --event release --limit 10 --json databaseId,headBranch,status \
+  --jq '.[] | select(.headBranch == "v<version>")'
 until [ "$(gh run view <run> --json status --jq .status)" = "completed" ]; do sleep 60; done
 gh run view <run> --json conclusion,jobs --jq '"\(.conclusion)", (.jobs[] | "\(.conclusion) \(.name)")'
 ```
 
 Run the wait in the background, since the run includes the full E2E matrix and the native runs,
-and do step 10 meanwhile. So far its shape has been:
+and do step 9 meanwhile. So far its shape has been:
 
 1. a version check
 2. the release gate, in two halves side by side: the E2E tests (`e2e.yml`), and the builds, lint
@@ -277,23 +322,27 @@ A red run isn't always a failed release. Read each failed job's log
   `continue-on-error`, so they never stop the publish. Check whether the same leg also fails on the
   latest nightly (`gh run list --workflow e2e.yml --event schedule --limit 1`). If it does, the
   release didn't cause it. File an issue for it if none is open, and name it in the report.
-- **The version check failed:** the tag doesn't match the repository, usually because it's on the
-  wrong commit. Nothing was published. Move the tag to the right commit, as below.
+- **The version check failed:** the release's commit isn't at the version, usually because the
+  release went on the wrong commit, or onto a tag that was already there. Nothing was published.
+  Make the release again on the right commit, as below.
 - **A required leg of the release gate failed:** an E2E leg, or any of `ci.yml`'s jobs. Nothing was
   published. If the runner caused it, rerun it with `gh run rerun <run> --failed`, which reruns
   the skipped publish jobs too, and wait again. Otherwise fix it on master in a PR, taken through
-  its checks and merged as in step 5, and add the fix to the release PR's description. Then move
-  the tag to the fixed commit. Nothing reached npm, so moving it breaks nothing and needs no
-  question. Check first with step 8's status script that npm has none of the packages at the
-  version: every line must say `not listed`. A `registry error` proves nothing, so run it again
-  until none is left. Then:
+  its checks and merged as in step 5, and add the fix to the release PR's description and the
+  notes file. Then make the release again on the fixed commit: a rerun would test the old one
+  again. Nothing reached npm, so remaking it breaks nothing and needs no question. Check first
+  with step 8's status script that npm has none of the packages at the version: every line must
+  say `not listed`. A `registry error` proves nothing, so run it again until none is left. Then:
 
   ```bash
-  git -C <main> push origin :refs/tags/v<version>
+  gh release delete v<version> --cleanup-tag --yes
   git -C <main> tag -d v<version>
-  git -C <main> tag -a v<version> -m "v<version>" <fixed commit>
-  git -C <main> push origin v<version>
+  gh release create v<version> --target <fixed commit> --title v<version> --notes-file <notes file> --generate-notes --latest
   ```
+
+  `--cleanup-tag` deletes the tag on GitHub with the release. `tag -d` drops the main checkout's
+  copy, if a fetch brought one, and says so if there was none. The new release starts a new
+  `publish.yml` run: watch that one.
 - **The publish failed partway:** some packages may be on npm already. Run the status script from
   step 8 to see which, and report it. Don't republish packages one at a time.
 - **The post-publish install failed:** the packages are on npm, and the workflow has filed an
@@ -314,35 +363,7 @@ node <main>/.claude/skills/release/scripts/npm-status.mts <version>
 It passes when npm lists every package in `packages.ts` at the version, tags it `latest`, and
 serves its tarball.
 
-## 9. Create the GitHub release
-
-Check whether `publish.yml` creates the release itself (`grep -n "gh release" <main>/.github/workflows/publish.yml`).
-So far it hasn't. In that case, once the packages are on npm, create it with notes written for an
-app developer ahead of GitHub's generated list ("What's Changed" and the full changelog). Write
-them to a file in the scratchpad, from the release PR's description as it stands after any late
-PRs:
-
-````markdown
-Releases everything merged since <previous>: #<first> to #<last>. Update an app with:
-
-```sh
-ng update @blotch/angular-lynx
-```
-
-<The change most apps will want to know about, in a short paragraph, such as a fix for something
-that broke on the previous release. Leave it out when nothing stands out.>
-
-<The description's `ng update` and "In this release" sections, as they are.>
-````
-
-```bash
-gh release create v<version> --verify-tag --title v<version> --notes-file <notes file> --generate-notes --latest
-```
-
-`gh` puts the file's notes ahead of the generated ones when both are given. Check the result with
-`gh release view v<version>`.
-
-## 10. Refresh the installed copies of the angular-lynx skill
+## 9. Refresh the installed copies of the angular-lynx skill
 
 Run the `update-angular-lynx-skill` skill with the argument `installed`, or follow its `SKILL.md`.
 It finds the repositories on this machine that install the skill and refreshes each copy from
@@ -353,18 +374,17 @@ Run it while publish.yml runs. If a PR that changes the skill merges after that,
 before you report, in the worktrees the first refresh left, onto the same PRs, or onto new ones
 where those have merged.
 
-## 11. Report
+## 10. Report
 
 This is the user's first look since they invoked the skill, so lead with the outcome in one line:
 the version is on npm, or why it isn't. Then, numbered, only what needs them, if anything: a PR
 of theirs to merge, a failure this skill couldn't fix. Then the details, briefly:
 
-- the version, the release PR and its merge commit, and the tag
+- the version, the release PR and its merge commit, and the GitHub release's link
 - the publish run: its result, and each failed job and why (an experimental leg, a leg the runner
   failed and its rerun, or registry lag fixed by a rerun)
 - what the status script showed for npm
-- the link to the GitHub release
-- the PR step 10 opened in each repository, or that its copy was current
+- the PR step 9 opened in each repository, or that its copy was current
 - anything left over, such as an auto-filed issue, an experimental leg that's still failing, or a
   remote branch that's still there
 - anything in the repository that no longer matches this skill, so it can be updated

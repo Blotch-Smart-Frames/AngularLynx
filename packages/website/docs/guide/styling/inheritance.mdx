@@ -45,7 +45,7 @@ A `<p>`, `<span>` or `<h1>` inherits text styles, and so does text written strai
   - `<text style="font-size: 18px">Total: <b>12</b></text>` draws the `<b>` at 18px.
   - `<div style="color: red">` colors the `<p>` inside it.
 - **An HTML tag inside a Lynx `<text>` follows that `<text>`.** It reads only what the `<text>`'s rules or inline style set, or those of an HTML tag between them. Any other property, it draws as the `<text>` does. `<text>Total: <b>12</b></text>` draws the `<b>` at the size of "Total:".
-- **Except a `font-family` in a more specific rule naming `text`.** A tag takes its inherited family through a class, and a rule such as `.card text { font-family: Arial }` is more specific. So a `<p>` inside `.card` draws in Arial on Lynx, where on the web it takes the family around it. Name the HTML tags you mean in the rule instead (`.card p`).
+- **Except a `font-family` in a more specific rule naming `text`.** A tag takes its inherited family through a class, and a rule such as `.card text { font-family: Arial }` is more specific. So a `<p>` inside `.card` draws in Arial on Lynx, where on the web it takes the family around it. To keep the `<p>` out, give the Lynx `<text>` elements you mean a class and select that instead (`.card .label`).
 
 :::
 

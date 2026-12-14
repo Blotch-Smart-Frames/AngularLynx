@@ -292,6 +292,50 @@ describe('the default time zone', () => {
   });
 });
 
+describe('the Segmenter', () => {
+  /**
+   * FormatJS's Segmenter, loaded for a phone that sends `props` as the
+   * generated module loads it: after the host's default is set.
+   */
+  const loadSegmenter = async (props: Record<string, unknown> | undefined) => {
+    setGlobalProps(props);
+    const host = globalThis.Intl;
+    const intl: IntlLike = { getCanonicalLocales: host.getCanonicalLocales };
+    vi.resetModules();
+    try {
+      (globalThis as any).Intl = intl;
+      useAppLocaleAsHostDefault();
+      const { Segmenter } = await import('@formatjs/intl-segmenter');
+      Object.defineProperty(intl, 'Segmenter', {
+        configurable: true,
+        writable: true,
+        value: Segmenter,
+      });
+    } finally {
+      (globalThis as any).Intl = host;
+    }
+    setUpIntl({ sourceLocale: 'en-US' }, { intl, strings: {} });
+    return intl;
+  };
+
+  it("follows the phone's language, whatever the app's locales, as it has every language's rules", async () => {
+    const intl = await loadSegmenter({ appLocale: 'ko-KR' });
+    expect(new intl['Segmenter']().resolvedOptions().locale).toBe('ko-KR');
+  });
+
+  it("splits a name into the characters a person sees, as a browser's does", async () => {
+    const intl = await loadSegmenter(undefined);
+    const graphemes = (text: string): string[] =>
+      Array.from(
+        new intl['Segmenter']().segment(text),
+        ({ segment }) => segment,
+      );
+    // A family emoji, an accent that combines with its letter, and a Hangul
+    // syllable written as its three letters: one character each.
+    expect(graphemes('👩‍👩‍👧é한')).toEqual(['👩‍👩‍👧', 'é', '한']);
+  });
+});
+
 describe('useAppLocaleAsHostDefault', () => {
   const hostDefault = (props: Record<string, unknown> | undefined) => {
     setGlobalProps(props);

@@ -52,6 +52,7 @@ describe('findIntlUses', () => {
         Intl.NumberFormat('en').format(1);
         new Intl.PluralRules('en').select(1);
         new Intl.RelativeTimeFormat('en').format(-1, 'day');
+        new Intl.Segmenter('en', { granularity: 'grapheme' });
       `),
     ).toEqual([
       'Intl.Collator',
@@ -61,6 +62,7 @@ describe('findIntlUses', () => {
       'Intl.NumberFormat',
       'Intl.PluralRules',
       'Intl.RelativeTimeFormat',
+      'Intl.Segmenter',
     ]);
   });
 
@@ -89,7 +91,7 @@ describe('findIntlUses', () => {
     ['in a string', `const doc = 'new Intl.PluralRules()';`],
     ['as a type', `let rules: Intl.PluralRules;`],
     ['on an object of its own', `new this.Intl.PluralRules('en');`],
-    ['that the option can’t add', `new Intl.Segmenter('en');`],
+    ['that the option can’t add', `new Intl.DurationFormat('en');`],
     [
       'through a local Intl',
       `const Intl = load(); new Intl.PluralRules('en');`,
@@ -185,11 +187,11 @@ describe('findIntlUses', () => {
     ]);
   });
 
-  it('leaves out names that aren’t a check or a use of the seven APIs', () => {
+  it('leaves out names that aren’t a check or a use of the eight APIs', () => {
     expect(
       usesIn(`
         const key = 'x'; if (key in Intl) {}
-        const { Segmenter, getCanonicalLocales } = Intl;
+        const { DurationFormat, getCanonicalLocales } = Intl;
         const I = Intl;
       `),
     ).toEqual([]);
@@ -464,6 +466,20 @@ describe('intlCheckMessages', () => {
     // PluralRules too.
     expect(intlCheckMessages(uses, ['DateTimeFormat'], '/app')).toEqual([]);
     expect(intlCheckMessages(uses, ['Collator'], '/app')).toHaveLength(2);
+  });
+
+  it('names the Segmenter as the fix for Intl.Segmenter, until the option lists it', () => {
+    const segmenter = [
+      {
+        name: 'Intl.Segmenter',
+        apis: ['Segmenter'] as const,
+        files: ['/app/src/initials.ts'],
+      },
+    ];
+    expect(intlCheckMessages(segmenter, ['PluralRules'], '/app')).toEqual([
+      expect.stringContaining('add "Segmenter" to the intl build option'),
+    ]);
+    expect(intlCheckMessages(segmenter, ['Segmenter'], '/app')).toEqual([]);
   });
 
   it.each([

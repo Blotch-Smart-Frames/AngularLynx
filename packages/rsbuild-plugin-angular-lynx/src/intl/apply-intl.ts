@@ -120,9 +120,11 @@ export const renderIntlModule = ({
   ];
   const dataFiles = new Map<IntlApi, Map<string, string>>();
   const missingLocales = new Map<IntlApi, string[]>();
-  for (const { api, package: name } of packages) {
+  for (const { api, package: name, ownData } of packages) {
     const dir = dirs.get(name)!;
     imports.push(path.join(dir, 'polyfill.js'));
+    // Its data is in the polyfill, every locale's: there's none to pick.
+    if (ownData) continue;
     const files = new Map<string, string>();
     // The source locale's data loads first: FormatJS falls back to the
     // first locale it has data for.

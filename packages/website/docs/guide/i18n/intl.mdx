@@ -97,6 +97,7 @@ Without the Angular CLI, pass `pluginAngularLynx({ intlChecks: 'error' })`.
 | `NumberFormat`       | `Intl.NumberFormat`, with compact, currency, percent and unit styles, and `toLocaleString()` on numbers | `@formatjs/intl-numberformat`                     |
 | `PluralRules`        | `Intl.PluralRules`                                                                                      | `@formatjs/intl-pluralrules`                      |
 | `RelativeTimeFormat` | `Intl.RelativeTimeFormat` ("in 3 days")                                                                 | `@formatjs/intl-relativetimeformat`               |
+| `Segmenter`          | `Intl.Segmenter`: the characters a person sees (a whole emoji, an accented letter), words and sentences | `@formatjs/intl-segmenter`                        |
 
 Every entry also needs `@formatjs/intl-getcanonicallocales` and `@formatjs/intl-locale`. They add `Intl.getCanonicalLocales()` and `Intl.Locale`.
 
@@ -109,6 +110,7 @@ Some entries need others too, which the build adds for you:
 
 - **The build adds the data of your app's locales:** `i18n.sourceLocale` and each locale in `i18n.locales` in angular.json. One bundle serves every language, so it holds them all.
 - **A locale FormatJS has no data for** gets a warning, and formats in your source locale.
+- **`Segmenter` has every language's rules,** whatever your locales: Unicode's, with a few languages' own exceptions for words and sentences. So it adds the same to the bundle for any locales, and without a locale it always uses the phone's language.
 - **Without a locale,** as in `new Intl.NumberFormat()` or `n.toLocaleString()`, they use the phone's language (`appLocale`) when it's one of your locales. Otherwise they use your source locale. That's how [`provideLocale()`](/guide/i18n/#set-up) picks Angular's `LOCALE_ID`.
 - **In Lynx Explorer,** which sends no `appLocale`, it's always your source locale.
 
@@ -159,20 +161,21 @@ On every pair of 120 test words in 10 languages, it orders them as Node does.
 
 `Intl` data is large, so add only what your code uses. Each API's code and data go into both threads' halves of the bundle, so they count twice in its size.
 
-Measured as what each adds to the iOS and Android bundle:
+Measured as what each adds to the iOS and Android bundle: a production build (`ng build`) of a minimal app's Lynx bundle, 399 kB without `intl`, with one entry at a time, its source locale `en-US`, then with `fr` added to `i18n.locales`. Measured in December 2026, with the FormatJS releases of then.
 
 | `intl` entry                               | Adds, with one locale | Adds for each more locale                                                        |
 | ------------------------------------------ | --------------------- | -------------------------------------------------------------------------------- |
-| `Collator`                                 | 630 kB                | Up to 40 kB, for a language that orders its letters its own way, such as Swedish |
-| `ListFormat`                               | 637 kB                | 3 kB                                                                             |
-| `PluralRules`                              | 663 kB                | 3 kB                                                                             |
-| `DisplayNames`                             | 781 kB                | 136 kB                                                                           |
-| `NumberFormat` (with `PluralRules`)        | 933 kB                | 170 kB                                                                           |
-| `RelativeTimeFormat` (with `NumberFormat`) | 982 kB                | 186 kB                                                                           |
-| `DateTimeFormat` (with `NumberFormat`)     | 1.79 MB               | 722 kB                                                                           |
-| All seven                                  | 2.15 MB               | About 850 kB                                                                     |
+| `Collator`                                 | 664 kB                | Up to 57 kB, for a language that orders its letters its own way, such as Swedish |
+| `ListFormat`                               | 691 kB                | 2 kB                                                                             |
+| `PluralRules`                              | 718 kB                | 2 kB                                                                             |
+| `DisplayNames`                             | 780 kB                | 78 kB                                                                            |
+| `Segmenter`                                | 922 kB                | 0: it has every language's rules already                                         |
+| `NumberFormat` (with `PluralRules`)        | 989 kB                | 91 kB                                                                            |
+| `RelativeTimeFormat` (with `NumberFormat`) | 1.04 MB               | 100 kB                                                                           |
+| `DateTimeFormat` (with `NumberFormat`)     | 1.87 MB               | 806 kB                                                                           |
+| All eight                                  | 2.46 MB               | About 890 kB                                                                     |
 
-About 550 kB of each is the same code: `Intl.Locale` and `Intl.getCanonicalLocales`, with their data. So two entries add less than their sum.
+About 650 kB of each is the same code: `Intl.Locale` and `Intl.getCanonicalLocales`, with their data. So two entries add less than their sum: `Segmenter` adds 276 kB to a bundle that already has another entry.
 
 If the bundle outgrows the `initial` [budget](/guide/building-for-production#budgets) in angular.json, raise it.
 

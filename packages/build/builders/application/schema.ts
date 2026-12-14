@@ -24,6 +24,12 @@ export type ApplicationBuilderOptions = NativeAppOptions & {
    */
   readonly intlChecks?: 'warning' | 'error' | 'off';
   /**
+   * How the build reports CSS Lynx leaves out of the native bundle, which
+   * @blotch/rsbuild-plugin-angular-lynx reads from the build options it's
+   * passed.
+   */
+  readonly cssChecks?: 'warning' | 'error' | 'off';
+  /**
    * Whether touch events carry every finger (Lynx's `enableMultiTouch` page
    * config), which @blotch/rsbuild-plugin-angular-lynx reads from the build
    * options it's passed.

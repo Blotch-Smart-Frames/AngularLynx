@@ -376,3 +376,48 @@ export const LYNX_KEYWORDS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
     'word-break': ['normal', 'break-all', 'keep-all'],
   }).map(([property, keywords]) => [property, new Set(keywords)]),
 );
+
+/** The keywords every property takes, which Lynx keeps whatever they are. */
+const GLOBAL_KEYWORDS: ReadonlySet<string> = new Set([
+  'inherit',
+  'initial',
+  'unset',
+  'revert',
+]);
+
+/**
+ * What Lynx drops a declaration for: a property it doesn't have, or a
+ * keyword its property doesn't take.
+ */
+export type UnsupportedInLynx = 'property' | 'keyword';
+
+/**
+ * Why Lynx drops a declaration from the stylesheet, if it does: its property
+ * isn't in {@link LYNX_PROPERTIES}, or its value is a single keyword
+ * {@link LYNX_KEYWORDS} doesn't list for it. A custom property, a global
+ * keyword such as `inherit`, and any other value, such as one with a `var()`,
+ * are kept. The Tailwind 4 lowering drops these (declarations.ts), and
+ * `cssChecks` reports them (css-checks.ts).
+ *
+ * @param property - The declaration's property, as written.
+ * @param value - Its value, without `!important`.
+ * @returns Why Lynx drops it, or `undefined` when it keeps it.
+ */
+export const unsupportedInLynx = (
+  property: string,
+  value: string,
+): UnsupportedInLynx | undefined => {
+  if (property.startsWith('--')) {
+    return undefined;
+  }
+  const name = property.toLowerCase();
+  if (!LYNX_PROPERTIES.has(name)) {
+    return 'property';
+  }
+  const keyword = value.trim().toLowerCase();
+  return /^[a-z-]+$/.test(keyword) &&
+    !GLOBAL_KEYWORDS.has(keyword) &&
+    LYNX_KEYWORDS.get(name)?.has(keyword) === false
+    ? 'keyword'
+    : undefined;
+};

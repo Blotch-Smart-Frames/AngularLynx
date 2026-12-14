@@ -3,7 +3,7 @@ import valueParser from 'postcss-value-parser';
 
 import { clampHugeNumbers, foldCalc } from './calc.js';
 import { lowerColors } from './colors.js';
-import { LYNX_KEYWORDS, LYNX_PROPERTIES } from './lynx-properties.js';
+import { LYNX_PROPERTIES, unsupportedInLynx } from './lynx-properties.js';
 
 /**
  * Rewrites the declarations Tailwind CSS 4 writes into ones Lynx reads. Each
@@ -51,11 +51,12 @@ export type LoweredRule = {
  * Lowers every declaration of one rule. Works on the rule as a whole because
  * the transform properties collapse into one declaration. `channelVariables`
  * are the colors the stylesheet gives a `-rgb` channel variable (see
- * colors.ts).
+ * colors.ts). Each declaration it drops, as Lynx would, goes to `onDrop`.
  */
 export const lowerDeclarations = (
   rule: Rule,
   channelVariables: ReadonlySet<string> = new Set(),
+  onDrop: (declaration: Declaration) => void = () => {},
 ): LoweredRule => {
   const composed: Declaration[] = [];
   // A copy: the loop inserts and removes declarations as it goes.
@@ -80,7 +81,7 @@ export const lowerDeclarations = (
       declaration.remove();
     }
   }
-  dropUnsupportedProperties(rule);
+  dropUnsupportedProperties(rule, onDrop);
   return { composesTransform: composed.length > 0 };
 };
 
@@ -388,26 +389,17 @@ const expandLogical = (declaration: Declaration): void => {
  * Removes the declarations of properties Lynx doesn't have, and of keywords
  * it doesn't take (see lynx-properties.ts), so the web preview doesn't show
  * them either. A keyword other than these, such as `inherit`, or a value with
- * a `var()`, stays.
+ * a `var()`, stays. Each removed declaration goes to `onDrop`, for
+ * `cssChecks` to report the ones the app wrote.
  */
-const dropUnsupportedProperties = (rule: Rule): void => {
+const dropUnsupportedProperties = (
+  rule: Rule,
+  onDrop: (declaration: Declaration) => void,
+): void => {
   rule.each((node) => {
-    if (node.type !== 'decl' || node.prop.startsWith('--')) {
-      return;
-    }
-    const prop = node.prop.toLowerCase();
-    const keywords = LYNX_KEYWORDS.get(prop);
-    const value = node.value.trim().toLowerCase();
-    if (
-      !LYNX_PROPERTIES.has(prop) ||
-      (keywords !== undefined &&
-        /^[a-z-]+$/.test(value) &&
-        !GLOBAL_KEYWORDS.has(value) &&
-        !keywords.has(value))
-    ) {
+    if (node.type === 'decl' && unsupportedInLynx(node.prop, node.value)) {
       node.remove();
+      onDrop(node);
     }
   });
 };
-
-const GLOBAL_KEYWORDS = new Set(['inherit', 'initial', 'unset', 'revert']);

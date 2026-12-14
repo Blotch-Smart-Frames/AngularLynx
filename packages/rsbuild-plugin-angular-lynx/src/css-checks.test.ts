@@ -1,0 +1,851 @@
+// cspell:words EAEE
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import postcss, { type AcceptedPlugin, type Plugin } from 'postcss';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import {
+  applyCssChecks,
+  createCssFindingCollector,
+  type CssChecks,
+  CssChecksPlugin,
+  cssCheckMessages,
+  cssChecksForLynx,
+  type CssFinding,
+  groupFindings,
+  locateFindings,
+  resolveCssChecks,
+} from './css-checks.js';
+import { tailwindForLynx } from './tailwind-v4/index.js';
+
+/** A folder of the files a test writes, removed when the tests end. */
+const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'css-checks-'));
+afterAll(() => fs.rmSync(folder, { recursive: true, force: true }));
+
+/**
+ * Writes a file into the test folder.
+ *
+ * @param name - Its path in the folder.
+ * @param text - Its text.
+ * @returns Its absolute path.
+ */
+const write = (name: string, text: string): string => {
+  const file = path.join(folder, name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  return file;
+};
+
+/**
+ * The findings the check records for a stylesheet, run through PostCSS
+ * after `before`, as the build's own plugins run before it.
+ *
+ * @param css - The stylesheet's text, as PostCSS gets it.
+ * @param from - Its file.
+ * @param before - The plugins that run first.
+ * @returns What the collector holds for it.
+ */
+const check = async (
+  css: string,
+  from: string | undefined,
+  before: AcceptedPlugin[] = [],
+): Promise<CssFinding[]> => {
+  const collector = createCssFindingCollector();
+  await postcss([...before, cssChecksForLynx(collector)]).process(css, {
+    from,
+  });
+  return from ? collector.findingsIn([from]) : [];
+};
+
+describe('resolveCssChecks', () => {
+  it("is 'warning' unless something says otherwise", () => {
+    expect(resolveCssChecks(undefined, undefined)).toBe('warning');
+    expect(resolveCssChecks(undefined, {})).toBe('warning');
+  });
+
+  it("takes angular.json's build option, and the plugin's over it", () => {
+    expect(resolveCssChecks(undefined, { cssChecks: 'error' })).toBe('error');
+    expect(resolveCssChecks('off', { cssChecks: 'error' })).toBe('off');
+  });
+
+  it('refuses a level it doesn’t know', () => {
+    expect(() => resolveCssChecks(undefined, { cssChecks: 'loud' })).toThrow(
+      `pluginAngularLynx(): cssChecks must be 'warning', 'error' or 'off', not "loud".`,
+    );
+  });
+});
+
+describe('createCssFindingCollector', () => {
+  const float: CssFinding = {
+    property: 'float',
+    reason: 'property',
+    file: '/app/a.css',
+  };
+
+  it('keeps each stylesheet’s findings, in place of the last', () => {
+    const collector = createCssFindingCollector();
+    collector.record('/app/a.css', [float]);
+    collector.record('/app/b.css', [{ ...float, file: '/app/b.css' }]);
+    expect(collector.has('/app/./a.css')).toBe(true);
+    expect(
+      collector.findingsIn(['/app/b.css', '/app/a.css', '/app/c.css']),
+    ).toEqual([{ ...float, file: '/app/b.css' }, float]);
+    collector.record('/app/a.css', []);
+    expect(collector.has('/app/a.css')).toBe(false);
+  });
+});
+
+describe('cssChecksForLynx', () => {
+  it('finds the properties Lynx lacks and the keywords it doesn’t take, where they’re written', async () => {
+    const css = [
+      '.a {',
+      '  float: left;',
+      '  display: inline;',
+      '  display: flex;',
+      '  --gap: 4px;',
+      '  white-space: inherit;',
+      '  width: var(--w);',
+      '  quotes: "«" "»";',
+      '  -webkit-line-clamp: 2;',
+      '}',
+      '@font-face { font-family: X; src: url(x.ttf); font-display: swap; }',
+      '@media (min-width: 600px) { .b { FLOAT: Right; } }',
+    ].join('\n');
+    const file = write('src/plain.css', css);
+    expect(await check(css, file)).toEqual([
+      {
+        property: 'float',
+        reason: 'property',
+        file,
+        start: { line: 2, column: 3 },
+      },
+      {
+        property: 'display',
+        reason: 'keyword',
+        value: 'inline',
+        file,
+        start: { line: 3, column: 3 },
+      },
+      {
+        property: '-webkit-line-clamp',
+        reason: 'property',
+        file,
+        start: { line: 9, column: 3 },
+      },
+      {
+        property: 'float',
+        reason: 'property',
+        file,
+        start: { line: 12, column: 34 },
+      },
+    ]);
+  });
+
+  it('reads a file that starts with a byte order mark', async () => {
+    const file = write('src/bom.css', '﻿.a { float: left; }');
+    expect(await check('﻿.a { float: left; }', file)).toEqual([
+      {
+        property: 'float',
+        reason: 'property',
+        file,
+        start: { line: 1, column: 6 },
+      },
+    ]);
+  });
+
+  it('records nothing for CSS that comes from no file', async () => {
+    const collector = createCssFindingCollector();
+    const result = await postcss([cssChecksForLynx(collector)]).process(
+      '.a { float: left; }',
+      { from: undefined },
+    );
+    expect(result.css).toBe('.a { float: left; }');
+    expect(collector.findingsIn([''])).toEqual([]);
+  });
+
+  it('places a declaration a plugin wrote in the stylesheet', async () => {
+    const add: Plugin = {
+      postcssPlugin: 'add',
+      Once(root) {
+        root.append(
+          postcss
+            .rule({ selector: '.added' })
+            .append({ prop: 'float', value: 'left' }),
+        );
+      },
+    };
+    expect(await check('', '/app/src/empty.css', [add])).toEqual([
+      { property: 'float', reason: 'property', file: '/app/src/empty.css' },
+    ]);
+  });
+
+  it('looks for a declaration a plugin parsed from no file in the stylesheet', async () => {
+    const add: Plugin = {
+      postcssPlugin: 'add',
+      Once(root) {
+        root.append(postcss.parse('.added { float: left; }'));
+      },
+    };
+    const css = '.mine {\n  float: left;\n}\n';
+    const file = write('src/parsed.css', css);
+    expect(await check(css, file, [add])).toEqual([
+      {
+        property: 'float',
+        reason: 'property',
+        file,
+        start: { line: 2, column: 3 },
+      },
+    ]);
+  });
+
+  it('leaves out what Tailwind generated: rules at a @tailwind line, and its own stylesheets', async () => {
+    // Tailwind 3 gives what it generates the source of its directive.
+    const generate: Plugin = {
+      postcssPlugin: 'generate',
+      Once(root) {
+        root.walkAtRules('tailwind', (directive) => {
+          directive.replaceWith(
+            postcss
+              .rule({ selector: '.uppercase', source: directive.source })
+              .append({
+                prop: 'text-transform',
+                value: 'uppercase',
+                source: directive.source,
+              }),
+          );
+        });
+      },
+    };
+    const css = '@tailwind utilities;\n.mine { float: left; }';
+    const file = write('src/tailwind-3.css', css);
+    expect(await check(css, file, [generate])).toEqual([
+      {
+        property: 'float',
+        reason: 'property',
+        file,
+        start: { line: 2, column: 9 },
+      },
+    ]);
+    expect(
+      await check(
+        'html { -webkit-text-size-adjust: 100%; }',
+        '/app/node_modules/tailwindcss/index.css',
+      ),
+    ).toEqual([]);
+  });
+
+  it('places a declaration through the stylesheet’s source map, and leaves one it doesn’t map', async () => {
+    const less = path.join(folder, 'src/map.less');
+    const css = '.a {\n  float: left;\n  widows: 2;\n}';
+    const collector = createCssFindingCollector();
+    // Line 2 of the CSS is line 3 of the .less file; line 3 isn't mapped.
+    await postcss([cssChecksForLynx(collector)]).process(css, {
+      from: path.join(folder, 'src/map.css'),
+      map: {
+        prev: {
+          version: 3,
+          sources: ['map.less'],
+          names: [],
+          mappings: 'AAAA;EAEE',
+        },
+      },
+    });
+    expect(collector.findingsIn([path.join(folder, 'src/map.css')])).toEqual([
+      {
+        property: 'float',
+        reason: 'property',
+        file: less,
+        start: { line: 3, column: 3 },
+      },
+    ]);
+  });
+
+  it('leaves the line of a preprocessor’s output, or of a component’s styles, to be looked for', async () => {
+    expect(await check('.a { float: left; }', '/app/src/a.scss')).toEqual([
+      { property: 'float', reason: 'property', file: '/app/src/a.scss' },
+    ]);
+    const cached = '/app/node_modules/.cache/angular-lynx-css/src__a.A.0.css';
+    expect(await check('.a { float: left; }', cached)).toEqual([
+      { property: 'float', reason: 'property', file: cached },
+    ]);
+  });
+
+  it('reports what the Tailwind 4 lowering dropped, where the app wrote it', async () => {
+    const css = '.a {\n  float: left;\n  translate: 1px;\n}';
+    const file = write('src/tailwind-4.css', css);
+    expect(
+      await check(css, file, [tailwindForLynx({ assumeTailwind: true })]),
+    ).toEqual([
+      {
+        property: 'float',
+        reason: 'property',
+        file,
+        start: { line: 2, column: 3 },
+      },
+    ]);
+  });
+
+  it('looks for a declaration whose text the file doesn’t hold in the files the stylesheet was made from, each place once', async () => {
+    // Tailwind 4's production build: minified, and parsed again with the
+    // stylesheet's name, its utilities' declarations included.
+    const file = write(
+      'src/optimized.css',
+      "@import './theme.css';\n/* float: left; */\n.mine {\n  float: left;\n}\n",
+    );
+    const theme = write('src/theme.css', '.theme { float:left }');
+    const dependencies: Plugin = {
+      postcssPlugin: 'dependencies',
+      Once(_root, { result }) {
+        for (const dependency of [
+          theme,
+          '/app/node_modules/tailwindcss/index.css',
+          '/app/src/app.ts',
+          '/app/src/missing.css',
+        ]) {
+          result.messages.push({
+            type: 'dependency',
+            plugin: 'test',
+            file: dependency,
+          });
+        }
+        result.messages.push({
+          type: 'dir-dependency',
+          plugin: 'test',
+          dir: '/app',
+        });
+      },
+    };
+    expect(
+      await check(
+        '.uppercase{text-transform:uppercase}.mine{float:left}.theme{float:left}.float-left{float:left}',
+        file,
+        [dependencies],
+      ),
+    ).toEqual([
+      {
+        property: 'float',
+        reason: 'property',
+        file,
+        start: { line: 4, column: 3 },
+      },
+      {
+        property: 'float',
+        reason: 'property',
+        file: theme,
+        start: { line: 1, column: 10 },
+      },
+    ]);
+  });
+});
+
+describe('locateFindings', () => {
+  const component = write(
+    'src/app/card.ts',
+    [
+      "import { Component } from '@angular/core';",
+      "const layout = { float: 'left' };",
+      '@Component({',
+      '  styles: [`',
+      '    /* widows: 2; */',
+      '    .a { float: left; }',
+      '  `],',
+      "  styleUrls: ['./card.css', './missing.css'],",
+      '})',
+      'export class Card {}',
+    ].join('\n'),
+  );
+  const stylesheet = write('src/app/card.css', '.b {\n  position: static;\n}');
+  const single = write(
+    'src/app/single.ts',
+    "@Component({ styleUrl: './card.css', styles: '.c { word-spacing: 1px }' })",
+  );
+  const cache =
+    '/app/node_modules/.cache/angular-lynx-css/src__app__card.Card.0.css';
+  const components = new Map([
+    [cache, component],
+    ['/app/node_modules/.cache/angular-lynx-css/single.css', single],
+    ['/app/node_modules/.cache/angular-lynx-css/gone.css', '/app/src/gone.ts'],
+  ]);
+
+  it('places a component stylesheet’s finding in its inline styles, then in its styleUrls', () => {
+    expect(
+      locateFindings(
+        [
+          { property: 'float', reason: 'property', file: cache },
+          {
+            property: 'position',
+            reason: 'keyword',
+            value: 'static',
+            file: cache,
+          },
+          { property: 'widows', reason: 'property', file: cache },
+          {
+            property: 'word-spacing',
+            reason: 'property',
+            file: '/app/node_modules/.cache/angular-lynx-css/single.css',
+          },
+          {
+            property: 'position',
+            reason: 'keyword',
+            value: 'static',
+            file: '/app/node_modules/.cache/angular-lynx-css/single.css',
+          },
+          {
+            property: 'float',
+            reason: 'property',
+            file: '/app/node_modules/.cache/angular-lynx-css/gone.css',
+          },
+        ],
+        components,
+      ),
+    ).toEqual([
+      {
+        property: 'float',
+        reason: 'property',
+        file: component,
+        start: { line: 6, column: 10 },
+      },
+      {
+        property: 'position',
+        reason: 'keyword',
+        value: 'static',
+        file: stylesheet,
+        start: { line: 2, column: 3 },
+      },
+      // Only in a comment: the component's, without a place.
+      { property: 'widows', reason: 'property', file: component },
+      {
+        property: 'word-spacing',
+        reason: 'property',
+        file: single,
+        start: { line: 1, column: 52 },
+      },
+      {
+        property: 'position',
+        reason: 'keyword',
+        value: 'static',
+        file: stylesheet,
+        start: { line: 2, column: 3 },
+      },
+      { property: 'float', reason: 'property', file: '/app/src/gone.ts' },
+    ]);
+  });
+
+  it('looks for the place in a preprocessor’s file, and keeps a finding that has one', () => {
+    const scss = write('src/a.scss', '$x: 1;\n.a {\n  float: left;\n}');
+    const placed: CssFinding = {
+      property: 'float',
+      reason: 'property',
+      file: '/app/src/a.css',
+      start: { line: 1, column: 1 },
+    };
+    expect(
+      locateFindings(
+        [
+          { property: 'float', reason: 'property', file: scss },
+          { property: 'float', reason: 'property', file: '/app/src/gone.scss' },
+          placed,
+        ],
+        new Map(),
+      ),
+    ).toEqual([
+      {
+        property: 'float',
+        reason: 'property',
+        file: scss,
+        start: { line: 3, column: 3 },
+      },
+      { property: 'float', reason: 'property', file: '/app/src/gone.scss' },
+      placed,
+    ]);
+  });
+});
+
+describe('groupFindings', () => {
+  it('makes one problem per file, property and keyword, with each line once', () => {
+    const at = (line: number) => ({ line, column: 3 });
+    expect(
+      groupFindings([
+        {
+          property: 'float',
+          reason: 'property',
+          file: '/app/a.css',
+          start: at(9),
+        },
+        {
+          property: 'float',
+          reason: 'property',
+          file: '/app/a.css',
+          start: at(4),
+        },
+        {
+          property: 'float',
+          reason: 'property',
+          file: '/app/a.css',
+          start: at(9),
+        },
+        { property: 'float', reason: 'property', file: '/app/a.css' },
+        { property: 'float', reason: 'property', file: '/app/b.css' },
+        {
+          property: 'display',
+          reason: 'keyword',
+          value: 'inline',
+          file: '/app/a.css',
+          start: at(2),
+        },
+        {
+          property: 'display',
+          reason: 'keyword',
+          value: 'table',
+          file: '/app/a.css',
+        },
+      ]),
+    ).toEqual([
+      {
+        file: '/app/a.css',
+        property: 'float',
+        reason: 'property',
+        count: 4,
+        lines: [4, 9],
+        start: at(4),
+      },
+      {
+        file: '/app/b.css',
+        property: 'float',
+        reason: 'property',
+        count: 1,
+        lines: [],
+      },
+      {
+        file: '/app/a.css',
+        property: 'display',
+        reason: 'keyword',
+        value: 'inline',
+        count: 1,
+        lines: [2],
+        start: at(2),
+      },
+      {
+        file: '/app/a.css',
+        property: 'display',
+        reason: 'keyword',
+        value: 'table',
+        count: 1,
+        lines: [],
+      },
+    ]);
+  });
+});
+
+describe('cssCheckMessages', () => {
+  const start = { line: 4, column: 3 };
+
+  it('says what Lynx does with it and the fix, when Lynx has one', () => {
+    expect(
+      cssCheckMessages([
+        {
+          file: '/app/a.css',
+          property: 'float',
+          reason: 'property',
+          count: 1,
+          lines: [4],
+          start,
+        },
+        {
+          file: '/app/a.css',
+          property: 'widows',
+          reason: 'property',
+          count: 1,
+          lines: [],
+        },
+        {
+          file: '/app/a.css',
+          property: 'position',
+          reason: 'keyword',
+          value: 'static',
+          count: 1,
+          lines: [4],
+          start,
+        },
+      ]),
+    ).toEqual([
+      {
+        message:
+          "float isn't a property Lynx has, so the native bundle leaves it out and it does nothing on the phone. Lay the elements out with flex instead.",
+        file: '/app/a.css',
+        start,
+      },
+      {
+        message:
+          "widows isn't a property Lynx has, so the native bundle leaves it out and it does nothing on the phone.",
+        file: '/app/a.css',
+      },
+      {
+        message:
+          "position: static isn't a value Lynx's position takes, so the native bundle leaves it out and it does nothing on the phone. It takes absolute, relative, fixed or sticky.",
+        file: '/app/a.css',
+        start,
+      },
+    ]);
+  });
+
+  it('says how often the file sets it, and on which lines', () => {
+    const messages = cssCheckMessages([
+      {
+        file: '/app/a.css',
+        property: 'widows',
+        reason: 'property',
+        count: 2,
+        lines: [4],
+      },
+      {
+        file: '/app/a.css',
+        property: 'widows',
+        reason: 'property',
+        count: 2,
+        lines: [4, 8],
+      },
+      {
+        file: '/app/a.css',
+        property: 'widows',
+        reason: 'property',
+        count: 7,
+        lines: [1, 2, 3, 4, 5, 6, 7],
+      },
+    ]).map(({ message }) => message.split('phone.')[1]);
+    expect(messages).toEqual([
+      ' The file sets it 2 times.',
+      ' The file sets it 2 times, on lines 4 and 8.',
+      ' The file sets it 7 times, on lines 1, 2, 3, 4, 5 and 2 more.',
+    ]);
+  });
+
+  it('says whose a package’s CSS is', () => {
+    expect(
+      cssCheckMessages([
+        {
+          file: '/app/node_modules/@scope/kit/dist/kit.css',
+          property: 'widows',
+          reason: 'property',
+          count: 1,
+          lines: [],
+        },
+      ])[0]?.message,
+    ).toContain(
+      " The CSS is @scope/kit's, so its authors can make that change.",
+    );
+  });
+});
+
+type Module = { nameForCondition(): string | null | undefined };
+
+/**
+ * Runs CssChecksPlugin over a compilation of `modules`.
+ *
+ * @param modules - The compilation's.
+ * @param options - The collector, level, cache and each module's issuer.
+ * @returns The compilation, with what the plugin reported.
+ */
+const runPlugin = (
+  modules: Module[],
+  {
+    collector,
+    level = 'warning',
+    cache,
+    issuers = new Map(),
+  }: {
+    collector: ReturnType<typeof createCssFindingCollector>;
+    level?: Exclude<CssChecks, 'off'>;
+    cache?: unknown;
+    issuers?: Map<Module, Module>;
+  },
+) => {
+  let finishModules: ((modules: Module[]) => void) | undefined;
+  const compilation = {
+    errors: [] as Error[],
+    warnings: [] as Error[],
+    moduleGraph: { getIssuer: (module: Module) => issuers.get(module) ?? null },
+    hooks: {
+      finishModules: {
+        tap: (_: string, fn: (modules: Module[]) => void) => {
+          finishModules = fn;
+        },
+      },
+    },
+  };
+  const compiler = {
+    options: { cache },
+    webpack: { WebpackError: class extends Error {} },
+    hooks: {
+      thisCompilation: {
+        tap: (_: string, fn: (c: typeof compilation) => void) =>
+          fn(compilation),
+      },
+    },
+  };
+  new CssChecksPlugin({ collector, level, rootPath: '/app' }).apply(
+    compiler as never,
+  );
+  finishModules?.(modules);
+  return compilation;
+};
+
+const module = (file: string | undefined): Module => ({
+  nameForCondition: () => file,
+});
+
+describe('CssChecksPlugin', () => {
+  const collector = createCssFindingCollector();
+  collector.record('/app/src/styles.css', [
+    {
+      property: 'float',
+      reason: 'property',
+      file: '/app/src/styles.css',
+      start: { line: 3, column: 3 },
+    },
+  ]);
+  const card = write(
+    'src/app/plugin-card.ts',
+    "@Component({ styles: '.a { widows: 2 }' })",
+  );
+  const cached =
+    '/app/node_modules/.cache/angular-lynx-css/src__app__card.Card.0.css';
+  collector.record(cached, [
+    { property: 'widows', reason: 'property', file: cached },
+  ]);
+
+  it('warns about the bundle’s stylesheets, at the file and place', () => {
+    const { warnings, errors } = runPlugin(
+      [
+        module('/app/src/styles.css'),
+        module('/app/src/styles.css'),
+        module('/app/src/app.ts'),
+        module(undefined),
+      ],
+      { collector },
+    );
+    expect(errors).toEqual([]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({
+      name: 'CssCheckWarning',
+      hideStack: true,
+      file: 'src/styles.css',
+      loc: { start: { line: 3, column: 3 } },
+    });
+    expect(warnings[0]?.message).toContain("float isn't a property Lynx has");
+  });
+
+  it("fails the build with 'error'", () => {
+    const { warnings, errors } = runPlugin([module('/app/src/styles.css')], {
+      collector,
+      level: 'error',
+    });
+    expect(warnings).toEqual([]);
+    expect(errors[0]?.name).toBe('CssCheckError');
+  });
+
+  it('places a component’s stylesheet in the component that imports it, past css-extract’s module', () => {
+    const stylesheet = module(cached);
+    const extracted = module(cached);
+    const component = module(card);
+    const { warnings } = runPlugin([extracted], {
+      collector,
+      issuers: new Map([
+        [extracted, stylesheet],
+        [stylesheet, component],
+      ]),
+    });
+    expect(warnings[0]).toMatchObject({
+      file: path.relative('/app', card),
+      loc: { start: { line: 1, column: 28 } },
+    });
+  });
+
+  it('leaves a component’s stylesheet nothing imports, or nothing named, where it is', () => {
+    const orphan = module(cached);
+    const { warnings } = runPlugin([orphan], {
+      collector,
+      issuers: new Map([[orphan, module(undefined)]]),
+    });
+    expect(warnings[0]).toMatchObject({
+      file: 'node_modules/.cache/angular-lynx-css/src__app__card.Card.0.css',
+    });
+    expect(warnings[0]).not.toHaveProperty('loc');
+  });
+
+  it('says nothing with rspack’s persistent cache, whose stylesheets aren’t run through PostCSS again', () => {
+    const { warnings } = runPlugin([module('/app/src/styles.css')], {
+      collector,
+      cache: { type: 'persistent' },
+    });
+    expect(warnings).toEqual([]);
+  });
+});
+
+describe('applyCssChecks', () => {
+  type EnvironmentHandler = (
+    config: object,
+    utils: {
+      name: string;
+      mergeEnvironmentConfig: (...configs: object[]) => object;
+    },
+  ) => object;
+  type ChainHandler = (
+    chain: unknown,
+    utils: { environment: { name: string } },
+  ) => void;
+
+  const apply = (level: CssChecks) => {
+    const api = {
+      modifyEnvironmentConfig: vi.fn<(handler: EnvironmentHandler) => void>(),
+      modifyBundlerChain: vi.fn<(handler: ChainHandler) => void>(),
+      context: { rootPath: '/app' },
+    };
+    applyCssChecks(api as never, {
+      level,
+      collector: createCssFindingCollector(),
+    });
+    return api;
+  };
+
+  it('adds the PostCSS plugin and the reporter to the lynx environment alone', () => {
+    const api = apply('error');
+    const environment = api.modifyEnvironmentConfig.mock.calls[0]![0];
+    const config = {};
+    expect(
+      environment(config, { name: 'web', mergeEnvironmentConfig: () => ({}) }),
+    ).toBe(config);
+    const merged = environment(config, {
+      name: 'lynx',
+      mergeEnvironmentConfig: (_config, override) => override,
+    }) as {
+      tools: {
+        postcss: (
+          options: object,
+          utils: { addPlugins: (plugin: Plugin) => void },
+        ) => void;
+      };
+    };
+    const plugins: Plugin[] = [];
+    merged.tools.postcss({}, { addPlugins: (plugin) => plugins.push(plugin) });
+    expect(plugins.map(({ postcssPlugin }) => postcssPlugin)).toEqual([
+      'angular-lynx-css-checks',
+    ]);
+
+    const chainHandler = api.modifyBundlerChain.mock.calls[0]![0];
+    const use = vi.fn();
+    const chain = { plugin: vi.fn(() => ({ use })) };
+    chainHandler(chain, { environment: { name: 'web' } });
+    expect(chain.plugin).not.toHaveBeenCalled();
+    chainHandler(chain, { environment: { name: 'lynx' } });
+    expect(use).toHaveBeenCalledWith(CssChecksPlugin, [
+      expect.objectContaining({ level: 'error', rootPath: '/app' }),
+    ]);
+  });
+
+  it("adds nothing at 'off'", () => {
+    const api = apply('off');
+    expect(api.modifyEnvironmentConfig).not.toHaveBeenCalled();
+    expect(api.modifyBundlerChain).not.toHaveBeenCalled();
+  });
+});

@@ -87,6 +87,11 @@ import {
   resolveIntlChecks,
 } from './intl/checks.js';
 import {
+  applyCssChecks,
+  createCssFindingCollector,
+  resolveCssChecks,
+} from './css-checks.js';
+import {
   applyScriptChecks,
   createScriptProblemCollector,
   resolveScriptChecks,
@@ -108,7 +113,6 @@ import {
   createLynxDiagnosticsReporter,
   scanCompiledOutputForHtmlElements,
   scanCompiledOutputForStructuralIssues,
-  scanSourcesForUnsupportedCss,
   scanSourcesForUnsupportedPatterns,
 } from './lynx-diagnostics.js';
 import type { NormalizedPluginAngularLynxOptions } from './utils/options.js';
@@ -260,6 +264,17 @@ export const applyAngularRules = async (
   if (scriptProblems) {
     applyScriptChecks(api, { level: scriptChecks, collector: scriptProblems });
   }
+  // CSS Lynx leaves out of the native bundle builds fine and does nothing on
+  // the phone, so the build says so (see css-checks.ts). The lynx
+  // environment's PostCSS records each stylesheet's.
+  const cssChecks = resolveCssChecks(
+    pluginOptions.cssChecks,
+    cli?.buildOptions,
+  );
+  applyCssChecks(api, {
+    level: cssChecks,
+    collector: createCssFindingCollector(),
+  });
   // A module the background thread loads that names a main-thread-only global
   // as it loads builds fine and fails only on the device, so the build warns
   // (see background-globals.ts). The transform below records each module.
@@ -369,7 +384,7 @@ export const applyAngularRules = async (
   // stay until the next compile, because a rebuild that doesn't recompile
   // (e.g. a global CSS edit) still contains the code they point at.
   let angularDiagnostics: AngularDiagnostics = { errors: [], warnings: [] };
-  // Lynx diagnostics (HTML elements, unsupported CSS, ...) wait here for
+  // Lynx diagnostics (HTML elements, structural issues, ...) wait here for
   // rspack's module graph, so only files that end up in the bundle report.
   const lynxDiagnostics = createLynxDiagnosticsReporter();
   // The classes each compiled file's `animate.enter` and `animate.leave` name
@@ -669,7 +684,6 @@ export const applyAngularRules = async (
       ...scanCompiledOutputForHtmlElements(typeScriptFileCache),
       ...scanCompiledOutputForStructuralIssues(typeScriptFileCache),
       ...scanSourcesForUnsupportedPatterns(fileNames),
-      ...scanSourcesForUnsupportedCss(fileNames),
       // Every file Angular compiled: `fileNames` holds only the tsconfig's
       // root files, which in an `ng new` app is src/main.ts alone.
       ...(await scanTemplatesForCappedTextWithoutEllipsis([

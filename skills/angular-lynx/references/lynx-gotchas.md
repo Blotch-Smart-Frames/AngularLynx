@@ -127,7 +127,7 @@ Only `left`, `right`, `center`, `start`/`end`.
 
 ### No `text-transform`
 
-Must handle uppercase/lowercase in JavaScript.
+Must handle uppercase/lowercase in JavaScript. The build warns about a `text-transform` the app writes (`cssChecks`), but not about Tailwind's `uppercase`, which it drops.
 
 ### `text-maxline` needs `text-overflow: ellipsis`
 

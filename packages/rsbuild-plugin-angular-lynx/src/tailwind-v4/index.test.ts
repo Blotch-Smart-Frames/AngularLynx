@@ -272,7 +272,11 @@ describe('lowerForLynx', () => {
     const root = postcss.parse(
       '@supports (color: color-mix(in lab, red, red));',
     );
-    lowerForLynx(root, (selector) => postcss.rule({ selector }));
+    lowerForLynx(
+      root,
+      (selector) => postcss.rule({ selector }),
+      () => {},
+    );
     expect(root.toString()).toBe(
       '@supports (color: color-mix(in lab, red, red));',
     );

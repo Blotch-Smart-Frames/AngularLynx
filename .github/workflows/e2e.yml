@@ -378,10 +378,12 @@ jobs:
           key: verdaccio-storage-${{ runner.os }}-${{ steps.date.outputs.date }}
           restore-keys: verdaccio-storage-${{ runner.os }}-${{ steps.date.outputs.month }}-
       # Keyed by the template's Gradle files (see setup). Saved after a run
-      # that missed the key, on master too (see setup).
-      - name: Cache Gradle
+      # that missed the key, on master too (see setup), by "Save Gradle"
+      # below rather than by actions/cache's post step, which would save it
+      # even when the unit tests' libraries failed to download.
+      - name: Restore Gradle
         id: gradle-cache
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.gradle/caches
@@ -449,12 +451,27 @@ jobs:
       # The tests' result is ci.yml's to report, so a failure here doesn't
       # fail the E2E tests.
       - name: Fetch the Android shell's unit-test libraries for the cache
+        id: unit-test-libraries
         if: steps.gradle-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         timeout-minutes: 10
         env:
           GRADLE_OPTS: -Dorg.gradle.daemon=false
         run: npm run test:android -w packages/native
+      # Only when the step above passed. A cache is never saved again under a
+      # key that exists, and master's lookup (see setup) stops running this
+      # job once it does, so a cache saved after Maven Central refused the
+      # unit tests' libraries would stay without them until the next Gradle
+      # bump. Saving nothing leaves the key missing, so the next run tries
+      # again.
+      - name: Save Gradle
+        if: steps.gradle-cache.outputs.cache-hit != 'true' && steps.unit-test-libraries.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ needs.setup.outputs.gradle-key }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

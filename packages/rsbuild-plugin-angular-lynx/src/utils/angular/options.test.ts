@@ -507,10 +507,10 @@ describe('readBuildOptions', () => {
     expect(without.intl).toEqual([]);
     await expect(
       readBuildOptions(
-        makeProject({ options: baseOptions({ intl: ['Segmenter'] }) }),
+        makeProject({ options: baseOptions({ intl: ['DurationFormat'] }) }),
         basePath,
       ),
-    ).rejects.toThrow(/angular.json: `intl` lists "Segmenter"/);
+    ).rejects.toThrow(/angular.json: `intl` lists "DurationFormat"/);
   });
 
   it('reads budgets, and has none by default', async () => {

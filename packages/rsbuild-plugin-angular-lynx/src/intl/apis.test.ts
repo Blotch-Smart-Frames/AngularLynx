@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   INTL_APIS,
@@ -23,9 +25,12 @@ describe('parseIntlOption', () => {
 
   it('names the ones it has no polyfill for, and where they were written', () => {
     expect(() =>
-      parseIntlOption(['Segmenter', 'NumberFormat', 1], 'pluginAngularLynx()'),
+      parseIntlOption(
+        ['DurationFormat', 'NumberFormat', 1],
+        'pluginAngularLynx()',
+      ),
     ).toThrow(
-      'pluginAngularLynx(): `intl` lists "Segmenter", 1, which the build can\'t add. It takes any of Collator, DateTimeFormat, DisplayNames, ListFormat, NumberFormat, PluralRules, RelativeTimeFormat.',
+      'pluginAngularLynx(): `intl` lists "DurationFormat", 1, which the build can\'t add. It takes any of Collator, DateTimeFormat, DisplayNames, ListFormat, NumberFormat, PluralRules, RelativeTimeFormat, Segmenter.',
     );
   });
 });
@@ -46,6 +51,11 @@ describe('resolveIntlApis', () => {
       'DisplayNames',
       'Collator',
     ]);
+    expect(resolveIntlApis(['Collator', 'Segmenter', 'ListFormat'])).toEqual([
+      'ListFormat',
+      'Segmenter',
+      'Collator',
+    ]);
     expect(resolveIntlApis(['NumberFormat', 'NumberFormat'])).toEqual([
       'PluralRules',
       'NumberFormat',
@@ -64,17 +74,50 @@ describe('intlApiPackages', () => {
         api: 'PluralRules',
         package: '@formatjs/intl-pluralrules',
         perLanguage: true,
+        ownData: false,
       },
       {
         api: 'NumberFormat',
         package: '@formatjs/intl-numberformat',
         perLanguage: false,
+        ownData: false,
       },
       {
         api: 'ListFormat',
         package: '@formatjs/intl-listformat',
         perLanguage: false,
+        ownData: false,
       },
     ]);
+  });
+
+  it("marks the Segmenter's polyfill as carrying every locale's data", () => {
+    expect(intlApiPackages(['Segmenter'])).toEqual([
+      {
+        api: 'Segmenter',
+        package: '@formatjs/intl-segmenter',
+        perLanguage: false,
+        ownData: true,
+      },
+    ]);
+  });
+});
+
+describe('INTL_APIS', () => {
+  // The builder's schema checks angular.json's `intl` before the plugin
+  // reads it, so an API missing there is refused even though the plugin
+  // takes it. The build package depends on this one, so the test reads its
+  // schema rather than importing it.
+  it("is the application builder's `intl` enum", () => {
+    const schema = JSON.parse(
+      fs.readFileSync(
+        path.join(
+          import.meta.dirname,
+          '../../../build/builders/application/schema.json',
+        ),
+        'utf-8',
+      ),
+    );
+    expect(schema.properties.intl.items.enum).toEqual([...INTL_APIS]);
   });
 });

@@ -41,11 +41,12 @@ export const forgetComponentStyleSizes = (
  * hands over `''` for one (since @angular/build 22.2.4), as Angular's own
  * builder bundles `stylesheetFile` rather than read `data`.
  *
- * Call `startCompile()` before each compile. Angular compiles again only the
- * components of files that changed, and each with all its stylesheets, so the
- * first stylesheet of a file in a compile drops the sizes the file had: a
- * `styleUrl` or `styles` entry a component no longer has stops counting
- * against a budget, and a file that didn't change keeps its sizes.
+ * Call `startCompile(changed)` before each compile with the files that
+ * changed, or `undefined` for a full compile. It drops their recorded sizes,
+ * or all of them: Angular compiles a changed file's components again with all
+ * their stylesheets, so a `styleUrl` or `styles` entry a component no longer
+ * has, or a component left with none, stops counting against a budget, and a
+ * file that didn't change keeps its sizes.
  */
 export const createTransformStylesheet = (params: {
   basePath: string;
@@ -61,10 +62,10 @@ export const createTransformStylesheet = (params: {
   stylesheetFile?: string,
   order?: number,
   className?: string,
-) => Promise<string>) & { readonly startCompile: () => void } => {
+) => Promise<string>) & {
+  readonly startCompile: (changed: Iterable<string> | undefined) => void;
+} => {
   const { basePath, componentStyleSizes } = params;
-  // The files whose stylesheets this compile has seen.
-  const compiled = new Set<string>();
 
   const transform = async (
     inline: string,
@@ -73,10 +74,6 @@ export const createTransformStylesheet = (params: {
     order?: number,
     className?: string,
   ): Promise<string> => {
-    if (componentStyleSizes && !compiled.has(containingFile)) {
-      compiled.add(containingFile);
-      forgetComponentStyleSizes(componentStyleSizes, containingFile);
-    }
     const data =
       stylesheetFile === undefined
         ? inline
@@ -101,6 +98,15 @@ export const createTransformStylesheet = (params: {
     return data;
   };
   return Object.assign(transform, {
-    startCompile: (): void => compiled.clear(),
+    startCompile: (changed: Iterable<string> | undefined): void => {
+      if (!componentStyleSizes) return;
+      if (changed === undefined) {
+        componentStyleSizes.clear();
+        return;
+      }
+      for (const file of changed) {
+        forgetComponentStyleSizes(componentStyleSizes, file);
+      }
+    },
   });
 };

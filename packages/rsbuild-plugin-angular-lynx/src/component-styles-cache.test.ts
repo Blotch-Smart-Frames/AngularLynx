@@ -118,7 +118,7 @@ describe('createTransformStylesheet', () => {
 
       // The component drops its styleUrl; the other file didn't change, so
       // Angular doesn't compile it again.
-      transformStylesheet.startCompile();
+      transformStylesheet.startCompile(new Set([containing]));
       await transformStylesheet(
         '.b{color:red}',
         containing,
@@ -138,6 +138,33 @@ describe('createTransformStylesheet', () => {
         { label: 'src/other.component.ts', size: 4 },
         { label: 'src/app.component.ts', size: 13 },
       ]);
+    });
+
+    it('forgets a recompiled component left with no stylesheets, which Angular hands over none for', async () => {
+      const kept = path.join(basePath, 'src', 'other.component.ts');
+      await transformStylesheet('', containing, styleUrl('.a{}'), 0, 'App');
+      await transformStylesheet('.c{}', kept, undefined, 0, 'Other');
+
+      transformStylesheet.startCompile(new Set([containing]));
+
+      expect([...componentStyleSizes.values()]).toEqual([
+        { label: 'src/other.component.ts', size: 4 },
+      ]);
+    });
+
+    it('forgets every size before a full compile, which compiles every component again', async () => {
+      await transformStylesheet('.c{}', containing, undefined, 0, 'App');
+
+      transformStylesheet.startCompile(undefined);
+
+      expect(componentStyleSizes.size).toBe(0);
+    });
+
+    it('has nothing to forget without a size map', () => {
+      const withoutSizes = createTransformStylesheet({ basePath });
+      expect(() => {
+        withoutSizes.startCompile(undefined);
+      }).not.toThrow();
     });
 
     it("forgets a deleted component's stylesheets only", async () => {

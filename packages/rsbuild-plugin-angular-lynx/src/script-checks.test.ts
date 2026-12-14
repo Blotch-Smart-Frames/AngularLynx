@@ -942,11 +942,22 @@ describe('resolveScriptChecksAllow', () => {
   });
 
   it('refuses anything but an array of paths', () => {
-    for (const value of ['zod/v4/core/regexes.js', [''], ['  '], [1], {}]) {
+    for (const value of [
+      'zod/v4/core/regexes.js',
+      [''],
+      ['  '],
+      [1],
+      {},
+      null,
+    ]) {
       expect(() => resolveScriptChecksAllow(value as never, undefined)).toThrow(
         `pluginAngularLynx(): scriptChecksAllow must be an array of module paths, such as ['zod/v4/core/regexes.js'], not ${JSON.stringify(value)}.`,
       );
     }
+    // An explicit null from angular.json is checked, not taken as unset.
+    expect(() =>
+      resolveScriptChecksAllow(undefined, { scriptChecksAllow: null }),
+    ).toThrow('not null.');
   });
 });
 
@@ -981,6 +992,19 @@ describe('allowCallTimePatterns', () => {
         ['zod/v4/core/regexes.js'],
       ).problems,
     ).toHaveLength(1);
+  });
+
+  it('keeps a pattern built when called whose flags it can’t read', () => {
+    const unknownFlags = { ...call, flagsKnown: false };
+    expect(
+      allowCallTimePatterns(
+        [problem(zod, [unknownFlags])],
+        ['zod/v4/core/regexes.js'],
+      ),
+    ).toEqual({
+      problems: [problem(zod, [unknownFlags])],
+      unused: ['zod/v4/core/regexes.js'],
+    });
   });
 
   it('takes a project path, a whole path, ./ and Windows’ backslashes', () => {

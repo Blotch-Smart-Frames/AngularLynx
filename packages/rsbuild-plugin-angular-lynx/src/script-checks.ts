@@ -61,7 +61,10 @@ export const resolveScriptChecksAllow = (
   option: readonly string[] | undefined,
   buildOptions: Readonly<Record<string, unknown>> | undefined,
 ): readonly string[] => {
-  const value: unknown = option ?? buildOptions?.['scriptChecksAllow'] ?? [];
+  // Only an unset option falls through: an explicit null is checked below.
+  const fromBuild = buildOptions?.['scriptChecksAllow'];
+  const value: unknown =
+    option !== undefined ? option : fromBuild !== undefined ? fromBuild : [];
   if (
     !Array.isArray(value) ||
     !value.every((entry) => typeof entry === 'string' && entry.trim() !== '')
@@ -106,26 +109,36 @@ export type AllowedProblems = {
  * Leaves out the patterns built only when a function is called (`onCall`)
  * in the modules `allow` names, which the app accepts: Zod's
  * `function emoji() { return new RegExp(_emoji, 'u') }` throws only if the
- * app validates emoji. A pattern such a module builds as it loads, or a
- * string it exports, is still reported: that one can blank the screen at
- * start, or reach a `RegExp` in another module.
+ * app validates emoji. A pattern such a module builds as it loads, a
+ * string it exports, or one whose flags the check can't read, is still
+ * reported: that one can blank the screen at start, reach a `RegExp` in
+ * another module, or be one the entry wasn't written for.
  *
  * @param problems - The bundle's (ScriptProblemCollector.problemsIn).
  * @param allow - The `scriptChecksAllow` entries.
  * @returns The problems left, and the entries that left nothing out, in
  *   `allow`'s order.
  */
+/**
+ * Whether an allow entry can accept `pattern`: built only when a function is
+ * called, with flags the check read as `u` or `v`.
+ */
+const isAcceptable = (pattern: PropertyEscapePattern): boolean =>
+  pattern.onCall === true && pattern.flagsKnown;
+
 export const allowCallTimePatterns = (
   problems: readonly ScriptProblem[],
   allow: readonly string[],
 ): AllowedProblems => {
   const used = new Set<string>();
   const kept = problems.flatMap((problem) => {
-    if (!problem.patterns.some((pattern) => pattern.onCall)) return [problem];
+    if (!problem.patterns.some(isAcceptable)) return [problem];
     const entries = allow.filter((entry) => namesFile(entry, problem.file));
     if (entries.length === 0) return [problem];
     for (const entry of entries) used.add(entry);
-    const patterns = problem.patterns.filter((pattern) => !pattern.onCall);
+    const patterns = problem.patterns.filter(
+      (pattern) => !isAcceptable(pattern),
+    );
     return patterns.length > 0 ? [{ ...problem, patterns }] : [];
   });
   return {

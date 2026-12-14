@@ -1,5 +1,7 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   createTransformStylesheet,
   forgetComponentStyleSizes,
@@ -7,8 +9,21 @@ import {
 import type { ComponentStyleSize } from './utils/angular/budgets';
 
 describe('createTransformStylesheet', () => {
-  const basePath = '/proj';
+  const basePath = fs.mkdtempSync(path.join(os.tmpdir(), 'component-styles-'));
   const containing = path.join(basePath, 'src', 'app.component.ts');
+  const appCss = path.join(basePath, 'src', 'app.css');
+  /**
+   * Writes the component's `styleUrl` file, and returns its path.
+   */
+  const styleUrl = (css: string): string => {
+    fs.mkdirSync(path.dirname(appCss), { recursive: true });
+    fs.writeFileSync(appCss, css);
+    return appCss;
+  };
+
+  afterAll(() => {
+    fs.rmSync(basePath, { recursive: true, force: true });
+  });
   let componentStyleSizes: Map<string, ComponentStyleSize>;
   let transformStylesheet: ReturnType<typeof createTransformStylesheet>;
 
@@ -28,6 +43,21 @@ describe('createTransformStylesheet', () => {
     ).resolves.toBe('.a{color:red}');
   });
 
+  it("reads a styleUrl file, which Angular's host hands over as ''", async () => {
+    // @angular/build's readResource gives '' for a stylesheet, as its own
+    // builder bundles the file.
+    await expect(
+      transformStylesheet('', containing, styleUrl('.b{color:blue}'), 0, 'App'),
+    ).resolves.toBe('.b{color:blue}');
+  });
+
+  it("fails with the file's path when a styleUrl file can't be read", async () => {
+    const missing = path.join(basePath, 'src', 'missing.css');
+    await expect(
+      transformStylesheet('', containing, missing, 0, 'App'),
+    ).rejects.toThrow(missing);
+  });
+
   it('works without a size map', async () => {
     const transform = createTransformStylesheet({ basePath });
 
@@ -39,9 +69,9 @@ describe('createTransformStylesheet', () => {
   describe('componentStyleSizes', () => {
     it('records the compiled size of each stylesheet, labeled like Angular', async () => {
       await transformStylesheet(
-        '.a{color:red}',
+        '',
         containing,
-        path.join(basePath, 'src', 'app.css'),
+        styleUrl('.a{color:red}'),
         0,
         'App',
       );
@@ -55,18 +85,17 @@ describe('createTransformStylesheet', () => {
     });
 
     it('keeps the latest size when a stylesheet is recompiled', async () => {
-      const stylesheet = path.join(basePath, 'src', 'app.css');
-      await transformStylesheet('.a{}', containing, stylesheet, 0, 'App');
+      await transformStylesheet('', containing, styleUrl('.a{}'), 0, 'App');
       await transformStylesheet(
-        '.a{color:red}',
+        '',
         containing,
-        stylesheet,
+        styleUrl('.a{color:red}'),
         0,
         'App',
       );
       // A call without a class name for a stylesheet already recorded doesn't
       // replace its size.
-      await transformStylesheet('', containing, stylesheet, 0, undefined);
+      await transformStylesheet('', containing, styleUrl(''), 0, undefined);
 
       expect([...componentStyleSizes.values()]).toEqual([
         { label: 'src/app.css', size: 13 },

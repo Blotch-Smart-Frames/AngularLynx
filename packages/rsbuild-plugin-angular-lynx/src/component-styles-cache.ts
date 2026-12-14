@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ComponentStyleSize } from './utils/angular/budgets.js';
 
@@ -35,6 +36,10 @@ export const forgetComponentStyleSizes = (
  * extractComponentStyles() (component-styles.ts) then lifts it back out of the
  * compiled code as Lynx CSS. The callback only records each stylesheet's size,
  * for `anyComponentStyle` budgets.
+ *
+ * For a `styleUrl(s)` file it reads the file itself: Angular's compiler host
+ * hands over `''` for one (since @angular/build 22.2.4), as Angular's own
+ * builder bundles `stylesheetFile` rather than read `data`.
  */
 export const createTransformStylesheet = (params: {
   basePath: string;
@@ -53,7 +58,11 @@ export const createTransformStylesheet = (params: {
 ) => Promise<string>) => {
   const { basePath, componentStyleSizes } = params;
 
-  return async (data, containingFile, stylesheetFile, order, className) => {
+  return async (inline, containingFile, stylesheetFile, order, className) => {
+    const data =
+      stylesheetFile === undefined
+        ? inline
+        : await readFile(stylesheetFile, 'utf8');
     const key = componentStyleSizeKey(
       containingFile,
       stylesheetFile ?? `__inline_${order}`,

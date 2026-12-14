@@ -41,12 +41,14 @@ export const forgetComponentStyleSizes = (
  * hands over `''` for one (since @angular/build 22.2.4), as Angular's own
  * builder bundles `stylesheetFile` rather than read `data`.
  *
- * Call `startCompile(changed)` before each compile with the files that
- * changed, or `undefined` for a full compile. It drops their recorded sizes,
- * or all of them: Angular compiles a changed file's components again with all
- * their stylesheets, so a `styleUrl` or `styles` entry a component no longer
- * has, or a component left with none, stops counting against a budget, and a
- * file that didn't change keeps its sizes.
+ * Call `startCompile(changed, resources)` before each compile with the files
+ * that changed, or `undefined` for a full compile, and the template and
+ * stylesheet files each component reads. It drops the recorded sizes of the
+ * changed files and of the components that read one, or all of them:
+ * Angular compiles those components again with all their stylesheets, so a
+ * `styleUrl`, `styles` entry or template `<link rel="stylesheet">` a
+ * component no longer has, or a component left with none, stops counting
+ * against a budget, and a component nothing changed for keeps its sizes.
  */
 export const createTransformStylesheet = (params: {
   basePath: string;
@@ -63,7 +65,10 @@ export const createTransformStylesheet = (params: {
   order?: number,
   className?: string,
 ) => Promise<string>) & {
-  readonly startCompile: (changed: Iterable<string> | undefined) => void;
+  readonly startCompile: (
+    changed: ReadonlySet<string> | undefined,
+    resources?: ReadonlyMap<string, readonly string[]>,
+  ) => void;
 } => {
   const { basePath, componentStyleSizes } = params;
 
@@ -98,13 +103,19 @@ export const createTransformStylesheet = (params: {
     return data;
   };
   return Object.assign(transform, {
-    startCompile: (changed: Iterable<string> | undefined): void => {
+    startCompile: (
+      changed: ReadonlySet<string> | undefined,
+      resources: ReadonlyMap<string, readonly string[]> = new Map(),
+    ): void => {
       if (!componentStyleSizes) return;
       if (changed === undefined) {
         componentStyleSizes.clear();
         return;
       }
-      for (const file of changed) {
+      const readers = [...resources]
+        .filter(([, files]) => files.some((file) => changed.has(file)))
+        .map(([component]) => component);
+      for (const file of [...changed, ...readers]) {
         forgetComponentStyleSizes(componentStyleSizes, file);
       }
     },

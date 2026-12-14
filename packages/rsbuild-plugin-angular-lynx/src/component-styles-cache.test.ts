@@ -152,6 +152,29 @@ describe('createTransformStylesheet', () => {
       ]);
     });
 
+    it('forgets a component\'s stylesheets when only its template changed, as when it drops a <link rel="stylesheet">', async () => {
+      const kept = path.join(basePath, 'src', 'other.component.ts');
+      const template = path.join(basePath, 'src', 'app.component.html');
+      const linked = path.join(basePath, 'src', 'linked.css');
+      fs.writeFileSync(linked, '.l{}');
+      await transformStylesheet('', containing, linked, 0, 'App');
+      await transformStylesheet('.c{}', kept, undefined, 0, 'Other');
+
+      // The template no longer links the stylesheet; the component's own file
+      // didn't change, so Angular hands over no stylesheet for it.
+      transformStylesheet.startCompile(
+        new Set([template]),
+        new Map([
+          [containing, [template, linked]],
+          [kept, [path.join(basePath, 'src', 'other.component.html')]],
+        ]),
+      );
+
+      expect([...componentStyleSizes.values()]).toEqual([
+        { label: 'src/other.component.ts', size: 4 },
+      ]);
+    });
+
     it('forgets every size before a full compile, which compiles every component again', async () => {
       await transformStylesheet('.c{}', containing, undefined, 0, 'App');
 

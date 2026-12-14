@@ -419,15 +419,16 @@ jobs:
       # For the generator, which loads pngjs.
       - run: npm ci
       # Restore only: e2e.yml's build-app saves Gradle's cache, under the key
-      # its setup job works out the same way. The paths must match
-      # build-app's: they're part of the cache's version.
+      # its setup job works out the same way, with the unit tests' libraries
+      # in it. The paths must match build-app's: they're part of the cache's
+      # version.
       - name: Restore Gradle
         uses: actions/cache/restore@v6
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('packages/native/templates/android/**/*.kts', 'packages/native/templates/android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: gradle-${{ runner.os }}-unit-tests-${{ hashFiles('packages/native/templates/android/**/*.kts', 'packages/native/templates/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
       - name: Run the Android shell's unit tests
         env:

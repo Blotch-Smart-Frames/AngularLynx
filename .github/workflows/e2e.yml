@@ -93,10 +93,14 @@ jobs:
           sparse-checkout: packages/native/templates/android
       # The Android shell's first build downloads Gradle, the Android Gradle
       # Plugin and every AAR (about 8 minutes on a laptop). The template's
-      # Gradle files pin all of them, so they key the cache.
+      # Gradle files pin all of them, so they key the cache. `unit-tests`:
+      # the cache holds the libraries of the shell's unit tests too (see
+      # build-app), which the caches saved under the key before it didn't, so
+      # master saves one again. ci.yml's android-unit-tests works the key out
+      # the same way.
       - name: Gradle cache key
         id: gradle-key
-        run: echo "key=gradle-${{ runner.os }}-${{ hashFiles('packages/native/templates/android/**/*.kts', 'packages/native/templates/android/gradle/wrapper/gradle-wrapper.properties') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=gradle-${{ runner.os }}-unit-tests-${{ hashFiles('packages/native/templates/android/**/*.kts', 'packages/native/templates/android/gradle/wrapper/gradle-wrapper.properties') }}" >> "$GITHUB_OUTPUT"
       # A pull request can read only the caches master saved, and the native
       # jobs that save this one ran only on pull requests and nightly. So
       # after a change to the Gradle files (Renovate's Gradle and AGP bumps),
@@ -376,6 +380,7 @@ jobs:
       # Keyed by the template's Gradle files (see setup). Saved after a run
       # that missed the key, on master too (see setup).
       - name: Cache Gradle
+        id: gradle-cache
         uses: actions/cache@v6
         with:
           path: |
@@ -433,6 +438,23 @@ jobs:
             ${{ runner.temp }}/e2e-work/my-app/dist/android
             !${{ runner.temp }}/e2e-work/my-app/dist/android/*.aab
           if-no-files-found: error
+      # The Gradle cache this job saves is the one ci.yml's
+      # android-unit-tests restores. An app's project leaves the shell's unit
+      # tests out, and with them the libraries only the tests use (JUnit and
+      # the coroutines test library), so that job downloaded those from Maven
+      # Central on every run. Maven Central rate-limits GitHub's runners, and
+      # its 429s failed the job four times in two days. Running the tests
+      # here, only when this job will save the cache, puts their libraries in
+      # it. After the APK's upload, so the android job doesn't wait for it.
+      # The tests' result is ci.yml's to report, so a failure here doesn't
+      # fail the E2E tests.
+      - name: Fetch the Android shell's unit-test libraries for the cache
+        if: steps.gradle-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GRADLE_OPTS: -Dorg.gradle.daemon=false
+        run: npm run test:android -w packages/native
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

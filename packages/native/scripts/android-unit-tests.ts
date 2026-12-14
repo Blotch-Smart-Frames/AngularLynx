@@ -58,9 +58,25 @@ androidGenerator.configure(
 
 const sdk = findAndroidSdk();
 const gradlew = process.platform === 'win32' ? 'gradlew.bat' : './gradlew';
+// Gradle retries a download that Maven Central answers with 429 (Too Many
+// Requests), but only 3 times, 1 and then 2 seconds apart, and Maven Central
+// rate-limits the shared addresses of GitHub's runners for longer than that.
+// 6 attempts, from 5 seconds apart and doubling, wait up to 155 seconds.
+// The properties are Gradle's internal ones
+// (NetworkOperationBackOffAndRetry): if a release renames them, Gradle
+// ignores them and retries as before.
+const retry = [
+  '-Dorg.gradle.internal.network.retry.max.attempts=6',
+  '-Dorg.gradle.internal.network.retry.initial.backOff=5000',
+];
 const { status } = spawnSync(
   gradlew,
-  [':app:testDebugUnitTest', '--console=plain', ...process.argv.slice(2)],
+  [
+    ':app:testDebugUnitTest',
+    '--console=plain',
+    ...retry,
+    ...process.argv.slice(2),
+  ],
   {
     cwd: dir,
     stdio: 'inherit',

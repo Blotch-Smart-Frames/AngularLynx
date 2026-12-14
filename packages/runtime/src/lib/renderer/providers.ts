@@ -9,7 +9,6 @@ import {
   inject,
   RendererFactory2,
 } from '@angular/core';
-import { ɵDomRendererFactory2 } from '@angular/platform-browser';
 import { LynxErrorHandler } from '../error-handler/lynx-error-handler';
 import { keyboardAppDestroyed } from '../keyboard/keyboard';
 import { globalEvents } from '../global-events';
@@ -98,14 +97,6 @@ export const provideRenderer = (): EnvironmentProviders => {
     LynxRendererFactory2,
     {
       provide: RendererFactory2,
-      useExisting: LynxRendererFactory2,
-    },
-    // Angular's DOM renderer, which a library that wraps the renderer
-    // injects to delegate to: angular-three's provideNgtRenderer() does. On
-    // Lynx the renderer to wrap is this one, so the library's three.js
-    // elements sit among Lynx's.
-    {
-      provide: ɵDomRendererFactory2,
       useExisting: LynxRendererFactory2,
     },
     {

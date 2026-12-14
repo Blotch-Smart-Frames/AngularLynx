@@ -14,8 +14,11 @@ const { mockNgBootstrap } = vi.hoisted(() => ({
   mockNgBootstrap: vi.fn(),
 }));
 
-vi.mock('@angular/platform-browser', () => ({
-  bootstrapApplication: mockNgBootstrap,
+// Angular's own bootstrap, which the runtime calls with its providers (see
+// bootstrap-providers.ts).
+vi.mock('@angular/core', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ɵinternalCreateApplication: mockNgBootstrap,
 }));
 
 describe('runtime bootstrapApplication', () => {
@@ -70,11 +73,46 @@ describe('runtime bootstrapApplication', () => {
     return result;
   };
 
-  it('calls ngBootstrapApplication with the root component and config', async () => {
+  it("bootstraps the root component with the browser's providers, less the DOM renderer's, then the config's", async () => {
+    const { LYNX_APP_PROVIDERS, LYNX_PLATFORM_PROVIDERS } =
+      await import('./bootstrap-providers');
     class App {}
-    const config = { providers: [] };
-    await boot(App, config as any);
-    expect(mockNgBootstrap).toHaveBeenCalledWith(App, config);
+    const provider = { provide: 'token', useValue: 1 };
+    await boot(App, { providers: [provider] });
+    expect(mockNgBootstrap).toHaveBeenCalledWith({
+      rootComponent: App,
+      appProviders: [...LYNX_APP_PROVIDERS, provider],
+      platformProviders: LYNX_PLATFORM_PROVIDERS,
+    });
+  });
+
+  it('puts the on-demand providers between those and the config’s, where bootstrapApplication() has the event plugins on the web', async () => {
+    const { LYNX_APP_PROVIDERS, LYNX_ON_DEMAND_APP_PROVIDERS } =
+      await import('./bootstrap-providers');
+    // As ɵenableDomRenderer() adds its event plugins.
+    const plugin = { provide: 'plugins', useValue: 1, multi: true };
+    LYNX_ON_DEMAND_APP_PROVIDERS.push(plugin);
+    class App {}
+    const provider = { provide: 'token', useValue: 1 };
+    try {
+      await boot(App, { providers: [provider] });
+    } finally {
+      LYNX_ON_DEMAND_APP_PROVIDERS.length = 0;
+    }
+    expect(mockNgBootstrap.mock.calls[0][0].appProviders).toEqual([
+      ...LYNX_APP_PROVIDERS,
+      plugin,
+      provider,
+    ]);
+  });
+
+  it('bootstraps with only those providers when given no config', async () => {
+    const { LYNX_APP_PROVIDERS } = await import('./bootstrap-providers');
+    class App {}
+    await boot(App);
+    expect(mockNgBootstrap.mock.calls[0][0].appProviders).toEqual(
+      LYNX_APP_PROVIDERS,
+    );
   });
 
   it('installs lynx.loadLazyBundle before bootstrapping', async () => {
@@ -174,7 +212,7 @@ describe('runtime bootstrapApplication', () => {
       });
 
       // Yield to the microtask queue — the async function should be suspended
-      // at firstValueFrom(pageReady), so ngBootstrapApplication should not yet run.
+      // at firstValueFrom(pageReady), so Angular's bootstrap should not yet run.
       await Promise.resolve();
       expect(mockNgBootstrap).not.toHaveBeenCalled();
       expect(resolved).toBe(false);

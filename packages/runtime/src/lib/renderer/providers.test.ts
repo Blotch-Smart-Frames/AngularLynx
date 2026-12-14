@@ -108,12 +108,14 @@ describe('provideRenderer', () => {
   });
 
   describe('ɵDomRendererFactory2', () => {
-    it('is the Lynx factory, for libraries that wrap the DOM renderer', () => {
-      // angular-three's provideNgtRenderer() wraps whatever this resolves to.
+    it('leaves it out, for ɵenableDomRenderer() to give where a module names it', () => {
+      // Providing it would keep Angular's DOM renderer in every app's
+      // main-thread script, as the class is the token (issue #707).
       vi.stubGlobal('__MAIN_THREAD__', false);
       const injector = createInjector();
-      expect(injector.get(ɵDomRendererFactory2)).toBe(
-        injector.get(LynxRendererFactory2),
+      expect(injector.get(ɵDomRendererFactory2, null)).toBeNull();
+      expect(injector.get(LynxRendererFactory2)).toBeInstanceOf(
+        LynxRendererFactory2,
       );
     });
   });

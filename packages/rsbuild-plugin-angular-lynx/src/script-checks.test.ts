@@ -778,6 +778,20 @@ describe('findPropertyEscapePatterns, from the Cairn Stack', () => {
     expect(patterns(`(() => ${regExp})();`)).toEqual([load]);
     expect(patterns(`((function () { ${regExp}; }))();`)).toEqual([load]);
     expect(patterns(`const r = ${regExp};`)).toEqual([load]);
+    // Run where they're written, as the module loads.
+    expect(patterns(`new (function () { ${regExp}; })();`)).toEqual([load]);
+    expect(patterns(`class A { [${regExp}.source]() {} }`)).toEqual([load]);
+    expect(
+      patterns(`const o = { get [${regExp}.source]() { return 1; } };`),
+    ).toEqual([load]);
+    expect(patterns(`class A { @dec(${regExp}) m() {} }`)).toEqual([load]);
+    // Inside a function called later, they run when it's called.
+    expect(
+      patterns(`function f() { new (function () { ${regExp}; })(); }`),
+    ).toEqual([call]);
+    expect(
+      patterns(`function f() { class A { [${regExp}.source]() {} } }`),
+    ).toEqual([call]);
     // Built as the module loads too: that one says it.
     expect(
       patterns(`const r = ${regExp}; function f() { return ${regExp}; }`),

@@ -352,12 +352,19 @@ const textReader = (
  * `(() => …)()`, runs as the module loads.
  */
 const runsOnCall = (node: ts.Node): boolean => {
-  for (let at: ts.Node = node; at.parent; at = at.parent) {
-    if (ts.isFunctionLike(at) && !isCalledWhereWritten(at)) return true;
+  let from = node;
+  for (let at = node.parent; at; from = at, at = at.parent) {
     if (
-      ts.isPropertyDeclaration(at.parent) &&
-      at.parent.initializer === at &&
-      !at.parent.modifiers?.some(
+      ts.isFunctionLike(at) &&
+      !isEvaluatedWhereDefined(at, from) &&
+      !isCalledWhereWritten(at)
+    ) {
+      return true;
+    }
+    if (
+      ts.isPropertyDeclaration(at) &&
+      at.initializer === from &&
+      !at.modifiers?.some(
         (modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword,
       )
     ) {
@@ -368,12 +375,26 @@ const runsOnCall = (node: ts.Node): boolean => {
 };
 
 /**
- * Whether a function is called where it's written: `(() => …)()`.
+ * Whether `child` of a function runs where the function is defined rather
+ * than when it's called: a method's or accessor's computed name
+ * (`[new RegExp(…)]() {}`) or a decorator's expression.
+ */
+const isEvaluatedWhereDefined = (fn: ts.Node, child: ts.Node): boolean =>
+  ts.isDecorator(child) ||
+  (ts.isComputedPropertyName(child) &&
+    (fn as ts.Node & { readonly name?: ts.Node }).name === child);
+
+/**
+ * Whether a function is called where it's written: `(() => …)()`, or
+ * `new (function () { … })()`.
  */
 const isCalledWhereWritten = (fn: ts.Node): boolean => {
   let at = fn;
   while (ts.isParenthesizedExpression(at.parent)) at = at.parent;
-  return ts.isCallExpression(at.parent) && at.parent.expression === at;
+  return (
+    (ts.isCallExpression(at.parent) || ts.isNewExpression(at.parent)) &&
+    at.parent.expression === at
+  );
 };
 
 /**

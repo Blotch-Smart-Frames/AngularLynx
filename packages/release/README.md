@@ -17,6 +17,8 @@ The list of packages we publish to npm, and the scripts that set their version, 
    gh release create v22.3.0 --target <commit> --title v22.3.0 --notes-file <notes> --generate-notes --latest
    ```
 
+   If a tag `v22.3.0` already exists (`git ls-remote --tags origin v22.3.0`), `gh release create` uses it and ignores `--target`, so the release would publish whatever commit it's on. Keep it only when it's on `<commit>`; otherwise delete it first (`git push origin :refs/tags/v22.3.0`).
+
 Pushing a tag on its own publishes nothing. It used to start `publish.yml`, which made a release too easy to start by accident (a `git push --tags`, or a tag on the wrong commit); a GitHub release is one deliberate step, with its notes. A release saved as a draft starts it when it's published. A manual run of `publish.yml` from a branch or a tag is a dry run: it checks the versions and packs the tarballs, and publishes nothing.
 
 `publish.yml` refuses a release whose tag doesn't match the version in the repository. It used to write the tag's version into the packages at build time instead, and never committed it, which is how 22.2.1 was published while the repository still said 22.2.0.

@@ -234,8 +234,9 @@ git -C <main> ls-remote --tags origin v<version>
 
 `ls-remote` should print nothing. `gh release create` makes the tag on the commit given as
 `--target`, but if a tag of that name already exists it uses that one, wherever it is, and ignores
-`--target`. A tag pushed by habit started nothing, so fetch it and look: if it's on the merge
-commit, leave it; otherwise delete it (`git -C <main> push origin :refs/tags/v<version>`).
+`--target`. A tag pushed by habit started nothing, so if `ls-remote` prints one, keep it in mind
+until the commit to release is settled below (the merge commit, or a newer one when late PRs ride
+along), and check it again right before publishing.
 
 Before publishing, check for a migration, as in step 3, each PR in
 `git -C <main> log --oneline <last tag>..<merge commit>` that step 3 or step 5 hasn't checked: one
@@ -268,9 +269,14 @@ that broke on the previous release. Leave it out when nothing stands out.>
 ````
 
 Then publish the release on the commit, by its full hash rather than `master`, in case master has
-moved on:
+moved on. First check the tag once more, against that commit: a tag on any other commit, even the
+merge commit when late PRs moved the release on, would publish that commit instead, without the
+changes the notes promise. Keep the tag only when it's on the commit you're releasing; otherwise
+delete it:
 
 ```bash
+git -C <main> ls-remote --tags origin v<version>   # nothing, or <commit>
+git -C <main> push origin :refs/tags/v<version>    # only when it names another commit
 gh release create v<version> --target <commit> --title v<version> --notes-file <notes file> --generate-notes --latest
 gh release view v<version>
 ```

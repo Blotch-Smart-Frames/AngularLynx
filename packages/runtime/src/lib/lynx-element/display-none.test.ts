@@ -1,0 +1,408 @@
+// An element laid out as `display: none` gets `visibility: hidden` on iOS,
+// where Lynx still draws the text inside one at its container's top left
+// (see DISPLAY_NONE_STYLE in lynx-element.ts). Its `display` is its inline
+// one or the app's winning rule, from the build's style index.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ElementRef } from '../types/lynx';
+import { setInsideChangeDetection } from '../lynx-render-lifecycle';
+import { LynxElement } from './lynx-element';
+import { IMPORTANT_RANK, resetStyleIndex } from './text-flow';
+
+type FakeEl = {
+  id: number;
+  parent: FakeEl | null;
+  children: FakeEl[];
+  classes: string[];
+};
+
+let nextId = 1;
+/** The inline style calls native got, by element id. */
+let styles: Map<number, string[]>;
+
+const makeEl = (): FakeEl => ({
+  id: nextId++,
+  parent: null,
+  children: [],
+  classes: [],
+});
+
+const installNativeFakes = (): void => {
+  nextId = 1;
+  styles = new Map();
+  const log = (n: FakeEl, call: string): void => {
+    styles.set(n.id, [...(styles.get(n.id) ?? []), call]);
+  };
+  const detach = (child: FakeEl): void => {
+    const parent = child.parent;
+    if (!parent) return;
+    parent.children.splice(parent.children.indexOf(child), 1);
+    child.parent = null;
+  };
+  vi.stubGlobal('__PROFILE__', false);
+  vi.stubGlobal('__GetElementUniqueID', (n: FakeEl) => n.id);
+  vi.stubGlobal('__GetParent', (n: FakeEl) => n.parent);
+  vi.stubGlobal('__FirstElement', (n: FakeEl) => n.children[0] ?? null);
+  vi.stubGlobal('__AppendElement', (parent: FakeEl, child: FakeEl) => {
+    detach(child);
+    parent.children.push(child);
+    child.parent = parent;
+  });
+  vi.stubGlobal('__RemoveElement', (_: FakeEl, child: FakeEl) => detach(child));
+  vi.stubGlobal('__AddClass', (n: FakeEl, name: string) => {
+    if (!n.classes.includes(name)) n.classes.push(name);
+  });
+  vi.stubGlobal('__SetClasses', (n: FakeEl, classes: string) => {
+    n.classes = classes.split(/\s+/).filter(Boolean);
+  });
+  vi.stubGlobal('__GetClasses', (n: FakeEl) => n.classes.slice());
+  vi.stubGlobal('__SetID', vi.fn());
+  vi.stubGlobal('__SetInlineStyles', (n: FakeEl, style: unknown) =>
+    log(n, `set ${String(style)}`),
+  );
+  vi.stubGlobal('__AddInlineStyle', (n: FakeEl, key: string, value: unknown) =>
+    log(n, `add ${key}: ${String(value)}`),
+  );
+};
+
+const view = (): LynxElement => {
+  const el = new LynxElement(makeEl() as unknown as ElementRef);
+  el.tagName = 'view';
+  return el;
+};
+
+/**
+ * The inline style calls `el` got since the last read.
+ */
+const written = (el: LynxElement): string[] => {
+  const id = (el.element as unknown as FakeEl).id;
+  const calls = styles.get(id) ?? [];
+  styles.delete(id);
+  return calls;
+};
+
+type IndexRule = readonly unknown[];
+
+const setIndex = (index: {
+  displays?: IndexRule[];
+  visibilities?: IndexRule[];
+}): void => {
+  vi.stubGlobal('__angularLynxStyleIndex', { rules: [], ...index });
+  resetStyleIndex();
+};
+
+/**
+ * The end of a cycle: what the runtime reads of the rules then.
+ */
+const endCycle = (): void => LynxElement.commitPendingFlow();
+
+describe('display: none on iOS', () => {
+  beforeEach(() => {
+    installNativeFakes();
+    vi.stubGlobal('SystemInfo', { platform: 'iOS' });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetStyleIndex();
+    setInsideChangeDetection(false);
+    endCycle();
+  });
+
+  describe('from the inline style', () => {
+    it('hides the element too, until display is something else', () => {
+      const el = view();
+      el.setStyle('display', 'none');
+      expect(written(el)).toEqual([
+        'set visibility: hidden',
+        'add display: none',
+      ]);
+
+      el.setStyle('display', 'none !important');
+      // Already hidden: nothing to write again.
+      expect(written(el)).toEqual(['add display: none !important']);
+
+      el.setStyle('display', 'flex');
+      expect(written(el)).toEqual(['set null', 'add display: flex']);
+    });
+
+    it('shows it again when the binding goes', () => {
+      const el = view();
+      el.setStyle('display', 'none');
+      written(el);
+
+      el.removeStyle('display');
+
+      expect(written(el)).toEqual(['set null']);
+    });
+
+    it("lets the app's own [style.visibility] win, as it comes after", () => {
+      const el = view();
+      el.setStyle('visibility', 'visible');
+      written(el);
+
+      el.setStyle('display', 'none');
+
+      expect(written(el)).toEqual([
+        'set visibility: hidden',
+        'add visibility: visible',
+        'add display: none',
+      ]);
+    });
+
+    it('leaves an element whose display is any other value alone', () => {
+      const el = view();
+      el.setStyle('display', 'var(--display)');
+      el.setStyle('display', '');
+      el.setStyle('opacity', 0);
+
+      expect(written(el)).toEqual([
+        'add display: var(--display)',
+        'add display: ',
+        'add opacity: 0',
+      ]);
+    });
+
+    it('hides a display: none style string, ahead of the app’s own style', () => {
+      const el = view();
+      el.setInlineStyles('display: none; color: red');
+      el.setInlineStyles('display: NONE !important');
+      el.setInlineStyles('display: none; visibility: visible');
+      el.setInlineStyles('color: red');
+
+      expect(written(el)).toEqual([
+        'set visibility: hidden; display: none; color: red',
+        'set visibility: hidden; display: NONE !important',
+        'set visibility: hidden; display: none; visibility: visible',
+        'set color: red',
+      ]);
+    });
+
+    it('takes the [style.display] binding over the string', () => {
+      const el = view();
+      el.setStyle('display', 'flex');
+      el.setInlineStyles('display: none');
+
+      expect(written(el)).toEqual([
+        'add display: flex',
+        'set display: none',
+        'add display: flex',
+      ]);
+    });
+  });
+
+  describe("from the app's rules", () => {
+    beforeEach(() => {
+      setIndex({
+        displays: [
+          [['hidden'], [], 1, 1000, 0, 0],
+          [['flex'], [], 0, 1000, 0, 1],
+          [['gone'], [], 1, 1000, 0, 2],
+          [['shown'], [], 0, 1000 + IMPORTANT_RANK, 0, 3],
+          [['#off'], [], 1, 1000000, 0, 4],
+          [['menu'], [], 1, 1000, 0, 5],
+          [['menu'], [[' ', ['open']]], 0, 2000, 0, 6],
+          [['maybe'], [], null, 1000, 0, 7],
+          [['split'], [], 1, 1000, 0, 8],
+          [['split'], [], 0, 1000, 1, 9],
+        ],
+        visibilities: [[['keep'], [], 1000, 0, 0]],
+      });
+    });
+
+    it('hides an element a rule lays out as none, at the end of the cycle', () => {
+      const el = view();
+      el.setAttribute('class', 'hidden');
+      expect(written(el)).toEqual([]);
+
+      endCycle();
+      expect(written(el)).toEqual(['set visibility: hidden']);
+
+      el.removeClass('hidden');
+      endCycle();
+      expect(written(el)).toEqual(['set null']);
+    });
+
+    it('leaves it shown where a later rule wins with another display', () => {
+      // `hidden data-[open]:flex`, or [class.flex] beside a static `hidden`.
+      const el = view();
+      el.setAttribute('class', 'hidden flex');
+      endCycle();
+      expect(written(el)).toEqual([]);
+
+      el.removeClass('flex');
+      endCycle();
+      expect(written(el)).toEqual(['set visibility: hidden']);
+
+      el.addClass('flex');
+      endCycle();
+      expect(written(el)).toEqual(['set null']);
+    });
+
+    it('takes an !important rule over the inline display, and an !important inline one over it', () => {
+      const el = view();
+      el.setAttribute('class', 'shown');
+      endCycle();
+      el.setStyle('display', 'none');
+      expect(written(el)).toEqual(['add display: none']);
+
+      el.setStyle('display', 'none !important');
+      expect(written(el)).toEqual([
+        'set visibility: hidden',
+        'add display: none !important',
+      ]);
+    });
+
+    it("takes the inline display over a rule's", () => {
+      const el = view();
+      el.setStyle('display', 'flex');
+      el.setAttribute('class', 'hidden');
+      endCycle();
+      expect(written(el)).toEqual(['add display: flex']);
+
+      el.removeStyle('display');
+      expect(written(el)).toEqual(['set visibility: hidden']);
+    });
+
+    it('matches an id', () => {
+      const el = view();
+      el.setAttribute('id', 'off');
+      endCycle();
+      expect(written(el)).toEqual(['set visibility: hidden']);
+
+      el.setAttribute('id', 'on');
+      endCycle();
+      expect(written(el)).toEqual(['set null']);
+    });
+
+    it('reads a rule that requires an ancestor again when the ancestor’s classes change', () => {
+      const page = view();
+      const parent = view();
+      const menu = view();
+      page.appendChild(parent);
+      parent.appendChild(menu);
+      menu.setAttribute('class', 'menu');
+      endCycle();
+      expect(written(menu)).toEqual(['set visibility: hidden']);
+
+      page.addClass('open');
+      endCycle();
+      expect(written(menu)).toEqual(['set null']);
+
+      page.setAttribute('class', '');
+      endCycle();
+      expect(written(menu)).toEqual(['set visibility: hidden']);
+
+      // A class no rule requires of an ancestor reads nothing below.
+      page.addClass('other');
+      endCycle();
+      expect(written(menu)).toEqual([]);
+    });
+
+    it("adds nothing where the app's rule may set the visibility", () => {
+      const el = view();
+      el.setAttribute('class', 'hidden keep');
+      endCycle();
+      el.setStyle('display', 'none');
+
+      expect(written(el)).toEqual(['add display: none']);
+    });
+
+    it("adds nothing where it can't tell the rule's display", () => {
+      const maybe = view();
+      maybe.setAttribute('class', 'hidden maybe');
+      const split = view();
+      split.setAttribute('class', 'split');
+      endCycle();
+
+      expect(written(maybe)).toEqual([]);
+      expect(written(split)).toEqual([]);
+    });
+
+    it('reads no rules for a class no hiding rule requires', () => {
+      const el = view();
+      el.setAttribute('class', 'flex');
+      el.addClass('other');
+      el.setAttribute('class', 'a b');
+      endCycle();
+
+      expect(written(el)).toEqual([]);
+    });
+
+    it('hides each row of a @for given the same class', () => {
+      setInsideChangeDetection(true);
+      const rows = [view(), view()];
+      for (const row of rows) {
+        row.addScopeClass('_ngcontent-x');
+        row.setAttribute('class', 'gone');
+      }
+      setInsideChangeDetection(false);
+      LynxElement.commitPendingClasses();
+      endCycle();
+
+      expect(rows.map(written)).toEqual([
+        ['set visibility: hidden'],
+        ['set visibility: hidden'],
+      ]);
+    });
+
+    it('skips an element destroyed before the end of the cycle', () => {
+      const el = view();
+      el.setAttribute('class', 'hidden');
+      el.markDestroyed();
+      endCycle();
+
+      expect(written(el)).toEqual([]);
+    });
+
+    it("reads every class change where a rule requires none of the app's", () => {
+      setIndex({ displays: [[['_ngtag-dialog'], [], 1, 1, 0, 0]] });
+      const el = view();
+      el.addScopeClass('_ngtag-dialog');
+      el.setAttribute('class', 'a');
+      endCycle();
+
+      expect(written(el)).toEqual(['set visibility: hidden']);
+    });
+  });
+});
+
+describe('display: none elsewhere', () => {
+  beforeEach(() => {
+    installNativeFakes();
+    setIndex({ displays: [[['hidden'], [], 1, 1000, 0, 0]] });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetStyleIndex();
+  });
+
+  it.each([
+    ['on Android', { platform: 'Android' }],
+    ['where nothing says the platform', undefined],
+  ])('adds nothing %s', (_, info) => {
+    vi.stubGlobal('SystemInfo', info);
+    const el = view();
+    el.setStyle('display', 'none');
+    el.setInlineStyles('display: none');
+    el.setAttribute('class', 'hidden');
+    endCycle();
+
+    expect(written(el)).toEqual([
+      'add display: none',
+      'set display: none',
+      'add display: none',
+    ]);
+  });
+
+  it('reads no rules without a style index', () => {
+    vi.stubGlobal('SystemInfo', { platform: 'iOS' });
+    vi.stubGlobal('__angularLynxStyleIndex', undefined);
+    resetStyleIndex();
+    const el = view();
+    el.setAttribute('class', 'hidden');
+    endCycle();
+
+    expect(written(el)).toEqual([]);
+  });
+});

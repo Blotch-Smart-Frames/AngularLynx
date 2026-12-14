@@ -23,6 +23,8 @@ import {
   matchedAnimationTimingFor,
   matchedStyleFlagsFor,
   matchedQuotesFor,
+  matchedDisplayNoneFor,
+  matchesVisibilityRule,
   matchedVerticalAlignFor,
   parseVerticalAlign,
   RELATIVE_SIZE_FLAG,
@@ -563,6 +565,9 @@ describe('matchedVerticalAlignFor', () => {
     expect(matchedVerticalAlignFor(new Set(['a']), none)).toBeUndefined();
     // Nor a quotes (issue #821).
     expect(matchedQuotesFor(new Set(['a']), none)).toBeUndefined();
+    // Nor a display, or a visibility rule.
+    expect(matchedDisplayNoneFor(new Set(['a']), none)).toBeUndefined();
+    expect(matchesVisibilityRule(new Set(['a']), none)).toBe(false);
   });
 
   it('reads nothing where no rule matches', () => {

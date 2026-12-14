@@ -11,6 +11,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { REPO_ROOT } from '../../../release/src/packages.ts';
 import { CheckError, runAllowFailure, type RunResult } from '../process.ts';
 import { expectedMainThreadGlobals } from './main-thread-globals.ts';
+import { countColors } from './png.ts';
 
 export type Platform = 'ios' | 'android';
 
@@ -78,7 +79,24 @@ export type Flow = {
    * one more run may not clear. {@link DEVICE_FAULT_RETRIES} by default.
    */
   readonly deviceFaultRetries?: number;
+  /**
+   * For what a flow can check only in its pixels: reads the colors of the
+   * screenshots it took with `takeScreenshot`, by name, once Maestro passed
+   * it, and says why the flow fails, or returns undefined. Maestro's own
+   * assertions read the accessibility tree, which leaves out what has no
+   * size, as a label Lynx sized to nothing but still draws.
+   */
+  readonly screenshots?: ScreenshotCheck;
 };
+
+/**
+ * Reads a flow's screenshots (see {@link Flow.screenshots}): `colors` counts
+ * the pixels of each color in the one named, keyed `"r,g,b"`, or is
+ * undefined when the flow saved none by that name.
+ */
+export type ScreenshotCheck = (
+  colors: (name: string) => ReadonlyMap<string, number> | undefined,
+) => string | undefined;
 
 /** When a flow ran, in milliseconds since the epoch. */
 export type FlowWindow = { readonly start: number; readonly end: number };
@@ -769,6 +787,58 @@ const anyDeviceFault =
 // avoid (fixtures/counter.ts), and the iOS lazy route failed because Angular's
 // Router skipped every navigation without a `URL` global (now polyfilled by
 // the runtime).
+/**
+ * The color of display-none.ts's labels (its `LABEL`), as `countColors` keys
+ * it. Nothing else on the screen has it.
+ */
+export const DISPLAY_NONE_LABEL = '255,0,255';
+
+/**
+ * The color of the label display-none.yaml's page keeps shown, under a
+ * class that hides it and a later one that shows it: display-none.ts's
+ * KEPT, as `r,g,b`.
+ */
+export const DISPLAY_NONE_KEPT = '0,255,255';
+
+/**
+ * A screen's worth of text in a color covers thousands of pixels at 3x; a
+ * hundred keeps a few antialiased edges from passing for labels.
+ */
+const SHOWN_PIXELS = 100;
+
+/**
+ * Checks display-none.yaml's screenshots: the labels' color covers some
+ * pixels while they're shown, so the check can see them, and none once
+ * they're hidden, and the kept label's covers some in both. Lynx for iOS
+ * drew the hidden labels at the top left of their container, where nothing
+ * clipped them.
+ */
+export const displayNoneLabels: ScreenshotCheck = (colors) => {
+  const shown = colors('display-none-shown');
+  const hidden = colors('display-none-hidden');
+  if (!shown || !hidden) {
+    return 'the flow saved no display-none-shown or display-none-hidden screenshot';
+  }
+  const shownPixels = shown.get(DISPLAY_NONE_LABEL) ?? 0;
+  if (shownPixels < SHOWN_PIXELS) {
+    return `the shown labels' ${DISPLAY_NONE_LABEL} covered only ${shownPixels} pixels in display-none-shown.png, too few to tell whether hidden ones are drawn: has display-none.ts's LABEL changed?`;
+  }
+  const hiddenPixels = hidden.get(DISPLAY_NONE_LABEL) ?? 0;
+  if (hiddenPixels > 0) {
+    return `text in a display: none element was drawn: the labels' ${DISPLAY_NONE_LABEL} covered ${hiddenPixels} pixels in display-none-hidden.png, at the top left of their container (Lynx for iOS sizes them to nothing and draws them anyway; the runtime adds visibility: hidden to an element laid out as display: none for it)`;
+  }
+  for (const [name, screenshot] of [
+    ['display-none-shown', shown],
+    ['display-none-hidden', hidden],
+  ] as const) {
+    const keptPixels = screenshot.get(DISPLAY_NONE_KEPT) ?? 0;
+    if (keptPixels < SHOWN_PIXELS) {
+      return `the kept label's ${DISPLAY_NONE_KEPT} covered only ${keptPixels} pixels in ${name}.png: an element whose winning rule shows it was hidden as though display: none won`;
+    }
+  }
+  return undefined;
+};
+
 export const FLOWS: readonly Flow[] = [
   {
     file: 'app.yaml',
@@ -1087,6 +1157,17 @@ export const FLOWS: readonly Flow[] = [
     seconds: 20,
     description:
       'opens a lynxStickToEnd scroll view at its end, and follows it as lines are added',
+  },
+  {
+    file: 'display-none.yaml',
+    // Not yet measured in CI: stick-to-end.yaml's time, which it takes the
+    // same pages to reach, and a tap more.
+    seconds: 22,
+    description:
+      'draws none of the text in a display: none element, hidden by a class, a [style.display] binding or from the start, and keeps one whose winning class shows it',
+    // Only Lynx for iOS drew it; Android's text reads Lynx's display: none.
+    only: { platform: 'ios' },
+    screenshots: displayNoneLabels,
   },
   {
     file: 'scroll-into-view.yaml',
@@ -2044,6 +2125,38 @@ const flowCommands = (
 };
 
 /**
+ * The colors of the screenshot `flow` saved as `name` in Maestro's latest
+ * session in `outputDir` (see {@link Flow.screenshots}), or undefined.
+ * Maestro saves a `takeScreenshot` to
+ * `<outputDir>/<session>/<flow>/takeScreenshot/<name>.png`.
+ */
+const screenshotColors = (
+  outputDir: string,
+  flow: Flow,
+  name: string,
+): ReadonlyMap<string, number> | undefined => {
+  const session = flowSession(outputDir, flow);
+  const file =
+    session &&
+    path.join(
+      session,
+      path.basename(flow.file, '.yaml'),
+      'takeScreenshot',
+      `${name}.png`,
+    );
+  if (!file || !existsSync(file)) {
+    return undefined;
+  }
+  try {
+    return countColors(readFileSync(file));
+  } catch {
+    // A screenshot Maestro left unfinished, or in a form countColors doesn't
+    // read: the same as none, which the check reports.
+    return undefined;
+  }
+};
+
+/**
  * When `flow` ran in Maestro's latest session in `outputDir`, from its first
  * command's start to its last one's end, or undefined.
  */
@@ -2473,6 +2586,18 @@ export const runFlows = async (
       path.join(options.outputDir, `report-${run}.xml`),
     );
     const results = parseResults(output, pending, reported);
+    // A flow Maestro passed fails on its pixels as on an assertion, so a
+    // failure here runs again like any other.
+    for (const [flow, outcome] of results) {
+      const reason =
+        outcome.status === 'passed' &&
+        flow.screenshots?.((name) =>
+          screenshotColors(options.outputDir, flow, name),
+        );
+      if (reason) {
+        results.set(flow, { status: 'failed', reason });
+      }
+    }
     for (const [flow, outcome] of results) {
       if (outcome.status === 'passed') {
         for (const wait of slowWaits(

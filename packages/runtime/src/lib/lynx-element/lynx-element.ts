@@ -88,6 +88,10 @@ import {
   parseVerticalAlign,
   quotesRulesRead,
   hasQuotesRules,
+  hidingTokens,
+  displayAncestorRulesRead,
+  matchedDisplayNoneFor,
+  matchesVisibilityRule,
   smallerClassFor,
   FONT_FAMILY_CLASS,
   FONT_FAMILY_FLAG,
@@ -329,6 +333,38 @@ const attributeKind = (name: string): AttributeKind => {
 };
 
 const HIDDEN_STYLE = 'display: none; overflow: hidden';
+
+/**
+ * What an element laid out as `display: none` gets on iOS, ahead of its
+ * inline style, so an inline `visibility` the app sets wins. Lynx for iOS
+ * still draws the text inside a `display: none` element, at its container's
+ * top left: its layout gives the element and everything inside it a 0×0
+ * frame and says they aren't displayed, but iOS's painting context drops
+ * that, and a `<text>` draws its laid-out text past a zero frame unless its
+ * overflow is hidden, which the build's `defaultOverflowVisible` makes it
+ * not. A hidden iOS view hides every view inside it. Android and the web
+ * draw nothing there, and get nothing. See "A `display: none` element still
+ * draws its content on iOS" in investigations/lynx-vs-web-differences.md.
+ */
+const DISPLAY_NONE_STYLE = 'visibility: hidden';
+
+/** A `display: none`, with or without `!important`. */
+const DISPLAY_NONE = /^\s*none\s*(?:!\s*important\s*)?$/i;
+
+/** An inline value with `!important`. */
+const IMPORTANT = /!\s*important\s*$/i;
+
+/**
+ * What the app's rules say of an element's `display` and `visibility` (see
+ * LynxElement's #ruleDisplay): the winning `display` rule says `none`, it's
+ * `!important`, a rule may set its `visibility`, and the element has a
+ * token of a rule that can hide it (see hidingTokens), which may win once
+ * another class goes, as `hidden` does when a `flex` that beat it goes.
+ */
+const RULE_DISPLAY_NONE = 1;
+const RULE_DISPLAY_IMPORTANT = 2;
+const RULE_VISIBILITY = 4;
+const RULE_HIDING_TOKEN = 8;
 
 /**
  * An inline style, or one declaration's value, as Lynx gets it: with the
@@ -735,6 +771,19 @@ const isWholeClassList = (classes: string): boolean => {
   if (classes === '') return true;
   const names = classes.split(' ');
   return names.every(isPlainClassName) && new Set(names).size === names.length;
+};
+
+/**
+ * Whether any of `tokens` is in `set`.
+ */
+const someToken = (
+  tokens: Iterable<string>,
+  set: ReadonlySet<string>,
+): boolean => {
+  for (const token of tokens) {
+    if (set.has(token)) return true;
+  }
+  return false;
 };
 
 /**
@@ -1356,6 +1405,19 @@ export class LynxElement implements BaseLynxElement {
    */
   #hidden = false;
   /**
+   * DISPLAY_NONE_STYLE while the element is laid out as `display: none` on
+   * iOS, by its inline style or the app's rules, and no rule of the app's
+   * may set its `visibility` (see #updateDisplayNoneStyle).
+   */
+  #displayNoneStyle = '';
+  /**
+   * What the app's rules say of the element's `display` and `visibility`,
+   * as RULE_DISPLAY_NONE and the other RULE_ bits, on iOS
+   * (see #readDisplayRules): read again at the end of a cycle in which its
+   * classes, id or an ancestor's classes changed so that it may differ.
+   */
+  #ruleDisplay = 0;
+  /**
    * The CSS variables `[style.--x]` bindings set, which go into the inline
    * style string after the app's style="...", for the same reason as
    * #runtimeStyle.
@@ -1735,6 +1797,14 @@ export class LynxElement implements BaseLynxElement {
 
   /** #webText elements whose inherited styles may have changed. */
   static #pendingInheritance = new Set<LynxElement>();
+
+  /**
+   * Elements whose rules may lay them out as `display: none`, or no longer,
+   * on iOS (see #classesMayHide): read at the end of the cycle, once its
+   * classes are all in and it's in its place, so the rules that require an
+   * ancestor match it.
+   */
+  static #pendingDisplay = new Set<LynxElement>();
 
   /** Set while regrouping, whose own moves don't call for another. */
   static #regrouping = false;
@@ -2921,9 +2991,9 @@ export class LynxElement implements BaseLynxElement {
       labelTargetsMoved = true;
       const before = this.#id;
       this.#id = value ?? null;
-      this.#rulesChanged(
-        [before, this.#id].filter((id) => id).map((id) => `#${id}`),
-      );
+      const ids = [before, this.#id].filter((id) => id).map((id) => `#${id}`);
+      this.#classesMayHide(ids);
+      this.#rulesChanged(ids);
     } else if (name.startsWith('data-')) {
       // __SetDataset gets the whole dataset, never the one key. The web
       // preview's replaces the element's dataset with the object it's given
@@ -3021,6 +3091,7 @@ export class LynxElement implements BaseLynxElement {
     ) {
       this.#classes = lastScopedClasses;
       this.#classesListed = true;
+      this.#classesMayHide(lastScopedName);
       return;
     }
     // Use __SetClasses (not __AddClass) because setAttribute replaces the
@@ -3110,6 +3181,7 @@ export class LynxElement implements BaseLynxElement {
     }
     this.#classes = classes;
     this.#classesListed = plain;
+    this.#classesMayHide(names ?? written);
     if (!this.#rulesUnread()) {
       this.#rulesChanged(
         before === undefined
@@ -3730,6 +3802,7 @@ export class LynxElement implements BaseLynxElement {
     const textStyles = this.#textStylesBefore(key);
     (this.#inlineStyleKeys ??= new Map()).set(key, value);
     const sticky = STICKY_KEYS.has(key) && this.#updateStickyStyle();
+    const displayNone = key === 'display' && this.#updateDisplayNoneStyle();
     // An element that passes text styles down copies a text style to its
     // variable too, which only the whole string can set (see
     // #inlineTextCopies).
@@ -3738,6 +3811,7 @@ export class LynxElement implements BaseLynxElement {
     // A sticky element's own z-index goes in the string (see #stickyStyle).
     if (
       sticky ||
+      displayNone ||
       this.#setsVariables ||
       (textStyles >= 0 && this.#passesTextStyles) ||
       (key === 'vertical-align' && this.#ownShiftStyle)
@@ -3779,6 +3853,7 @@ export class LynxElement implements BaseLynxElement {
     // `removeProperty('height')` on it kept the height.
     this.#inlineStyleWhole = withoutDeclaration(this.#inlineStyleWhole, key);
     const sticky = STICKY_KEYS.has(key) && this.#updateStickyStyle();
+    const displayNone = key === 'display' && this.#updateDisplayNoneStyle();
     // Removing the key natively would remove the runtime's own declaration
     // of it too, such as an inherited `color` or a <sup>'s offset (see
     // #withRuntimeStyle), which the binding only covered. An HTML text tag
@@ -3788,6 +3863,7 @@ export class LynxElement implements BaseLynxElement {
     // meanwhile would leave the default showing until then.
     if (
       sticky ||
+      displayNone ||
       this.#setsVariables ||
       (textStyles >= 0 &&
         (this.#passesTextStyles || this.#readsInlineTextStyles())) ||
@@ -3838,6 +3914,7 @@ export class LynxElement implements BaseLynxElement {
     const sizeVariable = inlineDeclaration(before, SIZE_VARIABLE);
     this.#inlineStyleWhole = inlineStyle;
     this.#updateStickyStyle();
+    this.#updateDisplayNoneStyle();
     // Written as #rewriteInlineStyle writes it, with the [style.x] styles
     // the app hasn't removed: __SetInlineStyles replaces them all, and the
     // copies of its text styles read them (see #inlineTextCopies), so a
@@ -3881,6 +3958,7 @@ export class LynxElement implements BaseLynxElement {
       inlineDeclaration(
         [
           this.#hidden ? HIDDEN_STYLE : '',
+          this.#displayNoneStyle,
           this.#inheritStyle,
           this.#runtimeStyle,
           this.#stickyStyle,
@@ -3985,6 +4063,15 @@ export class LynxElement implements BaseLynxElement {
     // has no flag for it.
     if (quotesRulesRead(tokens === undefined ? undefined : read))
       this.#refreshQuotes(true);
+    // And whether a `display` rule that requires an ancestor lays an
+    // element below it out as `none` on iOS (see #readDisplayRules).
+    if (
+      !__WEB__ &&
+      displayAncestorRulesRead(tokens === undefined ? undefined : read) &&
+      isIOS()
+    ) {
+      this.#ancestorMayHide();
+    }
   }
 
   /**
@@ -4968,9 +5055,9 @@ export class LynxElement implements BaseLynxElement {
 
   /**
    * The whole inline style to give the native element: the runtime's
-   * declarations first (`hidden`'s HIDDEN_STYLE, then #runtimeStyle and
-   * #stickyStyle), so the app's own wins where both set the same name, then
-   * the copies of the app's text styles (see #inlineTextCopies), then the
+   * declarations first (`hidden`'s HIDDEN_STYLE, #displayNoneStyle, then
+   * #runtimeStyle and #stickyStyle), so the app's own wins where both set
+   * the same name, then the copies of the app's text styles (see #inlineTextCopies), then the
    * app's style="...", then the runtime's total of its own
    * `vertical-align` (see #ownShiftStyle), then its `[style.--x]`
    * variables, which win over the attribute as bindings do on the web.
@@ -4981,6 +5068,7 @@ export class LynxElement implements BaseLynxElement {
     const copies = this.#inlineTextCopies(inlineStyle);
     if (
       !this.#hidden &&
+      !this.#displayNoneStyle &&
       !this.#inheritStyle &&
       !this.#runtimeStyle &&
       !this.#stickyStyle &&
@@ -4997,6 +5085,7 @@ export class LynxElement implements BaseLynxElement {
       : '';
     return [
       this.#hidden ? HIDDEN_STYLE : '',
+      this.#displayNoneStyle,
       this.#inheritStyle,
       this.#runtimeStyle,
       this.#stickyStyle,
@@ -5041,6 +5130,109 @@ export class LynxElement implements BaseLynxElement {
     if (style === this.#stickyStyle) return false;
     this.#stickyStyle = style;
     return true;
+  }
+
+  /**
+   * Sets #displayNoneStyle from the element's `display` on iOS: its inline
+   * one, the `[style.display]` binding's, which native applies after the
+   * style="..." string, then the string's, unless the app's winning rule
+   * is `!important` and it isn't, and otherwise the rule's (see
+   * #ruleDisplay). A rule that may set its `visibility` keeps it off, as
+   * the inline style would win over it. Returns whether it changed, for
+   * the caller to write the inline style again.
+   */
+  #updateDisplayNoneStyle(): boolean {
+    const style =
+      !__WEB__ && isIOS() && this.#laidOutAsNone() ? DISPLAY_NONE_STYLE : '';
+    if (style === this.#displayNoneStyle) return false;
+    this.#displayNoneStyle = style;
+    return true;
+  }
+
+  /**
+   * Whether the element is laid out as `display: none`, by its inline style
+   * or the app's rules (see #updateDisplayNoneStyle).
+   */
+  #laidOutAsNone(): boolean {
+    const rules = this.#ruleDisplay;
+    if (rules & RULE_VISIBILITY) return false;
+    const keys = this.#inlineStyleKeys;
+    const inline = keys?.has('display')
+      ? keys.get('display')
+      : inlineDeclaration(this.#inlineStyleWhole, 'display');
+    if (
+      typeof inline === 'string' &&
+      inline.trim() !== '' &&
+      (!(rules & RULE_DISPLAY_IMPORTANT) || IMPORTANT.test(inline))
+    ) {
+      return DISPLAY_NONE.test(inline);
+    }
+    return (rules & RULE_DISPLAY_NONE) !== 0;
+  }
+
+  /**
+   * Whether the app's rules may lay the element out as `display: none` on
+   * iOS, or no longer, as it gained or lost these tokens (see
+   * hidingTokens): if so, it's read again at the end of the cycle (see
+   * #readDisplayRules). One that had none of those rules' tokens and gains
+   * none is as it was. Android and the web never read it.
+   */
+  #classesMayHide(tokens: string | Iterable<string>): void {
+    if (__WEB__) return;
+    const hiding = hidingTokens();
+    if (hiding === null) return;
+    if (this.#ruleDisplay === 0 && hiding !== true) {
+      if (typeof tokens === 'string') {
+        if (!hiding.has(tokens)) return;
+      } else if (!someToken(tokens, hiding)) {
+        return;
+      }
+    }
+    if (!isIOS()) return;
+    LynxElement.#pendingDisplay.add(this);
+    // Read at the end of the cycle, or, for a change outside one, such as a
+    // main-thread script's, by the settle flush.
+    requestSettleFlush();
+  }
+
+  /**
+   * Reads #ruleDisplay again from the app's rules (see matchedDisplayNoneFor),
+   * and writes the inline style if #displayNoneStyle changes with it. The
+   * element's tokens and its ancestors' are as Lynx matches its rules (see
+   * #animationAncestorTokens). A destroyed element is passed over.
+   */
+  #readDisplayRules(): void {
+    if (this.#destroyed) return;
+    const tokens = this.#ruleTokens();
+    const ancestors = this.#animationAncestorTokens();
+    const matched = matchedDisplayNoneFor(tokens, ancestors);
+    const hiding = hidingTokens();
+    let rules = 0;
+    if (hiding === true || (hiding !== null && someToken(tokens, hiding))) {
+      rules |= RULE_HIDING_TOKEN;
+    }
+    if (matched?.none) rules |= RULE_DISPLAY_NONE;
+    if (matched?.important) rules |= RULE_DISPLAY_IMPORTANT;
+    if (matchesVisibilityRule(tokens, ancestors)) rules |= RULE_VISIBILITY;
+    this.#ruleDisplay = rules;
+    if (this.#updateDisplayNoneStyle()) this.#rewriteInlineStyle();
+  }
+
+  /**
+   * Has the elements below this one read the app's `display` rules again
+   * at the end of the cycle (see #readDisplayRules): a rule that requires
+   * an ancestor may apply to them, or no longer, as this one's classes
+   * changed.
+   */
+  #ancestorMayHide(): void {
+    // A list's items too, which aren't in its #children.
+    for (const child of [
+      ...(this.#children ?? NO_CHILDREN),
+      ...this.virtualChildren(),
+    ]) {
+      LynxElement.#pendingDisplay.add(child);
+      child.#ancestorMayHide();
+    }
   }
 
   #setRuntimeStyle(style: string): void {
@@ -6005,6 +6197,7 @@ export class LynxElement implements BaseLynxElement {
 
   addClass(name: string): void {
     this.#addClassName(name);
+    this.#classesMayHide(name);
     if (!this.#rulesUnread()) this.#rulesChanged([name]);
     this.#settle();
   }
@@ -6121,6 +6314,7 @@ export class LynxElement implements BaseLynxElement {
    */
   removeClass(name: string): void {
     this.#removeClassName(name);
+    this.#classesMayHide(name);
     this.#rulesChanged([name]);
     this.#settle();
   }
@@ -6630,7 +6824,9 @@ export class LynxElement implements BaseLynxElement {
   /**
    * Regroups the loose text of every element whose children or classes
    * changed this cycle (see #regroup), then gives the HTML text elements
-   * whose classes changed the text styles they inherit. Called by
+   * whose classes changed the text styles they inherit, and reads the
+   * `display` rules of the elements that may be laid out as `none`, or no
+   * longer, on iOS (see #readDisplayRules). Called by
    * `processPendingFlow()` from `end()` and the settle flush, after removals
    * (so emptied anonymous texts go) and before text normalization and the
    * flush, so the regrouped text is trimmed and drawn in the same pass.
@@ -6656,6 +6852,11 @@ export class LynxElement implements BaseLynxElement {
     const elements = [...LynxElement.#pendingInheritance];
     LynxElement.#pendingInheritance.clear();
     for (const element of elements) element.#applyInheritance();
+    if (LynxElement.#pendingDisplay.size > 0) {
+      const hiding = [...LynxElement.#pendingDisplay];
+      LynxElement.#pendingDisplay.clear();
+      for (const element of hiding) element.#readDisplayRules();
+    }
   }
 
   static commitPendingTextNormalization(): void {

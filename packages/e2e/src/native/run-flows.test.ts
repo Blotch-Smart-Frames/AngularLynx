@@ -1,6 +1,8 @@
+// cspell:words IHDR IDAT IEND
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { deflateSync } from 'node:zlib';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -1036,5 +1038,191 @@ describe('runFlows on a wait that came near its timeout', () => {
     expect(console.warn).toHaveBeenCalledWith(
       '! The wait for "Count: 0" took 14.0 s of its 20.0 s on android, in native/app.yaml, which passed. A wait this close to its limit is the next flaky failure: give it more time (a wait ends as soon as its text shows, so a passing run loses nothing), or find out what made it slow.',
     );
+  });
+});
+
+describe('runFlows on a flow that checks its screenshots', () => {
+  let outputDir: string;
+  let options: FlowRunOptions;
+
+  const named = (file: string) => FLOWS.find((flow) => flow.file === file)!;
+  const [app, lazy, xelement] = [
+    'app.yaml',
+    'lazy-route.yaml',
+    'xelement.yaml',
+  ].map(named) as [Flow, Flow, Flow];
+  // A real flow file, with a check that fails on any magenta pixel.
+  const pixels: Flow = {
+    file: 'display-none.yaml',
+    description: 'draws no magenta',
+    screenshots: (colors) => {
+      const shot = colors('shot');
+      if (!shot) return 'no shot';
+      return shot.has('255,0,255') ? 'magenta was drawn' : undefined;
+    },
+  };
+
+  /**
+   * An 8-bit RGB PNG of one row, a pixel of each color, as
+   * `simctl io screenshot` saves one. countColors reads no CRC, so each
+   * chunk's is left 0.
+   */
+  const png = (colors: (readonly [number, number, number])[]) => {
+    const chunk = (type: string, data: Buffer) => {
+      const length = Buffer.alloc(4);
+      length.writeUInt32BE(data.length);
+      return Buffer.concat([
+        length,
+        Buffer.from(type, 'latin1'),
+        data,
+        Buffer.alloc(4),
+      ]);
+    };
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(colors.length, 0);
+    header.writeUInt32BE(1, 4);
+    header[8] = 8;
+    header[9] = 2;
+    return Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      chunk('IHDR', header),
+      chunk('IDAT', deflateSync(Buffer.from([0, ...colors.flat()]))),
+      chunk('IEND', Buffer.alloc(0)),
+    ]);
+  };
+
+  /**
+   * Saves the pixels flow's `shot` in the Maestro session started at
+   * `session`.
+   */
+  const saveShot = (session: string, magenta: boolean) => {
+    const dir = path.join(outputDir, session, 'display-none', 'takeScreenshot');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      path.join(dir, 'shot.png'),
+      png([[255, 255, 255], magenta ? [255, 0, 255] : [0, 0, 0]]),
+    );
+  };
+
+  const passedLines = (...flows: Flow[]) => ({
+    code: 0,
+    output: flows
+      .map((flow) => `[Passed] ${path.basename(flow.file, '.yaml')} (9s)`)
+      .join('\n'),
+  });
+
+  beforeEach(() => {
+    outputDir = mkdtempSync(path.join(tmpdir(), 'maestro-output-'));
+    options = {
+      device: '71778C17-57BD-4191-8B57-B2666A8CC0BA',
+      appId: 'com.example.app',
+      platform: 'ios',
+      host: {
+        kind: 'shell',
+        binary: 'App.app',
+        appId: 'com.example.app',
+        processName: 'App',
+      },
+      outputDir,
+      logFile: path.join(outputDir, 'commands.log'),
+      screenshot: async () => {},
+      recover: async () => {},
+      deviceOff: async () => false,
+    };
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    rmSync(outputDir, { recursive: true, force: true });
+    vi.resetAllMocks();
+    vi.restoreAllMocks();
+  });
+
+  it('passes a flow whose screenshots pass its check', async () => {
+    maestro.mockImplementationOnce(async () => {
+      saveShot('2026-12-13_210150', false);
+      return passedLines(app, pixels, lazy, xelement);
+    });
+
+    const outcomes = await runFlows([app, pixels, lazy, xelement], options);
+
+    expect(outcomes.get(pixels)).toEqual({ status: 'passed' });
+    expect(maestro).toHaveBeenCalledOnce();
+  });
+
+  it("fails a flow Maestro passed when its screenshots don't pass, and runs it again", async () => {
+    maestro
+      .mockImplementationOnce(async () => {
+        saveShot('2026-12-13_210150', true);
+        return passedLines(app, pixels, lazy, xelement);
+      })
+      .mockImplementationOnce(async () => {
+        saveShot('2026-12-13_210400', true);
+        return passedLines(pixels);
+      });
+
+    const outcomes = await runFlows([app, pixels, lazy, xelement], options);
+
+    expect(outcomes.get(pixels)).toEqual({
+      status: 'failed',
+      reason: 'magenta was drawn',
+    });
+    expect(outcomes.get(app)).toEqual({ status: 'passed' });
+    expect(sessions()).toEqual([
+      ['app.yaml', 'display-none.yaml', 'lazy-route.yaml', 'xelement.yaml'],
+      ['display-none.yaml'],
+    ]);
+  });
+
+  it('reads the screenshots of the latest session the flow ran in', async () => {
+    maestro
+      .mockImplementationOnce(async () => {
+        saveShot('2026-12-13_210150', true);
+        return passedLines(app, pixels, lazy, xelement);
+      })
+      .mockImplementationOnce(async () => {
+        saveShot('2026-12-13_210400', false);
+        return passedLines(pixels);
+      });
+
+    const outcomes = await runFlows([app, pixels, lazy, xelement], options);
+
+    expect(outcomes.get(pixels)).toEqual({
+      status: 'passed',
+      flaky: 'magenta was drawn',
+    });
+  });
+
+  it('hands the check nothing for a screenshot the flow never saved', async () => {
+    maestro
+      .mockResolvedValueOnce(passedLines(app, pixels, lazy, xelement))
+      .mockResolvedValueOnce(passedLines(pixels));
+
+    const outcomes = await runFlows([app, pixels, lazy, xelement], options);
+
+    expect(outcomes.get(pixels)).toEqual({
+      status: 'failed',
+      reason: 'no shot',
+    });
+  });
+
+  it('hands the check nothing for a screenshot it cannot read', async () => {
+    maestro
+      .mockImplementationOnce(async () => {
+        const dir = path.join(
+          outputDir,
+          '2026-12-13_210150',
+          'display-none',
+          'takeScreenshot',
+        );
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(path.join(dir, 'shot.png'), 'not a PNG');
+        return passedLines(app, pixels, lazy, xelement);
+      })
+      .mockResolvedValueOnce(passedLines(pixels));
+
+    const outcomes = await runFlows([app, pixels, lazy, xelement], options);
+
+    expect(outcomes.get(pixels)).toMatchObject({ reason: 'no shot' });
   });
 });

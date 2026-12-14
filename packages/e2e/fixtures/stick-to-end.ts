@@ -1,4 +1,5 @@
 import { Component, computed, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { LYNX_ELEMENTS, LynxStickToEnd } from '@blotch/angular-lynx';
 
 /** A log line's height, and the log's, in px. */
@@ -18,10 +19,13 @@ const LOG = 60;
  * shows how far it fell behind, and one that never moved, "not scrolled".
  * The log sits beside its button, as the page has a short screen's last
  * 140px or so on CI's 320x640 emulator, below the counter page.
+ *
+ * "Open hidden", beside the "Log" line, opens display-none.ts, which has no
+ * room anywhere else.
  */
 @Component({
   selector: 'app-stick-to-end',
-  imports: [LYNX_ELEMENTS, LynxStickToEnd],
+  imports: [LYNX_ELEMENTS, LynxStickToEnd, RouterLink],
   template: `
     <view
       style="display: flex; flex-direction: row; align-items: center; margin-top: 16px;"
@@ -50,9 +54,23 @@ const LOG = 60;
         <text>Add line</text>
       </view>
     </view>
-    <text flatten="false" style="margin-top: 8px;"
-      >Log: {{ lines().length }} lines, {{ logEnd() }}</text
+    <view
+      style="display: flex; flex-direction: row; align-items: center; margin-top: 8px;"
     >
+      <text flatten="false"
+        >Log: {{ lines().length }} lines, {{ logEnd() }}</text
+      >
+      <view
+        [flatten]="false"
+        [accessibility-element]="true"
+        accessibility-label="Open hidden"
+        accessibility-traits="button"
+        style="margin-left: 8px; padding: 12px; background-color: #e0e0e0;"
+        routerLink="/display-none"
+      >
+        <text>Open hidden</text>
+      </view>
+    </view>
   `,
 })
 export class StickToEndRoute {

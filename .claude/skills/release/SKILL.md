@@ -292,7 +292,11 @@ Read the workflow's jobs first, so you know which run before the publish and whi
 
 ```bash
 sed -n '/^jobs:/,$p' <main>/.github/workflows/publish.yml | grep -E '^  [a-z-]+:$'
-gh run list --workflow publish.yml --event release --limit 1 --json databaseId,headBranch,status
+# A release run's headBranch is its tag. Select by it, not by recency: a release with another
+# tag, such as a hand-made lynx-ios-*, starts publish.yml too (its version job skips it), and a
+# newer one would otherwise be picked. If no run is listed yet, wait a minute and list again.
+gh run list --workflow publish.yml --event release --limit 10 --json databaseId,headBranch,status \
+  --jq '.[] | select(.headBranch == "v<version>")'
 until [ "$(gh run view <run> --json status --jq .status)" = "completed" ]; do sleep 60; done
 gh run view <run> --json conclusion,jobs --jq '"\(.conclusion)", (.jobs[] | "\(.conclusion) \(.name)")'
 ```

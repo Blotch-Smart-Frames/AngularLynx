@@ -4615,7 +4615,9 @@ export class LynxElement implements BaseLynxElement {
     // setting a family, so #setFontClass would never take it away, and the
     // tag would keep reading a family from above after moving into a
     // `<text>` that sets none. Owning it also keeps it with the scope
-    // classes, so the app's class binding keeps it, as for a fresh one.
+    // classes, so the app's class binding keeps it, and in #classes, which
+    // recreation gives the new native element, as for a fresh one. Native
+    // has it already, so it isn't added there again.
     if (
       this.#nativeClasses === false &&
       __GetClasses(this.element).includes(FONT_FAMILY_CLASS)
@@ -4625,6 +4627,9 @@ export class LynxElement implements BaseLynxElement {
         this.#scopeClasses,
         FONT_FAMILY_CLASS,
       );
+      this.#classes = [
+        ...new Set([...splitClasses(this.#classes), FONT_FAMILY_CLASS]),
+      ].join(' ');
     }
     LynxElement.#pendingInheritance.add(this);
   }

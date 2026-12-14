@@ -2610,6 +2610,38 @@ describe('loose text, element by element', () => {
       commit();
       expect(inheritsFamily(span)).toBe(false);
     });
+
+    // Recreation gives the new native element the classes the wrapper
+    // keeps (#classes), and a hydrated element's other classes are native's.
+    it('keeps the class a hydrated tag has from the snapshot when it’s recreated', () => {
+      const g = globalThis as unknown as FakeNativeGlobal<FakeEl>;
+      const textRef = g.__CreateText();
+      textRef.classes.add('serif');
+      g.__AppendElement(native(page), textRef);
+      const spanRef = g.__CreateText();
+      spanRef.classes.add(FONT_FAMILY_CLASS);
+      g.__AppendElement(textRef, spanRef);
+      new LynxElement(textRef as never).tagName = 'text';
+      const span = new LynxElement(spanRef as never);
+      span.tagName = 'text';
+      span.markWebText(true);
+      // Into a serif <text> of the app's, which it inherits the family from
+      // too, and out, which takes its native element's painting node away.
+      const serif = doc.createElement('text');
+      serif.setAttribute('class', 'serif');
+      page.appendChild(serif);
+      serif.appendChild(span);
+      commit();
+      span.remove();
+      commit();
+      expect(native(span).hasPaintingNode).toBe(false);
+
+      serif.appendChild(span);
+      commit();
+
+      expect(native(span)).not.toBe(spanRef);
+      expect(inheritsFamily(span)).toBe(true);
+    });
   });
 
   // Issue #646: a Lynx <text> reads none of the variables, so it draws a

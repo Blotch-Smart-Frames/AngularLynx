@@ -394,9 +394,11 @@ export type UnsupportedInLynx = 'property' | 'keyword';
 /**
  * Why Lynx drops a declaration from the stylesheet, if it does: its property
  * isn't in {@link LYNX_PROPERTIES}, or its value is a single keyword
- * {@link LYNX_KEYWORDS} doesn't list for it. A custom property, a global
- * keyword such as `inherit`, and any other value, such as one with a `var()`,
- * are kept. The Tailwind 4 lowering drops these (declarations.ts), and
+ * {@link LYNX_KEYWORDS} doesn't list for it. A custom property is kept. So,
+ * for a property Lynx has, are a global keyword such as `inherit` and any
+ * other value, such as one with a `var()`: these spare only the value, so
+ * `float: var(--side)` and `float: inherit` are still dropped for their
+ * property. The Tailwind 4 lowering drops these (declarations.ts), and
  * `cssChecks` reports them (css-checks.ts).
  *
  * @param property - The declaration's property, as written.

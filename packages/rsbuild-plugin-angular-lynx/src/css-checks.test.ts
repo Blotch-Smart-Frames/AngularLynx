@@ -155,12 +155,13 @@ describe('cssChecksForLynx', () => {
 
   it('records nothing for CSS that comes from no file', async () => {
     const collector = createCssFindingCollector();
+    const record = vi.spyOn(collector, 'record');
     const result = await postcss([cssChecksForLynx(collector)]).process(
       '.a { float: left; }',
       { from: undefined },
     );
     expect(result.css).toBe('.a { float: left; }');
-    expect(collector.findingsIn([''])).toEqual([]);
+    expect(record).not.toHaveBeenCalled();
   });
 
   it('places a declaration a plugin wrote in the stylesheet', async () => {
@@ -336,6 +337,40 @@ describe('cssChecksForLynx', () => {
       },
     ]);
   });
+
+  it('takes no text inside a CSS string, or a file it can’t parse, for a declaration, and a keyword’s with its value', async () => {
+    const file = write(
+      'src/quoted.css',
+      '.q::before {\n  content: "float: left";\n}\n[title="float:left"] {\n  color: red;\n}\n.k {\n  position: relative;\n  position: STATIC;\n}\n',
+    );
+    const broken = write('src/broken.css', '.b { float: left');
+    const dependencies: Plugin = {
+      postcssPlugin: 'dependencies',
+      Once(_root, { result }) {
+        result.messages.push({
+          type: 'dependency',
+          plugin: 'test',
+          file: broken,
+        });
+      },
+    };
+    expect(
+      await check(
+        '.q:before{content:"float: left"}[title="float:left"]{color:red}.float-left{float:left}.k{position:relative;position:static}',
+        file,
+        [dependencies],
+      ),
+    ).toEqual([
+      // A keyword is looked for with its value.
+      {
+        property: 'position',
+        reason: 'keyword',
+        value: 'static',
+        file,
+        start: { line: 9, column: 3 },
+      },
+    ]);
+  });
 });
 
 describe('locateFindings', () => {
@@ -428,6 +463,112 @@ describe('locateFindings', () => {
         start: { line: 2, column: 3 },
       },
       { property: 'float', reason: 'property', file: '/app/src/gone.ts' },
+    ]);
+  });
+
+  it('reads inline styles whose selectors hold brackets, and leaves styles that aren’t text', () => {
+    const bracketed = write(
+      'src/app/bracketed.ts',
+      [
+        "const shared = '.x { float: left }';",
+        '@Component({',
+        '  selector: `app-card[data-x]`,',
+        '  styles: [shared, `.card[data-active] { color: red }`, `${shared}`],',
+        '})',
+        'export class Bracketed {}',
+        '@Component({',
+        "  'styles': '.d { float: left; }',",
+        '  styleUrls: [`./card.css`, shared],',
+        '  [styles]: 1,',
+        '})',
+        'export class Quoted {}',
+      ].join('\n'),
+    );
+    const stylesheets = new Map([
+      ['/app/node_modules/.cache/angular-lynx-css/bracketed.css', bracketed],
+    ]);
+    const from = (finding: Omit<CssFinding, 'file'>): CssFinding => ({
+      ...finding,
+      file: '/app/node_modules/.cache/angular-lynx-css/bracketed.css',
+    });
+    expect(
+      locateFindings(
+        [
+          from({ property: 'float', reason: 'property' }),
+          from({ property: 'position', reason: 'keyword', value: 'static' }),
+          from({ property: 'color', reason: 'keyword', value: 'red' }),
+        ],
+        stylesheets,
+      ),
+    ).toEqual([
+      {
+        property: 'float',
+        reason: 'property',
+        file: bracketed,
+        start: { line: 8, column: 19 },
+      },
+      {
+        property: 'position',
+        reason: 'keyword',
+        value: 'static',
+        file: stylesheet,
+        start: { line: 2, column: 3 },
+      },
+      {
+        property: 'color',
+        reason: 'keyword',
+        value: 'red',
+        file: bracketed,
+        start: { line: 4, column: 42 },
+      },
+    ]);
+  });
+
+  it('places each of a file’s repeated declarations at a line of its own', () => {
+    const repeated = write(
+      'src/app/repeated.ts',
+      [
+        '@Component({',
+        '  styles: `',
+        '    .a { float: left; }',
+        '    .b { float: right; }',
+        '  `,',
+        '})',
+        'export class Repeated {}',
+      ].join('\n'),
+    );
+    const scss = write('src/repeated.scss', '.a {\n  float: left;\n}\n');
+    const stylesheets = new Map([
+      ['/app/node_modules/.cache/angular-lynx-css/repeated.0.css', repeated],
+      ['/app/node_modules/.cache/angular-lynx-css/repeated.1.css', repeated],
+    ]);
+    const float = (file: string): CssFinding => ({
+      property: 'float',
+      reason: 'property',
+      file,
+    });
+    const at = (file: string, line: number, column: number): CssFinding => ({
+      ...float(file),
+      start: { line, column },
+    });
+    expect(
+      locateFindings(
+        [
+          float('/app/node_modules/.cache/angular-lynx-css/repeated.0.css'),
+          float('/app/node_modules/.cache/angular-lynx-css/repeated.1.css'),
+          // More than the component declares: the first place again.
+          float('/app/node_modules/.cache/angular-lynx-css/repeated.1.css'),
+          float(scss),
+          float(scss),
+        ],
+        stylesheets,
+      ),
+    ).toEqual([
+      at(repeated, 3, 10),
+      at(repeated, 4, 10),
+      at(repeated, 3, 10),
+      at(scss, 2, 3),
+      at(scss, 2, 3),
     ]);
   });
 
@@ -560,6 +701,13 @@ describe('cssCheckMessages', () => {
         },
         {
           file: '/app/a.css',
+          property: 'constructor',
+          reason: 'property',
+          count: 1,
+          lines: [],
+        },
+        {
+          file: '/app/a.css',
           property: 'position',
           reason: 'keyword',
           value: 'static',
@@ -578,6 +726,12 @@ describe('cssCheckMessages', () => {
       {
         message:
           "widows isn't a property Lynx has, so the native bundle leaves it out and it does nothing on the phone.",
+        file: '/app/a.css',
+      },
+      // A name an object inherits isn't a property with a fix.
+      {
+        message:
+          "constructor isn't a property Lynx has, so the native bundle leaves it out and it does nothing on the phone.",
         file: '/app/a.css',
       },
       {
@@ -639,11 +793,14 @@ describe('cssCheckMessages', () => {
 
 type Module = { nameForCondition(): string | null | undefined };
 
+type Chunk = { readonly modules: Module[] };
+
 /**
- * Runs CssChecksPlugin over a compilation of `modules`.
+ * Runs CssChecksPlugin over a compilation whose chunks hold `modules`.
  *
- * @param modules - The compilation's.
- * @param options - The collector, level, cache and each module's issuer.
+ * @param modules - The modules of the compilation's chunk.
+ * @param options - The collector, level, cache, each module's issuer, the
+ *   modules no chunk holds, and the chunks, in place of the one.
  * @returns The compilation, with what the plugin reported.
  */
 const runPlugin = (
@@ -653,22 +810,29 @@ const runPlugin = (
     level = 'warning',
     cache,
     issuers = new Map(),
+    dropped = [],
+    chunks = [{ modules }],
   }: {
     collector: ReturnType<typeof createCssFindingCollector>;
     level?: Exclude<CssChecks, 'off'>;
     cache?: unknown;
     issuers?: Map<Module, Module>;
+    dropped?: Module[];
+    chunks?: Chunk[];
   },
 ) => {
-  let finishModules: ((modules: Module[]) => void) | undefined;
+  let optimizeChunkModules:
+    | ((chunks: Chunk[], modules: Module[]) => void)
+    | undefined;
   const compilation = {
     errors: [] as Error[],
     warnings: [] as Error[],
     moduleGraph: { getIssuer: (module: Module) => issuers.get(module) ?? null },
+    chunkGraph: { getChunkModulesIterable: (chunk: Chunk) => chunk.modules },
     hooks: {
-      finishModules: {
-        tap: (_: string, fn: (modules: Module[]) => void) => {
-          finishModules = fn;
+      optimizeChunkModules: {
+        tap: (_: string, fn: (chunks: Chunk[], modules: Module[]) => void) => {
+          optimizeChunkModules = fn;
         },
       },
     },
@@ -686,7 +850,10 @@ const runPlugin = (
   new CssChecksPlugin({ collector, level, rootPath: '/app' }).apply(
     compiler as never,
   );
-  finishModules?.(modules);
+  optimizeChunkModules?.(
+    chunks,
+    chunks.flatMap((chunk) => chunk.modules).concat(dropped),
+  );
   return compilation;
 };
 
@@ -735,6 +902,34 @@ describe('CssChecksPlugin', () => {
     expect(warnings[0]?.message).toContain("float isn't a property Lynx has");
   });
 
+  it('leaves out a stylesheet no chunk holds, and counts one in two chunks once', () => {
+    // A side-effect-free package's module the app doesn't use: rspack builds
+    // it, and the stylesheet it imports, then leaves both out of the bundle.
+    const unused = createCssFindingCollector();
+    unused.record('/app/node_modules/kit/unused.css', [
+      {
+        property: 'float',
+        reason: 'property',
+        file: '/app/node_modules/kit/unused.css',
+      },
+    ]);
+    expect(
+      runPlugin([], {
+        collector: unused,
+        level: 'error',
+        dropped: [module('/app/node_modules/kit/unused.css')],
+      }).errors,
+    ).toEqual([]);
+    const { warnings } = runPlugin([], {
+      collector,
+      chunks: [
+        { modules: [module('/app/src/styles.css')] },
+        { modules: [module('/app/src/styles.css')] },
+      ],
+    });
+    expect(warnings).toHaveLength(1);
+  });
+
   it("fails the build with 'error'", () => {
     const { warnings, errors } = runPlugin([module('/app/src/styles.css')], {
       collector,
@@ -756,7 +951,8 @@ describe('CssChecksPlugin', () => {
       ]),
     });
     expect(warnings[0]).toMatchObject({
-      file: path.relative('/app', card),
+      // The reporter prints forward slashes, whatever the platform's are.
+      file: path.relative('/app', card).split(path.sep).join('/'),
       loc: { start: { line: 1, column: 28 } },
     });
   });

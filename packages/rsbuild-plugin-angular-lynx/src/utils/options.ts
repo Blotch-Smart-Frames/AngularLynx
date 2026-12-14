@@ -131,7 +131,7 @@ export type PluginAngularLynxOptions = {
    * How the build reports CSS, the app's or a package's, that Lynx leaves
    * out of the native bundle, so it does nothing on the phone: a property
    * Lynx doesn't have, such as `float`, or a keyword its property doesn't
-   * take, such as `display: inline`. `'warning'`, the default, prints each
+   * take, such as `white-space: pre`. `'warning'`, the default, prints each
    * at the stylesheet and line it was written at, and the build passes;
    * `'error'` fails the build; `'off'` leaves them out. The same as the
    * `cssChecks` build option in angular.json, which this replaces when set.

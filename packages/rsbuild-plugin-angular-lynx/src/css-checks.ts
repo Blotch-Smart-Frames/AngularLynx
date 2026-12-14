@@ -1,14 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { RsbuildPluginAPI, Rspack } from '@lynx-js/rspeedy';
-import type {
-  AtRule,
-  Declaration,
-  Document,
-  Plugin,
-  Root,
-  Rule,
+import postcss, {
+  type AtRule,
+  type Declaration,
+  type Document,
+  type Input,
+  type Plugin,
+  type Root,
+  type Rule,
 } from 'postcss';
+import * as ts from 'typescript';
 import { packageOf } from './script-checks.js';
 import {
   DROPPED_DECLARATION,
@@ -115,7 +117,7 @@ export type CssFinding = {
 
 /**
  * The findings of each stylesheet the `lynx` environment's PostCSS ran on,
- * kept until rspack's module graph says which stylesheets the bundle holds.
+ * kept until rspack's chunks say which stylesheets the bundle holds.
  */
 export type CssFindingCollector = {
   /** Keeps a stylesheet's findings, in place of any it had. */
@@ -151,6 +153,56 @@ export const createCssFindingCollector = (): CssFindingCollector => {
 };
 
 /**
+ * A function that computes each key's value once, and then returns it again.
+ *
+ * @param compute - Computes a key's value.
+ * @returns The function.
+ */
+const memoize = <K, V>(compute: (key: K) => V): ((key: K) => V) => {
+  const values = new Map<K, V>();
+  return (key) => {
+    if (!values.has(key)) values.set(key, compute(key));
+    return values.get(key) as V;
+  };
+};
+
+/** A declaration a file holds, as PostCSS parses it. */
+type WrittenDeclaration = {
+  /** The property, in lower case. */
+  readonly property: string;
+  /** The value, in lower case, without `!important`. */
+  readonly value: string;
+  readonly start: Position;
+};
+
+/**
+ * The declarations a stylesheet holds, so that text inside a string or a
+ * comment isn't taken for one.
+ *
+ * @param text - The stylesheet's text.
+ * @returns Its declarations, in order, or none when PostCSS can't parse it.
+ */
+const declarationsIn = (text: string): WrittenDeclaration[] => {
+  let root: Root;
+  try {
+    root = postcss.parse(text);
+  } catch {
+    return [];
+  }
+  const declarations: WrittenDeclaration[] = [];
+  root.walkDecls(({ prop, value, source }) => {
+    // PostCSS gives each declaration it parses the place it starts at.
+    const { line, column } = source!.start!;
+    declarations.push({
+      property: prop.toLowerCase(),
+      value: value.trim().toLowerCase(),
+      start: { line, column },
+    });
+  });
+  return declarations;
+};
+
+/**
  * What a stylesheet's check reads besides its declarations: the files'
  * text, and the CSS files the stylesheet's own text was made from.
  */
@@ -159,6 +211,10 @@ type StylesheetContext = {
   readonly stylesheet: string;
   /** A file's text, as PostCSS reads it, or `undefined` if it can't be read. */
   readonly textOf: (file: string) => string | undefined;
+  /** A file's declarations ({@link declarationsIn}), none if it can't be read. */
+  readonly declarationsOf: (file: string) => readonly WrittenDeclaration[];
+  /** The lines of the text PostCSS parsed. */
+  readonly linesOf: (input: Input) => readonly string[];
   /**
    * The stylesheet and the CSS files it imports that Tailwind 4 inlined (its
    * `dependency` messages), Tailwind's own left out.
@@ -187,7 +243,14 @@ type StylesheetContext = {
 const whereWritten = (
   declaration: Declaration,
   finding: Pick<CssFinding, 'property' | 'value'>,
-  { stylesheet, textOf, written, placed }: StylesheetContext,
+  {
+    stylesheet,
+    textOf,
+    declarationsOf,
+    linesOf,
+    written,
+    placed,
+  }: StylesheetContext,
 ): { file: string; start?: Position } | undefined => {
   const input = declaration.source?.input;
   const start = declaration.source?.start;
@@ -196,7 +259,7 @@ const whereWritten = (
   if (
     TAILWIND_STYLESHEET.test(file) ||
     // PostCSS's start is a line of the text it parsed.
-    TAILWIND_DIRECTIVE.test(input.css.split('\n')[start.line - 1]!)
+    TAILWIND_DIRECTIVE.test(linesOf(input)[start.line - 1]!)
   ) {
     return undefined;
   }
@@ -223,12 +286,16 @@ const whereWritten = (
   // app's only if a file the stylesheet was made from declares it at a
   // place no other declaration was placed at.
   for (const candidate of written) {
-    const place = placesDeclaring(textOf(candidate) ?? '', finding).find(
-      ({ line, column }) => !placed.has(`${candidate}:${line}:${column}`),
+    const declared = declarationsOf(candidate).find(
+      ({ property, value, start: { line, column } }) =>
+        property === finding.property &&
+        (finding.value === undefined || value === finding.value) &&
+        !placed.has(`${candidate}:${line}:${column}`),
     );
-    if (place) {
-      placed.add(`${candidate}:${place.line}:${place.column}`);
-      return { file: candidate, start: place };
+    if (declared) {
+      const { line, column } = declared.start;
+      placed.add(`${candidate}:${line}:${column}`);
+      return { file: candidate, start: declared.start };
     }
   }
   return undefined;
@@ -290,17 +357,17 @@ export const cssChecksForLynx = (collector: CssFindingCollector): Plugin => ({
   OnceExit(root, { result }) {
     const stylesheet = result.opts.from ?? root.source?.input.file;
     if (!stylesheet) return;
-    const texts = new Map<string, string | undefined>();
-    const textOf = (file: string): string | undefined => {
-      if (!texts.has(file)) {
-        // PostCSS leaves out a byte order mark, as this must to compare.
-        texts.set(file, read(file)?.replace(/^\uFEFF/, ''));
-      }
-      return texts.get(file);
-    };
+    // PostCSS leaves out a byte order mark, as this must to compare.
+    const textOf = memoize((file: string) =>
+      read(file)?.replace(/^\uFEFF/, ''),
+    );
     const context: StylesheetContext = {
       stylesheet,
       textOf,
+      declarationsOf: memoize((file: string) =>
+        declarationsIn(textOf(file) ?? ''),
+      ),
+      linesOf: memoize((input: Input) => input.css.split('\n')),
       placed: new Set(),
       written: [
         stylesheet,
@@ -348,29 +415,76 @@ const escapeRegExp = (text: string): string =>
 const blank = (text: string): string => text.replaceAll(/[^\n]/g, ' ');
 
 /**
- * Each place `text` declares `property` (with `value`, for a keyword),
- * outside `/* … *\/` comments.
+ * A file's text, ready to look for declarations in: its `/* … *\/` comments
+ * blanked out, and where each line starts.
+ */
+type SearchedText = {
+  readonly text: string;
+  /** The offset each line starts at, in order. */
+  readonly lineStarts: readonly number[];
+};
+
+/**
+ * Makes text ready to look for declarations in, once for all of them.
  *
  * @param text - A stylesheet, or a file with its non-CSS text blanked.
+ * @returns The text, searched.
+ */
+const searched = (text: string): SearchedText => ({
+  text: text.replaceAll(/\/\*[\s\S]*?\*\//g, (comment) => blank(comment)),
+  lineStarts: [0, ...[...text.matchAll(/\n/g)].map(({ index }) => index + 1)],
+});
+
+/**
+ * The line and column of an offset in text.
+ *
+ * @param lineStarts - The offset each of the text's lines starts at.
+ * @param offset - The offset.
+ * @returns Its place.
+ */
+const positionAt = (
+  lineStarts: readonly number[],
+  offset: number,
+): Position => {
+  // The last line that starts at or before the offset.
+  let low = 0;
+  let high = lineStarts.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (lineStarts[middle]! <= offset) low = middle;
+    else high = middle - 1;
+  }
+  return { line: low + 1, column: offset - lineStarts[low]! + 1 };
+};
+
+/**
+ * The pattern of a declaration of `property` (with `value`, for a keyword),
+ * in any case.
+ *
  * @param finding - What to look for.
+ * @returns The pattern's source.
+ */
+const declarationPattern = ({
+  property,
+  value,
+}: Pick<CssFinding, 'property' | 'value'>): string =>
+  `(?<![\\w-])${escapeRegExp(property)}\\s*:${value === undefined ? '' : `\\s*${escapeRegExp(value)}(?![\\w-])`}`;
+
+/**
+ * Each place text declares what a pattern matches, outside `/* … *\/`
+ * comments.
+ *
+ * @param source - The text to look in.
+ * @param pattern - A {@link declarationPattern}.
  * @returns The places, in order.
  */
-const placesDeclaring = (
-  text: string,
-  { property, value }: Pick<CssFinding, 'property' | 'value'>,
-): Position[] => {
-  const pattern = new RegExp(
-    `(?<![\\w-])${escapeRegExp(property)}\\s*:${value === undefined ? '' : `\\s*${escapeRegExp(value)}(?![\\w-])`}`,
-    'gi',
+const placesMatching = (
+  { text, lineStarts }: SearchedText,
+  pattern: string,
+): Position[] =>
+  [...text.matchAll(new RegExp(pattern, 'gi'))].map(({ index }) =>
+    positionAt(lineStarts, index),
   );
-  const searched = text.replaceAll(/\/\*[\s\S]*?\*\//g, (comment) =>
-    blank(comment),
-  );
-  return [...searched.matchAll(pattern)].map(({ index }) => {
-    const lines = text.slice(0, index).split('\n');
-    return { line: lines.length, column: lines[lines.length - 1]!.length + 1 };
-  });
-};
 
 /**
  * Reads a file, or `undefined` when it can't be read.
@@ -386,39 +500,57 @@ const read = (file: string): string | undefined => {
   }
 };
 
-/** A component's inline `styles`: a string, or an array of them. */
-const INLINE_STYLES =
-  /\bstyles\s*:\s*(?:\[[\s\S]*?\]|`(?:\\[\s\S]|[^`\\])*`|'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*")/g;
-
-/** A component's `styleUrl` or `styleUrls`. */
-const STYLE_URLS = /\bstyleUrls?\s*:\s*(\[[\s\S]*?\]|'[^']*'|"[^"]*")/g;
-
 /**
  * The places a component's styles are written, with their text: its own
- * file, with all but its inline `styles` blanked out, then each stylesheet
- * its `styleUrl` or `styleUrls` names. A library's compiled component holds
- * its styles inline.
+ * file, with all but the strings of its `styles` blanked out, then each
+ * stylesheet its `styleUrl` or `styleUrls` names. A library's compiled
+ * component holds its styles inline. The strings are read from the file's
+ * syntax tree, so a `]` in a selector such as `.card[data-active]` doesn't
+ * end them.
  *
  * @param component - The component's file.
  * @returns Each place and its text, in that order.
  */
 const componentStyleSources = (
   component: string,
-): Array<{ file: string; text: string }> => {
+): Array<{ file: string; text: SearchedText }> => {
   const source = read(component);
   if (source === undefined) return [];
-  let inline = '';
+  const tree = ts.createSourceFile(component, source, ts.ScriptTarget.Latest);
+  const inline: ts.StringLiteralLike[] = [];
+  const urls: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isPropertyAssignment(node) &&
+      (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name))
+    ) {
+      const { initializer } = node;
+      const strings = (
+        ts.isArrayLiteralExpression(initializer)
+          ? [...initializer.elements]
+          : [initializer]
+      ).filter(ts.isStringLiteralLike);
+      if (node.name.text === 'styles') inline.push(...strings);
+      if (/^styleUrls?$/.test(node.name.text)) {
+        urls.push(...strings.map(({ text }) => text));
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(tree);
+  let text = '';
   let end = 0;
-  for (const match of source.matchAll(INLINE_STYLES)) {
-    inline += blank(source.slice(end, match.index)) + match[0];
-    end = match.index + match[0].length;
+  for (const string of inline) {
+    const start = string.getStart(tree);
+    text += blank(source.slice(end, start)) + source.slice(start, string.end);
+    end = string.end;
   }
-  const sources = [{ file: component, text: inline }];
-  for (const [, urls] of source.matchAll(STYLE_URLS)) {
-    for (const [, url] of urls!.matchAll(/['"]([^'"]+)['"]/g)) {
-      const file = path.resolve(path.dirname(component), url!);
-      const text = read(file);
-      if (text !== undefined) sources.push({ file, text });
+  const sources = [{ file: component, text: searched(text) }];
+  for (const url of urls) {
+    const file = path.resolve(path.dirname(component), url);
+    const stylesheet = read(file);
+    if (stylesheet !== undefined) {
+      sources.push({ file, text: searched(stylesheet) });
     }
   }
   return sources;
@@ -427,7 +559,11 @@ const componentStyleSources = (
 /**
  * Where its author wrote each finding: a component's stylesheet becomes the
  * component's inline styles or the stylesheet it names, and a finding without
- * a place gets the first place in its file that declares it, if any does.
+ * a place gets the first place in its file that declares it and that no
+ * other finding of the file, or of the component, took, if any does. Once
+ * each place is taken, the first again.
+ *
+ * Each file is read, and each declaration looked for in it, once.
  *
  * @param findings - The bundle's findings.
  * @param components - The component that imports each component stylesheet.
@@ -436,19 +572,37 @@ const componentStyleSources = (
 export const locateFindings = (
   findings: readonly CssFinding[],
   components: ReadonlyMap<string, string>,
-): CssFinding[] =>
-  findings.map((finding) => {
+): CssFinding[] => {
+  const sourcesOf = memoize(componentStyleSources);
+  const textOf = memoize((file: string) => searched(read(file) ?? ''));
+  // Each text's places for each property, or property and keyword.
+  const placesIn = memoize((text: SearchedText) =>
+    memoize((pattern: string) => placesMatching(text, pattern)),
+  );
+  // The places (owner, file, line and column) a finding has taken.
+  const taken = new Set<string>();
+  return findings.map((finding) => {
     if (finding.start) return finding;
     const component = components.get(path.normalize(finding.file));
+    const owner = component ?? finding.file;
     const sources = component
-      ? componentStyleSources(component)
-      : [{ file: finding.file, text: read(finding.file) ?? '' }];
-    for (const { file, text } of sources) {
-      const [start] = placesDeclaring(text, finding);
-      if (start) return { ...finding, file, start };
-    }
-    return { ...finding, file: component ?? finding.file };
+      ? sourcesOf(component)
+      : [{ file: finding.file, text: textOf(finding.file) }];
+    const pattern = declarationPattern(finding);
+    const candidates = sources.flatMap(({ file, text }) =>
+      placesIn(text)(pattern).map((start) => ({
+        file,
+        start,
+        place: JSON.stringify([owner, file, start.line, start.column]),
+      })),
+    );
+    const chosen =
+      candidates.find(({ place }) => !taken.has(place)) ?? candidates[0];
+    if (!chosen) return { ...finding, file: owner };
+    taken.add(chosen.place);
+    return { ...finding, file: chosen.file, start: chosen.start };
   });
+};
 
 /** The findings of one property (and keyword) in one file. */
 export type CssProblem = {
@@ -509,20 +663,22 @@ export const groupFindings = (
  * What to write instead of a property Lynx doesn't have, where Lynx has
  * something that does the same.
  */
-const FIXES: Readonly<Record<string, string>> = {
-  float: 'Lay the elements out with flex instead.',
-  clear: 'Lay the elements out with flex instead.',
-  'table-layout': 'Lay the elements out with flex or grid instead.',
-  'border-collapse': 'Lay the elements out with flex or grid instead.',
-  'border-spacing': 'Lay the elements out with flex or grid instead.',
-  'column-count': 'Lay the elements out with flex or grid instead.',
-  'column-width': 'Lay the elements out with flex or grid instead.',
-  columns: 'Lay the elements out with flex or grid instead.',
-  'text-transform': "Change the text's case where the component sets it.",
-  'object-fit':
+const FIXES: ReadonlyMap<string, string> = new Map([
+  ['float', 'Lay the elements out with flex instead.'],
+  ['clear', 'Lay the elements out with flex instead.'],
+  ['table-layout', 'Lay the elements out with flex or grid instead.'],
+  ['border-collapse', 'Lay the elements out with flex or grid instead.'],
+  ['border-spacing', 'Lay the elements out with flex or grid instead.'],
+  ['column-count', 'Lay the elements out with flex or grid instead.'],
+  ['column-width', 'Lay the elements out with flex or grid instead.'],
+  ['columns', 'Lay the elements out with flex or grid instead.'],
+  ['text-transform', "Change the text's case where the component sets it."],
+  [
+    'object-fit',
     "Set the <image>'s mode attribute instead: aspectFit, aspectFill, scaleToFill or center.",
-  '-webkit-line-clamp': 'Set the <text> element’s text-maxline instead.',
-};
+  ],
+  ['-webkit-line-clamp', 'Set the <text> element’s text-maxline instead.'],
+]);
 
 /**
  * Two or more words, joined with commas and a last `and` or `or`.
@@ -569,12 +725,11 @@ export const cssCheckMessages = (
               : ''
           }.`
         : '';
-    const fix =
+    const advice =
       reason === 'keyword'
-        ? ` It takes ${list([...LYNX_KEYWORDS.get(property)!], 'or')}.`
-        : FIXES[property]
-          ? ` ${FIXES[property]}`
-          : '';
+        ? `It takes ${list([...LYNX_KEYWORDS.get(property)!], 'or')}.`
+        : FIXES.get(property);
+    const fix = advice ? ` ${advice}` : '';
     const pkg = packageOf(file);
     const who = pkg
       ? ` The CSS is ${pkg}'s, so its authors can make that change.`
@@ -586,7 +741,7 @@ export const cssCheckMessages = (
     };
   });
 
-/** A module as rspack's `finishModules` passes it. */
+/** A module of one of rspack's chunks. */
 type BundledModule = { nameForCondition(): string | null | undefined };
 
 /**
@@ -629,8 +784,10 @@ export type CssChecksOptions = {
 
 /**
  * Reports, for the `lynx` environment, the CSS Lynx leaves out of the native
- * bundle, from the stylesheets in rspack's module graph once it's built
- * (`finishModules`), so a stylesheet left out of this build doesn't count.
+ * bundle, from the stylesheets in the bundle's chunks once rspack has settled
+ * which modules each holds (`optimizeChunkModules`). A stylesheet left out of
+ * the bundle doesn't count: one only a module the app doesn't use imports,
+ * from a package without side effects, is built, and then left out.
  *
  * A stylesheet rspack takes from its persistent cache isn't run through
  * PostCSS again, so the collector never hears about it. With that cache on,
@@ -651,7 +808,8 @@ export class CssChecksPlugin {
   }
 
   /**
-   * Reports the bundle's findings after each build of its modules.
+   * Reports the bundle's findings after each build, once its chunks are
+   * settled.
    *
    * @param compiler - The `lynx` environment's compiler.
    */
@@ -666,12 +824,17 @@ export class CssChecksPlugin {
     }
     const { collector, level, rootPath } = this.#options;
     compiler.hooks.thisCompilation.tap(PLUGIN_NAME, (compilation) => {
-      compilation.hooks.finishModules.tap(PLUGIN_NAME, (modules) => {
+      compilation.hooks.optimizeChunkModules.tap(PLUGIN_NAME, (chunks) => {
         // Each stylesheet once: each thread's layer, and css-extract, has a
-        // module for it.
+        // module for it, and a chunk can share a module with another.
         const stylesheets = new Set<string>();
         const components = new Map<string, string>();
-        for (const module of modules as Iterable<BundledModule>) {
+        const modules = [...chunks].flatMap((chunk) => [
+          ...(compilation.chunkGraph.getChunkModulesIterable(
+            chunk,
+          ) as Iterable<BundledModule>),
+        ]);
+        for (const module of modules) {
           const file = module.nameForCondition();
           if (!file || !collector.has(file)) continue;
           stylesheets.add(file);

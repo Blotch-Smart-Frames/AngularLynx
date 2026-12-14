@@ -388,9 +388,11 @@ const expandLogical = (declaration: Declaration): void => {
 /**
  * Removes the declarations of properties Lynx doesn't have, and of keywords
  * it doesn't take (see lynx-properties.ts), so the web preview doesn't show
- * them either. A keyword other than these, such as `inherit`, or a value with
- * a `var()`, stays. Each removed declaration goes to `onDrop`, for
- * `cssChecks` to report the ones the app wrote.
+ * them either. For a property Lynx has, a keyword other than these, such as
+ * `inherit`, or a value with a `var()`, stays; for one it doesn't, such as
+ * `float: var(--side)`, the declaration goes whatever its value. Each removed
+ * declaration goes to `onDrop`, for `cssChecks` to report the ones the app
+ * wrote.
  */
 const dropUnsupportedProperties = (
   rule: Rule,

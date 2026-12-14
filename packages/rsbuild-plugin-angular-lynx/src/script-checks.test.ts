@@ -792,6 +792,21 @@ describe('findPropertyEscapePatterns, from the Cairn Stack', () => {
     expect(
       patterns(`function f() { class A { [${regExp}.source]() {} } }`),
     ).toEqual([call]);
+    // An exported const only a function's call reads is still reported as
+    // exported, which a load-time call would say instead.
+    expect(
+      patterns(
+        "export const P = String.raw`\\p{L}`; export function make() { return new RegExp(P, 'u'); }",
+      ),
+    ).toEqual([
+      call,
+      { escape: String.raw`\p{L}`, flagsKnown: false, exportedAs: 'P' },
+    ]);
+    expect(
+      patterns(
+        "export const P = String.raw`\\p{L}`; export const r = new RegExp(P, 'u');",
+      ),
+    ).toEqual([load]);
     // Built as the module loads too: that one says it.
     expect(
       patterns(`const r = ${regExp}; function f() { return ${regExp}; }`),

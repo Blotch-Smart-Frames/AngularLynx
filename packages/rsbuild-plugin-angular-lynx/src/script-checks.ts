@@ -454,12 +454,17 @@ export const findPropertyEscapePatterns = (
       const unicode = unicodeFlags(node.arguments[1], textOf);
       if (unicode !== false) {
         const pattern = textOf(node.arguments[0]);
-        for (const name of pattern.consts) {
-          const escapes = passed.get(name) ?? new Set();
-          for (const escape of pattern.escapes) escapes.add(escape);
-          passed.set(name, escapes);
-        }
         const onCall = runsOnCall(node);
+        // A const a call built as the module loads reports says all its
+        // export would; one only a function's call reads is still reported
+        // as exported, at the configured level.
+        if (!onCall) {
+          for (const name of pattern.consts) {
+            const escapes = passed.get(name) ?? new Set();
+            for (const escape of pattern.escapes) escapes.add(escape);
+            passed.set(name, escapes);
+          }
+        }
         for (const escape of pattern.escapes) {
           const flagsKnown = unicode === true;
           const key = `${onCall ? 'call' : 'load'}\0${escape}`;

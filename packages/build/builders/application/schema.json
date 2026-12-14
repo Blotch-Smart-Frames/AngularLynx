@@ -47,11 +47,12 @@
           "ListFormat",
           "NumberFormat",
           "PluralRules",
-          "RelativeTimeFormat"
+          "RelativeTimeFormat",
+          "Segmenter"
         ]
       },
       "uniqueItems": true,
-      "description": "The Intl APIs to add to the Lynx bundle, which Lynx lacks, with data for i18n.sourceLocale and i18n.locales. Needs the FormatJS packages they use installed. The web bundle uses the browser's own."
+      "description": "The Intl APIs to add to the Lynx bundle, which Lynx lacks, with data for i18n.sourceLocale and i18n.locales. Needs the FormatJS packages they use installed. Segmenter carries every language's rules, about 140 kB minified on each thread, whatever the locales. The web bundle uses the browser's own."
     },
     "intlChecks": {
       "type": "string",

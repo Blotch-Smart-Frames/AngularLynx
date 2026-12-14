@@ -64,8 +64,8 @@ Lynx has no `Intl` on the main thread, where Angular runs, nor on the background
 "intl": ["DisplayNames", "NumberFormat", "Collator"]
 ```
 
-- `DateTimeFormat`, `DisplayNames`, `ListFormat`, `NumberFormat`, `PluralRules` and `RelativeTimeFormat` are [FormatJS's polyfills](https://formatjs.github.io/docs/polyfills), which the app installs (`@formatjs/intl-*`, with `@formatjs/intl-getcanonicallocales` and `@formatjs/intl-locale`; the build names the missing ones). They're optional peer dependencies here, because each package holds every locale's data.
-- The build adds the data of angular.json's `i18n.sourceLocale` and `i18n.locales`, and the APIs each one calls (`NumberFormat` needs `PluralRules`; `DateTimeFormat` and `RelativeTimeFormat` need `NumberFormat`).
+- `DateTimeFormat`, `DisplayNames`, `ListFormat`, `NumberFormat`, `PluralRules`, `RelativeTimeFormat` and `Segmenter` are [FormatJS's polyfills](https://formatjs.github.io/docs/polyfills), which the app installs (`@formatjs/intl-*`, with `@formatjs/intl-getcanonicallocales` and `@formatjs/intl-locale`; the build names the missing ones). They're optional peer dependencies here, because each package holds every locale's data.
+- The build adds the data of angular.json's `i18n.sourceLocale` and `i18n.locales`, and the APIs each one calls (`NumberFormat` needs `PluralRules`; `DateTimeFormat` and `RelativeTimeFormat` need `NumberFormat`). `Segmenter` has no data to pick: its polyfill carries Unicode's rules for every language (about 140 kB minified, on each thread), but no dictionary, so it finds no words in Chinese, Japanese, Thai, Lao, Khmer or Burmese text, which has no spaces between them.
 - `Collator` is the plugin's own, with `localeCompare()`: FormatJS has none. The build takes each locale's order of letters from Node's ICU (`src/intl/collation-data.ts`).
 - With no locale, they use the phone's language (`appLocale`) when the app has its data, and dates are in the phone's time zone, named by `appTimeZone`.
 - The web bundle gets none of it: the browser has `Intl`.

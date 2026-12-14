@@ -68,7 +68,10 @@ export const HOST_DEFAULT_LOCALE = Symbol.for(
  * the app has data for it, and the first locale otherwise. So this makes the
  * phone's language (`appLocale`) the host's default, and the app's source
  * locale, whose data the build loads first, stays the fallback, as
- * `provideLocale()` picks Angular's `LOCALE_ID`.
+ * `provideLocale()` picks Angular's `LOCALE_ID`. Without an `appLocale` (Lynx
+ * Explorer sends none) or with one that isn't a locale, the default is the
+ * source locale: the Segmenter has no data to load first and would fall back
+ * to `en`, whose word breaks differ from Japanese's or Chinese's.
  *
  * The polyfills that use the key keep their default in their own module, set
  * only from the first data they load: ListFormat, DisplayNames and
@@ -77,23 +80,25 @@ export const HOST_DEFAULT_LOCALE = Symbol.for(
  * and before any polyfill loads the matcher. Earlier releases ignore the key,
  * and {@link useAppLocaleByDefault} sets theirs.
  *
+ * @param sourceLocale - angular.json's `i18n.sourceLocale`, canonical.
  * @param intl - The global `Intl`, unless a test passes its own.
  */
 export const useAppLocaleAsHostDefault = (
+  sourceLocale: string,
   intl: Record<PropertyKey, unknown> = (
     globalThis as unknown as { Intl: Record<PropertyKey, unknown> }
   ).Intl,
 ): void => {
   const appLocale = globalProp('appLocale');
-  if (appLocale === undefined) return;
-  let tag: string;
+  let tag = sourceLocale;
   try {
-    tag = (intl['getCanonicalLocales'] as (locale: string) => string[])(
-      appLocale,
-    )[0]!;
+    if (appLocale !== undefined) {
+      tag = (intl['getCanonicalLocales'] as (locale: string) => string[])(
+        appLocale,
+      )[0]!;
+    }
   } catch {
     // Not a locale; the host app sent something else.
-    return;
   }
   // Without its extensions, as FormatJS reads a host's own default:
   // Android 14 adds the user's regional preferences, such as `-u-mu-celsius`,

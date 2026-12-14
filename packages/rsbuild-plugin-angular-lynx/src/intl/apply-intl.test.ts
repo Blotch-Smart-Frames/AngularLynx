@@ -83,7 +83,7 @@ describe('renderIntlModule', () => {
       'import { useAppLocaleAsHostDefault } from "/plugin/dist/intl-runtime.js";',
     );
     expect(module.canonicalLocalesSource).toMatch(
-      /\nuseAppLocaleAsHostDefault\(\);\n$/,
+      /\nuseAppLocaleAsHostDefault\("fr"\);\n$/,
     );
     expect(module.dataFiles.get('DateTimeFormat')?.get('zh-TW')).toBe(
       path.join(formatJs, 'intl-datetimeformat/locale-data/zh-Hant.js'),
@@ -122,6 +122,24 @@ describe('renderIntlModule', () => {
     const { collation } = setupOf(module.source);
     expect(Object.keys(collation.l)).toEqual(['en-US', 'sv']);
     expect(collation.t).toHaveLength(2);
+  });
+
+  it("loads the Segmenter's polyfill alone, as it carries every locale's rules", () => {
+    const module = renderIntlModule({
+      apis: ['Segmenter'],
+      sourceLocale: 'en-US',
+      locales: ['ko', 'tlh'],
+      rootPath,
+      runtimePath: '/runtime.js',
+    });
+    expect(imports(module.source)).toEqual([
+      './canonical-locales.js',
+      'intl-locale/polyfill.js',
+      'intl-segmenter/polyfill.js',
+    ]);
+    // No locale is missing: Unicode's rules cover a language without its own.
+    expect(module.missingLocales.size).toBe(0);
+    expect(module.dataFiles.has('Segmenter')).toBe(false);
   });
 
   it('lists the locales FormatJS has no data for', () => {

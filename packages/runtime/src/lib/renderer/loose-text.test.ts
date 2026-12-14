@@ -2582,6 +2582,34 @@ describe('loose text, element by element', () => {
       expect(inheritsFamily(span)).toBe(true);
       expect(native(span).classes.has('underline')).toBe(true);
     });
+
+    // A server render's snapshot keeps the class, and hydration wraps the
+    // element with a class list only native knows. Unowned, the class
+    // counted as the tag's own rule setting a family, so moving the tag into
+    // a <text> that sets none left it reading the family from above.
+    it('owns the class a hydrated tag has from the snapshot', () => {
+      const g = globalThis as unknown as FakeNativeGlobal<FakeEl>;
+      const textRef = g.__CreateText();
+      textRef.classes.add('serif');
+      g.__AppendElement(native(page), textRef);
+      const spanRef = g.__CreateText();
+      spanRef.classes.add(FONT_FAMILY_CLASS);
+      g.__AppendElement(textRef, spanRef);
+      const text = new LynxElement(textRef as never);
+      text.tagName = 'text';
+      const span = new LynxElement(spanRef as never);
+      span.tagName = 'text';
+      span.markWebText(true);
+      commit();
+      expect(inheritsFamily(span)).toBe(true);
+
+      // A <text> that sets no family takes it away, as for a fresh tag.
+      const plain = doc.createElement('text');
+      page.appendChild(plain);
+      plain.appendChild(span);
+      commit();
+      expect(inheritsFamily(span)).toBe(false);
+    });
   });
 
   // Issue #646: a Lynx <text> reads none of the variables, so it draws a

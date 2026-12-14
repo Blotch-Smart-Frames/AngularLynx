@@ -4608,6 +4608,24 @@ export class LynxElement implements BaseLynxElement {
     this.#webText = true;
     this.#inlineFlow = inline;
     this.#unusual = true;
+    // A server render's snapshot keeps the FONT_FAMILY_CLASS its element
+    // had, and a hydrated element's class list is native's (#nativeClasses
+    // is false only there: LynxDocument's elements are marked new first).
+    // Unowned, the class would count among its own rules (#ruleTokens) as
+    // setting a family, so #setFontClass would never take it away, and the
+    // tag would keep reading a family from above after moving into a
+    // `<text>` that sets none. Owning it also keeps it with the scope
+    // classes, so the app's class binding keeps it, as for a fresh one.
+    if (
+      this.#nativeClasses === false &&
+      __GetClasses(this.element).includes(FONT_FAMILY_CLASS)
+    ) {
+      this.#fontClass = true;
+      this.#scopeClasses = withScopeClass(
+        this.#scopeClasses,
+        FONT_FAMILY_CLASS,
+      );
+    }
     LynxElement.#pendingInheritance.add(this);
   }
 

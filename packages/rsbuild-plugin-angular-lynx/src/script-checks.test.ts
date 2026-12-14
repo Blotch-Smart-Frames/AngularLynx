@@ -1007,6 +1007,30 @@ describe('allowCallTimePatterns', () => {
     });
   });
 
+  it('keeps an escape one function builds with known flags and another with flags it can’t read', () => {
+    const code = String.raw`export function known() { return new RegExp('\\p{L}', 'u'); }
+export function unknown(flags) { return new RegExp('\\p{L}', flags); }`;
+    const [pattern] = findPropertyEscapePatterns(code, zod);
+    expect(pattern).toEqual({
+      escape: String.raw`\p{L}`,
+      flagsKnown: true,
+      onCall: true,
+      someFlagsUnknown: true,
+    });
+    expect(
+      allowCallTimePatterns(
+        [problem(zod, [pattern!])],
+        ['zod/v4/core/regexes.js'],
+      ).problems,
+    ).toHaveLength(1);
+    // Either order of the two calls.
+    const [reversed] = findPropertyEscapePatterns(
+      code.split('\n').reverse().join('\n'),
+      zod,
+    );
+    expect(reversed).toEqual(pattern);
+  });
+
   it('takes a project path, a whole path, ./ and Windows’ backslashes', () => {
     for (const [file, entry] of [
       ['/app/src/app/slug.ts', 'src/app/slug.ts'],

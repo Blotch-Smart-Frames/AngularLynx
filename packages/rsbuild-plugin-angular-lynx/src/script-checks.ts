@@ -121,10 +121,12 @@ export type AllowedProblems = {
  */
 /**
  * Whether an allow entry can accept `pattern`: built only when a function is
- * called, with flags the check read as `u` or `v`.
+ * called, with flags the check read as `u` or `v` at every such call.
  */
 const isAcceptable = (pattern: PropertyEscapePattern): boolean =>
-  pattern.onCall === true && pattern.flagsKnown;
+  pattern.onCall === true &&
+  pattern.flagsKnown &&
+  pattern.someFlagsUnknown !== true;
 
 export const allowCallTimePatterns = (
   problems: readonly ScriptProblem[],
@@ -233,6 +235,12 @@ export type PropertyEscapePattern = {
    * runs, so it's reported as a warning at every level.
    */
   readonly onCall?: true;
+  /**
+   * Whether another call in the module passes the same escape with flags
+   * the check can't read, though `flagsKnown` is true for this one. An
+   * allow entry doesn't accept it (see {@link allowCallTimePatterns}).
+   */
+  readonly someFlagsUnknown?: true;
 };
 
 const unwrap = (node: ts.Expression): ts.Expression =>
@@ -754,14 +762,19 @@ export const findPropertyEscapePatterns = (
           const flagsKnown = unicode === true;
           const key = `${onCall ? 'call' : 'load'}\0${escape}`;
           const known = found.get(key);
-          // An escape seen with known flags anywhere is known.
-          if (!known || (!known.flagsKnown && flagsKnown)) {
-            found.set(key, {
-              escape,
-              flagsKnown,
-              ...(onCall && { onCall: true as const }),
-            });
-          }
+          // An escape seen with known flags anywhere is known; one also
+          // seen with flags it can't read says so, for scriptChecksAllow.
+          const anyKnown = flagsKnown || known?.flagsKnown === true;
+          const anyUnknown =
+            !flagsKnown ||
+            known?.flagsKnown === false ||
+            known?.someFlagsUnknown === true;
+          found.set(key, {
+            escape,
+            flagsKnown: anyKnown,
+            ...(onCall && { onCall: true as const }),
+            ...(anyKnown && anyUnknown && { someFlagsUnknown: true as const }),
+          });
         }
       }
     }

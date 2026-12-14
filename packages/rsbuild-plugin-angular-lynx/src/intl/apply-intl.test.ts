@@ -83,7 +83,7 @@ describe('renderIntlModule', () => {
       'import { useAppLocaleAsHostDefault } from "/plugin/dist/intl-runtime.js";',
     );
     expect(module.canonicalLocalesSource).toMatch(
-      /\nuseAppLocaleAsHostDefault\(\);\n$/,
+      /\nuseAppLocaleAsHostDefault\("fr"\);\n$/,
     );
     expect(module.dataFiles.get('DateTimeFormat')?.get('zh-TW')).toBe(
       path.join(formatJs, 'intl-datetimeformat/locale-data/zh-Hant.js'),

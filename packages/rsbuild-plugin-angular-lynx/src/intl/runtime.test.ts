@@ -57,7 +57,7 @@ const loadFormatJs = async (
   let modules;
   try {
     (globalThis as any).Intl = intl;
-    useAppLocaleAsHostDefault();
+    useAppLocaleAsHostDefault('en-US');
     modules = await Promise.all([
       import('@formatjs/intl-datetimeformat'),
       import('@formatjs/intl-listformat'),
@@ -297,14 +297,17 @@ describe('the Segmenter', () => {
    * FormatJS's Segmenter, loaded for a phone that sends `props` as the
    * generated module loads it: after the host's default is set.
    */
-  const loadSegmenter = async (props: Record<string, unknown> | undefined) => {
+  const loadSegmenter = async (
+    props: Record<string, unknown> | undefined,
+    sourceLocale = 'en-US',
+  ) => {
     setGlobalProps(props);
     const host = globalThis.Intl;
     const intl: IntlLike = { getCanonicalLocales: host.getCanonicalLocales };
     vi.resetModules();
     try {
       (globalThis as any).Intl = intl;
-      useAppLocaleAsHostDefault();
+      useAppLocaleAsHostDefault(sourceLocale);
       const { Segmenter } = await import('@formatjs/intl-segmenter');
       Object.defineProperty(intl, 'Segmenter', {
         configurable: true,
@@ -314,13 +317,23 @@ describe('the Segmenter', () => {
     } finally {
       (globalThis as any).Intl = host;
     }
-    setUpIntl({ sourceLocale: 'en-US' }, { intl, strings: {} });
+    setUpIntl({ sourceLocale }, { intl, strings: {} });
     return intl;
   };
 
   it("follows the phone's language, whatever the app's locales, as it has every language's rules", async () => {
     const intl = await loadSegmenter({ appLocale: 'ko-KR' });
     expect(new intl['Segmenter']().resolvedOptions().locale).toBe('ko-KR');
+  });
+
+  it("splits words by the app's source locale without the phone's language, as in Lynx Explorer", async () => {
+    const intl = await loadSegmenter(undefined, 'ja');
+    const segmenter = new intl['Segmenter'](undefined, { granularity: 'word' });
+    expect(segmenter.resolvedOptions().locale).toBe('ja');
+    // By Japanese's rules, not English's, which split each character.
+    expect(
+      Array.from(segmenter.segment('今日は天気'), ({ segment }) => segment),
+    ).toEqual(['今日', 'は', '天気']);
   });
 
   it("splits a name into the characters a person sees, as a browser's does", async () => {
@@ -340,7 +353,7 @@ describe('useAppLocaleAsHostDefault', () => {
   const hostDefault = (props: Record<string, unknown> | undefined) => {
     setGlobalProps(props);
     const bare: IntlLike = { getCanonicalLocales: Intl.getCanonicalLocales };
-    useAppLocaleAsHostDefault(bare);
+    useAppLocaleAsHostDefault('ja', bare);
     return bare[HOST_DEFAULT_LOCALE];
   };
 
@@ -350,9 +363,9 @@ describe('useAppLocaleAsHostDefault', () => {
     expect(hostDefault({ appLocale: 'en-GB-u-mu-celsius' })).toBe('en-GB');
   });
 
-  it("is left to FormatJS without a host app's locale", () => {
-    expect(hostDefault(undefined)).toBeUndefined();
-    expect(hostDefault({ appLocale: 'not a locale' })).toBeUndefined();
+  it("is the app's source locale without a host app's locale", () => {
+    expect(hostDefault(undefined)).toBe('ja');
+    expect(hostDefault({ appLocale: 'not a locale' })).toBe('ja');
   });
 });
 

@@ -62,12 +62,14 @@ const gradlew = process.platform === 'win32' ? 'gradlew.bat' : './gradlew';
 // Requests), but only 3 times, 1 and then 2 seconds apart, and Maven Central
 // rate-limits the shared addresses of GitHub's runners for longer than that.
 // 6 attempts, from 5 seconds apart and doubling, wait up to 155 seconds.
-// The properties are Gradle's internal ones
-// (NetworkOperationBackOffAndRetry): if a release renames them, Gradle
-// ignores them and retries as before.
+// The properties are Gradle's internal ones, read by dependency resolution's
+// retry loop (ErrorHandlingModuleComponentRepository). Not the similar
+// org.gradle.internal.network.retry.* ones (NetworkOperationBackOffAndRetry),
+// which only publishing reads. If a release renames them, Gradle ignores them
+// and retries as before.
 const retry = [
-  '-Dorg.gradle.internal.network.retry.max.attempts=6',
-  '-Dorg.gradle.internal.network.retry.initial.backOff=5000',
+  '-Dorg.gradle.internal.repository.max.tentatives=6',
+  '-Dorg.gradle.internal.repository.initial.backoff=5000',
 ];
 const { status } = spawnSync(
   gradlew,

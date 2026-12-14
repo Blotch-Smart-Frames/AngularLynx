@@ -237,25 +237,47 @@ const knownText = (text: string): Text => ({
 const UNREAD: Text = { text: undefined, escapes: NONE, consts: NONE };
 
 /**
- * The text of `left` and then `right`. When both are known it's read whole,
- * so an escape split across them (`'\\p' + '{L}'`) counts and a backslash
- * that ends `left` escapes what starts `right`.
+ * The text of `parts`, one after another. Known parts next to each other are
+ * read as one, so an escape split across them (`'\\p' + '{L}'`) counts and a
+ * backslash that ends one escapes what starts the next. Each such run is read
+ * once, at its end, so a template with thousands of `${…}` takes time in
+ * step with its length. An unknown part, or a run that would pass
+ * {@link MAX_TEXT}, ends the run, and the whole is then unknown.
  */
-const joined = (left: Text, right: Text): Text => {
-  const consts = new Set([...left.consts, ...right.consts]);
-  if (
-    left.text !== undefined &&
-    right.text !== undefined &&
-    left.text.length + right.text.length <= MAX_TEXT
-  ) {
-    return { ...knownText(left.text + right.text), consts };
-  }
-  return {
-    text: undefined,
-    escapes: new Set([...left.escapes, ...right.escapes]),
-    consts,
+const joined = (parts: Iterable<Text>): Text => {
+  const consts = new Set<string>();
+  const escapes = new Set<string>();
+  let run: string[] = [];
+  let runLength = 0;
+  let known = true;
+  const endRun = (): void => {
+    for (const escape of escapesIn(run.join(''))) escapes.add(escape);
+    run = [];
+    runLength = 0;
   };
+  for (const part of parts) {
+    for (const name of part.consts) consts.add(name);
+    if (part.text === undefined) {
+      endRun();
+      known = false;
+      for (const escape of part.escapes) escapes.add(escape);
+      continue;
+    }
+    if (run.length > 0 && runLength + part.text.length > MAX_TEXT) {
+      endRun();
+      known = false;
+    }
+    run.push(part.text);
+    runLength += part.text.length;
+  }
+  if (known) return { ...knownText(run.join('')), consts };
+  endRun();
+  return { text: undefined, escapes, consts };
 };
+
+const isPlus = (node: ts.Expression): node is ts.BinaryExpression =>
+  ts.isBinaryExpression(node) &&
+  node.operatorToken.kind === ts.SyntaxKind.PlusToken;
 
 /**
  * Reads the text an expression holds that the module writes out: a string, a
@@ -305,11 +327,13 @@ const textReader = (
             ]),
           );
     }
-    if (
-      ts.isBinaryExpression(expression) &&
-      expression.operatorToken.kind === ts.SyntaxKind.PlusToken
-    ) {
-      return joined(textOf(expression.left), textOf(expression.right));
+    if (isPlus(expression)) {
+      // `a + b + c` nests to the left: read its operands as one sequence.
+      const operands: ts.Expression[] = [expression.right];
+      let left = unwrap(expression.left);
+      for (; isPlus(left); left = unwrap(left.left)) operands.push(left.right);
+      operands.push(left);
+      return joined(operands.reverse().map(textOf));
     }
     if (ts.isIdentifier(expression)) {
       const name = expression.text;
@@ -337,11 +361,13 @@ const textReader = (
     head: string,
     spans: readonly (readonly [ts.Expression, string])[],
   ): Text =>
-    spans.reduce(
-      (text, [substitution, literal]) =>
-        joined(joined(text, textOf(substitution)), knownText(literal)),
+    joined([
       knownText(head),
-    );
+      ...spans.flatMap(([substitution, literal]) => [
+        textOf(substitution),
+        knownText(literal),
+      ]),
+    ]);
   return textOf;
 };
 

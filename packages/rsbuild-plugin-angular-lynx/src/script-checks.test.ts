@@ -742,6 +742,33 @@ describe('findPropertyEscapePatterns, third review', () => {
     expect(performance.now() - start).toBeLessThan(1000);
   });
 
+  it('reads a template with many substitutions, and a long + chain, in time linear in the text', () => {
+    const substitutions = "${''}abcdefghijklmnopqrst".repeat(20_000);
+    let start = performance.now();
+    expect(
+      found(`new RegExp(String.raw\`\\p{Lu}${substitutions}\\p{N}\`, 'u');`),
+    ).toEqual([String.raw`\p{Lu}`, String.raw`\p{N}`]);
+    expect(performance.now() - start).toBeLessThan(1000);
+    const operands = Array.from({ length: 2000 }, () => "'abcdefghij'").join(
+      ' + ',
+    );
+    start = performance.now();
+    expect(
+      found(
+        `new RegExp('\\\\p' + ${operands} + '{L}' + '\\\\p' + '{N}', 'u');`,
+      ),
+    ).toEqual([String.raw`\p{N}`]);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it('reads a chain of known and unknown parts as runs of known text', () => {
+    expect(
+      found(
+        String.raw`new RegExp('\\p' + '{L}' + x + '\\p' + ('{N' + '}') + y + '\\p{Lu}', 'u');`,
+      ),
+    ).toEqual([String.raw`\p{L}`, String.raw`\p{N}`, String.raw`\p{Lu}`]);
+  });
+
   it('leaves out an escape whose braces hold more than a property', () => {
     expect(found(String.raw`new RegExp('\\p{L M}', 'u');`)).toEqual([]);
   });

@@ -19,6 +19,8 @@
  * | `aria-expanded`            | and `aria-pressed` the `selected` trait (iOS) |
  * | `aria-valuenow`, `-min`,   | `accessibility-value`: a percentage of the    |
  * | `-max`                     | range, or the number                          |
+ * | `aria-busy="true"`         | `accessibility-value`: "Busy", after the      |
+ * |                            | other states                                  |
  * | `aria-selected`            | the `selected` trait (iOS), a state word      |
  * |                            | (Android)                                     |
  * | `aria-disabled`            | the `disabled` trait (iOS), a state word      |
@@ -27,7 +29,7 @@
  * |                            | Android `accessibility-heading` or a role     |
  * |                            | description                                   |
  *
- * Lynx 4.1 has no checked, pressed, expanded or range state on either
+ * Lynx 4.1 has no checked, pressed, expanded, busy or range state on either
  * platform, no toggle-button trait, and on Android no selected or disabled
  * state either, so those are text, in the words of aria-words.ts, which an
  * app can translate, joined with ", ". An `aria-valuetext` replaces them
@@ -53,6 +55,7 @@ export const ARIA_ATTRIBUTES: ReadonlySet<string> = new Set([
   'aria-checked',
   'aria-pressed',
   'aria-expanded',
+  'aria-busy',
   'aria-valuenow',
   'aria-valuemin',
   'aria-valuemax',
@@ -232,9 +235,15 @@ const rangeText = (
 };
 
 /**
- * The words the element's `aria-checked`, `aria-pressed`, `aria-expanded`
- * and `aria-valuenow` say, in that order. A switch is on or off, and has no
- * mixed state (ARIA's `switch` has none).
+ * The words the element's `aria-checked`, `aria-pressed`, `aria-expanded`,
+ * `aria-valuenow` and `aria-busy` say, in that order. A switch is on or off,
+ * and has no mixed state (ARIA's `switch` has none).
+ *
+ * Busy comes last, after what the control is, as it's what changes while
+ * its action runs: a button that is saving reads "Busy", a progress bar that
+ * is still loading "40%, Busy". iOS has no busy trait and Android no busy
+ * state, but both read `accessibility-value` (iOS's `accessibilityValue`,
+ * Android's state description), as they do the other states' words.
  */
 const stateTexts = (
   aria: ReadonlyMap<string, string>,
@@ -258,6 +267,7 @@ const stateTexts = (
   else if (expanded === 'false') texts.push(words.collapsed);
   const range = rangeText(aria, role, words);
   if (range !== undefined) texts.push(range);
+  if (isTrue(aria.get('aria-busy'))) texts.push(words.busy);
   return texts;
 };
 

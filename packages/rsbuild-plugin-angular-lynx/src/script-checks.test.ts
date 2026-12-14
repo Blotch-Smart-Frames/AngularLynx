@@ -9,6 +9,13 @@ import {
 } from './script-checks.js';
 
 /**
+ * The text of each message {@link scriptCheckMessages} gives.
+ */
+const messagesOf = (
+  ...args: Parameters<typeof scriptCheckMessages>
+): string[] => scriptCheckMessages(...args).map(({ message }) => message);
+
+/**
  * The escapes `code` passes to RegExp in a string, with `?` when unsure.
  */
 const found = (code: string): string[] =>
@@ -188,7 +195,7 @@ describe('scriptCheckMessages', () => {
   const pattern = { escape: String.raw`\p{L}`, flagsKnown: true };
 
   it('names the file, the escape, the thread and the fix', () => {
-    const [message] = scriptCheckMessages(
+    const [message] = messagesOf(
       [{ file: '/app/src/slug.ts', layers: ['main'], patterns: [pattern] }],
       '/app',
     );
@@ -201,7 +208,7 @@ describe('scriptCheckMessages', () => {
   });
 
   it('says both threads, and may when it can’t read the flags', () => {
-    const [message] = scriptCheckMessages(
+    const [message] = messagesOf(
       [
         {
           file: '/app/src/slug.ts',
@@ -216,7 +223,7 @@ describe('scriptCheckMessages', () => {
   });
 
   it('names an exported string, which may reach RegExp in another module', () => {
-    const [message] = scriptCheckMessages(
+    const [message] = messagesOf(
       [
         {
           file: '/app/src/patterns.ts',
@@ -246,7 +253,7 @@ describe('scriptCheckMessages', () => {
   });
 
   it('says who can fix a package’s code', () => {
-    const [message] = scriptCheckMessages(
+    const [message] = messagesOf(
       [
         {
           file: '/app/node_modules/slugify/index.js',
@@ -487,7 +494,7 @@ describe('createScriptProblemCollector, in the corners', () => {
 
 describe('scriptCheckMessages, in the corners', () => {
   it('names calls and exports together, and a scoped package', () => {
-    const [message] = scriptCheckMessages(
+    const [message] = messagesOf(
       [
         {
           file: '/app/node_modules/@scope/words/index.js',
@@ -679,7 +686,7 @@ describe('findPropertyEscapePatterns, second review', () => {
 
 describe('scriptCheckMessages, properties of strings', () => {
   it('says no regular expression with one runs on Lynx, rather than suggest a literal', () => {
-    const [one] = scriptCheckMessages(
+    const [one] = messagesOf(
       [
         {
           file: '/app/src/emoji.ts',
@@ -694,7 +701,7 @@ describe('scriptCheckMessages, properties of strings', () => {
     );
     expect(one).toContain('no regular expression with it runs there');
     expect(one).not.toContain('regex literal');
-    const [both] = scriptCheckMessages(
+    const [both] = messagesOf(
       [
         {
           file: '/app/src/emoji.ts',
@@ -737,5 +744,70 @@ describe('findPropertyEscapePatterns, third review', () => {
 
   it('leaves out an escape whose braces hold more than a property', () => {
     expect(found(String.raw`new RegExp('\\p{L M}', 'u');`)).toEqual([]);
+  });
+});
+
+describe('findPropertyEscapePatterns, from the Cairn Stack', () => {
+  it('reads a const a template names', () => {
+    expect(
+      found(
+        "const LETTER = String.raw`\\p{L}`; new RegExp(`^${LETTER}+$`, 'u');",
+      ),
+    ).toEqual([String.raw`\p{L}`]);
+    expect(
+      found("const X = 'a'; new RegExp(String.raw`^[${X}\\p{Cc}]$`, 'u');"),
+    ).toEqual([String.raw`\p{Cc}`]);
+    // Split across a substitution it reads, and one it can't.
+    expect(found("const P = '\\\\p'; new RegExp(`${P}{L}`, 'u');")).toEqual([
+      String.raw`\p{L}`,
+    ]);
+    expect(found("new RegExp(`\\\\p${x}{L}`, 'u');")).toEqual([]);
+  });
+
+  it('marks a pattern built in a function as built when it’s called', () => {
+    const patterns = (code: string) =>
+      findPropertyEscapePatterns(code, '/app/src/app.ts');
+    const call = { escape: String.raw`\p{L}`, flagsKnown: true, onCall: true };
+    const load = { escape: String.raw`\p{L}`, flagsKnown: true };
+    const regExp = String.raw`new RegExp('\\p{L}', 'u')`;
+    expect(patterns(`function f() { return ${regExp}; }`)).toEqual([call]);
+    expect(patterns(`const f = () => ${regExp};`)).toEqual([call]);
+    expect(patterns(`class A { m() { ${regExp}; } }`)).toEqual([call]);
+    expect(patterns(`class A { r = ${regExp}; }`)).toEqual([call]);
+    expect(patterns(`class A { static r = ${regExp}; }`)).toEqual([load]);
+    expect(patterns(`(() => ${regExp})();`)).toEqual([load]);
+    expect(patterns(`((function () { ${regExp}; }))();`)).toEqual([load]);
+    expect(patterns(`const r = ${regExp};`)).toEqual([load]);
+    // Built as the module loads too: that one says it.
+    expect(
+      patterns(`const r = ${regExp}; function f() { return ${regExp}; }`),
+    ).toEqual([load]);
+  });
+});
+
+describe('ScriptChecksPlugin, for a pattern built when called', () => {
+  // Zod's core: `export function emoji() { return new RegExp(_emoji, "u") }`.
+  const collector = createScriptProblemCollector();
+  collector.record(
+    '/app/node_modules/zod/v4/core/regexes.js',
+    'main',
+    String.raw`const _emoji = '^\\p{Extended_Pictographic}$'; export function emoji() { return new RegExp(_emoji, "u"); } export const load = new RegExp('\\p{L}', 'u');`,
+  );
+
+  it("warns even at 'error', apart from one built as the module loads", () => {
+    const { warnings, errors } = runPlugin(
+      [module('/app/node_modules/zod/v4/core/regexes.js')],
+      { collector, level: 'error' },
+    );
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.message).toContain(String.raw`passes \p{L} to RegExp`);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.name).toBe('ScriptCheckWarning');
+    expect(warnings[0]?.message).toContain(
+      String.raw`passes \p{Extended_Pictographic} to RegExp in a string in a function on the main thread`,
+    );
+    expect(warnings[0]?.message).toContain(
+      'when that function runs. The module itself loads, so this is a warning even with "scriptChecks": "error".',
+    );
   });
 });

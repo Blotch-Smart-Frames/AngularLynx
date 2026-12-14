@@ -109,6 +109,13 @@ export type PropertyEscapePattern = {
    * to `RegExp`, which the check can't follow, so `flagsKnown` is false.
    */
   readonly exportedAs?: string;
+  /**
+   * Whether the call is in a function, which builds the pattern only when
+   * it's called (`function emoji() { return new RegExp(…, 'u') }`), rather
+   * than while the module loads. Such a call throws only if the function
+   * runs, so it's reported as a warning at every level.
+   */
+  readonly onCall?: true;
 };
 
 const unwrap = (node: ts.Expression): ts.Expression =>
@@ -223,17 +230,11 @@ const knownText = (text: string): Text => ({
 });
 
 /**
- * Text of which only `parts` are known, with code the check can't read
- * between or around them. Each part is read on its own: one ending in `\\p`
- * and the next starting `{L}` aren't an escape with code between them.
+ * Code the check can't read. Joined to known text, it leaves each side's
+ * escapes, read on its own: one ending in `\\p` and the next starting `{L}`
+ * aren't an escape with code between them.
  */
-const partsOf = (parts: readonly string[]): Text => ({
-  text: undefined,
-  escapes: new Set(parts.flatMap((part) => [...escapesIn(part)])),
-  consts: NONE,
-});
-
-const UNREAD: Text = partsOf([]);
+const UNREAD: Text = { text: undefined, escapes: NONE, consts: NONE };
 
 /**
  * The text of `left` and then `right`. When both are known it's read whole,
@@ -276,10 +277,13 @@ const textReader = (
     const expression = unwrap(node);
     if (ts.isStringLiteralLike(expression)) return knownText(expression.text);
     if (ts.isTemplateExpression(expression)) {
-      return partsOf([
+      return templateText(
         expression.head.text,
-        ...expression.templateSpans.map((span) => span.literal.text),
-      ]);
+        expression.templateSpans.map((span) => [
+          span.expression,
+          span.literal.text,
+        ]),
+      );
     }
     if (
       ts.isTaggedTemplateExpression(expression) &&
@@ -293,10 +297,13 @@ const textReader = (
       const template = expression.template;
       return ts.isNoSubstitutionTemplateLiteral(template)
         ? knownText(template.rawText!)
-        : partsOf([
+        : templateText(
             template.head.rawText!,
-            ...template.templateSpans.map((span) => span.literal.rawText!),
-          ]);
+            template.templateSpans.map((span) => [
+              span.expression,
+              span.literal.rawText!,
+            ]),
+          );
     }
     if (
       ts.isBinaryExpression(expression) &&
@@ -320,7 +327,53 @@ const textReader = (
     }
     return UNREAD;
   };
+  /**
+   * A template's text: its literal parts, and between them what each
+   * `${…}` holds, read as `+` reads its sides, so a `const` it names counts
+   * (`` `^${LETTER}+$` ``). A substitution it can't read leaves its parts
+   * each read on its own.
+   */
+  const templateText = (
+    head: string,
+    spans: readonly (readonly [ts.Expression, string])[],
+  ): Text =>
+    spans.reduce(
+      (text, [substitution, literal]) =>
+        joined(joined(text, textOf(substitution)), knownText(literal)),
+      knownText(head),
+    );
   return textOf;
+};
+
+/**
+ * Whether code at `node` runs only when a function is called: inside a
+ * function, method or constructor, or an instance field's initializer,
+ * rather than while the module loads. A function called where it's written,
+ * `(() => …)()`, runs as the module loads.
+ */
+const runsOnCall = (node: ts.Node): boolean => {
+  for (let at: ts.Node = node; at.parent; at = at.parent) {
+    if (ts.isFunctionLike(at) && !isCalledWhereWritten(at)) return true;
+    if (
+      ts.isPropertyDeclaration(at.parent) &&
+      at.parent.initializer === at &&
+      !at.parent.modifiers?.some(
+        (modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword,
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * Whether a function is called where it's written: `(() => …)()`.
+ */
+const isCalledWhereWritten = (fn: ts.Node): boolean => {
+  let at = fn;
+  while (ts.isParenthesizedExpression(at.parent)) at = at.parent;
+  return ts.isCallExpression(at.parent) && at.parent.expression === at;
 };
 
 /**
@@ -385,12 +438,18 @@ export const findPropertyEscapePatterns = (
           for (const escape of pattern.escapes) escapes.add(escape);
           passed.set(name, escapes);
         }
+        const onCall = runsOnCall(node);
         for (const escape of pattern.escapes) {
           const flagsKnown = unicode === true;
-          const known = found.get(escape);
+          const key = `${onCall ? 'call' : 'load'}\0${escape}`;
+          const known = found.get(key);
           // An escape seen with known flags anywhere is known.
           if (!known || (!known.flagsKnown && flagsKnown)) {
-            found.set(escape, { escape, flagsKnown });
+            found.set(key, {
+              escape,
+              flagsKnown,
+              ...(onCall && { onCall: true as const }),
+            });
           }
         }
       }
@@ -446,7 +505,11 @@ export const findPropertyEscapePatterns = (
       }
     }
   }
-  return [...found.values(), ...exported.values()];
+  // One built as the module loads says all a call would.
+  const calls = [...found.values()].filter(
+    (pattern) => !pattern.onCall || !found.has(`load\0${pattern.escape}`),
+  );
+  return [...calls, ...exported.values()];
 };
 
 /** A module as the bundle has it: its file, and the thread's layer. */
@@ -542,62 +605,96 @@ const packageOf = (file: string): string | undefined =>
  * @param rootPath - The project's folder, which file names are relative to.
  * @returns One message per module, in `problems`' order.
  */
+/**
+ * A message of {@link scriptCheckMessages}, and whether it's about patterns
+ * built only when a function is called, which is a warning at every level.
+ */
+export type ScriptCheckMessage = {
+  readonly message: string;
+  readonly onCall: boolean;
+};
+
 export const scriptCheckMessages = (
   problems: readonly ScriptProblem[],
   rootPath: string,
-): string[] =>
-  problems.map(({ file, layers, patterns }) => {
-    const name = path.relative(rootPath, file).split(path.sep).join('/');
-    const calls = patterns.filter((pattern) => !pattern.exportedAs);
-    const exports = new Map<string, string[]>();
-    for (const { exportedAs, escape } of patterns) {
-      if (exportedAs)
-        exports.set(exportedAs, [...(exports.get(exportedAs) ?? []), escape]);
-    }
-    const what = [
-      ...(calls.length > 0
-        ? [
-            `passes ${calls.map((pattern) => pattern.escape).join(', ')} to RegExp in a string`,
-          ]
-        : []),
-      ...[...exports].map(
-        ([exportName, escapes]) =>
-          `exports ${exportName}, a string holding ${escapes.join(', ')}`,
-      ),
-    ].join(' and ');
-    const threads =
-      layers.length > 1
-        ? 'on both threads'
-        : layers[0] === LAYERS.BACKGROUND
-          ? 'on the background thread'
-          : 'on the main thread';
-    const when =
-      calls.length === 0
-        ? 'if a module gives it to RegExp with the u or v flag, '
-        : calls.every((pattern) => !pattern.flagsKnown)
-          ? 'if its flags include u or v, '
-          : '';
-    const pkg = packageOf(file);
-    const escapes = [...new Set(patterns.map((pattern) => pattern.escape))];
-    const strings = escapes.filter(needsV);
-    const escape = escapes.find((candidate) => !needsV(candidate));
-    const fix = [
-      ...(escape
-        ? [
-            `Write the pattern as a regex literal (/${escape}/u), which the build spells out as the characters it stands for, or build it from a literal's source: new RegExp(/${escape}/u.source + rest, 'u').`,
-          ]
-        : []),
-      ...(strings.length > 0
-        ? [
-            `${strings.join(', ')} match${strings.length > 1 ? '' : 'es'} strings of characters, which only the v flag allows, and Lynx's engine has no v flag: no regular expression with ${strings.length > 1 ? 'them' : 'it'} runs there, so match those characters another way.`,
-          ]
-        : []),
-    ].join(' ');
-    const who = pkg
-      ? ` The code is ${pkg}'s, so its authors can make that change.`
-      : '';
-    return `${name} ${what} ${threads}. Lynx's engine rejects Unicode property escapes in a pattern built from a string, so ${when}the call throws "SyntaxError: invalid escape sequence in regular expression" on the device; if that happens on the main thread as the app starts, the screen stays blank. ${fix}${who} If the code never runs on Lynx, set "scriptChecks": "off".`;
-  });
+): ScriptCheckMessage[] =>
+  problems.flatMap(({ file, layers, patterns: all }) =>
+    [
+      all.filter((pattern) => !pattern.onCall),
+      all.filter((pattern) => pattern.onCall),
+    ]
+      .filter((patterns) => patterns.length > 0)
+      .map((patterns) => messageFor(file, layers, patterns, rootPath)),
+  );
+
+/**
+ * One message: a module's escapes built as it loads, or when called.
+ */
+const messageFor = (
+  file: string,
+  layers: readonly string[],
+  patterns: readonly PropertyEscapePattern[],
+  rootPath: string,
+): ScriptCheckMessage => {
+  const name = path.relative(rootPath, file).split(path.sep).join('/');
+  const calls = patterns.filter((pattern) => !pattern.exportedAs);
+  const exports = new Map<string, string[]>();
+  for (const { exportedAs, escape } of patterns) {
+    if (exportedAs)
+      exports.set(exportedAs, [...(exports.get(exportedAs) ?? []), escape]);
+  }
+  const what = [
+    ...(calls.length > 0
+      ? [
+          `passes ${calls.map((pattern) => pattern.escape).join(', ')} to RegExp in a string`,
+        ]
+      : []),
+    ...[...exports].map(
+      ([exportName, escapes]) =>
+        `exports ${exportName}, a string holding ${escapes.join(', ')}`,
+    ),
+  ].join(' and ');
+  const threads =
+    layers.length > 1
+      ? 'on both threads'
+      : layers[0] === LAYERS.BACKGROUND
+        ? 'on the background thread'
+        : 'on the main thread';
+  const when =
+    calls.length === 0
+      ? 'if a module gives it to RegExp with the u or v flag, '
+      : calls.every((pattern) => !pattern.flagsKnown)
+        ? 'if its flags include u or v, '
+        : '';
+  const pkg = packageOf(file);
+  const escapes = [...new Set(patterns.map((pattern) => pattern.escape))];
+  const strings = escapes.filter(needsV);
+  const escape = escapes.find((candidate) => !needsV(candidate));
+  const fix = [
+    ...(escape
+      ? [
+          `Write the pattern as a regex literal (/${escape}/u), which the build spells out as the characters it stands for, or build it from a literal's source: new RegExp(/${escape}/u.source + rest, 'u').`,
+        ]
+      : []),
+    ...(strings.length > 0
+      ? [
+          `${strings.join(', ')} match${strings.length > 1 ? '' : 'es'} strings of characters, which only the v flag allows, and Lynx's engine has no v flag: no regular expression with ${strings.length > 1 ? 'them' : 'it'} runs there, so match those characters another way.`,
+        ]
+      : []),
+  ].join(' ');
+  const who = pkg
+    ? ` The code is ${pkg}'s, so its authors can make that change.`
+    : '';
+  const onCall = patterns[0]!.onCall === true;
+  const where = onCall ? ' in a function' : '';
+  const effect = onCall
+    ? 'on the device when that function runs. The module itself loads, so this is a warning even with "scriptChecks": "error".'
+    : 'on the device; if that happens on the main thread as the app starts, the screen stays blank.';
+  return {
+    message: `${name} ${what}${where} ${threads}. Lynx's engine rejects Unicode property escapes in a pattern built from a string, so ${when}the call throws "SyntaxError: invalid escape sequence in regular expression" ${effect} ${fix}${who} If the code never runs on Lynx, set "scriptChecks": "off".`,
+    onCall,
+  };
+};
 
 /**
  * A module as rspack's `finishModules` passes it: its file and its layer.
@@ -656,15 +753,14 @@ export class ScriptChecksPlugin {
             files.push({ file, layer: module.layer });
           }
         }
-        const reports =
-          level === 'error' ? compilation.errors : compilation.warnings;
-        for (const message of scriptCheckMessages(
+        for (const { message, onCall } of scriptCheckMessages(
           collector.problemsIn(files),
           rootPath,
         )) {
+          const fails = level === 'error' && !onCall;
+          const reports = fails ? compilation.errors : compilation.warnings;
           const error = new Error(message) as Error & { hideStack?: boolean };
-          error.name =
-            level === 'error' ? 'ScriptCheckError' : 'ScriptCheckWarning';
+          error.name = fails ? 'ScriptCheckError' : 'ScriptCheckWarning';
           // The stack would point into this plugin, not at the app's code.
           error.hideStack = true;
           reports.push(error as never);

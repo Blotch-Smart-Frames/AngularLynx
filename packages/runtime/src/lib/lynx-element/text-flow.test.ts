@@ -5,6 +5,7 @@ import {
   ANIMATION_TIMING_PROPERTIES,
   ancestorTextRulesRead,
   baselineShiftFor,
+  FONT_FAMILY_FLAG,
   FONT_SIZE_FLAG,
   SMALLER_FLAG,
   VERTICAL_ALIGN_FLAG,
@@ -233,7 +234,14 @@ describe('inheritanceStyleFor', () => {
       'color: var(--angular-lynx-color)',
     );
     expect(inheritanceStyleFor(ALL_TEXT_PROPERTIES)).toBe('');
-    expect(inheritanceStyleFor(0).split('; ')).toHaveLength(11);
+    expect(inheritanceStyleFor(0).split('; ')).toHaveLength(10);
+  });
+
+  it('leaves the font family to its class, which Lynx would read inline as a font’s name', () => {
+    expect(inheritanceStyleFor(0)).not.toContain('font-family');
+    expect(inheritanceStyleFor(ALL_TEXT_PROPERTIES & ~FONT_FAMILY_FLAG)).toBe(
+      '',
+    );
   });
 });
 

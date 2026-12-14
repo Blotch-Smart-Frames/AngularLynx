@@ -3159,6 +3159,24 @@ Probe (2026-11-05): inline stripes on the iOS 27 simulator in a generated app, e
 
 ---
 
+## An inline `font-family: var()` asks for a font called `var(...)`
+
+### What you'd expect (web)
+
+`style="font-family: var(--f)"` substitutes the variable, as the same declaration in a stylesheet does.
+
+### What Lynx does
+
+The text draws in the system font. A stylesheet's `font-family: var(--f)` works, and so does an inline family named outright (`style="font-family: Georgia"`).
+
+- **Why:** the same path as "`var()` inside `calc()` in an inline style is never substituted" above. `Element::MergeInlineStyles` looks for a `var()` only when `UnitHandler::Process` fails, and `font-family`'s handler takes any string as the family (`StringHandler`, then `ComputedCSSStyle::SetFontFamily`), so the family is the text `var(--f)`. No such font exists, and the platform falls back to its own. The other text properties AngularLynx passes down inline (`color`, `font-weight`, `line-height`…) fail their handler on the `var()` text, and are substituted.
+- **Where it showed:** AngularLynx gave each HTML text tag that inherits its family `font-family: var(--angular-lynx-font-family)` inline. A tag in a Lynx `<text>` that sets nothing else of its own takes the `<text>`'s family anyway, which Lynx passes to a `<text>` inside a `<text>`. One that also inherits its weight, line height or letter spacing draws in a font of its own, and lost the family: `<text class="title">Text <span>span</span></text>`, with `.title` setting Georgia and `font-weight: 500`, drew "span" in the system font, and so did a `<p>` in a `<view>` that set Georgia (issue #1399).
+- **Workaround:** a class whose rule reads the variable. The build's HTML text tag stylesheet has `._ngfont { font-family: var(--angular-lynx-font-family) }`, and the runtime gives the class to each element that inherits its family (`FONT_FAMILY_CLASS` in text-flow.ts), in place of the inline declaration.
+
+Probe (2026-12-14): the element-text example, served on the iOS 27 Simulator with `ng serve --platform ios`, a row per case in 22px text. Inline `font-family: var(--f)` under `--f: Georgia` on an ancestor drew the system font, on a top-level `<text>` and on a `<text>` inside a `<text>`. The same `var()` in a class drew Georgia, quoted (`--f: "Georgia"`) or not. A `<span>` in a Georgia `<text>` setting only the size drew Georgia, and one in a Georgia `<text>` that also set `font-weight`, `line-height` or `letter-spacing` drew the system font, until the runtime passed the family by class. Android not tried; the code path is Lynx's shared core.
+
+---
+
 ## `@supports`, `@layer`, `@container`, `@property` at-rules are not supported
 
 ### What you'd expect (web)
@@ -7716,7 +7734,7 @@ CSS variables do inherit, and follow class changes (`[class.x]` toggles), on iOS
 
 ### How AngularLynx uses it
 
-The build plugin's `textInheritanceForLynx` copies each inheritable declaration (Lynx's own `enableCSSInheritance` list) to `--angular-lynx-<property>`, after Tailwind 4's lowering. The elements that stand for HTML's text (HTML text tags and the anonymous `<text>`) read the variable for each property their own rules don't set, in their inline style, ahead of the app's. Which properties an element's rules set comes from the style index the plugin builds from the app's CSS and prepends to the main-thread script (`style-index.ts`). Elements written as Lynx elements read none, so they look as before. The build sees only stylesheets, so the runtime copies an inline style's text properties (style="..." and `[style.x]`) to the same variables in the element's inline style, on an element with `_nginherit`, and counts them as the element's own: `<div style="color: red">` passes red down, and `<text style="font-size: 18px">Total: <b>12</b></text>` draws the `<b>` at 18px (issue #690).
+The build plugin's `textInheritanceForLynx` copies each inheritable declaration (Lynx's own `enableCSSInheritance` list) to `--angular-lynx-<property>`, after Tailwind 4's lowering. The elements that stand for HTML's text (HTML text tags and the anonymous `<text>`) read the variable for each property their own rules don't set, in their inline style, ahead of the app's. Which properties an element's rules set comes from the style index the plugin builds from the app's CSS and prepends to the main-thread script (`style-index.ts`). Elements written as Lynx elements read none, so they look as before. The build sees only stylesheets, so the runtime copies an inline style's text properties (style="..." and `[style.x]`) to the same variables in the element's inline style, on an element with `_nginherit`, and counts them as the element's own: `<div style="color: red">` passes red down, and `<text style="font-size: 18px">Total: <b>12</b></text>` draws the `<b>` at 18px (issue #690). The family is the exception to reading the variable inline: Lynx takes an inline `font-family: var(...)` as the name of a font (see "An inline `font-family: var()` asks for a font called `var(...)`"), so an element that inherits it gets the class `_ngfont` instead, whose rule in the build's HTML text tag stylesheet reads the variable (issue #1399).
 
 The copies go in a rule of their own, right after the rule they copy, narrowed to the class `_nginherit` (`.title { color: red }` is followed by `.title._nginherit { --angular-lynx-color: red }`). The runtime gives that class to each element with an HTML text tag or an anonymous `<text>` inside it, and to its ancestors (`LynxElement.#passTextStyles`), so only the elements whose copies something reads set them. Copies in the rule itself cost every element it styled: Lynx gives an element that sets custom properties of its own a copy of its whole inherited set (the theme's colors included), parsed and resolved, where one that sets none shares its parent's (`Element::CollectCustomProperties`). Profiled on an iPhone 14 Pro (2026-11-18), a screen of 5,000 `<text class="text">` (`font-size` and `color`) spent 61 ms on them, though no `<text>` there has anything inside to read them. An anonymous `<text>` never gets the class: it has no rules of its own, but a rule for every `<text>` in a `<view>` (the theme's `view > text`) matches it natively, and when every element had the copies, that rule's copy on the anonymous `<text>` hid its parent's from it, so `<view class="text-red-500"><view>Hi</view></view>` drew "Hi" in `--foreground` (seen on an iPhone 14 Pro, 2026-11-20).
 

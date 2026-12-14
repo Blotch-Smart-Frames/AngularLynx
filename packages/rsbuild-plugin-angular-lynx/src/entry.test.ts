@@ -661,6 +661,9 @@ describe('applyEntry', () => {
         `._ngsmaller-${i + 1}`,
         `font-size: calc(var(--angular-lynx-font-size, 14px) / ${divisor})`,
       ]),
+      // The runtime's class for the font family around a tag, which Lynx
+      // would read inline as a font's name (issue #1399), without a copy.
+      ['._ngfont', 'font-family: var(--angular-lynx-font-family)'],
       [tags('sub'), 'vertical-align: -0.24em'],
       [tags('sup'), 'vertical-align: 0.4em'],
       [tags('mark'), 'background-color: #ffff00; color: #000000'],

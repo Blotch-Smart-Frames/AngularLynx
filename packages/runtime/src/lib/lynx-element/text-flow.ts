@@ -298,15 +298,41 @@ export const SMALLER_CLASS_PREFIX = '_ngsmaller-';
 export const smallerClassFor = (levels: number): string =>
   `${SMALLER_CLASS_PREFIX}${Math.min(levels, MAX_SMALLER_LEVELS)}`;
 
+/** The `font-family` bit in the style index. */
+export const FONT_FAMILY_FLAG =
+  1 << INHERITED_TEXT_PROPERTIES.indexOf('font-family');
+
+/**
+ * The class that gives an element the `font-family` of the text around it:
+ * the build's `._ngfont { font-family: var(--angular-lynx-font-family) }`
+ * (styles/html-text-tags.css in the build plugin), which inheritanceStyleFor
+ * leaves out of the inline declarations.
+ *
+ * A class, not an inline `font-family`: Lynx parses an inline declaration as
+ * its property's value first, and looks for a `var()` in it only when that
+ * fails (`Element::MergeInlineStyles`). Any string is a family's name, so
+ * `font-family: var(--angular-lynx-font-family)` asked for a font of that
+ * name, which no phone has, and the text drew in the phone's own face. A
+ * `<span>` in a serif `<text>` that also set its weight, line height or
+ * letter spacing drew in the system font beside serif text (iOS 27
+ * Simulator, issue #1399); with no other text style to inherit, it took the
+ * `<text>`'s family, which Lynx passes to a `<text>` inside a `<text>`. A
+ * stylesheet's `var()` is substituted before its value is parsed.
+ */
+export const FONT_FAMILY_CLASS = '_ngfont';
+
 /**
  * The inline declarations that give an element the inherited value of each
- * text property not in `ownProperties`, the ones its own rules may set. They
- * go ahead of the app's own inline style, which wins over them. A variable no
- * ancestor sets leaves its property as it would be without the declaration,
- * on iOS, Android and the web alike.
+ * text property not in `ownProperties`, the ones its own rules may set,
+ * except `font-family`, which FONT_FAMILY_CLASS gives it. They go ahead of
+ * the app's own inline style, which wins over them. A variable no ancestor
+ * sets leaves its property as it would be without the declaration, on iOS,
+ * Android and the web alike.
  */
 export const inheritanceStyleFor = (ownProperties: number): string =>
-  INHERITED_TEXT_PROPERTIES.filter((_, bit) => !(ownProperties & (1 << bit)))
+  INHERITED_TEXT_PROPERTIES.filter(
+    (_, bit) => !((ownProperties | FONT_FAMILY_FLAG) & (1 << bit)),
+  )
     .map((property) => `${property}: var(${inheritanceVariable(property)})`)
     .join('; ');
 
@@ -757,6 +783,7 @@ const isRendererClass = (name: string): boolean =>
   name.startsWith('_ngtag-') ||
   name.startsWith('_ngattr-') ||
   name.startsWith(SMALLER_CLASS_PREFIX) ||
+  name === FONT_FAMILY_CLASS ||
   name === ANONYMOUS_TEXT_CLASS ||
   name === INHERITANCE_CLASS ||
   name === LYNX_TEXT_INHERITANCE_CLASS;

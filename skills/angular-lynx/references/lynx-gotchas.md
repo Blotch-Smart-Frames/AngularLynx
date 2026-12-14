@@ -576,6 +576,10 @@ A gradient `mask-image` works on a `<view>` everywhere, but on a `<scroll-view>`
 
 `style="height: calc(10px + var(--h))"`, or the same value in a `[style.height]` binding, gives the element no height: Lynx takes any inline `calc()` as a length without substituting the `var()` in it. The same declaration works in a stylesheet, and so does a bare `var()` inline. Compute the value in TypeScript, or move the `calc()` to a class. `env(safe-area-inset-*)` inside an inline `calc()` is fine: the runtime fills in the inset itself.
 
+### `font-family: var()` doesn't work in an inline style
+
+`style="font-family: var(--brand)"`, or the same value in a `[style.font-family]` binding, draws the text in the system font: Lynx reads any inline `font-family` as the names of fonts before it looks for a `var()`, so it asks for a font called `var(--brand)`, which no phone has. The same declaration works in a stylesheet. Give the element a class whose rule reads the variable (`.brand { font-family: var(--brand) }`), or bind the family's name itself. The text styles HTML text tags inherit aren't affected: the runtime passes the family by a class (see [lynx-elements.md](lynx-elements.md)).
+
 ### A `calc()` a variable brings into another `calc()` is dropped
 
 Lynx drops a value with a `calc()` inside another `calc()`, and the element gets none of it. The build and the runtime write each nested `calc()` they can see as parentheses, so `calc(calc(100% - 16px) / 2)` works in stylesheets, inline styles and `[style.x]` bindings, and so does Tailwind 4's `calc(--spacing(3) + env(safe-area-inset-top))`. They can't see one a variable brings in: with `--sixty: calc(50px + 10px)`, `padding-top: calc(var(--sixty) + 40px)` gives no padding. Keep `calc()` out of a variable that a `calc()` reads: give the variable a plain length, or do the arithmetic in the property.

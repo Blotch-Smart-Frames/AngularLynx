@@ -89,6 +89,8 @@ import {
   quotesRulesRead,
   hasQuotesRules,
   smallerClassFor,
+  FONT_FAMILY_CLASS,
+  FONT_FAMILY_FLAG,
   styleFlagsFor,
   textPropertyBit,
   textPropertyFlags,
@@ -1526,6 +1528,11 @@ export class LynxElement implements BaseLynxElement {
    * The class for its level of `<small>`s it has (see #setSmallerClass).
    */
   #smallerClass: string | null = null;
+  /**
+   * Whether it has FONT_FAMILY_CLASS, which gives it the `font-family` of
+   * the text around it (see #setFontClass).
+   */
+  #fontClass = false;
   /**
    * The inline declarations that give a #webText element the text styles
    * it inherits: one `var()` for each property its own rules don't set.
@@ -4153,11 +4160,12 @@ export class LynxElement implements BaseLynxElement {
         ? smallerClassFor(levels)
         : null;
     this.#setSmallerClass(smaller);
-    const inherited = inheritanceStyleFor(
+    const own =
       this.#ownTextStyles(true) |
-        this.#drawnAtDefault() |
-        (smaller ? FONT_SIZE_FLAG : 0),
-    );
+      this.#drawnAtDefault() |
+      (smaller ? FONT_SIZE_FLAG : 0);
+    this.#setFontClass(!(own & FONT_FAMILY_FLAG));
+    const inherited = inheritanceStyleFor(own);
     const shift = this.#baselineShift(tags);
     // A tag's own inline `vertical-align` would win over a shift ahead of
     // it, and the shift includes it, so it goes after it (see
@@ -4225,6 +4233,8 @@ export class LynxElement implements BaseLynxElement {
     // The runtime's own class for nested <small>s follows from these flags
     // (see #setSmallerClass), so it can't count among them.
     if (this.#smallerClass) tokens.delete(this.#smallerClass);
+    // So is the one that inherits the font family (see #setFontClass).
+    if (this.#fontClass) tokens.delete(FONT_FAMILY_CLASS);
     return tokens;
   }
 
@@ -4239,14 +4249,39 @@ export class LynxElement implements BaseLynxElement {
     const current = this.#smallerClass;
     if (current === name) return;
     this.#smallerClass = name;
+    this.#swapRuntimeClass(current, name);
+  }
+
+  /**
+   * Gives this element FONT_FAMILY_CLASS, which reads the `font-family` the
+   * text around it passes down, or takes it away when its own rules set one.
+   * The rest of what it inherits is inline (see #inheritStyle), but Lynx
+   * reads an inline `font-family: var(...)` as the name of a font (see
+   * FONT_FAMILY_CLASS). Kept as #setSmallerClass keeps its class.
+   */
+  #setFontClass(inherits: boolean): void {
+    if (this.#fontClass === inherits) return;
+    this.#fontClass = inherits;
+    this.#swapRuntimeClass(
+      inherits ? null : FONT_FAMILY_CLASS,
+      inherits ? FONT_FAMILY_CLASS : null,
+    );
+  }
+
+  /**
+   * Puts one of the runtime's own classes, `next`, in place of `current`,
+   * either of which may be none. It's kept with the scope classes, so an
+   * app's class binding keeps it, as setRuntimeClass does.
+   */
+  #swapRuntimeClass(current: string | null, next: string | null): void {
     if (current) {
       const index = this.#scopeClasses!.indexOf(current);
       this.#scopeClasses = withoutScopeClass(this.#scopeClasses!, index);
       this.#removeClassName(current);
     }
-    if (name) {
-      this.#scopeClasses = withScopeClass(this.#scopeClasses, name);
-      this.#addClassName(name);
+    if (next) {
+      this.#scopeClasses = withScopeClass(this.#scopeClasses, next);
+      this.#addClassName(next);
     }
   }
 

@@ -122,6 +122,25 @@ sup {
 }
 
 /*
+ * The font family of the text around an HTML text tag or loose text, which
+ * the runtime gives each one whose own rules set none (FONT_FAMILY_CLASS in
+ * its text-flow.ts). It passes every other text style down in an inline
+ * `var()`, but Lynx takes an inline `font-family: var(...)` as the name of a
+ * font, which no phone has: a `<span>` in a serif `<text>` that also set its
+ * weight drew in the system font (issue #1399). A style sheet's `var()` is
+ * substituted before its value is read. It reads the variable it would be
+ * copied to, so it has no copy (see text-inheritance.ts), and the tags inside
+ * read the family from above, as it does.
+ *
+ * It comes after the tags' rules, which the runtime counts as an element's
+ * own, so an element they give a family to gets no class. The app's rules
+ * come later and win a tie.
+ */
+._ngfont {
+  font-family: var(--angular-lynx-font-family);
+}
+
+/*
  * `vertical-align: sub` and `super` in a browser, which Chrome moves by about
  * a fifth and a third of the parent's size. Lynx's own `sub` and `super` move
  * by a tenth of the element's height, which is barely seen, and Lynx drops a

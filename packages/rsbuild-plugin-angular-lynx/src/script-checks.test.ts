@@ -819,6 +819,10 @@ describe('findPropertyEscapePatterns, from the Cairn Stack', () => {
     for (const runs of [
       `[1].map(() => ${regExp});`,
       `new Set([1]).forEach((x) => { ${regExp}; });`,
+      `const list = ['a']; const sorted = list.filter(Boolean); sorted.map(() => ${regExp});`,
+      `Object.keys({}).map(() => ${regExp});`,
+      `'a,b'.split(',').some(() => ${regExp});`,
+      `\`a\`.replace('a', () => ${regExp}.source);`,
       `'a'.replace(/a/, () => ${regExp}.source);`,
       `Array.from([1], (() => ${regExp}));`,
       `new Promise(function () { ${regExp}; });`,
@@ -833,6 +837,16 @@ describe('findPropertyEscapePatterns, from the Cairn Stack', () => {
       `new Other(() => ${regExp});`,
       `[1].map(...[() => ${regExp}]);`,
       `map(() => ${regExp});`,
+      // The method's name alone isn't enough: an object's own map may keep
+      // the function for later.
+      `const deferred = { map: (f) => setTimeout(f, 0) }; deferred.map(() => ${regExp});`,
+      `items.map(() => ${regExp});`,
+      `new Other().forEach(() => ${regExp});`,
+      `Object.create(null).map(() => ${regExp});`,
+      `Other.keys({}).map(() => ${regExp});`,
+      `deferred.filter(Boolean).map(() => ${regExp});`,
+      `(() => [])().map(() => ${regExp});`,
+      `const a = a.map(Boolean); a.map(() => ${regExp});`,
       `const f = () => ${regExp};`,
       `function g() { [1].map(() => ${regExp}); }`,
     ]) {

@@ -378,14 +378,17 @@ const textReader = (
  * `(() => …)()`, one an array method runs (`[a].map(() => …)`), and a class
  * created where it's written run where they are.
  */
-const runsOnCall = (node: ts.Node): boolean => {
+const runsOnCall = (
+  node: ts.Node,
+  consts: ReadonlyMap<string, ts.Expression>,
+): boolean => {
   let from = node;
   for (let at = node.parent; at; from = at, at = at.parent) {
     if (
       ts.isFunctionLike(at) &&
       !isEvaluatedWhereDefined(at, from) &&
       !isCalledWhereWritten(at) &&
-      !isRunByItsCallee(at) &&
+      !isRunByItsCallee(at, consts) &&
       !(ts.isConstructorDeclaration(at) && isCreatedWhereWritten(at.parent))
     ) {
       return true;
@@ -437,7 +440,8 @@ const isCreatedWhereWritten = (node: ts.Node): boolean =>
 
 /**
  * Methods that call the function they're given before they return: an
- * array's (a `Map`'s or `Set`'s `forEach` too) and a string's `replace`.
+ * array's (a `Map`'s or `Set`'s `forEach` too) and a string's `replace`,
+ * when {@link isArrayLike} sees that's what they're called on.
  */
 const CALLS_ITS_CALLBACK = new Set([
   'every',
@@ -458,15 +462,89 @@ const CALLS_ITS_CALLBACK = new Set([
   'toSorted',
 ]);
 
+/** Methods of an array, or a string's `split`, that return an array. */
+const RETURNS_AN_ARRAY = new Set([
+  'concat',
+  'filter',
+  'flat',
+  'flatMap',
+  'map',
+  'slice',
+  'sort',
+  'split',
+  'toReversed',
+  'toSorted',
+]);
+
+/** `Array`'s and `Object`'s functions that return an array. */
+const MAKES_AN_ARRAY: Readonly<Record<string, ReadonlySet<string>>> = {
+  Array: new Set(['from', 'of']),
+  Object: new Set(['entries', 'keys', 'values']),
+};
+
+/**
+ * Whether the module writes `node` out as an array, a string, a `Map` or a
+ * `Set`, so a method named in {@link CALLS_ITS_CALLBACK} is the built-in one:
+ * a literal, `new Array`/`Map`/`Set`, `Array.from`/`of`,
+ * `Object.keys`/`values`/`entries`, one of {@link RETURNS_AN_ARRAY} called
+ * on one of these, or a `const` holding one. Anything else may have a method
+ * of that name that keeps the function for later.
+ */
+const isArrayLike = (
+  node: ts.Expression,
+  consts: ReadonlyMap<string, ts.Expression>,
+  reading: ReadonlySet<string> = new Set(),
+): boolean => {
+  const expression = unwrap(node);
+  if (
+    ts.isArrayLiteralExpression(expression) ||
+    ts.isStringLiteralLike(expression) ||
+    ts.isTemplateExpression(expression)
+  ) {
+    return true;
+  }
+  if (ts.isNewExpression(expression)) {
+    return (
+      ts.isIdentifier(expression.expression) &&
+      ['Array', 'Map', 'Set'].includes(expression.expression.text)
+    );
+  }
+  if (ts.isIdentifier(expression)) {
+    const value = consts.get(expression.text);
+    return (
+      value !== undefined &&
+      !reading.has(expression.text) &&
+      isArrayLike(value, consts, new Set([...reading, expression.text]))
+    );
+  }
+  if (
+    !ts.isCallExpression(expression) ||
+    !ts.isPropertyAccessExpression(expression.expression)
+  ) {
+    return false;
+  }
+  const { expression: receiver, name } = expression.expression;
+  if (ts.isIdentifier(receiver) && MAKES_AN_ARRAY[receiver.text]) {
+    return MAKES_AN_ARRAY[receiver.text]!.has(name.text);
+  }
+  return (
+    RETURNS_AN_ARRAY.has(name.text) && isArrayLike(receiver, consts, reading)
+  );
+};
+
 /**
  * Whether a function is an argument to a call that runs it before it
  * returns, so it runs where that call does: one of
- * {@link CALLS_ITS_CALLBACK} (`[a, b].map((x) => …)`), `Array.from`, or
- * `new Promise`'s executor. A function given to any other call, which may
- * keep it for later (`setTimeout`, `addEventListener`, Zod's `z.lazy`),
+ * {@link CALLS_ITS_CALLBACK} on what {@link isArrayLike} sees
+ * (`[a, b].map((x) => …)`), `Array.from`, or `new Promise`'s executor. A
+ * function given to any other call, which may keep it for later
+ * (`setTimeout`, `addEventListener`, Zod's `z.lazy`, an object's own `map`),
  * counts as run when that call calls it.
  */
-const isRunByItsCallee = (fn: ts.Node): boolean => {
+const isRunByItsCallee = (
+  fn: ts.Node,
+  consts: ReadonlyMap<string, ts.Expression>,
+): boolean => {
   let at = fn;
   while (ts.isParenthesizedExpression(at.parent)) at = at.parent;
   const call = at.parent;
@@ -483,7 +561,8 @@ const isRunByItsCallee = (fn: ts.Node): boolean => {
   if (!ts.isPropertyAccessExpression(callee)) return false;
   return callee.name.text === 'from'
     ? ts.isIdentifier(callee.expression) && callee.expression.text === 'Array'
-    : CALLS_ITS_CALLBACK.has(callee.name.text);
+    : CALLS_ITS_CALLBACK.has(callee.name.text) &&
+        isArrayLike(callee.expression, consts);
 };
 
 /**
@@ -543,7 +622,7 @@ export const findPropertyEscapePatterns = (
       const unicode = unicodeFlags(node.arguments[1], textOf);
       if (unicode !== false) {
         const pattern = textOf(node.arguments[0]);
-        const onCall = runsOnCall(node);
+        const onCall = runsOnCall(node, consts);
         // A const a call built as the module loads reports says all its
         // export would; one only a function's call reads is still reported
         // as exported, at the configured level.

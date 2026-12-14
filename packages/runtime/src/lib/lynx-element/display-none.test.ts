@@ -122,7 +122,7 @@ describe('display: none on iOS', () => {
       expect(written(el)).toEqual(['add display: none !important']);
 
       el.setStyle('display', 'flex');
-      expect(written(el)).toEqual(['set null', 'add display: flex']);
+      expect(written(el)).toEqual(['set ', 'add display: flex']);
     });
 
     it('shows it again when the binding goes', () => {
@@ -132,7 +132,7 @@ describe('display: none on iOS', () => {
 
       el.removeStyle('display');
 
-      expect(written(el)).toEqual(['set null']);
+      expect(written(el)).toEqual(['set ']);
     });
 
     it("lets the app's own [style.visibility] win, as it comes after", () => {
@@ -190,6 +190,60 @@ describe('display: none on iOS', () => {
     });
   });
 
+  // Lynx's testing environment, which an app's unit tests run in, takes a
+  // style string as the whole inline style and ignores anything else, null
+  // included, where native drops every inline style for it. A dialog's
+  // `[style]` string lost its `display: none` there and still read as
+  // `visibility: hidden; display: none; …` once it was shown.
+  describe("in Lynx's testing environment", () => {
+    let native: Map<string, string>;
+
+    beforeEach(() => {
+      native = new Map();
+      vi.stubGlobal('__SetInlineStyles', (_: FakeEl, style: unknown) => {
+        if (typeof style !== 'string') return;
+        native = new Map();
+        for (const declaration of style.split(';')) {
+          const [key, value] = declaration.split(':');
+          if (value !== undefined) native.set(key!.trim(), value.trim());
+        }
+      });
+      vi.stubGlobal(
+        '__AddInlineStyle',
+        (_: FakeEl, key: string, value: unknown) => {
+          if (value == null) native.delete(key);
+          else native.set(key, String(value));
+        },
+      );
+    });
+
+    it.each([
+      [
+        'removes the [style] string’s display',
+        (el: LynxElement) => el.removeStyle('display'),
+      ],
+      [
+        'sets display: flex',
+        (el: LynxElement) => el.setStyle('display', 'flex'),
+      ],
+    ])('clears display: none and the visibility once it %s', (_, show) => {
+      const el = view();
+      el.setStyle('position', 'fixed');
+      el.setStyle('display', 'none');
+      expect(Object.fromEntries(native)).toEqual({
+        visibility: 'hidden',
+        position: 'fixed',
+        display: 'none',
+      });
+
+      show(el);
+
+      expect(native.get('visibility')).toBeUndefined();
+      expect(native.get('display')).not.toBe('none');
+      expect(native.get('position')).toBe('fixed');
+    });
+  });
+
   describe("from the app's rules", () => {
     beforeEach(() => {
       setIndex({
@@ -219,7 +273,7 @@ describe('display: none on iOS', () => {
 
       el.removeClass('hidden');
       endCycle();
-      expect(written(el)).toEqual(['set null']);
+      expect(written(el)).toEqual(['set ']);
     });
 
     it('leaves it shown where a later rule wins with another display', () => {
@@ -235,7 +289,7 @@ describe('display: none on iOS', () => {
 
       el.addClass('flex');
       endCycle();
-      expect(written(el)).toEqual(['set null']);
+      expect(written(el)).toEqual(['set ']);
     });
 
     it('takes an !important rule over the inline display, and an !important inline one over it', () => {
@@ -271,7 +325,7 @@ describe('display: none on iOS', () => {
 
       el.setAttribute('id', 'on');
       endCycle();
-      expect(written(el)).toEqual(['set null']);
+      expect(written(el)).toEqual(['set ']);
     });
 
     it('reads a rule that requires an ancestor again when the ancestor’s classes change', () => {
@@ -286,7 +340,7 @@ describe('display: none on iOS', () => {
 
       page.addClass('open');
       endCycle();
-      expect(written(menu)).toEqual(['set null']);
+      expect(written(menu)).toEqual(['set ']);
 
       page.setAttribute('class', '');
       endCycle();

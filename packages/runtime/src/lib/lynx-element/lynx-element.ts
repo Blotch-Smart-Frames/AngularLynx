@@ -3816,7 +3816,7 @@ export class LynxElement implements BaseLynxElement {
       (textStyles >= 0 && this.#passesTextStyles) ||
       (key === 'vertical-align' && this.#ownShiftStyle)
     ) {
-      this.#rewriteInlineStyle();
+      this.#rewriteInlineStyle(displayNone && !this.#displayNoneStyle);
     } else {
       __AddInlineStyle(this.element, key, forNative(value));
     }
@@ -3869,7 +3869,7 @@ export class LynxElement implements BaseLynxElement {
         (this.#passesTextStyles || this.#readsInlineTextStyles())) ||
       this.#runtimeDeclares(key)
     ) {
-      this.#rewriteInlineStyle();
+      this.#rewriteInlineStyle(displayNone && !this.#displayNoneStyle);
     } else {
       __AddInlineStyle(this.element, key, null);
     }
@@ -5215,7 +5215,9 @@ export class LynxElement implements BaseLynxElement {
     if (matched?.important) rules |= RULE_DISPLAY_IMPORTANT;
     if (matchesVisibilityRule(tokens, ancestors)) rules |= RULE_VISIBILITY;
     this.#ruleDisplay = rules;
-    if (this.#updateDisplayNoneStyle()) this.#rewriteInlineStyle();
+    if (this.#updateDisplayNoneStyle()) {
+      this.#rewriteInlineStyle(!this.#displayNoneStyle);
+    }
   }
 
   /**
@@ -5250,7 +5252,7 @@ export class LynxElement implements BaseLynxElement {
   /**
    * Gives the native element its whole inline style again.
    */
-  #rewriteInlineStyle(): void {
+  #rewriteInlineStyle(cleared = false): void {
     // Custom properties, `hidden` and the runtime's own styles (materials,
     // insets, inheritance) ask for no flush themselves (see
     // nativeWriteEpoch).
@@ -5260,11 +5262,21 @@ export class LynxElement implements BaseLynxElement {
     // An element that sets variables gets its [style.x] styles in the same
     // string: an __AddInlineStyle after it would hide a variable's change
     // from the descendants (see #setsVariables).
+    // An empty string, not null, where nothing is left of a style the
+    // runtime is taking its own declaration out of (`cleared`): native
+    // drops every inline style for either, but Lynx's testing environment,
+    // which an app's unit tests run in, ignores a style that isn't a
+    // string, and kept the `display: none` and `visibility: hidden` of a
+    // dialog shown again.
+    const empty = cleared ? '' : null;
     if (this.#setsVariables) {
-      __SetInlineStyles(this.element, withStyleKeys(whole, this.#nativeKeys()));
+      __SetInlineStyles(
+        this.element,
+        withStyleKeys(whole, this.#nativeKeys()) ?? empty,
+      );
       return;
     }
-    __SetInlineStyles(this.element, whole);
+    __SetInlineStyles(this.element, whole ?? empty);
     // __SetInlineStyles replaces every inline style, including the [style.x]
     // ones __AddInlineStyle set, which the app didn't ask to drop.
     const keys = this.#nativeKeys();

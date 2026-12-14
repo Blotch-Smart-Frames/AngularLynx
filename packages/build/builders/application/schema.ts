@@ -54,6 +54,12 @@ export type ApplicationBuilderOptions = NativeAppOptions & {
    */
   readonly scriptChecks?: 'warning' | 'error' | 'off';
   /**
+   * The modules whose patterns built inside a function `scriptChecks`
+   * accepts, which @blotch/rsbuild-plugin-angular-lynx reads from the build
+   * options it's passed.
+   */
+  readonly scriptChecksAllow?: readonly string[];
+  /**
    * The Angular compiler options `ng new` puts in the build target (browser,
    * tsConfig, polyfills, styles, optimization, ...).
    * @blotch/rsbuild-plugin-angular-lynx and `ng test` read them;

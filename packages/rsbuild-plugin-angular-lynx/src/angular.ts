@@ -90,6 +90,7 @@ import {
   applyScriptChecks,
   createScriptProblemCollector,
   resolveScriptChecks,
+  resolveScriptChecksAllow,
 } from './script-checks.js';
 import {
   createAngularCompilation,
@@ -255,10 +256,19 @@ export const applyAngularRules = async (
     pluginOptions.scriptChecks,
     cli?.buildOptions,
   );
+  // Read at every level, so a bad value fails the build with 'off' too.
+  const scriptChecksAllow = resolveScriptChecksAllow(
+    pluginOptions.scriptChecksAllow,
+    cli?.buildOptions,
+  );
   const scriptProblems =
     scriptChecks === 'off' ? undefined : createScriptProblemCollector();
   if (scriptProblems) {
-    applyScriptChecks(api, { level: scriptChecks, collector: scriptProblems });
+    applyScriptChecks(api, {
+      level: scriptChecks,
+      collector: scriptProblems,
+      allow: scriptChecksAllow,
+    });
   }
   // A module the background thread loads that names a main-thread-only global
   // as it loads builds fine and fails only on the device, so the build warns

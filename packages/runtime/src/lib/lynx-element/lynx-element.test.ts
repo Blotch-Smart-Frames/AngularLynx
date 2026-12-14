@@ -1002,6 +1002,16 @@ describe('LynxElement', () => {
       expect(native()).not.toHaveProperty('accessibility-value');
     });
 
+    it('says a busy button is busy while it is, and only then', () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('role', 'button');
+      element.setAttribute('aria-busy', 'true');
+      expect(native()['accessibility-value']).toBe('Busy');
+
+      element.setAttribute('aria-busy', 'false');
+      expect(native()).not.toHaveProperty('accessibility-value');
+    });
+
     it("keeps the app's own accessibility-value over a state's", () => {
       element = new LynxElement(fakeRef);
       element.setAttribute('accessibility-value', 'Own');

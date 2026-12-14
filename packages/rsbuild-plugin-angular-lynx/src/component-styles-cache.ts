@@ -40,6 +40,12 @@ export const forgetComponentStyleSizes = (
  * For a `styleUrl(s)` file it reads the file itself: Angular's compiler host
  * hands over `''` for one (since @angular/build 22.2.4), as Angular's own
  * builder bundles `stylesheetFile` rather than read `data`.
+ *
+ * Call `startCompile()` before each compile. Angular compiles again only the
+ * components of files that changed, and each with all its stylesheets, so the
+ * first stylesheet of a file in a compile drops the sizes the file had: a
+ * `styleUrl` or `styles` entry a component no longer has stops counting
+ * against a budget, and a file that didn't change keeps its sizes.
  */
 export const createTransformStylesheet = (params: {
   basePath: string;
@@ -55,10 +61,22 @@ export const createTransformStylesheet = (params: {
   stylesheetFile?: string,
   order?: number,
   className?: string,
-) => Promise<string>) => {
+) => Promise<string>) & { readonly startCompile: () => void } => {
   const { basePath, componentStyleSizes } = params;
+  // The files whose stylesheets this compile has seen.
+  const compiled = new Set<string>();
 
-  return async (inline, containingFile, stylesheetFile, order, className) => {
+  const transform = async (
+    inline: string,
+    containingFile: string,
+    stylesheetFile?: string,
+    order?: number,
+    className?: string,
+  ): Promise<string> => {
+    if (componentStyleSizes && !compiled.has(containingFile)) {
+      compiled.add(containingFile);
+      forgetComponentStyleSizes(componentStyleSizes, containingFile);
+    }
     const data =
       stylesheetFile === undefined
         ? inline
@@ -82,4 +100,7 @@ export const createTransformStylesheet = (params: {
     }
     return data;
   };
+  return Object.assign(transform, {
+    startCompile: (): void => compiled.clear(),
+  });
 };

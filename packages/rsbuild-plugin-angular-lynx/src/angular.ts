@@ -407,6 +407,7 @@ export const applyAngularRules = async (
       // The app's tsconfig, or one that extends it for the copies (see
       // recyclingLists.tsconfig).
       const compiledTsconfig = recyclingLists.tsconfig(tsconfig);
+      transformStylesheet.startCompile();
       try {
         return await compilation.initialize(
           compiledTsconfig,

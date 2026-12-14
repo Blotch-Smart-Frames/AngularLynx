@@ -110,6 +110,36 @@ describe('createTransformStylesheet', () => {
       ]);
     });
 
+    it("forgets the stylesheets a recompiled component no longer has, and keeps other components'", async () => {
+      const kept = path.join(basePath, 'src', 'other.component.ts');
+      await transformStylesheet('', containing, styleUrl('.a{}'), 0, 'App');
+      await transformStylesheet('.b{}', containing, undefined, 1, 'App');
+      await transformStylesheet('.c{}', kept, undefined, 0, 'Other');
+
+      // The component drops its styleUrl; the other file didn't change, so
+      // Angular doesn't compile it again.
+      transformStylesheet.startCompile();
+      await transformStylesheet(
+        '.b{color:red}',
+        containing,
+        undefined,
+        0,
+        'App',
+      );
+      await transformStylesheet(
+        '.b{color:red}',
+        containing,
+        undefined,
+        0,
+        undefined,
+      );
+
+      expect([...componentStyleSizes.values()]).toEqual([
+        { label: 'src/other.component.ts', size: 4 },
+        { label: 'src/app.component.ts', size: 13 },
+      ]);
+    });
+
     it("forgets a deleted component's stylesheets only", async () => {
       const kept = path.join(basePath, 'src', 'other.component.ts');
       await transformStylesheet('.a{}', containing, undefined, 0, 'App');

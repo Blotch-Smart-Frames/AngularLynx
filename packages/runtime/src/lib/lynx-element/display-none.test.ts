@@ -432,10 +432,16 @@ describe('display: none elsewhere', () => {
   });
 
   it.each([
-    ['on Android', { platform: 'Android' }],
-    ['where nothing says the platform', undefined],
-  ])('adds nothing %s', (_, info) => {
+    ['on Android', { platform: 'Android' }, undefined],
+    // lynx.SystemInfo is read first: on Android, Lynx Explorer and the
+    // app's own build both say Android there.
+    ['on Android, from lynx.SystemInfo', { platform: 'iOS' }, 'Android'],
+    ['where nothing says the platform', undefined, undefined],
+  ])('adds nothing %s', (_, info, lynxPlatform) => {
     vi.stubGlobal('SystemInfo', info);
+    if (lynxPlatform !== undefined) {
+      vi.stubGlobal('lynx', { SystemInfo: { platform: lynxPlatform } });
+    }
     const el = view();
     el.setStyle('display', 'none');
     el.setInlineStyles('display: none');

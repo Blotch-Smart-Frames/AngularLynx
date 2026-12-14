@@ -20,8 +20,13 @@ const LOG = 60;
  * The log sits beside its button, as the page has a short screen's last
  * 140px or so on CI's 320x640 emulator, below the counter page.
  *
- * "Open hidden", beside the "Log" line, opens display-none.ts, which has no
- * room anywhere else.
+ * "Open hidden", below the "Log" line, opens display-none.ts, which has no
+ * room anywhere else. It goes last, so it moves nothing above it: in Lynx
+ * Explorer on CI's emulator, whose title bar takes another 56px, the "Log"
+ * line is already half below the screen's bottom, and a button beside it
+ * pushed it all the way under. Beside "Add line" it took the log's width,
+ * and the log no longer followed new lines there. display-none.yaml only
+ * runs on iOS, whose screen has room for it.
  */
 @Component({
   selector: 'app-stick-to-end',
@@ -54,22 +59,18 @@ const LOG = 60;
         <text>Add line</text>
       </view>
     </view>
-    <view
-      style="display: flex; flex-direction: row; align-items: center; margin-top: 8px;"
+    <text flatten="false" style="margin-top: 8px;"
+      >Log: {{ lines().length }} lines, {{ logEnd() }}</text
     >
-      <text flatten="false"
-        >Log: {{ lines().length }} lines, {{ logEnd() }}</text
-      >
-      <view
-        [flatten]="false"
-        [accessibility-element]="true"
-        accessibility-label="Open hidden"
-        accessibility-traits="button"
-        style="margin-left: 8px; padding: 12px; background-color: #e0e0e0;"
-        routerLink="/display-none"
-      >
-        <text>Open hidden</text>
-      </view>
+    <view
+      [flatten]="false"
+      [accessibility-element]="true"
+      accessibility-label="Open hidden"
+      accessibility-traits="button"
+      style="margin-top: 8px; padding: 12px; background-color: #e0e0e0;"
+      routerLink="/display-none"
+    >
+      <text>Open hidden</text>
     </view>
   `,
 })

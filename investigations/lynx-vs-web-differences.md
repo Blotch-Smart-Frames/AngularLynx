@@ -5530,7 +5530,7 @@ Either way the throw happened inside the after-render hook, which reports it to 
 
 - `installElementGlobal()` (`packages/runtime/src/lib/lynx-element/element-global.ts`, run by `polyfills.ts` on the main thread) makes a template's elements, but not its text nodes or anchors, `instanceof Element`. On a device it installs an `Element` class with a `Symbol.hasInstance`. In the web preview and jsdom it gives the DOM's `Element` one, which accepts LynxElements as well as its own instances. The DOM's subclasses inherit that static method, so it checks `this === Element`, which leaves `HTMLDivElement` and the rest as they were.
 - A touch makes `mouseover`/`mouseenter` (after `pointerenter`) and `mouseout`/`mouseleave` (after `pointerleave`) at the element, from the first finger only, as `PointerEventSource` already made pointer events (`pointer-events.ts`). A phone's browser sends them for a tap, so `on hover` fires on a touch there too. The document's listeners don't get them.
-- On Lynx for Web, `runWorklet` (`global-callbacks.ts`), through which every Lynx event reaches main-thread code, counts the events running, and `addNativeEvent()` (`lynx-element/event-registration.ts`) holds an `__AddEvent` made meanwhile until a microtask, after web-core's handling has returned. The element's own listener list changes at once, so a removed listener doesn't run again. iOS and Android register at once.
+- On Lynx for Web, `runWorklet` (`global-callbacks.ts`), through which every Lynx event reaches main-thread code, counts the events running, and `addNativeEvent()` (`lynx-element/event-registration.ts`) holds an `__AddEvent` made meanwhile until a microtask, after web-core's handling has returned. The element's own listener list changes at once, so a removed listener doesn't run again. iOS and Android add a handler at once, and replace or take one off at once too, except in a task in which Lynx handed main-thread code an event, where it waits for the task to end (see "Native Lynx runs a handler it freed during the same event").
 - `on interaction` then works as it is: `click` was already `tap`, and `keydown`, which phones never send, stays ignored. `on viewport` uses the main-thread `IntersectionObserver` from #233.
 
 ## `@font-face` fonts fail to load with "unsupported URL" — CSS `url()` assets get an unfetchable `webpack://` scheme
@@ -8456,3 +8456,26 @@ Taking the `transition` away and setting `translateX(0px)` again doesn't help: t
 Reported to Lynx as lynx-family/lynx#11768.
 
 - A view moved by a platform transition and later resized can jump back to where the transition started. Leave it at rest with a transform written differently from its transition's end value.
+
+## Native Lynx runs a handler it freed during the same event
+
+While native Lynx hands a touch event to the elements on its path, it holds raw pointers to the handlers it found on each (`EventOperation::handler_` in `core/renderer/events/touch_event_handler.h`, collected by `HandleEventInternal` before any runs), and runs main-thread code for them one by one in `HandleEventOperations`. After each call, `QuickContext::InternalCall` drains the main thread's microtasks. `__AddEvent` keeps one handler per event name in an element's table as a `std::unique_ptr` (`AttributeHolder::SetWorkletEvent`/`SetLepusEvent`, `insert_or_assign`), so replacing one frees the old. Code the first handler runs, or a microtask it queues, that replaces a later element's handler leaves Lynx reading freed memory for that element's turn.
+
+AngularLynx did exactly that when a tap's listener closed a layer and a tick ran within the event: the layer's elements were released, and `removeNativeHandler` swapped each one's handlers for one that does nothing. Angular's own tick after an event comes in a later task, but a write the settle flush picks up (`LynxTheme.setColorScheme()`, which gives `page` its `dark` class) runs the scheduled tick in a microtask (`scheduleSettleFlush`, `runComingTick`), which is inside the event. Found by Flock, 2026-12-13: Android's Appearance dialog, an `absolute inset-0` layer with a scrim's `bindtap`, a panel's `catchtap` and an option's `bindtap`, set the scheme and closed from the option, and the app died with signal 11 on `Lynx_TASM1` in `lepus::Value::Value(std::string const&)`, called from `TouchEventHandler::SendPageEvent` as it read the freed panel handler's function name.
+
+Reproduced on `system-images;android-37.0;google_apis;x86_64` (Lynx 4.1.0, `liblynx.so` BuildId `d60d6747…`), with a tap on an option inside a panel with `catchtap`:
+
+- Closing alone (the tick in a later task): the panel's handler runs with its listeners. No crash.
+- Setting the scheme and closing, or closing and calling `ApplicationRef.tick()` in the listener: signal 11 on `Lynx_TASM1`, with frames in `HandleEventOperations` ← `HandleTouchEvent` ← `TemplateAssembler::SendTouchEvent`, the frames of Flock's crash. Whether the freed memory is read as garbage depends on what reuses it: without a listener left on the panel, the same run reads stale bytes and nothing shows.
+- Replacing the panel's handler with `__AddEvent` from the option's listener: Lynx runs the old, freed handler's closure for the panel, never the new one. Under malloc debug (`fill_on_free free_track`) it runs neither.
+
+On iOS and Android, `runWorklet` (`global-callbacks.ts`), which Lynx calls once for each handler on the event's path, goes through `runNativeEvent()` (`lynx-element/event-registration.ts`). The first call of a task starts a timer, and until it fires, `replaceNativeEvent()` holds a change to a handler the element already has. Lynx runs the whole event in one task, so the timer comes after it, and the changes reach Lynx then, in the order they were made. A new handler, which frees nothing, is added at once, and a change to a handler that's waiting waits behind it. Outside such a task, every change is made at once, as before. `removeNativeHandler` goes through `replaceNativeEvent()`. Until the timer, the old handler calls the element's dispatcher, which runs only the listeners the element still has.
+
+The window is the task, not the call, as measured with a count of the `runWorklet` calls running, reset in a `finally`:
+
+- Setting the scheme and closing: every handler was replaced with the count at 0, from the microtask Lynx drains after the option's call has returned. Applied at once, it crashed as before.
+- Closing and calling `ApplicationRef.tick()`: the handlers were replaced with the count at 1. Making them as the option's call returned came before Lynx's call for the panel, which then ran from the freed handler.
+
+With the window ending on a timer, the three runs of each case (and of the two together with a focus request after the next render, as Flock's dialog did) ran without a crash, and the panel's live handler ran its listener. The same build without it crashed in all nine.
+
+- Native Lynx keeps raw pointers to an event's handlers while its listeners run: replacing or removing a handler from code an event runs, or from its microtasks, is a use-after-free. Change one in a later task.

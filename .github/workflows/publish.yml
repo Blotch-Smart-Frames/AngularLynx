@@ -1,12 +1,18 @@
 name: Publish Packages
 
 on:
-  push:
-    tags:
-      - 'v*'
+  # Publishing a GitHub release publishes to npm. It used to be pushing a `v*`
+  # tag, which is too easy to do by accident: a `git push --tags`, or a tag
+  # pushed to the wrong commit, started a release. Making a release is one
+  # deliberate step, with its notes, and it makes the tag itself on the commit
+  # it names. `published` rather than `created`: GitHub sends no `created`
+  # event for a draft, so a release written as a draft and published later
+  # would never reach npm.
+  release:
+    types: [published]
   # Never on pull requests: a PR must not be able to start a publish. e2e.yml
   # already tests PRs end to end, including Layer 1's checks on the tarballs.
-  # A manual dispatch from a branch only verifies (see `publish` below).
+  # A manual dispatch only verifies, even from a tag (see `publish` below).
   workflow_dispatch:
 
 permissions:
@@ -14,6 +20,11 @@ permissions:
 
 jobs:
   version:
+    # Only an AngularLynx release publishes. The repository has other
+    # releases, such as lynx-ios-frameworks.yml's `lynx-ios-<version>-<build>`
+    # (made with the workflow token, which starts no workflow, but one made by
+    # hand would). Every job here needs this one, so they all skip with it.
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -29,11 +40,14 @@ jobs:
           # release shouldn't restore a cache another workflow saved.
           package-manager-cache: false
       - id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
         run: |
-          # A tag publishes its own version. Anything else (a manual dispatch
-          # from a branch) only verifies the version already in the repository.
-          if [ "${GITHUB_REF_TYPE}" = tag ]; then
-            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          # A release publishes its tag's version, from the commit the tag is
+          # on (the checkout). Anything else, a manual dispatch from a branch
+          # or a tag, only verifies the version already in the repository.
+          if [ "${GITHUB_EVENT_NAME}" = release ]; then
+            echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
             echo "dry-run=false" >> "$GITHUB_OUTPUT"
           else
             echo "version=$(node -p "require('./packages/runtime/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -43,8 +57,8 @@ jobs:
       # publishable package in the repository must already be at the tag's
       # version. The workflow used to stamp the tag's version on at build time
       # instead, which is how 22.2.1 was published while the repository still
-      # said 22.2.0. A dry run has no tag, so it checks that the packages agree
-      # with the runtime's version.
+      # said 22.2.0. A dry run has no release, so it checks that the packages
+      # agree with the runtime's version.
       - name: Check the packages are at the release version
         env:
           VERSION: ${{ steps.version.outputs.version }}

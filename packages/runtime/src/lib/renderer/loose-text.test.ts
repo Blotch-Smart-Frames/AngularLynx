@@ -34,6 +34,7 @@ import { setDocumentLanguage } from '../lynx-element/quotes';
 import { setPageElementRef } from '../lynx-document/page-ref';
 import {
   ANONYMOUS_TEXT_CLASS,
+  FONT_FAMILY_CLASS,
   INHERITANCE_CLASS,
   LYNX_TEXT_INHERITANCE_CLASS,
   NOT_BLOCK_CONTAINERS,
@@ -662,13 +663,17 @@ const hidden = (el: FakeEl): boolean =>
 /**
  * What `el`'s visible children draw: an anonymous <text>'s line in quotes,
  * another <text> as its classes and its text, a raw-text as it is, and
- * another element as its tag and classes.
+ * another element as its tag and classes. The class every HTML text tag that
+ * inherits its font family has (FONT_FAMILY_CLASS) is left out.
  */
 const shape = (el: FakeEl): string[] =>
   el.children
     .filter((c) => c.hasPaintingNode && !hidden(c))
     .map((c) => {
-      const classes = [...c.classes].sort().join('.');
+      const classes = [...c.classes]
+        .filter((name) => name !== FONT_FAMILY_CLASS)
+        .sort()
+        .join('.');
       const line = rawTextLeaves(c).map(leafText).join('');
       if (c.tag === 'raw-text') return `raw:${leafText(c)}`;
       if (c.tag === 'text' && c.classes.has('_ngtext')) return `"${line}"`;
@@ -2457,6 +2462,186 @@ describe('loose text, element by element', () => {
 
     expect(passes(card)).toBe(true);
     expect(passes(view)).toBe(true);
+  });
+
+  // Issue #1399: Lynx reads an inline `font-family: var(...)` as the name of
+  // a font, so a <span> in a serif <text> that also set its weight drew in the
+  // system font. The family goes by a class whose rule reads the variable.
+  describe('the font family', () => {
+    const bit = (property: string): number =>
+      1 << INHERITED_TEXT_PROPERTIES.indexOf(property);
+    const style = (el: LynxElement): string =>
+      String(native(el).attrs.get('style') ?? '');
+    const inheritsFamily = (el: LynxElement): boolean =>
+      native(el).classes.has(FONT_FAMILY_CLASS);
+
+    beforeEach(() => {
+      // As the build plugin writes it, for `.serif { font-family: Georgia;
+      // font-weight: 500 }`, `.mono { font-family: Menlo }` and its own
+      // `._ngfont { font-family: var(--angular-lynx-font-family) }`.
+      (
+        globalThis as { __angularLynxStyleIndex?: unknown }
+      ).__angularLynxStyleIndex = {
+        rules: [
+          [['serif'], bit('font-family') | bit('font-weight')],
+          [['mono'], bit('font-family')],
+          [[FONT_FAMILY_CLASS], bit('font-family')],
+        ],
+      };
+      resetStyleIndex();
+    });
+
+    afterEach(() => {
+      delete (globalThis as { __angularLynxStyleIndex?: unknown })
+        .__angularLynxStyleIndex;
+      resetStyleIndex();
+    });
+
+    it('gives an inline tag the <text>’s family by class, and the rest inline', () => {
+      const text = doc.createElement('text');
+      text.setAttribute('class', 'serif');
+      page.appendChild(text);
+      const span = doc.createElement('span');
+      text.appendChild(span);
+      span.appendChild(doc.createText('span'));
+      commit();
+
+      expect(inheritsFamily(span)).toBe(true);
+      expect(style(span)).not.toContain('font-family');
+      expect(style(span)).toContain(
+        'font-weight: var(--angular-lynx-font-weight)',
+      );
+    });
+
+    it('gives none to a tag whose own rules set a family', () => {
+      const text = doc.createElement('text');
+      text.setAttribute('class', 'serif');
+      page.appendChild(text);
+      const code = doc.createElement('span');
+      code.setAttribute('class', 'mono');
+      text.appendChild(code);
+      commit();
+
+      expect(inheritsFamily(code)).toBe(false);
+    });
+
+    it('gives none to a tag in a <text> that sets no family, which Lynx passes on itself', () => {
+      const text = doc.createElement('text');
+      page.appendChild(text);
+      const span = doc.createElement('span');
+      text.appendChild(span);
+      commit();
+
+      expect(inheritsFamily(span)).toBe(false);
+    });
+
+    it('gives it to an HTML text tag in a view, and to the tags inside it', () => {
+      const view = doc.createElement('view');
+      view.setAttribute('class', 'serif');
+      page.appendChild(view);
+      const paragraph = doc.createElement('p');
+      view.appendChild(paragraph);
+      const bold = doc.createElement('b');
+      paragraph.appendChild(bold);
+      commit();
+
+      expect(inheritsFamily(paragraph)).toBe(true);
+      expect(inheritsFamily(bold)).toBe(true);
+    });
+
+    it('takes it away when the tag’s own rules come to set a family, and back', () => {
+      const text = doc.createElement('text');
+      text.setAttribute('class', 'serif');
+      page.appendChild(text);
+      const span = doc.createElement('span');
+      text.appendChild(span);
+      commit();
+      expect(inheritsFamily(span)).toBe(true);
+
+      span.setAttribute('class', 'mono');
+      commit();
+      expect(inheritsFamily(span)).toBe(false);
+      expect(native(span).classes.has('mono')).toBe(true);
+
+      span.setAttribute('class', '');
+      commit();
+      expect(inheritsFamily(span)).toBe(true);
+    });
+
+    it('keeps it through an app’s class binding', () => {
+      const text = doc.createElement('text');
+      text.setAttribute('class', 'serif');
+      page.appendChild(text);
+      const span = doc.createElement('span');
+      text.appendChild(span);
+      commit();
+
+      span.setAttribute('class', 'underline');
+      commit();
+
+      expect(inheritsFamily(span)).toBe(true);
+      expect(native(span).classes.has('underline')).toBe(true);
+    });
+
+    // A server render's snapshot keeps the class, and hydration wraps the
+    // element with a class list only native knows. Unowned, the class
+    // counted as the tag's own rule setting a family, so moving the tag into
+    // a <text> that sets none left it reading the family from above.
+    it('owns the class a hydrated tag has from the snapshot', () => {
+      const g = globalThis as unknown as FakeNativeGlobal<FakeEl>;
+      const textRef = g.__CreateText();
+      textRef.classes.add('serif');
+      g.__AppendElement(native(page), textRef);
+      const spanRef = g.__CreateText();
+      spanRef.classes.add(FONT_FAMILY_CLASS);
+      g.__AppendElement(textRef, spanRef);
+      const text = new LynxElement(textRef as never);
+      text.tagName = 'text';
+      const span = new LynxElement(spanRef as never);
+      span.tagName = 'text';
+      span.markWebText(true);
+      commit();
+      expect(inheritsFamily(span)).toBe(true);
+
+      // A <text> that sets no family takes it away, as for a fresh tag.
+      const plain = doc.createElement('text');
+      page.appendChild(plain);
+      plain.appendChild(span);
+      commit();
+      expect(inheritsFamily(span)).toBe(false);
+    });
+
+    // Recreation gives the new native element the classes the wrapper
+    // keeps (#classes), and a hydrated element's other classes are native's.
+    it('keeps the class a hydrated tag has from the snapshot when it’s recreated', () => {
+      const g = globalThis as unknown as FakeNativeGlobal<FakeEl>;
+      const textRef = g.__CreateText();
+      textRef.classes.add('serif');
+      g.__AppendElement(native(page), textRef);
+      const spanRef = g.__CreateText();
+      spanRef.classes.add(FONT_FAMILY_CLASS);
+      g.__AppendElement(textRef, spanRef);
+      new LynxElement(textRef as never).tagName = 'text';
+      const span = new LynxElement(spanRef as never);
+      span.tagName = 'text';
+      span.markWebText(true);
+      // Into a serif <text> of the app's, which it inherits the family from
+      // too, and out, which takes its native element's painting node away.
+      const serif = doc.createElement('text');
+      serif.setAttribute('class', 'serif');
+      page.appendChild(serif);
+      serif.appendChild(span);
+      commit();
+      span.remove();
+      commit();
+      expect(native(span).hasPaintingNode).toBe(false);
+
+      serif.appendChild(span);
+      commit();
+
+      expect(native(span)).not.toBe(spanRef);
+      expect(inheritsFamily(span)).toBe(true);
+    });
   });
 
   // Issue #646: a Lynx <text> reads none of the variables, so it draws a

@@ -34,7 +34,7 @@ import { OpcodeRecorder } from '../ssr/opcodes';
 import { serializeElementTree } from '../ssr/serialize-tree';
 import type { ElementRef } from '../types/lynx';
 import { LynxElement, scheduleSettleFlush } from './lynx-element';
-import { ANONYMOUS_TEXT_CLASS } from './text-flow';
+import { ANONYMOUS_TEXT_CLASS, FONT_FAMILY_CLASS } from './text-flow';
 
 type FakeEl = {
   id: number;
@@ -799,7 +799,8 @@ describe('class changes during change detection', () => {
 
     const text = fake(parent).children[0]!;
     expect(text.tag).toBe('text');
-    expect(text.classes).toEqual([ANONYMOUS_TEXT_CLASS]);
+    // It inherits its font family by class (see FONT_FAMILY_CLASS).
+    expect(text.classes).toEqual([ANONYMOUS_TEXT_CLASS, FONT_FAMILY_CLASS]);
   });
 
   it("keep a hydrated element's snapshot classes, as before", () => {

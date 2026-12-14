@@ -18,7 +18,7 @@
 - **`font-size` inherits.** A `<text>` with no size of its own takes its parent's, as on the web. `<view class="text-xl"><text>Hi</text></view>` draws "Hi" at `text-xl`. With no sized ancestor, it takes the page's.
 - **HTML text tags and loose text do inherit**, as on the web. See [HTML text tags](#html-text-tags).
 - **A nested `<text>` takes more.** An inner `<text>` takes its parent `<text>`'s `color` and `font-family`, as well as its `font-size`.
-- **CSS variables always inherit**, as on the web. Set them on a parent and use `var()` anywhere below it.
+- **CSS variables always inherit**, as on the web. Set them on a parent and use `var()` anywhere below it, except in an inline `font-family`. See [An inline `font-family: var()`](#an-inline-font-family-var).
 - **There's no `inherit`, `initial` or `unset` keyword.**
 
 ### HTML text tags
@@ -45,8 +45,26 @@ A `<p>`, `<span>` or `<h1>` inherits text styles, and so does text written strai
   - `<text style="font-size: 18px">Total: <b>12</b></text>` draws the `<b>` at 18px.
   - `<div style="color: red">` colors the `<p>` inside it.
 - **An HTML tag inside a Lynx `<text>` follows that `<text>`.** It reads only what the `<text>`'s rules or inline style set, or those of an HTML tag between them. Any other property, it draws as the `<text>` does. `<text>Total: <b>12</b></text>` draws the `<b>` at the size of "Total:".
+- **Except a `font-family` in a more specific rule naming `text`.** A tag takes its inherited family through a class, and a rule such as `.card text { font-family: Arial }` is more specific. So a `<p>` inside `.card` draws in Arial on Lynx, where on the web it takes the family around it. To keep the `<p>` out, give the Lynx `<text>` elements you mean a class and select that instead (`.card .label`).
 
 :::
+
+### An inline `font-family: var()`
+
+`style="font-family: var(--brand)"`, or the same value in a `[style.font-family]` binding, draws the text in the system font. Lynx reads an inline `font-family` as the names of fonts before it looks for a `var()`, so it asks for a font called `var(--brand)`, which no phone has. The same declaration works in a stylesheet.
+
+```angular-html
+<!-- draws in the system font -->
+<text style="font-family: var(--brand)">Brand</text>
+
+<!-- a class whose rule reads the variable: .brand { font-family: var(--brand) } -->
+<text class="brand">Brand</text>
+
+<!-- or the family's name itself -->
+<text [style.font-family]="brandFont()">Brand</text>
+```
+
+The family HTML text tags inherit isn't affected: the runtime passes it by a class.
 
 ### Inherit every text property
 

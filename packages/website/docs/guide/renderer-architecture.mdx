@@ -204,7 +204,11 @@ The build copies each inheritable declaration in your CSS to a variable of its o
 
 ### 2. The runtime reads them where no rule applies
 
-Each HTML text tag then reads `var(--angular-lynx-<property>)` in its inline style for each property its own rules don't set. The font family is the exception: Lynx takes an inline `font-family: var(...)` as a font's name, so the runtime gives the tag the class `_ngfont` instead, whose rule in the build's stylesheet reads the variable. A rule naming `text` that sets a family, such as `.card text { font-family: Arial }`, would beat that class, so the build follows it with the same selector narrowed to the class (`.card text._ngfont`), which reads the variable again.
+Each HTML text tag then reads `var(--angular-lynx-<property>)` in its inline style. It does so for each property its own rules don't set.
+
+The font family is the exception. Lynx takes an inline `font-family: var(...)` as a font's name. So the runtime gives the tag the class `_ngfont` instead. That class's rule, in the build's stylesheet, reads the variable.
+
+A rule naming `text` can beat that class, such as `.card text { font-family: Arial }`. So the build follows such a rule with its selector narrowed to the class: `.card text._ngfont`. That rule reads the variable again.
 
 - The build plugin gives the runtime an index of the app's rules. For each selector, it records what the selector requires of the element and its ancestors.
 - The runtime matches that index against the element tree.

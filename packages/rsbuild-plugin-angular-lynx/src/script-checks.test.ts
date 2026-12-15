@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import * as ts from 'typescript';
 import {
   applyScriptChecks,
   createScriptProblemCollector,
@@ -25,41 +26,52 @@ const found = (code: string): string[] =>
   );
 
 /**
- * How many times longer `read` takes on what `make` writes at 10 × `size`
- * than at `size`: the best of five runs of each, after one to warm up, the
- * two sizes taking turns so a stretch when the machine is busy slows both,
- * and the text written before the clock starts. Work in step with the text
- * takes about 10 times as long, and work in step with its square about 100.
+ * How much faster `read`'s time grows than parsing's, from what `make`
+ * writes at `size` to 20 × `size`. Each is timed as the best of five runs at
+ * each size, after one to warm up, the runs taking turns, with the text
+ * written before the clock starts. Parsing is the check's first step and is
+ * linear, so a machine that slows the larger text (a busy runner, coverage,
+ * caches it outgrows) slows both alike: work in step with the text grows as
+ * parsing does, about 1, and work in step with its square about 20 times
+ * as fast.
  */
 const growth = (
   make: (size: number) => string,
   size: number,
   read: (code: string) => unknown = found,
 ): number => {
-  const time = (code: string): number => {
+  const parse = (code: string): unknown =>
+    ts.createSourceFile('/app/src/app.ts', code, ts.ScriptTarget.Latest, true);
+  const time = (step: (code: string) => unknown, code: string): number => {
     const start = performance.now();
-    read(code);
+    step(code);
     return performance.now() - start;
   };
   const small = make(size);
-  const large = make(10 * size);
-  read(small);
-  read(large);
-  let fastestSmall = Number.POSITIVE_INFINITY;
-  let fastestLarge = Number.POSITIVE_INFINITY;
-  for (let run = 0; run < 5; run += 1) {
-    fastestSmall = Math.min(fastestSmall, time(small));
-    fastestLarge = Math.min(fastestLarge, time(large));
+  const large = make(20 * size);
+  const fastest = { read: [Infinity, Infinity], parse: [Infinity, Infinity] };
+  for (let run = 0; run < 6; run += 1) {
+    for (const [index, code] of [small, large].entries()) {
+      for (const [name, step] of [
+        ['read', read],
+        ['parse', parse],
+      ] as const) {
+        const taken = time(step, code);
+        // The first run of each warms it up.
+        if (run > 0)
+          fastest[name][index] = Math.min(fastest[name][index]!, taken);
+      }
+    }
   }
-  return fastestLarge / fastestSmall;
+  const ratio = ([atSmall, atLarge]: number[]): number => atLarge! / atSmall!;
+  return ratio(fastest.read) / ratio(fastest.parse);
 };
 
 /**
- * The most {@link growth} a check in step with its text may show: three
- * times the 10 of linear work, which a busy runner with coverage on can
- * stretch, and a third of the 100 of quadratic work.
+ * The most {@link growth} a check in step with its text may show: five
+ * times the 1 of linear work, and a quarter of the 20 of quadratic work.
  */
-const LINEAR = 30;
+const LINEAR = 5;
 
 describe('resolveScriptChecks', () => {
   it("is 'warning' unless something says otherwise", () => {
@@ -776,7 +788,7 @@ describe('findPropertyEscapePatterns, third review', () => {
     const unclosed = (size: number) =>
       `new RegExp('${String.raw`\\p{`.repeat(size)}', flags);`;
     expect(found(unclosed(25_000))).toEqual([]);
-    expect(growth(unclosed, 10_000)).toBeLessThan(LINEAR);
+    expect(growth(unclosed, 5000)).toBeLessThan(LINEAR);
   });
 
   it('reads a template with many substitutions, and a long + chain, in time linear in the text', () => {
@@ -786,11 +798,11 @@ describe('findPropertyEscapePatterns, third review', () => {
       String.raw`\p{Lu}`,
       String.raw`\p{N}`,
     ]);
-    expect(growth(template, 600)).toBeLessThan(LINEAR);
+    expect(growth(template, 300)).toBeLessThan(LINEAR);
     const chain = (size: number) =>
       `new RegExp('\\\\p' + ${Array.from({ length: size }, () => "'abcdefghij'").join(' + ')} + '{L}' + '\\\\p' + '{N}', 'u');`;
     expect(found(chain(500))).toEqual([String.raw`\p{N}`]);
-    expect(growth(chain, 200)).toBeLessThan(LINEAR);
+    expect(growth(chain, 100)).toBeLessThan(LINEAR);
   });
 
   it('reads a chain of known and unknown parts as runs of known text', () => {
@@ -1035,7 +1047,7 @@ describe('findPropertyEscapePatterns, fourth review', () => {
         `f${size}();`,
       ].join('\n');
     expect(patterns(chain(400))).toEqual([load]);
-    expect(growth(chain, 160, patterns)).toBeLessThan(LINEAR);
+    expect(growth(chain, 80, patterns)).toBeLessThan(LINEAR);
   });
 
   it('parses a module whose text splits an escape after an escaped backslash', () => {

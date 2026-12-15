@@ -1072,7 +1072,7 @@ export const createScriptProblemCollector = (): ScriptProblemCollector => {
 /**
  * The package a file in `node_modules` belongs to: `@scope/name` or `name`.
  */
-const packageOf = (file: string): string | undefined =>
+export const packageOf = (file: string): string | undefined =>
   /[\\/]node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)[\\/](?!.*[\\/]node_modules[\\/])/
     .exec(file)?.[1]
     ?.split(path.sep)

@@ -6,6 +6,15 @@ This page covers what trips up web developers, and what to write instead.
 
 For every property and value Lynx accepts, see the [Lynx CSS reference](https://lynxjs.org/api/css/properties.html).
 
+The build warns about CSS, yours or a package's, that Lynx leaves out of the native bundle, so it does nothing on the phone: a property Lynx doesn't have, such as `float` or `text-transform`, or a keyword its property doesn't take, such as `position: static`. Each warning points at the file and line you wrote it at, global stylesheet or component, says how often the file does it, and names what to write instead where Lynx has something:
+
+```
+File: src/styles.css:7:3
+  ⚠ float isn't a property Lynx has, so the native bundle leaves it out and it does nothing on the phone. The file sets it 2 times, on lines 7 and 16. Lay the elements out with flex instead.
+```
+
+Tailwind's own Preflight and utilities aren't reported: Tailwind writes a utility for any word in your code that names one, and the build drops the ones Lynx can't use. Set [`cssChecks`](/api/build#build-options) to `"error"` to fail the build instead, or to `"off"` to hide them.
+
 ## At a glance
 
 | On the web                                    | On Lynx                                                                               |

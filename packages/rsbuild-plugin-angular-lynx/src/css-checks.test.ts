@@ -37,6 +37,23 @@ const write = (name: string, text: string): string => {
 };
 
 /**
+ * The component that imports each component stylesheet, keyed by the
+ * stylesheet's normalized path, as the reporter keys it.
+ *
+ * @param entries - Each stylesheet and its component.
+ * @returns The map.
+ */
+const componentsOf = (
+  entries: ReadonlyArray<readonly [string, string]>,
+): Map<string, string> =>
+  new Map(
+    entries.map(([stylesheet, component]) => [
+      path.normalize(stylesheet),
+      component,
+    ]),
+  );
+
+/**
  * The findings the check records for a stylesheet, run through PostCSS
  * after `before`, as the build's own plugins run before it.
  *
@@ -199,7 +216,7 @@ describe('cssChecksForLynx', () => {
     ]);
   });
 
-  it('leaves out what Tailwind generated: rules at a @tailwind line, and its own stylesheets', async () => {
+  it('leaves out what Tailwind generated: rules at a @tailwind directive, and its own stylesheets', async () => {
     // Tailwind 3 gives what it generates the source of its directive.
     const generate: Plugin = {
       postcssPlugin: 'generate',
@@ -217,9 +234,17 @@ describe('cssChecksForLynx', () => {
         });
       },
     };
-    const css = '@tailwind utilities;\n.mine { float: left; }';
+    // A rule on the directive's line is the app's all the same.
+    const css =
+      '@tailwind utilities; .same { float: left; }\n.mine { float: left; }';
     const file = write('src/tailwind-3.css', css);
     expect(await check(css, file, [generate])).toEqual([
+      {
+        property: 'float',
+        reason: 'property',
+        file,
+        start: { line: 1, column: 30 },
+      },
       {
         property: 'float',
         reason: 'property',
@@ -265,9 +290,54 @@ describe('cssChecksForLynx', () => {
     expect(await check('.a { float: left; }', '/app/src/a.scss')).toEqual([
       { property: 'float', reason: 'property', file: '/app/src/a.scss' },
     ]);
-    const cached = '/app/node_modules/.cache/angular-lynx-css/src__a.A.0.css';
+    const cached = write(
+      'node_modules/.cache/angular-lynx-css/src__a.A.0.css',
+      '.a { float: left; }',
+    );
     expect(await check('.a { float: left; }', cached)).toEqual([
       { property: 'float', reason: 'property', file: cached },
+    ]);
+  });
+
+  it('leaves out a utility Tailwind 4 generated in a component’s styles, and keeps what the component declares', async () => {
+    // A production build: what Tailwind compiled, minified and parsed again
+    // with the component stylesheet's name, and no map back to it.
+    const cached = write(
+      'node_modules/.cache/angular-lynx-css/src__tw.Tw.0.css',
+      '@import "tailwindcss";\n@source inline("float-left");\n.mine { float: right; }\n',
+    );
+    const imported = write(
+      'src/imported.css',
+      '.imported {\n  float: left;\n}\n',
+    );
+    const dependencies: Plugin = {
+      postcssPlugin: 'dependencies',
+      Once(_root, { result }) {
+        result.messages.push({
+          type: 'dependency',
+          plugin: 'test',
+          file: imported,
+        });
+      },
+    };
+    expect(
+      await check(
+        '.float-left{float:left}.imported{float:left}.mine{float:right}.float-right{float:right}',
+        cached,
+        [dependencies],
+      ),
+    ).toEqual([
+      // One finding per declaration the component and its import wrote, and
+      // none for the utilities: each takes the first place left that
+      // declares the property. The component's is looked for in the
+      // component when it's reported.
+      { property: 'float', reason: 'property', file: cached },
+      {
+        property: 'float',
+        reason: 'property',
+        file: imported,
+        start: { line: 2, column: 3 },
+      },
     ]);
   });
 
@@ -396,7 +466,7 @@ describe('locateFindings', () => {
   );
   const cache =
     '/app/node_modules/.cache/angular-lynx-css/src__app__card.Card.0.css';
-  const components = new Map([
+  const components = componentsOf([
     [cache, component],
     ['/app/node_modules/.cache/angular-lynx-css/single.css', single],
     ['/app/node_modules/.cache/angular-lynx-css/gone.css', '/app/src/gone.ts'],
@@ -484,7 +554,7 @@ describe('locateFindings', () => {
         'export class Quoted {}',
       ].join('\n'),
     );
-    const stylesheets = new Map([
+    const stylesheets = componentsOf([
       ['/app/node_modules/.cache/angular-lynx-css/bracketed.css', bracketed],
     ]);
     const from = (finding: Omit<CssFinding, 'file'>): CssFinding => ({
@@ -524,6 +594,84 @@ describe('locateFindings', () => {
     ]);
   });
 
+  it('places a finding in a component’s inline styles at a declaration, not at text in a CSS string', () => {
+    const strings = write(
+      'src/app/strings.ts',
+      [
+        '@Component({',
+        '  styles: [`',
+        '    .label { content: "float: left"; }',
+        '    .card { float: right; }',
+        '  `],',
+        '})',
+        'export class Strings {}',
+      ].join('\n'),
+    );
+    const escaped = write(
+      'src/app/escaped.ts',
+      String.raw`@Component({
+  styles: ['.e::before { content: "\u{1F600}\u{e9}\u00e9\x41" }\n.e {\
+float: left }', ` +
+        '`\r\n.f {\r\n  widows: 2 }`' +
+        String.raw`],
+})
+export class Escaped {}`,
+    );
+    const octal = write(
+      'src/app/octal.ts',
+      '@Component({ styles: [\'.o::before { content: "\\012" } .o { float: left }\'] })',
+    );
+    const broken = write(
+      'src/app/broken.ts',
+      "@Component({ styles: ['.b { float: left'], styleUrl: './broken.css' })",
+    );
+    write('src/app/broken.css', '.b { float: left');
+    const cache = (name: string): string =>
+      `/app/node_modules/.cache/angular-lynx-css/${name}.css`;
+    expect(
+      locateFindings(
+        [
+          { property: 'float', reason: 'property', file: cache('strings') },
+          { property: 'float', reason: 'property', file: cache('escaped') },
+          { property: 'widows', reason: 'property', file: cache('escaped') },
+          { property: 'float', reason: 'property', file: cache('octal') },
+          { property: 'float', reason: 'property', file: cache('broken') },
+        ],
+        componentsOf([
+          [cache('strings'), strings],
+          [cache('escaped'), escaped],
+          [cache('octal'), octal],
+          [cache('broken'), broken],
+        ]),
+      ),
+    ).toEqual([
+      {
+        property: 'float',
+        reason: 'property',
+        file: strings,
+        start: { line: 4, column: 13 },
+      },
+      // Past escapes and a line continuation in a string, and a template's
+      // line breaks, which may be CRLF.
+      {
+        property: 'float',
+        reason: 'property',
+        file: escaped,
+        start: { line: 3, column: 1 },
+      },
+      {
+        property: 'widows',
+        reason: 'property',
+        file: escaped,
+        start: { line: 5, column: 3 },
+      },
+      // An escape this can't follow, or CSS PostCSS can't parse: the
+      // component, without a line.
+      { property: 'float', reason: 'property', file: octal },
+      { property: 'float', reason: 'property', file: broken },
+    ]);
+  });
+
   it('places each of a file’s repeated declarations at a line of its own', () => {
     const repeated = write(
       'src/app/repeated.ts',
@@ -538,7 +686,7 @@ describe('locateFindings', () => {
       ].join('\n'),
     );
     const scss = write('src/repeated.scss', '.a {\n  float: left;\n}\n');
-    const stylesheets = new Map([
+    const stylesheets = componentsOf([
       ['/app/node_modules/.cache/angular-lynx-css/repeated.0.css', repeated],
       ['/app/node_modules/.cache/angular-lynx-css/repeated.1.css', repeated],
     ]);
@@ -572,8 +720,11 @@ describe('locateFindings', () => {
     ]);
   });
 
-  it('looks for the place in a preprocessor’s file, and keeps a finding that has one', () => {
-    const scss = write('src/a.scss', '$x: 1;\n.a {\n  float: left;\n}');
+  it('looks for the place in a preprocessor’s file, outside its comments, and keeps a finding that has one', () => {
+    const scss = write(
+      'src/a.scss',
+      '/* float: left; */ $x: 1;\n.a {\n  float: left;\n  position: static;\n}',
+    );
     const placed: CssFinding = {
       property: 'float',
       reason: 'property',
@@ -584,6 +735,12 @@ describe('locateFindings', () => {
       locateFindings(
         [
           { property: 'float', reason: 'property', file: scss },
+          {
+            property: 'position',
+            reason: 'keyword',
+            value: 'static',
+            file: scss,
+          },
           { property: 'float', reason: 'property', file: '/app/src/gone.scss' },
           placed,
         ],
@@ -595,6 +752,13 @@ describe('locateFindings', () => {
         reason: 'property',
         file: scss,
         start: { line: 3, column: 3 },
+      },
+      {
+        property: 'position',
+        reason: 'keyword',
+        value: 'static',
+        file: scss,
+        start: { line: 4, column: 3 },
       },
       { property: 'float', reason: 'property', file: '/app/src/gone.scss' },
       placed,
@@ -928,6 +1092,10 @@ describe('CssChecksPlugin', () => {
       ],
     });
     expect(warnings).toHaveLength(1);
+    // Collected twice, the file would set it 2 times.
+    expect(warnings[0]?.message).toBe(
+      "float isn't a property Lynx has, so the native bundle leaves it out and it does nothing on the phone. Lay the elements out with flex instead.",
+    );
   });
 
   it("fails the build with 'error'", () => {

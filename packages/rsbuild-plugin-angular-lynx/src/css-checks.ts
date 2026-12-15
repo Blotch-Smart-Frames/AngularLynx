@@ -89,10 +89,11 @@ const COMPONENT_STYLESHEET = /[\\/]\.cache[\\/]angular-lynx-css[\\/]/;
 const TAILWIND_STYLESHEET = /[\\/]node_modules[\\/]tailwindcss[\\/]/;
 
 /**
- * The line Tailwind 3 gives the rules it generates (`@tailwind utilities`),
- * and Tailwind 4 its utilities, in its own utilities.css.
+ * The directive whose place Tailwind 3 gives the rules it generates
+ * (`@tailwind utilities`), and Tailwind 4 its utilities, in its own
+ * utilities.css.
  */
-const TAILWIND_DIRECTIVE = /^\s*@tailwind\b/;
+const TAILWIND_DIRECTIVE = /^@tailwind\b/;
 
 /** A place in a file: its line and column, each from 1. */
 export type Position = { readonly line: number; readonly column: number };
@@ -173,7 +174,24 @@ type WrittenDeclaration = {
   /** The value, in lower case, without `!important`. */
   readonly value: string;
   readonly start: Position;
+  /** The offset it starts at in the text PostCSS parsed. */
+  readonly offset: number;
 };
+
+/**
+ * Whether a declaration sets what a finding is about: its property, with its
+ * keyword for a `'keyword'`.
+ *
+ * @param declaration - The declaration.
+ * @param finding - The finding.
+ * @returns Whether it does.
+ */
+const declares = (
+  { property, value }: WrittenDeclaration,
+  finding: Pick<CssFinding, 'property' | 'value'>,
+): boolean =>
+  property === finding.property &&
+  (finding.value === undefined || value === finding.value);
 
 /**
  * The declarations a stylesheet holds, so that text inside a string or a
@@ -192,11 +210,12 @@ const declarationsIn = (text: string): WrittenDeclaration[] => {
   const declarations: WrittenDeclaration[] = [];
   root.walkDecls(({ prop, value, source }) => {
     // PostCSS gives each declaration it parses the place it starts at.
-    const { line, column } = source!.start!;
+    const { line, column, offset } = source!.start!;
     declarations.push({
       property: prop.toLowerCase(),
       value: value.trim().toLowerCase(),
       start: { line, column },
+      offset,
     });
   });
   return declarations;
@@ -258,8 +277,11 @@ const whereWritten = (
   const file = input.file ?? stylesheet;
   if (
     TAILWIND_STYLESHEET.test(file) ||
-    // PostCSS's start is a line of the text it parsed.
-    TAILWIND_DIRECTIVE.test(linesOf(input)[start.line - 1]!)
+    // PostCSS's start is a place in the text it parsed: the directive's,
+    // not a rule written after it on its line.
+    TAILWIND_DIRECTIVE.test(
+      linesOf(input)[start.line - 1]!.slice(start.column - 1),
+    )
   ) {
     return undefined;
   }
@@ -270,32 +292,47 @@ const whereWritten = (
       start: { line: origin.line, column: origin.column },
     };
   }
-  // A preprocessor's output, without a map back to its source, or a
-  // component's styles as Angular compiled them: their lines aren't the
-  // author's, and they're looked for when the problem is reported.
-  if (!/\.css$/i.test(file) || COMPONENT_STYLESHEET.test(file)) {
-    return { file };
-  }
+  // A preprocessor's output, without a map back to its source: its lines
+  // aren't the author's, and they're looked for when the problem is
+  // reported.
+  if (!/\.css$/i.test(file)) return { file };
+  /**
+   * Where a declaration the author wrote is: at its place, except in a
+   * component's styles as Angular compiled them, whose lines aren't the
+   * author's either, so it's looked for in the component when the problem
+   * is reported.
+   *
+   * @param place - The file.
+   * @param where - The place in it.
+   * @returns The file and, outside a component's styles, the place.
+   */
+  const at = (
+    place: string,
+    where: Position,
+  ): { file: string; start?: Position } =>
+    COMPONENT_STYLESHEET.test(place)
+      ? { file: place }
+      : { file: place, start: where };
   if (textOf(file) === input.css) {
     placed.add(`${file}:${start.line}:${start.column}`);
-    return { file, start: { line: start.line, column: start.column } };
+    return at(file, { line: start.line, column: start.column });
   }
   // Text the file doesn't hold: Tailwind 4 in a production build minifies
   // what it compiled with Lightning CSS and parses that again, so every
-  // declaration, its utilities' included, claims the stylesheet. It's the
-  // app's only if a file the stylesheet was made from declares it at a
-  // place no other declaration was placed at.
+  // declaration, its utilities' included, claims the stylesheet, a
+  // component's as much as a global one. It's the app's only if a file the
+  // stylesheet was made from declares it at a place no other declaration
+  // was placed at.
   for (const candidate of written) {
     const declared = declarationsOf(candidate).find(
-      ({ property, value, start: { line, column } }) =>
-        property === finding.property &&
-        (finding.value === undefined || value === finding.value) &&
-        !placed.has(`${candidate}:${line}:${column}`),
+      (other) =>
+        declares(other, finding) &&
+        !placed.has(`${candidate}:${other.start.line}:${other.start.column}`),
     );
     if (declared) {
       const { line, column } = declared.start;
       placed.add(`${candidate}:${line}:${column}`);
-      return { file: candidate, start: declared.start };
+      return at(candidate, declared.start);
     }
   }
   return undefined;
@@ -415,6 +452,17 @@ const escapeRegExp = (text: string): string =>
 const blank = (text: string): string => text.replaceAll(/[^\n]/g, ' ');
 
 /**
+ * The offset each line of a text starts at, in order.
+ *
+ * @param text - The text.
+ * @returns The offsets.
+ */
+const lineStartsOf = (text: string): number[] => [
+  0,
+  ...[...text.matchAll(/\n/g)].map(({ index }) => index + 1),
+];
+
+/**
  * A file's text, ready to look for declarations in: its `/* … *\/` comments
  * blanked out, and where each line starts.
  */
@@ -427,12 +475,12 @@ type SearchedText = {
 /**
  * Makes text ready to look for declarations in, once for all of them.
  *
- * @param text - A stylesheet, or a file with its non-CSS text blanked.
+ * @param text - A preprocessor's stylesheet.
  * @returns The text, searched.
  */
 const searched = (text: string): SearchedText => ({
   text: text.replaceAll(/\/\*[\s\S]*?\*\//g, (comment) => blank(comment)),
-  lineStarts: [0, ...[...text.matchAll(/\n/g)].map(({ index }) => index + 1)],
+  lineStarts: lineStartsOf(text),
 });
 
 /**
@@ -500,24 +548,122 @@ const read = (file: string): string | undefined => {
   }
 };
 
+/** A file a finding may have been written in. */
+type StyleSource = {
+  readonly file: string;
+  /** Each place it declares what a finding sets, in order. */
+  readonly places: (
+    finding: Pick<CssFinding, 'property' | 'value'>,
+  ) => readonly Position[];
+};
+
 /**
- * The places a component's styles are written, with their text: its own
- * file, with all but the strings of its `styles` blanked out, then each
- * stylesheet its `styleUrl` or `styleUrls` names. A library's compiled
- * component holds its styles inline. The strings are read from the file's
- * syntax tree, so a `]` in a selector such as `.card[data-active]` doesn't
- * end them.
+ * A source whose declarations PostCSS parsed.
+ *
+ * @param file - The file.
+ * @param declarations - Its declarations, at their places in it.
+ * @returns The source.
+ */
+const parsedSource = (
+  file: string,
+  declarations: readonly WrittenDeclaration[],
+): StyleSource => ({
+  file,
+  places: (finding) =>
+    declarations
+      .filter((declaration) => declares(declaration, finding))
+      .map(({ start }) => start),
+});
+
+/**
+ * A stylesheet as a source: its declarations, for CSS, and for a
+ * preprocessor's syntax, which PostCSS may not parse, the places its text
+ * declares each, outside comments.
+ *
+ * @param file - The stylesheet.
+ * @param text - Its text.
+ * @returns The source.
+ */
+const stylesheetSource = (file: string, text: string): StyleSource => {
+  if (/\.css$/i.test(file)) return parsedSource(file, declarationsIn(text));
+  const searchedText = searched(text);
+  const placesOf = memoize((pattern: string) =>
+    placesMatching(searchedText, pattern),
+  );
+  return { file, places: (finding) => placesOf(declarationPattern(finding)) };
+};
+
+/**
+ * A piece of a string literal's source: an escape, or a character, with a
+ * template's CRLF one piece, as the literal's value has one line feed for it.
+ * The first group is a `\u{…}` escape's code point, and the second a line
+ * continuation, which stands for nothing in the value.
+ */
+const LITERAL_PIECE =
+  /\\(?:u\{([\da-f]+)\}|u[\da-f]{4}|x[\da-f]{2}|(\r\n|[\n\r\u2028\u2029])|[\s\S])|\r\n|[\s\S]/gi;
+
+/**
+ * The offset in a string literal's source of each UTF-16 unit of its value.
+ *
+ * @param raw - The source between its quotes or backticks.
+ * @returns One offset per unit of the value, if the escapes are ones this
+ *   follows.
+ */
+const sourceOffsets = (raw: string): number[] =>
+  [...raw.matchAll(LITERAL_PIECE)].flatMap(
+    ({ index, 1: codePoint, 2: continuation }) => {
+      if (continuation !== undefined) return [];
+      // A code point past U+FFFF is two units.
+      const units =
+        codePoint !== undefined && Number.parseInt(codePoint, 16) > 0xffff
+          ? 2
+          : 1;
+      return Array.from({ length: units }, () => index);
+    },
+  );
+
+/**
+ * The declarations of an inline `styles` string, parsed as CSS, at their
+ * places in the component's file.
+ *
+ * @param tree - The component's syntax tree.
+ * @param literal - The string.
+ * @param lineStarts - Where each of the file's lines starts.
+ * @returns The declarations, or none when an escape in the string is one
+ *   this doesn't follow, such as an octal one, or PostCSS can't parse it:
+ *   no place rather than a wrong one.
+ */
+const inlineDeclarations = (
+  tree: ts.SourceFile,
+  literal: ts.StringLiteralLike,
+  lineStarts: readonly number[],
+): WrittenDeclaration[] => {
+  const start = literal.getStart(tree) + 1;
+  const offsets = sourceOffsets(tree.text.slice(start, literal.end - 1));
+  if (offsets.length !== literal.text.length) return [];
+  return declarationsIn(literal.text).map((declaration) => ({
+    ...declaration,
+    start: positionAt(lineStarts, start + offsets[declaration.offset]!),
+  }));
+};
+
+/**
+ * The places a component's styles are written: its own file, with the
+ * declarations of its `styles` strings, then each stylesheet its `styleUrl`
+ * or `styleUrls` names. A library's compiled component holds its styles
+ * inline. The strings are read from the file's syntax tree, and parsed as
+ * CSS, so neither a `]` in a selector such as `.card[data-active]` nor text
+ * in a CSS string is taken for what they aren't.
  *
  * @param component - The component's file.
- * @returns Each place and its text, in that order.
+ * @returns Each place, in that order.
  */
-const componentStyleSources = (
-  component: string,
-): Array<{ file: string; text: SearchedText }> => {
+const componentStyleSources = (component: string): StyleSource[] => {
   const source = read(component);
   if (source === undefined) return [];
   const tree = ts.createSourceFile(component, source, ts.ScriptTarget.Latest);
-  const inline: ts.StringLiteralLike[] = [];
+  const lineStarts = lineStartsOf(source);
+  const inline: WrittenDeclaration[] = [];
   const urls: string[] = [];
   const visit = (node: ts.Node): void => {
     if (
@@ -530,7 +676,13 @@ const componentStyleSources = (
           ? [...initializer.elements]
           : [initializer]
       ).filter(ts.isStringLiteralLike);
-      if (node.name.text === 'styles') inline.push(...strings);
+      if (node.name.text === 'styles') {
+        inline.push(
+          ...strings.flatMap((string) =>
+            inlineDeclarations(tree, string, lineStarts),
+          ),
+        );
+      }
       if (/^styleUrls?$/.test(node.name.text)) {
         urls.push(...strings.map(({ text }) => text));
       }
@@ -538,19 +690,12 @@ const componentStyleSources = (
     ts.forEachChild(node, visit);
   };
   visit(tree);
-  let text = '';
-  let end = 0;
-  for (const string of inline) {
-    const start = string.getStart(tree);
-    text += blank(source.slice(end, start)) + source.slice(start, string.end);
-    end = string.end;
-  }
-  const sources = [{ file: component, text: searched(text) }];
+  const sources = [parsedSource(component, inline)];
   for (const url of urls) {
     const file = path.resolve(path.dirname(component), url);
     const stylesheet = read(file);
     if (stylesheet !== undefined) {
-      sources.push({ file, text: searched(stylesheet) });
+      sources.push(stylesheetSource(file, stylesheet));
     }
   }
   return sources;
@@ -574,10 +719,8 @@ export const locateFindings = (
   components: ReadonlyMap<string, string>,
 ): CssFinding[] => {
   const sourcesOf = memoize(componentStyleSources);
-  const textOf = memoize((file: string) => searched(read(file) ?? ''));
-  // Each text's places for each property, or property and keyword.
-  const placesIn = memoize((text: SearchedText) =>
-    memoize((pattern: string) => placesMatching(text, pattern)),
+  const stylesheetOf = memoize((file: string) =>
+    stylesheetSource(file, read(file) ?? ''),
   );
   // The places (owner, file, line and column) a finding has taken.
   const taken = new Set<string>();
@@ -587,10 +730,9 @@ export const locateFindings = (
     const owner = component ?? finding.file;
     const sources = component
       ? sourcesOf(component)
-      : [{ file: finding.file, text: textOf(finding.file) }];
-    const pattern = declarationPattern(finding);
-    const candidates = sources.flatMap(({ file, text }) =>
-      placesIn(text)(pattern).map((start) => ({
+      : [stylesheetOf(finding.file)];
+    const candidates = sources.flatMap(({ file, places }) =>
+      places(finding).map((start) => ({
         file,
         start,
         place: JSON.stringify([owner, file, start.line, start.column]),

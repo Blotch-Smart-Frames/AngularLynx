@@ -5893,11 +5893,13 @@ export class LynxElement implements BaseLynxElement {
     if (newChild.#webText) newChild.#inheritAgain();
     newChild.#ancestorsChanged();
     // And whether a `display` rule that requires an ancestor lays it, or an
-    // element below it, out as `none` on iOS, where it was placed before
-    // (see #readDisplayRules). A new element's first place is read with
-    // its classes.
+    // element below it, out as `none` on iOS, where it was placed before,
+    // or read out of the tree in an earlier cycle, as a component
+    // `createComponent()` makes and an app places later is (see
+    // #readDisplayRules). One made in this cycle is read at its end, in
+    // its place by then, with its classes.
     if (
-      prev !== undefined &&
+      (prev !== undefined || !newChild.#unflushed()) &&
       !__WEB__ &&
       displayAncestorRulesRead() &&
       isIOS()
@@ -6001,9 +6003,23 @@ export class LynxElement implements BaseLynxElement {
     }
     // The list puts its native element in the native list when native asks
     // for it (see create-list-element.ts), not through #adoptChild.
-    if (child.#unplaced()) child.#jsParent = null;
+    const firstPlace = child.#unplaced();
+    if (firstPlace) child.#jsParent = null;
     if (child.#webText || child.#passesTextStyles) this.#passTextStyles();
     child.#ancestorsChanged();
+    // And the `display` rules that require an ancestor, on iOS, read again
+    // with the list as its ancestor, as #adoptChild reads them. An item
+    // made in this cycle is read at its end, in the list by then.
+    if (
+      (!firstPlace || !child.#unflushed()) &&
+      !__WEB__ &&
+      displayAncestorRulesRead() &&
+      isIOS()
+    ) {
+      LynxElement.#pendingDisplay.add(child);
+      child.#ancestorMayHide();
+      requestSettleFlush();
+    }
     if (child.#passedSizeSeen !== undefined) child.#outerSizeChanged();
     // And a <q> in it takes the list's language (see #setQuoteDepth).
     if (child.#quoteMarks || child.#holdsQuote) {

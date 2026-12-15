@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ElementRef } from '../types/lynx';
 import { setInsideChangeDetection } from '../lynx-render-lifecycle';
 import { LynxElement } from './lynx-element';
+import { LynxListElement } from './lynx-list-element';
 import { IMPORTANT_RANK, resetStyleIndex } from './text-flow';
 
 type FakeEl = {
@@ -389,6 +390,103 @@ describe('display: none on iOS', () => {
       open.appendChild(menu);
       endCycle();
       expect([menu, item].map(written)).toEqual([['set '], ['set ']]);
+    });
+
+    it('reads a subtree read while detached again when it is first placed', () => {
+      // Made and read in one cycle, as `createComponent()` makes a
+      // component, and placed in a later one.
+      const open = view();
+      open.setAttribute('class', 'open');
+      const box = view();
+      box.markNew();
+      const menu = view();
+      menu.markNew();
+      box.appendChild(menu);
+      menu.setAttribute('class', 'menu');
+      LynxElement.commitPendingClasses();
+      endCycle();
+      expect(written(menu)).toEqual(['set visibility: hidden']);
+
+      open.appendChild(box);
+      endCycle();
+      expect(written(menu)).toEqual(['set ']);
+    });
+
+    it('reads a subtree made and placed in one cycle once, in its place', () => {
+      const open = view();
+      open.setAttribute('class', 'open');
+      endCycle();
+      const box = view();
+      box.markNew();
+      const menu = view();
+      menu.markNew();
+      menu.setAttribute('class', 'menu');
+      box.appendChild(menu);
+      open.appendChild(box);
+      endCycle();
+
+      expect(written(menu)).toEqual([]);
+    });
+
+    it('reads a rule that requires an ancestor again when a list takes the element', () => {
+      const open = view();
+      open.setAttribute('class', 'open');
+      const list = new LynxListElement(makeEl() as unknown as ElementRef);
+      list.tagName = 'list';
+      open.appendChild(list);
+      const closed = view();
+      const item = view();
+      const menu = view();
+      closed.appendChild(item);
+      item.appendChild(menu);
+      menu.setAttribute('class', 'menu');
+      endCycle();
+      expect(written(menu)).toEqual(['set visibility: hidden']);
+
+      // Moved into the list with no removal, as a DomPortal moves one.
+      list.appendChild(item);
+      endCycle();
+      expect(written(menu)).toEqual(['set ']);
+    });
+
+    it('reads an item read while detached again when a list first takes it', () => {
+      const open = view();
+      open.setAttribute('class', 'open');
+      const list = new LynxListElement(makeEl() as unknown as ElementRef);
+      list.tagName = 'list';
+      open.appendChild(list);
+      const item = view();
+      item.markNew();
+      const menu = view();
+      menu.markNew();
+      item.appendChild(menu);
+      menu.setAttribute('class', 'menu');
+      LynxElement.commitPendingClasses();
+      endCycle();
+      expect(written(menu)).toEqual(['set visibility: hidden']);
+
+      list.appendChild(item);
+      endCycle();
+      expect(written(menu)).toEqual(['set ']);
+    });
+
+    it('reads an item made and taken by a list in one cycle once, in the list', () => {
+      const open = view();
+      open.setAttribute('class', 'open');
+      const list = new LynxListElement(makeEl() as unknown as ElementRef);
+      list.tagName = 'list';
+      open.appendChild(list);
+      endCycle();
+      const item = view();
+      item.markNew();
+      const menu = view();
+      menu.markNew();
+      menu.setAttribute('class', 'menu');
+      item.appendChild(menu);
+      list.appendChild(item);
+      endCycle();
+
+      expect(written(menu)).toEqual([]);
     });
 
     it("adds nothing where the app's rule may set the visibility", () => {

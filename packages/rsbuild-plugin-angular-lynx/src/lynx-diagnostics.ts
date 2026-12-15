@@ -37,45 +37,6 @@ const HTML_ELEMENT_SUGGESTIONS: Record<string, string | null> = {
 };
 
 /**
- * CSS properties that are not supported in Lynx, with helpful alternatives.
- * Only includes properties that web developers commonly use.
- */
-const UNSUPPORTED_CSS: Record<string, string> = {
-  float: 'use flex layout',
-  clear: 'use flex layout',
-  'text-transform': 'not supported in Lynx',
-  outline: 'use border instead',
-  'outline-width': 'use border instead',
-  'outline-style': 'use border instead',
-  'outline-color': 'use border instead',
-  'outline-offset': 'use border instead',
-  'list-style': 'not supported',
-  'list-style-type': 'not supported',
-  'list-style-position': 'not supported',
-  'list-style-image': 'not supported',
-  'table-layout': 'use flex/grid layout',
-  'border-collapse': 'use flex/grid layout',
-  'border-spacing': 'use flex/grid layout',
-  'word-spacing': 'not supported',
-  resize: 'not supported',
-  content: '::before/::after not supported',
-  'scroll-behavior': 'not supported',
-  'object-fit': 'not supported for images',
-  'object-position': 'not supported for images',
-  'user-select': 'not supported',
-  'will-change': 'not supported',
-  'backdrop-filter': 'use filter instead',
-  'text-justify': 'not supported',
-  'counter-reset': 'CSS counters not supported',
-  'counter-increment': 'CSS counters not supported',
-  'writing-mode': 'use direction property',
-  'text-orientation': 'not supported',
-  'column-count': 'multi-column layout not supported',
-  'column-width': 'multi-column layout not supported',
-  'column-rule': 'multi-column layout not supported',
-};
-
-/**
  * Extracts all element tag names from Angular AOT-compiled JS.
  *
  * Handles three patterns:
@@ -112,7 +73,6 @@ const collectElementTags = (code: string): Set<string> => {
 export type LynxDiagnosticCategory =
   | 'html-element'
   | 'structural'
-  | 'css'
   // A text capped with text-maxline without an ellipsis (capped-text.ts).
   | 'text'
   // An @for in a <list recycle> that isn't recycled (list-recycle-template.ts).
@@ -252,89 +212,6 @@ export const scanCompiledOutputForStructuralIssues = (
   return diagnostics;
 };
 
-/**
- * Scans component source files for CSS properties not supported in Lynx.
- *
- * Extracts inline styles from @Component decorators and resolves external
- * styleUrls, then checks each property declaration against the unsupported list.
- */
-export const scanSourcesForUnsupportedCss = (
-  fileNames: readonly string[],
-): LynxDiagnostic[] => {
-  const diagnostics: LynxDiagnostic[] = [];
-
-  for (const filePath of fileNames) {
-    if (filePath.includes('node_modules')) continue;
-
-    let source: string;
-    try {
-      source = fs.readFileSync(filePath, 'utf-8');
-    } catch {
-      continue;
-    }
-
-    if (!source.includes('@Component')) continue;
-
-    // Collect all CSS from this component (inline styles + external styleUrls)
-    const cssChunks: string[] = [];
-
-    // Extract inline styles: `styles: [\`...\`]`
-    const stylesBlockMatch = source.match(/styles\s*:\s*\[([\s\S]*?)\]/);
-    if (stylesBlockMatch) {
-      for (const m of stylesBlockMatch[1].matchAll(/`([\s\S]*?)`/g)) {
-        cssChunks.push(m[1]);
-      }
-      // Also try quoted strings if no backtick styles found
-      if (cssChunks.length === 0) {
-        for (const m of stylesBlockMatch[1].matchAll(/(['"])([\s\S]*?)\1/g)) {
-          cssChunks.push(m[2]);
-        }
-      }
-    }
-
-    // Resolve external styleUrls
-    const styleUrlsMatch = source.match(/styleUrls?\s*:\s*\[([\s\S]*?)\]/);
-    if (styleUrlsMatch) {
-      for (const m of styleUrlsMatch[1].matchAll(/['"]([^'"]+)['"]/g)) {
-        const stylePath = path.resolve(path.dirname(filePath), m[1]);
-        try {
-          cssChunks.push(fs.readFileSync(stylePath, 'utf-8'));
-        } catch {
-          // External stylesheet may not exist yet
-        }
-      }
-    }
-
-    // Scan for unsupported CSS properties
-    const seen = new Set<string>();
-    const fileName = path.relative(process.cwd(), filePath);
-
-    for (const css of cssChunks) {
-      // Strip CSS comments before scanning
-      const withoutComments = css
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .replace(/\/\/.*/g, '');
-
-      // Match CSS property declarations
-      const propertyPattern = /(?:^|[{;])\s*([a-z-]+)\s*:/gm;
-      let match: RegExpExecArray | null;
-      while ((match = propertyPattern.exec(withoutComments)) !== null) {
-        const property = match[1];
-        if (UNSUPPORTED_CSS[property] && !seen.has(property)) {
-          seen.add(property);
-          diagnostics.push({
-            file: filePath,
-            message: `${fileName}: '${property}' — ${UNSUPPORTED_CSS[property]}.`,
-            category: 'css',
-          });
-        }
-      }
-    }
-  }
-
-  return diagnostics;
-};
-
 /** A stylesheet's file, as the bundle names it. */
 const STYLESHEET = /\.(?:css|scss|sass|less)$/;
 
@@ -412,7 +289,6 @@ export const reportLynxDiagnostics = (diagnostics: LynxDiagnostic[]): void => {
   const structuralWarnings = diagnostics.filter(
     (d) => d.category === 'structural',
   );
-  const cssWarnings = diagnostics.filter((d) => d.category === 'css');
   const textWarnings = diagnostics.filter((d) => d.category === 'text');
   const listWarnings = diagnostics.filter((d) => d.category === 'list');
 
@@ -426,13 +302,6 @@ export const reportLynxDiagnostics = (diagnostics: LynxDiagnostic[]): void => {
   if (structuralWarnings.length > 0) {
     console.warn('[Lynx] Structural issues:');
     for (const w of structuralWarnings) {
-      console.warn(`  ${w.message}`);
-    }
-  }
-
-  if (cssWarnings.length > 0) {
-    console.warn('[Lynx] Unsupported CSS properties:');
-    for (const w of cssWarnings) {
       console.warn(`  ${w.message}`);
     }
   }

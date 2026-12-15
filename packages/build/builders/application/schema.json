@@ -60,6 +60,12 @@
       "default": "warning",
       "description": "How the build reports code, the app's or a package's, that needs an Intl API Lynx lacks and intl doesn't list: new Intl.PluralRules() and the other Intl constructors, which throw on the device, and toLocaleDateString(), toLocaleTimeString(), toLocaleString() and localeCompare() given a locale or options Lynx ignores. warning prints the API, the files and the fix and the build passes; error fails the build; off leaves them out. Code behind a feature check (typeof Intl) isn't reported."
     },
+    "cssChecks": {
+      "type": "string",
+      "enum": ["warning", "error", "off"],
+      "default": "warning",
+      "description": "How the build reports CSS, the app's or a package's, that Lynx leaves out of the native bundle, so it does nothing on the device: a property Lynx doesn't have, such as float, or a keyword its property doesn't take, such as position: static. warning prints each at the file and line it was written at, with how often the file does it and the fix, and the build passes; error fails the build; off leaves them out. Tailwind's own Preflight and utilities aren't reported."
+    },
     "multiTouch": {
       "type": "boolean",
       "default": false,
@@ -86,7 +92,7 @@
       "type": "string",
       "enum": ["warning", "error", "off"],
       "default": "warning",
-      "description": "How the build reports JavaScript, the app's or a package's, that builds but that Lynx's engine can't run on the device: a Unicode property escape (\\p{L}) in a pattern given to RegExp as a string, which throws a SyntaxError there and, on the main thread as the app starts, leaves the screen blank. A regex literal works, as the build spells it out. warning prints the file, the threads and the fix and the build passes; error fails the build; off leaves them out. A module that exports such a string as a const of its own is reported as one that may reach RegExp. A string inside an object or array, or a pattern built from data at run time, can't be seen and isn't reported."
+      "description": "How the build reports JavaScript, the app's or a package's, that builds but that Lynx's engine can't run on the device: a Unicode property escape (\\p{L}) in a pattern given to RegExp as a string, which throws a SyntaxError there and, on the main thread as the app starts, leaves the screen blank. A regex literal works, as the build spells it out. warning prints the file, the threads and the fix and the build passes; error fails the build; off leaves them out. A module that exports such a string as a const of its own is reported as one that may reach RegExp. A pattern built inside a function is a warning even with error, as it throws only when the function runs, unless the module runs that function as it loads (calls it, or creates its class). A string inside an object or array, one passed to a function as an argument, or a pattern built from data at run time, can't be seen and isn't reported."
     },
     "browser": {
       "type": "string",

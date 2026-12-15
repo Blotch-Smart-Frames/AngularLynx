@@ -8,7 +8,6 @@ import {
   reportLynxDiagnostics,
   scanCompiledOutputForHtmlElements,
   scanCompiledOutputForStructuralIssues,
-  scanSourcesForUnsupportedCss,
   scanSourcesForUnsupportedPatterns,
 } from './lynx-diagnostics';
 
@@ -365,180 +364,6 @@ describe('scanSourcesForUnsupportedPatterns', () => {
   });
 });
 
-describe('scanSourcesForUnsupportedCss', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it('detects unsupported CSS properties in inline styles', () => {
-    vi.spyOn(fs, 'readFileSync').mockReturnValue(`
-      import { Component } from '@angular/core';
-      @Component({
-        template: '<view></view>',
-        styles: [\`
-          .container { float: left; text-transform: uppercase; }
-        \`],
-      })
-      export class Example {}
-    `);
-
-    const result = scanSourcesForUnsupportedCss(['/src/app/my.ts']);
-
-    expect(result).toHaveLength(2);
-    expect(result[0]!.message).toContain("'float'");
-    expect(result[0]!.message).toContain('flex layout');
-    expect(result[0]!.category).toBe('css');
-    expect(result[1]!.message).toContain("'text-transform'");
-  });
-
-  it('does not warn for supported CSS properties', () => {
-    vi.spyOn(fs, 'readFileSync').mockReturnValue(`
-      import { Component } from '@angular/core';
-      @Component({
-        template: '<view></view>',
-        styles: [\`
-          .container {
-            display: flex;
-            background-color: red;
-            border-radius: 4px;
-            padding: 16px;
-          }
-        \`],
-      })
-      export class Example {}
-    `);
-
-    const result = scanSourcesForUnsupportedCss(['/src/app/my.ts']);
-    expect(result).toHaveLength(0);
-  });
-
-  it('deduplicates CSS property warnings per file', () => {
-    vi.spyOn(fs, 'readFileSync').mockReturnValue(`
-      import { Component } from '@angular/core';
-      @Component({
-        template: '<view></view>',
-        styles: [\`
-          .a { float: left; }
-          .b { float: right; }
-        \`],
-      })
-      export class Example {}
-    `);
-
-    const result = scanSourcesForUnsupportedCss(['/src/app/my.ts']);
-    expect(result).toHaveLength(1);
-  });
-
-  it('ignores CSS properties inside comments', () => {
-    vi.spyOn(fs, 'readFileSync').mockReturnValue(`
-      import { Component } from '@angular/core';
-      @Component({
-        template: '<view></view>',
-        styles: [\`
-          /* float: left; */
-          .container { display: flex; }
-        \`],
-      })
-      export class Example {}
-    `);
-
-    const result = scanSourcesForUnsupportedCss(['/src/app/my.ts']);
-    expect(result).toHaveLength(0);
-  });
-
-  it('skips files without @Component', () => {
-    vi.spyOn(fs, 'readFileSync').mockReturnValue(`
-      export class MyClass {
-        float = 'left';
-      }
-    `);
-
-    const result = scanSourcesForUnsupportedCss(['/src/app/my.service.ts']);
-    expect(result).toHaveLength(0);
-  });
-
-  it('handles unreadable component files gracefully', () => {
-    vi.spyOn(fs, 'readFileSync').mockImplementation(() => {
-      throw new Error('EACCES');
-    });
-
-    const result = scanSourcesForUnsupportedCss(['/src/app/missing.ts']);
-    expect(result).toHaveLength(0);
-  });
-
-  it('detects unsupported CSS in quoted (non-backtick) inline styles', () => {
-    // When the styles array uses quoted strings instead of backticks, the
-    // backtick pass finds nothing and the fallback quoted-string pass runs.
-    vi.spyOn(fs, 'readFileSync').mockReturnValue(`
-      import { Component } from '@angular/core';
-      @Component({
-        template: '<view></view>',
-        styles: ['.a { float: left; }'],
-      })
-      export class Example {}
-    `);
-
-    const result = scanSourcesForUnsupportedCss(['/src/app/my.ts']);
-
-    expect(result).toHaveLength(1);
-    expect(result[0]!.message).toContain("'float'");
-  });
-
-  it('resolves and scans external styleUrls for unsupported CSS', () => {
-    vi.spyOn(fs, 'readFileSync').mockImplementation(((p: any) => {
-      const file = String(p);
-      if (file.endsWith('.ts')) {
-        return `
-          import { Component } from '@angular/core';
-          @Component({
-            template: '<view></view>',
-            styleUrls: ['./my.css'],
-          })
-          export class Example {}
-        `;
-      }
-      // The resolved external stylesheet contains an unsupported property.
-      return '.x { outline: none; }';
-    }) as typeof fs.readFileSync);
-
-    const result = scanSourcesForUnsupportedCss(['/src/app/my.ts']);
-
-    expect(result).toHaveLength(1);
-    expect(result[0]!.message).toContain("'outline'");
-  });
-
-  it('ignores external styleUrls that cannot be read', () => {
-    vi.spyOn(fs, 'readFileSync').mockImplementation(((p: any) => {
-      const file = String(p);
-      if (file.endsWith('.ts')) {
-        return `
-          import { Component } from '@angular/core';
-          @Component({
-            template: '<view></view>',
-            styleUrls: ['./missing.css'],
-          })
-          export class Example {}
-        `;
-      }
-      throw new Error('ENOENT: external stylesheet not found');
-    }) as typeof fs.readFileSync);
-
-    const result = scanSourcesForUnsupportedCss(['/src/app/my.ts']);
-    expect(result).toHaveLength(0);
-  });
-
-  it('skips node_modules files', () => {
-    const readSpy = vi.spyOn(fs, 'readFileSync');
-
-    const result = scanSourcesForUnsupportedCss([
-      '/node_modules/@angular/material/button.ts',
-    ]);
-
-    expect(result).toHaveLength(0);
-    expect(readSpy).not.toHaveBeenCalled();
-  });
-});
-
 describe('reportLynxDiagnostics', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -588,20 +413,6 @@ describe('reportLynxDiagnostics', () => {
     ]);
 
     expect(warnSpy).toHaveBeenCalledWith('[Lynx] Structural issues:');
-  });
-
-  it('groups CSS warnings under a header', () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-    reportLynxDiagnostics([
-      {
-        file: '/src/app.ts',
-        message: "src/app.ts: 'float' — use flex layout.",
-        category: 'css',
-      },
-    ]);
-
-    expect(warnSpy).toHaveBeenCalledWith('[Lynx] Unsupported CSS properties:');
   });
 
   it('groups capped texts without an ellipsis under a header that says why', () => {

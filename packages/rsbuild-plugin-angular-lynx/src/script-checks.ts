@@ -54,7 +54,7 @@ export const resolveScriptChecks = (
  * @param option - The plugin's `scriptChecksAllow` option.
  * @param buildOptions - The Angular CLI's build options, under `ng build` or
  *   `ng serve`.
- * @returns The entries, as given.
+ * @returns A copy of the entries.
  * @throws When the value isn't an array of non-empty strings.
  */
 export const resolveScriptChecksAllow = (
@@ -65,12 +65,14 @@ export const resolveScriptChecksAllow = (
   const fromBuild = buildOptions?.['scriptChecksAllow'];
   const value: unknown =
     option !== undefined ? option : fromBuild !== undefined ? fromBuild : [];
+  // Each index, as the matcher reads them: not the array's own iterator,
+  // which a JavaScript config could replace, and a hole as undefined, which
+  // every() would skip.
+  const entries = Array.isArray(value)
+    ? Array.from({ length: value.length }, (_, index): unknown => value[index])
+    : undefined;
   if (
-    !Array.isArray(value) ||
-    // Array.from reads a hole as undefined, which every() would skip.
-    !Array.from(value).every(
-      (entry) => typeof entry === 'string' && entry.trim() !== '',
-    )
+    !entries?.every((entry) => typeof entry === 'string' && entry.trim() !== '')
   ) {
     // angular.json's schema checks the type, but not that an entry has
     // text, and a plain rspeedy app's lynx.config.ts may be JavaScript.
@@ -78,7 +80,8 @@ export const resolveScriptChecksAllow = (
       `pluginAngularLynx(): scriptChecksAllow must be an array of module paths, such as ['zod/v4/core/regexes.js'], not ${JSON.stringify(value)}.`,
     );
   }
-  return value as readonly string[];
+  // A plain copy of what was checked.
+  return entries as readonly string[];
 };
 
 /**

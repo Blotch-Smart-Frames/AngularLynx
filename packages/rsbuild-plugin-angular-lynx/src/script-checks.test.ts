@@ -955,9 +955,12 @@ describe('resolveScriptChecksAllow', () => {
 
   it("takes angular.json's build option, and lets the plugin's own win", () => {
     const zod = ['zod/v4/core/regexes.js'];
-    expect(
-      resolveScriptChecksAllow(undefined, { scriptChecksAllow: zod }),
-    ).toEqual(zod);
+    const resolved = resolveScriptChecksAllow(undefined, {
+      scriptChecksAllow: zod,
+    });
+    // A copy of what it checked.
+    expect(resolved).toEqual(zod);
+    expect(resolved).not.toBe(zod);
     expect(resolveScriptChecksAllow([], { scriptChecksAllow: zod })).toEqual(
       [],
     );
@@ -972,6 +975,8 @@ describe('resolveScriptChecksAllow', () => {
       // A hole, alone or after a path.
       Object.assign([], { length: 1 }),
       Object.assign(['zod/v4/core/regexes.js'], { length: 2 }),
+      // An iterator of its own that hides an entry.
+      Object.assign([42], { *[Symbol.iterator]() {} }),
       {},
       null,
     ]) {

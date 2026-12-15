@@ -196,8 +196,10 @@ async findCar() {
 ```
 
 - **It asks only an app allowed `approximate`.** It asks for the location first if the person hasn't been asked, and resolves at once with the state when the app has the precise location already, or none.
-- **iOS** shows a prompt with your reason, and gives the precise location for now: until the app is no longer in use, when `state` goes back to `approximate`.
-- **Android 12 and later** ask to change to the precise location for good. A person who refused twice isn't asked again, and it resolves with `approximate`.
+- **iOS** shows a prompt with your reason, and gives the precise location for now. On an iPhone, positions went from about 6 km off to about 6 m.
+- **iOS takes it back soon after the app leaves the screen,** and when the app ends. On an iPhone it lasted through 9 seconds in the background, and was gone after 14. `state` reads `approximate` again as the app comes back, so ask again then.
+- **Android 12 and later** ask to change to the precise location, for good or only this time. "Only this time" lasts until the app is no longer in use, as on iOS.
+- **A person who refused twice on Android** isn't asked again, and it resolves with `approximate` at once.
 - **The web preview** reads the location as without it: a browser doesn't say how precise it is.
 
 The app can give a reason for each moment it asks, by a purpose of its choosing, and name it in `precise`:

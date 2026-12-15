@@ -837,13 +837,16 @@ export class LynxGeolocation {
    * With `precise`, it asks for the precise location when the person
    * allowed only `approximate`, after asking for the location if they
    * haven't been asked, and resolves with `precise` if they agree. iOS asks
-   * for it for now: until the app is no longer in use, when the state goes
-   * back to `approximate`. Its prompt shows the reason
+   * for it for now: it takes it back seconds after the app leaves the
+   * screen (an iPhone kept it 9 seconds in the background, not 14) or
+   * ends, and the state reads `approximate` as the app comes back. Its
+   * prompt shows the reason
    * angular.json's `permissions.preciseLocation` gives, the one for the
    * purpose `precise` names (`true` is its one reason), and it rejects with
    * `unavailable` for a purpose that has none, whatever the state. Android
-   * 12 and later ask to change to the precise location for good, until the
-   * person has refused twice. The web preview reads the location as
+   * 12 and later ask to change to the precise location, for good or only
+   * this time (until the app is no longer in use), until the person has
+   * refused twice. The web preview reads the location as
    * without it.
    *
    * {@link getCurrentPosition}, {@link watchPosition} and

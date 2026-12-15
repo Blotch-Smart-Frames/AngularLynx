@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ComponentStyleSize } from './utils/angular/budgets.js';
 
@@ -35,6 +36,19 @@ export const forgetComponentStyleSizes = (
  * extractComponentStyles() (component-styles.ts) then lifts it back out of the
  * compiled code as Lynx CSS. The callback only records each stylesheet's size,
  * for `anyComponentStyle` budgets.
+ *
+ * For a `styleUrl(s)` file it reads the file itself: Angular's compiler host
+ * hands over `''` for one (since @angular/build 22.2.4), as Angular's own
+ * builder bundles `stylesheetFile` rather than read `data`.
+ *
+ * Call `startCompile(changed, resources)` before each compile with the files
+ * that changed, or `undefined` for a full compile, and the template and
+ * stylesheet files each component reads. It drops the recorded sizes of the
+ * changed files and of the components that read one, or all of them:
+ * Angular compiles those components again with all their stylesheets, so a
+ * `styleUrl`, `styles` entry or template `<link rel="stylesheet">` a
+ * component no longer has, or a component left with none, stops counting
+ * against a budget, and a component nothing changed for keeps its sizes.
  */
 export const createTransformStylesheet = (params: {
   basePath: string;
@@ -50,10 +64,25 @@ export const createTransformStylesheet = (params: {
   stylesheetFile?: string,
   order?: number,
   className?: string,
-) => Promise<string>) => {
+) => Promise<string>) & {
+  readonly startCompile: (
+    changed: ReadonlySet<string> | undefined,
+    resources?: ReadonlyMap<string, readonly string[]>,
+  ) => void;
+} => {
   const { basePath, componentStyleSizes } = params;
 
-  return async (data, containingFile, stylesheetFile, order, className) => {
+  const transform = async (
+    inline: string,
+    containingFile: string,
+    stylesheetFile?: string,
+    order?: number,
+    className?: string,
+  ): Promise<string> => {
+    const data =
+      stylesheetFile === undefined
+        ? inline
+        : await readFile(stylesheetFile, 'utf8');
     const key = componentStyleSizeKey(
       containingFile,
       stylesheetFile ?? `__inline_${order}`,
@@ -73,4 +102,22 @@ export const createTransformStylesheet = (params: {
     }
     return data;
   };
+  return Object.assign(transform, {
+    startCompile: (
+      changed: ReadonlySet<string> | undefined,
+      resources: ReadonlyMap<string, readonly string[]> = new Map(),
+    ): void => {
+      if (!componentStyleSizes) return;
+      if (changed === undefined) {
+        componentStyleSizes.clear();
+        return;
+      }
+      const readers = [...resources]
+        .filter(([, files]) => files.some((file) => changed.has(file)))
+        .map(([component]) => component);
+      for (const file of [...changed, ...readers]) {
+        forgetComponentStyleSizes(componentStyleSizes, file);
+      }
+    },
+  });
 };

@@ -329,12 +329,18 @@ export const textInheritanceForLynx: PluginCreator<void> = () => ({
       const copies: Declaration[] = [];
       // The variables the rule sets itself.
       const explicit: Declaration[] = [];
-      // Its `font-family`, if it sets one: the last, which is the rule's and
-      // is as important as the rule's.
+      // Its `font-family`, if it sets one: the one that wins in the rule, the
+      // last `!important` one or else the last, so the override is as
+      // important as the family it has to win over in the web preview.
       let family: Declaration | undefined;
       rule.each((node) => {
         if (node.type !== 'decl') return;
-        if (node.prop.toLowerCase() === 'font-family') family = node;
+        if (
+          node.prop.toLowerCase() === 'font-family' &&
+          (!family?.important || node.important)
+        ) {
+          family = node;
+        }
         if (VARIABLES.has(node.prop)) {
           explicit.push(node);
           return;

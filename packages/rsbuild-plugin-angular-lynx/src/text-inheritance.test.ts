@@ -274,6 +274,11 @@ describe('textInheritanceForLynx', () => {
       '.card text { font-family: var(--angular-lynx-font-family, Arial) }',
       '.card text { font-family: var(--angular-lynx-font-family, Arial) }.card text._ngfont { font-family: var(--angular-lynx-font-family) }',
     ],
+    // The family that wins in the rule: an `!important` one over a later one.
+    [
+      '.card text { font-family: Arial !important; font-family: Courier }',
+      '.card text { font-family: Arial !important; font-family: Courier }.card text._nginherit-text { --angular-lynx-font-family: Arial }.card text._ngfont { font-family: var(--angular-lynx-font-family) !important }',
+    ],
     // In the rule's at-rule, after the copies' rule.
     [
       '@media (min-width: 600px) { .card text { font-family: Arial } }',

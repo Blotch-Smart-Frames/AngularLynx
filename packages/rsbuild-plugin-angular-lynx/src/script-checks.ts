@@ -334,6 +334,41 @@ const isConstDeclaration = (node: ts.Node): node is ts.VariableDeclaration =>
   (node.parent.flags & ts.NodeFlags.Const) !== 0;
 
 /**
+ * The block, function body, module or `for` loop a `const`'s or `let`'s name
+ * is bound in. One a `case` declares is bound in the whole `switch`'s block,
+ * so the later cases read it.
+ */
+const scopeOf = (declaration: ts.VariableDeclaration): ts.Node => {
+  const list = declaration.parent;
+  const scope = ts.isVariableStatement(list.parent)
+    ? list.parent.parent
+    : list.parent;
+  return ts.isCaseOrDefaultClause(scope) ? scope.parent : scope;
+};
+
+/**
+ * Whether `use` is inside `scope`, where a name bound there is visible.
+ */
+const isWithin = (use: ts.Node, scope: ts.Node): boolean =>
+  use.pos >= scope.pos && use.end <= scope.end;
+
+/**
+ * The value of the `const` ({@link constValues}) `name` reads, when that
+ * `const` is visible where it's read: outside the block that binds it, the
+ * name is another binding, such as a global.
+ */
+const constAt = (
+  consts: ReadonlyMap<string, ts.Expression>,
+  name: ts.Identifier,
+): ts.Expression | undefined => {
+  const value = consts.get(name.text);
+  return value &&
+    isWithin(name, scopeOf(value.parent as ts.VariableDeclaration))
+    ? value
+    : undefined;
+};
+
+/**
  * The `const`s a module declares once with a value, by name, for a pattern
  * kept in one (`const WORD = '\\p{L}+'`).
  */
@@ -385,13 +420,7 @@ const callables = (
         ts.isArrowFunction(value) ||
         ts.isClassExpression(value)
       ) {
-        // A `for (const …)`'s name is bound in the loop, a statement's in
-        // the block that holds it.
-        const list = node.parent;
-        const scope = ts.isVariableStatement(list.parent)
-          ? list.parent.parent
-          : list.parent;
-        found.set(name, { fn: value, scope });
+        found.set(name, { fn: value, scope: scopeOf(node) });
       }
     }
   }
@@ -413,30 +442,43 @@ type LoadTime = {
    * call alone doesn't run.
    */
   readonly started: ReadonlySet<ts.Node>;
+  /**
+   * The derived classes whose constructor's `super()` runs as the module
+   * loads, which sets their instance fields.
+   */
+  readonly initialized: ReadonlySet<ts.Node>;
 };
 
 /**
- * The names of an iterator's methods that run a generator's body.
+ * The member `access` reads, if its source names it: `o.name`, `o['name']`
+ * or ``o[`name`]``, and not a computed key.
  */
-const ITERATOR_STEPS: ReadonlySet<string> = new Set([
-  'next',
-  'return',
-  'throw',
-]);
+const memberName = (
+  access: ts.PropertyAccessExpression | ts.ElementAccessExpression,
+): string | undefined => {
+  if (ts.isPropertyAccessExpression(access)) return access.name.text;
+  const key = access.argumentExpression;
+  return ts.isStringLiteralLike(key) ? key.text : undefined;
+};
 
 /**
  * Whether the iterator `call` returns is stepped through where it's made:
- * `g().next()` (or `return`, `throw`), `for (… of g())`, `[...g()]`,
- * `f(...g())`, `yield* g()`, `Array.from(g())` or `const [a] = g()`. One
- * kept and stepped later (`const it = g(); it.next()`) isn't followed.
+ * `g().next()` (or `g()['next']()`), `for (… of g())`, `[...g()]`,
+ * `f(...g())`, `yield* g()`, `Array.from(g())` or `const [a] = g()`. A fresh
+ * generator's `return()` and `throw()` end it without running its body, and
+ * so does `const [] = g()`. One kept and stepped later (`const it = g();
+ * it.next()`) isn't followed.
  */
 const isStepped = (call: ts.Expression): boolean => {
   let at: ts.Node = call;
   while (ts.isParenthesizedExpression(at.parent)) at = at.parent;
   const { parent } = at;
-  if (ts.isPropertyAccessExpression(parent)) {
+  if (
+    ts.isPropertyAccessExpression(parent) ||
+    ts.isElementAccessExpression(parent)
+  ) {
     return (
-      ITERATOR_STEPS.has(parent.name.text) &&
+      memberName(parent) === 'next' &&
       ts.isCallExpression(parent.parent) &&
       parent.parent.expression === parent
     );
@@ -455,17 +497,40 @@ const isStepped = (call: ts.Expression): boolean => {
     (ts.isForOfStatement(parent) && parent.expression === at) ||
     ts.isSpreadElement(parent) ||
     (ts.isYieldExpression(parent) && parent.asteriskToken !== undefined) ||
-    (ts.isVariableDeclaration(parent) && ts.isArrayBindingPattern(parent.name))
+    (ts.isVariableDeclaration(parent) &&
+      ts.isArrayBindingPattern(parent.name) &&
+      parent.name.elements.length > 0)
   );
 };
+
+/**
+ * Whether a class has a constructor of its own, written with a body.
+ */
+const hasConstructor = (fn: ts.ClassLikeDeclaration): boolean =>
+  fn.members.some(
+    (member) => ts.isConstructorDeclaration(member) && member.body,
+  );
+
+/**
+ * The constructor a `super()` call is made in, for the class it initializes.
+ */
+const superOwner = (
+  call: ts.CallExpression | ts.NewExpression,
+): ts.ConstructorDeclaration | undefined =>
+  call.expression.kind === ts.SyntaxKind.SuperKeyword
+    ? ts.findAncestor(call, ts.isConstructorDeclaration)
+    : undefined;
 
 /**
  * What runs as the module loads ({@link LoadTime}): each local function or
  * class ({@link callables}) a call or `new` that runs as it loads names, and
  * then each one a call in those names, and so on. A class counts only when
  * created with `new`, as calling one throws before its fields or constructor
- * run, and creating one runs its base's constructor and fields too, through
- * `super()`. A generator's body counts once the module steps through what a
+ * run. Creating one runs its base's constructor and fields too, through
+ * the `super()` its default constructor makes, or one its own constructor
+ * makes where it runs: one that returns another object without `super()`
+ * doesn't, and doesn't set its own fields either ({@link LoadTime.initialized}).
+ * A generator's body counts once the module steps through what a
  * call returns as it loads ({@link isStepped}), a local one's or one written
  * where it's called. Each function is read once for each of these, for the
  * calls it makes, so a long chain takes time in step with the module.
@@ -478,7 +543,8 @@ const runAtLoad = (
   const named = callables(bindings);
   const called = new Set<ts.Node>();
   const started = new Set<ts.Node>();
-  const load = { called, started };
+  const initialized = new Set<ts.Node>();
+  const load = { called, started, initialized };
   const queue: ts.Node[] = [sourceFile];
   /**
    * The local function or class `name` names where it's written.
@@ -488,29 +554,63 @@ const runAtLoad = (
     const target = ts.isIdentifier(expression)
       ? named.get(expression.text)
       : undefined;
-    return target &&
-      name.pos >= target.scope.pos &&
-      name.end <= target.scope.end
-      ? target.fn
-      : undefined;
+    return target && isWithin(name, target.scope) ? target.fn : undefined;
   };
   /**
-   * The local class or function a class extends, which its constructor
-   * runs: not an arrow function, which a class can't extend.
+   * The class or function a class extends, whose constructor and fields
+   * `super()` runs: a class written there, or a local one, not an arrow
+   * function, which a class can't extend.
    */
-  const baseOf = (fn: ts.Node): ts.Node | undefined => {
-    if (!ts.isClassLike(fn)) return undefined;
+  const baseOf = (fn: ts.ClassLikeDeclaration): ts.Node | undefined => {
     const base = fn.heritageClauses?.find(
       (clause) => clause.token === ts.SyntaxKind.ExtendsKeyword,
     )?.types[0];
-    const target = base && resolve(base.expression);
+    if (!base) return undefined;
+    const written = unwrap(base.expression);
+    if (ts.isClassExpression(written)) return written;
+    const target = resolve(base.expression);
     return target && !ts.isArrowFunction(target) ? target : undefined;
+  };
+  /**
+   * The base whose constructor creating `fn` runs through the `super()` of
+   * its default constructor. One written as a constructor of its own runs
+   * its base only through a `super()` it makes ({@link superBaseOf}).
+   */
+  const defaultBaseOf = (fn: ts.Node): ts.Node | undefined =>
+    ts.isClassLike(fn) && !hasConstructor(fn) ? baseOf(fn) : undefined;
+  /**
+   * The base a `super()` call runs: its constructor's class's.
+   */
+  const superBaseOf = (
+    call: ts.CallExpression | ts.NewExpression,
+  ): ts.Node | undefined => {
+    const constructor = superOwner(call);
+    return constructor && baseOf(constructor.parent);
   };
   const add = (to: Set<ts.Node>, fn: ts.Node): void => {
     to.add(fn);
     queue.push(fn);
   };
+  /**
+   * Whether a `super()` that `constructor` makes runs where it does: read
+   * before the class's fields, whose calls run only if it does.
+   */
+  const reachesSuper = (constructor: ts.ConstructorDeclaration): boolean => {
+    const find = (node: ts.Node): boolean =>
+      ((ts.isCallExpression(node) &&
+        superOwner(node) === constructor &&
+        !runsOnCall(node, consts, load)) ||
+        ts.forEachChild(node, find)) ??
+      false;
+    return find(constructor);
+  };
   const visit = (node: ts.Node): void => {
+    const constructor = ts.isClassLike(node)
+      ? node.members.find(ts.isConstructorDeclaration)
+      : undefined;
+    if (constructor && !initialized.has(node) && reachesSuper(constructor)) {
+      initialized.add(node);
+    }
     if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
       const callee = unwrap(node.expression);
       const local = resolve(node.expression);
@@ -522,7 +622,7 @@ const runAtLoad = (
       const runs =
         fn !== undefined && (ts.isNewExpression(node) || !ts.isClassLike(fn));
       const calls = runs && local !== undefined && !called.has(fn);
-      const base = runs ? baseOf(fn) : undefined;
+      const base = runs ? defaultBaseOf(fn) : superBaseOf(node);
       const steps =
         runs &&
         ts.isFunctionLike(fn) &&
@@ -534,7 +634,11 @@ const runAtLoad = (
         !runsOnCall(node, consts, load)
       ) {
         if (calls) add(called, fn);
-        for (let next = base; next && !called.has(next); next = baseOf(next)) {
+        for (
+          let next = base;
+          next && !called.has(next);
+          next = defaultBaseOf(next)
+        ) {
           add(called, next);
         }
         if (steps) add(started, fn);
@@ -691,7 +795,7 @@ const textReader = (
     }
     if (ts.isIdentifier(expression)) {
       const name = expression.text;
-      const value = consts.get(name);
+      const value = constAt(consts, expression);
       if (!value || reading.has(name)) return UNREAD;
       let text = read.get(name);
       if (!text) {
@@ -743,6 +847,18 @@ const runsOnCall = (
 ): boolean => {
   const isCreated = (owner: ts.Node): boolean =>
     isCreatedWhereWritten(owner) || load.called.has(owner);
+  /**
+   * Whether creating `owner` sets its fields: a base sets them before its
+   * constructor runs, a derived class as its `super()` returns, so not at
+   * all when its constructor returns another object without one.
+   */
+  const setsFields = (owner: ts.ClassLikeDeclaration): boolean =>
+    isCreated(owner) &&
+    (!hasConstructor(owner) ||
+      !owner.heritageClauses?.some(
+        (clause) => clause.token === ts.SyntaxKind.ExtendsKeyword,
+      ) ||
+      load.initialized.has(owner));
   let from = node;
   for (let at = node.parent; at; from = at, at = at.parent) {
     if (
@@ -762,7 +878,7 @@ const runsOnCall = (
       !at.modifiers?.some(
         (modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword,
       ) &&
-      !isCreated(at.parent)
+      !setsFields(at.parent)
     ) {
       return true;
     }
@@ -876,7 +992,7 @@ const isArrayLike = (
     );
   }
   if (ts.isIdentifier(expression)) {
-    const value = consts.get(expression.text);
+    const value = constAt(consts, expression);
     return (
       value !== undefined &&
       !reading.has(expression.text) &&
@@ -939,17 +1055,19 @@ const isRunByItsCallee = (
   fn: ts.Node,
   consts: ReadonlyMap<string, ts.Expression>,
 ): boolean => {
-  let at = fn;
-  while (ts.isParenthesizedExpression(at.parent)) at = at.parent;
-  // An array literal spread into the call passes its elements as arguments.
-  const spread =
+  const argument = outermost(fn);
+  // An array literal spread into the call passes its elements as arguments,
+  // `f(...[a])`, also in parentheses or spread into another, `f(...[...[a]])`.
+  let at = argument;
+  while (
     ts.isArrayLiteralExpression(at.parent) &&
-    ts.isSpreadElement(at.parent.parent)
-      ? at.parent.parent
-      : undefined;
-  const call = spread ? spread.parent : at.parent;
+    ts.isSpreadElement(outermost(at.parent).parent)
+  ) {
+    at = outermost(at.parent).parent;
+  }
+  const call = at.parent;
   if (!(ts.isCallExpression(call) || ts.isNewExpression(call))) return false;
-  const place = placeOf(at, call.arguments);
+  const place = placeOf(argument, call.arguments);
   const callee = unwrap(call.expression);
   if (ts.isNewExpression(call)) {
     return place === 0 && ts.isIdentifier(callee) && callee.text === 'Promise';
@@ -963,15 +1081,70 @@ const isRunByItsCallee = (
   return callee.name.text === 'from'
     ? ts.isIdentifier(callee.expression) && callee.expression.text === 'Array'
     : CALLS_ITS_CALLBACK.has(callee.name.text) &&
+        !callsNothing(callee.expression, callee.name.text) &&
         isArrayLike(callee.expression, consts);
 };
 
 /**
+ * `node` in the parentheses, `as` and `!` around it, as {@link unwrap} reads
+ * past them.
+ */
+const outermost = (node: ts.Node): ts.Node => {
+  let at = node;
+  while (
+    ts.isParenthesizedExpression(at.parent) ||
+    ts.isAsExpression(at.parent) ||
+    ts.isNonNullExpression(at.parent)
+  ) {
+    at = at.parent;
+  }
+  return at;
+};
+
+/**
+ * The array methods that call their callback for a hole too (`[,].find(f)`
+ * calls `f` once), where the others skip it.
+ */
+const VISITS_HOLES: ReadonlySet<string> = new Set([
+  'find',
+  'findIndex',
+  'findLast',
+  'findLastIndex',
+]);
+
+/**
+ * Whether `method` of `node` calls no function it's given: `node` is an
+ * array literal with no elements, `[]`, or only holes, `[,]`, for a method
+ * that skips them.
+ */
+const callsNothing = (node: ts.Expression, method: string): boolean => {
+  const expression = unwrap(node);
+  return (
+    ts.isArrayLiteralExpression(expression) &&
+    expression.elements.every(ts.isOmittedExpression) &&
+    (expression.elements.length === 0 || !VISITS_HOLES.has(method))
+  );
+};
+
+/**
+ * What an argument passes: an array literal spread into the call passes its
+ * elements, and one spread into those passes its own (`...[a, ...[b]]`).
+ */
+const passedBy = (argument: ts.Node): readonly ts.Node[] => {
+  const spread = ts.isSpreadElement(argument)
+    ? unwrap(argument.expression)
+    : undefined;
+  return spread && ts.isArrayLiteralExpression(spread)
+    ? spread.elements.flatMap(passedBy)
+    : [argument];
+};
+
+/**
  * The place `argument` takes among the arguments a call passes, counting the
- * elements of an array literal spread into it (`f(...[a, b])`), or -1 when it
- * follows a spread whose length the check can't see.
+ * elements of array literals spread into it ({@link passedBy}), or -1 when
+ * it follows a spread whose length the check can't see.
  *
- * @param argument - The argument.
+ * @param argument - The argument, in its parentheses ({@link outermost}).
  * @param written - The call's arguments as written.
  * @returns Its place.
  */
@@ -979,11 +1152,7 @@ const placeOf = (
   argument: ts.Node,
   written?: readonly ts.Expression[],
 ): number | undefined => {
-  const passed = written?.flatMap((each): readonly ts.Node[] =>
-    ts.isSpreadElement(each) && ts.isArrayLiteralExpression(each.expression)
-      ? each.expression.elements
-      : [each],
-  );
+  const passed = written?.flatMap(passedBy);
   const place = passed?.indexOf(argument);
   return passed?.slice(0, place).some((each) => ts.isSpreadElement(each))
     ? -1

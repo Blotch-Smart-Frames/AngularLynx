@@ -377,7 +377,8 @@ const textReader = (
  * rather than while the module loads. A function called where it's written,
  * `(() => …)()`, one an array method runs (`[a].map(() => …)`), and a class
  * created where it's written run where they are. A generator's body runs
- * only when something iterates it, so it never does.
+ * only when something iterates it, so it never does, though its parameters'
+ * defaults run when it's called.
  */
 const runsOnCall = (
   node: ts.Node,
@@ -388,7 +389,7 @@ const runsOnCall = (
     if (
       ts.isFunctionLike(at) &&
       !isEvaluatedWhereDefined(at, from) &&
-      (isGenerator(at) ||
+      ((isGenerator(at) && from === at.body) ||
         (!isCalledWhereWritten(at) && !isRunByItsCallee(at, consts))) &&
       !(ts.isConstructorDeclaration(at) && isCreatedWhereWritten(at.parent))
     ) {
@@ -540,7 +541,12 @@ const isArrayLike = (
 /**
  * Whether `fn` is a generator, whose body a call doesn't run.
  */
-const isGenerator = (fn: ts.SignatureDeclaration): boolean =>
+const isGenerator = (
+  fn: ts.SignatureDeclaration,
+): fn is
+  | ts.FunctionExpression
+  | ts.FunctionDeclaration
+  | ts.MethodDeclaration =>
   (ts.isFunctionExpression(fn) ||
     ts.isFunctionDeclaration(fn) ||
     ts.isMethodDeclaration(fn)) &&

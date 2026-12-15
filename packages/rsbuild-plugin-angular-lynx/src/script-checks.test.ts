@@ -803,6 +803,9 @@ describe('findPropertyEscapePatterns, from the Cairn Stack', () => {
     expect(patterns(`class A { r = ${regExp}; }`)).toEqual([call]);
     expect(patterns(`class A { static r = ${regExp}; }`)).toEqual([load]);
     expect(patterns(`(() => ${regExp})();`)).toEqual([load]);
+    // Calling a generator runs its parameters' defaults, though not its body.
+    expect(patterns(`(function* (r = ${regExp}) {})();`)).toEqual([load]);
+    expect(patterns(`function* g(r = ${regExp}) {}`)).toEqual([call]);
     expect(patterns(`((function () { ${regExp}; }))();`)).toEqual([load]);
     expect(patterns(`const r = ${regExp};`)).toEqual([load]);
     // Run where they're written, as the module loads.

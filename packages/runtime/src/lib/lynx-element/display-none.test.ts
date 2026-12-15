@@ -42,6 +42,15 @@ const installNativeFakes = (): void => {
   vi.stubGlobal('__GetElementUniqueID', (n: FakeEl) => n.id);
   vi.stubGlobal('__GetParent', (n: FakeEl) => n.parent);
   vi.stubGlobal('__FirstElement', (n: FakeEl) => n.children[0] ?? null);
+  vi.stubGlobal('__NextElement', (n: FakeEl) => {
+    const siblings = n.parent?.children ?? [];
+    return siblings[siblings.indexOf(n) + 1] ?? null;
+  });
+  // A static block's elements (see static-blocks/static-block.ts).
+  vi.stubGlobal('__CreateView', makeEl);
+  vi.stubGlobal('__CreateText', makeEl);
+  vi.stubGlobal('__CreateRawText', makeEl);
+  vi.stubGlobal('__SetAttribute', vi.fn());
   vi.stubGlobal('__AppendElement', (parent: FakeEl, child: FakeEl) => {
     detach(child);
     parent.children.push(child);
@@ -73,8 +82,10 @@ const view = (): LynxElement => {
 /**
  * The inline style calls `el` got since the last read.
  */
-const written = (el: LynxElement): string[] => {
-  const id = (el.element as unknown as FakeEl).id;
+const written = (el: LynxElement | FakeEl): string[] => {
+  const id = (
+    el instanceof LynxElement ? (el.element as unknown as FakeEl) : el
+  ).id;
   const calls = styles.get(id) ?? [];
   styles.delete(id);
   return calls;
@@ -352,6 +363,34 @@ describe('display: none on iOS', () => {
       expect(written(menu)).toEqual([]);
     });
 
+    it('reads a rule that requires an ancestor again when the element moves', () => {
+      const open = view();
+      open.setAttribute('class', 'open');
+      const closed = view();
+      const menu = view();
+      const item = view();
+      open.appendChild(menu);
+      menu.appendChild(item);
+      menu.setAttribute('class', 'menu');
+      item.setAttribute('class', 'menu');
+      endCycle();
+      expect([menu, item].map(written)).toEqual([[], []]);
+
+      closed.appendChild(menu);
+      endCycle();
+      expect([menu, item].map(written)).toEqual([
+        ['set visibility: hidden'],
+        // Under `.menu`, but not under `.open`.
+        ['set visibility: hidden'],
+      ]);
+
+      // Taken out, and put back in another place.
+      menu.remove();
+      open.appendChild(menu);
+      endCycle();
+      expect([menu, item].map(written)).toEqual([['set '], ['set ']]);
+    });
+
     it("adds nothing where the app's rule may set the visibility", () => {
       const el = view();
       el.setAttribute('class', 'hidden keep');
@@ -408,6 +447,103 @@ describe('display: none on iOS', () => {
       expect(written(el)).toEqual([]);
     });
 
+    it("reads a new element's rules where one requires none of its classes", () => {
+      // `view { display: none }`, `[hidden] { … }` or a scoped `:host`'s:
+      // no class change of its own may come to read them.
+      setIndex({ displays: [[['<view>'], [], 1, 1, 0, 0]] });
+      const el = view();
+      endCycle();
+
+      expect(written(el)).toEqual(['set visibility: hidden']);
+    });
+
+    it("lets a rule for every element keep the visibility of a new one's display: none", () => {
+      // `* { visibility: visible }`
+      setIndex({ visibilities: [[[], [], 0, 0, 0]] });
+      setInsideChangeDetection(true);
+      // As the renderer makes it, whose scope class then only waits for the
+      // end of the cycle (see addScopeClass).
+      const el = view();
+      el.markNew();
+      el.addScopeClass('_ngcontent-x');
+      el.setStyle('display', 'none');
+      setInsideChangeDetection(false);
+      LynxElement.commitPendingClasses();
+      endCycle();
+
+      // Written as the binding came, then again without it once read.
+      expect(written(el)).toEqual([
+        'set visibility: hidden',
+        'add display: none',
+        'set ',
+        'add display: none',
+      ]);
+    });
+
+    it('reads no new element where every rule requires a class of its own', () => {
+      const el = view();
+      el.setStyle('display', 'flex');
+      endCycle();
+
+      expect(written(el)).toEqual(['add display: flex']);
+    });
+
+    it("hides a static block's element a rule lays out as none", () => {
+      // `<view><view class="gone"><text>Hidden</text></view></view>`, which
+      // the build folds into its outer view (see static-blocks/).
+      const root = view();
+      root.setStaticBlock(
+        [['view', 'gone', '', [], [['text', '', '', [], ['Hidden']]]]],
+        '',
+      );
+      const [gone] = (root.element as unknown as FakeEl).children;
+      endCycle();
+
+      expect(written(gone!)).toEqual(['set visibility: hidden']);
+      expect(written(root)).toEqual([]);
+    });
+
+    it("reads a static block's element again when its ancestor's classes change", () => {
+      const page = view();
+      const root = view();
+      page.appendChild(root);
+      root.setStaticBlock([['view', 'menu', '', [], []]], '');
+      const [menu] = (root.element as unknown as FakeEl).children;
+      endCycle();
+      expect(written(menu!)).toEqual(['set visibility: hidden']);
+
+      page.addClass('open');
+      endCycle();
+      expect(written(menu!)).toEqual(['set ']);
+    });
+
+    it("reads a static block's every element where a rule requires no class, its texts aside", () => {
+      // `* { display: none }`, which no text node takes.
+      setIndex({ displays: [[[], [], 1, 0, 0, 0]] });
+      const root = view();
+      root.setStaticBlock(
+        [['text', '', '', [], ['a', ['text', '', '', [], ['b']]]]],
+        '',
+      );
+      const [text] = (root.element as unknown as FakeEl).children;
+      const [raw, inner] = text!.children;
+      endCycle();
+
+      expect(written(text!)).toEqual(['set visibility: hidden']);
+      expect(written(inner!)).toEqual(['set visibility: hidden']);
+      expect(written(raw!)).toEqual([]);
+    });
+
+    it('leaves a static block alone where none of its classes can hide it', () => {
+      const root = view();
+      root.setStaticBlock([['view', 'flex', '', [], []]], '');
+      endCycle();
+
+      expect((root.element as unknown as FakeEl).children.map(written)).toEqual(
+        [[]],
+      );
+    });
+
     it("reads every class change where a rule requires none of the app's", () => {
       setIndex({ displays: [[['_ngtag-dialog'], [], 1, 1, 0, 0]] });
       const el = view();
@@ -452,6 +588,20 @@ describe('display: none elsewhere', () => {
       'add display: none',
       'set display: none',
       'add display: none',
+    ]);
+  });
+
+  it.each([
+    ['on Android', () => vi.stubGlobal('SystemInfo', { platform: 'Android' })],
+    ['on the web', () => vi.stubGlobal('__WEB__', true)],
+  ])("leaves a static block's elements to native %s", (_, platform) => {
+    platform();
+    const root = view();
+    root.setStaticBlock([['view', 'hidden', '', [], []]], '');
+    endCycle();
+
+    expect((root.element as unknown as FakeEl).children.map(written)).toEqual([
+      [],
     ]);
   });
 

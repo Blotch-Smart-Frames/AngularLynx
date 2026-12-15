@@ -88,6 +88,7 @@ import {
   parseVerticalAlign,
   quotesRulesRead,
   hasQuotesRules,
+  everyElementMayHide,
   hidingTokens,
   displayAncestorRulesRead,
   matchedDisplayNoneFor,
@@ -2362,6 +2363,17 @@ export class LynxElement implements BaseLynxElement {
     // checks the map before constructing, so this never overwrites an existing
     // canonical wrapper with a throwaway.
     this.#register();
+    // A rule that requires no class or id of the app's, as `view { display:
+    // none }` or `* { visibility: visible }` does, may apply to it from the
+    // start, and no change of its classes may come to read it (see
+    // #classesMayHide): it's read at the end of the cycle, in its place by
+    // then. With the cycle's other reads, in one pass (see
+    // commitPendingFlow). Until the index is read, every new element is
+    // queued, and the read finds whether there's anything to read.
+    if (!__WEB__ && everyElementMayHide !== false && isIOS()) {
+      LynxElement.#pendingDisplay.add(this);
+      requestSettleFlush();
+    }
   }
 
   /**
@@ -2821,6 +2833,34 @@ export class LynxElement implements BaseLynxElement {
     if (build) {
       buildStaticBlock(this.element, block, scope, this.tagName === 'text');
     }
+    this.#staticBlockMayHide();
+  }
+
+  /**
+   * Gives this element's static block wrappers (see #adoptStaticBlock) where
+   * the app's rules may lay one of its elements out as `display: none` on
+   * iOS (see hidingTokens), and has them read the rules at the end of the
+   * cycle: each is then read as an element of Angular's is, again as its
+   * ancestors' classes change (see #ancestorMayHide), whether a binding
+   * kept it out of the block or not. A block with none of those rules'
+   * tokens stays native's alone.
+   */
+  #staticBlockMayHide(): void {
+    if (__WEB__) return;
+    const hiding = hidingTokens();
+    if (hiding === null || !isIOS()) return;
+    const { block, scope } = this.#staticBlock!;
+    if (
+      hiding !== true &&
+      !staticBlockSteps(block, scope, this.tagName === 'text').some((step) =>
+        someToken(splitClasses(step.classes), hiding),
+      )
+    ) {
+      return;
+    }
+    this.#adoptStaticBlock();
+    this.#ancestorMayHide();
+    requestSettleFlush();
   }
 
   /**
@@ -5199,14 +5239,20 @@ export class LynxElement implements BaseLynxElement {
    * Reads #ruleDisplay again from the app's rules (see matchedDisplayNoneFor),
    * and writes the inline style if #displayNoneStyle changes with it. The
    * element's tokens and its ancestors' are as Lynx matches its rules (see
-   * #animationAncestorTokens). A destroyed element is passed over.
+   * #animationAncestorTokens). A destroyed element, or a raw-text, is passed
+   * over.
    */
   #readDisplayRules(): void {
-    if (this.#destroyed) return;
+    // A raw-text is no element a rule lays out, and with no hiding rule,
+    // as a new element made before the index was read may find, there's
+    // nothing to read.
+    const hiding = hidingTokens();
+    if (this.#destroyed || this.tagName === 'raw-text' || hiding === null) {
+      return;
+    }
     const tokens = this.#ruleTokens();
     const ancestors = this.#animationAncestorTokens();
     const matched = matchedDisplayNoneFor(tokens, ancestors);
-    const hiding = hidingTokens();
     let rules = 0;
     if (hiding === true || (hiding !== null && someToken(tokens, hiding))) {
       rules |= RULE_HIDING_TOKEN;
@@ -5846,6 +5892,20 @@ export class LynxElement implements BaseLynxElement {
     // and so do the tags in a Lynx <text> inside it.
     if (newChild.#webText) newChild.#inheritAgain();
     newChild.#ancestorsChanged();
+    // And whether a `display` rule that requires an ancestor lays it, or an
+    // element below it, out as `none` on iOS, where it was placed before
+    // (see #readDisplayRules). A new element's first place is read with
+    // its classes.
+    if (
+      prev !== undefined &&
+      !__WEB__ &&
+      displayAncestorRulesRead() &&
+      isIOS()
+    ) {
+      LynxElement.#pendingDisplay.add(newChild);
+      newChild.#ancestorMayHide();
+      requestSettleFlush();
+    }
     // And the levels of <small>s inside it on the size its new ancestors
     // pass on, where a tag read that (see #sizedRelatively).
     if (newChild.#passedSizeSeen !== undefined) newChild.#outerSizeChanged();

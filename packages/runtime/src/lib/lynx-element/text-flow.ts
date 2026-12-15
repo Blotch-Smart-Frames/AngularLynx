@@ -687,10 +687,19 @@ type IndexedRules = {
 
 let indexed: IndexedRules | null | undefined;
 
+/**
+ * Whether hidingTokens() is `true`, or undefined until the index is read:
+ * LynxElement's constructor asks for every element made, and reads this
+ * rather than calling it, which would read the index there (see its
+ * #pendingDisplay).
+ */
+export let everyElementMayHide: boolean | undefined;
+
 const readIndex = (): IndexedRules | null => {
   if (indexed !== undefined) return indexed;
   const index = (globalThis as { __angularLynxStyleIndex?: StyleIndex })
     .__angularLynxStyleIndex;
+  everyElementMayHide = false;
   if (!index) return (indexed = null);
   let any = 0;
   let hasAncestorRules = false;
@@ -829,6 +838,7 @@ const readIndex = (): IndexedRules | null => {
       for (const token of required) displayAncestorTokens.add(token);
     }
   }
+  everyElementMayHide = hiding === true;
   return (indexed = {
     animations,
     displays,
@@ -873,6 +883,7 @@ const hidingTokensOf = (
  */
 export const resetStyleIndex = (): void => {
   indexed = undefined;
+  everyElementMayHide = undefined;
 };
 
 /**

@@ -5,7 +5,9 @@ import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
  * The colors of the labels to hide and of those to keep, which nothing else
  * on the screen has: native/display-none.yaml's screenshot check
  * (`DISPLAY_NONE_LABEL` and `DISPLAY_NONE_KEPT` in src/native/maestro.ts)
- * counts their pixels. Keep the two the same.
+ * counts their pixels. Keep the two the same, and the folded label's
+ * color, written out in the template, as a binding would keep it out of
+ * its static block.
  */
 const LABEL = '#ff00ff';
 const KEPT = '#00ffff';
@@ -25,7 +27,9 @@ const KEPT = '#00ffff';
  * buttons, positioned as a tab bar is, hidden by a class in the component's
  * styles; a label hidden by a `[style.display]` binding; a label under a
  * class that hides it from the start, and one whose child sets its own
- * `visibility: visible`; and a label under that class with a `[class.kept]`
+ * `visibility: visible`; one under that class with nothing bound, which
+ * the build folds into its parent's static block, so it has no element of
+ * Angular's; and a label under that class with a `[class.kept]`
  * binding, whose later rule wins while it's bound. "Hide" hides the bound
  * ones. A label under the class and `kept` both, as `hidden md:flex` is,
  * stays shown in its own color. Accessibility leaves a view with no size
@@ -80,6 +84,11 @@ const KEPT = '#00ffff';
       </view>
       <view class="gone kept" style="padding: 8px;">
         <text [style.color]="kept" style="font-size: 20px;">Kept</text>
+      </view>
+      <view style="padding: 8px;">
+        <view class="gone">
+          <text style="color: #ff00ff; font-size: 20px;">Folded</text>
+        </view>
       </view>
       <view class="gone" style="padding: 8px;">
         <view style="visibility: visible;">

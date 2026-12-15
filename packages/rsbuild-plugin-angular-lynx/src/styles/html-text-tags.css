@@ -134,7 +134,10 @@ sup {
  *
  * It comes after the tags' rules, which the runtime counts as an element's
  * own, so an element they give a family to gets no class. The app's rules
- * come later and win a tie.
+ * come later and win a tie. One naming `text`, which on the web never matches
+ * an HTML text tag, is more specific than the class when it names an ancestor
+ * too (`.card text`), so the build follows it with its own selector narrowed
+ * to the class, which reads the variable again (text-inheritance.ts).
  */
 ._ngfont {
   font-family: var(--angular-lynx-font-family);

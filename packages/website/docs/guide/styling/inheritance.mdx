@@ -38,14 +38,13 @@ A `<p>`, `<span>` or `<h1>` inherits text styles, and so does text written strai
 
 :::details Which rules count
 
-- **A rule naming `text` isn't a `<p>`'s own.** A `<p>` renders as a `<text>`, so the UI theme's `view > text` matches it on Lynx. But a `<p>` in a `<view class="text-red-500">` is still red, as on the web. One with no colored ancestor takes the page's color, which the theme sets.
+- **A rule naming `text` isn't a `<p>`'s own.** A `<p>` renders as a `<text>`, so the UI theme's `view > text` matches it on Lynx. But a `<p>` in a `<view class="text-red-500">` is still red, as on the web. One with no colored ancestor takes the page's color, which the theme sets. The same goes for a family: with `.card text { font-family: Arial }`, a `<p>` inside `.card` takes the family around it, and only the Lynx `<text>` elements draw in Arial.
 - **A rule that needs an ancestor counts only where the tag has it.** `.card b { font-size: 24px }` sizes a `<b>` inside `.card`. A `<b>` elsewhere takes the size of the text around it.
 - **A child combinator reaches an inline tag beside loose text.** `.row > b` styles the `<b>` in `<div class="row">Total: <b>12</b></div>`. That works even though the runtime draws "Total: " and the `<b>` in a `<text>` of their own, between the `<div>` and the `<b>`. The build gives the rule a second selector through that `<text>`.
 - **An inline style passes styles down too.** An inline `style` or `[style.x]` binding counts as a rule does.
   - `<text style="font-size: 18px">Total: <b>12</b></text>` draws the `<b>` at 18px.
   - `<div style="color: red">` colors the `<p>` inside it.
 - **An HTML tag inside a Lynx `<text>` follows that `<text>`.** It reads only what the `<text>`'s rules or inline style set, or those of an HTML tag between them. Any other property, it draws as the `<text>` does. `<text>Total: <b>12</b></text>` draws the `<b>` at the size of "Total:".
-- **Except a `font-family` in a more specific rule naming `text`.** A tag takes its inherited family through a class, and a rule such as `.card text { font-family: Arial }` is more specific. So a `<p>` inside `.card` draws in Arial on Lynx, where on the web it takes the family around it. To keep the `<p>` out, give the Lynx `<text>` elements you mean a class and select that instead (`.card .label`).
 
 :::
 

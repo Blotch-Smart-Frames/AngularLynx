@@ -1,0 +1,33 @@
+# Layer 6, iOS: text inside a display: none element draws nothing. The hidden
+# page (fixtures/display-none.ts) has labels in the color only they have, in
+# a row of buttons hidden by a class in the component's styles, in a view
+# hidden by a [style.display] binding, under a class that hides them from the
+# start, and under that class with a binding to a later class that shows
+# them. Lynx for iOS drew them at the top left of their container, which
+# Flock's tab bar showed over the status bar. A label in a color of its own
+# sits under both classes, and stays shown. Accessibility leaves out a view
+# with no size, so no Maestro assertion can see them: the harness counts the
+# two colors in the two screenshots (DISPLAY_NONE_LABEL and DISPLAY_NONE_KEPT
+# in src/native/maestro.ts). The labels' has to be there with them shown and
+# gone once they're hidden; the kept label's has to be there in both.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open globals
+- tapOn: Open list
+- tapOn: Open log
+- tapOn: Open hidden
+- extendedWaitUntil:
+    visible: 'Labels: shown'
+    timeout: 15000
+# The page fades in: a label caught on the way has none of its own color.
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: display-none-shown
+- tapOn: Hide
+- extendedWaitUntil:
+    visible: 'Labels: hidden'
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: display-none-hidden

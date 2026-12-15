@@ -748,7 +748,7 @@ describe('AngularWebpackPlugin', () => {
         compilation.triggerProcessAssets(STAGE_ADDITIONS);
 
         expect(compilation.assets['main.js'].source.source()).toContain(
-          'globalThis["__angularLynxStyleIndex"]={"rules":[[["row"],2048]]};',
+          'globalThis["__angularLynxStyleIndex"]={"rules":[[["row"],2048]],"displays":[[["row"],[],0,1000,0,0]]};',
         );
         expect(compilation.assets['bg.js'].source.source()).not.toContain(
           '__angularLynxStyleIndex',

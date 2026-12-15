@@ -1210,3 +1210,78 @@ describe('findPropertyEscapePatterns, sixth review', () => {
     }
   });
 });
+
+describe('findPropertyEscapePatterns, seventh review', () => {
+  const patterns = (code: string) =>
+    findPropertyEscapePatterns(code, '/app/src/app.ts');
+  const call = { escape: String.raw`\p{L}`, flagsKnown: true, onCall: true };
+  const load = { escape: String.raw`\p{L}`, flagsKnown: true };
+  const regExp = String.raw`new RegExp('\\p{L}', 'u')`;
+
+  it('reads a const a case declares in the later cases of its switch', () => {
+    expect(
+      patterns(
+        `switch (0) { case 0: const piece = '\\\\p{L}'; case 1: new RegExp(\`\${piece}\`, 'u'); }`,
+      ),
+    ).toEqual([load]);
+    expect(
+      patterns(
+        `switch (0) { case 0: const list = [1]; default: list.map(() => ${regExp}); }`,
+      ),
+    ).toEqual([load]);
+    for (const unseen of [
+      `switch (0) { case 0: const piece = '\\\\p{L}'; } new RegExp(\`\${piece}\`, 'u');`,
+      `switch (0) { case 0: { const piece = '\\\\p{L}'; } case 1: new RegExp(\`\${piece}\`, 'u'); }`,
+    ]) {
+      expect(patterns(unseen)).toEqual([]);
+    }
+  });
+
+  it('sets a derived class’s fields only once its super() runs, and a base’s whatever its constructor returns', () => {
+    for (const runs of [
+      `class A {} class D extends (class extends A { r = ${regExp}; constructor() { super(); } }) {} new D();`,
+      `class A {} class D extends (class extends A { r = ${regExp}; }) {} new D();`,
+      `class D extends (class { r = ${regExp}; constructor() { return {}; } }) {} new D();`,
+      `class B { r = ${regExp}; constructor() { return {}; } } new B();`,
+      `class A {} new (class extends A { r = ${regExp}; constructor() { super(); } })();`,
+      // A field before the constructor whose super() sets it.
+      `function make() { return ${regExp}; } class A {} class D extends A { r = make(); constructor() { super(); } } new D();`,
+    ]) {
+      expect(patterns(runs)).toEqual([load]);
+    }
+    for (const kept of [
+      `class A {} class D extends (class extends A { r = ${regExp}; constructor() { return {}; } }) {} new D();`,
+      `class A {} class D extends A { r = ${regExp}; constructor() { return {}; } } new D();`,
+      `class A {} new (class extends A { r = ${regExp}; constructor() { return {}; } })();`,
+      `class A {} class D extends A { r = ${regExp}; constructor() { setTimeout(() => super()); return {}; } } new D();`,
+    ]) {
+      expect(patterns(kept)).toEqual([call]);
+    }
+    // The constructor itself still runs.
+    expect(
+      patterns(
+        `class A {} class D extends (class extends A { constructor() { ${regExp}; return {}; } }) {} new D();`,
+      ),
+    ).toEqual([load]);
+  });
+
+  it('leaves a callback uncalled by a method that skips the holes a literal is made of', () => {
+    for (const kept of [
+      `[,].map(() => ${regExp});`,
+      `[, ,].forEach(() => ${regExp});`,
+      `[,].sort(() => ${regExp});`,
+      `[,].map(...([() => ${regExp}]));`,
+    ]) {
+      expect(patterns(kept)).toEqual([call]);
+    }
+    for (const runs of [
+      `[undefined].map(() => ${regExp});`,
+      `[,].find(() => ${regExp});`,
+      `[,].findLastIndex(...[() => ${regExp}]);`,
+      `[, 1].map(() => ${regExp});`,
+      `Array.from([,], () => ${regExp});`,
+    ]) {
+      expect(patterns(runs)).toEqual([load]);
+    }
+  });
+});

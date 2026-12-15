@@ -195,11 +195,15 @@ const isConstDeclaration = (node: ts.Node): node is ts.VariableDeclaration =>
 
 /**
  * The block, function body, module or `for` loop a `const`'s or `let`'s name
- * is bound in.
+ * is bound in. One a `case` declares is bound in the whole `switch`'s block,
+ * so the later cases read it.
  */
 const scopeOf = (declaration: ts.VariableDeclaration): ts.Node => {
   const list = declaration.parent;
-  return ts.isVariableStatement(list.parent) ? list.parent.parent : list.parent;
+  const scope = ts.isVariableStatement(list.parent)
+    ? list.parent.parent
+    : list.parent;
+  return ts.isCaseOrDefaultClause(scope) ? scope.parent : scope;
 };
 
 /**
@@ -298,6 +302,11 @@ type LoadTime = {
    * call alone doesn't run.
    */
   readonly started: ReadonlySet<ts.Node>;
+  /**
+   * The derived classes whose constructor's `super()` runs as the module
+   * loads, which sets their instance fields.
+   */
+  readonly initialized: ReadonlySet<ts.Node>;
 };
 
 /**
@@ -355,6 +364,24 @@ const isStepped = (call: ts.Expression): boolean => {
 };
 
 /**
+ * Whether a class has a constructor of its own, written with a body.
+ */
+const hasConstructor = (fn: ts.ClassLikeDeclaration): boolean =>
+  fn.members.some(
+    (member) => ts.isConstructorDeclaration(member) && member.body,
+  );
+
+/**
+ * The constructor a `super()` call is made in, for the class it initializes.
+ */
+const superOwner = (
+  call: ts.CallExpression | ts.NewExpression,
+): ts.ConstructorDeclaration | undefined =>
+  call.expression.kind === ts.SyntaxKind.SuperKeyword
+    ? ts.findAncestor(call, ts.isConstructorDeclaration)
+    : undefined;
+
+/**
  * What runs as the module loads ({@link LoadTime}): each local function or
  * class ({@link callables}) a call or `new` that runs as it loads names, and
  * then each one a call in those names, and so on. A class counts only when
@@ -362,7 +389,8 @@ const isStepped = (call: ts.Expression): boolean => {
  * run. Creating one runs its base's constructor and fields too, through
  * the `super()` its default constructor makes, or one its own constructor
  * makes where it runs: one that returns another object without `super()`
- * doesn't. A generator's body counts once the module steps through what a
+ * doesn't, and doesn't set its own fields either ({@link LoadTime.initialized}).
+ * A generator's body counts once the module steps through what a
  * call returns as it loads ({@link isStepped}), a local one's or one written
  * where it's called. Each function is read once for each of these, for the
  * calls it makes, so a long chain takes time in step with the module.
@@ -375,7 +403,8 @@ const runAtLoad = (
   const named = callables(bindings);
   const called = new Set<ts.Node>();
   const started = new Set<ts.Node>();
-  const load = { called, started };
+  const initialized = new Set<ts.Node>();
+  const load = { called, started, initialized };
   const queue: ts.Node[] = [sourceFile];
   /**
    * The local function or class `name` names where it's written.
@@ -408,27 +437,40 @@ const runAtLoad = (
    * its base only through a `super()` it makes ({@link superBaseOf}).
    */
   const defaultBaseOf = (fn: ts.Node): ts.Node | undefined =>
-    ts.isClassLike(fn) &&
-    !fn.members.some(
-      (member) => ts.isConstructorDeclaration(member) && member.body,
-    )
-      ? baseOf(fn)
-      : undefined;
+    ts.isClassLike(fn) && !hasConstructor(fn) ? baseOf(fn) : undefined;
   /**
    * The base a `super()` call runs: its constructor's class's.
    */
   const superBaseOf = (
     call: ts.CallExpression | ts.NewExpression,
   ): ts.Node | undefined => {
-    if (call.expression.kind !== ts.SyntaxKind.SuperKeyword) return undefined;
-    const constructor = ts.findAncestor(call, ts.isConstructorDeclaration);
+    const constructor = superOwner(call);
     return constructor && baseOf(constructor.parent);
   };
   const add = (to: Set<ts.Node>, fn: ts.Node): void => {
     to.add(fn);
     queue.push(fn);
   };
+  /**
+   * Whether a `super()` that `constructor` makes runs where it does: read
+   * before the class's fields, whose calls run only if it does.
+   */
+  const reachesSuper = (constructor: ts.ConstructorDeclaration): boolean => {
+    const find = (node: ts.Node): boolean =>
+      ((ts.isCallExpression(node) &&
+        superOwner(node) === constructor &&
+        !runsOnCall(node, consts, load)) ||
+        ts.forEachChild(node, find)) ??
+      false;
+    return find(constructor);
+  };
   const visit = (node: ts.Node): void => {
+    const constructor = ts.isClassLike(node)
+      ? node.members.find(ts.isConstructorDeclaration)
+      : undefined;
+    if (constructor && !initialized.has(node) && reachesSuper(constructor)) {
+      initialized.add(node);
+    }
     if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
       const callee = unwrap(node.expression);
       const local = resolve(node.expression);
@@ -665,6 +707,18 @@ const runsOnCall = (
 ): boolean => {
   const isCreated = (owner: ts.Node): boolean =>
     isCreatedWhereWritten(owner) || load.called.has(owner);
+  /**
+   * Whether creating `owner` sets its fields: a base sets them before its
+   * constructor runs, a derived class as its `super()` returns, so not at
+   * all when its constructor returns another object without one.
+   */
+  const setsFields = (owner: ts.ClassLikeDeclaration): boolean =>
+    isCreated(owner) &&
+    (!hasConstructor(owner) ||
+      !owner.heritageClauses?.some(
+        (clause) => clause.token === ts.SyntaxKind.ExtendsKeyword,
+      ) ||
+      load.initialized.has(owner));
   let from = node;
   for (let at = node.parent; at; from = at, at = at.parent) {
     if (
@@ -684,7 +738,7 @@ const runsOnCall = (
       !at.modifiers?.some(
         (modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword,
       ) &&
-      !isCreated(at.parent)
+      !setsFields(at.parent)
     ) {
       return true;
     }
@@ -887,7 +941,7 @@ const isRunByItsCallee = (
   return callee.name.text === 'from'
     ? ts.isIdentifier(callee.expression) && callee.expression.text === 'Array'
     : CALLS_ITS_CALLBACK.has(callee.name.text) &&
-        !isEmptyArray(callee.expression) &&
+        !callsNothing(callee.expression, callee.name.text) &&
         isArrayLike(callee.expression, consts);
 };
 
@@ -908,13 +962,27 @@ const outermost = (node: ts.Node): ts.Node => {
 };
 
 /**
- * Whether `node` is an empty array literal, `[]`, whose methods call no
- * function they're given.
+ * The array methods that call their callback for a hole too (`[,].find(f)`
+ * calls `f` once), where the others skip it.
  */
-const isEmptyArray = (node: ts.Expression): boolean => {
+const VISITS_HOLES: ReadonlySet<string> = new Set([
+  'find',
+  'findIndex',
+  'findLast',
+  'findLastIndex',
+]);
+
+/**
+ * Whether `method` of `node` calls no function it's given: `node` is an
+ * array literal with no elements, `[]`, or only holes, `[,]`, for a method
+ * that skips them.
+ */
+const callsNothing = (node: ts.Expression, method: string): boolean => {
   const expression = unwrap(node);
   return (
-    ts.isArrayLiteralExpression(expression) && expression.elements.length === 0
+    ts.isArrayLiteralExpression(expression) &&
+    expression.elements.every(ts.isOmittedExpression) &&
+    (expression.elements.length === 0 || !VISITS_HOLES.has(method))
   );
 };
 

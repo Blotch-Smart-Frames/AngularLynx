@@ -436,6 +436,40 @@ describe('global-callbacks', () => {
       expect(__AddEvent).toHaveBeenCalledTimes(2);
     });
 
+    // Native Lynx holds the handlers on an event's path while it calls
+    // runWorklet for each, and runs the microtasks one queued before the
+    // next: a handler replaced there, as an `@if` closed by a tick takes its
+    // elements' off, waits for the task to end, or Lynx reads it freed.
+    it('runWorklet makes iOS and Android replace a handler after the task', async () => {
+      vi.useFakeTimers();
+      try {
+        const { replaceNativeEvent } =
+          await import('./lynx-element/event-registration');
+        globalThis.__AddEvent = vi.fn();
+        vi.stubGlobal('__WEB__', false);
+        const element = {} as never;
+        const result = (globalThis as any).runWorklet(() => {
+          queueMicrotask(() =>
+            replaceNativeEvent(element, 'catchEvent', 'tap', undefined),
+          );
+          return 'handled';
+        }, []);
+        expect(result).toBe('handled');
+        await Promise.resolve();
+        expect(__AddEvent).not.toHaveBeenCalled();
+
+        vi.runAllTimers();
+        expect(__AddEvent).toHaveBeenCalledExactlyOnceWith(
+          element,
+          'catchEvent',
+          'tap',
+          undefined,
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('runWorklet unwraps a { _fn } gesture handle', () => {
       const fn = vi.fn().mockReturnValue('gestured');
       const result = (globalThis as any).runWorklet({ _fn: fn }, ['evt']);

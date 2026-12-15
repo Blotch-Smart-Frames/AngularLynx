@@ -16,8 +16,10 @@ Every app, script and raw sample is in the repository's [`benchmarks/`](https://
 
 Measured on an **iPhone 14 Pro**, each other app in its own session against AngularLynx:
 
-- **17 November 2026 (iOS 27.0.1):** the launches of ReactLynx, React Native and Angular Native.
-- **iOS 27.2.1:** the scrolling on 27 and 29 November, NativeScript Angular on 28 November, Ionic Angular on 28 and 29 November and Flutter on 29 November.
+- **17 November 2026 (iOS 27.0.1):** the launches of React Native and Angular Native.
+- **iOS 27.2.1:** the scrolling on 27 and 29 November, NativeScript Angular on 28 November, Ionic Angular on 28 and 29 November, Flutter on 29 November and ReactLynx on 15 December.
+
+**Only the ReactLynx session shows AngularLynx as it is now.** AngularLynx got much faster at building screens and scrolling from late November. The other sessions ran its master of their day, from before that work.
 
 Each number is a median. For a launch, it's launching the app again right after it last ran.
 
@@ -31,23 +33,28 @@ Android has its first phone, a high-end one: see [On an Android phone](#on-an-an
   - Angular Native: about 230 ms
   - NativeScript Angular: about 225 ms
   - Ionic Angular: about 340 ms, against AngularLynx's 230 ms in their session
-- **ReactLynx is a little sooner still,** about 175 ms against AngularLynx's 195 ms in their session. Both run on the same Lynx engine in the same native app, so that gap is Angular's own cost.
+- **ReactLynx is a little sooner still,** about 170 ms against AngularLynx's 190 ms in their session on 15 December. Both run on the same Lynx engine in the same native app, so that gap is Angular's own cost.
 - **Flutter is sooner too,** about 155 ms against AngularLynx's 170 ms in their session. Flutter compiles its Dart ahead of time and draws the screen itself.
 - **The first frame is level, except in NativeScript Angular and Ionic Angular.** Every other app shows its launch screen in about 90 ms, Flutter in about 100 ms. Ionic Angular's takes about 120 ms and NativeScript Angular's about 210 ms.
 
 ### Memory at launch
 
 - **Flutter uses the most memory,** about 103 MB against AngularLynx's 56 MB in their session.
-- **Of the rest, AngularLynx and React Native 0.88 use the most:** about 60 MB. The others take:
+- **Of the rest, React Native 0.88 uses the most:** about 60 MB. AngularLynx took 60 MB too on 17 November, and 55 MB on 15 December. The others take:
   - React Native 0.81 and NativeScript Angular: 51 MB
   - ReactLynx: 46 MB
   - Angular Native: 41 MB
-- **AngularLynx took 55 MB in the NativeScript session** and 58 MB in Ionic Angular's.
+- **AngularLynx took 55 MB in the NativeScript session too,** and 58 MB in Ionic Angular's.
 - **Ionic Angular's app takes 12 MB,** but that leaves out WebKit's own processes, which run and draw its page.
 
 ### Building a big screen
 
-- **Building a big screen was AngularLynx's weak spot on 17 November.** 5,000 plain views took it about 625 ms from launch. ReactLynx took about 145 ms and React Native 0.81 about 225 ms.
+- **AngularLynx now builds a big screen about as fast as ReactLynx.** On 15 December, 5,000 plain views took it about 190 ms from launch, against ReactLynx's 175 ms. It was sooner at 5,000 texts (415 ms against 460 ms), and a little later at 5,000 images (220 ms against 190 ms).
+- **That's about three times as fast as on 17 November.** Then 5,000 views took AngularLynx about 625 ms, and 5,000 texts about 1,030 ms.
+
+The other apps' sessions ran AngularLynx's older builds, so it's slower in them than it is now:
+
+- **In the 17 November sessions, React Native 0.81 built 5,000 views in about 225 ms.**
 - **Against Angular Native, it depended on the screen.** AngularLynx was faster at 1,500 of anything and at 5,000 texts. Angular Native was faster at 5,000 views (555 ms against 625 ms).
 - **On 28 November AngularLynx built every screen sooner than NativeScript Angular,** 5,000 views in about 320 ms against 630 ms. AngularLynx's own time for them halved since 17 November, on a newer master and iOS.
 - **Flutter builds every big screen sooner than AngularLynx.** In their session on 29 November, 5,000 views took Flutter about 110 ms against AngularLynx's 270 ms. 5,000 texts took 185 ms against 595 ms.
@@ -68,19 +75,19 @@ Ionic Angular's mark comes from its web page. So it may come before WebKit has d
 
 - **Scrolling is smooth in every app,** with next to no [hitches](/guide/glossary#hitch). Angular Native has the most: 2 ms of them a second of scrolling, which Apple still counts as good.
 - **Every app scrolls at about 85 frames a second except React Native 0.88.** It draws about 110 on the phone's 120 Hz screen. Why it draws more often isn't known yet.
-- **Scrolling takes less CPU than in React Native and Angular Native, and more than in ReactLynx.** The CPU time each app spends on a swipe through new rows:
-  - ReactLynx: about 415 ms
-  - AngularLynx: about 745 ms
+- **Scrolling takes a little more CPU than in ReactLynx, and much less than in React Native and Angular Native.** On 15 December, AngularLynx spent about 410 ms of CPU on a swipe through new rows, and ReactLynx about 375 ms.
+- **AngularLynx's CPU per swipe has almost halved since November.** Its older build spent about 745 ms in the November sessions. The others, in those sessions:
   - Angular Native: about 930 ms
   - React Native 0.88: about 990 ms
   - React Native 0.81: about 1,055 ms
-- **After scrolling, AngularLynx takes less memory than React Native and Angular Native:** about 72 MB. React Native 0.81 takes 81 MB, and React Native 0.88 and Angular Native about 97 MB each. ReactLynx takes about 59 MB.
+- **After scrolling, AngularLynx takes about 70 MB,** against ReactLynx's 60 MB. In the November sessions it took about 72 MB, React Native 0.81 81 MB, and React Native 0.88 and Angular Native about 97 MB each.
 
 ### Download size
 
-- **AngularLynx's download is mid-sized:** 10.1 MB.
+- **AngularLynx's download is mid-sized:** 8.0 MB.
 - **Ionic Angular's is 1.0 MB,** because its screens are a web page that the phone's own WebKit draws.
-- **The others:** Flutter 6.8 MB, ReactLynx 9.0 MB, NativeScript Angular 9.5 MB, React Native 0.81 11.1 MB, Angular Native 14.3 MB and React Native 0.88 15.2 MB.
+- **The others:** Flutter 6.8 MB, ReactLynx 7.0 MB, NativeScript Angular 9.5 MB, React Native 0.81 11.1 MB, Angular Native 14.3 MB and React Native 0.88 15.2 MB.
+- **AngularLynx and ReactLynx were built on 15 December,** and the others in November. Since late November, the native app both Lynx apps share leaves out Lynx's canvas, WebGL and ANGLE code, which neither draws with.
 
 ## Launch
 
@@ -104,23 +111,24 @@ Each app launched, then its Pokédex was swiped up fast, always further down the
 - Each swipe brings rows the app hasn't built yet, with their images and types to fetch.
 - About the sixth swipe loads the list's second page.
 
-These runs are newer than the launches, all on iOS 27.2.1:
+All of them ran on iOS 27.2.1:
 
-- **27 November 2026:** ReactLynx and React Native 0.81, against AngularLynx `a5854d36`.
+- **27 November 2026:** React Native 0.81, against AngularLynx `a5854d36`.
 - **29 November:** React Native 0.88 and Angular Native, against AngularLynx `a81a7cf4`.
+- **15 December:** ReactLynx, against AngularLynx `5a9772dc`.
 
 The versions:
 
-- **AngularLynx:** master from 27 November, on Angular 22.3.0.
-- **ReactLynx:** `@lynx-js/react` 0.129.4.
+- **AngularLynx:** master of each day, on Angular 22.3.0.
+- **ReactLynx:** `@lynx-js/react` 0.129.6.
 - **React Native 0.81:** on Expo 54.0.38.
 - **React Native 0.88:** 0.88.1 on Expo 58.0.26.
 - **Angular Native:** `@ng-native` 0.29.0 on the same Expo, with Angular 22.3.0.
 - **Everything else:** as in the [version table](#the-app).
 
-In these runs, AngularLynx's app fetched each row's types as its list built the row, while the list scrolled. React Native and ReactLynx fetch every row's types when the row's page arrives. Since 28 November, AngularLynx's app does too.
+In the November runs, AngularLynx's app fetched each row's types as its list built the row, while the list scrolled. React Native and ReactLynx fetch every row's types when the row's page arrives. Since 28 November, AngularLynx's app does too.
 
-On the iOS Simulator, that change cut the instructions AngularLynx runs per swipe by about a fifth. The 29 November sessions still ran AngularLynx's app from before it. So every chart below shows the app from before the change.
+On the iOS Simulator, that change cut the instructions AngularLynx runs per swipe by about a fifth. Only the 15 December session has it: the 29 November sessions still ran AngularLynx's app from before it.
 
 <ScrollCharts />
 

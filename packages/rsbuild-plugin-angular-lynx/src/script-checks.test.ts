@@ -24,6 +24,39 @@ const found = (code: string): string[] =>
       `${exportedAs ? `${exportedAs}: ` : ''}${escape}${flagsKnown ? '' : '?'}`,
   );
 
+/**
+ * How many times longer `read` takes on what `make` writes at 4 × `size`
+ * than at `size`: the best of five runs of each, after one to warm up, so a
+ * loaded machine's pauses count for neither, and the text is written before
+ * the clock starts. Work in step with the text takes about 4 times as long,
+ * and work in step with its square about 16.
+ */
+const growth = (
+  make: (size: number) => string,
+  size: number,
+  read: (code: string) => unknown = found,
+): number => {
+  const fastest = (code: string): number => {
+    read(code);
+    let best = Number.POSITIVE_INFINITY;
+    for (let run = 0; run < 5; run += 1) {
+      const start = performance.now();
+      read(code);
+      best = Math.min(best, performance.now() - start);
+    }
+    return best;
+  };
+  const small = make(size);
+  const large = make(4 * size);
+  return fastest(large) / fastest(small);
+};
+
+/**
+ * The most {@link growth} a check in step with its text may show: well over
+ * the 4 of linear work, and well under the 16 of quadratic work.
+ */
+const LINEAR = 8;
+
 describe('resolveScriptChecks', () => {
   it("is 'warning' unless something says otherwise", () => {
     expect(resolveScriptChecks(undefined, undefined)).toBe('warning');
@@ -736,29 +769,24 @@ describe('findPropertyEscapePatterns, third review', () => {
   });
 
   it('reads many unclosed escapes in time linear in the text', () => {
-    const fragments = String.raw`\\p{`.repeat(50_000);
-    const start = performance.now();
-    expect(found(`new RegExp('${fragments}', flags);`)).toEqual([]);
-    expect(performance.now() - start).toBeLessThan(1000);
+    const unclosed = (size: number) =>
+      `new RegExp('${String.raw`\\p{`.repeat(size)}', flags);`;
+    expect(found(unclosed(25_000))).toEqual([]);
+    expect(growth(unclosed, 25_000)).toBeLessThan(LINEAR);
   });
 
   it('reads a template with many substitutions, and a long + chain, in time linear in the text', () => {
-    const substitutions = "${''}abcdefghijklmnopqrst".repeat(20_000);
-    let start = performance.now();
-    expect(
-      found(`new RegExp(String.raw\`\\p{Lu}${substitutions}\\p{N}\`, 'u');`),
-    ).toEqual([String.raw`\p{Lu}`, String.raw`\p{N}`]);
-    expect(performance.now() - start).toBeLessThan(1000);
-    const operands = Array.from({ length: 2000 }, () => "'abcdefghij'").join(
-      ' + ',
-    );
-    start = performance.now();
-    expect(
-      found(
-        `new RegExp('\\\\p' + ${operands} + '{L}' + '\\\\p' + '{N}', 'u');`,
-      ),
-    ).toEqual([String.raw`\p{N}`]);
-    expect(performance.now() - start).toBeLessThan(1000);
+    const template = (size: number) =>
+      `new RegExp(String.raw\`\\p{Lu}${"${''}abcdefghijklmnopqrst".repeat(size)}\\p{N}\`, 'u');`;
+    expect(found(template(1500))).toEqual([
+      String.raw`\p{Lu}`,
+      String.raw`\p{N}`,
+    ]);
+    expect(growth(template, 1500)).toBeLessThan(LINEAR);
+    const chain = (size: number) =>
+      `new RegExp('\\\\p' + ${Array.from({ length: size }, () => "'abcdefghij'").join(' + ')} + '{L}' + '\\\\p' + '{N}', 'u');`;
+    expect(found(chain(500))).toEqual([String.raw`\p{N}`]);
+    expect(growth(chain, 500)).toBeLessThan(LINEAR);
   });
 
   it('reads a chain of known and unknown parts as runs of known text', () => {
@@ -989,17 +1017,21 @@ describe('findPropertyEscapePatterns, fourth review', () => {
   });
 
   it('follows a long chain of local calls in time linear in the module', () => {
-    // Each function calls the one declared before it, the last called as
-    // the module loads.
-    const chain = Array.from(
-      { length: 2000 },
-      (_, index) => `function f${index + 1}() { return f${index}(); }`,
-    ).join('\n');
-    const start = performance.now();
-    expect(
-      patterns(`function f0() { return ${regExp}; }\n${chain}\nf2000();`),
-    ).toEqual([load]);
-    expect(performance.now() - start).toBeLessThan(1000);
+    /**
+     * Each function calls the one declared before it, the last called as
+     * the module loads.
+     */
+    const chain = (size: number) =>
+      [
+        `function f0() { return ${regExp}; }`,
+        ...Array.from(
+          { length: size },
+          (_, index) => `function f${index + 1}() { return f${index}(); }`,
+        ),
+        `f${size}();`,
+      ].join('\n');
+    expect(patterns(chain(400))).toEqual([load]);
+    expect(growth(chain, 400, patterns)).toBeLessThan(LINEAR);
   });
 
   it('parses a module whose text splits an escape after an escaped backslash', () => {
@@ -1053,8 +1085,6 @@ describe('findPropertyEscapePatterns, fifth review', () => {
     const g = `function* g() { yield ${regExp}; }`;
     for (const runs of [
       `function* g() { return ${regExp}; } export const r = g().next();`,
-      `${g} g().return();`,
-      `${g} (g()).throw();`,
       `${g} for (const x of g()) {}`,
       `${g} const all = [...g()];`,
       `${g} f(...g());`,
@@ -1069,6 +1099,10 @@ describe('findPropertyEscapePatterns, fifth review', () => {
     for (const kept of [
       // Calling it only makes the iterator.
       `${g} export const r = g();`,
+      // A fresh generator's return() and throw() end it without running
+      // its body.
+      `${g} g().return();`,
+      `${g} try { (g()).throw(new Error()); } catch {}`,
       // One kept and stepped later isn't followed.
       `${g} const it = g(); it.next();`,
       `${g} export function later() { return [...g()]; }`,
@@ -1085,6 +1119,80 @@ describe('findPropertyEscapePatterns, fifth review', () => {
       `${g} for (const x in g()) {}`,
       `${g} const o = { ...g() };`,
       `(function* () { yield ${regExp}; })();`,
+    ]) {
+      expect(patterns(kept)).toEqual([call]);
+    }
+  });
+});
+
+describe('findPropertyEscapePatterns, sixth review', () => {
+  const patterns = (code: string) =>
+    findPropertyEscapePatterns(code, '/app/src/app.ts');
+  const call = { escape: String.raw`\p{L}`, flagsKnown: true, onCall: true };
+  const load = { escape: String.raw`\p{L}`, flagsKnown: true };
+  const regExp = String.raw`new RegExp('\\p{L}', 'u')`;
+  const g = `function* g() { yield ${regExp}; }`;
+
+  it('runs a generator’s body for an array pattern only when it takes a value', () => {
+    expect(patterns(`${g} const [] = g();`)).toEqual([call]);
+    expect(patterns(`${g} const [,] = g();`)).toEqual([load]);
+  });
+
+  it('counts a base class as created only through a super() that runs', () => {
+    for (const runs of [
+      `class A { r = ${regExp}; } class B extends A { constructor() { super(); } } class C extends B {} new C();`,
+      `class A { r = ${regExp}; } class B extends A { constructor() { (() => super())(); } } new B();`,
+      `class D extends (class { r = ${regExp}; }) {} new D();`,
+    ]) {
+      expect(patterns(runs)).toEqual([load]);
+    }
+    for (const kept of [
+      `class B { r = ${regExp}; } class D extends B { constructor() { return {}; } } new D();`,
+      `class A { r = ${regExp}; } class B extends A { constructor() { return {}; } } class C extends B {} new C();`,
+      `class B { r = ${regExp}; } class D extends B { constructor() { super(); } }`,
+      `class B { r = ${regExp}; } class D extends B { constructor() { setTimeout(() => super()); } } new D();`,
+      // A super() outside a constructor doesn't parse as JavaScript.
+      `class B { r = ${regExp}; } class D extends B { constructor() { return {}; } m() { super(); } } new D();`,
+    ]) {
+      expect(patterns(kept)).toEqual([call]);
+    }
+  });
+
+  it('leaves a callback an empty array literal’s method gets uncalled', () => {
+    expect(patterns(`[].map(() => ${regExp});`)).toEqual([call]);
+    expect(patterns(`([]).map(...[() => ${regExp}]);`)).toEqual([call]);
+    expect(patterns(`[1].map(() => ${regExp});`)).toEqual([load]);
+  });
+
+  it('reads a const only where its binding is visible', () => {
+    for (const unseen of [
+      `{ const piece = '\\\\p{L}'; } new RegExp(\`\${piece}\`, 'u');`,
+      `{ const piece = '\\\\p{L}'; } new RegExp(String.raw\`\${piece}\`, 'u');`,
+      `function f() { const piece = '\\\\p{L}'; } new RegExp(piece + '', 'u');`,
+    ]) {
+      expect(patterns(unseen)).toEqual([]);
+    }
+    expect(
+      patterns(`const piece = '\\\\p{L}'; { new RegExp(\`\${piece}\`, 'u'); }`),
+    ).toEqual([load]);
+    expect(
+      patterns(`{ const list = [1]; } list.map(() => ${regExp});`),
+    ).toEqual([call]);
+  });
+
+  it('finds a callback’s place through parentheses and nested literal spreads', () => {
+    for (const runs of [
+      `[1].map(...([() => ${regExp}]));`,
+      `[1].map(...[...[() => ${regExp}]]);`,
+      `[1].map(...[...([(() => ${regExp})])]);`,
+      `Array.from(...[[1], ...[() => ${regExp}]]);`,
+    ]) {
+      expect(patterns(runs)).toEqual([load]);
+    }
+    for (const kept of [
+      `[1].map(...[...xs, () => ${regExp}]);`,
+      `[1].map(...[...[...xs], () => ${regExp}]);`,
+      `[1].map(...[(x) => x, ...[() => ${regExp}]]);`,
     ]) {
       expect(patterns(kept)).toEqual([call]);
     }

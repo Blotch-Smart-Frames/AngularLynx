@@ -329,9 +329,21 @@ export const canonicalColor = (node: Node): string | undefined => {
 
 /**
  * Evaluates a color: a hex or named color word, or a color function whose
- * arguments are all static. Returns `undefined` for anything else.
+ * arguments are all static. Returns `undefined` for anything else, and for
+ * a color whose arithmetic overflows (`lab(50 1e308 1e308)`), which has no
+ * channels to write.
  */
 const parseColor = (node: Node): Rgb | undefined => {
+  const color = evaluateColor(node);
+  return color && Object.values(color).every(Number.isFinite)
+    ? color
+    : undefined;
+};
+
+/**
+ * Evaluates a color as parseColor() does, without checking the result.
+ */
+const evaluateColor = (node: Node): Rgb | undefined => {
   if (node.type === 'word') {
     const word = node.value.toLowerCase();
     if (word === 'transparent') {
@@ -499,8 +511,18 @@ const colorArguments = (
   return { channels: words, alpha };
 };
 
-const isNumeric = (word: string) =>
-  word.toLowerCase() === 'none' || valueParser.unit(word) !== false;
+/**
+ * Whether a word is `none` or a finite number, with or without a unit. A
+ * number too large for a double (`1e400`) reads as Infinity, which no
+ * conversion can take.
+ */
+const isNumeric = (word: string) => {
+  const number = valueParser.unit(word);
+  return (
+    word.toLowerCase() === 'none' ||
+    (number !== false && Number.isFinite(Number(number.number)))
+  );
+};
 
 /**
  * Reads a channel: a number as it is, or a percentage of `full` (`100%` in
@@ -663,6 +685,11 @@ const oklabToRgb = (oklab: Triple): Rgb => {
   if (lightness <= 0) {
     return { r: 0, g: 0, b: 0, alpha: 1 };
   }
+  // A chroma that overflowed to Infinity never narrows, so there is nothing
+  // to search; its channels aren't finite, and parseColor() drops it.
+  if (!Number.isFinite(chroma)) {
+    return color;
+  }
   const JND = 0.02;
   const EPSILON = 0.0001;
   const atChroma = (c: number) =>
@@ -823,6 +850,9 @@ const mixColor = (
     const unit = node.type === 'word' && valueParser.unit(node.value);
     if (unit && unit.unit === '%' && percentage === undefined) {
       percentage = Number(unit.number);
+      if (!Number.isFinite(percentage)) {
+        return undefined;
+      }
     } else if (!color) {
       color = parseColor(node);
       if (!color) {

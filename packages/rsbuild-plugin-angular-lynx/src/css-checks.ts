@@ -232,12 +232,73 @@ const declarationsIn = (text: string): WrittenDeclaration[] | undefined => {
 };
 
 /**
+ * The properties whose grammar fills in a value left out by repeating one
+ * written: the box sides (`margin: 1px 2px` is `1px 2px 1px 2px`), a pair
+ * whose second value is the first (`gap: 1px` is `1px 1px`), and the
+ * logical pairs (`margin-block: 1px` is `1px 1px`). Lightning CSS writes
+ * their values without the repeats, so only for these does `1px 1px` mean
+ * `1px`; for any other, such as `counter-increment: a a`, which counts
+ * twice, it doesn't. `border-radius` repeats on each side of its slash, as
+ * the comma- and slash-separated runs are taken apart separately.
+ */
+const REPEATED_SIDES: ReadonlySet<string> = new Set([
+  'margin',
+  'margin-block',
+  'margin-inline',
+  'padding',
+  'padding-block',
+  'padding-inline',
+  'inset',
+  'inset-block',
+  'inset-inline',
+  'scroll-margin',
+  'scroll-margin-block',
+  'scroll-margin-inline',
+  'scroll-padding',
+  'scroll-padding-block',
+  'scroll-padding-inline',
+  'border-width',
+  'border-block-width',
+  'border-inline-width',
+  'border-style',
+  'border-block-style',
+  'border-inline-style',
+  'border-color',
+  'border-block-color',
+  'border-inline-color',
+  'border-radius',
+  'border-top-left-radius',
+  'border-top-right-radius',
+  'border-bottom-right-radius',
+  'border-bottom-left-radius',
+  'border-start-start-radius',
+  'border-start-end-radius',
+  'border-end-start-radius',
+  'border-end-end-radius',
+  'border-image-slice',
+  'border-image-width',
+  'border-image-outset',
+  'border-image-repeat',
+  'mask-border-slice',
+  'mask-border-width',
+  'mask-border-outset',
+  'mask-border-repeat',
+  'border-spacing',
+  'gap',
+  'grid-gap',
+  'place-content',
+  'place-items',
+  'place-self',
+  'overflow',
+  'overscroll-behavior',
+  'contain-intrinsic-size',
+]);
+
+/**
  * Values with the ones CSS fills in for those left out, the way it fills in
  * box sides: a fourth repeats the second, a third the first, and a second
  * the first. So `1px 1px` is `1px`, `1px 2px 1px 2px` is `1px 2px` and
- * `1px 2px 3px 2px` is `1px 2px 3px`, for each such shorthand (`inset`,
- * `scroll-margin`, `border-spacing`, `place-items`, …), and for any other
- * the same values mean the same.
+ * `1px 2px 3px 2px` is `1px 2px 3px`, for a property in REPEATED_SIDES.
  *
  * @param values - Up to four values, in order.
  * @returns The fewest that say the same.
@@ -260,8 +321,8 @@ const withoutRepeats = (values: readonly string[]): string[] => {
  * lower case, its numbers without the zeros and the unit that change
  * nothing (`0px 0.50em` is `0 .5em`), each color written one way (`white`
  * is `#fff`, see canonicalColor()), no value that repeats one CSS would
- * fill in (`1px 1px` is `1px`), and without the spaces around commas and
- * slashes or inside parentheses.
+ * fill in (`margin: 1px 1px` is `1px`, see REPEATED_SIDES), and without
+ * the spaces around commas and slashes or inside parentheses.
  *
  * What else Lightning CSS rewrites isn't followed: a value it leaves out as
  * the default (`list-style: disc inside` is `inside`), a keyword it writes
@@ -270,9 +331,10 @@ const withoutRepeats = (values: readonly string[]): string[] => {
  * isn't reported, rather than reported for a declaration no one wrote.
  *
  * @param value - The value.
+ * @param property - The property it is a value of.
  * @returns It, comparable.
  */
-const comparable = (value: string): string => {
+const comparable = (value: string, property: string): string => {
   const parsed = valueParser(value.trim().toLowerCase());
   parsed.walk((node) => {
     const color = canonicalColor(node);
@@ -291,7 +353,9 @@ const comparable = (value: string): string => {
       node.after = '';
     }
   });
-  // Each run of values between commas and slashes, without repeats.
+  // Each run of values between commas and slashes, without repeats where
+  // the property fills them in.
+  const repeats = REPEATED_SIDES.has(property.toLowerCase());
   const runs: string[][] = [[]];
   const separators: string[] = [];
   for (const node of parsed.nodes) {
@@ -304,7 +368,9 @@ const comparable = (value: string): string => {
   }
   return runs
     .map(
-      (run, index) => withoutRepeats(run).join(' ') + (separators[index] ?? ''),
+      (run, index) =>
+        (repeats ? withoutRepeats(run) : run).join(' ') +
+        (separators[index] ?? ''),
     )
     .join('');
 };
@@ -412,12 +478,12 @@ const whereWritten = (
   // stylesheet was made from declares it, with the same value, at a place no
   // other declaration was placed at: a utility that sets the property to
   // another value isn't the author's.
-  const value = comparable(declaration.value);
+  const value = comparable(declaration.value, declaration.prop);
   for (const candidate of written) {
     const declared = declarationsOf(candidate).find(
       (other) =>
         declares(other, finding) &&
-        comparable(other.value) === value &&
+        comparable(other.value, other.property) === value &&
         !placed.has(`${candidate}:${other.start.line}:${other.start.column}`),
     );
     if (declared) {

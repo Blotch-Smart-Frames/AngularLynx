@@ -427,6 +427,68 @@ describe('cssChecksForLynx', () => {
     ]);
   });
 
+  it('takes repeats out of a value only for a property whose omitted sides repeat', async () => {
+    const referenced = write(
+      'src/counters.css',
+      '.unused {\n  counter-increment: a a;\n}\n',
+    );
+    const file = write(
+      'src/spacing.css',
+      '@import "tailwindcss";\n@reference "./counters.css";\n.gap {\n  border-spacing: 1px 1px;\n}\n',
+    );
+    const dependencies: Plugin = {
+      postcssPlugin: 'dependencies',
+      Once(_root, { result }) {
+        result.messages.push({
+          type: 'dependency',
+          plugin: 'test',
+          file: referenced,
+        });
+      },
+    };
+    // `counter-increment: a a` counts `a` up twice, so it isn't `a`.
+    expect(
+      await check(
+        '.\\[counter-increment\\:a\\]{counter-increment:a}.gap{border-spacing:1px}',
+        file,
+        [dependencies],
+      ),
+    ).toEqual([
+      {
+        property: 'border-spacing',
+        reason: 'property',
+        file,
+        start: { line: 4, column: 3 },
+      },
+    ]);
+  });
+
+  it('finishes when a file it reads declares a color too large to evaluate', async () => {
+    const referenced = write(
+      'src/huge.css',
+      '.unused {\n  accent-color: oklab(.5 1e400 1);\n  accent-color: oklab(.5 1.7e308 1.7e308);\n}\n',
+    );
+    const file = write(
+      'src/accent.css',
+      '@import "tailwindcss";\n@reference "./huge.css";\n',
+    );
+    const dependencies: Plugin = {
+      postcssPlugin: 'dependencies',
+      Once(_root, { result }) {
+        result.messages.push({
+          type: 'dependency',
+          plugin: 'test',
+          file: referenced,
+        });
+      },
+    };
+    expect(
+      await check('.\\[accent-color\\:red\\]{accent-color:red}', file, [
+        dependencies,
+      ]),
+    ).toEqual([]);
+  });
+
   it('reports what the Tailwind 4 lowering dropped, where the app wrote it', async () => {
     const css = '.a {\n  float: left;\n  translate: 1px;\n}';
     const file = write('src/tailwind-4.css', css);

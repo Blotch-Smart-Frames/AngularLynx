@@ -390,44 +390,151 @@ const callables = (
 };
 
 /**
- * The local functions and classes the module runs as it loads: each one a
- * call or `new` that runs as it loads names ({@link callables}), and then
- * each one a call in those names, and so on. A class counts only when
+ * What runs as the module loads, beyond what's written where it runs
+ * ({@link runAtLoad}).
+ */
+type LoadTime = {
+  /**
+   * The local functions and classes the module calls or creates as it
+   * loads, and the base classes of those it creates.
+   */
+  readonly called: ReadonlySet<ts.Node>;
+  /**
+   * The generators the module steps through as it loads, whose bodies a
+   * call alone doesn't run.
+   */
+  readonly started: ReadonlySet<ts.Node>;
+};
+
+/**
+ * The names of an iterator's methods that run a generator's body.
+ */
+const ITERATOR_STEPS: ReadonlySet<string> = new Set([
+  'next',
+  'return',
+  'throw',
+]);
+
+/**
+ * Whether the iterator `call` returns is stepped through where it's made:
+ * `g().next()` (or `return`, `throw`), `for (… of g())`, `[...g()]`,
+ * `f(...g())`, `yield* g()`, `Array.from(g())` or `const [a] = g()`. One
+ * kept and stepped later (`const it = g(); it.next()`) isn't followed.
+ */
+const isStepped = (call: ts.Expression): boolean => {
+  let at: ts.Node = call;
+  while (ts.isParenthesizedExpression(at.parent)) at = at.parent;
+  const { parent } = at;
+  if (ts.isPropertyAccessExpression(parent)) {
+    return (
+      ITERATOR_STEPS.has(parent.name.text) &&
+      ts.isCallExpression(parent.parent) &&
+      parent.parent.expression === parent
+    );
+  }
+  if (ts.isCallExpression(parent)) {
+    const callee = unwrap(parent.expression);
+    return (
+      parent.arguments[0] === at &&
+      ts.isPropertyAccessExpression(callee) &&
+      callee.name.text === 'from' &&
+      ts.isIdentifier(callee.expression) &&
+      callee.expression.text === 'Array'
+    );
+  }
+  return (
+    (ts.isForOfStatement(parent) && parent.expression === at) ||
+    ts.isSpreadElement(parent) ||
+    (ts.isYieldExpression(parent) && parent.asteriskToken !== undefined) ||
+    (ts.isVariableDeclaration(parent) && ts.isArrayBindingPattern(parent.name))
+  );
+};
+
+/**
+ * What runs as the module loads ({@link LoadTime}): each local function or
+ * class ({@link callables}) a call or `new` that runs as it loads names, and
+ * then each one a call in those names, and so on. A class counts only when
  * created with `new`, as calling one throws before its fields or constructor
- * run. Each function found is read once, for the calls it makes, so a long
- * chain takes time in step with the module.
+ * run, and creating one runs its base's constructor and fields too, through
+ * `super()`. A generator's body counts once the module steps through what a
+ * call returns as it loads ({@link isStepped}), a local one's or one written
+ * where it's called. Each function is read once for each of these, for the
+ * calls it makes, so a long chain takes time in step with the module.
  */
 const runAtLoad = (
   sourceFile: ts.SourceFile,
   bindings: ReadonlyMap<string, ts.Node>,
   consts: ReadonlyMap<string, ts.Expression>,
-): ReadonlySet<ts.Node> => {
+): LoadTime => {
   const named = callables(bindings);
-  const loaded = new Set<ts.Node>();
-  if (named.size === 0) return loaded;
+  const called = new Set<ts.Node>();
+  const started = new Set<ts.Node>();
+  const load = { called, started };
   const queue: ts.Node[] = [sourceFile];
+  /**
+   * The local function or class `name` names where it's written.
+   */
+  const resolve = (name: ts.Expression): ts.Node | undefined => {
+    const expression = unwrap(name);
+    const target = ts.isIdentifier(expression)
+      ? named.get(expression.text)
+      : undefined;
+    return target &&
+      name.pos >= target.scope.pos &&
+      name.end <= target.scope.end
+      ? target.fn
+      : undefined;
+  };
+  /**
+   * The local class or function a class extends, which its constructor
+   * runs: not an arrow function, which a class can't extend.
+   */
+  const baseOf = (fn: ts.Node): ts.Node | undefined => {
+    if (!ts.isClassLike(fn)) return undefined;
+    const base = fn.heritageClauses?.find(
+      (clause) => clause.token === ts.SyntaxKind.ExtendsKeyword,
+    )?.types[0];
+    const target = base && resolve(base.expression);
+    return target && !ts.isArrowFunction(target) ? target : undefined;
+  };
+  const add = (to: Set<ts.Node>, fn: ts.Node): void => {
+    to.add(fn);
+    queue.push(fn);
+  };
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
       const callee = unwrap(node.expression);
-      const target = ts.isIdentifier(callee)
-        ? named.get(callee.text)
-        : undefined;
+      const local = resolve(node.expression);
+      const fn =
+        local ??
+        (ts.isFunctionExpression(callee) || ts.isClassExpression(callee)
+          ? callee
+          : undefined);
+      const runs =
+        fn !== undefined && (ts.isNewExpression(node) || !ts.isClassLike(fn));
+      const calls = runs && local !== undefined && !called.has(fn);
+      const base = runs ? baseOf(fn) : undefined;
+      const steps =
+        runs &&
+        ts.isFunctionLike(fn) &&
+        isGenerator(fn) &&
+        !started.has(fn) &&
+        isStepped(node);
       if (
-        target &&
-        !loaded.has(target.fn) &&
-        (ts.isNewExpression(node) || !ts.isClassLike(target.fn)) &&
-        node.pos >= target.scope.pos &&
-        node.end <= target.scope.end &&
-        !runsOnCall(node, consts, loaded)
+        (calls || (base && !called.has(base)) || steps) &&
+        !runsOnCall(node, consts, load)
       ) {
-        loaded.add(target.fn);
-        queue.push(target.fn);
+        if (calls) add(called, fn);
+        for (let next = base; next && !called.has(next); next = baseOf(next)) {
+          add(called, next);
+        }
+        if (steps) add(started, fn);
       }
     }
     ts.forEachChild(node, visit);
   };
   for (let next = queue.pop(); next; next = queue.pop()) visit(next);
-  return loaded;
+  return load;
 };
 
 /**
@@ -615,26 +722,27 @@ const textReader = (
  * rather than while the module loads. A function called where it's written,
  * `(() => …)()`, one an array method runs (`[a].map(() => …)`), a class
  * created where it's written, and a local function or class the module
- * calls or creates as it loads (`loaded`, from {@link runAtLoad}) run where
- * they are. A generator's body runs only when something iterates it, so it
- * never does, though its parameters' defaults run when it's called.
+ * calls or creates as it loads (`load.called`, from {@link runAtLoad}) run
+ * where they are. A generator's body runs only when something steps through
+ * it, which the module does as it loads only for those in `load.started`,
+ * though its parameters' defaults run when it's called.
  */
 const runsOnCall = (
   node: ts.Node,
   consts: ReadonlyMap<string, ts.Expression>,
-  loaded: ReadonlySet<ts.Node>,
+  load: LoadTime,
 ): boolean => {
   const isCreated = (owner: ts.Node): boolean =>
-    isCreatedWhereWritten(owner) || loaded.has(owner);
+    isCreatedWhereWritten(owner) || load.called.has(owner);
   let from = node;
   for (let at = node.parent; at; from = at, at = at.parent) {
     if (
       ts.isFunctionLike(at) &&
       !isEvaluatedWhereDefined(at, from) &&
-      ((isGenerator(at) && from === at.body) ||
+      ((isGenerator(at) && from === at.body && !load.started.has(at)) ||
         (!isCalledWhereWritten(at) &&
           !isRunByItsCallee(at, consts) &&
-          !loaded.has(at))) &&
+          !load.called.has(at))) &&
       !(ts.isConstructorDeclaration(at) && isCreated(at.parent))
     ) {
       return true;
@@ -916,7 +1024,7 @@ export const findPropertyEscapePatterns = (
   );
   const bindings = singleBindings(sourceFile);
   const consts = constValues(bindings);
-  const loaded = runAtLoad(sourceFile, bindings, consts);
+  const load = runAtLoad(sourceFile, bindings, consts);
   const textOf = textReader(consts);
   const found = new Map<string, PropertyEscapePattern>();
   // For each const a call reads, the escapes that call reports: an export
@@ -932,7 +1040,7 @@ export const findPropertyEscapePatterns = (
       const unicode = unicodeFlags(node.arguments[1], textOf);
       if (unicode !== false) {
         const pattern = textOf(node.arguments[0]);
-        const onCall = runsOnCall(node, consts, loaded);
+        const onCall = runsOnCall(node, consts, load);
         // A const a call built as the module loads reports says all its
         // export would; one only a function's call reads is still reported
         // as exported, at the configured level.

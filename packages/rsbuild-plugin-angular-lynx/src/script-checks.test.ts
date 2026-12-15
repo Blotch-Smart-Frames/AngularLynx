@@ -1351,3 +1351,82 @@ describe('scriptChecksAllow, as reviewed', () => {
     );
   });
 });
+
+describe('findPropertyEscapePatterns, fifth review', () => {
+  const patterns = (code: string) =>
+    findPropertyEscapePatterns(code, '/app/src/app.ts');
+  const call = { escape: String.raw`\p{L}`, flagsKnown: true, onCall: true };
+  const load = { escape: String.raw`\p{L}`, flagsKnown: true };
+  const regExp = String.raw`new RegExp('\\p{L}', 'u')`;
+
+  it('counts the base class of a class the module creates as it loads as created too', () => {
+    for (const runs of [
+      `class Base { constructor() { ${regExp}; } } class Derived extends Base {} new Derived();`,
+      `class Base { r = ${regExp}; } class Derived extends Base { constructor() { super(); } } new Derived();`,
+      `class A { r = ${regExp}; } class B extends A {} class C extends B {} new C();`,
+      `const Base = class { r = ${regExp}; }; class Derived extends Base {} new Derived();`,
+      `class Base { r = ${regExp}; } new (class extends Base {})();`,
+      `function Base() { ${regExp}; } class Derived extends Base {} new Derived();`,
+      // Classes that extend each other end the chain.
+      `class A extends B { r = ${regExp}; } class B extends A {} new A();`,
+    ]) {
+      expect(patterns(runs)).toEqual([load]);
+    }
+    for (const kept of [
+      // The base's methods still run only when called.
+      `class Base { m() { ${regExp}; } } class Derived extends Base {} new Derived();`,
+      `class Base { r = ${regExp}; } class Derived extends Base {}`,
+      `class Base { r = ${regExp}; } (class extends Base {});`,
+      `class Base { r = ${regExp}; } export function later() { return new (class extends Base {})(); }`,
+      // A base the check can't name, or out of its scope.
+      `class Base { r = ${regExp}; } class Derived extends mixin(Base) {} new Derived();`,
+      `function f() { class Base { r = ${regExp}; } } class Derived extends Base {} new Derived();`,
+      `class Base { r = ${regExp}; } class Derived implements Base {} new Derived();`,
+      // An arrow function can't be extended: the class throws as it's defined.
+      `const Base = () => ${regExp}; class Derived extends Base {} new Derived();`,
+    ]) {
+      expect(patterns(kept)).toEqual([call]);
+    }
+  });
+
+  it('counts a generator’s body as run once the module steps through it as it loads', () => {
+    const g = `function* g() { yield ${regExp}; }`;
+    for (const runs of [
+      `function* g() { return ${regExp}; } export const r = g().next();`,
+      `${g} g().return();`,
+      `${g} (g()).throw();`,
+      `${g} for (const x of g()) {}`,
+      `${g} const all = [...g()];`,
+      `${g} f(...g());`,
+      `${g} Array.from(g());`,
+      `${g} const [first] = g();`,
+      `${g} function* outer() { yield* g(); } [...outer()];`,
+      `const g = function* () { yield ${regExp}; }; g().next();`,
+      `(function* () { yield ${regExp}; })().next();`,
+    ]) {
+      expect(patterns(runs)).toEqual([load]);
+    }
+    for (const kept of [
+      // Calling it only makes the iterator.
+      `${g} export const r = g();`,
+      // One kept and stepped later isn't followed.
+      `${g} const it = g(); it.next();`,
+      `${g} export function later() { return [...g()]; }`,
+      `${g} g().value;`,
+      `${g} g().next;`,
+      `${g} g()[key]();`,
+      `${g} function* outer() { yield* g(); } outer();`,
+      `${g} function* outer() { yield g(); } [...outer()];`,
+      `${g} const { first } = g();`,
+      `${g} const first = g();`,
+      `${g} Other.from(g());`,
+      `${g} Array.of(g());`,
+      `${g} Array.from(x, g());`,
+      `${g} for (const x in g()) {}`,
+      `${g} const o = { ...g() };`,
+      `(function* () { yield ${regExp}; })();`,
+    ]) {
+      expect(patterns(kept)).toEqual([call]);
+    }
+  });
+});

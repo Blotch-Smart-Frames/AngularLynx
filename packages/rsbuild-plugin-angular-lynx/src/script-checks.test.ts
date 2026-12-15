@@ -815,6 +815,9 @@ describe('findPropertyEscapePatterns, from the Cairn Stack', () => {
     expect(patterns(`class A { r = ${regExp}; }`)).toEqual([call]);
     expect(patterns(`class A { static r = ${regExp}; }`)).toEqual([load]);
     expect(patterns(`(() => ${regExp})();`)).toEqual([load]);
+    // Calling a generator runs its parameters' defaults, though not its body.
+    expect(patterns(`(function* (r = ${regExp}) {})();`)).toEqual([load]);
+    expect(patterns(`function* g(r = ${regExp}) {}`)).toEqual([call]);
     expect(patterns(`((function () { ${regExp}; }))();`)).toEqual([load]);
     expect(patterns(`const r = ${regExp};`)).toEqual([load]);
     // Run where they're written, as the module loads.
@@ -861,6 +864,20 @@ describe('findPropertyEscapePatterns, from the Cairn Stack', () => {
       `const a = a.map(Boolean); a.map(() => ${regExp});`,
       `const f = () => ${regExp};`,
       `function g() { [1].map(() => ${regExp}); }`,
+      // A generator's body runs only when something iterates it.
+      `[1].map(function* () { ${regExp}; });`,
+      `(function* () { ${regExp}; })();`,
+      // Only the callback's own place counts: map's second argument is its
+      // this, Array.from's third, reduce's initial value and replace's first
+      // aren't called.
+      `[1].map((x) => x, () => ${regExp});`,
+      `Array.from([1], (x) => x, () => ${regExp});`,
+      `[1].reduce((a) => a, () => ${regExp});`,
+      `'a'.replace(() => ${regExp}, 'b');`,
+      `new Promise(() => {}, () => ${regExp});`,
+      // A name Object has by inheritance isn't one of its own functions.
+      `const constructor = { from: () => [1] }; constructor.from().map(() => ${regExp});`,
+      `toString.call().map(() => ${regExp});`,
     ]) {
       expect(patterns(kept)).toEqual([call]);
     }
@@ -1164,5 +1181,82 @@ describe('ScriptChecksPlugin, with scriptChecksAllow', () => {
     expect(warnings[0]?.message).toContain(
       '"scriptChecksAllow" lists "zod/v4/core", "src/gone.ts", which name no module',
     );
+  });
+});
+
+describe('findPropertyEscapePatterns, fourth review', () => {
+  const patterns = (code: string) =>
+    findPropertyEscapePatterns(code, '/app/src/app.ts');
+  const call = { escape: String.raw`\p{L}`, flagsKnown: true, onCall: true };
+  const load = { escape: String.raw`\p{L}`, flagsKnown: true };
+  const regExp = String.raw`new RegExp('\\p{L}', 'u')`;
+
+  it('counts a local function or class the module calls or creates as it loads as run then', () => {
+    for (const runs of [
+      `function make() { return ${regExp}; } export const value = make();`,
+      `make(); function make() { return ${regExp}; }`,
+      `const make = () => ${regExp}; make();`,
+      `const make = function () { ${regExp}; }; new make();`,
+      `class C { r = ${regExp}; } new C();`,
+      `class C { constructor() { ${regExp}; } } export const c = new C();`,
+      `const C = class { r = ${regExp}; }; new C();`,
+      `for (const make = () => ${regExp}; ; ) { make(); break; }`,
+      // Through other local functions, each called as the one before runs.
+      `function inner() { return ${regExp}; } function outer() { return inner(); } outer();`,
+      `function a() { return b(); } function b() { return c(); } function c() { return ${regExp}; } a();`,
+      `function outer() { function inner() { return ${regExp}; } return inner(); } outer();`,
+      // Functions that call each other, one of them called as it loads.
+      `function a(n) { return n ? b(n - 1) : ${regExp}; } function b(n) { return a(n); } b(1);`,
+      // A generator's parameters' defaults run when it's called.
+      `function* g(r = ${regExp}) {} g();`,
+    ]) {
+      expect(patterns(runs)).toEqual([load]);
+    }
+  });
+
+  it('keeps a local function or class nothing runs as the module loads as run when called', () => {
+    for (const kept of [
+      `function make() { return ${regExp}; }`,
+      `function make() { return ${regExp}; } export function later() { return make(); }`,
+      `function a() { b(); } function b() { a(); ${regExp}; }`,
+      // A created class's methods run only when called, and calling a class
+      // without new throws before its fields or constructor run.
+      `class C { m() { ${regExp}; } } new C();`,
+      `class C { r = ${regExp}; } C();`,
+      // A generator's body runs only when something iterates it.
+      `function* g() { ${regExp}; } g();`,
+      // The name, out of the function's scope, isn't the function.
+      `function outer() { function make() { return ${regExp}; } } make();`,
+      `for (const make = () => ${regExp}; ; ) break; make();`,
+      // A name bound more than once, or a method, isn't followed.
+      `function make() { return ${regExp}; } function other(make) { make(); }`,
+      `function make() { return ${regExp}; } const o = { make }; o.make();`,
+      `let make = () => ${regExp}; make();`,
+    ]) {
+      expect(patterns(kept)).toEqual([call]);
+    }
+  });
+
+  it('follows a long chain of local calls in time linear in the module', () => {
+    // Each function calls the one declared before it, the last called as
+    // the module loads.
+    const chain = Array.from(
+      { length: 2000 },
+      (_, index) => `function f${index + 1}() { return f${index}(); }`,
+    ).join('\n');
+    const start = performance.now();
+    expect(
+      patterns(`function f0() { return ${regExp}; }\n${chain}\nf2000();`),
+    ).toEqual([load]);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it('parses a module whose text splits an escape after an escaped backslash', () => {
+    expect(
+      patterns("const slash = '\\\\'; new RegExp(`${slash}p{L}`, 'u');"),
+    ).toEqual([load]);
+    expect(patterns("new RegExp('\\\\' + 'p{L}', 'u');")).toEqual([load]);
+    expect(patterns('new RegExp("\\\\" + "p{L}", "u");')).toEqual([load]);
+    expect(patterns("new RegExp(`\\\\${'p{L}'}`, 'u');")).toEqual([load]);
   });
 });

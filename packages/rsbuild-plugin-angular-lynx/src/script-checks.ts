@@ -175,14 +175,15 @@ const PROPERTY_ESCAPE = /(?<!\\)(?:\\\\)*(\\[pP]\{[\w=]*\})/g;
 
 /**
  * Text a module needs before it's worth parsing: a `\\p` or `\\P`, which an
- * escape needs unless its pattern is split right after the backslash
- * (`'\\\\' + 'p{L}'`, which isn't seen: looking for a lone backslash would
- * parse nearly every module), or a backslash written as an escape of its own
- * (`'\\x5cp{L}'`, `'\\u005cp{L}'`), which the parse decodes. `'\\\\p' + '{L}'`
- * is seen. Not `RegExp` too: a module can export a pattern another module
- * gives it.
+ * escape needs unless its pattern is split right after the backslash; an
+ * escaped backslash that ends a string or a template's part (`'\\\\'`,
+ * `` `\\\\${…}` ``), where such a split starts (`'\\\\' + 'p{L}'`,
+ * `` `${slash}p{L}` ``), rather than any backslash, which would parse nearly
+ * every module; or a backslash written as an escape of its own
+ * (`'\\x5cp{L}'`, `'\\u005cp{L}'`), which the parse decodes. Not `RegExp`
+ * too: a module can export a pattern another module gives it.
  */
-const HINT = /\\[pP]|\\(?:x5[cC]|u005[cC]|u\{0*5[cC]\})/;
+const HINT = /\\[pP]|\\\\(?:['"`]|\$\{)|\\(?:x5[cC]|u005[cC]|u\{0*5[cC]\})/;
 
 /**
  * The properties of strings (`\\p{RGI_Emoji}`), which match a sequence of
@@ -283,38 +284,144 @@ const OTHER_BINDINGS: ReadonlySet<ts.SyntaxKind> = new Set([
 ]);
 
 /**
- * The `const`s a module declares with a value, by name, for a pattern kept in
- * one (`const WORD = '\\p{L}+'`). A name bound more than once, in any scope
- * and in any way (another `const`, a `let`, a parameter, an import), is left
- * out: which binding a use reads would need scopes, and reading the wrong
- * one would report a pattern the code never builds.
+ * The declaration of each name a module binds once, in any scope and in any
+ * way (a `const`, a `let`, a parameter, a function, an import). A name bound
+ * more than once is left out: which binding a use reads would need scopes,
+ * and reading the wrong one would report a pattern the code never builds.
  */
-const constValues = (
+const singleBindings = (
   sourceFile: ts.SourceFile,
-): ReadonlyMap<string, ts.Expression> => {
-  const values = new Map<string, ts.Expression | undefined>();
+): ReadonlyMap<string, ts.Node> => {
+  const bindings = new Map<string, ts.Node | undefined>();
   const visit = (node: ts.Node): void => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
-      const name = node.name.text;
-      const isConst =
-        ts.isVariableDeclarationList(node.parent) &&
-        (node.parent.flags & ts.NodeFlags.Const) !== 0;
-      values.set(
-        name,
-        values.has(name) || !isConst ? undefined : node.initializer,
-      );
-    } else if (OTHER_BINDINGS.has(node.kind)) {
+    if (ts.isVariableDeclaration(node) || OTHER_BINDINGS.has(node.kind)) {
       const name = (node as ts.Node & { readonly name?: ts.Node }).name;
-      if (name && ts.isIdentifier(name)) values.set(name.text, undefined);
+      if (name && ts.isIdentifier(name)) {
+        bindings.set(name.text, bindings.has(name.text) ? undefined : node);
+      }
     }
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
   return new Map(
-    [...values].filter(
-      (entry): entry is [string, ts.Expression] => entry[1] !== undefined,
+    [...bindings].filter(
+      (entry): entry is [string, ts.Node] => entry[1] !== undefined,
     ),
   );
+};
+
+/**
+ * Whether `node` declares a `const`.
+ */
+const isConstDeclaration = (node: ts.Node): node is ts.VariableDeclaration =>
+  ts.isVariableDeclaration(node) &&
+  ts.isVariableDeclarationList(node.parent) &&
+  (node.parent.flags & ts.NodeFlags.Const) !== 0;
+
+/**
+ * The `const`s a module declares once with a value, by name, for a pattern
+ * kept in one (`const WORD = '\\p{L}+'`).
+ */
+const constValues = (
+  bindings: ReadonlyMap<string, ts.Node>,
+): ReadonlyMap<string, ts.Expression> => {
+  const values = new Map<string, ts.Expression>();
+  for (const [name, node] of bindings) {
+    if (isConstDeclaration(node) && node.initializer) {
+      values.set(name, node.initializer);
+    }
+  }
+  return values;
+};
+
+/**
+ * A function or class a module declares once, and where its name reaches.
+ */
+type Callable = {
+  /**
+   * The function or class: its declaration, or the expression a `const` holds.
+   */
+  readonly fn: ts.Node;
+  /**
+   * The block, function body or module its name is bound in.
+   */
+  readonly scope: ts.Node;
+};
+
+/**
+ * The functions and classes a module declares once, by name: a function or
+ * class declaration, or a `const` holding a function, arrow function or class
+ * expression, so a call or `new` of that name in its scope runs it.
+ */
+const callables = (
+  bindings: ReadonlyMap<string, ts.Node>,
+): ReadonlyMap<string, Callable> => {
+  const found = new Map<string, Callable>();
+  for (const [name, node] of bindings) {
+    if (
+      (ts.isFunctionDeclaration(node) && node.body) ||
+      ts.isClassDeclaration(node)
+    ) {
+      found.set(name, { fn: node, scope: node.parent });
+    } else if (isConstDeclaration(node) && node.initializer) {
+      const value = unwrap(node.initializer);
+      if (
+        ts.isFunctionExpression(value) ||
+        ts.isArrowFunction(value) ||
+        ts.isClassExpression(value)
+      ) {
+        // A `for (const …)`'s name is bound in the loop, a statement's in
+        // the block that holds it.
+        const list = node.parent;
+        const scope = ts.isVariableStatement(list.parent)
+          ? list.parent.parent
+          : list.parent;
+        found.set(name, { fn: value, scope });
+      }
+    }
+  }
+  return found;
+};
+
+/**
+ * The local functions and classes the module runs as it loads: each one a
+ * call or `new` that runs as it loads names ({@link callables}), and then
+ * each one a call in those names, and so on. A class counts only when
+ * created with `new`, as calling one throws before its fields or constructor
+ * run. Each function found is read once, for the calls it makes, so a long
+ * chain takes time in step with the module.
+ */
+const runAtLoad = (
+  sourceFile: ts.SourceFile,
+  bindings: ReadonlyMap<string, ts.Node>,
+  consts: ReadonlyMap<string, ts.Expression>,
+): ReadonlySet<ts.Node> => {
+  const named = callables(bindings);
+  const loaded = new Set<ts.Node>();
+  if (named.size === 0) return loaded;
+  const queue: ts.Node[] = [sourceFile];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+      const callee = unwrap(node.expression);
+      const target = ts.isIdentifier(callee)
+        ? named.get(callee.text)
+        : undefined;
+      if (
+        target &&
+        !loaded.has(target.fn) &&
+        (ts.isNewExpression(node) || !ts.isClassLike(target.fn)) &&
+        node.pos >= target.scope.pos &&
+        node.end <= target.scope.end &&
+        !runsOnCall(node, consts, loaded)
+      ) {
+        loaded.add(target.fn);
+        queue.push(target.fn);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  for (let next = queue.pop(); next; next = queue.pop()) visit(next);
+  return loaded;
 };
 
 /**
@@ -500,21 +607,29 @@ const textReader = (
  * Whether code at `node` runs only when a function is called: inside a
  * function, method or constructor, or an instance field's initializer,
  * rather than while the module loads. A function called where it's written,
- * `(() => …)()`, one an array method runs (`[a].map(() => …)`), and a class
- * created where it's written run where they are.
+ * `(() => …)()`, one an array method runs (`[a].map(() => …)`), a class
+ * created where it's written, and a local function or class the module
+ * calls or creates as it loads (`loaded`, from {@link runAtLoad}) run where
+ * they are. A generator's body runs only when something iterates it, so it
+ * never does, though its parameters' defaults run when it's called.
  */
 const runsOnCall = (
   node: ts.Node,
   consts: ReadonlyMap<string, ts.Expression>,
+  loaded: ReadonlySet<ts.Node>,
 ): boolean => {
+  const isCreated = (owner: ts.Node): boolean =>
+    isCreatedWhereWritten(owner) || loaded.has(owner);
   let from = node;
   for (let at = node.parent; at; from = at, at = at.parent) {
     if (
       ts.isFunctionLike(at) &&
       !isEvaluatedWhereDefined(at, from) &&
-      !isCalledWhereWritten(at) &&
-      !isRunByItsCallee(at, consts) &&
-      !(ts.isConstructorDeclaration(at) && isCreatedWhereWritten(at.parent))
+      ((isGenerator(at) && from === at.body) ||
+        (!isCalledWhereWritten(at) &&
+          !isRunByItsCallee(at, consts) &&
+          !loaded.has(at))) &&
+      !(ts.isConstructorDeclaration(at) && isCreated(at.parent))
     ) {
       return true;
     }
@@ -524,7 +639,7 @@ const runsOnCall = (
       !at.modifiers?.some(
         (modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword,
       ) &&
-      !isCreatedWhereWritten(at.parent)
+      !isCreated(at.parent)
     ) {
       return true;
     }
@@ -601,11 +716,14 @@ const RETURNS_AN_ARRAY = new Set([
   'toSorted',
 ]);
 
-/** `Array`'s and `Object`'s functions that return an array. */
-const MAKES_AN_ARRAY: Readonly<Record<string, ReadonlySet<string>>> = {
-  Array: new Set(['from', 'of']),
-  Object: new Set(['entries', 'keys', 'values']),
-};
+/**
+ * `Array`'s and `Object`'s functions that return an array. A `Map`, so a
+ * name every object inherits, such as `constructor`, isn't one.
+ */
+const MAKES_AN_ARRAY: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['Array', new Set(['from', 'of'])],
+  ['Object', new Set(['entries', 'keys', 'values'])],
+]);
 
 /**
  * Whether the module writes `node` out as an array, a string, a `Map` or a
@@ -649,22 +767,50 @@ const isArrayLike = (
     return false;
   }
   const { expression: receiver, name } = expression.expression;
-  if (ts.isIdentifier(receiver) && MAKES_AN_ARRAY[receiver.text]) {
-    return MAKES_AN_ARRAY[receiver.text]!.has(name.text);
-  }
+  const makes = ts.isIdentifier(receiver)
+    ? MAKES_AN_ARRAY.get(receiver.text)
+    : undefined;
+  if (makes) return makes.has(name.text);
   return (
     RETURNS_AN_ARRAY.has(name.text) && isArrayLike(receiver, consts, reading)
   );
 };
 
 /**
- * Whether a function is an argument to a call that runs it before it
+ * Whether `fn` is a generator, whose body a call doesn't run.
+ */
+const isGenerator = (
+  fn: ts.SignatureDeclaration,
+): fn is
+  | ts.FunctionExpression
+  | ts.FunctionDeclaration
+  | ts.MethodDeclaration =>
+  (ts.isFunctionExpression(fn) ||
+    ts.isFunctionDeclaration(fn) ||
+    ts.isMethodDeclaration(fn)) &&
+  fn.asteriskToken !== undefined;
+
+/**
+ * Where a method in {@link CALLS_ITS_CALLBACK}, or `Array.from`, takes the
+ * function it calls: `replace`'s and `Array.from`'s second argument, every
+ * other's first.
+ */
+const CALLBACK_AT: ReadonlyMap<string, number> = new Map([
+  ['from', 1],
+  ['replace', 1],
+  ['replaceAll', 1],
+]);
+
+/**
+ * Whether a function is the callback of a call that runs it before it
  * returns, so it runs where that call does: one of
  * {@link CALLS_ITS_CALLBACK} on what {@link isArrayLike} sees
- * (`[a, b].map((x) => …)`), `Array.from`, or `new Promise`'s executor. A
- * function given to any other call, which may keep it for later
- * (`setTimeout`, `addEventListener`, Zod's `z.lazy`, an object's own `map`),
- * counts as run when that call calls it.
+ * (`[a, b].map((x) => …)`), `Array.from`, or `new Promise`'s executor, each
+ * at its callback's place ({@link CALLBACK_AT}). A function given to any
+ * other call, which may keep it for later (`setTimeout`, `addEventListener`,
+ * Zod's `z.lazy`, an object's own `map`), or in another place, such as
+ * `map`'s `this` or `reduce`'s initial value, counts as run when that call
+ * calls it.
  */
 const isRunByItsCallee = (
   fn: ts.Node,
@@ -673,17 +819,18 @@ const isRunByItsCallee = (
   let at = fn;
   while (ts.isParenthesizedExpression(at.parent)) at = at.parent;
   const call = at.parent;
+  if (!(ts.isCallExpression(call) || ts.isNewExpression(call))) return false;
+  const place = call.arguments?.findIndex((argument) => argument === at);
+  const callee = unwrap(call.expression);
+  if (ts.isNewExpression(call)) {
+    return place === 0 && ts.isIdentifier(callee) && callee.text === 'Promise';
+  }
   if (
-    !(ts.isCallExpression(call) || ts.isNewExpression(call)) ||
-    !call.arguments?.some((argument) => argument === at)
+    !ts.isPropertyAccessExpression(callee) ||
+    place !== (CALLBACK_AT.get(callee.name.text) ?? 0)
   ) {
     return false;
   }
-  const callee = unwrap(call.expression);
-  if (ts.isNewExpression(call)) {
-    return ts.isIdentifier(callee) && callee.text === 'Promise';
-  }
-  if (!ts.isPropertyAccessExpression(callee)) return false;
   return callee.name.text === 'from'
     ? ts.isIdentifier(callee.expression) && callee.expression.text === 'Array'
     : CALLS_ITS_CALLBACK.has(callee.name.text) &&
@@ -731,7 +878,9 @@ export const findPropertyEscapePatterns = (
     true,
     /\.[cm]?tsx?$/.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.JS,
   );
-  const consts = constValues(sourceFile);
+  const bindings = singleBindings(sourceFile);
+  const consts = constValues(bindings);
+  const loaded = runAtLoad(sourceFile, bindings, consts);
   const textOf = textReader(consts);
   const found = new Map<string, PropertyEscapePattern>();
   // For each const a call reads, the escapes that call reports: an export
@@ -747,7 +896,7 @@ export const findPropertyEscapePatterns = (
       const unicode = unicodeFlags(node.arguments[1], textOf);
       if (unicode !== false) {
         const pattern = textOf(node.arguments[0]);
-        const onCall = runsOnCall(node, consts);
+        const onCall = runsOnCall(node, consts, loaded);
         // A const a call built as the module loads reports says all its
         // export would; one only a function's call reads is still reported
         // as exported, at the configured level.

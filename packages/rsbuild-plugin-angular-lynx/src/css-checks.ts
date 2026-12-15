@@ -324,7 +324,7 @@ const withoutRepeats = (values: readonly string[]): string[] => {
  * aqua` names a counter), so it is compared as written.
  */
 const TAKES_COLOR =
-  /^--|color$|^(?:-webkit-)?(?:background(?:-image)?|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|border-image(?:-source)?|outline|box-shadow|text-shadow|text-decoration|text-emphasis|column-rule|fill|stroke|filter|backdrop-filter|mask(?:-image)?|list-style(?:-image)?|text-stroke)$/;
+  /^--|color$|^(?:-webkit-)?(?:background(?:-image)?|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|border-image(?:-source)?|outline|box-shadow|text-shadow|text-decoration|text-emphasis|column-rule|fill|stroke|filter|backdrop-filter|mask(?:-image)?|list-style-image|text-stroke)$/;
 
 /**
  * A value as a minifier may write it, to compare one the author wrote with

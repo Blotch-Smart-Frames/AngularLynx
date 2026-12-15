@@ -264,7 +264,10 @@ const restoreFontFamily = (
   family: Declaration,
   narrowed: WeakSet<Rule>,
 ): void => {
-  if (readsVariable(family.value, inheritanceVariable('font-family'))) return;
+  // A rule whose family is the variable alone is the override already. One
+  // that only reads it, in a list (`Arial, var(--angular-lynx-font-family)`)
+  // or with a fallback, still names a family of its own, and gets one.
+  if (family.value.trim().toLowerCase() === INHERITED_FONT_FAMILY) return;
   const selector = fontFamilySelector(rule.selector);
   if (!selector) return;
   const override = rule.clone({ selector, nodes: [] });

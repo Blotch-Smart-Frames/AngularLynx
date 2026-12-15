@@ -263,6 +263,17 @@ describe('textInheritanceForLynx', () => {
       '.card text { font-family: Arial !important }',
       '.card text { font-family: Arial !important }.card text._nginherit-text { --angular-lynx-font-family: Arial }.card text._ngfont { font-family: var(--angular-lynx-font-family) !important }',
     ],
+    // Arial comes first in a list that reads the variable, and is the family
+    // when one with a fallback has no variable to read. (Neither has a copy,
+    // which would refer to itself.)
+    [
+      '.card text { font-family: Arial, var(--angular-lynx-font-family) }',
+      '.card text { font-family: Arial, var(--angular-lynx-font-family) }.card text._ngfont { font-family: var(--angular-lynx-font-family) }',
+    ],
+    [
+      '.card text { font-family: var(--angular-lynx-font-family, Arial) }',
+      '.card text { font-family: var(--angular-lynx-font-family, Arial) }.card text._ngfont { font-family: var(--angular-lynx-font-family) }',
+    ],
     // In the rule's at-rule, after the copies' rule.
     [
       '@media (min-width: 600px) { .card text { font-family: Arial } }',
@@ -289,10 +300,9 @@ describe('textInheritanceForLynx', () => {
     expect(process(css)).not.toContain(FONT_FAMILY_CLASS);
   });
 
-  // It reads the variable already, and would read it again.
-  it('gives no override after a rule that reads the variable', () => {
-    const css =
-      '.card text { font-family: var(--angular-lynx-font-family, Arial) }';
+  // Its family is the override's already.
+  it('gives no override after a rule whose family is the variable', () => {
+    const css = '.card text { font-family: var(--angular-lynx-font-family) }';
     expect(process(css)).toBe(css);
   });
 

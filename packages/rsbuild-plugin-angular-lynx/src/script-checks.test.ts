@@ -76,6 +76,16 @@ const growth = (
  */
 const LINEAR = 5;
 
+/**
+ * The options of a test that measures {@link growth}. Its six runs read and
+ * parse the text at both sizes, which takes about half a second on a laptop
+ * and has taken nine on CI's runner, where coverage slows the check and the
+ * other packages' tests share the cores: more than Vitest's default of five.
+ * Smaller texts would let timer noise blur linear and quadratic, so the test
+ * gets the time instead.
+ */
+const GROWTH = { timeout: 30_000 };
+
 describe('resolveScriptChecks', () => {
   it("is 'warning' unless something says otherwise", () => {
     expect(resolveScriptChecks(undefined, undefined)).toBe('warning');
@@ -796,14 +806,14 @@ describe('findPropertyEscapePatterns, third review', () => {
     ).toEqual([String.raw`\p{L}`]);
   });
 
-  it('reads many unclosed escapes in time linear in the text', () => {
+  it('reads many unclosed escapes in time linear in the text', GROWTH, () => {
     const unclosed = (size: number) =>
       `new RegExp('${String.raw`\\p{`.repeat(size)}', flags);`;
     expect(found(unclosed(25_000))).toEqual([]);
     expect(growth(unclosed, 5000)).toBeLessThan(LINEAR);
   });
 
-  it('reads a template with many substitutions, and a long + chain, in time linear in the text', () => {
+  it('reads a template of many substitutions in linear time', GROWTH, () => {
     const template = (size: number) =>
       `new RegExp(String.raw\`\\p{Lu}${"${''}abcdefghijklmnopqrst".repeat(size)}\\p{N}\`, 'u');`;
     expect(found(template(1500))).toEqual([
@@ -811,6 +821,9 @@ describe('findPropertyEscapePatterns, third review', () => {
       String.raw`\p{N}`,
     ]);
     expect(growth(template, 300)).toBeLessThan(LINEAR);
+  });
+
+  it('reads a long + chain in time linear in the text', GROWTH, () => {
     const chain = (size: number) =>
       `new RegExp('\\\\p' + ${Array.from({ length: size }, () => "'abcdefghij'").join(' + ')} + '{L}' + '\\\\p' + '{N}', 'u');`;
     expect(found(chain(500))).toEqual([String.raw`\p{N}`]);
@@ -1314,7 +1327,7 @@ describe('findPropertyEscapePatterns, fourth review', () => {
     }
   });
 
-  it('follows a long chain of local calls in time linear in the module', () => {
+  it('follows a long chain of local calls in linear time', GROWTH, () => {
     /**
      * Each function calls the one declared before it, the last called as
      * the module loads.

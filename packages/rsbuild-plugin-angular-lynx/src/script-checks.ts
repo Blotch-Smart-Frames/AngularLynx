@@ -1398,14 +1398,22 @@ export const packageOf = (file: string): string | undefined =>
  * The `scriptChecksAllow` entry a message suggests for `file`: its path in
  * its package (`zod/v4/core/regexes.js`), or its path in the project
  * (`src/app/slug.ts`), from the first folder inside it when it's outside.
+ * None when that entry wouldn't name the file, as for `/app/src/a\b.js`
+ * where folders are split by `/`: an entry reads a backslash as a folder.
  */
-const allowEntryFor = (file: string, name: string): string => {
+const allowEntryFor = (
+  file: string,
+  name: string,
+  sep: string,
+): string | undefined => {
   const marker = '/node_modules/';
   const filePath = slashed(file);
   const at = filePath.lastIndexOf(marker);
-  return at === -1
-    ? name.replace(/^(?:\.\.\/)+/, '')
-    : filePath.slice(at + marker.length);
+  const entry =
+    at === -1
+      ? name.replace(/^(?:\.\.\/)+/, '')
+      : filePath.slice(at + marker.length);
+  return namesFile(entry, file, sep) ? entry : undefined;
 };
 
 /**
@@ -1534,9 +1542,8 @@ const messageFor = (
   // A call-time pattern can be accepted one module at a time, which keeps
   // the check on for everything else; "off" is the only way out for one
   // built as the module loads.
-  const quiet = onCall
-    ? allowAdvice(allowEntryFor(file, name), patterns)
-    : OFF_ADVICE;
+  const entry = onCall ? allowEntryFor(file, name, path.sep) : undefined;
+  const quiet = entry ? allowAdvice(entry, patterns) : OFF_ADVICE;
   return {
     message: `${name} ${what}${where} ${threads}. Lynx's engine rejects Unicode property escapes in a pattern built from a string, so ${when}the call throws "SyntaxError: invalid escape sequence in regular expression" ${effect} ${fix}${who} ${quiet}`,
     onCall,

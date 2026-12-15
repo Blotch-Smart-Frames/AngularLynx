@@ -1189,6 +1189,12 @@ describe('scriptCheckMessages, for a pattern built when called', () => {
       '"scriptChecks": "off"',
     );
   });
+
+  it('suggests no entry that wouldn’t name the file, where a backslash is part of its name', () => {
+    const message = suggestion(String.raw`/app/src/a\b.js`);
+    expect(message).not.toContain('"scriptChecksAllow"');
+    expect(message).toContain('"scriptChecks": "off"');
+  });
 });
 
 describe('ScriptChecksPlugin, with scriptChecksAllow', () => {

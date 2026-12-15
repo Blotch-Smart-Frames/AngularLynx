@@ -463,6 +463,37 @@ describe('cssChecksForLynx', () => {
     ]);
   });
 
+  it('reads a color name as a color only for a property that takes one', async () => {
+    const referenced = write(
+      'src/names.css',
+      '.unused {\n  counter-increment: aqua;\n  accent-color: aqua;\n}\n',
+    );
+    const file = write(
+      'src/names-used.css',
+      '@import "tailwindcss";\n@reference "./names.css";\n',
+    );
+    const dependencies: Plugin = {
+      postcssPlugin: 'dependencies',
+      Once(_root, { result }) {
+        result.messages.push({
+          type: 'dependency',
+          plugin: 'test',
+          file: referenced,
+        });
+      },
+    };
+    // `aqua` and `cyan` are one color, but two counters.
+    expect(
+      await check(
+        '.\\[counter-increment\\:cyan\\]{counter-increment:cyan}.\\[accent-color\\:cyan\\]{accent-color:cyan}',
+        file,
+        [dependencies],
+      ),
+    ).toEqual([
+      expect.objectContaining({ property: 'accent-color', file: referenced }),
+    ]);
+  });
+
   it('finishes when a file it reads declares a color too large to evaluate', async () => {
     const referenced = write(
       'src/huge.css',

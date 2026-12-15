@@ -316,11 +316,22 @@ const withoutRepeats = (values: readonly string[]): string[] => {
 };
 
 /**
+ * The properties whose values can hold a color: those named for one
+ * (`accent-color`, `border-top-color`, …), the shorthands and image-valued
+ * properties that can include one (`background`, `border`, `box-shadow`,
+ * a gradient in `mask-image`, …), and custom properties, whose values can
+ * be anything. Elsewhere a color's name is an identifier (`counter-increment:
+ * aqua` names a counter), so it is compared as written.
+ */
+const TAKES_COLOR =
+  /^--|color$|^(?:-webkit-)?(?:background(?:-image)?|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|border-image(?:-source)?|outline|box-shadow|text-shadow|text-decoration|text-emphasis|column-rule|fill|stroke|filter|backdrop-filter|mask(?:-image)?|list-style(?:-image)?|text-stroke)$/;
+
+/**
  * A value as a minifier may write it, to compare one the author wrote with
  * one Lightning CSS wrote (the npm package Tailwind 4 minifies with): in
  * lower case, its numbers without the zeros and the unit that change
  * nothing (`0px 0.50em` is `0 .5em`), each color written one way (`white`
- * is `#fff`, see canonicalColor()), no value that repeats one CSS would
+ * is `#fff`, see canonicalColor()) for a property in TAKES_COLOR, no value that repeats one CSS would
  * fill in (`margin: 1px 1px` is `1px`, see REPEATED_SIDES), and without
  * the spaces around commas and slashes or inside parentheses.
  *
@@ -336,8 +347,9 @@ const withoutRepeats = (values: readonly string[]): string[] => {
  */
 const comparable = (value: string, property: string): string => {
   const parsed = valueParser(value.trim().toLowerCase());
+  const colors = TAKES_COLOR.test(property.toLowerCase());
   parsed.walk((node) => {
-    const color = canonicalColor(node);
+    const color = colors ? canonicalColor(node) : undefined;
     const number = node.type === 'word' && valueParser.unit(node.value);
     if (color) {
       // A word now, so the walk doesn't go into a function's arguments.

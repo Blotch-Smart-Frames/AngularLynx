@@ -31,6 +31,11 @@ export type AccessibilityWords = {
   readonly expanded: string;
   /** `aria-expanded="false"`. */
   readonly collapsed: string;
+  /**
+   * `aria-busy="true"`: a control whose action is under way, such as a
+   * button that is saving.
+   */
+  readonly busy: string;
   /** `aria-selected="true"`, on Android, which has no selected state. */
   readonly selected: string;
   /** `aria-disabled="true"`, on Android, which has no disabled state. */
@@ -78,6 +83,7 @@ export const ENGLISH_ACCESSIBILITY_WORDS: AccessibilityWords = {
   partiallyPressed: 'Partially pressed',
   expanded: 'Expanded',
   collapsed: 'Collapsed',
+  busy: 'Busy',
   selected: 'Selected',
   disabled: 'Disabled',
   percent: (percent) => `${percent}%`,

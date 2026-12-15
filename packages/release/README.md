@@ -11,11 +11,19 @@ The list of packages we publish to npm, and the scripts that set their version, 
    ```
 
 2. Commit the result and get it onto `master`.
-3. Tag that commit `v22.3.0` and push the tag. The tag starts `publish.yml`.
+3. Publish a GitHub release `v22.3.0` on that commit, which makes the tag. Publishing the release starts `publish.yml`:
 
-`publish.yml` refuses a tag that doesn't match the version in the repository. It used to write the tag's version into the packages at build time instead, and never committed it, which is how 22.2.1 was published while the repository still said 22.2.0.
+   ```sh
+   gh release create v22.3.0 --target <commit> --title v22.3.0 --notes-file <notes> --generate-notes --latest
+   ```
 
-It publishes only once the tagged commit has passed both halves of the release gate: `e2e.yml`'s full matrix with the native runs, and `ci.yml`'s builds, lint and unit tests. The E2E tests build one app with every native feature turned on, so a mistake only an app without some feature meets can pass them; 22.3.7 was published unable to build any app without notifications (#1336). The unit tests cover those apps, so a failing one stops the release before anything reaches npm.
+   If a tag `v22.3.0` already exists (`git ls-remote --tags origin 'v22.3.0' 'v22.3.0^{}'`), `gh release create` uses it and ignores `--target`, so the release would publish whatever commit it's on. Keep it only when it's on `<commit>`: for an annotated tag that's the `^{}` line, since its plain line is the tag object; otherwise delete it first (`git push origin :refs/tags/v22.3.0`).
+
+Pushing a tag on its own publishes nothing. It used to start `publish.yml`, which made a release too easy to start by accident (a `git push --tags`, or a tag on the wrong commit); a GitHub release is one deliberate step, with its notes. A release saved as a draft starts it when it's published. A manual run of `publish.yml` from a branch or a tag is a dry run: it checks the versions and packs the tarballs, and publishes nothing.
+
+`publish.yml` refuses a release whose tag doesn't match the version in the repository. It used to write the tag's version into the packages at build time instead, and never committed it, which is how 22.2.1 was published while the repository still said 22.2.0.
+
+It publishes only once the release's commit has passed both halves of the release gate: `e2e.yml`'s full matrix with the native runs, and `ci.yml`'s builds, lint and unit tests. The E2E tests build one app with every native feature turned on, so a mistake only an app without some feature meets can pass them; 22.3.7 was published unable to build any app without notifications (#1336). The unit tests cover those apps, so a failing one stops the release before anything reaches npm.
 
 ## What's here
 
@@ -23,7 +31,7 @@ It publishes only once the tagged commit has passed both halves of the release g
 | ------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/packages.ts`         | everything below, `packages/e2e`, the lint rule  | The single list of published packages, in publish order. A public workspace package missing from it fails the E2E tests' Layer 1. Also `NG_UPDATE_PACKAGE_GROUP`, the packages `ng update` moves together                                                                                                                                           |
 | `src/set-version.ts`      | `npm run set-version <version>`                  | Sets every published package's `version`, the exact version one pins another at (`@blotch/angular-lynx-build` → the rsbuild plugin and the native builder), and the floor of each peer range one has on another (the testing library's on `@blotch/angular-lynx`, to `^<version>`), and updates `package-lock.json`. Doesn't commit, tag or publish |
-| `src/check-version.ts`    | `publish.yml`, before anything is built          | Fails unless every published package, every pin between them and every peer floor between them is at the tag's version                                                                                                                                                                                                                              |
+| `src/check-version.ts`    | `publish.yml`, before anything is built          | Fails unless every published package, every pin between them and every peer floor between them is at the release's version                                                                                                                                                                                                                          |
 | `src/publish-tarballs.ts` | `publish.yml`                                    | Publishes the tarballs the E2E release gate tested, in publish order                                                                                                                                                                                                                                                                                |
 | `src/wait-for-npm.ts`     | `publish.yml`, before the post-publish E2E check | Waits until npm lists the new version of every package and serves its tarball                                                                                                                                                                                                                                                                       |
 | `src/prune-caches.ts`     | `npm run clean:caches`, each Claude Code session | Removes turbo cache entries older than two weeks, and npm cache blobs no entry refers to any more (see the file for why both pile up)                                                                                                                                                                                                               |

@@ -1,4 +1,4 @@
-// cspell:words Onglet Coché
+// cspell:words Onglet Coché Occupé
 import { describe, expect, it } from 'vitest';
 import {
   accessibilityFromAria,
@@ -111,6 +111,51 @@ describe('accessibilityFromAria', () => {
           'aria-expanded': 'false',
         }),
       ).toBe('Checked, Collapsed');
+    });
+  });
+
+  describe('aria-busy', () => {
+    it('says the element is busy, on iOS and Android', () => {
+      expect(valueOf({ role: 'button', 'aria-busy': 'true' })).toBe('Busy');
+      expect(valueOf({ role: 'button', 'aria-busy': 'true' }, ANDROID)).toBe(
+        'Busy',
+      );
+    });
+
+    it('says nothing when it is not busy', () => {
+      expect(valueOf({ 'aria-busy': 'false' })).toBeUndefined();
+      expect(valueOf({ 'aria-busy': '' })).toBeUndefined();
+    });
+
+    it("comes after the other states, and before Android's selected and disabled", () => {
+      expect(
+        valueOf({
+          role: 'progressbar',
+          'aria-valuenow': '40',
+          'aria-busy': 'true',
+        }),
+      ).toBe('40%, Busy');
+      expect(
+        valueOf(
+          { role: 'button', 'aria-busy': 'true', 'aria-disabled': 'true' },
+          ANDROID,
+        ),
+      ).toBe('Busy, Disabled');
+    });
+
+    it('gives way to aria-valuetext', () => {
+      expect(valueOf({ 'aria-busy': 'true', 'aria-valuetext': 'Saving' })).toBe(
+        'Saving',
+      );
+    });
+
+    it("is said in the app's words", () => {
+      expect(
+        valueOf(
+          { 'aria-busy': 'true' },
+          { ...IOS, words: { ...IOS.words, busy: 'Occupé' } },
+        ),
+      ).toBe('Occupé');
     });
   });
 

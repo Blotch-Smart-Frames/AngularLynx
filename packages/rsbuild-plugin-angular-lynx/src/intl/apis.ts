@@ -12,6 +12,7 @@ export const INTL_APIS = [
   'NumberFormat',
   'PluralRules',
   'RelativeTimeFormat',
+  'Segmenter',
 ] as const;
 
 export type IntlApi = (typeof INTL_APIS)[number];
@@ -30,6 +31,13 @@ type ApiInfo = {
    * does (`pt-PT` is its one exception), rather than one per locale.
    */
   readonly perLanguage?: boolean;
+  /**
+   * Whether the polyfill carries every locale's data itself, and has no
+   * `locale-data` folder to pick the app's from, as Segmenter does: its
+   * rules are Unicode's, with a few languages' own word and sentence
+   * exceptions, about 140 kB minified in all.
+   */
+  readonly ownData?: boolean;
 };
 
 const API_INFO: Readonly<Record<IntlApi, ApiInfo>> = {
@@ -52,6 +60,11 @@ const API_INFO: Readonly<Record<IntlApi, ApiInfo>> = {
   RelativeTimeFormat: {
     package: '@formatjs/intl-relativetimeformat',
     needs: ['NumberFormat'],
+  },
+  Segmenter: {
+    package: '@formatjs/intl-segmenter',
+    needs: [],
+    ownData: true,
   },
 };
 
@@ -76,6 +89,7 @@ const LOAD_ORDER: readonly IntlApi[] = [
   'RelativeTimeFormat',
   'ListFormat',
   'DisplayNames',
+  'Segmenter',
   'Collator',
 ];
 
@@ -83,6 +97,8 @@ export type IntlApiPackage = {
   readonly api: IntlApi;
   readonly package: string;
   readonly perLanguage: boolean;
+  /** Whether it has no `locale-data` folder (see ApiInfo's `ownData`). */
+  readonly ownData: boolean;
 };
 
 /**
@@ -128,6 +144,13 @@ export const intlApiPackages = (apis: readonly IntlApi[]): IntlApiPackage[] =>
   apis.flatMap((api) => {
     const info = API_INFO[api];
     return info.package
-      ? [{ api, package: info.package, perLanguage: !!info.perLanguage }]
+      ? [
+          {
+            api,
+            package: info.package,
+            perLanguage: !!info.perLanguage,
+            ownData: !!info.ownData,
+          },
+        ]
       : [];
   });

@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   DEFAULT_FLOW_SECONDS,
+  DISPLAY_NONE_KEPT,
+  DISPLAY_NONE_LABEL,
+  displayNoneLabels,
   driverMissedApp,
   failureStreak,
   type Flow,
@@ -69,6 +72,78 @@ describe('FLOWS', () => {
         expect(Number.isInteger(seconds) && seconds > 0, file).toBe(true);
       }
     }
+  });
+});
+
+describe('displayNoneLabels', () => {
+  const screenshots =
+    (
+      shown: number | undefined,
+      hidden: number | undefined,
+      kept: readonly [shown: number, hidden: number] = [1_200, 1_200],
+    ) =>
+    (name: string) => {
+      const shot = name === 'display-none-shown';
+      const pixels = shot ? shown : hidden;
+      return pixels === undefined
+        ? undefined
+        : new Map([
+            ['255,255,255', 5_000],
+            [DISPLAY_NONE_LABEL, pixels],
+            [DISPLAY_NONE_KEPT, kept[shot ? 0 : 1]],
+          ]);
+    };
+
+  it('passes when the labels show and then draw nothing', () => {
+    expect(displayNoneLabels(screenshots(2_932, 0))).toBeUndefined();
+  });
+
+  // Before the fix, the hidden labels drew 2,932 pixels of their color at
+  // the top left of their container on the iPhone 18 Pro simulator.
+  it('fails when a hidden label is drawn', () => {
+    expect(displayNoneLabels(screenshots(2_932, 2_932))).toMatch(
+      /^text in a display: none element was drawn: the labels' 255,0,255 covered 2932 pixels in display-none-hidden\.png/,
+    );
+  });
+
+  it("fails when the shown labels are too few to tell, as when the color isn't the fixture's", () => {
+    expect(displayNoneLabels(screenshots(12, 0))).toMatch(
+      /covered only 12 pixels in display-none-shown\.png/,
+    );
+  });
+
+  it('fails when the kept label is hidden in either screenshot', () => {
+    expect(displayNoneLabels(screenshots(2_932, 0, [0, 1_200]))).toBe(
+      "the kept label's 0,255,255 covered only 0 pixels in display-none-shown.png: an element whose winning rule shows it was hidden as though display: none won",
+    );
+    expect(displayNoneLabels(screenshots(2_932, 0, [1_200, 3]))).toMatch(
+      /covered only 3 pixels in display-none-hidden\.png/,
+    );
+  });
+
+  it('reads a color a screenshot lacks as no pixels', () => {
+    const white = new Map([['255,255,255', 5_000]]);
+    const shown = new Map([
+      [DISPLAY_NONE_LABEL, 2_932],
+      [DISPLAY_NONE_KEPT, 1_200],
+    ]);
+    expect(displayNoneLabels(() => white)).toMatch(
+      /covered only 0 pixels in display-none-shown\.png, too few/,
+    );
+    expect(
+      displayNoneLabels((name) =>
+        name === 'display-none-shown' ? shown : white,
+      ),
+    ).toMatch(/0,255,255 covered only 0 pixels in display-none-hidden\.png/);
+  });
+
+  it('fails without both screenshots', () => {
+    expect(displayNoneLabels(screenshots(2_932, undefined))).toBe(
+      'the flow saved no display-none-shown or display-none-hidden screenshot',
+    );
+    expect(displayNoneLabels(screenshots(undefined, 0))).toBe(
+      'the flow saved no display-none-shown or display-none-hidden screenshot',
+    );
   });
 });
 

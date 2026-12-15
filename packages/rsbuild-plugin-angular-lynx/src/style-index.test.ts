@@ -634,3 +634,89 @@ describe('attributes', () => {
     );
   });
 });
+
+describe('displays and visibilities (display: none on iOS)', () => {
+  const index = (...stylesheets: string[]) => styleIndexOf(stylesheets);
+
+  it('is left out where no rule sets display or visibility', () => {
+    const { displays, visibilities } = index('.a { color: red }');
+    expect(displays).toBeUndefined();
+    expect(visibilities).toBeUndefined();
+  });
+
+  it("indexes each rule's display, 1 for none, with its place in the cascade", () => {
+    expect(
+      index(
+        '.hidden { display: none } .a.b, .c > .d { display: flex !important }',
+        '#x { display: NONE; color: red }',
+      ).displays,
+    ).toEqual([
+      [['hidden'], [], 1, 1000, 0, 0],
+      [['a', 'b'], [], 0, 2000 + IMPORTANT_RANK, 0, 1],
+      [['d'], [['>', ['c']]], 0, 2000 + IMPORTANT_RANK, 0, 2],
+      [['#x'], [], 1, 1000000, 1, 3],
+    ]);
+  });
+
+  it('takes the display a browser keeps: the last, an !important one first', () => {
+    expect(
+      index(
+        '.a { display: none; display: flex }',
+        '.b { display: none !important; display: flex }',
+      ).displays,
+    ).toEqual([
+      [['a'], [], 0, 1000, 0, 0],
+      [['b'], [], 1, 1000 + IMPORTANT_RANK, 1, 1],
+    ]);
+  });
+
+  it.each([
+    ['a var()', '.a { display: var(--d) }'],
+    ['a CSS-wide keyword', '.a { display: inherit }'],
+    ['an attribute', '.a[data-x] { display: none }'],
+    ['a sibling', '.b + .a { display: none }'],
+    ['one in a @media', '@media (min-width: 1px) { .a { display: none } }'],
+    ['a nested one', '.b { .a { display: none } }'],
+  ])('can’t tell the display of %s', (_, css) => {
+    expect(index(css).displays![0]![2]).toBeNull();
+  });
+
+  it('leaves out a state’s rule and a pseudo-element’s', () => {
+    const { displays, visibilities } = index(
+      '.a:active { display: none; visibility: hidden }',
+      '.a::before { display: none; visibility: hidden }',
+    );
+    expect(displays).toBeUndefined();
+    expect(visibilities).toBeUndefined();
+  });
+
+  it('indexes each rule that sets visibility, wherever it is', () => {
+    expect(
+      index(
+        '.a { visibility: visible } .b { visibility: hidden !important }',
+        '@media (min-width: 1px) { .c .d { visibility: collapse } }',
+      ).visibilities,
+    ).toEqual([
+      [['a'], [], 1000, 0, 0],
+      [['b'], [], 1000 + IMPORTANT_RANK, 0, 1],
+      [['d'], [[' ', ['c']]], 2000, 1, 2],
+    ]);
+  });
+
+  it('ranks a rule with any !important visibility above the rest', () => {
+    expect(
+      index('.a { visibility: hidden !important; visibility: visible }')
+        .visibilities,
+    ).toEqual([[['a'], [], 1000 + IMPORTANT_RANK, 0, 0]]);
+  });
+
+  it('indexes a rule that sets both in each list', () => {
+    const { displays, visibilities, rules } = index(
+      '.a { display: none; visibility: hidden }',
+    );
+    expect(displays).toEqual([[['a'], [], 1, 1000, 0, 0]]);
+    expect(visibilities).toEqual([[['a'], [], 1000, 0, 0]]);
+    // `none` lays out no children, so it's no layout rule.
+    expect(rules).toEqual([]);
+  });
+});

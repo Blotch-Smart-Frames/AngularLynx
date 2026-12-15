@@ -1,4 +1,4 @@
-import type { PluginCreator, Result, Root, Rule } from 'postcss';
+import type { Declaration, PluginCreator, Result, Root, Rule } from 'postcss';
 
 import {
   lowerDeclarations,
@@ -55,7 +55,18 @@ export const tailwindForLynx: PluginCreator<TailwindForLynxOptions> = ({
     if (!assumeTailwind && !compiledByTailwind(result)) {
       return;
     }
-    lowerForLynx(root, (selector) => rule({ selector }));
+    lowerForLynx(
+      root,
+      (selector) => rule({ selector }),
+      (node) => {
+        const message: DroppedDeclarationMessage = {
+          type: DROPPED_DECLARATION,
+          plugin: 'angular-lynx-tailwind',
+          node,
+        };
+        result.messages.push(message);
+      },
+    );
   },
 });
 tailwindForLynx.postcss = true;
@@ -67,12 +78,29 @@ const compiledByTailwind = (result: Result): boolean =>
   result.messages.some((message) => message.plugin === TAILWIND_POSTCSS);
 
 /**
+ * The type of the message {@link tailwindForLynx} leaves in a stylesheet's
+ * result for each declaration it drops as Lynx would, for `cssChecks` to
+ * report the ones the app wrote (css-checks.ts): the declaration is gone
+ * from the stylesheet by then.
+ */
+export const DROPPED_DECLARATION = 'angular-lynx-dropped-declaration';
+
+/** The message {@link tailwindForLynx} leaves for a declaration it drops. */
+export type DroppedDeclarationMessage = {
+  readonly type: typeof DROPPED_DECLARATION;
+  readonly plugin: 'angular-lynx-tailwind';
+  readonly node: Declaration;
+};
+
+/**
  * Lowers a stylesheet Tailwind 4 compiled. `createRule` makes the rule that
- * holds the variables' starting values.
+ * holds the variables' starting values, and `onDrop` hears of each
+ * declaration dropped because Lynx doesn't take it.
  */
 export const lowerForLynx = (
   root: Root,
   createRule: (selector: string) => Rule,
+  onDrop: (declaration: Declaration) => void,
 ): void => {
   flattenNesting(root);
   unwrapLayers(root);
@@ -86,7 +114,7 @@ export const lowerForLynx = (
       rule.remove();
       return;
     }
-    if (lowerDeclarations(rule, channelVariables).composesTransform) {
+    if (lowerDeclarations(rule, channelVariables, onDrop).composesTransform) {
       for (const [name, value] of TRANSFORM_DEFAULTS) {
         if (!defaults.has(name)) {
           defaults.set(name, value);

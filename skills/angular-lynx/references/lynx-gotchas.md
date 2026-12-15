@@ -60,7 +60,7 @@ Not `content-box`. Width/height include padding and border.
 
 ### `display: none` content still draws on iOS
 
-Lynx shrinks a hidden element and everything in it to 0×0, but on iOS what's inside still draws: a `<text>`'s glyphs and an `<svg>` spill out from the element's top-left corner, and several hidden elements pile up there on top of each other. Give the element `overflow: hidden` while it's hidden (Tailwind's `hidden overflow-hidden`). HTML's `hidden` attribute (`[hidden]="!open()"`) does both. Don't remove the content with an `@if` instead where it's projected: on iOS, `<ng-content>` inside a toggled `@if` can come back without the projected content (issue #380).
+Lynx shrinks a hidden element and everything in it to 0×0, and on iOS what's inside would still draw: a `<text>`'s glyphs and an `<svg>` spill out from its container's top-left corner, piled on top of each other. So on iOS the runtime gives an element laid out as `display: none` a `visibility: hidden`, which hides everything in it, and takes it off once it isn't. Its `display` is its inline one (`[style.display]`, `style="…"`) unless the rule that wins for it is `!important` and the inline one isn't, and otherwise that rule's (Tailwind's `hidden`, a component's class), which the runtime reads from the build's index of the app's rules: again when the element's classes or id change, when an ancestor's classes change, and when it moves to another parent. A later or more specific class that shows it wins as in a browser (`hidden data-[open]:flex`, `[class.flex]` beside a static `hidden`). Where it can't tell the winner (a `display` in a `@media` such as `md:flex`, behind `:not()`, a sibling or an attribute selector the build couldn't rewrite, from a `var()`, or two stylesheets that disagree), or where a rule of the app's may set the element's `visibility`, it adds nothing, and the text can show at the corner again: add `overflow-hidden` to the hidden element for those. An inline `visibility` of the app's wins over the runtime's. HTML's `hidden` attribute (`[hidden]="!open()"`) gives `display: none; overflow: hidden`. Don't remove the content with an `@if` instead where it's projected: on iOS, `<ng-content>` inside a toggled `@if` can come back without the projected content (issue #380).
 
 ### No CSS inheritance
 
@@ -127,7 +127,7 @@ Only `left`, `right`, `center`, `start`/`end`.
 
 ### No `text-transform`
 
-Must handle uppercase/lowercase in JavaScript.
+Must handle uppercase/lowercase in JavaScript. The build warns about a `text-transform` the app writes (`cssChecks`), but not about Tailwind's `uppercase`, which it drops.
 
 ### `text-maxline` needs `text-overflow: ellipsis`
 
@@ -509,8 +509,9 @@ List the APIs the code uses in the build target's options, and install the Forma
 "intl": ["DisplayNames", "NumberFormat", "Collator"]
 ```
 
-- It takes `Collator`, `DateTimeFormat`, `DisplayNames`, `ListFormat`, `NumberFormat`, `PluralRules` and `RelativeTimeFormat`, and adds them to both threads of the Lynx bundle, with the data of `i18n.sourceLocale` and `i18n.locales`. The web preview uses the browser's `Intl`. With plain rspeedy: `pluginAngularLynx({ intl: [...] })`.
+- It takes `Collator`, `DateTimeFormat`, `DisplayNames`, `ListFormat`, `NumberFormat`, `PluralRules`, `RelativeTimeFormat` and `Segmenter`, and adds them to both threads of the Lynx bundle, with the data of `i18n.sourceLocale` and `i18n.locales`. The web preview uses the browser's `Intl`. With plain rspeedy: `pluginAngularLynx({ intl: [...] })`.
 - Without a locale (`n.toLocaleString()`), they use the phone's language (`appLocale`) when the app has its data, else the source locale. Dates are in the phone's time zone; other named zones (`timeZone: 'America/New_York'`) need `@formatjs/intl-datetimeformat/add-golden-tz.js` in `polyfills`.
+- `Segmenter` (`Intl.Segmenter`: the characters a person sees, such as a whole emoji or an accented letter for initials, and words and sentences) carries Unicode's rules for every language, whatever the locales, so without a locale it follows the phone's language, or the source locale when the host app sends none (Lynx Explorer). It has no dictionary, so words in a language written without spaces (Chinese, Thai, Lao, Khmer, Burmese) come out a character or syllable at a time, and Japanese in short runs, not the words a browser finds; characters and spaced languages' words match.
 - `Collator` (and `localeCompare` with a locale) is AngularLynx's own, from ICU's order of each locale's letters at build time. Han ideographs and Hangul sort by code point, `usage: 'search'` sorts as `'sort'`, and the `collation` option is ignored.
 - Each API costs a few hundred kB of bundle per thread, and more per locale: add only what the code calls.
 - Angular's pipes (`DatePipe`, `CurrencyPipe`, ...) don't use `Intl`: they need `registerLocaleData()`, not this option.

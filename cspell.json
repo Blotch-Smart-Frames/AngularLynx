@@ -723,6 +723,11 @@
       "pattern": "/\\bcancelled\\(\\)|'cancelled'/g"
     },
     {
+      "// gradle-property-names": "Gradle's own system properties, spelled as Gradle reads them: the retry count of dependency resolution.",
+      "name": "gradle-property-names",
+      "pattern": "/org\\.gradle\\.internal\\.repository\\.max\\.tentatives\\b/g"
+    },
+    {
       "// markdown-inline-code": "A Markdown code span: an identifier, path, flag or log line, spelled as its API or tool spells it. Skipped in the folders outside the packages (the overrides below), whose prose is what the check is for.",
       "name": "markdown-inline-code",
       "pattern": "/`[^`\\n]+`/g"
@@ -733,7 +738,8 @@
     "android-api-names",
     "apple-api-names",
     "web-api-names",
-    "github-actions-names"
+    "github-actions-names",
+    "gradle-property-names"
   ],
   "overrides": [
     {

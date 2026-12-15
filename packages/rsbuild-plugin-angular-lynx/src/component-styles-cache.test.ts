@@ -156,6 +156,7 @@ describe('createTransformStylesheet', () => {
       const kept = path.join(basePath, 'src', 'other.component.ts');
       const template = path.join(basePath, 'src', 'app.component.html');
       const linked = path.join(basePath, 'src', 'linked.css');
+      fs.mkdirSync(path.dirname(linked), { recursive: true });
       fs.writeFileSync(linked, '.l{}');
       await transformStylesheet('', containing, linked, 0, 'App');
       await transformStylesheet('.c{}', kept, undefined, 0, 'Other');

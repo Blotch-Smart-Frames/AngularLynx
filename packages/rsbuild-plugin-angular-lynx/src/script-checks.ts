@@ -94,11 +94,14 @@ const slashed = (file: string): string => file.replaceAll('\\', '/');
  * path or its end, starting after a `/` (`zod/v4/core/regexes.js` names
  * `…/node_modules/zod/v4/core/regexes.js`, not `…/not-zod/v4/core/regexes.js`).
  * One file only: a folder or a glob would accept patterns nobody has looked
- * at, which is what the check is there to catch.
+ * at, which is what the check is there to catch. The entry may be written
+ * with Windows' backslashes on any host, but a backslash in `file` splits
+ * folders only where `sep` is one: elsewhere `/app/src/a\b.js` is a file
+ * named `a\b.js`, which `src/a/b.js` doesn't name.
  */
-const namesFile = (entry: string, file: string): boolean => {
+const namesFile = (entry: string, file: string, sep: string): boolean => {
   const name = slashed(entry).replace(/^\.\//, '');
-  const filePath = slashed(file);
+  const filePath = sep === '\\' ? slashed(file) : file;
   return filePath === name || filePath.endsWith(`/${name}`);
 };
 
@@ -131,17 +134,22 @@ const isAcceptable = (pattern: PropertyEscapePattern): boolean =>
  *
  * @param problems - The bundle's (ScriptProblemCollector.problemsIn).
  * @param allow - The `scriptChecksAllow` entries.
+ * @param sep - The separator between folders in the bundler's paths: the
+ *   host's, a backslash on Windows.
  * @returns The problems left, and the entries that left nothing out, in
  *   `allow`'s order.
  */
 export const allowCallTimePatterns = (
   problems: readonly ScriptProblem[],
   allow: readonly string[],
+  sep: string = path.sep,
 ): AllowedProblems => {
   const used = new Set<string>();
   const kept = problems.flatMap((problem) => {
     if (!problem.patterns.some(isAcceptable)) return [problem];
-    const entries = allow.filter((entry) => namesFile(entry, problem.file));
+    const entries = allow.filter((entry) =>
+      namesFile(entry, problem.file, sep),
+    );
     if (entries.length === 0) return [problem];
     for (const entry of entries) used.add(entry);
     const patterns = problem.patterns.filter(
@@ -159,15 +167,16 @@ export const allowCallTimePatterns = (
  * The warning about `scriptChecksAllow` entries that accepted nothing in
  * this build: a mistyped path, a folder or a glob, a module the app no
  * longer bundles, or one that no longer builds such a pattern (a package
- * that fixed it), or builds it only as it loads, which an entry never
- * accepts.
+ * that fixed it), or builds it only as it loads or with flags the check
+ * can't read, which an entry never accepts. So it says what an entry
+ * accepts, not that the path is wrong.
  *
  * @param unused - The entries (AllowedProblems.unused), at least one.
  * @returns The message.
  */
 export const unusedAllowMessage = (unused: readonly string[]): string => {
   const one = unused.length === 1;
-  return `"scriptChecksAllow" lists ${unused.map((entry) => JSON.stringify(entry)).join(', ')}, which ${one ? 'names' : 'name'} no module of the Lynx bundle that builds a pattern with a Unicode property escape in a function, so ${one ? 'it accepts' : 'they accept'} nothing. An entry is a file's path or its end, such as "zod/v4/core/regexes.js" or "src/app/slug.ts", not a folder or a glob, and a pattern built as the module loads is always reported. Remove ${one ? 'it' : 'them'}, or correct the path.`;
+  return `"scriptChecksAllow" lists ${unused.map((entry) => JSON.stringify(entry)).join(', ')}, which accepted no pattern in this build of the Lynx bundle. An entry accepts only a pattern with a Unicode property escape that its module builds in a function, with flags the check can read; a pattern built as the module loads is always reported. An entry is a file's path or its end, such as "zod/v4/core/regexes.js" or "src/app/slug.ts", not a folder or a glob. ${one ? 'Remove it, or correct the path if it names' : 'Remove them, or correct the path of any that names'} the wrong file.`;
 };
 
 /**

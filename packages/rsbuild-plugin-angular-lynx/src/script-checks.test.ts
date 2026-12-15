@@ -1062,18 +1062,25 @@ export function unknown(flags) { return new RegExp('\\p{L}', flags); }`;
   });
 
   it('takes a project path, a whole path, ./ and Windows’ backslashes', () => {
-    for (const [file, entry] of [
-      ['/app/src/app/slug.ts', 'src/app/slug.ts'],
-      ['/app/src/app/slug.ts', './src/app/slug.ts'],
-      ['/app/src/app/slug.ts', '/app/src/app/slug.ts'],
-      [String.raw`C:\app\src\app\slug.ts`, 'src/app/slug.ts'],
-      ['/app/src/app/slug.ts', String.raw`src\app\slug.ts`],
+    for (const [file, entry, sep] of [
+      ['/app/src/app/slug.ts', 'src/app/slug.ts', '/'],
+      ['/app/src/app/slug.ts', './src/app/slug.ts', '/'],
+      ['/app/src/app/slug.ts', '/app/src/app/slug.ts', '/'],
+      [String.raw`C:\app\src\app\slug.ts`, 'src/app/slug.ts', '\\'],
+      [String.raw`C:\app\src\app\slug.ts`, String.raw`src\app\slug.ts`, '\\'],
+      ['/app/src/app/slug.ts', String.raw`src\app\slug.ts`, '/'],
     ] as const) {
-      expect(allowCallTimePatterns([problem(file, [call])], [entry])).toEqual({
-        problems: [],
-        unused: [],
-      });
+      expect(
+        allowCallTimePatterns([problem(file, [call])], [entry], sep),
+      ).toEqual({ problems: [], unused: [] });
     }
+  });
+
+  it('reads a backslash in a file’s path as part of its name where folders are split by /', () => {
+    const file = String.raw`/app/src/a\b.js`;
+    expect(
+      allowCallTimePatterns([problem(file, [call])], ['src/a/b.js'], '/'),
+    ).toEqual({ problems: [problem(file, [call])], unused: ['src/a/b.js'] });
   });
 
   it('still reports what the module builds as it loads, or exports', () => {
@@ -1102,15 +1109,22 @@ describe('unusedAllowMessage', () => {
   it('names the entries, what one is, and what to do', () => {
     const one = unusedAllowMessage(['zod/v4/core']);
     expect(one).toContain(
-      '"scriptChecksAllow" lists "zod/v4/core", which names no module of the Lynx bundle',
+      '"scriptChecksAllow" lists "zod/v4/core", which accepted no pattern in this build of the Lynx bundle.',
     );
-    expect(one).toContain('so it accepts nothing');
+    // The module may be there, building only patterns no entry accepts.
+    expect(one).not.toContain('no module');
+    expect(one).toContain(
+      'An entry accepts only a pattern with a Unicode property escape that its module builds in a function, with flags the check can read; a pattern built as the module loads is always reported.',
+    );
     expect(one).toContain('not a folder or a glob');
-    expect(one).toContain('Remove it, or correct the path.');
+    expect(one).toContain(
+      'Remove it, or correct the path if it names the wrong file.',
+    );
     const two = unusedAllowMessage(['a.js', 'b.js']);
-    expect(two).toContain('lists "a.js", "b.js", which name no module');
-    expect(two).toContain('so they accept nothing');
-    expect(two).toContain('Remove them');
+    expect(two).toContain('lists "a.js", "b.js", which accepted no pattern');
+    expect(two).toContain(
+      'Remove them, or correct the path of any that names the wrong file.',
+    );
   });
 });
 
@@ -1192,7 +1206,7 @@ describe('ScriptChecksPlugin, with scriptChecksAllow', () => {
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.name).toBe('ScriptCheckWarning');
     expect(warnings[0]?.message).toContain(
-      '"scriptChecksAllow" lists "zod/v4/core", "src/gone.ts", which name no module',
+      '"scriptChecksAllow" lists "zod/v4/core", "src/gone.ts", which accepted no pattern',
     );
   });
 });

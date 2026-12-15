@@ -201,6 +201,16 @@ It also warns about a module that exports such a string as a `const` of its own.
 - **Generators:** a generator's body counts once the module steps through it as it loads: `g().next()`, `for (const x of g())`, `[...g()]`, `yield* g()`, `Array.from(g())` or `const [a] = g()`. Calling `g()` alone only makes the iterator, and so do a fresh generator's `return()` and `throw()` and `const [] = g()`. One kept and stepped later, `const it = g(); it.next()`, stays a warning.
 - **Callbacks:** one that a built-in runs at once counts: `Array.from`'s, `new Promise`'s, and an array method's, a string's `replace` or a `Map`'s or `Set`'s `forEach` on a value the module writes out, such as `[a, b].map((x) => …)` or `'a'.replace(/a/, () => …)`. An empty `[]` calls no callback, and an array of only holes, `[,]`, calls none for a method that skips them: all but `find`, `findIndex`, `findLast` and `findLastIndex`. A callback the build doesn't see run at once, such as one given to `setTimeout`, `addEventListener`, Zod's `z.lazy` or a `map` on something the build can't see is an array, stays a warning.
 
+A package's function your app never calls still warns on every build. Zod's `emoji()` builds `new RegExp(_emoji, 'u')`, for example. List the module in [`scriptChecksAllow`](/api/build#build-options) to accept it:
+
+```json title="angular.json"
+"options": {
+  "scriptChecksAllow": ["zod/v4/core/regexes.js"]
+}
+```
+
+An entry is a file's path, or its end: a package's file from its name, or your own from `src/`. It's never a folder or a glob. The warning names the entry to add when one can accept the pattern. It accepts only patterns built inside a function, with flags the build can read, such as Zod's `'u'`. One the module builds as it loads is still reported, and so is a string it exports. So is one whose flags the build can't read, `function f(flags) { return new RegExp('\\p{L}', flags); }`: the entry may not have been written for it. An entry that accepts nothing in a build is a warning, so the list doesn't outlive what it was for. That includes an entry for a module whose only patterns are ones like `f`'s.
+
 The build can't see a string inside an object or array, or one passed to a function as an argument. It can't see a pattern built from data at run time either.
 
 :::warning A missing method can blank the whole screen

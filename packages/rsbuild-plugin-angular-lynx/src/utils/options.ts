@@ -68,6 +68,17 @@ export type PluginAngularLynxOptions = {
    */
   scriptChecks?: ScriptChecks | undefined;
   /**
+   * Modules whose patterns built inside a function the app accepts, because
+   * it never calls that function on Lynx: each the path of a file or its
+   * end, such as `'zod/v4/core/regexes.js'` or `'src/app/slug.ts'`, not a
+   * folder or a glob. `scriptChecks` then says nothing about such a pattern
+   * there; one the module builds as it loads, or a string it exports, is
+   * still reported. An entry that accepts nothing in a build is a warning.
+   * The same as the `scriptChecksAllow` build option in angular.json, which
+   * this replaces when set.
+   */
+  scriptChecksAllow?: string[] | undefined;
+  /**
    * Make `overflow: visible` the default for every element, as on the web.
    * With `false`, elements clip their children unless they set `overflow`,
    * Lynx's older default.
@@ -278,6 +289,10 @@ export const normalizeOptions = (
     // script-checks.ts); 'warning' unless one of them says otherwise.
     //@ts-expect-error
     scriptChecks: undefined,
+    // Undefined so angular.json's `scriptChecksAllow` build option decides
+    // (see script-checks.ts); none unless one of them lists some.
+    //@ts-expect-error
+    scriptChecksAllow: undefined,
     // True like React Lynx: on Android, Lynx uses real Views for accessibility
     // while TalkBack is on. The cost is that while it's off, Lynx draws the
     // page flat and UiAutomator-based test tools (Maestro, Appium) see no

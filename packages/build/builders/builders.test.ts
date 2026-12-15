@@ -1633,6 +1633,7 @@ describe('unit-test builder', () => {
       'eagerImports',
       'elementChecks',
       'scriptChecks',
+      'scriptChecksAllow',
       'appName',
       'appId',
       'version',

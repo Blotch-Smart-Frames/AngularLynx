@@ -46,6 +46,140 @@ export const resolveScriptChecks = (
 };
 
 /**
+ * The modules named in `scriptChecksAllow`, whose call-time patterns the app
+ * accepts (see {@link allowCallTimePatterns}): the plugin's own option wins,
+ * as with `scriptChecks`, then angular.json's `scriptChecksAllow` build
+ * option, and none without either.
+ *
+ * @param option - The plugin's `scriptChecksAllow` option.
+ * @param buildOptions - The Angular CLI's build options, under `ng build` or
+ *   `ng serve`.
+ * @returns A copy of the entries.
+ * @throws When the value isn't an array of non-empty strings.
+ */
+export const resolveScriptChecksAllow = (
+  option: readonly string[] | undefined,
+  buildOptions: Readonly<Record<string, unknown>> | undefined,
+): readonly string[] => {
+  // Only an unset option falls through: an explicit null is checked below.
+  const fromBuild = buildOptions?.['scriptChecksAllow'];
+  const value: unknown =
+    option !== undefined ? option : fromBuild !== undefined ? fromBuild : [];
+  // Each index, as the matcher reads them: not the array's own iterator,
+  // which a JavaScript config could replace, and a hole as undefined, which
+  // every() would skip.
+  const entries = Array.isArray(value)
+    ? Array.from({ length: value.length }, (_, index): unknown => value[index])
+    : undefined;
+  if (
+    !entries?.every((entry) => typeof entry === 'string' && entry.trim() !== '')
+  ) {
+    // angular.json's schema checks the type, but not that an entry has
+    // text, and a plain rspeedy app's lynx.config.ts may be JavaScript.
+    throw new Error(
+      `pluginAngularLynx(): scriptChecksAllow must be an array of module paths, such as ['zod/v4/core/regexes.js'], not ${JSON.stringify(value)}.`,
+    );
+  }
+  // A plain copy of what was checked.
+  return entries as readonly string[];
+};
+
+/**
+ * A path with `/` between its folders, on Windows as well.
+ */
+const slashed = (file: string): string => file.replaceAll('\\', '/');
+
+/**
+ * Whether a `scriptChecksAllow` entry names `file`: the entry is the whole
+ * path or its end, starting after a `/` (`zod/v4/core/regexes.js` names
+ * `…/node_modules/zod/v4/core/regexes.js`, not `…/not-zod/v4/core/regexes.js`).
+ * One file only: a folder or a glob would accept patterns nobody has looked
+ * at, which is what the check is there to catch. The entry may be written
+ * with Windows' backslashes on any host, but a backslash in `file` splits
+ * folders only where `sep` is one: elsewhere `/app/src/a\b.js` is a file
+ * named `a\b.js`, which `src/a/b.js` doesn't name.
+ */
+const namesFile = (entry: string, file: string, sep: string): boolean => {
+  const name = slashed(entry).replace(/^\.\//, '');
+  const filePath = sep === '\\' ? slashed(file) : file;
+  return filePath === name || filePath.endsWith(`/${name}`);
+};
+
+/**
+ * What {@link allowCallTimePatterns} leaves: the problems still to report,
+ * and the entries that accepted nothing, to report as stale.
+ */
+export type AllowedProblems = {
+  readonly problems: ScriptProblem[];
+  readonly unused: string[];
+};
+
+/**
+ * Whether an allow entry can accept `pattern`: built only when a function is
+ * called, with flags the check read as `u` or `v` at every such call.
+ */
+const isAcceptable = (pattern: PropertyEscapePattern): boolean =>
+  pattern.onCall === true &&
+  pattern.flagsKnown &&
+  pattern.someFlagsUnknown !== true;
+
+/**
+ * Leaves out the patterns built only when a function is called (`onCall`)
+ * in the modules `allow` names, which the app accepts: Zod's
+ * `function emoji() { return new RegExp(_emoji, 'u') }` throws only if the
+ * app validates emoji. A pattern such a module builds as it loads, a
+ * string it exports, or one whose flags the check can't read, is still
+ * reported: that one can blank the screen at start, reach a `RegExp` in
+ * another module, or be one the entry wasn't written for.
+ *
+ * @param problems - The bundle's (ScriptProblemCollector.problemsIn).
+ * @param allow - The `scriptChecksAllow` entries.
+ * @param sep - The separator between folders in the bundler's paths: the
+ *   host's, a backslash on Windows.
+ * @returns The problems left, and the entries that left nothing out, in
+ *   `allow`'s order.
+ */
+export const allowCallTimePatterns = (
+  problems: readonly ScriptProblem[],
+  allow: readonly string[],
+  sep: string = path.sep,
+): AllowedProblems => {
+  const used = new Set<string>();
+  const kept = problems.flatMap((problem) => {
+    if (!problem.patterns.some(isAcceptable)) return [problem];
+    const entries = allow.filter((entry) =>
+      namesFile(entry, problem.file, sep),
+    );
+    if (entries.length === 0) return [problem];
+    for (const entry of entries) used.add(entry);
+    const patterns = problem.patterns.filter(
+      (pattern) => !isAcceptable(pattern),
+    );
+    return patterns.length > 0 ? [{ ...problem, patterns }] : [];
+  });
+  return {
+    problems: kept,
+    unused: [...new Set(allow)].filter((entry) => !used.has(entry)),
+  };
+};
+
+/**
+ * The warning about `scriptChecksAllow` entries that accepted nothing in
+ * this build: a mistyped path, a folder or a glob, a module the app no
+ * longer bundles, or one that no longer builds such a pattern (a package
+ * that fixed it), or builds it only as it loads or with flags the check
+ * can't read, which an entry never accepts. So it says what an entry
+ * accepts, not that the path is wrong.
+ *
+ * @param unused - The entries (AllowedProblems.unused), at least one.
+ * @returns The message.
+ */
+export const unusedAllowMessage = (unused: readonly string[]): string => {
+  const one = unused.length === 1;
+  return `"scriptChecksAllow" lists ${unused.map((entry) => JSON.stringify(entry)).join(', ')}, which accepted no pattern in this build of the Lynx bundle. An entry accepts only a pattern with a Unicode property escape that its module builds in a function, with flags the check can read; a pattern built as the module loads is always reported. An entry is a file's path or its end, such as "zod/v4/core/regexes.js" or "src/app/slug.ts", not a folder or a glob. ${one ? 'Remove it, or correct the path if it names' : 'Remove them, or correct the path of any that names'} the wrong file.`;
+};
+
+/**
  * A Unicode property escape (`\p{L}`, `\P{Script=Greek}`) in a pattern's
  * text, after an even number of backslashes: `\\p{L}` is a backslash and then
  * `p{L}`. Between the braces, only what a property's name and value are
@@ -117,6 +251,12 @@ export type PropertyEscapePattern = {
    * runs, so it's reported as a warning at every level.
    */
   readonly onCall?: true;
+  /**
+   * Whether another call in the module passes the same escape with flags
+   * the check can't read, though `flagsKnown` is true for this one. An
+   * allow entry doesn't accept it (see {@link allowCallTimePatterns}).
+   */
+  readonly someFlagsUnknown?: true;
 };
 
 const unwrap = (node: ts.Expression): ts.Expression =>
@@ -1093,14 +1233,19 @@ export const findPropertyEscapePatterns = (
           const flagsKnown = unicode === true;
           const key = `${onCall ? 'call' : 'load'}\0${escape}`;
           const known = found.get(key);
-          // An escape seen with known flags anywhere is known.
-          if (!known || (!known.flagsKnown && flagsKnown)) {
-            found.set(key, {
-              escape,
-              flagsKnown,
-              ...(onCall && { onCall: true as const }),
-            });
-          }
+          // An escape seen with known flags anywhere is known; one also
+          // seen with flags it can't read says so, for scriptChecksAllow.
+          const anyKnown = flagsKnown || known?.flagsKnown === true;
+          const anyUnknown =
+            !flagsKnown ||
+            known?.flagsKnown === false ||
+            known?.someFlagsUnknown === true;
+          found.set(key, {
+            escape,
+            flagsKnown: anyKnown,
+            ...(onCall && { onCall: true as const }),
+            ...(anyKnown && anyUnknown && { someFlagsUnknown: true as const }),
+          });
         }
       }
     }
@@ -1155,10 +1300,12 @@ export const findPropertyEscapePatterns = (
       }
     }
   }
-  // One built as the module loads says all a call would.
-  const calls = [...found.values()].filter(
-    (pattern) => !pattern.onCall || !found.has(`load\0${pattern.escape}`),
-  );
+  // One built as the module loads says all a call would, unless only the
+  // call's flags are known: that one an entry can accept.
+  const calls = [...found.values()].filter((pattern) => {
+    const load = found.get(`load\0${pattern.escape}`);
+    return !pattern.onCall || !load || (pattern.flagsKnown && !load.flagsKnown);
+  });
   return [...calls, ...exported.values()];
 };
 
@@ -1248,13 +1395,57 @@ export const packageOf = (file: string): string | undefined =>
     .join('/');
 
 /**
- * The message for each module that passes a property escape to `RegExp` in a
- * string: the file, the escapes, the threads, what happens and the fix.
- *
- * @param problems - The bundle's (ScriptProblemCollector.problemsIn).
- * @param rootPath - The project's folder, which file names are relative to.
- * @returns One message per module, in `problems`' order.
+ * The `scriptChecksAllow` entry a message suggests for `file`: its path in
+ * its package (`zod/v4/core/regexes.js`), or its path in the project
+ * (`src/app/slug.ts`), from the first folder inside it when it's outside.
+ * None when that entry wouldn't name the file, as for `/app/src/a\b.js`
+ * where folders are split by `/`: an entry reads a backslash as a folder.
  */
+const allowEntryFor = (
+  file: string,
+  name: string,
+  sep: string,
+): string | undefined => {
+  const marker = '/node_modules/';
+  const filePath = slashed(file);
+  const at = filePath.lastIndexOf(marker);
+  const entry =
+    at === -1
+      ? name.replace(/^(?:\.\.\/)+/, '')
+      : filePath.slice(at + marker.length);
+  return namesFile(entry, file, sep) ? entry : undefined;
+};
+
+/**
+ * What a message says to quiet what no `scriptChecksAllow` entry can.
+ */
+const OFF_ADVICE = 'If the code never runs on Lynx, set "scriptChecks": "off".';
+
+/**
+ * What a message about call-time `patterns` says to quiet them: the
+ * `scriptChecksAllow` entry, for the escapes it can accept
+ * ({@link isAcceptable}), and why it can't accept the others, built with
+ * flags the check can't read at every call. With none it can accept, only
+ * "off" quiets them.
+ */
+const allowAdvice = (
+  entry: string,
+  patterns: readonly PropertyEscapePattern[],
+): string => {
+  const accepted = patterns.filter(isAcceptable).map(({ escape }) => escape);
+  const refused = patterns
+    .filter((pattern) => !isAcceptable(pattern))
+    .map(({ escape }) => escape);
+  const them = refused.length > 1 ? 'them' : 'it';
+  const why = `the check can't read the flags of every call that builds ${them}`;
+  const list = `If the app never calls that function on Lynx, list "${entry}" in "scriptChecksAllow"`;
+  if (refused.length === 0) return `${list}.`;
+  if (accepted.length === 0) {
+    return `"scriptChecksAllow" can't accept ${them}: ${why}. ${OFF_ADVICE}`;
+  }
+  return `${list}, which accepts ${accepted.join(', ')} but not ${refused.join(', ')}: ${why}.`;
+};
+
 /**
  * A message of {@link scriptCheckMessages}, and whether it's about patterns
  * built only when a function is called, which is a warning at every level.
@@ -1264,6 +1455,14 @@ export type ScriptCheckMessage = {
   readonly onCall: boolean;
 };
 
+/**
+ * The message for each module that passes a property escape to `RegExp` in a
+ * string: the file, the escapes, the threads, what happens and the fix.
+ *
+ * @param problems - The bundle's (ScriptProblemCollector.problemsIn).
+ * @param rootPath - The project's folder, which file names are relative to.
+ * @returns One message per module, in `problems`' order.
+ */
 export const scriptCheckMessages = (
   problems: readonly ScriptProblem[],
   rootPath: string,
@@ -1340,8 +1539,13 @@ const messageFor = (
   const effect = onCall
     ? 'on the device when that function runs. The module itself loads, so this is a warning even with "scriptChecks": "error".'
     : 'on the device; if that happens on the main thread as the app starts, the screen stays blank.';
+  // A call-time pattern can be accepted one module at a time, which keeps
+  // the check on for everything else; "off" is the only way out for one
+  // built as the module loads.
+  const entry = onCall ? allowEntryFor(file, name, path.sep) : undefined;
+  const quiet = entry ? allowAdvice(entry, patterns) : OFF_ADVICE;
   return {
-    message: `${name} ${what}${where} ${threads}. Lynx's engine rejects Unicode property escapes in a pattern built from a string, so ${when}the call throws "SyntaxError: invalid escape sequence in regular expression" ${effect} ${fix}${who} If the code never runs on Lynx, set "scriptChecks": "off".`,
+    message: `${name} ${what}${where} ${threads}. Lynx's engine rejects Unicode property escapes in a pattern built from a string, so ${when}the call throws "SyntaxError: invalid escape sequence in regular expression" ${effect} ${fix}${who} ${quiet}`,
     onCall,
   };
 };
@@ -1360,6 +1564,8 @@ export type ScriptChecksOptions = {
   readonly collector: ScriptProblemCollector;
   readonly level: Exclude<ScriptChecks, 'off'>;
   readonly rootPath: string;
+  /** The `scriptChecksAllow` entries (see {@link allowCallTimePatterns}). */
+  readonly allow: readonly string[];
 };
 
 /**
@@ -1372,6 +1578,9 @@ export type ScriptChecksOptions = {
  * so the collector never hears about it. With that cache on, nothing is
  * reported, as with `intlChecks`: a check that sees only some modules would
  * come and go.
+ *
+ * The patterns built when called in the modules `allow` names are left out,
+ * and the entries that left nothing out are one warning, at every level.
  */
 export class ScriptChecksPlugin {
   readonly #options: ScriptChecksOptions;
@@ -1389,7 +1598,7 @@ export class ScriptChecksPlugin {
     ) {
       return;
     }
-    const { collector, level, rootPath } = this.#options;
+    const { collector, level, rootPath, allow } = this.#options;
     compiler.hooks.thisCompilation.tap(PLUGIN_NAME, (compilation) => {
       compilation.hooks.finishModules.tap(PLUGIN_NAME, (modules) => {
         const files: BundledFile[] = [];
@@ -1403,18 +1612,27 @@ export class ScriptChecksPlugin {
             files.push({ file, layer: module.layer });
           }
         }
-        for (const { message, onCall } of scriptCheckMessages(
+        const { problems, unused } = allowCallTimePatterns(
           collector.problemsIn(files),
-          rootPath,
-        )) {
-          const fails = level === 'error' && !onCall;
+          allow,
+        );
+        const report = (message: string, fails: boolean): void => {
           const reports = fails ? compilation.errors : compilation.warnings;
           const error = new Error(message) as Error & { hideStack?: boolean };
           error.name = fails ? 'ScriptCheckError' : 'ScriptCheckWarning';
           // The stack would point into this plugin, not at the app's code.
           error.hideStack = true;
           reports.push(error as never);
+        };
+        for (const { message, onCall } of scriptCheckMessages(
+          problems,
+          rootPath,
+        )) {
+          report(message, level === 'error' && !onCall);
         }
+        // A stale entry hides nothing, so it never fails the build; it's
+        // said so the list doesn't outlive what it was for.
+        if (unused.length > 0) report(unusedAllowMessage(unused), false);
       });
     });
   }
@@ -1422,16 +1640,19 @@ export class ScriptChecksPlugin {
 
 /**
  * Adds ScriptChecksPlugin to the `lynx` environment, unless `level` is
- * `'off'`. The `web` environment runs in a browser, which runs the escapes.
+ * `'off'`, which also leaves `allow`'s entries unchecked. The `web`
+ * environment runs in a browser, which runs the escapes.
  */
 export const applyScriptChecks = (
   api: Pick<RsbuildPluginAPI, 'modifyBundlerChain' | 'context'>,
   {
     level,
     collector,
+    allow,
   }: {
     readonly level: ScriptChecks;
     readonly collector: ScriptProblemCollector;
+    readonly allow: readonly string[];
   },
 ): void => {
   if (level === 'off') return;
@@ -1440,6 +1661,6 @@ export const applyScriptChecks = (
     if (environment.name !== 'lynx') return;
     chain
       .plugin(PLUGIN_NAME)
-      .use(ScriptChecksPlugin, [{ collector, level, rootPath }]);
+      .use(ScriptChecksPlugin, [{ collector, level, rootPath, allow }]);
   });
 };

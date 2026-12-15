@@ -95,6 +95,7 @@ import {
   applyScriptChecks,
   createScriptProblemCollector,
   resolveScriptChecks,
+  resolveScriptChecksAllow,
 } from './script-checks.js';
 import {
   createAngularCompilation,
@@ -259,10 +260,19 @@ export const applyAngularRules = async (
     pluginOptions.scriptChecks,
     cli?.buildOptions,
   );
+  // Read at every level, so a bad value fails the build with 'off' too.
+  const scriptChecksAllow = resolveScriptChecksAllow(
+    pluginOptions.scriptChecksAllow,
+    cli?.buildOptions,
+  );
   const scriptProblems =
     scriptChecks === 'off' ? undefined : createScriptProblemCollector();
   if (scriptProblems) {
-    applyScriptChecks(api, { level: scriptChecks, collector: scriptProblems });
+    applyScriptChecks(api, {
+      level: scriptChecks,
+      collector: scriptProblems,
+      allow: scriptChecksAllow,
+    });
   }
   // CSS Lynx leaves out of the native bundle builds fine and does nothing on
   // the phone, so the build says so (see css-checks.ts). The lynx

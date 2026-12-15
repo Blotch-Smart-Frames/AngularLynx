@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as ts from 'typescript';
 import {
+  allowCallTimePatterns,
   applyScriptChecks,
   createScriptProblemCollector,
   findPropertyEscapePatterns,
   resolveScriptChecks,
+  resolveScriptChecksAllow,
   scriptCheckMessages,
   ScriptChecksPlugin,
+  unusedAllowMessage,
 } from './script-checks.js';
 
 /**
@@ -330,6 +333,7 @@ const runPlugin = (
     level = 'warning' as 'warning' | 'error',
     cache = undefined as unknown,
     collector = createScriptProblemCollector(),
+    allow = [] as readonly string[],
   } = {},
 ) => {
   let finishModules: ((modules: Module[]) => void) | undefined;
@@ -353,7 +357,7 @@ const runPlugin = (
       },
     },
   };
-  new ScriptChecksPlugin({ collector, level, rootPath: '/app' }).apply(
+  new ScriptChecksPlugin({ collector, level, rootPath: '/app', allow }).apply(
     compiler as never,
   );
   finishModules?.(modules);
@@ -424,7 +428,11 @@ describe('applyScriptChecks', () => {
         modifyBundlerChain: (fn: never) => (modify = fn),
         context: { rootPath: '/app' },
       } as never,
-      { level: 'warning', collector: createScriptProblemCollector() },
+      {
+        level: 'warning',
+        collector: createScriptProblemCollector(),
+        allow: ['zod/v4/core/regexes.js'],
+      },
     );
     const use = vi.fn();
     const chain = { plugin: vi.fn(() => ({ use })) };
@@ -432,7 +440,11 @@ describe('applyScriptChecks', () => {
     expect(chain.plugin).not.toHaveBeenCalled();
     modify!(chain, { environment: { name: 'lynx' } });
     expect(use).toHaveBeenCalledWith(ScriptChecksPlugin, [
-      expect.objectContaining({ level: 'warning', rootPath: '/app' }),
+      expect.objectContaining({
+        level: 'warning',
+        rootPath: '/app',
+        allow: ['zod/v4/core/regexes.js'],
+      }),
     ]);
   });
 });
@@ -604,7 +616,7 @@ describe('applyScriptChecks, off', () => {
     const modifyBundlerChain = vi.fn();
     applyScriptChecks(
       { modifyBundlerChain, context: { rootPath: '/app' } } as never,
-      { level: 'off', collector: createScriptProblemCollector() },
+      { level: 'off', collector: createScriptProblemCollector(), allow: [] },
     );
     expect(modifyBundlerChain).not.toHaveBeenCalled();
   });
@@ -979,6 +991,276 @@ describe('ScriptChecksPlugin, for a pattern built when called', () => {
   });
 });
 
+describe('resolveScriptChecksAllow', () => {
+  it('is empty unless something lists modules', () => {
+    expect(resolveScriptChecksAllow(undefined, undefined)).toEqual([]);
+    expect(resolveScriptChecksAllow(undefined, {})).toEqual([]);
+  });
+
+  it("takes angular.json's build option, and lets the plugin's own win", () => {
+    const zod = ['zod/v4/core/regexes.js'];
+    const resolved = resolveScriptChecksAllow(undefined, {
+      scriptChecksAllow: zod,
+    });
+    // A copy of what it checked.
+    expect(resolved).toEqual(zod);
+    expect(resolved).not.toBe(zod);
+    expect(resolveScriptChecksAllow([], { scriptChecksAllow: zod })).toEqual(
+      [],
+    );
+  });
+
+  it('refuses anything but an array of paths', () => {
+    for (const value of [
+      'zod/v4/core/regexes.js',
+      [''],
+      ['  '],
+      [1],
+      // A hole, alone or after a path.
+      Object.assign([], { length: 1 }),
+      Object.assign(['zod/v4/core/regexes.js'], { length: 2 }),
+      // An iterator of its own that hides an entry.
+      Object.assign([42], { *[Symbol.iterator]() {} }),
+      {},
+      null,
+    ]) {
+      expect(() => resolveScriptChecksAllow(value as never, undefined)).toThrow(
+        `pluginAngularLynx(): scriptChecksAllow must be an array of module paths, such as ['zod/v4/core/regexes.js'], not ${JSON.stringify(value)}.`,
+      );
+    }
+    // An explicit null from angular.json is checked, not taken as unset.
+    expect(() =>
+      resolveScriptChecksAllow(undefined, { scriptChecksAllow: null }),
+    ).toThrow('not null.');
+  });
+});
+
+describe('allowCallTimePatterns', () => {
+  const call = {
+    escape: String.raw`\p{L}`,
+    flagsKnown: true,
+    onCall: true as const,
+  };
+  const load = { escape: String.raw`\p{N}`, flagsKnown: true };
+  const exported = {
+    escape: String.raw`\p{M}`,
+    flagsKnown: false,
+    exportedAs: 'MARK',
+  };
+  const zod = '/app/node_modules/zod/v4/core/regexes.js';
+  const problem = (
+    file: string,
+    patterns: readonly (typeof call | typeof load | typeof exported)[],
+  ) => ({ file, layers: ['main'], patterns });
+
+  it('leaves out a listed module’s patterns built when called, named by its end after a /', () => {
+    expect(
+      allowCallTimePatterns(
+        [problem(zod, [call]), problem('/app/src/slug.ts', [call])],
+        ['zod/v4/core/regexes.js'],
+      ),
+    ).toEqual({ problems: [problem('/app/src/slug.ts', [call])], unused: [] });
+    expect(
+      allowCallTimePatterns(
+        [problem('/app/node_modules/not-zod/v4/core/regexes.js', [call])],
+        ['zod/v4/core/regexes.js'],
+      ).problems,
+    ).toHaveLength(1);
+  });
+
+  it('keeps a pattern built when called whose flags it can’t read', () => {
+    const unknownFlags = { ...call, flagsKnown: false };
+    expect(
+      allowCallTimePatterns(
+        [problem(zod, [unknownFlags])],
+        ['zod/v4/core/regexes.js'],
+      ),
+    ).toEqual({
+      problems: [problem(zod, [unknownFlags])],
+      unused: ['zod/v4/core/regexes.js'],
+    });
+  });
+
+  it('keeps an escape one function builds with known flags and another with flags it can’t read', () => {
+    const code = String.raw`export function known() { return new RegExp('\\p{L}', 'u'); }
+export function unknown(flags) { return new RegExp('\\p{L}', flags); }`;
+    const [pattern] = findPropertyEscapePatterns(code, zod);
+    expect(pattern).toEqual({
+      escape: String.raw`\p{L}`,
+      flagsKnown: true,
+      onCall: true,
+      someFlagsUnknown: true,
+    });
+    expect(
+      allowCallTimePatterns(
+        [problem(zod, [pattern!])],
+        ['zod/v4/core/regexes.js'],
+      ).problems,
+    ).toHaveLength(1);
+    // Either order of the two calls.
+    const [reversed] = findPropertyEscapePatterns(
+      code.split('\n').reverse().join('\n'),
+      zod,
+    );
+    expect(reversed).toEqual(pattern);
+  });
+
+  it('takes a project path, a whole path, ./ and Windows’ backslashes', () => {
+    for (const [file, entry, sep] of [
+      ['/app/src/app/slug.ts', 'src/app/slug.ts', '/'],
+      ['/app/src/app/slug.ts', './src/app/slug.ts', '/'],
+      ['/app/src/app/slug.ts', '/app/src/app/slug.ts', '/'],
+      [String.raw`C:\app\src\app\slug.ts`, 'src/app/slug.ts', '\\'],
+      [String.raw`C:\app\src\app\slug.ts`, String.raw`src\app\slug.ts`, '\\'],
+      ['/app/src/app/slug.ts', String.raw`src\app\slug.ts`, '/'],
+    ] as const) {
+      expect(
+        allowCallTimePatterns([problem(file, [call])], [entry], sep),
+      ).toEqual({ problems: [], unused: [] });
+    }
+  });
+
+  it('reads a backslash in a file’s path as part of its name where folders are split by /', () => {
+    const file = String.raw`/app/src/a\b.js`;
+    expect(
+      allowCallTimePatterns([problem(file, [call])], ['src/a/b.js'], '/'),
+    ).toEqual({ problems: [problem(file, [call])], unused: ['src/a/b.js'] });
+  });
+
+  it('still reports what the module builds as it loads, or exports', () => {
+    expect(
+      allowCallTimePatterns(
+        [problem(zod, [load, call, exported])],
+        ['zod/v4/core/regexes.js'],
+      ).problems,
+    ).toEqual([problem(zod, [load, exported])]);
+  });
+
+  it('lists, once, the entries that accepted nothing: no such module, or none it builds when called', () => {
+    expect(
+      allowCallTimePatterns(
+        [problem(zod, [load])],
+        ['zod/v4/core/regexes.js', 'zod/v4/core', 'src/**/*.ts', 'zod/v4/core'],
+      ),
+    ).toEqual({
+      problems: [problem(zod, [load])],
+      unused: ['zod/v4/core/regexes.js', 'zod/v4/core', 'src/**/*.ts'],
+    });
+  });
+});
+
+describe('unusedAllowMessage', () => {
+  it('names the entries, what one is, and what to do', () => {
+    const one = unusedAllowMessage(['zod/v4/core']);
+    expect(one).toContain(
+      '"scriptChecksAllow" lists "zod/v4/core", which accepted no pattern in this build of the Lynx bundle.',
+    );
+    // The module may be there, building only patterns no entry accepts.
+    expect(one).not.toContain('no module');
+    expect(one).toContain(
+      'An entry accepts only a pattern with a Unicode property escape that its module builds in a function, with flags the check can read; a pattern built as the module loads is always reported.',
+    );
+    expect(one).toContain('not a folder or a glob');
+    expect(one).toContain(
+      'Remove it, or correct the path if it names the wrong file.',
+    );
+    const two = unusedAllowMessage(['a.js', 'b.js']);
+    expect(two).toContain('lists "a.js", "b.js", which accepted no pattern');
+    expect(two).toContain(
+      'Remove them, or correct the path of any that names the wrong file.',
+    );
+  });
+});
+
+describe('scriptCheckMessages, for a pattern built when called', () => {
+  const call = {
+    escape: String.raw`\p{L}`,
+    flagsKnown: true,
+    onCall: true as const,
+  };
+  const suggestion = (file: string, rootPath = '/app') =>
+    messagesOf([{ file, layers: ['main'], patterns: [call] }], rootPath)[0];
+
+  it('suggests the entry that accepts it: the path in its package, or in the project', () => {
+    expect(suggestion('/app/node_modules/zod/v4/core/regexes.js')).toContain(
+      'If the app never calls that function on Lynx, list "zod/v4/core/regexes.js" in "scriptChecksAllow".',
+    );
+    expect(
+      suggestion(
+        '/repo/node_modules/.pnpm/zod@4.1.0/node_modules/zod/v4/core/regexes.js',
+        '/repo/apps/app',
+      ),
+    ).toContain('list "zod/v4/core/regexes.js"');
+    expect(suggestion('/app/src/app/slug.ts')).toContain(
+      'list "src/app/slug.ts"',
+    );
+    expect(
+      suggestion('/repo/libs/words/src/slug.ts', '/repo/apps/app'),
+    ).toContain('list "libs/words/src/slug.ts"');
+    expect(suggestion('/app/src/app/slug.ts')).not.toContain(
+      '"scriptChecks": "off"',
+    );
+  });
+
+  it('suggests no entry that wouldn’t name the file, where a backslash is part of its name', () => {
+    const message = suggestion(String.raw`/app/src/a\b.js`);
+    expect(message).not.toContain('"scriptChecksAllow"');
+    expect(message).toContain('"scriptChecks": "off"');
+  });
+});
+
+describe('ScriptChecksPlugin, with scriptChecksAllow', () => {
+  const zod = '/app/node_modules/zod/v4/core/regexes.js';
+  const collector = createScriptProblemCollector();
+  collector.record(
+    zod,
+    'main',
+    String.raw`const _emoji = '^\\p{Extended_Pictographic}$'; export function emoji() { return new RegExp(_emoji, "u"); }`,
+  );
+  collector.record(
+    '/app/src/legacy.ts',
+    'main',
+    String.raw`export function word() { return new RegExp('\\p{L}', 'u'); } export const load = new RegExp('\\p{N}', 'u');`,
+  );
+  const modules = [module(zod), module('/app/src/legacy.ts')];
+
+  it('says nothing about a listed module’s pattern built when called', () => {
+    const { warnings, errors } = runPlugin([module(zod)], {
+      collector,
+      allow: ['zod/v4/core/regexes.js'],
+    });
+    expect(warnings).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('still fails on a listed module’s pattern built as it loads', () => {
+    const { warnings, errors } = runPlugin(modules, {
+      collector,
+      level: 'error',
+      allow: ['zod/v4/core/regexes.js', 'src/legacy.ts'],
+    });
+    expect(warnings).toEqual([]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.message).toContain(
+      String.raw`src/legacy.ts passes \p{N} to RegExp in a string on the main thread`,
+    );
+  });
+
+  it('warns once about entries that accepted nothing, even at error', () => {
+    const { warnings, errors } = runPlugin([module(zod)], {
+      collector,
+      level: 'error',
+      allow: ['zod/v4/core/regexes.js', 'zod/v4/core', 'src/gone.ts'],
+    });
+    expect(errors).toEqual([]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.name).toBe('ScriptCheckWarning');
+    expect(warnings[0]?.message).toContain(
+      '"scriptChecksAllow" lists "zod/v4/core", "src/gone.ts", which accepted no pattern',
+    );
+  });
+});
+
 describe('findPropertyEscapePatterns, fourth review', () => {
   const patterns = (code: string) =>
     findPropertyEscapePatterns(code, '/app/src/app.ts');
@@ -1057,6 +1339,84 @@ describe('findPropertyEscapePatterns, fourth review', () => {
     expect(patterns("new RegExp('\\\\' + 'p{L}', 'u');")).toEqual([load]);
     expect(patterns('new RegExp("\\\\" + "p{L}", "u");')).toEqual([load]);
     expect(patterns("new RegExp(`\\\\${'p{L}'}`, 'u');")).toEqual([load]);
+  });
+});
+
+describe('scriptChecksAllow, as reviewed', () => {
+  const words = '/app/src/words.ts';
+  const L = String.raw`\p{L}`;
+  // Built with flags the check can't read as the module loads, and with
+  // 'u' in a function.
+  const unknownAtLoad = String.raw`const r = new RegExp('\\p{L}', getFlags()); export function f() { return new RegExp('\\p{L}', 'u'); }`;
+
+  it('keeps a call-time escape with known flags beside the same one built as the module loads with flags it can’t read', () => {
+    const patterns = (code: string) => findPropertyEscapePatterns(code, words);
+    expect(patterns(unknownAtLoad)).toEqual([
+      { escape: L, flagsKnown: false },
+      { escape: L, flagsKnown: true, onCall: true },
+    ]);
+    // The one built as it loads says all the call would.
+    expect(
+      patterns(
+        String.raw`const r = new RegExp('\\p{L}', 'u'); export function f() { return new RegExp('\\p{L}', flags); }`,
+      ),
+    ).toEqual([{ escape: L, flagsKnown: true }]);
+    expect(
+      patterns(
+        String.raw`const r = new RegExp('\\p{L}', a); export function f() { return new RegExp('\\p{L}', b); }`,
+      ),
+    ).toEqual([{ escape: L, flagsKnown: false }]);
+  });
+
+  it('lets an entry accept that call-time escape, and still fails on the one built as the module loads', () => {
+    const collector = createScriptProblemCollector();
+    collector.record(words, 'main', unknownAtLoad);
+    const { warnings, errors } = runPlugin([module(words)], {
+      collector,
+      level: 'error',
+      allow: ['src/words.ts'],
+    });
+    expect(warnings).toEqual([]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.message).toContain(
+      String.raw`src/words.ts passes \p{L} to RegExp in a string on the main thread`,
+    );
+    expect(errors[0]?.message).toContain('if its flags include u or v');
+  });
+
+  it('suggests scriptChecksAllow only for the escapes an entry can accept', () => {
+    const message = (
+      ...patterns: Parameters<typeof scriptCheckMessages>[0][number]['patterns']
+    ) => messagesOf([{ file: words, layers: ['main'], patterns }], '/app')[0];
+    const known = { escape: L, flagsKnown: true, onCall: true as const };
+    const unknown = {
+      escape: String.raw`\p{N}`,
+      flagsKnown: false,
+      onCall: true as const,
+    };
+    const someUnknown = {
+      escape: String.raw`\p{Lu}`,
+      flagsKnown: true,
+      onCall: true as const,
+      someFlagsUnknown: true as const,
+    };
+    for (const [patterns, them] of [
+      [[unknown], 'it'],
+      [[someUnknown], 'it'],
+      [[unknown, someUnknown], 'them'],
+    ] as const) {
+      const text = message(...patterns);
+      expect(text).not.toContain('list "src/words.ts"');
+      expect(text).toContain(
+        `"scriptChecksAllow" can't accept ${them}: the check can't read the flags of every call that builds ${them}. If the code never runs on Lynx, set "scriptChecks": "off".`,
+      );
+    }
+    expect(message(known, unknown, someUnknown)).toContain(
+      String.raw`If the app never calls that function on Lynx, list "src/words.ts" in "scriptChecksAllow", which accepts \p{L} but not \p{N}, \p{Lu}: the check can't read the flags of every call that builds them.`,
+    );
+    expect(message(known, unknown)).toContain(
+      String.raw`which accepts \p{L} but not \p{N}: the check can't read the flags of every call that builds it.`,
+    );
   });
 });
 

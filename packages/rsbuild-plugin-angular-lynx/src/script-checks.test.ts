@@ -9,6 +9,13 @@ import {
 } from './script-checks.js';
 
 /**
+ * The text of each message {@link scriptCheckMessages} gives.
+ */
+const messagesOf = (
+  ...args: Parameters<typeof scriptCheckMessages>
+): string[] => scriptCheckMessages(...args).map(({ message }) => message);
+
+/**
  * The escapes `code` passes to RegExp in a string, with `?` when unsure.
  */
 const found = (code: string): string[] =>
@@ -188,7 +195,7 @@ describe('scriptCheckMessages', () => {
   const pattern = { escape: String.raw`\p{L}`, flagsKnown: true };
 
   it('names the file, the escape, the thread and the fix', () => {
-    const [message] = scriptCheckMessages(
+    const [message] = messagesOf(
       [{ file: '/app/src/slug.ts', layers: ['main'], patterns: [pattern] }],
       '/app',
     );
@@ -201,7 +208,7 @@ describe('scriptCheckMessages', () => {
   });
 
   it('says both threads, and may when it can’t read the flags', () => {
-    const [message] = scriptCheckMessages(
+    const [message] = messagesOf(
       [
         {
           file: '/app/src/slug.ts',
@@ -216,7 +223,7 @@ describe('scriptCheckMessages', () => {
   });
 
   it('names an exported string, which may reach RegExp in another module', () => {
-    const [message] = scriptCheckMessages(
+    const [message] = messagesOf(
       [
         {
           file: '/app/src/patterns.ts',
@@ -246,7 +253,7 @@ describe('scriptCheckMessages', () => {
   });
 
   it('says who can fix a package’s code', () => {
-    const [message] = scriptCheckMessages(
+    const [message] = messagesOf(
       [
         {
           file: '/app/node_modules/slugify/index.js',
@@ -487,7 +494,7 @@ describe('createScriptProblemCollector, in the corners', () => {
 
 describe('scriptCheckMessages, in the corners', () => {
   it('names calls and exports together, and a scoped package', () => {
-    const [message] = scriptCheckMessages(
+    const [message] = messagesOf(
       [
         {
           file: '/app/node_modules/@scope/words/index.js',
@@ -679,7 +686,7 @@ describe('findPropertyEscapePatterns, second review', () => {
 
 describe('scriptCheckMessages, properties of strings', () => {
   it('says no regular expression with one runs on Lynx, rather than suggest a literal', () => {
-    const [one] = scriptCheckMessages(
+    const [one] = messagesOf(
       [
         {
           file: '/app/src/emoji.ts',
@@ -694,7 +701,7 @@ describe('scriptCheckMessages, properties of strings', () => {
     );
     expect(one).toContain('no regular expression with it runs there');
     expect(one).not.toContain('regex literal');
-    const [both] = scriptCheckMessages(
+    const [both] = messagesOf(
       [
         {
           file: '/app/src/emoji.ts',
@@ -735,7 +742,351 @@ describe('findPropertyEscapePatterns, third review', () => {
     expect(performance.now() - start).toBeLessThan(1000);
   });
 
+  it('reads a template with many substitutions, and a long + chain, in time linear in the text', () => {
+    const substitutions = "${''}abcdefghijklmnopqrst".repeat(20_000);
+    let start = performance.now();
+    expect(
+      found(`new RegExp(String.raw\`\\p{Lu}${substitutions}\\p{N}\`, 'u');`),
+    ).toEqual([String.raw`\p{Lu}`, String.raw`\p{N}`]);
+    expect(performance.now() - start).toBeLessThan(1000);
+    const operands = Array.from({ length: 2000 }, () => "'abcdefghij'").join(
+      ' + ',
+    );
+    start = performance.now();
+    expect(
+      found(
+        `new RegExp('\\\\p' + ${operands} + '{L}' + '\\\\p' + '{N}', 'u');`,
+      ),
+    ).toEqual([String.raw`\p{N}`]);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it('reads a chain of known and unknown parts as runs of known text', () => {
+    expect(
+      found(
+        String.raw`new RegExp('\\p' + '{L}' + x + '\\p' + ('{N' + '}') + y + '\\p{Lu}', 'u');`,
+      ),
+    ).toEqual([String.raw`\p{L}`, String.raw`\p{N}`, String.raw`\p{Lu}`]);
+  });
+
   it('leaves out an escape whose braces hold more than a property', () => {
     expect(found(String.raw`new RegExp('\\p{L M}', 'u');`)).toEqual([]);
+  });
+});
+
+describe('findPropertyEscapePatterns, from the Cairn Stack', () => {
+  it('reads a const a template names', () => {
+    expect(
+      found(
+        "const LETTER = String.raw`\\p{L}`; new RegExp(`^${LETTER}+$`, 'u');",
+      ),
+    ).toEqual([String.raw`\p{L}`]);
+    expect(
+      found("const X = 'a'; new RegExp(String.raw`^[${X}\\p{Cc}]$`, 'u');"),
+    ).toEqual([String.raw`\p{Cc}`]);
+    // Split across a substitution it reads, and one it can't.
+    expect(found("const P = '\\\\p'; new RegExp(`${P}{L}`, 'u');")).toEqual([
+      String.raw`\p{L}`,
+    ]);
+    expect(found("new RegExp(`\\\\p${x}{L}`, 'u');")).toEqual([]);
+  });
+
+  it('marks a pattern built in a function as built when it’s called', () => {
+    const patterns = (code: string) =>
+      findPropertyEscapePatterns(code, '/app/src/app.ts');
+    const call = { escape: String.raw`\p{L}`, flagsKnown: true, onCall: true };
+    const load = { escape: String.raw`\p{L}`, flagsKnown: true };
+    const regExp = String.raw`new RegExp('\\p{L}', 'u')`;
+    expect(patterns(`function f() { return ${regExp}; }`)).toEqual([call]);
+    expect(patterns(`const f = () => ${regExp};`)).toEqual([call]);
+    expect(patterns(`class A { m() { ${regExp}; } }`)).toEqual([call]);
+    expect(patterns(`class A { r = ${regExp}; }`)).toEqual([call]);
+    expect(patterns(`class A { static r = ${regExp}; }`)).toEqual([load]);
+    expect(patterns(`(() => ${regExp})();`)).toEqual([load]);
+    // Calling a generator runs its parameters' defaults, though not its body.
+    expect(patterns(`(function* (r = ${regExp}) {})();`)).toEqual([load]);
+    expect(patterns(`function* g(r = ${regExp}) {}`)).toEqual([call]);
+    expect(patterns(`((function () { ${regExp}; }))();`)).toEqual([load]);
+    expect(patterns(`const r = ${regExp};`)).toEqual([load]);
+    // Run where they're written, as the module loads.
+    expect(patterns(`new (function () { ${regExp}; })();`)).toEqual([load]);
+    expect(patterns(`new (class { r = ${regExp}; })();`)).toEqual([load]);
+    expect(patterns(`new (class { constructor() { ${regExp}; } })();`)).toEqual(
+      [load],
+    );
+    // Its methods run only when called, and a class only declared is not
+    // created.
+    expect(patterns(`new (class { m() { ${regExp}; } })();`)).toEqual([call]);
+    expect(patterns(`(class { r = ${regExp}; });`)).toEqual([call]);
+    // A callback an array method, Array.from or new Promise runs at once.
+    for (const runs of [
+      `[1].map(() => ${regExp});`,
+      `new Set([1]).forEach((x) => { ${regExp}; });`,
+      `const list = ['a']; const sorted = list.filter(Boolean); sorted.map(() => ${regExp});`,
+      `Object.keys({}).map(() => ${regExp});`,
+      `'a,b'.split(',').some(() => ${regExp});`,
+      `\`a\`.replace('a', () => ${regExp}.source);`,
+      `'a'.replace(/a/, () => ${regExp}.source);`,
+      `Array.from([1], (() => ${regExp}));`,
+      // An array literal spread in passes its elements in their places.
+      `[1].map(...[() => ${regExp}]);`,
+      `Array.from(...[[1], () => ${regExp}]);`,
+      `new Promise(function () { ${regExp}; });`,
+    ]) {
+      expect(patterns(runs)).toEqual([load]);
+    }
+    // One another call may keep for later counts as run when it's called.
+    for (const kept of [
+      `setTimeout(() => ${regExp});`,
+      `z.lazy(() => ${regExp});`,
+      `Other.from([1], () => ${regExp});`,
+      `new Other(() => ${regExp});`,
+      `[1].map(...[(x) => x, () => ${regExp}]);`,
+      `[1].map(...xs, () => ${regExp});`,
+      `[1].map(...[...xs, () => ${regExp}]);`,
+      `map(() => ${regExp});`,
+      // The method's name alone isn't enough: an object's own map may keep
+      // the function for later.
+      `const deferred = { map: (f) => setTimeout(f, 0) }; deferred.map(() => ${regExp});`,
+      `items.map(() => ${regExp});`,
+      `new Other().forEach(() => ${regExp});`,
+      `Object.create(null).map(() => ${regExp});`,
+      `Other.keys({}).map(() => ${regExp});`,
+      `deferred.filter(Boolean).map(() => ${regExp});`,
+      `(() => [])().map(() => ${regExp});`,
+      `const a = a.map(Boolean); a.map(() => ${regExp});`,
+      `const f = () => ${regExp};`,
+      `function g() { [1].map(() => ${regExp}); }`,
+      // A generator's body runs only when something iterates it.
+      `[1].map(function* () { ${regExp}; });`,
+      `(function* () { ${regExp}; })();`,
+      // Only the callback's own place counts: map's second argument is its
+      // this, Array.from's third, reduce's initial value and replace's first
+      // aren't called.
+      `[1].map((x) => x, () => ${regExp});`,
+      `Array.from([1], (x) => x, () => ${regExp});`,
+      `[1].reduce((a) => a, () => ${regExp});`,
+      `'a'.replace(() => ${regExp}, 'b');`,
+      `new Promise(() => {}, () => ${regExp});`,
+      // A name Object has by inheritance isn't one of its own functions.
+      `const constructor = { from: () => [1] }; constructor.from().map(() => ${regExp});`,
+      `toString.call().map(() => ${regExp});`,
+    ]) {
+      expect(patterns(kept)).toEqual([call]);
+    }
+    expect(patterns(`class A { [${regExp}.source]() {} }`)).toEqual([load]);
+    expect(
+      patterns(`const o = { get [${regExp}.source]() { return 1; } };`),
+    ).toEqual([load]);
+    expect(patterns(`class A { @dec(${regExp}) m() {} }`)).toEqual([load]);
+    // Inside a function called later, they run when it's called.
+    expect(
+      patterns(`function f() { new (function () { ${regExp}; })(); }`),
+    ).toEqual([call]);
+    expect(
+      patterns(`function f() { class A { [${regExp}.source]() {} } }`),
+    ).toEqual([call]);
+    // An exported const only a function's call reads is still reported as
+    // exported, which a load-time call would say instead.
+    expect(
+      patterns(
+        "export const P = String.raw`\\p{L}`; export function make() { return new RegExp(P, 'u'); }",
+      ),
+    ).toEqual([
+      call,
+      { escape: String.raw`\p{L}`, flagsKnown: false, exportedAs: 'P' },
+    ]);
+    expect(
+      patterns(
+        "export const P = String.raw`\\p{L}`; export const r = new RegExp(P, 'u');",
+      ),
+    ).toEqual([load]);
+    // Built as the module loads too: that one says it.
+    expect(
+      patterns(`const r = ${regExp}; function f() { return ${regExp}; }`),
+    ).toEqual([load]);
+  });
+});
+
+describe('ScriptChecksPlugin, for a pattern built when called', () => {
+  // Zod's core: `export function emoji() { return new RegExp(_emoji, "u") }`.
+  const collector = createScriptProblemCollector();
+  collector.record(
+    '/app/node_modules/zod/v4/core/regexes.js',
+    'main',
+    String.raw`const _emoji = '^\\p{Extended_Pictographic}$'; export function emoji() { return new RegExp(_emoji, "u"); } export const load = new RegExp('\\p{L}', 'u');`,
+  );
+
+  it("warns even at 'error', apart from one built as the module loads", () => {
+    const { warnings, errors } = runPlugin(
+      [module('/app/node_modules/zod/v4/core/regexes.js')],
+      { collector, level: 'error' },
+    );
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.message).toContain(String.raw`passes \p{L} to RegExp`);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.name).toBe('ScriptCheckWarning');
+    expect(warnings[0]?.message).toContain(
+      String.raw`passes \p{Extended_Pictographic} to RegExp in a string in a function on the main thread`,
+    );
+    expect(warnings[0]?.message).toContain(
+      'when that function runs. The module itself loads, so this is a warning even with "scriptChecks": "error".',
+    );
+  });
+});
+
+describe('findPropertyEscapePatterns, fourth review', () => {
+  const patterns = (code: string) =>
+    findPropertyEscapePatterns(code, '/app/src/app.ts');
+  const call = { escape: String.raw`\p{L}`, flagsKnown: true, onCall: true };
+  const load = { escape: String.raw`\p{L}`, flagsKnown: true };
+  const regExp = String.raw`new RegExp('\\p{L}', 'u')`;
+
+  it('counts a local function or class the module calls or creates as it loads as run then', () => {
+    for (const runs of [
+      `function make() { return ${regExp}; } export const value = make();`,
+      `make(); function make() { return ${regExp}; }`,
+      `const make = () => ${regExp}; make();`,
+      `const make = function () { ${regExp}; }; new make();`,
+      `class C { r = ${regExp}; } new C();`,
+      `class C { constructor() { ${regExp}; } } export const c = new C();`,
+      `const C = class { r = ${regExp}; }; new C();`,
+      `for (const make = () => ${regExp}; ; ) { make(); break; }`,
+      // Through other local functions, each called as the one before runs.
+      `function inner() { return ${regExp}; } function outer() { return inner(); } outer();`,
+      `function a() { return b(); } function b() { return c(); } function c() { return ${regExp}; } a();`,
+      `function outer() { function inner() { return ${regExp}; } return inner(); } outer();`,
+      // Functions that call each other, one of them called as it loads.
+      `function a(n) { return n ? b(n - 1) : ${regExp}; } function b(n) { return a(n); } b(1);`,
+      // A generator's parameters' defaults run when it's called.
+      `function* g(r = ${regExp}) {} g();`,
+    ]) {
+      expect(patterns(runs)).toEqual([load]);
+    }
+  });
+
+  it('keeps a local function or class nothing runs as the module loads as run when called', () => {
+    for (const kept of [
+      `function make() { return ${regExp}; }`,
+      `function make() { return ${regExp}; } export function later() { return make(); }`,
+      `function a() { b(); } function b() { a(); ${regExp}; }`,
+      // A created class's methods run only when called, and calling a class
+      // without new throws before its fields or constructor run.
+      `class C { m() { ${regExp}; } } new C();`,
+      `class C { r = ${regExp}; } C();`,
+      // A generator's body runs only when something iterates it.
+      `function* g() { ${regExp}; } g();`,
+      // The name, out of the function's scope, isn't the function.
+      `function outer() { function make() { return ${regExp}; } } make();`,
+      `for (const make = () => ${regExp}; ; ) break; make();`,
+      // A name bound more than once, or a method, isn't followed.
+      `function make() { return ${regExp}; } function other(make) { make(); }`,
+      `function make() { return ${regExp}; } const o = { make }; o.make();`,
+      `let make = () => ${regExp}; make();`,
+    ]) {
+      expect(patterns(kept)).toEqual([call]);
+    }
+  });
+
+  it('follows a long chain of local calls in time linear in the module', () => {
+    // Each function calls the one declared before it, the last called as
+    // the module loads.
+    const chain = Array.from(
+      { length: 2000 },
+      (_, index) => `function f${index + 1}() { return f${index}(); }`,
+    ).join('\n');
+    const start = performance.now();
+    expect(
+      patterns(`function f0() { return ${regExp}; }\n${chain}\nf2000();`),
+    ).toEqual([load]);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it('parses a module whose text splits an escape after an escaped backslash', () => {
+    expect(
+      patterns("const slash = '\\\\'; new RegExp(`${slash}p{L}`, 'u');"),
+    ).toEqual([load]);
+    expect(patterns("new RegExp('\\\\' + 'p{L}', 'u');")).toEqual([load]);
+    expect(patterns('new RegExp("\\\\" + "p{L}", "u");')).toEqual([load]);
+    expect(patterns("new RegExp(`\\\\${'p{L}'}`, 'u');")).toEqual([load]);
+  });
+});
+
+describe('findPropertyEscapePatterns, fifth review', () => {
+  const patterns = (code: string) =>
+    findPropertyEscapePatterns(code, '/app/src/app.ts');
+  const call = { escape: String.raw`\p{L}`, flagsKnown: true, onCall: true };
+  const load = { escape: String.raw`\p{L}`, flagsKnown: true };
+  const regExp = String.raw`new RegExp('\\p{L}', 'u')`;
+
+  it('counts the base class of a class the module creates as it loads as created too', () => {
+    for (const runs of [
+      `class Base { constructor() { ${regExp}; } } class Derived extends Base {} new Derived();`,
+      `class Base { r = ${regExp}; } class Derived extends Base { constructor() { super(); } } new Derived();`,
+      `class A { r = ${regExp}; } class B extends A {} class C extends B {} new C();`,
+      `const Base = class { r = ${regExp}; }; class Derived extends Base {} new Derived();`,
+      `class Base { r = ${regExp}; } new (class extends Base {})();`,
+      `function Base() { ${regExp}; } class Derived extends Base {} new Derived();`,
+      // Classes that extend each other end the chain.
+      `class A extends B { r = ${regExp}; } class B extends A {} new A();`,
+    ]) {
+      expect(patterns(runs)).toEqual([load]);
+    }
+    for (const kept of [
+      // The base's methods still run only when called.
+      `class Base { m() { ${regExp}; } } class Derived extends Base {} new Derived();`,
+      `class Base { r = ${regExp}; } class Derived extends Base {}`,
+      `class Base { r = ${regExp}; } (class extends Base {});`,
+      `class Base { r = ${regExp}; } export function later() { return new (class extends Base {})(); }`,
+      // A base the check can't name, or out of its scope.
+      `class Base { r = ${regExp}; } class Derived extends mixin(Base) {} new Derived();`,
+      `function f() { class Base { r = ${regExp}; } } class Derived extends Base {} new Derived();`,
+      `class Base { r = ${regExp}; } class Derived implements Base {} new Derived();`,
+      // An arrow function can't be extended: the class throws as it's defined.
+      `const Base = () => ${regExp}; class Derived extends Base {} new Derived();`,
+    ]) {
+      expect(patterns(kept)).toEqual([call]);
+    }
+  });
+
+  it('counts a generator’s body as run once the module steps through it as it loads', () => {
+    const g = `function* g() { yield ${regExp}; }`;
+    for (const runs of [
+      `function* g() { return ${regExp}; } export const r = g().next();`,
+      `${g} g().return();`,
+      `${g} (g()).throw();`,
+      `${g} for (const x of g()) {}`,
+      `${g} const all = [...g()];`,
+      `${g} f(...g());`,
+      `${g} Array.from(g());`,
+      `${g} const [first] = g();`,
+      `${g} function* outer() { yield* g(); } [...outer()];`,
+      `const g = function* () { yield ${regExp}; }; g().next();`,
+      `(function* () { yield ${regExp}; })().next();`,
+    ]) {
+      expect(patterns(runs)).toEqual([load]);
+    }
+    for (const kept of [
+      // Calling it only makes the iterator.
+      `${g} export const r = g();`,
+      // One kept and stepped later isn't followed.
+      `${g} const it = g(); it.next();`,
+      `${g} export function later() { return [...g()]; }`,
+      `${g} g().value;`,
+      `${g} g().next;`,
+      `${g} g()[key]();`,
+      `${g} function* outer() { yield* g(); } outer();`,
+      `${g} function* outer() { yield g(); } [...outer()];`,
+      `${g} const { first } = g();`,
+      `${g} const first = g();`,
+      `${g} Other.from(g());`,
+      `${g} Array.of(g());`,
+      `${g} Array.from(x, g());`,
+      `${g} for (const x in g()) {}`,
+      `${g} const o = { ...g() };`,
+      `(function* () { yield ${regExp}; })();`,
+    ]) {
+      expect(patterns(kept)).toEqual([call]);
+    }
   });
 });

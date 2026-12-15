@@ -1,5 +1,5 @@
 import type { ElementRef } from '../types/lynx';
-import { addNativeEvent } from './event-registration';
+import { replaceNativeEvent } from './event-registration';
 
 /**
  * A worklet with no `_fn` and no `_wkltId`, which runWorklet ignores (see
@@ -24,6 +24,10 @@ const NO_HANDLER = {
  * listener refactor (`EnableEventHandleRefactor`) matches and removes the
  * listener it made for the handler too.
  *
+ * Asked from a task in which iOS or Android handed main-thread code an
+ * event, it's taken off once that task has ended, as Lynx may still be
+ * handing the event to it (see replaceNativeEvent).
+ *
  * A handler left in place kept the function registered for it, and the
  * native element holds that function, which holds what the function holds:
  * a LynxElement's dispatcher holds the element, and with it the listeners
@@ -40,7 +44,7 @@ export const removeNativeHandler = (
   eventType: string,
   eventName: string,
 ): void => {
-  addNativeEvent(
+  replaceNativeEvent(
     element,
     eventType,
     eventName,

@@ -1078,6 +1078,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'scroll-into-view.ts',
     'recycled-list.ts',
     'stick-to-end.ts',
+    'display-none.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
@@ -1169,6 +1170,11 @@ export const routes: Routes = [
     path: 'stick-to-end',
     loadComponent: () =>
       import('./stick-to-end').then((m) => m.StickToEndRoute),
+  },
+  {
+    path: 'display-none',
+    loadComponent: () =>
+      import('./display-none').then((m) => m.DisplayNoneRoute),
   },
 ];
 `,

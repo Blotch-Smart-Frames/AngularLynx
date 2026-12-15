@@ -10,7 +10,6 @@ import { RuntimeGlobals } from '@lynx-js/webpack-runtime-globals';
 import type { Chunk, Compilation, Compiler } from '@rspack/core';
 import invariant from 'tiny-invariant';
 import { LAYERS } from './layers.js';
-import { withoutAppliedProperties } from './css-diagnostics.js';
 import { styleIndexOf, styleIndexStatement } from './style-index.js';
 import { createLynxProcessEvalResultRuntimeModule } from './lynx-process-eval-result-runtime-module.js';
 import type { PreferredFps } from './utils/options.js';
@@ -431,19 +430,6 @@ class AngularWebpackPlugin {
         >[0],
       );
 
-      // Before Lynx's own tap (stage 256), which warns of each diagnostic
-      // left: the runtime applies a `quotes` Lynx drops (see
-      // css-diagnostics.ts).
-      hooks.beforeEmit.tap(
-        { name: `${this.constructor.name}:cssDiagnostics`, stage: 0 },
-        (args) => {
-          const cssDiagnostics = withoutAppliedProperties(args.cssDiagnostics);
-          return cssDiagnostics === args.cssDiagnostics
-            ? args
-            : { ...args, cssDiagnostics };
-        },
-      );
-
       hooks.beforeEncode.tap(this.constructor.name, (args) => {
         const { encodeData } = args;
 
@@ -478,6 +464,9 @@ class AngularWebpackPlugin {
           // size, and again when the shells tell it a new one (a fold, a
           // rotation). It encodes every CSS rule through its unified rule
           // path then, which grows a bundle by a few KB even with no @media.
+          // It also lists none of the CSS it drops then, which its template
+          // plugin would warn of, so cssChecks (css-checks.ts) reports that
+          // CSS instead, from the stylesheets, at the lines the app wrote.
           enableCSSRule: true,
           // Lynx runs every animation and transition from a CADisplayLink on
           // iOS, and only asks it for more than 60 fps with 'high'. The app's

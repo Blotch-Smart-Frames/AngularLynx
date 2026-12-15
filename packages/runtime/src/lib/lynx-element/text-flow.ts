@@ -529,6 +529,32 @@ type StyleIndex = {
     sheet: number,
     order: number,
   ])[];
+  /**
+   * Each rule that sets `display`, with 1 for `none`, 0 for another value
+   * and null where the runtime can't tell it, and its place in the cascade,
+   * as in `quotes` (see the build plugin's DisplayRule). Left out when there
+   * are none.
+   */
+  readonly displays?: readonly (readonly [
+    tokens: readonly string[],
+    ancestors: readonly AncestorStep[],
+    none: 0 | 1 | null,
+    rank: number,
+    sheet: number,
+    order: number,
+  ])[];
+  /**
+   * Each rule that sets `visibility`, with its place in the cascade, as in
+   * `quotes` (see the build plugin's VisibilityRule). Left out when there
+   * are none.
+   */
+  readonly visibilities?: readonly (readonly [
+    tokens: readonly string[],
+    ancestors: readonly AncestorStep[],
+    rank: number,
+    sheet: number,
+    order: number,
+  ])[];
 };
 
 /**
@@ -547,10 +573,10 @@ export const ANIMATION_TIMING_PROPERTIES = [
 ] as const;
 
 /**
- * The rank the build gives an `!important` declaration of `quotes`, added
- * to its selector's specificity, which is never as high: it beats any rule
- * without one, as in a browser. The build plugin's IMPORTANT_RANK, kept the
- * same by a test.
+ * The rank the build gives an `!important` declaration (of `quotes`,
+ * `display` and the others the index ranks), added to its selector's
+ * specificity, which is never as high: it beats any rule without one, as in
+ * a browser. The build plugin's IMPORTANT_RANK, kept the same by a test.
  */
 export const IMPORTANT_RANK = 1e9;
 
@@ -576,6 +602,9 @@ type IndexedQuotes = CascadeRule & { readonly value: string | null };
 
 /** A rule's value of an animation timing property, by its first token. */
 type IndexedAnimationTiming = CascadeRule & { readonly value: string | null };
+
+/** A `display` rule, by the first token it requires. */
+type IndexedDisplay = CascadeRule & { readonly none: 0 | 1 | null };
 
 /** Rules the cascade ranks, by the first token each requires. */
 type CascadeRules<R extends CascadeRule> = {
@@ -643,14 +672,34 @@ type IndexedRules = {
    * ANIMATION_TIMING_PROPERTIES.
    */
   readonly animations: readonly CascadeRules<IndexedAnimationTiming>[];
+  /** The `display` rules. */
+  readonly displays: CascadeRules<IndexedDisplay>;
+  /** The `visibility` rules. */
+  readonly visibilities: CascadeRules<CascadeRule>;
+  /** See hidingTokens. */
+  readonly hidingTokens: ReadonlySet<string> | true | null;
+  /**
+   * The tokens those rules require of an ancestor: a class change can change
+   * whether one applies below the element only if it adds or removes one.
+   */
+  readonly displayAncestorTokens: ReadonlySet<string>;
 };
 
 let indexed: IndexedRules | null | undefined;
+
+/**
+ * Whether hidingTokens() is `true`, or undefined until the index is read:
+ * LynxElement's constructor asks for every element made, and reads this
+ * rather than calling it, which would read the index there (see its
+ * #pendingDisplay).
+ */
+export let everyElementMayHide: boolean | undefined;
 
 const readIndex = (): IndexedRules | null => {
   if (indexed !== undefined) return indexed;
   const index = (globalThis as { __angularLynxStyleIndex?: StyleIndex })
     .__angularLynxStyleIndex;
+  everyElementMayHide = false;
   if (!index) return (indexed = null);
   let any = 0;
   let hasAncestorRules = false;
@@ -741,8 +790,61 @@ const readIndex = (): IndexedRules | null => {
         ),
     ),
   );
+  const displays = cascadeRulesOf(
+    (index.displays ?? []).map(
+      ([tokens, ancestors, none, specificity, sheet, order]) =>
+        [
+          tokens,
+          {
+            rest: tokens.slice(1),
+            ancestors,
+            none,
+            specificity,
+            sheet,
+            order,
+          },
+        ] as const,
+    ),
+  );
+  const visibilities = cascadeRulesOf(
+    (index.visibilities ?? []).map(
+      ([tokens, ancestors, specificity, sheet, order]) =>
+        [
+          tokens,
+          { rest: tokens.slice(1), ancestors, specificity, sheet, order },
+        ] as const,
+    ),
+  );
+  // A class or id change can lay an element out as `display: none`, or
+  // take that away, only through a rule that sets `none` (or a value the
+  // runtime can't tell, which may be one), an `!important` one, which wins
+  // over the element's inline `display`, or one that sets `visibility`,
+  // which keeps the runtime's `visibility: hidden` off: a change that adds
+  // none of their tokens leaves an element none of them applied to as it
+  // was (see LynxElement's #classesMayHide). By a token the renderer doesn't
+  // give, or with none, by every change.
+  const hiding = hidingTokensOf([
+    ...(index.displays ?? [])
+      .filter(([, , none, rank]) => none !== 0 || rank >= IMPORTANT_RANK)
+      .map(([tokens]) => tokens),
+    ...(index.visibilities ?? []).map(([tokens]) => tokens),
+  ]);
+  const displayAncestorTokens = new Set<string>();
+  for (const [, ancestors] of [
+    ...(index.displays ?? []),
+    ...(index.visibilities ?? []),
+  ]) {
+    for (const [, required] of ancestors) {
+      for (const token of required) displayAncestorTokens.add(token);
+    }
+  }
+  everyElementMayHide = hiding === true;
   return (indexed = {
     animations,
+    displays,
+    visibilities,
+    hidingTokens: hiding,
+    displayAncestorTokens,
     any,
     anyRules,
     byToken,
@@ -755,10 +857,33 @@ const readIndex = (): IndexedRules | null => {
 };
 
 /**
+ * The tokens of these rules' subjects a class or id change can add or
+ * remove (see hidingTokens): not the classes an element is given once, as
+ * it's made (Angular's scoping classes and the build's tag classes), which
+ * a rule with a class of the app's requires with it, nor a `<tag>`. A rule
+ * that requires only those makes it `true`.
+ */
+const MADE_WITH = /^(?:_ngcontent-|_nghost-|_ngtag-|<)/;
+
+const hidingTokensOf = (
+  rules: readonly (readonly string[])[],
+): ReadonlySet<string> | true | null => {
+  if (!rules.length) return null;
+  const tokens = new Set<string>();
+  for (const required of rules) {
+    const own = required.filter((token) => !MADE_WITH.test(token));
+    if (!own.length) return true;
+    for (const token of own) tokens.add(token);
+  }
+  return tokens;
+};
+
+/**
  * @internal Forgets the index read, for tests that set another.
  */
 export const resetStyleIndex = (): void => {
   indexed = undefined;
+  everyElementMayHide = undefined;
 };
 
 /**
@@ -984,6 +1109,75 @@ export const matchedQuotesFor = (
     matched = { value: winner.value, important };
   }
   return matched;
+};
+
+/**
+ * The tokens whose adding or removing can make the app's rules lay an
+ * element out as `display: none`, or take that away (see
+ * matchedDisplayNoneFor): `true` where every change can, as a rule requires
+ * nothing a class or id change gives, and null where none can, as no rule
+ * does.
+ */
+export const hidingTokens = (): ReadonlySet<string> | true | null =>
+  readIndex()?.hidingTokens ?? null;
+
+/**
+ * Whether adding or removing tokens on an element can change whether a
+ * `display` or `visibility` rule applies to an element below it: a rule
+ * requires one of the tokens `changed` gives of an ancestor, or, with
+ * `changed` undefined (the tokens aren't known), of any ancestor.
+ * `changed` is called only if a rule requires a token of one.
+ */
+export const displayAncestorRulesRead = (
+  changed?: () => Iterable<string>,
+): boolean => {
+  const tokens = readIndex()?.displayAncestorTokens;
+  if (!tokens?.size) return false;
+  if (changed === undefined) return true;
+  for (const token of changed()) {
+    if (tokens.has(token)) return true;
+  }
+  return false;
+};
+
+/**
+ * Whether the app's rules lay out an element with these tokens, whose
+ * ancestors are as `ancestorAt` gives (see cascadeWinners), as `display:
+ * none`: undefined where no rule sets its `display`, null where the runtime
+ * can't tell (a rule whose value, selector or condition it can't read, or
+ * stylesheets that disagree), and otherwise whether it's `none`, with
+ * whether the winning rule is `!important`, which wins over an inline style
+ * without it.
+ */
+export const matchedDisplayNoneFor = (
+  tokens: ReadonlySet<string>,
+  ancestorAt: (index: number) => ReadonlySet<string> | undefined,
+): { none: boolean | null; important: boolean } | undefined => {
+  const index = readIndex();
+  if (!index) return undefined;
+  let matched: { none: boolean | null; important: boolean } | undefined;
+  for (const winner of cascadeWinners(index.displays, tokens, ancestorAt)) {
+    const important = winner.specificity >= IMPORTANT_RANK;
+    const none = winner.none === null ? null : winner.none === 1;
+    if (matched && matched.none !== none) return { none: null, important };
+    matched = { none, important };
+  }
+  return matched;
+};
+
+/**
+ * Whether a rule in the app's CSS may set the `visibility` of an element
+ * with these tokens, whose ancestors are as `ancestorAt` gives (see
+ * cascadeWinners).
+ */
+export const matchesVisibilityRule = (
+  tokens: ReadonlySet<string>,
+  ancestorAt: (index: number) => ReadonlySet<string> | undefined,
+): boolean => {
+  const index = readIndex();
+  if (!index) return false;
+  const [winner] = cascadeWinners(index.visibilities, tokens, ancestorAt);
+  return winner !== undefined;
 };
 
 /**

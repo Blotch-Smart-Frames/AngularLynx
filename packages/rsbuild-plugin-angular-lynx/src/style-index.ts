@@ -148,10 +148,10 @@ export type VerticalAlignRule = [
 ];
 
 /**
- * The rank an `!important` declaration of `quotes` adds to its selector's
- * specificity, which is never as high, so it beats any rule without one, as
- * in a browser. The runtime's IMPORTANT_RANK (text-flow.ts), kept the same
- * by a test.
+ * The rank an `!important` declaration (of `quotes`, `display` and the
+ * others the index ranks) adds to its selector's specificity, which is never
+ * as high, so it beats any rule without one, as in a browser. The
+ * runtime's IMPORTANT_RANK (text-flow.ts), kept the same by a test.
  */
 export const IMPORTANT_RANK = 1e9;
 
@@ -169,6 +169,41 @@ export type QuotesRule = [
   tokens: string[],
   ancestors: AncestorStep[],
   value: string | null,
+  rank: number,
+  sheet: number,
+  order: number,
+];
+
+/**
+ * A rule that sets `display`, for the runtime to tell which elements Lynx
+ * lays out as `display: none`: Lynx for iOS still draws the text inside one,
+ * at its container's top left, so the runtime gives such an element
+ * `visibility: hidden` there (see LynxElement's #displayNoneStyle). The
+ * tokens and ancestors, as in StyleIndexRule, 1 for `none` and 0 for any
+ * other value, and where it stands in the cascade, as in QuotesRule. The
+ * value is null where the runtime can't tell what it is or where it
+ * applies: a `var()` or a CSS-wide keyword, a selector it can't check all
+ * of, or a rule in a `@media` or another at-rule, or nested in another
+ * rule. The runtime adds nothing for that, as without the index.
+ */
+export type DisplayRule = [
+  tokens: string[],
+  ancestors: AncestorStep[],
+  none: 0 | 1 | null,
+  rank: number,
+  sheet: number,
+  order: number,
+];
+
+/**
+ * A rule that sets `visibility`: the tokens and ancestors, as in
+ * StyleIndexRule, and where it stands in the cascade, as in QuotesRule.
+ * The runtime adds no `visibility: hidden` to an element one may apply to,
+ * as its inline style would win over the app's rule (see DisplayRule).
+ */
+export type VisibilityRule = [
+  tokens: string[],
+  ancestors: AncestorStep[],
   rank: number,
   sheet: number,
   order: number,
@@ -221,7 +256,8 @@ export type AnimationTimingRule = [
  * each left out when there are none. `attributes` lists, by attribute name,
  * the conditions of the attribute selectors the build turned into classes,
  * left out when there are none, as in an app with no attribute selectors or
- * with the rewrite turned off.
+ * with the rewrite turned off. `displays` and `visibilities` list the rules
+ * that set those, each left out when there are none.
  */
 export type StyleIndex = {
   rules: StyleIndexRule[];
@@ -229,6 +265,8 @@ export type StyleIndex = {
   quotes?: QuotesRule[];
   attributes?: Record<string, AttributeSelectorEntry[]>;
   animations?: AnimationTimingRule[];
+  displays?: DisplayRule[];
+  visibilities?: VisibilityRule[];
 };
 
 /** The classes attributeClassOf makes, in a selector. */
@@ -473,6 +511,8 @@ export const styleIndexOf = (stylesheets: readonly string[]): StyleIndex => {
     [name: string, entry: AttributeSelectorEntry]
   >();
   const animations: AnimationTimingRule[] = [];
+  const displays: DisplayRule[] = [];
+  const visibilities: VisibilityRule[] = [];
   for (const [sheet, css] of stylesheets.entries()) {
     let root;
     try {
@@ -517,6 +557,36 @@ export const styleIndexOf = (stylesheets: readonly string[]): StyleIndex => {
               subject.specificity + (important ? IMPORTANT_RANK : 0),
               sheet,
               animations.length,
+            ]);
+          }
+        }
+      }
+      const display = displayOf(rule);
+      const visibility = visibilityOf(rule);
+      if (display || visibility) {
+        for (const subject of subjectsOf(rule.selector)) {
+          // As for `quotes`: a state's rule applies only while the runtime
+          // can't see it, and a pseudo-element's to no element.
+          if (subject.inState || subject.pseudoElement) continue;
+          const { tokens, ancestors, specificity } = subject;
+          if (display) {
+            const known = subject.exact && rule.parent?.type === 'root';
+            displays.push([
+              tokens,
+              ancestors,
+              known ? display.none : null,
+              specificity + (display.important ? IMPORTANT_RANK : 0),
+              sheet,
+              displays.length,
+            ]);
+          }
+          if (visibility) {
+            visibilities.push([
+              tokens,
+              ancestors,
+              specificity + (visibility.important ? IMPORTANT_RANK : 0),
+              sheet,
+              visibilities.length,
             ]);
           }
         }
@@ -581,6 +651,8 @@ export const styleIndexOf = (stylesheets: readonly string[]): StyleIndex => {
     index.attributes = attributes;
   }
   if (animations.length) index.animations = animations;
+  if (displays.length) index.displays = displays;
+  if (visibilities.length) index.visibilities = visibilities;
   return index;
 };
 
@@ -637,6 +709,54 @@ const quotesOf = (
     // A normal declaration after an `!important` one doesn't win over it.
     if (found?.important && !important) return;
     found = { value, important };
+  });
+  return found;
+};
+
+/** A value of any property that the runtime can't tell. */
+const UNKNOWN_VALUE =
+  /^(?:initial|inherit|unset|revert|revert-layer)$|var\(|env\(|attr\(/i;
+
+/**
+ * The `display` a rule declares, as a browser takes it: the last one, an
+ * `!important` one over any without, with 1 for `none`, 0 for another
+ * value and null for one the runtime can't tell (see DisplayRule), or
+ * undefined for a rule without one.
+ */
+const displayOf = (
+  rule: Rule,
+): { none: 0 | 1 | null; important: boolean } | undefined => {
+  let found: { none: 0 | 1 | null; important: boolean } | undefined;
+  rule.each((node) => {
+    if (node.type !== 'decl' || node.prop.toLowerCase() !== 'display') return;
+    // PostCSS leaves it undefined on a declaration without `!important`.
+    const important = node.important === true;
+    if (found?.important && !important) return;
+    const value = node.value.trim();
+    found = {
+      none: UNKNOWN_VALUE.test(value)
+        ? null
+        : value.toLowerCase() === 'none'
+          ? 1
+          : 0,
+      important,
+    };
+  });
+  return found;
+};
+
+/**
+ * Whether a rule declares `visibility`, and whether it's `!important`, or
+ * undefined for a rule without one.
+ */
+const visibilityOf = (rule: Rule): { important: boolean } | undefined => {
+  let found: { important: boolean } | undefined;
+  rule.each((node) => {
+    if (node.type !== 'decl' || node.prop.toLowerCase() !== 'visibility') {
+      return;
+    }
+    // PostCSS leaves it undefined on a declaration without `!important`.
+    found = { important: found?.important === true || node.important === true };
   });
   return found;
 };

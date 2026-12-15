@@ -301,20 +301,35 @@ type LoadTime = {
 };
 
 /**
+ * The member `access` reads, if its source names it: `o.name`, `o['name']`
+ * or ``o[`name`]``, and not a computed key.
+ */
+const memberName = (
+  access: ts.PropertyAccessExpression | ts.ElementAccessExpression,
+): string | undefined => {
+  if (ts.isPropertyAccessExpression(access)) return access.name.text;
+  const key = access.argumentExpression;
+  return ts.isStringLiteralLike(key) ? key.text : undefined;
+};
+
+/**
  * Whether the iterator `call` returns is stepped through where it's made:
- * `g().next()`, `for (… of g())`, `[...g()]`, `f(...g())`, `yield* g()`,
- * `Array.from(g())` or `const [a] = g()`. A fresh generator's `return()`
- * and `throw()` end it without running its body, and so does `const [] =
- * g()`. One kept and stepped later (`const it = g(); it.next()`) isn't
- * followed.
+ * `g().next()` (or `g()['next']()`), `for (… of g())`, `[...g()]`,
+ * `f(...g())`, `yield* g()`, `Array.from(g())` or `const [a] = g()`. A fresh
+ * generator's `return()` and `throw()` end it without running its body, and
+ * so does `const [] = g()`. One kept and stepped later (`const it = g();
+ * it.next()`) isn't followed.
  */
 const isStepped = (call: ts.Expression): boolean => {
   let at: ts.Node = call;
   while (ts.isParenthesizedExpression(at.parent)) at = at.parent;
   const { parent } = at;
-  if (ts.isPropertyAccessExpression(parent)) {
+  if (
+    ts.isPropertyAccessExpression(parent) ||
+    ts.isElementAccessExpression(parent)
+  ) {
     return (
-      parent.name.text === 'next' &&
+      memberName(parent) === 'next' &&
       ts.isCallExpression(parent.parent) &&
       parent.parent.expression === parent
     );

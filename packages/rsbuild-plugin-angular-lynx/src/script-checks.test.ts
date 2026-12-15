@@ -1097,6 +1097,10 @@ describe('findPropertyEscapePatterns, fifth review', () => {
       `${g} function* outer() { yield* g(); } [...outer()];`,
       `const g = function* () { yield ${regExp}; }; g().next();`,
       `(function* () { yield ${regExp}; })().next();`,
+      // A literal key names the step as surely as a property does.
+      `${g} g()['next']();`,
+      `${g} (g())[\`next\`]();`,
+      `(function* () { yield ${regExp}; })()['next']();`,
     ]) {
       expect(patterns(runs)).toEqual([load]);
     }
@@ -1107,12 +1111,16 @@ describe('findPropertyEscapePatterns, fifth review', () => {
       // its body.
       `${g} g().return();`,
       `${g} try { (g()).throw(new Error()); } catch {}`,
+      `${g} g()['return']();`,
+      `${g} try { g()[\`throw\`](new Error()); } catch {}`,
       // One kept and stepped later isn't followed.
       `${g} const it = g(); it.next();`,
       `${g} export function later() { return [...g()]; }`,
       `${g} g().value;`,
       `${g} g().next;`,
       `${g} g()[key]();`,
+      `${g} g()[\`\${key}\`]();`,
+      `${g} g()['next'];`,
       `${g} function* outer() { yield* g(); } outer();`,
       `${g} function* outer() { yield g(); } [...outer()];`,
       `${g} const { first } = g();`,

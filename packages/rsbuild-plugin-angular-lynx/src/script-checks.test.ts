@@ -969,6 +969,9 @@ describe('resolveScriptChecksAllow', () => {
       [''],
       ['  '],
       [1],
+      // A hole, alone or after a path.
+      Object.assign([], { length: 1 }),
+      Object.assign(['zod/v4/core/regexes.js'], { length: 2 }),
       {},
       null,
     ]) {

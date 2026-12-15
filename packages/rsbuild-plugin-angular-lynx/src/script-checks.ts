@@ -67,7 +67,10 @@ export const resolveScriptChecksAllow = (
     option !== undefined ? option : fromBuild !== undefined ? fromBuild : [];
   if (
     !Array.isArray(value) ||
-    !value.every((entry) => typeof entry === 'string' && entry.trim() !== '')
+    // Array.from reads a hole as undefined, which every() would skip.
+    !Array.from(value).every(
+      (entry) => typeof entry === 'string' && entry.trim() !== '',
+    )
   ) {
     // angular.json's schema checks the type, but not that an entry has
     // text, and a plain rspeedy app's lynx.config.ts may be JavaScript.

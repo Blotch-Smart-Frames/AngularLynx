@@ -25,11 +25,30 @@ const found = (code: string): string[] =>
   );
 
 /**
+ * The CPU time this process has spent, in milliseconds. Wall time counts
+ * the turns a read waits while a busy runner shares its cores among more
+ * processes than it has: a small read can finish within one turn, at full
+ * speed, but a read ten times as long always waits through some, so a
+ * linear read's growth in wall time reached 43 on four cores shared with
+ * 12 busy processes (#1423). CPU time counts only the work. Vitest's
+ * default pool runs one test file at a time in each of its processes, so
+ * the process's time is this file's. It isn't the thread's own time
+ * (`process.threadCpuUsage()`): Linux brings that up to date only on its
+ * scheduler's tick, a millisecond or more, a quarter of the smallest read
+ * here, where it brings the process's up to date for the thread asking.
+ */
+const cpuTime = (): number => {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+};
+
+/**
  * How many times longer `read` takes on what `make` writes at 10 × `size`
- * than at `size`: the best of five runs of each, after one to warm up, the
- * two sizes taking turns so a stretch when the machine is busy slows both,
- * and the text written before the clock starts. Work in step with the text
- * takes about 10 times as long, and work in step with its square about 100.
+ * than at `size`, in {@link cpuTime}: the least of five runs of each, after
+ * one to warm up, the two sizes taking turns so a stretch when the machine
+ * is busy slows both, and the text written before the clock starts. Work in
+ * step with the text takes about 10 times as long, and work in step with
+ * its square about 100.
  */
 const growth = (
   make: (size: number) => string,
@@ -37,9 +56,9 @@ const growth = (
   read: (code: string) => unknown = found,
 ): number => {
   const time = (code: string): number => {
-    const start = performance.now();
+    const start = cpuTime();
     read(code);
-    return performance.now() - start;
+    return cpuTime() - start;
   };
   const small = make(size);
   const large = make(10 * size);
@@ -56,10 +75,20 @@ const growth = (
 
 /**
  * The most {@link growth} a check in step with its text may show: three
- * times the 10 of linear work, which a busy runner with coverage on can
- * stretch, and a third of the 100 of quadratic work.
+ * times the 10 of linear work, and a third of the 100 of quadratic work.
+ * Under coverage on four cores shared with 32 busy processes, each scaling
+ * test's growth stayed under 13.
  */
 const LINEAR = 30;
+
+/**
+ * How long a test of {@link growth} may take. A busy runner stretches its
+ * wall time far more than its CPU time: the template and + chain test took
+ * 5.2 seconds on one (#1423) and takes 0.35 on a laptop, so Vitest's 5
+ * seconds failed a test whose growth was fine. The work is fixed, so the
+ * timeout only has to catch a hang.
+ */
+const SCALING_TIMEOUT = 30_000;
 
 describe('resolveScriptChecks', () => {
   it("is 'warning' unless something says otherwise", () => {
@@ -772,26 +801,34 @@ describe('findPropertyEscapePatterns, third review', () => {
     ).toEqual([String.raw`\p{L}`]);
   });
 
-  it('reads many unclosed escapes in time linear in the text', () => {
-    const unclosed = (size: number) =>
-      `new RegExp('${String.raw`\\p{`.repeat(size)}', flags);`;
-    expect(found(unclosed(25_000))).toEqual([]);
-    expect(growth(unclosed, 10_000)).toBeLessThan(LINEAR);
-  });
+  it(
+    'reads many unclosed escapes in time linear in the text',
+    { timeout: SCALING_TIMEOUT },
+    () => {
+      const unclosed = (size: number) =>
+        `new RegExp('${String.raw`\\p{`.repeat(size)}', flags);`;
+      expect(found(unclosed(25_000))).toEqual([]);
+      expect(growth(unclosed, 10_000)).toBeLessThan(LINEAR);
+    },
+  );
 
-  it('reads a template with many substitutions, and a long + chain, in time linear in the text', () => {
-    const template = (size: number) =>
-      `new RegExp(String.raw\`\\p{Lu}${"${''}abcdefghijklmnopqrst".repeat(size)}\\p{N}\`, 'u');`;
-    expect(found(template(1500))).toEqual([
-      String.raw`\p{Lu}`,
-      String.raw`\p{N}`,
-    ]);
-    expect(growth(template, 600)).toBeLessThan(LINEAR);
-    const chain = (size: number) =>
-      `new RegExp('\\\\p' + ${Array.from({ length: size }, () => "'abcdefghij'").join(' + ')} + '{L}' + '\\\\p' + '{N}', 'u');`;
-    expect(found(chain(500))).toEqual([String.raw`\p{N}`]);
-    expect(growth(chain, 200)).toBeLessThan(LINEAR);
-  });
+  it(
+    'reads a template with many substitutions, and a long + chain, in time linear in the text',
+    { timeout: SCALING_TIMEOUT },
+    () => {
+      const template = (size: number) =>
+        `new RegExp(String.raw\`\\p{Lu}${"${''}abcdefghijklmnopqrst".repeat(size)}\\p{N}\`, 'u');`;
+      expect(found(template(1500))).toEqual([
+        String.raw`\p{Lu}`,
+        String.raw`\p{N}`,
+      ]);
+      expect(growth(template, 600)).toBeLessThan(LINEAR);
+      const chain = (size: number) =>
+        `new RegExp('\\\\p' + ${Array.from({ length: size }, () => "'abcdefghij'").join(' + ')} + '{L}' + '\\\\p' + '{N}', 'u');`;
+      expect(found(chain(500))).toEqual([String.raw`\p{N}`]);
+      expect(growth(chain, 200)).toBeLessThan(LINEAR);
+    },
+  );
 
   it('reads a chain of known and unknown parts as runs of known text', () => {
     expect(
@@ -1020,23 +1057,27 @@ describe('findPropertyEscapePatterns, fourth review', () => {
     }
   });
 
-  it('follows a long chain of local calls in time linear in the module', () => {
-    /**
-     * Each function calls the one declared before it, the last called as
-     * the module loads.
-     */
-    const chain = (size: number) =>
-      [
-        `function f0() { return ${regExp}; }`,
-        ...Array.from(
-          { length: size },
-          (_, index) => `function f${index + 1}() { return f${index}(); }`,
-        ),
-        `f${size}();`,
-      ].join('\n');
-    expect(patterns(chain(400))).toEqual([load]);
-    expect(growth(chain, 160, patterns)).toBeLessThan(LINEAR);
-  });
+  it(
+    'follows a long chain of local calls in time linear in the module',
+    { timeout: SCALING_TIMEOUT },
+    () => {
+      /**
+       * Each function calls the one declared before it, the last called as
+       * the module loads.
+       */
+      const chain = (size: number) =>
+        [
+          `function f0() { return ${regExp}; }`,
+          ...Array.from(
+            { length: size },
+            (_, index) => `function f${index + 1}() { return f${index}(); }`,
+          ),
+          `f${size}();`,
+        ].join('\n');
+      expect(patterns(chain(400))).toEqual([load]);
+      expect(growth(chain, 160, patterns)).toBeLessThan(LINEAR);
+    },
+  );
 
   it('parses a module whose text splits an escape after an escaped backslash', () => {
     expect(

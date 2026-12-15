@@ -304,6 +304,30 @@ const formatRgb = ({ r, g, b, alpha }: Rgb): string => {
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 
 /**
+ * A color as one way of writing it, eight hex digits, each channel and the
+ * alpha rounded to a byte as hex holds them, so two ways of writing the same
+ * color compare equal: `white`, `#FFF` and `rgb(255 255 255)` are all
+ * `#ffffffff`, and `rgba(0, 0, 0, 0.5)` is `#00000080`, as a minifier
+ * writes it.
+ *
+ * @param node - A word or a function of a parsed value.
+ * @returns The color, or `undefined` when the node isn't a color this can
+ *   evaluate.
+ */
+export const canonicalColor = (node: Node): string | undefined => {
+  const color = parseColor(node);
+  if (!color) return undefined;
+  const { r, g, b, alpha } = color;
+  return `#${[r, g, b, alpha]
+    .map((channel) =>
+      Math.round(clamp01(channel) * 255)
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')}`;
+};
+
+/**
  * Evaluates a color: a hex or named color word, or a color function whose
  * arguments are all static. Returns `undefined` for anything else.
  */

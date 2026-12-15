@@ -369,7 +369,7 @@ describe('cssChecksForLynx', () => {
     );
     const file = write(
       'src/kept.css',
-      '@import "tailwindcss";\n@reference "./referenced.css";\n.kept {\n  border-spacing: 0px 0.50EM;\n  float: Right;\n  -webkit-line-clamp: var( --lines , 2 );\n}\n',
+      '@import "tailwindcss";\n@reference "./referenced.css";\n.kept {\n  border-spacing: 0px 0.50EM;\n  float: Right;\n  -webkit-line-clamp: var( --lines , 2 );\n}\n.short {\n  border-spacing: 1px 1px;\n  inset: 0px auto 0 auto;\n  scroll-margin: 1px 2px 3px 2px;\n  accent-color: white;\n}\n.tint {\n  accent-color: rgba(0,0,0,0.5);\n  will-change: transform , opacity;\n}\n',
     );
     const dependencies: Plugin = {
       postcssPlugin: 'dependencies',
@@ -386,7 +386,7 @@ describe('cssChecksForLynx', () => {
     ).toEqual([]);
     expect(
       await check(
-        '.float-left{float:left}.kept{border-spacing:0 .5em;float:Right;-webkit-line-clamp:var(--lines,2)}',
+        '.float-left{float:left}.kept{border-spacing:0 .5em;float:Right;-webkit-line-clamp:var(--lines,2)}.short{border-spacing:1px;inset:0 auto;scroll-margin:1px 2px 3px;accent-color:#fff}.tint{accent-color:#00000080;will-change:transform, opacity}',
         file,
         [dependencies],
       ),
@@ -409,6 +409,21 @@ describe('cssChecksForLynx', () => {
         file,
         start: { line: 6, column: 3 },
       },
+      // Lightning CSS writes a side or a pair that repeats once, and a color
+      // in its shortest form.
+      ...[
+        ['border-spacing', 9],
+        ['inset', 10],
+        ['scroll-margin', 11],
+        ['accent-color', 12],
+        ['accent-color', 15],
+        ['will-change', 16],
+      ].map(([property, line]) => ({
+        property,
+        reason: 'property',
+        file,
+        start: { line, column: 3 },
+      })),
     ]);
   });
 

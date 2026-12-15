@@ -17,6 +17,7 @@ import {
   DROPPED_DECLARATION,
   type DroppedDeclarationMessage,
 } from './tailwind-v4/index.js';
+import { canonicalColor } from './tailwind-v4/colors.js';
 import {
   LYNX_KEYWORDS,
   type UnsupportedInLynx,
@@ -231,10 +232,42 @@ const declarationsIn = (text: string): WrittenDeclaration[] | undefined => {
 };
 
 /**
+ * Values with the ones CSS fills in for those left out, the way it fills in
+ * box sides: a fourth repeats the second, a third the first, and a second
+ * the first. So `1px 1px` is `1px`, `1px 2px 1px 2px` is `1px 2px` and
+ * `1px 2px 3px 2px` is `1px 2px 3px`, for each such shorthand (`inset`,
+ * `scroll-margin`, `border-spacing`, `place-items`, …), and for any other
+ * the same values mean the same.
+ *
+ * @param values - Up to four values, in order.
+ * @returns The fewest that say the same.
+ */
+const withoutRepeats = (values: readonly string[]): string[] => {
+  const kept = [...values];
+  while (
+    kept.length > 1 &&
+    kept.length <= 4 &&
+    kept[kept.length - 1] === kept[Math.max(0, kept.length - 3)]
+  ) {
+    kept.pop();
+  }
+  return kept;
+};
+
+/**
  * A value as a minifier may write it, to compare one the author wrote with
- * one Lightning CSS wrote: in lower case, its numbers without the zeros and
- * the unit that change nothing (`0px 0.50em` is `0 .5em`), and without the
- * spaces around commas and slashes or inside parentheses.
+ * one Lightning CSS wrote (the npm package Tailwind 4 minifies with): in
+ * lower case, its numbers without the zeros and the unit that change
+ * nothing (`0px 0.50em` is `0 .5em`), each color written one way (`white`
+ * is `#fff`, see canonicalColor()), no value that repeats one CSS would
+ * fill in (`1px 1px` is `1px`), and without the spaces around commas and
+ * slashes or inside parentheses.
+ *
+ * What else Lightning CSS rewrites isn't followed: a value it leaves out as
+ * the default (`list-style: disc inside` is `inside`), a keyword it writes
+ * another way (`font: bold …` is `font: 700 …`), and a string it escapes
+ * another way. Such a declaration matches nothing it was written as, so it
+ * isn't reported, rather than reported for a declaration no one wrote.
  *
  * @param value - The value.
  * @returns It, comparable.
@@ -242,8 +275,12 @@ const declarationsIn = (text: string): WrittenDeclaration[] | undefined => {
 const comparable = (value: string): string => {
   const parsed = valueParser(value.trim().toLowerCase());
   parsed.walk((node) => {
+    const color = canonicalColor(node);
     const number = node.type === 'word' && valueParser.unit(node.value);
-    if (number) {
+    if (color) {
+      // A word now, so the walk doesn't go into a function's arguments.
+      Object.assign(node, { type: 'word', value: color });
+    } else if (number) {
       const amount = Number(number.number);
       node.value = amount === 0 ? '0' : `${amount}${number.unit}`;
     } else if (node.type === 'space') {
@@ -254,7 +291,22 @@ const comparable = (value: string): string => {
       node.after = '';
     }
   });
-  return valueParser.stringify(parsed.nodes);
+  // Each run of values between commas and slashes, without repeats.
+  const runs: string[][] = [[]];
+  const separators: string[] = [];
+  for (const node of parsed.nodes) {
+    if (node.type === 'div') {
+      separators.push(node.value);
+      runs.push([]);
+    } else if (node.type !== 'space') {
+      runs[runs.length - 1]!.push(valueParser.stringify(node));
+    }
+  }
+  return runs
+    .map(
+      (run, index) => withoutRepeats(run).join(' ') + (separators[index] ?? ''),
+    )
+    .join('');
 };
 
 /**

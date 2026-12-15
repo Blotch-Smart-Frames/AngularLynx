@@ -849,6 +849,20 @@ describe('findPropertyEscapePatterns, from the Cairn Stack', () => {
       `const a = a.map(Boolean); a.map(() => ${regExp});`,
       `const f = () => ${regExp};`,
       `function g() { [1].map(() => ${regExp}); }`,
+      // A generator's body runs only when something iterates it.
+      `[1].map(function* () { ${regExp}; });`,
+      `(function* () { ${regExp}; })();`,
+      // Only the callback's own place counts: map's second argument is its
+      // this, Array.from's third, reduce's initial value and replace's first
+      // aren't called.
+      `[1].map((x) => x, () => ${regExp});`,
+      `Array.from([1], (x) => x, () => ${regExp});`,
+      `[1].reduce((a) => a, () => ${regExp});`,
+      `'a'.replace(() => ${regExp}, 'b');`,
+      `new Promise(() => {}, () => ${regExp});`,
+      // A name Object has by inheritance isn't one of its own functions.
+      `const constructor = { from: () => [1] }; constructor.from().map(() => ${regExp});`,
+      `toString.call().map(() => ${regExp});`,
     ]) {
       expect(patterns(kept)).toEqual([call]);
     }

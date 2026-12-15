@@ -376,7 +376,8 @@ const textReader = (
  * function, method or constructor, or an instance field's initializer,
  * rather than while the module loads. A function called where it's written,
  * `(() => …)()`, one an array method runs (`[a].map(() => …)`), and a class
- * created where it's written run where they are.
+ * created where it's written run where they are. A generator's body runs
+ * only when something iterates it, so it never does.
  */
 const runsOnCall = (
   node: ts.Node,
@@ -387,8 +388,8 @@ const runsOnCall = (
     if (
       ts.isFunctionLike(at) &&
       !isEvaluatedWhereDefined(at, from) &&
-      !isCalledWhereWritten(at) &&
-      !isRunByItsCallee(at, consts) &&
+      (isGenerator(at) ||
+        (!isCalledWhereWritten(at) && !isRunByItsCallee(at, consts))) &&
       !(ts.isConstructorDeclaration(at) && isCreatedWhereWritten(at.parent))
     ) {
       return true;
@@ -476,11 +477,14 @@ const RETURNS_AN_ARRAY = new Set([
   'toSorted',
 ]);
 
-/** `Array`'s and `Object`'s functions that return an array. */
-const MAKES_AN_ARRAY: Readonly<Record<string, ReadonlySet<string>>> = {
-  Array: new Set(['from', 'of']),
-  Object: new Set(['entries', 'keys', 'values']),
-};
+/**
+ * `Array`'s and `Object`'s functions that return an array. A `Map`, so a
+ * name every object inherits, such as `constructor`, isn't one.
+ */
+const MAKES_AN_ARRAY: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['Array', new Set(['from', 'of'])],
+  ['Object', new Set(['entries', 'keys', 'values'])],
+]);
 
 /**
  * Whether the module writes `node` out as an array, a string, a `Map` or a
@@ -524,22 +528,45 @@ const isArrayLike = (
     return false;
   }
   const { expression: receiver, name } = expression.expression;
-  if (ts.isIdentifier(receiver) && MAKES_AN_ARRAY[receiver.text]) {
-    return MAKES_AN_ARRAY[receiver.text]!.has(name.text);
-  }
+  const makes = ts.isIdentifier(receiver)
+    ? MAKES_AN_ARRAY.get(receiver.text)
+    : undefined;
+  if (makes) return makes.has(name.text);
   return (
     RETURNS_AN_ARRAY.has(name.text) && isArrayLike(receiver, consts, reading)
   );
 };
 
 /**
- * Whether a function is an argument to a call that runs it before it
+ * Whether `fn` is a generator, whose body a call doesn't run.
+ */
+const isGenerator = (fn: ts.SignatureDeclaration): boolean =>
+  (ts.isFunctionExpression(fn) ||
+    ts.isFunctionDeclaration(fn) ||
+    ts.isMethodDeclaration(fn)) &&
+  fn.asteriskToken !== undefined;
+
+/**
+ * Where a method in {@link CALLS_ITS_CALLBACK}, or `Array.from`, takes the
+ * function it calls: `replace`'s and `Array.from`'s second argument, every
+ * other's first.
+ */
+const CALLBACK_AT: ReadonlyMap<string, number> = new Map([
+  ['from', 1],
+  ['replace', 1],
+  ['replaceAll', 1],
+]);
+
+/**
+ * Whether a function is the callback of a call that runs it before it
  * returns, so it runs where that call does: one of
  * {@link CALLS_ITS_CALLBACK} on what {@link isArrayLike} sees
- * (`[a, b].map((x) => …)`), `Array.from`, or `new Promise`'s executor. A
- * function given to any other call, which may keep it for later
- * (`setTimeout`, `addEventListener`, Zod's `z.lazy`, an object's own `map`),
- * counts as run when that call calls it.
+ * (`[a, b].map((x) => …)`), `Array.from`, or `new Promise`'s executor, each
+ * at its callback's place ({@link CALLBACK_AT}). A function given to any
+ * other call, which may keep it for later (`setTimeout`, `addEventListener`,
+ * Zod's `z.lazy`, an object's own `map`), or in another place, such as
+ * `map`'s `this` or `reduce`'s initial value, counts as run when that call
+ * calls it.
  */
 const isRunByItsCallee = (
   fn: ts.Node,
@@ -548,17 +575,18 @@ const isRunByItsCallee = (
   let at = fn;
   while (ts.isParenthesizedExpression(at.parent)) at = at.parent;
   const call = at.parent;
+  if (!(ts.isCallExpression(call) || ts.isNewExpression(call))) return false;
+  const place = call.arguments?.findIndex((argument) => argument === at);
+  const callee = unwrap(call.expression);
+  if (ts.isNewExpression(call)) {
+    return place === 0 && ts.isIdentifier(callee) && callee.text === 'Promise';
+  }
   if (
-    !(ts.isCallExpression(call) || ts.isNewExpression(call)) ||
-    !call.arguments?.some((argument) => argument === at)
+    !ts.isPropertyAccessExpression(callee) ||
+    place !== (CALLBACK_AT.get(callee.name.text) ?? 0)
   ) {
     return false;
   }
-  const callee = unwrap(call.expression);
-  if (ts.isNewExpression(call)) {
-    return ts.isIdentifier(callee) && callee.text === 'Promise';
-  }
-  if (!ts.isPropertyAccessExpression(callee)) return false;
   return callee.name.text === 'from'
     ? ts.isIdentifier(callee.expression) && callee.expression.text === 'Array'
     : CALLS_ITS_CALLBACK.has(callee.name.text) &&

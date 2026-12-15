@@ -672,6 +672,53 @@ export class Escaped {}`,
     ]);
   });
 
+  it('gives no line to a finding a part of the component it can’t follow may hold, rather than another part’s', () => {
+    const mixed = write(
+      'src/app/mixed.ts',
+      [
+        '@Component({',
+        "  styles: ['.o::before { content: \"\\012\" } .o { float: left }', '.p { float: right; widows: 2 }'],",
+        '})',
+        'export class Mixed {}',
+      ].join('\n'),
+    );
+    const linked = write(
+      'src/app/linked.ts',
+      "@Component({ styles: '.q { float: left }', styleUrl: './linked.css' })",
+    );
+    write('src/app/linked.css', '.r { float: left');
+    const cache = (name: string): string =>
+      `/app/node_modules/.cache/angular-lynx-css/${name}.css`;
+    expect(
+      locateFindings(
+        [
+          { property: 'float', reason: 'property', file: cache('mixed.0') },
+          { property: 'float', reason: 'property', file: cache('mixed.1') },
+          { property: 'widows', reason: 'property', file: cache('mixed.1') },
+          { property: 'float', reason: 'property', file: cache('linked') },
+        ],
+        componentsOf([
+          [cache('mixed.0'), mixed],
+          [cache('mixed.1'), mixed],
+          [cache('linked'), linked],
+        ]),
+      ),
+    ).toEqual([
+      // The octal escape's string may be where either float is.
+      { property: 'float', reason: 'property', file: mixed },
+      { property: 'float', reason: 'property', file: mixed },
+      // It can't hold widows, which keeps its place.
+      {
+        property: 'widows',
+        reason: 'property',
+        file: mixed,
+        start: { line: 2, column: 85 },
+      },
+      // Nor a stylesheet PostCSS can't parse.
+      { property: 'float', reason: 'property', file: linked },
+    ]);
+  });
+
   it('places each of a file’s repeated declarations at a line of its own', () => {
     const repeated = write(
       'src/app/repeated.ts',

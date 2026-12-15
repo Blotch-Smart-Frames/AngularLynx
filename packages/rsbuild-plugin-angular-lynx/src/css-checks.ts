@@ -198,14 +198,15 @@ const declares = (
  * comment isn't taken for one.
  *
  * @param text - The stylesheet's text.
- * @returns Its declarations, in order, or none when PostCSS can't parse it.
+ * @returns Its declarations, in order, or `undefined` when PostCSS can't
+ *   parse it.
  */
-const declarationsIn = (text: string): WrittenDeclaration[] => {
+const declarationsIn = (text: string): WrittenDeclaration[] | undefined => {
   let root: Root;
   try {
     root = postcss.parse(text);
   } catch {
-    return [];
+    return undefined;
   }
   const declarations: WrittenDeclaration[] = [];
   root.walkDecls(({ prop, value, source }) => {
@@ -401,8 +402,8 @@ export const cssChecksForLynx = (collector: CssFindingCollector): Plugin => ({
     const context: StylesheetContext = {
       stylesheet,
       textOf,
-      declarationsOf: memoize((file: string) =>
-        declarationsIn(textOf(file) ?? ''),
+      declarationsOf: memoize(
+        (file: string) => declarationsIn(textOf(file) ?? '') ?? [],
       ),
       linesOf: memoize((input: Input) => input.css.split('\n')),
       placed: new Set(),
@@ -555,6 +556,13 @@ type StyleSource = {
   readonly places: (
     finding: Pick<CssFinding, 'property' | 'value'>,
   ) => readonly Position[];
+  /**
+   * Whether a part of it whose places aren't known, such as CSS PostCSS
+   * can't parse, may declare what a finding sets.
+   */
+  readonly mayHide: (
+    finding: Pick<CssFinding, 'property' | 'value'>,
+  ) => boolean;
 };
 
 /**
@@ -562,17 +570,24 @@ type StyleSource = {
  *
  * @param file - The file.
  * @param declarations - Its declarations, at their places in it.
+ * @param unplaced - The text of its parts whose declarations' places aren't
+ *   known.
  * @returns The source.
  */
 const parsedSource = (
   file: string,
   declarations: readonly WrittenDeclaration[],
+  unplaced: readonly string[] = [],
 ): StyleSource => ({
   file,
   places: (finding) =>
     declarations
       .filter((declaration) => declares(declaration, finding))
       .map(({ start }) => start),
+  mayHide: (finding) => {
+    const pattern = new RegExp(declarationPattern(finding), 'i');
+    return unplaced.some((text) => pattern.test(text));
+  },
 });
 
 /**
@@ -585,12 +600,21 @@ const parsedSource = (
  * @returns The source.
  */
 const stylesheetSource = (file: string, text: string): StyleSource => {
-  if (/\.css$/i.test(file)) return parsedSource(file, declarationsIn(text));
+  if (/\.css$/i.test(file)) {
+    const declarations = declarationsIn(text);
+    return declarations
+      ? parsedSource(file, declarations)
+      : parsedSource(file, [], [text]);
+  }
   const searchedText = searched(text);
   const placesOf = memoize((pattern: string) =>
     placesMatching(searchedText, pattern),
   );
-  return { file, places: (finding) => placesOf(declarationPattern(finding)) };
+  return {
+    file,
+    places: (finding) => placesOf(declarationPattern(finding)),
+    mayHide: () => false,
+  };
 };
 
 /**
@@ -629,19 +653,19 @@ const sourceOffsets = (raw: string): number[] =>
  * @param tree - The component's syntax tree.
  * @param literal - The string.
  * @param lineStarts - Where each of the file's lines starts.
- * @returns The declarations, or none when an escape in the string is one
- *   this doesn't follow, such as an octal one, or PostCSS can't parse it:
- *   no place rather than a wrong one.
+ * @returns The declarations, or `undefined` when an escape in the string is
+ *   one this doesn't follow, such as an octal one, or PostCSS can't parse
+ *   it.
  */
 const inlineDeclarations = (
   tree: ts.SourceFile,
   literal: ts.StringLiteralLike,
   lineStarts: readonly number[],
-): WrittenDeclaration[] => {
+): WrittenDeclaration[] | undefined => {
   const start = literal.getStart(tree) + 1;
   const offsets = sourceOffsets(tree.text.slice(start, literal.end - 1));
-  if (offsets.length !== literal.text.length) return [];
-  return declarationsIn(literal.text).map((declaration) => ({
+  if (offsets.length !== literal.text.length) return undefined;
+  return declarationsIn(literal.text)?.map((declaration) => ({
     ...declaration,
     start: positionAt(lineStarts, start + offsets[declaration.offset]!),
   }));
@@ -664,6 +688,8 @@ const componentStyleSources = (component: string): StyleSource[] => {
   const tree = ts.createSourceFile(component, source, ts.ScriptTarget.Latest);
   const lineStarts = lineStartsOf(source);
   const inline: WrittenDeclaration[] = [];
+  // The strings whose declarations' places aren't known.
+  const unplaced: string[] = [];
   const urls: string[] = [];
   const visit = (node: ts.Node): void => {
     if (
@@ -677,11 +703,11 @@ const componentStyleSources = (component: string): StyleSource[] => {
           : [initializer]
       ).filter(ts.isStringLiteralLike);
       if (node.name.text === 'styles') {
-        inline.push(
-          ...strings.flatMap((string) =>
-            inlineDeclarations(tree, string, lineStarts),
-          ),
-        );
+        for (const string of strings) {
+          const declarations = inlineDeclarations(tree, string, lineStarts);
+          if (declarations) inline.push(...declarations);
+          else unplaced.push(string.text);
+        }
       }
       if (/^styleUrls?$/.test(node.name.text)) {
         urls.push(...strings.map(({ text }) => text));
@@ -690,7 +716,7 @@ const componentStyleSources = (component: string): StyleSource[] => {
     ts.forEachChild(node, visit);
   };
   visit(tree);
-  const sources = [parsedSource(component, inline)];
+  const sources = [parsedSource(component, inline, unplaced)];
   for (const url of urls) {
     const file = path.resolve(path.dirname(component), url);
     const stylesheet = read(file);
@@ -706,7 +732,9 @@ const componentStyleSources = (component: string): StyleSource[] => {
  * component's inline styles or the stylesheet it names, and a finding without
  * a place gets the first place in its file that declares it and that no
  * other finding of the file, or of the component, took, if any does. Once
- * each place is taken, the first again.
+ * each place is taken, the first again. A finding a part of the file whose
+ * places aren't known may hold, such as a string with an escape this doesn't
+ * follow or CSS PostCSS can't parse, gets the file without a line.
  *
  * Each file is read, and each declaration looked for in it, once.
  *
@@ -731,6 +759,11 @@ export const locateFindings = (
     const sources = component
       ? sourcesOf(component)
       : [stylesheetOf(finding.file)];
+    // A part whose places aren't known may be where it is: no line, rather
+    // than another part's.
+    if (sources.some(({ mayHide }) => mayHide(finding))) {
+      return { ...finding, file: owner };
+    }
     const candidates = sources.flatMap(({ file, places }) =>
       places(finding).map((start) => ({
         file,

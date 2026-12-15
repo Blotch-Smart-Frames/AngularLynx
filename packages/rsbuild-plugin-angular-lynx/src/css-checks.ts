@@ -363,7 +363,10 @@ const comparable = (value: string, property: string): string => {
       // The spaces around a comma or a slash, and inside parentheses.
       node.before = '';
       node.after = '';
+      // A URL names a file, so nothing in it is a color or a number.
+      if (node.type === 'function' && node.value === 'url') return false;
     }
+    return undefined;
   });
   // Each run of values between commas and slashes, without repeats where
   // the property fills them in.

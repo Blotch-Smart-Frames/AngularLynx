@@ -466,7 +466,7 @@ describe('cssChecksForLynx', () => {
   it('reads a color name as a color only for a property that takes one', async () => {
     const referenced = write(
       'src/names.css',
-      '.unused {\n  counter-increment: aqua;\n  list-style: aqua;\n  accent-color: aqua;\n}\n',
+      '.unused {\n  counter-increment: aqua;\n  list-style: aqua;\n  list-style-image: url(aqua);\n  accent-color: aqua;\n}\n',
     );
     const file = write(
       'src/names-used.css',
@@ -482,11 +482,11 @@ describe('cssChecksForLynx', () => {
         });
       },
     };
-    // `aqua` and `cyan` are one color, but two counters and two counter
-    // styles.
+    // `aqua` and `cyan` are one color, but two counters, two counter styles
+    // and two files.
     expect(
       await check(
-        '.\\[counter-increment\\:cyan\\]{counter-increment:cyan}.\\[list-style\\:cyan\\]{list-style:cyan}.\\[accent-color\\:cyan\\]{accent-color:cyan}',
+        '.\\[counter-increment\\:cyan\\]{counter-increment:cyan}.\\[list-style\\:cyan\\]{list-style:cyan}.\\[list-style-image\\:url\\(cyan\\)\\]{list-style-image:url(cyan)}.\\[accent-color\\:cyan\\]{accent-color:cyan}',
         file,
         [dependencies],
       ),

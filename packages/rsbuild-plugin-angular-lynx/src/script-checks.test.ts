@@ -25,37 +25,41 @@ const found = (code: string): string[] =>
   );
 
 /**
- * How many times longer `read` takes on what `make` writes at 4 × `size`
- * than at `size`: the best of five runs of each, after one to warm up, so a
- * loaded machine's pauses count for neither, and the text is written before
- * the clock starts. Work in step with the text takes about 4 times as long,
- * and work in step with its square about 16.
+ * How many times longer `read` takes on what `make` writes at 10 × `size`
+ * than at `size`: the best of five runs of each, after one to warm up, the
+ * two sizes taking turns so a stretch when the machine is busy slows both,
+ * and the text written before the clock starts. Work in step with the text
+ * takes about 10 times as long, and work in step with its square about 100.
  */
 const growth = (
   make: (size: number) => string,
   size: number,
   read: (code: string) => unknown = found,
 ): number => {
-  const fastest = (code: string): number => {
+  const time = (code: string): number => {
+    const start = performance.now();
     read(code);
-    let best = Number.POSITIVE_INFINITY;
-    for (let run = 0; run < 5; run += 1) {
-      const start = performance.now();
-      read(code);
-      best = Math.min(best, performance.now() - start);
-    }
-    return best;
+    return performance.now() - start;
   };
   const small = make(size);
-  const large = make(4 * size);
-  return fastest(large) / fastest(small);
+  const large = make(10 * size);
+  read(small);
+  read(large);
+  let fastestSmall = Number.POSITIVE_INFINITY;
+  let fastestLarge = Number.POSITIVE_INFINITY;
+  for (let run = 0; run < 5; run += 1) {
+    fastestSmall = Math.min(fastestSmall, time(small));
+    fastestLarge = Math.min(fastestLarge, time(large));
+  }
+  return fastestLarge / fastestSmall;
 };
 
 /**
- * The most {@link growth} a check in step with its text may show: well over
- * the 4 of linear work, and well under the 16 of quadratic work.
+ * The most {@link growth} a check in step with its text may show: three
+ * times the 10 of linear work, which a busy runner with coverage on can
+ * stretch, and a third of the 100 of quadratic work.
  */
-const LINEAR = 8;
+const LINEAR = 30;
 
 describe('resolveScriptChecks', () => {
   it("is 'warning' unless something says otherwise", () => {
@@ -772,7 +776,7 @@ describe('findPropertyEscapePatterns, third review', () => {
     const unclosed = (size: number) =>
       `new RegExp('${String.raw`\\p{`.repeat(size)}', flags);`;
     expect(found(unclosed(25_000))).toEqual([]);
-    expect(growth(unclosed, 25_000)).toBeLessThan(LINEAR);
+    expect(growth(unclosed, 10_000)).toBeLessThan(LINEAR);
   });
 
   it('reads a template with many substitutions, and a long + chain, in time linear in the text', () => {
@@ -782,11 +786,11 @@ describe('findPropertyEscapePatterns, third review', () => {
       String.raw`\p{Lu}`,
       String.raw`\p{N}`,
     ]);
-    expect(growth(template, 1500)).toBeLessThan(LINEAR);
+    expect(growth(template, 600)).toBeLessThan(LINEAR);
     const chain = (size: number) =>
       `new RegExp('\\\\p' + ${Array.from({ length: size }, () => "'abcdefghij'").join(' + ')} + '{L}' + '\\\\p' + '{N}', 'u');`;
     expect(found(chain(500))).toEqual([String.raw`\p{N}`]);
-    expect(growth(chain, 500)).toBeLessThan(LINEAR);
+    expect(growth(chain, 200)).toBeLessThan(LINEAR);
   });
 
   it('reads a chain of known and unknown parts as runs of known text', () => {
@@ -1031,7 +1035,7 @@ describe('findPropertyEscapePatterns, fourth review', () => {
         `f${size}();`,
       ].join('\n');
     expect(patterns(chain(400))).toEqual([load]);
-    expect(growth(chain, 400, patterns)).toBeLessThan(LINEAR);
+    expect(growth(chain, 160, patterns)).toBeLessThan(LINEAR);
   });
 
   it('parses a module whose text splits an escape after an escaped backslash', () => {

@@ -106,6 +106,15 @@ export type AllowedProblems = {
 };
 
 /**
+ * Whether an allow entry can accept `pattern`: built only when a function is
+ * called, with flags the check read as `u` or `v` at every such call.
+ */
+const isAcceptable = (pattern: PropertyEscapePattern): boolean =>
+  pattern.onCall === true &&
+  pattern.flagsKnown &&
+  pattern.someFlagsUnknown !== true;
+
+/**
  * Leaves out the patterns built only when a function is called (`onCall`)
  * in the modules `allow` names, which the app accepts: Zod's
  * `function emoji() { return new RegExp(_emoji, 'u') }` throws only if the
@@ -119,15 +128,6 @@ export type AllowedProblems = {
  * @returns The problems left, and the entries that left nothing out, in
  *   `allow`'s order.
  */
-/**
- * Whether an allow entry can accept `pattern`: built only when a function is
- * called, with flags the check read as `u` or `v` at every such call.
- */
-const isAcceptable = (pattern: PropertyEscapePattern): boolean =>
-  pattern.onCall === true &&
-  pattern.flagsKnown &&
-  pattern.someFlagsUnknown !== true;
-
 export const allowCallTimePatterns = (
   problems: readonly ScriptProblem[],
   allow: readonly string[],
@@ -978,10 +978,12 @@ export const findPropertyEscapePatterns = (
       }
     }
   }
-  // One built as the module loads says all a call would.
-  const calls = [...found.values()].filter(
-    (pattern) => !pattern.onCall || !found.has(`load\0${pattern.escape}`),
-  );
+  // One built as the module loads says all a call would, unless only the
+  // call's flags are known: that one an entry can accept.
+  const calls = [...found.values()].filter((pattern) => {
+    const load = found.get(`load\0${pattern.escape}`);
+    return !pattern.onCall || !load || (pattern.flagsKnown && !load.flagsKnown);
+  });
   return [...calls, ...exported.values()];
 };
 
@@ -1085,6 +1087,36 @@ const allowEntryFor = (file: string, name: string): string => {
 };
 
 /**
+ * What a message says to quiet what no `scriptChecksAllow` entry can.
+ */
+const OFF_ADVICE = 'If the code never runs on Lynx, set "scriptChecks": "off".';
+
+/**
+ * What a message about call-time `patterns` says to quiet them: the
+ * `scriptChecksAllow` entry, for the escapes it can accept
+ * ({@link isAcceptable}), and why it can't accept the others, built with
+ * flags the check can't read at every call. With none it can accept, only
+ * "off" quiets them.
+ */
+const allowAdvice = (
+  entry: string,
+  patterns: readonly PropertyEscapePattern[],
+): string => {
+  const accepted = patterns.filter(isAcceptable).map(({ escape }) => escape);
+  const refused = patterns
+    .filter((pattern) => !isAcceptable(pattern))
+    .map(({ escape }) => escape);
+  const them = refused.length > 1 ? 'them' : 'it';
+  const why = `the check can't read the flags of every call that builds ${them}`;
+  const list = `If the app never calls that function on Lynx, list "${entry}" in "scriptChecksAllow"`;
+  if (refused.length === 0) return `${list}.`;
+  if (accepted.length === 0) {
+    return `"scriptChecksAllow" can't accept ${them}: ${why}. ${OFF_ADVICE}`;
+  }
+  return `${list}, which accepts ${accepted.join(', ')} but not ${refused.join(', ')}: ${why}.`;
+};
+
+/**
  * A message of {@link scriptCheckMessages}, and whether it's about patterns
  * built only when a function is called, which is a warning at every level.
  */
@@ -1181,8 +1213,8 @@ const messageFor = (
   // the check on for everything else; "off" is the only way out for one
   // built as the module loads.
   const quiet = onCall
-    ? `If the app never calls that function on Lynx, list "${allowEntryFor(file, name)}" in "scriptChecksAllow".`
-    : 'If the code never runs on Lynx, set "scriptChecks": "off".';
+    ? allowAdvice(allowEntryFor(file, name), patterns)
+    : OFF_ADVICE;
   return {
     message: `${name} ${what}${where} ${threads}. Lynx's engine rejects Unicode property escapes in a pattern built from a string, so ${when}the call throws "SyntaxError: invalid escape sequence in regular expression" ${effect} ${fix}${who} ${quiet}`,
     onCall,

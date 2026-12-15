@@ -204,7 +204,7 @@ A package's function your app never calls still warns on every build. Zod's `emo
 }
 ```
 
-An entry is a file's path, or its end: a package's file from its name, or your own from `src/`. It's never a folder or a glob. The warning names the entry to add. It accepts only patterns built inside a function. One the module builds as it loads is still reported, and so is a string it exports. An entry that accepts nothing in a build is a warning, so the list doesn't outlive what it was for.
+An entry is a file's path, or its end: a package's file from its name, or your own from `src/`. It's never a folder or a glob. The warning names the entry to add when one can accept the pattern. It accepts only patterns built inside a function, with flags the build can read, such as Zod's `'u'`. One the module builds as it loads is still reported, and so is a string it exports. So is one whose flags the build can't read, `function f(flags) { return new RegExp('\\p{L}', flags); }`: the entry may not have been written for it. An entry that accepts nothing in a build is a warning, so the list doesn't outlive what it was for. That includes an entry for a module whose only patterns are ones like `f`'s.
 
 The build can't see a string inside an object or array, or one passed to a function as an argument. It can't see a pattern built from data at run time either.
 

@@ -1260,3 +1260,81 @@ describe('findPropertyEscapePatterns, fourth review', () => {
     expect(patterns("new RegExp(`\\\\${'p{L}'}`, 'u');")).toEqual([load]);
   });
 });
+
+describe('scriptChecksAllow, as reviewed', () => {
+  const words = '/app/src/words.ts';
+  const L = String.raw`\p{L}`;
+  // Built with flags the check can't read as the module loads, and with
+  // 'u' in a function.
+  const unknownAtLoad = String.raw`const r = new RegExp('\\p{L}', getFlags()); export function f() { return new RegExp('\\p{L}', 'u'); }`;
+
+  it('keeps a call-time escape with known flags beside the same one built as the module loads with flags it can’t read', () => {
+    const patterns = (code: string) => findPropertyEscapePatterns(code, words);
+    expect(patterns(unknownAtLoad)).toEqual([
+      { escape: L, flagsKnown: false },
+      { escape: L, flagsKnown: true, onCall: true },
+    ]);
+    // The one built as it loads says all the call would.
+    expect(
+      patterns(
+        String.raw`const r = new RegExp('\\p{L}', 'u'); export function f() { return new RegExp('\\p{L}', flags); }`,
+      ),
+    ).toEqual([{ escape: L, flagsKnown: true }]);
+    expect(
+      patterns(
+        String.raw`const r = new RegExp('\\p{L}', a); export function f() { return new RegExp('\\p{L}', b); }`,
+      ),
+    ).toEqual([{ escape: L, flagsKnown: false }]);
+  });
+
+  it('lets an entry accept that call-time escape, and still fails on the one built as the module loads', () => {
+    const collector = createScriptProblemCollector();
+    collector.record(words, 'main', unknownAtLoad);
+    const { warnings, errors } = runPlugin([module(words)], {
+      collector,
+      level: 'error',
+      allow: ['src/words.ts'],
+    });
+    expect(warnings).toEqual([]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.message).toContain(
+      String.raw`src/words.ts passes \p{L} to RegExp in a string on the main thread`,
+    );
+    expect(errors[0]?.message).toContain('if its flags include u or v');
+  });
+
+  it('suggests scriptChecksAllow only for the escapes an entry can accept', () => {
+    const message = (
+      ...patterns: Parameters<typeof scriptCheckMessages>[0][number]['patterns']
+    ) => messagesOf([{ file: words, layers: ['main'], patterns }], '/app')[0];
+    const known = { escape: L, flagsKnown: true, onCall: true as const };
+    const unknown = {
+      escape: String.raw`\p{N}`,
+      flagsKnown: false,
+      onCall: true as const,
+    };
+    const someUnknown = {
+      escape: String.raw`\p{Lu}`,
+      flagsKnown: true,
+      onCall: true as const,
+      someFlagsUnknown: true as const,
+    };
+    for (const [patterns, them] of [
+      [[unknown], 'it'],
+      [[someUnknown], 'it'],
+      [[unknown, someUnknown], 'them'],
+    ] as const) {
+      const text = message(...patterns);
+      expect(text).not.toContain('list "src/words.ts"');
+      expect(text).toContain(
+        `"scriptChecksAllow" can't accept ${them}: the check can't read the flags of every call that builds ${them}. If the code never runs on Lynx, set "scriptChecks": "off".`,
+      );
+    }
+    expect(message(known, unknown, someUnknown)).toContain(
+      String.raw`If the app never calls that function on Lynx, list "src/words.ts" in "scriptChecksAllow", which accepts \p{L} but not \p{N}, \p{Lu}: the check can't read the flags of every call that builds them.`,
+    );
+    expect(message(known, unknown)).toContain(
+      String.raw`which accepts \p{L} but not \p{N}: the check can't read the flags of every call that builds it.`,
+    );
+  });
+});

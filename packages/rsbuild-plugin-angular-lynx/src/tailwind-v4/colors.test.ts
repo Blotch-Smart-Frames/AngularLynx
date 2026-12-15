@@ -99,6 +99,37 @@ describe('lowerColors', () => {
     }
   });
 
+  it('leaves a color with a channel too large for a number for Lynx to drop', () => {
+    for (const value of [
+      'oklab(0.5 1e400 1)',
+      'oklab(0.5 -1e400 1)',
+      'oklch(1e400 0.1 0)',
+      'oklch(0.5 1e400 0)',
+      'oklch(0.5 0.1 1e400deg)',
+      'lab(50 1e400 0)',
+      'lch(50 -1e400 0)',
+      'hsl(1e400 50% 50%)',
+      'hwb(0 1e400% 0%)',
+      'oklab(0.5 0 0 / 1e400)',
+      'color-mix(in oklab, red 1e400%, blue)',
+      'color(srgb 1e400 0 0)',
+    ]) {
+      expect(lowerColors(value)).toBe(value);
+    }
+  });
+
+  it('maps a finite color whose chroma is too large into sRGB, or leaves it when the arithmetic overflows', () => {
+    expect(lowerColors('oklch(0.5 1e308 0)')).toBe('rgb(187, 0, 94)');
+    for (const value of [
+      // The chroma, the length of (a, b), overflows to Infinity.
+      'oklab(0.5 1.7e308 1.7e308)',
+      'lab(50 1e308 1e308)',
+      'lch(50 1e308 0)',
+    ]) {
+      expect(lowerColors(value)).toBe(value);
+    }
+  });
+
   describe('color-mix()', () => {
     it("turns Tailwind's opacity modifier into rgba()", () => {
       expect(lowerColors('color-mix(in srgb, #000 50%, transparent)')).toBe(

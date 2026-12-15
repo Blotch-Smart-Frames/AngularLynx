@@ -586,7 +586,11 @@ const parsedSource = (
       .map(({ start }) => start),
   mayHide: (finding) => {
     const pattern = new RegExp(declarationPattern(finding), 'i');
-    return unplaced.some((text) => pattern.test(text));
+    // Without its comments, which PostCSS reads past (`float/**/: left`); an
+    // unclosed one runs to the end.
+    return unplaced.some((text) =>
+      pattern.test(text.replaceAll(/\/\*[\s\S]*?(?:\*\/|$)/g, '')),
+    );
   },
 });
 

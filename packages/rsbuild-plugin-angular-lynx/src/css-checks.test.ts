@@ -687,6 +687,10 @@ export class Escaped {}`,
       "@Component({ styles: '.q { float: left }', styleUrl: './linked.css' })",
     );
     write('src/app/linked.css', '.r { float: left');
+    const commented = write(
+      'src/app/commented.ts',
+      "@Component({ styles: ['.o::before { content: \"\\012\" } .o { float/* side */: left }', '.p { float: right }'] })",
+    );
     const cache = (name: string): string =>
       `/app/node_modules/.cache/angular-lynx-css/${name}.css`;
     expect(
@@ -696,11 +700,14 @@ export class Escaped {}`,
           { property: 'float', reason: 'property', file: cache('mixed.1') },
           { property: 'widows', reason: 'property', file: cache('mixed.1') },
           { property: 'float', reason: 'property', file: cache('linked') },
+          { property: 'float', reason: 'property', file: cache('commented.0') },
         ],
         componentsOf([
           [cache('mixed.0'), mixed],
           [cache('mixed.1'), mixed],
           [cache('linked'), linked],
+          [cache('commented.0'), commented],
+          [cache('commented.1'), commented],
         ]),
       ),
     ).toEqual([
@@ -716,6 +723,8 @@ export class Escaped {}`,
       },
       // Nor a stylesheet PostCSS can't parse.
       { property: 'float', reason: 'property', file: linked },
+      // A comment between the property and its colon doesn't hide it.
+      { property: 'float', reason: 'property', file: commented },
     ]);
   });
 

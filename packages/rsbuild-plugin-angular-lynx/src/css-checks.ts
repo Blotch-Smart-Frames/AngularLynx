@@ -586,10 +586,16 @@ const parsedSource = (
       .map(({ start }) => start),
   mayHide: (finding) => {
     const pattern = new RegExp(declarationPattern(finding), 'i');
-    // Without its comments, which PostCSS reads past (`float/**/: left`); an
-    // unclosed one runs to the end.
+    // Without its comments, which PostCSS reads past (`float/**/: left`), but
+    // with its strings, where `/*` opens none (`content: "/*"`). Either runs
+    // to the end when unclosed: text kept can only cost a finding its line.
     return unplaced.some((text) =>
-      pattern.test(text.replaceAll(/\/\*[\s\S]*?(?:\*\/|$)/g, '')),
+      pattern.test(
+        text.replaceAll(
+          /("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)|\/\*[\s\S]*?(?:\*\/|$)/g,
+          (_comment, string?: string) => string ?? '',
+        ),
+      ),
     );
   },
 });

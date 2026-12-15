@@ -691,6 +691,10 @@ export class Escaped {}`,
       'src/app/commented.ts',
       "@Component({ styles: ['.o::before { content: \"\\012\" } .o { float/* side */: left }', '.p { float: right }'] })",
     );
+    const quoted = write(
+      'src/app/quoted.ts',
+      "@Component({ styles: ['.o::before { content: \"\\012 /*\" } .o { float: left }', '.p { float: right }'] })",
+    );
     const cache = (name: string): string =>
       `/app/node_modules/.cache/angular-lynx-css/${name}.css`;
     expect(
@@ -701,6 +705,7 @@ export class Escaped {}`,
           { property: 'widows', reason: 'property', file: cache('mixed.1') },
           { property: 'float', reason: 'property', file: cache('linked') },
           { property: 'float', reason: 'property', file: cache('commented.0') },
+          { property: 'float', reason: 'property', file: cache('quoted.0') },
         ],
         componentsOf([
           [cache('mixed.0'), mixed],
@@ -708,6 +713,8 @@ export class Escaped {}`,
           [cache('linked'), linked],
           [cache('commented.0'), commented],
           [cache('commented.1'), commented],
+          [cache('quoted.0'), quoted],
+          [cache('quoted.1'), quoted],
         ]),
       ),
     ).toEqual([
@@ -725,6 +732,8 @@ export class Escaped {}`,
       { property: 'float', reason: 'property', file: linked },
       // A comment between the property and its colon doesn't hide it.
       { property: 'float', reason: 'property', file: commented },
+      // Nor does a comment's opening inside a string.
+      { property: 'float', reason: 'property', file: quoted },
     ]);
   });
 

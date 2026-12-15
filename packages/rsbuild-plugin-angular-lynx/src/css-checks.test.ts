@@ -54,6 +54,18 @@ const componentsOf = (
   );
 
 /**
+ * The file Angular's build writes a component's styles to: the module's
+ * path, the component's class and the stylesheet's index.
+ *
+ * @param module - The module's path, with `__` for each separator.
+ * @param className - The component's class.
+ * @param index - The stylesheet's index among the component's.
+ * @returns Its path.
+ */
+const cacheOf = (module: string, className: string, index = 0): string =>
+  `/app/node_modules/.cache/angular-lynx-css/${module}.${className}.${index}.css`;
+
+/**
  * The findings the check records for a stylesheet, run through PostCSS
  * after `before`, as the build's own plugins run before it.
  *
@@ -304,7 +316,7 @@ describe('cssChecksForLynx', () => {
     // with the component stylesheet's name, and no map back to it.
     const cached = write(
       'node_modules/.cache/angular-lynx-css/src__tw.Tw.0.css',
-      '@import "tailwindcss";\n@source inline("float-left");\n.mine { float: right; }\n',
+      '@import "tailwindcss";\n@source inline("float-none");\n.mine { float: right; }\n',
     );
     const imported = write(
       'src/imported.css',
@@ -320,23 +332,82 @@ describe('cssChecksForLynx', () => {
         });
       },
     };
+    const minified = (...rules: string[]): Promise<CssFinding[]> =>
+      check(rules.join(''), cached, [dependencies]);
+    // The utilities set float too, to values no one wrote.
     expect(
-      await check(
-        '.float-left{float:left}.imported{float:left}.mine{float:right}.float-right{float:right}',
-        cached,
-        [dependencies],
+      await minified(
+        '.float-none{float:none}',
+        '.imported{float:left}',
+        '.mine{float:right}',
+        '.float-start{float:inline-start}',
       ),
     ).toEqual([
-      // One finding per declaration the component and its import wrote, and
-      // none for the utilities: each takes the first place left that
-      // declares the property. The component's is looked for in the
-      // component when it's reported.
-      { property: 'float', reason: 'property', file: cached },
       {
         property: 'float',
         reason: 'property',
         file: imported,
         start: { line: 2, column: 3 },
+      },
+      // Looked for in the component when it's reported.
+      { property: 'float', reason: 'property', file: cached },
+    ]);
+    // Without the declarations the build kept, nothing is the author's.
+    expect(
+      await minified(
+        '.float-none{float:none}',
+        '.float-start{float:inline-start}',
+      ),
+    ).toEqual([]);
+  });
+
+  it('takes a generated declaration for no author’s that sets another value, and an authored one for its author’s, however the minifier wrote its value', async () => {
+    // Tailwind 4's @reference reads a file without adding its CSS.
+    const referenced = write(
+      'src/referenced.css',
+      '.unused {\n  float: right;\n}\n',
+    );
+    const file = write(
+      'src/kept.css',
+      '@import "tailwindcss";\n@reference "./referenced.css";\n.kept {\n  border-spacing: 0px 0.50EM;\n  float: Right;\n  -webkit-line-clamp: var( --lines , 2 );\n}\n',
+    );
+    const dependencies: Plugin = {
+      postcssPlugin: 'dependencies',
+      Once(_root, { result }) {
+        result.messages.push({
+          type: 'dependency',
+          plugin: 'test',
+          file: referenced,
+        });
+      },
+    };
+    expect(
+      await check('.float-left{float:left}', file, [dependencies]),
+    ).toEqual([]);
+    expect(
+      await check(
+        '.float-left{float:left}.kept{border-spacing:0 .5em;float:Right;-webkit-line-clamp:var(--lines,2)}',
+        file,
+        [dependencies],
+      ),
+    ).toEqual([
+      {
+        property: 'border-spacing',
+        reason: 'property',
+        file,
+        start: { line: 4, column: 3 },
+      },
+      {
+        property: 'float',
+        reason: 'property',
+        file,
+        start: { line: 5, column: 3 },
+      },
+      {
+        property: '-webkit-line-clamp',
+        reason: 'property',
+        file,
+        start: { line: 6, column: 3 },
       },
     ]);
   });
@@ -462,14 +533,15 @@ describe('locateFindings', () => {
   const stylesheet = write('src/app/card.css', '.b {\n  position: static;\n}');
   const single = write(
     'src/app/single.ts',
-    "@Component({ styleUrl: './card.css', styles: '.c { word-spacing: 1px }' })",
+    "@Component({ styleUrl: './card.css', styles: '.c { word-spacing: 1px }' })\nexport class Single {}",
   );
-  const cache =
-    '/app/node_modules/.cache/angular-lynx-css/src__app__card.Card.0.css';
+  const cache = cacheOf('src__app__card', 'Card');
+  const singleCache = cacheOf('src__app__single', 'Single');
+  const goneCache = cacheOf('src__gone', 'Gone');
   const components = componentsOf([
     [cache, component],
-    ['/app/node_modules/.cache/angular-lynx-css/single.css', single],
-    ['/app/node_modules/.cache/angular-lynx-css/gone.css', '/app/src/gone.ts'],
+    [singleCache, single],
+    [goneCache, '/app/src/gone.ts'],
   ]);
 
   it('places a component stylesheet’s finding in its inline styles, then in its styleUrls', () => {
@@ -487,18 +559,18 @@ describe('locateFindings', () => {
           {
             property: 'word-spacing',
             reason: 'property',
-            file: '/app/node_modules/.cache/angular-lynx-css/single.css',
+            file: singleCache,
           },
           {
             property: 'position',
             reason: 'keyword',
             value: 'static',
-            file: '/app/node_modules/.cache/angular-lynx-css/single.css',
+            file: singleCache,
           },
           {
             property: 'float',
             reason: 'property',
-            file: '/app/node_modules/.cache/angular-lynx-css/gone.css',
+            file: goneCache,
           },
         ],
         components,
@@ -555,18 +627,29 @@ describe('locateFindings', () => {
       ].join('\n'),
     );
     const stylesheets = componentsOf([
-      ['/app/node_modules/.cache/angular-lynx-css/bracketed.css', bracketed],
+      [cacheOf('src__app__bracketed', 'Bracketed'), bracketed],
+      [cacheOf('src__app__bracketed', 'Quoted'), bracketed],
     ]);
-    const from = (finding: Omit<CssFinding, 'file'>): CssFinding => ({
-      ...finding,
-      file: '/app/node_modules/.cache/angular-lynx-css/bracketed.css',
-    });
+    const from =
+      (className: string) =>
+      (finding: Omit<CssFinding, 'file'>): CssFinding => ({
+        ...finding,
+        file: cacheOf('src__app__bracketed', className),
+      });
     expect(
       locateFindings(
         [
-          from({ property: 'float', reason: 'property' }),
-          from({ property: 'position', reason: 'keyword', value: 'static' }),
-          from({ property: 'color', reason: 'keyword', value: 'red' }),
+          from('Quoted')({ property: 'float', reason: 'property' }),
+          from('Quoted')({
+            property: 'position',
+            reason: 'keyword',
+            value: 'static',
+          }),
+          from('Bracketed')({
+            property: 'color',
+            reason: 'keyword',
+            value: 'red',
+          }),
         ],
         stylesheets,
       ),
@@ -619,29 +702,28 @@ export class Escaped {}`,
     );
     const octal = write(
       'src/app/octal.ts',
-      '@Component({ styles: [\'.o::before { content: "\\012" } .o { float: left }\'] })',
+      '@Component({ styles: [\'.o::before { content: "\\012" } .o { float: left }\'] })\nexport class Octal {}',
     );
     const broken = write(
       'src/app/broken.ts',
-      "@Component({ styles: ['.b { float: left'], styleUrl: './broken.css' })",
+      "@Component({ styles: ['.b { float: left'], styleUrl: './broken.css' })\nexport class Broken {}",
     );
     write('src/app/broken.css', '.b { float: left');
-    const cache = (name: string): string =>
-      `/app/node_modules/.cache/angular-lynx-css/${name}.css`;
+    const cache = (name: string): string => cacheOf(`src__app__${name}`, name);
     expect(
       locateFindings(
         [
-          { property: 'float', reason: 'property', file: cache('strings') },
-          { property: 'float', reason: 'property', file: cache('escaped') },
-          { property: 'widows', reason: 'property', file: cache('escaped') },
-          { property: 'float', reason: 'property', file: cache('octal') },
-          { property: 'float', reason: 'property', file: cache('broken') },
+          { property: 'float', reason: 'property', file: cache('Strings') },
+          { property: 'float', reason: 'property', file: cache('Escaped') },
+          { property: 'widows', reason: 'property', file: cache('Escaped') },
+          { property: 'float', reason: 'property', file: cache('Octal') },
+          { property: 'float', reason: 'property', file: cache('Broken') },
         ],
         componentsOf([
-          [cache('strings'), strings],
-          [cache('escaped'), escaped],
-          [cache('octal'), octal],
-          [cache('broken'), broken],
+          [cache('Strings'), strings],
+          [cache('Escaped'), escaped],
+          [cache('Octal'), octal],
+          [cache('Broken'), broken],
         ]),
       ),
     ).toEqual([
@@ -684,37 +766,37 @@ export class Escaped {}`,
     );
     const linked = write(
       'src/app/linked.ts',
-      "@Component({ styles: '.q { float: left }', styleUrl: './linked.css' })",
+      "@Component({ styles: '.q { float: left }', styleUrl: './linked.css' })\nexport class Linked {}",
     );
     write('src/app/linked.css', '.r { float: left');
     const commented = write(
       'src/app/commented.ts',
-      "@Component({ styles: ['.o::before { content: \"\\012\" } .o { float/* side */: left }', '.p { float: right }'] })",
+      "@Component({ styles: ['.o::before { content: \"\\012\" } .o { float/* side */: left }', '.p { float: right }'] })\nexport class Commented {}",
     );
     const quoted = write(
       'src/app/quoted.ts',
-      "@Component({ styles: ['.o::before { content: \"\\012 /*\" } .o { float: left }', '.p { float: right }'] })",
+      "@Component({ styles: ['.o::before { content: \"\\012 /*\" } .o { float: left }', '.p { float: right }'] })\nexport class Quoted {}",
     );
-    const cache = (name: string): string =>
-      `/app/node_modules/.cache/angular-lynx-css/${name}.css`;
+    const cache = (name: string, index = 0): string =>
+      cacheOf(`src__app__${name}`, name, index);
     expect(
       locateFindings(
         [
-          { property: 'float', reason: 'property', file: cache('mixed.0') },
-          { property: 'float', reason: 'property', file: cache('mixed.1') },
-          { property: 'widows', reason: 'property', file: cache('mixed.1') },
-          { property: 'float', reason: 'property', file: cache('linked') },
-          { property: 'float', reason: 'property', file: cache('commented.0') },
-          { property: 'float', reason: 'property', file: cache('quoted.0') },
+          { property: 'float', reason: 'property', file: cache('Mixed') },
+          { property: 'float', reason: 'property', file: cache('Mixed', 1) },
+          { property: 'widows', reason: 'property', file: cache('Mixed', 1) },
+          { property: 'float', reason: 'property', file: cache('Linked') },
+          { property: 'float', reason: 'property', file: cache('Commented') },
+          { property: 'float', reason: 'property', file: cache('Quoted') },
         ],
         componentsOf([
-          [cache('mixed.0'), mixed],
-          [cache('mixed.1'), mixed],
-          [cache('linked'), linked],
-          [cache('commented.0'), commented],
-          [cache('commented.1'), commented],
-          [cache('quoted.0'), quoted],
-          [cache('quoted.1'), quoted],
+          [cache('Mixed'), mixed],
+          [cache('Mixed', 1), mixed],
+          [cache('Linked'), linked],
+          [cache('Commented'), commented],
+          [cache('Commented', 1), commented],
+          [cache('Quoted'), quoted],
+          [cache('Quoted', 1), quoted],
         ]),
       ),
     ).toEqual([
@@ -737,6 +819,142 @@ export class Escaped {}`,
     ]);
   });
 
+  it('reads the styles of the component a stylesheet is of alone, in its decorator or its compiled definition', () => {
+    const owned = write(
+      'src/app/owned.ts',
+      [
+        "const example = { styles: ['.example { float: left; widows: 2 }'] };",
+        "@Component({ ...base, styles: ['.real { float: right }'] })",
+        'export class Owned {}',
+        "@Component({ styles: ['.other { widows: 2 }'] })",
+        'export class Other {}',
+        "@Bare @Injectable({ styles: ['.x { float: left }'] }) export class Plain {}",
+        '@Component(metadata) export class Indirect {}',
+        'export default class {}',
+      ].join('\n'),
+    );
+    const library = write(
+      'node_modules/kit/fesm2022/kit.mjs',
+      [
+        "i0.ɵɵdefineComponent({ type: Unrelated, styles: ['.u{widows:2}'] });",
+        "i0.ɵɵdefineComponent({ type: kit.Kit, styles: ['.v{widows:2}'] });",
+        "i0['ɵɵdefineComponent']({ type: Kit, styles: ['.w{widows:2}'] });",
+        'i0.ɵɵdefineComponent(definition);',
+        "i0.ɵɵdefineComponent({ styles: ['.n{widows:2}'] });",
+        'class Kit {}',
+        "Kit.ɵcmp = i0.ɵɵdefineComponent({ type: Kit, styles: ['.kit{float:left}'] });",
+        'class Partial {}',
+        "i0.ɵɵngDeclareComponent({ minVersion: '14.0.0', type: Partial, styles: ['.p{widows:2}'] });",
+      ].join('\n'),
+    );
+    const of = (file: string): CssFinding[] => [
+      { property: 'float', reason: 'property', file },
+      { property: 'widows', reason: 'property', file },
+    ];
+    const odd = '/app/node_modules/.cache/angular-lynx-css/odd.css';
+    expect(
+      locateFindings(
+        [
+          ...of(cacheOf('src__app__owned', 'Owned')),
+          ...of(cacheOf('src__app__owned', 'Plain')),
+          ...of(cacheOf('src__app__owned', 'Indirect')),
+          ...of(odd),
+          ...of(cacheOf('node_modules__kit__fesm2022__kit', 'Kit', 0)),
+          ...of(
+            `${cacheOf('node_modules__kit__fesm2022__kit', 'Partial', 0).slice(0, -4)}.0123456789.css`,
+          ),
+        ],
+        componentsOf([
+          [cacheOf('src__app__owned', 'Owned'), owned],
+          [cacheOf('src__app__owned', 'Plain'), owned],
+          [cacheOf('src__app__owned', 'Indirect'), owned],
+          [odd, owned],
+          [cacheOf('node_modules__kit__fesm2022__kit', 'Kit', 0), library],
+          [
+            `${cacheOf('node_modules__kit__fesm2022__kit', 'Partial', 0).slice(0, -4)}.0123456789.css`,
+            library,
+          ],
+        ]),
+      ),
+    ).toEqual([
+      // Owned's own styles, not the object above it, nor Other's.
+      {
+        property: 'float',
+        reason: 'property',
+        file: owned,
+        start: { line: 2, column: 41 },
+      },
+      { property: 'widows', reason: 'property', file: owned },
+      // A class with no @Component({ … }), and a stylesheet whose component
+      // its name doesn't say: the file, without a line.
+      { property: 'float', reason: 'property', file: owned },
+      { property: 'widows', reason: 'property', file: owned },
+      { property: 'float', reason: 'property', file: owned },
+      { property: 'widows', reason: 'property', file: owned },
+      { property: 'float', reason: 'property', file: owned },
+      { property: 'widows', reason: 'property', file: owned },
+      // A library's compiled definitions, by the class they define.
+      {
+        property: 'float',
+        reason: 'property',
+        file: library,
+        start: { line: 7, column: 61 },
+      },
+      { property: 'widows', reason: 'property', file: library },
+      { property: 'float', reason: 'property', file: library },
+      {
+        property: 'widows',
+        reason: 'property',
+        file: library,
+        start: { line: 9, column: 77 },
+      },
+    ]);
+  });
+
+  it('places an inline declaration past a byte order mark, and on lines TypeScript counts', () => {
+    const bom = write(
+      'src/app/bom.ts',
+      "@Component({ styles: ['\\uFEFF.a { float: left }'] })\nexport class Bom {}",
+    );
+    const breaks = write(
+      'src/app/breaks.ts',
+      "// one\u2028// two\u2029@Component({\r  styles: ['.c { float: left }'],\r\n})\nexport class Breaks {}",
+    );
+    expect(
+      locateFindings(
+        [
+          {
+            property: 'float',
+            reason: 'property',
+            file: cacheOf('src__app__bom', 'Bom'),
+          },
+          {
+            property: 'float',
+            reason: 'property',
+            file: cacheOf('src__app__breaks', 'Breaks'),
+          },
+        ],
+        componentsOf([
+          [cacheOf('src__app__bom', 'Bom'), bom],
+          [cacheOf('src__app__breaks', 'Breaks'), breaks],
+        ]),
+      ),
+    ).toEqual([
+      {
+        property: 'float',
+        reason: 'property',
+        file: bom,
+        start: { line: 1, column: 35 },
+      },
+      {
+        property: 'float',
+        reason: 'property',
+        file: breaks,
+        start: { line: 4, column: 18 },
+      },
+    ]);
+  });
+
   it('places each of a file’s repeated declarations at a line of its own', () => {
     const repeated = write(
       'src/app/repeated.ts',
@@ -751,9 +969,11 @@ export class Escaped {}`,
       ].join('\n'),
     );
     const scss = write('src/repeated.scss', '.a {\n  float: left;\n}\n');
+    const first = cacheOf('src__app__repeated', 'Repeated');
+    const second = cacheOf('src__app__repeated', 'Repeated', 1);
     const stylesheets = componentsOf([
-      ['/app/node_modules/.cache/angular-lynx-css/repeated.0.css', repeated],
-      ['/app/node_modules/.cache/angular-lynx-css/repeated.1.css', repeated],
+      [first, repeated],
+      [second, repeated],
     ]);
     const float = (file: string): CssFinding => ({
       property: 'float',
@@ -767,10 +987,10 @@ export class Escaped {}`,
     expect(
       locateFindings(
         [
-          float('/app/node_modules/.cache/angular-lynx-css/repeated.0.css'),
-          float('/app/node_modules/.cache/angular-lynx-css/repeated.1.css'),
+          float(first),
+          float(second),
           // More than the component declares: the first place again.
-          float('/app/node_modules/.cache/angular-lynx-css/repeated.1.css'),
+          float(second),
           float(scss),
           float(scss),
         ],
@@ -1102,7 +1322,7 @@ describe('CssChecksPlugin', () => {
   ]);
   const card = write(
     'src/app/plugin-card.ts',
-    "@Component({ styles: '.a { widows: 2 }' })",
+    "@Component({ styles: '.a { widows: 2 }' })\nexport class Card {}",
   );
   const cached =
     '/app/node_modules/.cache/angular-lynx-css/src__app__card.Card.0.css';

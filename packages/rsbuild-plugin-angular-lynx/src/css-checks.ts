@@ -10,6 +10,7 @@ import postcss, {
   type Root,
   type Rule,
 } from 'postcss';
+import valueParser from 'postcss-value-parser';
 import * as ts from 'typescript';
 import { packageOf } from './script-checks.js';
 import {
@@ -84,6 +85,13 @@ const DESCRIPTOR_AT_RULES =
  * component-styles.ts), which the check traces back to the component.
  */
 const COMPONENT_STYLESHEET = /[\\/]\.cache[\\/]angular-lynx-css[\\/]/;
+
+/**
+ * The class of the component whose styles a component stylesheet holds, in
+ * its name: the module's path, the class, the stylesheet's index and, for a
+ * library's, a hash of its text (see writeModuleStylesheets()).
+ */
+const COMPONENT_CLASS = /\.([^./\\]+)\.\d+(?:\.[\da-f]{10})?\.css$/;
 
 /** Tailwind's own stylesheets: Preflight, its theme and its utilities. */
 const TAILWIND_STYLESHEET = /[\\/]node_modules[\\/]tailwindcss[\\/]/;
@@ -223,6 +231,33 @@ const declarationsIn = (text: string): WrittenDeclaration[] | undefined => {
 };
 
 /**
+ * A value as a minifier may write it, to compare one the author wrote with
+ * one Lightning CSS wrote: in lower case, its numbers without the zeros and
+ * the unit that change nothing (`0px 0.50em` is `0 .5em`), and without the
+ * spaces around commas and slashes or inside parentheses.
+ *
+ * @param value - The value.
+ * @returns It, comparable.
+ */
+const comparable = (value: string): string => {
+  const parsed = valueParser(value.trim().toLowerCase());
+  parsed.walk((node) => {
+    const number = node.type === 'word' && valueParser.unit(node.value);
+    if (number) {
+      const amount = Number(number.number);
+      node.value = amount === 0 ? '0' : `${amount}${number.unit}`;
+    } else if (node.type === 'space') {
+      node.value = ' ';
+    } else if (node.type === 'div' || node.type === 'function') {
+      // The spaces around a comma or a slash, and inside parentheses.
+      node.before = '';
+      node.after = '';
+    }
+  });
+  return valueParser.stringify(parsed.nodes);
+};
+
+/**
  * What a stylesheet's check reads besides its declarations: the files'
  * text, and the CSS files the stylesheet's own text was made from.
  */
@@ -322,12 +357,15 @@ const whereWritten = (
   // what it compiled with Lightning CSS and parses that again, so every
   // declaration, its utilities' included, claims the stylesheet, a
   // component's as much as a global one. It's the app's only if a file the
-  // stylesheet was made from declares it at a place no other declaration
-  // was placed at.
+  // stylesheet was made from declares it, with the same value, at a place no
+  // other declaration was placed at: a utility that sets the property to
+  // another value isn't the author's.
+  const value = comparable(declaration.value);
   for (const candidate of written) {
     const declared = declarationsOf(candidate).find(
       (other) =>
         declares(other, finding) &&
+        comparable(other.value) === value &&
         !placed.has(`${candidate}:${other.start.line}:${other.start.column}`),
     );
     if (declared) {
@@ -662,84 +700,172 @@ const sourceOffsets = (raw: string): number[] =>
  *
  * @param tree - The component's syntax tree.
  * @param literal - The string.
- * @param lineStarts - Where each of the file's lines starts.
- * @returns The declarations, or `undefined` when an escape in the string is
+ * @returns The declarations, at the lines TypeScript counts (a CR, U+2028
+ *   and U+2029 end one too), or `undefined` when an escape in the string is
  *   one this doesn't follow, such as an octal one, or PostCSS can't parse
  *   it.
  */
 const inlineDeclarations = (
   tree: ts.SourceFile,
   literal: ts.StringLiteralLike,
-  lineStarts: readonly number[],
 ): WrittenDeclaration[] | undefined => {
   const start = literal.getStart(tree) + 1;
   const offsets = sourceOffsets(tree.text.slice(start, literal.end - 1));
   if (offsets.length !== literal.text.length) return undefined;
-  return declarationsIn(literal.text)?.map((declaration) => ({
-    ...declaration,
-    start: positionAt(lineStarts, start + offsets[declaration.offset]!),
-  }));
+  // PostCSS leaves out a byte order mark, and counts its offsets without it.
+  const skipped = literal.text.startsWith('\uFEFF') ? 1 : 0;
+  return declarationsIn(literal.text)?.map((declaration) => {
+    const { line, character } = tree.getLineAndCharacterOfPosition(
+      start + offsets[declaration.offset + skipped]!,
+    );
+    return { ...declaration, start: { line: line + 1, column: character + 1 } };
+  });
+};
+
+/**
+ * The name a call's callee goes by: `f` for `f()` and `a.f()`.
+ *
+ * @param call - The call.
+ * @returns The name, or `undefined` for any other callee.
+ */
+const calleeName = ({ expression }: ts.CallExpression): string | undefined =>
+  ts.isIdentifier(expression)
+    ? expression.text
+    : ts.isPropertyAccessExpression(expression)
+      ? expression.name.text
+      : undefined;
+
+/**
+ * The object literal a call to `name` takes first, such as a component's
+ * metadata in `@Component({ … })`.
+ *
+ * @param node - A node, which may be the call.
+ * @param name - The callee's name.
+ * @returns The object literal, if the node is such a call.
+ */
+const metadataPassedTo = (
+  node: ts.Node,
+  name: RegExp,
+): ts.ObjectLiteralExpression | undefined => {
+  if (!ts.isCallExpression(node) || !name.test(calleeName(node) ?? '')) {
+    return undefined;
+  }
+  const [metadata] = node.arguments;
+  return metadata && ts.isObjectLiteralExpression(metadata)
+    ? metadata
+    : undefined;
+};
+
+/**
+ * A property assignment's name, when it's a plain one.
+ *
+ * @param property - A property of an object literal.
+ * @returns Its name, or `undefined`.
+ */
+const propertyName = (
+  property: ts.ObjectLiteralElementLike,
+): string | undefined =>
+  ts.isPropertyAssignment(property) &&
+  (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
+    ? property.name.text
+    : undefined;
+
+/**
+ * A component's metadata, where its styles are: the `@Component({ … })` of
+ * its class, or for a compiled library, the `ɵɵdefineComponent({ … })` or
+ * `ɵɵngDeclareComponent({ … })` whose `type` is its class.
+ *
+ * @param node - A node of the component's file.
+ * @param className - The component's class.
+ * @returns The metadata, if the node holds it.
+ */
+const metadataIn = (
+  node: ts.Node,
+  className: string,
+): ts.ObjectLiteralExpression | undefined => {
+  if (ts.isClassDeclaration(node) && node.name?.text === className) {
+    for (const { expression } of ts.getDecorators(node) ?? []) {
+      const metadata = metadataPassedTo(expression, /^Component$/);
+      if (metadata) return metadata;
+    }
+  }
+  const definition = metadataPassedTo(
+    node,
+    /^ɵɵ(?:defineComponent|ngDeclareComponent)$/,
+  );
+  const type = definition?.properties.find(
+    (property) => propertyName(property) === 'type',
+  ) as ts.PropertyAssignment | undefined;
+  return type &&
+    ts.isIdentifier(type.initializer) &&
+    type.initializer.text === className
+    ? definition
+    : ts.forEachChild(node, (child) => metadataIn(child, className));
 };
 
 /**
  * The places a component's styles are written: its own file, with the
  * declarations of its `styles` strings, then each stylesheet its `styleUrl`
- * or `styleUrls` names. A library's compiled component holds its styles
- * inline. The strings are read from the file's syntax tree, and parsed as
- * CSS, so neither a `]` in a selector such as `.card[data-active]` nor text
- * in a CSS string is taken for what they aren't.
+ * or `styleUrls` names. Only its own metadata counts, not another object
+ * with a `styles`. A library's compiled component holds its styles inline.
+ * The strings are read from the file's syntax tree, and parsed as CSS, so
+ * neither a `]` in a selector such as `.card[data-active]` nor text in a
+ * CSS string is taken for what they aren't.
  *
  * @param component - The component's file.
- * @returns Each place, in that order.
+ * @returns For a component's class, each place, in that order: none when
+ *   the file has no metadata for it.
  */
-const componentStyleSources = (component: string): StyleSource[] => {
+const componentStyleSources = (
+  component: string,
+): ((className: string) => StyleSource[]) => {
   const source = read(component);
-  if (source === undefined) return [];
-  const tree = ts.createSourceFile(component, source, ts.ScriptTarget.Latest);
-  const lineStarts = lineStartsOf(source);
-  const inline: WrittenDeclaration[] = [];
-  // The strings whose declarations' places aren't known.
-  const unplaced: string[] = [];
-  const urls: string[] = [];
-  const visit = (node: ts.Node): void => {
-    if (
-      ts.isPropertyAssignment(node) &&
-      (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name))
-    ) {
-      const { initializer } = node;
+  const tree =
+    source === undefined
+      ? undefined
+      : ts.createSourceFile(component, source, ts.ScriptTarget.Latest);
+  return memoize((className) => {
+    const metadata = tree && metadataIn(tree, className);
+    if (!metadata) return [];
+    const inline: WrittenDeclaration[] = [];
+    // The strings whose declarations' places aren't known.
+    const unplaced: string[] = [];
+    const urls: string[] = [];
+    for (const property of metadata.properties) {
+      const name = propertyName(property);
+      if (!name) continue;
+      const { initializer } = property as ts.PropertyAssignment;
       const strings = (
         ts.isArrayLiteralExpression(initializer)
           ? [...initializer.elements]
           : [initializer]
       ).filter(ts.isStringLiteralLike);
-      if (node.name.text === 'styles') {
+      if (name === 'styles') {
         for (const string of strings) {
-          const declarations = inlineDeclarations(tree, string, lineStarts);
+          const declarations = inlineDeclarations(tree, string);
           if (declarations) inline.push(...declarations);
           else unplaced.push(string.text);
         }
       }
-      if (/^styleUrls?$/.test(node.name.text)) {
+      if (/^styleUrls?$/.test(name)) {
         urls.push(...strings.map(({ text }) => text));
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(tree);
-  const sources = [parsedSource(component, inline, unplaced)];
-  for (const url of urls) {
-    const file = path.resolve(path.dirname(component), url);
-    const stylesheet = read(file);
-    if (stylesheet !== undefined) {
-      sources.push(stylesheetSource(file, stylesheet));
+    const sources = [parsedSource(component, inline, unplaced)];
+    for (const url of urls) {
+      const file = path.resolve(path.dirname(component), url);
+      const stylesheet = read(file);
+      if (stylesheet !== undefined) {
+        sources.push(stylesheetSource(file, stylesheet));
+      }
     }
-  }
-  return sources;
+    return sources;
+  });
 };
 
 /**
  * Where its author wrote each finding: a component's stylesheet becomes the
- * component's inline styles or the stylesheet it names, and a finding without
+ * inline styles of the component it's of or the stylesheet it names, and a finding without
  * a place gets the first place in its file that declares it and that no
  * other finding of the file, or of the component, took, if any does. Once
  * each place is taken, the first again. A finding a part of the file whose
@@ -766,8 +892,13 @@ export const locateFindings = (
     if (finding.start) return finding;
     const component = components.get(path.normalize(finding.file));
     const owner = component ?? finding.file;
+    // A stylesheet whose name doesn't say its component's class has no
+    // places to look in: the component, without a line.
+    const className = COMPONENT_CLASS.exec(finding.file)?.[1];
     const sources = component
-      ? sourcesOf(component)
+      ? className
+        ? sourcesOf(component)(className)
+        : []
       : [stylesheetOf(finding.file)];
     // A part whose places aren't known may be where it is: no line, rather
     // than another part's.

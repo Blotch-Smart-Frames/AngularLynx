@@ -828,6 +828,9 @@ describe('findPropertyEscapePatterns, from the Cairn Stack', () => {
       `\`a\`.replace('a', () => ${regExp}.source);`,
       `'a'.replace(/a/, () => ${regExp}.source);`,
       `Array.from([1], (() => ${regExp}));`,
+      // An array literal spread in passes its elements in their places.
+      `[1].map(...[() => ${regExp}]);`,
+      `Array.from(...[[1], () => ${regExp}]);`,
       `new Promise(function () { ${regExp}; });`,
     ]) {
       expect(patterns(runs)).toEqual([load]);
@@ -838,7 +841,9 @@ describe('findPropertyEscapePatterns, from the Cairn Stack', () => {
       `z.lazy(() => ${regExp});`,
       `Other.from([1], () => ${regExp});`,
       `new Other(() => ${regExp});`,
-      `[1].map(...[() => ${regExp}]);`,
+      `[1].map(...[(x) => x, () => ${regExp}]);`,
+      `[1].map(...xs, () => ${regExp});`,
+      `[1].map(...[...xs, () => ${regExp}]);`,
       `map(() => ${regExp});`,
       // The method's name alone isn't enough: an object's own map may keep
       // the function for later.

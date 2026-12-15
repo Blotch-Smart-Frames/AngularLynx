@@ -693,9 +693,15 @@ const isRunByItsCallee = (
 ): boolean => {
   let at = fn;
   while (ts.isParenthesizedExpression(at.parent)) at = at.parent;
-  const call = at.parent;
+  // An array literal spread into the call passes its elements as arguments.
+  const spread =
+    ts.isArrayLiteralExpression(at.parent) &&
+    ts.isSpreadElement(at.parent.parent)
+      ? at.parent.parent
+      : undefined;
+  const call = spread ? spread.parent : at.parent;
   if (!(ts.isCallExpression(call) || ts.isNewExpression(call))) return false;
-  const place = call.arguments?.findIndex((argument) => argument === at);
+  const place = placeOf(at, call.arguments);
   const callee = unwrap(call.expression);
   if (ts.isNewExpression(call)) {
     return place === 0 && ts.isIdentifier(callee) && callee.text === 'Promise';
@@ -710,6 +716,30 @@ const isRunByItsCallee = (
     ? ts.isIdentifier(callee.expression) && callee.expression.text === 'Array'
     : CALLS_ITS_CALLBACK.has(callee.name.text) &&
         isArrayLike(callee.expression, consts);
+};
+
+/**
+ * The place `argument` takes among the arguments a call passes, counting the
+ * elements of an array literal spread into it (`f(...[a, b])`), or -1 when it
+ * follows a spread whose length the check can't see.
+ *
+ * @param argument - The argument.
+ * @param written - The call's arguments as written.
+ * @returns Its place.
+ */
+const placeOf = (
+  argument: ts.Node,
+  written?: readonly ts.Expression[],
+): number | undefined => {
+  const passed = written?.flatMap((each): readonly ts.Node[] =>
+    ts.isSpreadElement(each) && ts.isArrayLiteralExpression(each.expression)
+      ? each.expression.elements
+      : [each],
+  );
+  const place = passed?.indexOf(argument);
+  return passed?.slice(0, place).some((each) => ts.isSpreadElement(each))
+    ? -1
+    : place;
 };
 
 /**

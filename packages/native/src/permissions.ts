@@ -167,7 +167,10 @@ export const PERMISSION_MAP: Record<
   // runtime, so the old ones stop where it starts; before it, a scan also
   // needs location. neverForLocation promises the app doesn't work out where
   // the phone is from what a scan finds, so scanning needs no location from
-  // Android 12, which leaves some beacons out of the results in return.
+  // Android 12, which leaves some beacons out of the results in return. The
+  // old permissions also imply a classic Bluetooth radio and location
+  // hardware, so all three are declared optional: otherwise Google Play hides
+  // the app from devices without them, as with `bluetooth_le` alone.
   bluetooth: {
     ios: ['NSBluetoothAlwaysUsageDescription'],
     android: [
@@ -180,7 +183,11 @@ export const PERMISSION_MAP: Record<
       },
       'android.permission.BLUETOOTH_CONNECT',
     ],
-    androidFeatures: ['android.hardware.bluetooth_le'],
+    androidFeatures: [
+      'android.hardware.bluetooth_le',
+      'android.hardware.bluetooth',
+      'android.hardware.location',
+    ],
   },
   // Tracking the person across other companies' apps and websites, as an ad
   // or install-attribution SDK does with the advertising ID: iOS (14.5 and

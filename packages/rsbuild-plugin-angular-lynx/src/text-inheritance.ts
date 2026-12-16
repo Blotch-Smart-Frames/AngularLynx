@@ -7,6 +7,7 @@ import type {
   Rule,
 } from 'postcss';
 import selectorParser from 'postcss-selector-parser';
+import { specificityOf } from './specificity.js';
 
 /**
  * The text properties an element takes from its parent, as on the web: the
@@ -87,6 +88,27 @@ export const LYNX_TEXT_INHERITANCE_CLASS = '_nginherit-text';
  * kept the same by a test.
  */
 export const FONT_FAMILY_CLASS = '_ngfont';
+
+/**
+ * The class the runtime gives an HTML text tag whose own rules set a text
+ * property that a rule naming `text`, which matches it on Lynx, sets too,
+ * where that rule can win over them (see OUTRANKING_SPECIFICITY). Each such
+ * rule is followed by one narrowed to the class, which gives the tag its own
+ * value back (see restoreOwnTextStyles). A copy of `OWN_TEXT_STYLE_CLASS` in
+ * the runtime's lynx-element/text-flow.ts, kept the same by a test.
+ */
+export const OWN_TEXT_STYLE_CLASS = '_ngown';
+
+/**
+ * The specificity (as specificityOf packs it) from which a rule naming
+ * `text` can win over an HTML text tag's own rules: one class. Their
+ * selectors have a class at least, as the build turns type selectors into
+ * the runtime's tag classes (`p` into `._ngtag-p`), so one with types alone,
+ * such as the theme's `view > text`, loses to them anyway. The style index
+ * marks the same rules (OUTRANKING_TEXT_FLAG in style-index.ts), so the
+ * runtime gives the class only where one of them applies.
+ */
+export const OUTRANKING_SPECIFICITY = 1000;
 
 /**
  * Whether a compound selector names the Lynx `<text>` element.
@@ -184,6 +206,28 @@ const fontNarrower = selectorParser((selectors) => {
 });
 
 /**
+ * Keeps the selectors in a list whose subject names `text` and that can win
+ * over an HTML text tag's own rules (see OUTRANKING_SPECIFICITY), narrowed
+ * to the elements with OWN_TEXT_STYLE_CLASS: `.card text` becomes
+ * `.card text._ngown`, and `view > text` and `.a` go. See
+ * restoreOwnTextStyles.
+ */
+const ownNarrower = selectorParser((selectors) => {
+  selectors.each((selector) => {
+    const compound = subjectOf(selector);
+    if (
+      !compound ||
+      !namesText(compound) ||
+      specificityOf(selector) < OUTRANKING_SPECIFICITY
+    ) {
+      selector.remove();
+      return;
+    }
+    addSubjectClass(selector, compound, OWN_TEXT_STYLE_CLASS);
+  });
+});
+
+/**
  * The selector list of a rule's copies (see textInheritanceForLynx), or ''
  * if none of its selectors needs them. One PostCSS can't parse is kept as it
  * is: its copies cost what they did, but stay correct.
@@ -204,6 +248,19 @@ export const scopedSelector = (selector: string): string => {
 export const fontFamilySelector = (selector: string): string => {
   try {
     return fontNarrower.processSync(selector).trim();
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * The selector list of a `text` rule's override of an HTML text tag's own
+ * text styles (see restoreOwnTextStyles), or '' if none of its selectors
+ * names `text` with more than types. One PostCSS can't parse gets none.
+ */
+export const ownTextStyleSelector = (selector: string): string => {
+  try {
+    return ownNarrower.processSync(selector).trim();
   } catch {
     return '';
   }
@@ -279,6 +336,65 @@ const restoreFontFamily = (
 };
 
 /**
+ * Follows a rule naming `text` that sets inheritable text properties with
+ * one that gives the elements with OWN_TEXT_STYLE_CLASS each of them from
+ * its variable: `.card text { color: blue }` is followed by
+ * `.card text._ngown { color: var(--angular-lynx-color) }`. `declarations`
+ * holds the declaration that wins in the rule for each property.
+ *
+ * An HTML text tag (`<p>`) is a `<text>` on Lynx, so `.card text` matches
+ * it, though on the web no `text` selector matches a `<p>`. For a property
+ * the tag inherits, the runtime writes the inherited value inline, which
+ * wins over any rule (or gives it FONT_FAMILY_CLASS, see
+ * restoreFontFamily). For one its own rules set, it writes nothing, and the
+ * more specific rule wins: `.card text` (a class and a type) over `.red`
+ * (a class), so `<p class="red">` in `.card` drew in the text rule's color
+ * (issue #1429). Lynx has no `!important`, and a class can't make the
+ * tag's rule more specific than every `text` rule, as `.red` styles
+ * elements of every kind.
+ *
+ * So the runtime gives the class to an HTML text tag whose own rules set a
+ * property that such a rule applying to it sets too (see
+ * OUTRANKING_TEXT_FLAG in style-index.ts), with INHERITANCE_CLASS, which
+ * gives the tag the copies of its own rules: the variable holds the tag's
+ * own value, as the copies win over each other as the declarations do
+ * (see textInheritanceForLynx). The override is the rule's own selector
+ * and the class, so it's more specific than the rule and comes after it,
+ * and wins over it on Lynx and on the web alike. For a property the rule
+ * sets but the tag's own rules don't, the variable holds the value from
+ * above, which the tag inherits anyway. The copies of the rule itself are
+ * narrowed to LYNX_TEXT_INHERITANCE_CLASS, which an HTML text tag never
+ * has, so none of them is in the variable.
+ *
+ * A rule naming `text` with types alone, such as the theme's `view > text`,
+ * loses to the tag's own rules anyway (see OUTRANKING_SPECIFICITY), and has
+ * no override.
+ */
+const restoreOwnTextStyles = (
+  rule: Rule,
+  declarations: ReadonlyMap<string, Declaration>,
+  narrowed: WeakSet<Rule>,
+): void => {
+  const restored: Declaration[] = [];
+  for (const [property, declaration] of declarations) {
+    const value = `var(${inheritanceVariable(property)})`;
+    // One that is the variable alone gives what the override would. Any
+    // other value is overridden, even one that reads the variable (`Arial,
+    // var(--angular-lynx-font-family)`): on the web, the rule doesn't style
+    // the tag at all.
+    if (declaration.value.trim().toLowerCase() === value) continue;
+    restored.push(declaration.clone({ prop: property, value }));
+  }
+  if (!restored.length) return;
+  const selector = ownTextStyleSelector(rule.selector);
+  if (!selector) return;
+  const override = rule.clone({ selector, nodes: [] });
+  override.append(restored);
+  narrowed.add(override);
+  rule.after(override);
+};
+
+/**
  * A PostCSS plugin that copies each inheritable text declaration to a CSS
  * variable of its own, for the elements with INHERITANCE_CLASS:
  * `.title { color: red }` is followed by
@@ -329,17 +445,19 @@ export const textInheritanceForLynx: PluginCreator<void> = () => ({
       const copies: Declaration[] = [];
       // The variables the rule sets itself.
       const explicit: Declaration[] = [];
-      // Its `font-family`, if it sets one: the one that wins in the rule, the
-      // last `!important` one or else the last, so the override is as
-      // important as the family it has to win over in the web preview.
-      let family: Declaration | undefined;
+      // The inheritable text properties it sets, each with the declaration
+      // that wins in the rule, the last `!important` one or else the last,
+      // so an override is as important as the value it has to win over in
+      // the web preview.
+      const winners = new Map<string, Declaration>();
       rule.each((node) => {
         if (node.type !== 'decl') return;
+        const name = node.prop.toLowerCase();
         if (
-          node.prop.toLowerCase() === 'font-family' &&
-          (!family?.important || node.important)
+          INHERITED.has(name) &&
+          (!winners.get(name)?.important || node.important)
         ) {
-          family = node;
+          winners.set(name, node);
         }
         if (VARIABLES.has(node.prop)) {
           explicit.push(node);
@@ -373,7 +491,9 @@ export const textInheritanceForLynx: PluginCreator<void> = () => ({
         delete copy.raws.important;
         copies.push(copy);
       });
-      // The override goes after the copies' rule, so it's added first.
+      // The overrides go after the copies' rule, so they're added first.
+      if (winners.size) restoreOwnTextStyles(rule, winners, narrowed);
+      const family = winners.get('font-family');
       if (family) restoreFontFamily(rule, family, narrowed);
       if (copies.length === 0 && explicit.length === 0) return;
       const selector = scopedSelector(rule.selector);

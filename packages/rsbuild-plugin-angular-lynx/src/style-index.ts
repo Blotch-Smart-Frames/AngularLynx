@@ -1,6 +1,10 @@
 import postcss, { type AtRule, type Container, type Rule } from 'postcss';
 import selectorParser from 'postcss-selector-parser';
 import {
+  PSEUDO_ELEMENTS_WITH_ONE_COLON,
+  specificityOf,
+} from './specificity.js';
+import {
   ANIMATION_TIMING_PROPERTIES,
   animationTimingOf,
 } from './animation-timing.js';
@@ -13,6 +17,7 @@ import {
   INHERITED_TEXT_PROPERTIES,
   inheritanceVariable,
   isRelativeFontSize,
+  OUTRANKING_SPECIFICITY,
 } from './text-inheritance.js';
 
 /**
@@ -55,6 +60,22 @@ export const VERTICAL_ALIGN_FLAG = SMALLER_FLAG << 1;
  * #701). Above VERTICAL_ALIGN_FLAG, as in the runtime's text-flow.ts.
  */
 export const RELATIVE_SIZE_FLAG = VERTICAL_ALIGN_FLAG << 1;
+
+/**
+ * The bit for a rule whose selector names `text` and has a class, an id, an
+ * attribute or a pseudo-class, set with the bits of the text properties it
+ * sets. An HTML text tag (`<p>`) is a `<text>` on Lynx, so such a rule
+ * matches it, though no `text` selector matches a `<p>` on the web, and it
+ * can win over the tag's own rules, which have a class at least (the type
+ * selectors are classes by then): `.card text { color: blue }` drew a
+ * `<p class="red">` in `.card` blue (issue #1429). The runtime gives a tag
+ * whose own rules set one of the same properties OWN_TEXT_STYLE_CLASS, whose
+ * rule the build puts after this one (see text-inheritance.ts). A rule
+ * naming `text` with types alone, such as the theme's `view > text`, loses
+ * to those rules anyway, and has no bit, so it costs the tags nothing. Above
+ * RELATIVE_SIZE_FLAG, as in the runtime's text-flow.ts.
+ */
+export const OUTRANKING_TEXT_FLAG = RELATIVE_SIZE_FLAG << 1;
 
 /**
  * How far a `vertical-align` moves the text off the baseline: the `em` of
@@ -371,48 +392,6 @@ type Subject = {
 };
 
 /**
- * A selector's specificity, packed into one number that compares as the
- * three counts do: ids, then classes, attributes and pseudo-classes, then
- * types and pseudo-elements, each up to 999. `:where()` counts nothing, and
- * `:is()`, `:not()` and `:has()` count their most specific argument, as in
- * a browser. Angular's scoping attributes are classes by now, and so are the
- * type selectors the build turns into the runtime's tag classes, which is
- * what Lynx compares, as it reads the CSS the build wrote.
- */
-const specificityOf = (selector: selectorParser.Selector): number => {
-  let ids = 0;
-  let classes = 0;
-  let types = 0;
-  for (const node of selector.nodes) {
-    if (node.type === 'id') ids++;
-    else if (node.type === 'class' || node.type === 'attribute') classes++;
-    else if (node.type === 'tag') types++;
-    else if (node.type === 'pseudo') {
-      const name = node.value.toLowerCase();
-      if (name.startsWith('::') || PSEUDO_ELEMENTS_WITH_ONE_COLON.has(name)) {
-        types++;
-      } else if (name === ':is' || name === ':not' || name === ':has') {
-        // Its arguments count instead of it: the most specific one.
-        const inner = Math.max(0, ...node.nodes.map(specificityOf));
-        ids += Math.floor(inner / 1e6);
-        classes += Math.floor(inner / 1e3) % 1e3;
-        types += inner % 1e3;
-      } else if (name !== ':where') classes++;
-    }
-  }
-  const count = (n: number): number => Math.min(n, 999);
-  return count(ids) * 1e6 + count(classes) * 1e3 + count(types);
-};
-
-/** The pseudo-elements CSS still lets a selector write with one colon. */
-const PSEUDO_ELEMENTS_WITH_ONE_COLON = new Set([
-  ':before',
-  ':after',
-  ':first-line',
-  ':first-letter',
-]);
-
-/**
  * What each selector in a list requires: the classes, id and tag of its
  * last compound, and of each compound before it, back to the first sibling
  * combinator (`+`, `~`). A part the runtime can't check (an attribute, `*`,
@@ -496,6 +475,19 @@ const subjectsOf = (selectorList: string): Subject[] => {
   }
   return subjects;
 };
+
+/** The bits of the inheritable text properties (see flagsOf). */
+const ALL_TEXT_PROPERTIES = (1 << INHERITED_TEXT_PROPERTIES.length) - 1;
+
+/**
+ * Whether a subject's rule can win over an HTML text tag's own rules on Lynx
+ * though it wouldn't match the tag on the web (see OUTRANKING_TEXT_FLAG):
+ * it names `text`, and has more than types (see outranksTextTag in
+ * text-inheritance.ts, which gives the same rules their override).
+ */
+const outranksTextTag = (subject: Subject): boolean =>
+  subject.tokens.includes('<text>') &&
+  subject.specificity >= OUTRANKING_SPECIFICITY;
 
 /**
  * Builds the style index of a set of stylesheets: the app's CSS, after the
@@ -620,15 +612,19 @@ export const styleIndexOf = (stylesheets: readonly string[]): StyleIndex => {
             verticalAligns.length,
           ]);
         }
+        const own =
+          flags & ALL_TEXT_PROPERTIES && outranksTextTag(subject)
+            ? flags | OUTRANKING_TEXT_FLAG
+            : flags;
         const entry: StyleIndexRule = inState
-          ? [tokens, flags, ancestors, 1]
+          ? [tokens, own, ancestors, 1]
           : ancestors.length
-            ? [tokens, flags, ancestors]
-            : [tokens, flags];
+            ? [tokens, own, ancestors]
+            : [tokens, own];
         // Rules that require the same share an entry.
         const key = JSON.stringify([tokens, ancestors, inState]);
         const merged = rulesBySelector.get(key);
-        if (merged) merged[1] |= flags;
+        if (merged) merged[1] |= own;
         else rulesBySelector.set(key, entry);
       }
     });

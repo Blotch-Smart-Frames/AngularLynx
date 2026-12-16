@@ -39,6 +39,8 @@ import {
   LYNX_TEXT_INHERITANCE_CLASS,
   NOT_BLOCK_CONTAINERS,
   INHERITED_TEXT_PROPERTIES,
+  OUTRANKING_TEXT_FLAG,
+  OWN_TEXT_STYLE_CLASS,
   resetStyleIndex,
   RELATIVE_SIZE_FLAG,
   SMALLER_FLAG,
@@ -2641,6 +2643,206 @@ describe('loose text, element by element', () => {
 
       expect(native(span)).not.toBe(spanRef);
       expect(inheritsFamily(span)).toBe(true);
+    });
+  });
+
+  // Issue #1429: a rule naming `text` matches an HTML text tag on Lynx, as
+  // the tag is a `<text>` there, and `.probe text { color: blue }` won over
+  // `.red { color: red }` on a `<p class="red">` in `.probe`. The build
+  // follows such a rule with one narrowed to a class that reads the
+  // variables, which the tag's own rules' copies set once it passes text
+  // styles.
+  describe('a rule naming text that outranks the tag’s own', () => {
+    const bit = (property: string): number =>
+      1 << INHERITED_TEXT_PROPERTIES.indexOf(property);
+    const restoresOwn = (el: LynxElement): boolean =>
+      native(el).classes.has(OWN_TEXT_STYLE_CLASS);
+
+    beforeEach(() => {
+      // As the build plugin writes it, for `.probe text { color: blue;
+      // font-family: Courier }` and its override, `view > text { line-height:
+      // 2 }`, `.red { color: red }`, `.mono { font-family: Menlo }` and
+      // `.tall { line-height: 3 }`.
+      (
+        globalThis as { __angularLynxStyleIndex?: unknown }
+      ).__angularLynxStyleIndex = {
+        rules: [
+          [
+            ['<text>'],
+            bit('color') | bit('font-family') | OUTRANKING_TEXT_FLAG,
+            [[' ', ['probe']]],
+          ],
+          [
+            ['<text>', OWN_TEXT_STYLE_CLASS],
+            bit('color') | bit('font-family') | OUTRANKING_TEXT_FLAG,
+            [[' ', ['probe']]],
+          ],
+          [['<text>'], bit('line-height'), [['>', ['<view>']]]],
+          [['red'], bit('color')],
+          [['mono'], bit('font-family')],
+          [['tall'], bit('line-height')],
+        ],
+      };
+      resetStyleIndex();
+    });
+
+    afterEach(() => {
+      delete (globalThis as { __angularLynxStyleIndex?: unknown })
+        .__angularLynxStyleIndex;
+      resetStyleIndex();
+    });
+
+    const probe = (): LynxElement => {
+      const view = doc.createElement('view');
+      view.setAttribute('class', 'probe');
+      page.appendChild(view);
+      return view;
+    };
+
+    it('gives the class to a tag whose own rules set what the rule sets, which then passes its styles', () => {
+      const view = probe();
+      const red = doc.createElement('p');
+      red.setAttribute('class', 'red');
+      view.appendChild(red);
+      red.appendChild(doc.createText('red'));
+      const mono = doc.createElement('p');
+      mono.setAttribute('class', 'mono');
+      view.appendChild(mono);
+      commit();
+
+      expect(restoresOwn(red)).toBe(true);
+      expect(restoresOwn(mono)).toBe(true);
+      // Its own rules' copies put its own value in the variable.
+      expect(native(red).classes.has(INHERITANCE_CLASS)).toBe(true);
+      // It still takes the family around it by its class.
+      expect(native(red).classes.has(FONT_FAMILY_CLASS)).toBe(true);
+    });
+
+    it('gives none to a tag that sets nothing the rule sets', () => {
+      const view = probe();
+      const plain = doc.createElement('p');
+      view.appendChild(plain);
+      // A rule of its own the `text` rule doesn't set.
+      const tall = doc.createElement('p');
+      tall.setAttribute('class', 'tall');
+      view.appendChild(tall);
+      commit();
+
+      expect(restoresOwn(plain)).toBe(false);
+      expect(native(plain).classes.has(INHERITANCE_CLASS)).toBe(false);
+      expect(restoresOwn(tall)).toBe(false);
+    });
+
+    it('gives none where the rule doesn’t apply', () => {
+      const view = doc.createElement('view');
+      page.appendChild(view);
+      const red = doc.createElement('p');
+      red.setAttribute('class', 'red');
+      view.appendChild(red);
+      commit();
+
+      expect(restoresOwn(red)).toBe(false);
+    });
+
+    // `view > text` has types alone, and loses to the tag's own `.tall`
+    // anyway: it costs the tag nothing.
+    it('gives none for a rule with types alone', () => {
+      const view = doc.createElement('view');
+      page.appendChild(view);
+      const tall = doc.createElement('p');
+      tall.setAttribute('class', 'tall');
+      view.appendChild(tall);
+      commit();
+
+      expect(restoresOwn(tall)).toBe(false);
+    });
+
+    it('gives none to an anonymous <text> or a Lynx <text>', () => {
+      const view = probe();
+      view.appendChild(doc.createText('loose'));
+      const text = doc.createElement('text');
+      text.setAttribute('class', 'red');
+      view.appendChild(text);
+      commit();
+
+      expect(restoresOwn(text)).toBe(false);
+      for (const child of native(view).children) {
+        expect(child.classes.has(OWN_TEXT_STYLE_CLASS)).toBe(false);
+      }
+    });
+
+    it('takes it away when the tag’s own rules stop setting it, or the rule stops applying, and back', () => {
+      const view = probe();
+      const p = doc.createElement('p');
+      p.setAttribute('class', 'red');
+      view.appendChild(p);
+      commit();
+      expect(restoresOwn(p)).toBe(true);
+
+      p.setAttribute('class', 'tall');
+      commit();
+      expect(restoresOwn(p)).toBe(false);
+      expect(native(p).classes.has('tall')).toBe(true);
+
+      p.setAttribute('class', 'red');
+      commit();
+      expect(restoresOwn(p)).toBe(true);
+
+      view.setAttribute('class', '');
+      commit();
+      expect(restoresOwn(p)).toBe(false);
+
+      view.setAttribute('class', 'probe');
+      commit();
+      expect(restoresOwn(p)).toBe(true);
+    });
+
+    it('keeps it through an app’s class binding', () => {
+      const view = probe();
+      const p = doc.createElement('p');
+      p.setAttribute('class', 'red');
+      view.appendChild(p);
+      commit();
+
+      p.setAttribute('class', 'red mono');
+      commit();
+
+      expect(restoresOwn(p)).toBe(true);
+      expect(native(p).classes.has('mono')).toBe(true);
+    });
+
+    // A server render's snapshot keeps the class, as it keeps
+    // FONT_FAMILY_CLASS: unowned, it stayed on a tag no rule naming `text`
+    // outranked any more.
+    it('owns the class a hydrated tag has from the snapshot', () => {
+      // `text.hot { color: blue }`, which needs no ancestor the hydrated
+      // wrappers would have to know.
+      (
+        globalThis as { __angularLynxStyleIndex?: unknown }
+      ).__angularLynxStyleIndex = {
+        rules: [
+          [['<text>', 'hot'], bit('color') | OUTRANKING_TEXT_FLAG],
+          [['red'], bit('color')],
+        ],
+      };
+      resetStyleIndex();
+      const g = globalThis as unknown as FakeNativeGlobal<FakeEl>;
+      const pRef = g.__CreateText();
+      pRef.classes.add('red');
+      pRef.classes.add('hot');
+      pRef.classes.add(OWN_TEXT_STYLE_CLASS);
+      g.__AppendElement(native(page), pRef);
+      const p = new LynxElement(pRef as never);
+      p.tagName = 'text';
+      p.markWebText(false);
+      commit();
+      expect(restoresOwn(p)).toBe(true);
+      expect(native(p).classes.has(INHERITANCE_CLASS)).toBe(true);
+
+      p.setAttribute('class', 'red');
+      commit();
+      expect(restoresOwn(p)).toBe(false);
+      expect(native(p).classes.has('red')).toBe(true);
     });
   });
 

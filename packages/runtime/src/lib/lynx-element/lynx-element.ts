@@ -96,6 +96,9 @@ import {
   smallerClassFor,
   FONT_FAMILY_CLASS,
   FONT_FAMILY_FLAG,
+  OWN_TEXT_STYLE_CLASS,
+  hasOutrankingTextRules,
+  outrankingTextFlagsFor,
   styleFlagsFor,
   textPropertyBit,
   textPropertyFlags,
@@ -1596,6 +1599,11 @@ export class LynxElement implements BaseLynxElement {
    * the text around it (see #setFontClass).
    */
   #fontClass = false;
+  /**
+   * Whether it has OWN_TEXT_STYLE_CLASS, which gives it its own value of the
+   * text properties a rule naming `text` sets (see #setOwnStyleClass).
+   */
+  #ownStyleClass = false;
   /**
    * The inline declarations that give a #webText element the text styles
    * it inherits: one `var()` for each property its own rules don't set.
@@ -4292,6 +4300,7 @@ export class LynxElement implements BaseLynxElement {
       this.#drawnAtDefault() |
       (smaller ? FONT_SIZE_FLAG : 0);
     this.#setFontClass(!(own & FONT_FAMILY_FLAG));
+    this.#setOwnStyleClass(this.#outrankedTextStyles() !== 0);
     const inherited = inheritanceStyleFor(own);
     const shift = this.#baselineShift(tags);
     // A tag's own inline `vertical-align` would win over a shift ahead of
@@ -4362,7 +4371,49 @@ export class LynxElement implements BaseLynxElement {
     if (this.#smallerClass) tokens.delete(this.#smallerClass);
     // So is the one that inherits the font family (see #setFontClass).
     if (this.#fontClass) tokens.delete(FONT_FAMILY_CLASS);
+    // And the one that gives it its own text styles back (see
+    // #setOwnStyleClass), which a rule naming `text` requires with it.
+    if (this.#ownStyleClass) tokens.delete(OWN_TEXT_STYLE_CLASS);
     return tokens;
+  }
+
+  /**
+   * The text properties of this HTML text tag that both its own rules and a
+   * rule naming `text` that can win over them set (see
+   * outrankingTextFlagsFor). Lynx matches such a rule, as the tag is a
+   * `<text>` there, and the more specific rule wins: `.card text { color:
+   * blue }` over `.red` (issue #1429). On the web it doesn't match the tag
+   * at all. An anonymous `<text>` has no rules of its own, and inherits
+   * everything inline (or by FONT_FAMILY_CLASS), which wins over any rule.
+   */
+  #outrankedTextStyles(): number {
+    if (this.#anonymous || !hasOutrankingTextRules()) return 0;
+    const own = this.#ruleFlags(true) & ALL_TEXT_PROPERTIES;
+    if (!own) return 0;
+    const tokens = this.#ruleTokens();
+    tokens.add('<text>');
+    return outrankingTextFlagsFor(tokens, this.#ancestorTokens()) & own;
+  }
+
+  /**
+   * Gives this HTML text tag OWN_TEXT_STYLE_CLASS while a rule naming `text`
+   * may win over one of its own (see #outrankedTextStyles), or takes it
+   * away. The class's rules read each property's variable, so the tag passes
+   * text styles too (see #passTextStyles): INHERITANCE_CLASS gives it the
+   * copies of its own rules, which put its own value in the variable. That
+   * one isn't taken away again, as for any element that passes them. Kept
+   * as #setSmallerClass keeps its class.
+   */
+  #setOwnStyleClass(outranked: boolean): void {
+    // Even with the class already: a hydrated tag owns the one its snapshot
+    // kept (see markWebText) before it passes anything.
+    if (outranked) this.#passTextStyles();
+    if (this.#ownStyleClass === outranked) return;
+    this.#ownStyleClass = outranked;
+    this.#swapRuntimeClass(
+      outranked ? null : OWN_TEXT_STYLE_CLASS,
+      outranked ? OWN_TEXT_STYLE_CLASS : null,
+    );
   }
 
   /**
@@ -4745,20 +4796,32 @@ export class LynxElement implements BaseLynxElement {
     // classes, so the app's class binding keeps it, and in #classes, which
     // recreation gives the new native element, as for a fresh one. Native
     // has it already, so it isn't added there again.
-    if (
-      this.#nativeClasses === false &&
-      __GetClasses(this.element).includes(FONT_FAMILY_CLASS)
-    ) {
-      this.#fontClass = true;
-      this.#scopeClasses = withScopeClass(
-        this.#scopeClasses,
-        FONT_FAMILY_CLASS,
-      );
-      this.#classes = [
-        ...new Set([...splitClasses(this.#classes), FONT_FAMILY_CLASS]),
-      ].join(' ');
+    // The same goes for OWN_TEXT_STYLE_CLASS, which would keep the tag
+    // reading its variables after it left the `text` rule's element.
+    if (this.#nativeClasses === false) {
+      const native = __GetClasses(this.element);
+      if (native.includes(FONT_FAMILY_CLASS)) {
+        this.#fontClass = true;
+        this.#ownSnapshotClass(FONT_FAMILY_CLASS);
+      }
+      if (native.includes(OWN_TEXT_STYLE_CLASS)) {
+        this.#ownStyleClass = true;
+        this.#ownSnapshotClass(OWN_TEXT_STYLE_CLASS);
+      }
     }
     LynxElement.#pendingInheritance.add(this);
+  }
+
+  /**
+   * Keeps a runtime class a hydrated element's snapshot has with the scope
+   * classes and in #classes, as #swapRuntimeClass would have (see
+   * markWebText). Native has it already, so it isn't added there again.
+   */
+  #ownSnapshotClass(name: string): void {
+    this.#scopeClasses = withScopeClass(this.#scopeClasses, name);
+    this.#classes = [...new Set([...splitClasses(this.#classes), name])].join(
+      ' ',
+    );
   }
 
   /**

@@ -51,6 +51,9 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT = os.path.join(HERE, "ios-scroll", "ScrollBench.xcodeproj")
+# The UI test bundle's tests, as xcodebuild's -only-testing names them.
+SCROLL_TEST = "ScrollBench/ScrollBench/testScroll"
+WARM_UP_TEST = "ScrollBench/ScrollBench/testWarmUp"
 FIELDS = [
     "timestamp",
     "device",
@@ -156,6 +159,8 @@ def run_once(udid, xctestrun, bundle_id, swipes, work, name):
             "-xctestrun", xctestrun,
             "-destination", f"id={udid}",
             "-resultBundlePath", result_bundle,
+            # The bundle also holds testWarmUp, for ios_session.py.
+            f"-only-testing:{SCROLL_TEST}",
         ],
         capture_output=True,
         text=True,

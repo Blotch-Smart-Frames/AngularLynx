@@ -52,4 +52,10 @@ public func launchPerfReportMark(_ mark: Int32) {
   case 2: signposter.emitEvent("MountEnd", id: id)
   default: break
   }
+  // The benchmark's in-app timing (harness/probe/BenchProbe.m, "Timing")
+  // takes the mark's time here, as the signpost is emitted.
+  let names: [Int32: String] = [0: "TTFD", 1: "MountStart"]
+  if let name = names[mark] {
+    NotificationCenter.default.post(name: Notification.Name("BenchMark"), object: name)
+  }
 }

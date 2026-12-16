@@ -88,6 +88,29 @@ final class ScrollBench: XCTestCase {
     attachScreenshot(named: "after")
   }
 
+  /// Launches a newly installed app once, unmeasured, and allows the local
+  /// network prompt it asks with, then ends it: `ios_session.py` runs this
+  /// after each install, so the launches it then makes itself (with
+  /// `devicectl`, which can't answer a prompt) reach the fixture server, and
+  /// none of them is the first after an install, which does more work.
+  ///
+  /// - `BENCH_BUNDLE_ID`: the app (required)
+  /// - `BENCH_SETTLE`: seconds to leave it running (default 3)
+  func testWarmUp() throws {
+    let environment = ProcessInfo.processInfo.environment
+    let bundleID = try XCTUnwrap(environment["BENCH_BUNDLE_ID"], "BENCH_BUNDLE_ID isn't set")
+    let settle = Double(environment["BENCH_SETTLE"] ?? "") ?? 3
+    let app = XCUIApplication(bundleIdentifier: bundleID)
+    app.launch()
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    let allow = springboard.alerts.buttons["Allow"]
+    if allow.waitForExistence(timeout: 3) {
+      allow.tap()
+    }
+    Thread.sleep(forTimeInterval: settle)
+    app.terminate()
+  }
+
   /// A screenshot in the result bundle, to check a run by eye: the list on
   /// screen before the swipes, and how far they got.
   /// `xcrun xcresulttool export attachments` saves them.

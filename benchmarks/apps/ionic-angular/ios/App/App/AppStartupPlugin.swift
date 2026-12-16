@@ -27,14 +27,22 @@ public class AppStartupPlugin: CAPPlugin, CAPBridgedPlugin {
         guard !fullyDrawn else { return }
         fullyDrawn = true
         signposter.emitEvent("TTFD", id: signposter.makeSignpostID())
+        benchMark("TTFD")
     }
 
     // Not once per process: each opening of the mount screen is its own measurement.
     @objc func reportMountStart(_ call: CAPPluginCall) {
         signposter.emitEvent("MountStart", id: signposter.makeSignpostID())
+        benchMark("MountStart")
     }
 
     @objc func reportMountEnd(_ call: CAPPluginCall) {
         signposter.emitEvent("MountEnd", id: signposter.makeSignpostID())
+    }
+
+    // The benchmark's in-app timing (harness/probe/BenchProbe.m, "Timing") takes the mark's time
+    // here, as the signpost is emitted.
+    private func benchMark(_ name: String) {
+        NotificationCenter.default.post(name: Notification.Name("BenchMark"), object: name)
     }
 }

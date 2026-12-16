@@ -88,6 +88,8 @@ otherwise each row would fetch its types while the list scrolls.
 Watch the marks on the Simulator with
 `xcrun simctl spawn booted log stream --signpost --predicate 'subsystem == "com.angularlynx.bench.flutter"'`.
 
+The benchmark's probe (`harness/probe/BenchProbe.m`) is compiled in through a link in `ios/Runner`, which the Xcode project lists, and `launch_perf_report_mark` posts a `BenchMark` notification named for each `TTFD` and `MountStart` as it emits it, so `harness/ios_session.py` can time the launch from inside the app (`benchmarks/SPEC.md`, "Timing"). Both do nothing unless the app is launched with `BENCH_PROBE=1` or `BENCH_TIMING`.
+
 ## Build-time settings
 
 Both are compiled in with `--dart-define` (`lib/config.dart`): Instruments launches the app

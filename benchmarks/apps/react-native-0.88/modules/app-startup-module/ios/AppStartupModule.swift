@@ -47,5 +47,8 @@ public class AppStartupModule: Module {
         default:
             signposter.emitEvent("Milestone", id: id)
     }
+    // The benchmark's in-app timing (harness/probe/BenchProbe.m, "Timing")
+    // takes the mark's time here, as the signpost is emitted.
+    NotificationCenter.default.post(name: Notification.Name("BenchMark"), object: name)
   }
 }

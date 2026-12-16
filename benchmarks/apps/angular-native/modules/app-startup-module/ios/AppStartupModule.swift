@@ -25,6 +25,7 @@ public class AppStartupModule: Module {
     // opening is its own measurement.
     Function("reportMountStart") {
       self.signposter.emitEvent("MountStart", id: self.signposter.makeSignpostID())
+      AppStartupModule.benchMark("MountStart")
     }
 
     Function("reportMountEnd") {
@@ -47,5 +48,12 @@ public class AppStartupModule: Module {
     default:
       signposter.emitEvent("Milestone", id: id)
     }
+    AppStartupModule.benchMark(name)
+  }
+
+  // The benchmark's in-app timing (harness/probe/BenchProbe.m, "Timing") takes the mark's time
+  // here, as the signpost is emitted.
+  private static func benchMark(_ name: String) {
+    NotificationCenter.default.post(name: Notification.Name("BenchMark"), object: name)
   }
 }

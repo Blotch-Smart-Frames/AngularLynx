@@ -165,3 +165,5 @@ to watch them): `TTID`, `TTFD`, `MountStart` and `MountEnd` signposts in the
 `PointsOfInterest` category, subsystem `com.swmansion.launchperfrn.LaunchPerfRN`,
 each once per process. `TTFD` comes from the list's first page or, in a mount
 build, from the mount screen.
+
+The benchmark's probe (`harness/probe/BenchProbe.m`) is compiled in through a link in `modules/app-startup-module/ios`, as in `apps/react-native` (run `expo prebuild` again after pulling it, so CocoaPods picks it up), and the startup module posts a `BenchMark` notification named for each `TTFD` and `MountStart` as it emits it, so `harness/ios_session.py` can time the launch from inside the app (`benchmarks/SPEC.md`, "Timing"). Both do nothing unless the app is launched with `BENCH_PROBE=1` or `BENCH_TIMING`.

@@ -59,6 +59,8 @@ lockfile pins them too. The ones that matter:
 - **Mount screen** (`src/app/pages/mount.ts`): `MountStart` from its constructor, then `MountEnd`
   and `TTFD` a frame after the pass that puts all `count` elements in the DOM.
 
+The benchmark's probe (`harness/probe/BenchProbe.m`) is compiled in through a link in `ios/App/App`, which the Xcode project lists, and `AppStartupPlugin.swift` posts a `BenchMark` notification named for each `TTFD` and `MountStart` as it emits it, so `harness/ios_session.py` can time the launch from inside the app (`benchmarks/SPEC.md`, "Timing"). Both do nothing unless the app is launched with `BENCH_PROBE=1` or `BENCH_TIMING`.
+
 ## Configuration
 
 All at build time, by `scripts/build.mjs`, which runs `ng build` with each as a `--define` and

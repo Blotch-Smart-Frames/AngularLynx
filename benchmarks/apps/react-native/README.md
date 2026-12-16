@@ -67,6 +67,13 @@ Only what the benchmark needs, or what today's toolchain forces:
    forwards launch and warm URLs to the `AppDelegate` so expo-router still sees
    them. Expo 58's template ships the same thing (`ExpoAppSceneDelegate`).
 7. **Exact versions** in `package.json` (the original used `^`/`~` ranges).
+8. **The benchmark's probe** (`harness/probe/BenchProbe.m`), compiled into
+   the startup module through a link in `modules/app-startup-module/ios`,
+   for the tap benchmarks and `harness/ios_session.py`'s in-app timing
+   (`benchmarks/SPEC.md`, "Probe" and "Timing"). The module's `logEvent`
+   gains one line, which posts a `BenchMark` notification named for each
+   signpost it emits, so the probe takes the mark's time. Both do nothing
+   unless the app is launched with `BENCH_PROBE=1` or `BENCH_TIMING`.
 
 The original `README.md` (Expo's `create-expo-app` boilerplate) is replaced by
 this one. Everything else, including `TTID`/`TTFD`, is the original. That

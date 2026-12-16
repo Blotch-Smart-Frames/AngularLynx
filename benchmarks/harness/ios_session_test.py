@@ -1,0 +1,170 @@
+"""Tests for ios_session.py's stop rule, its turns and how it reads the apps'
+reports (python3 -m unittest discover -s benchmarks/harness -p '*_test.py')."""
+
+import csv
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ios_session  # noqa: E402
+
+MS = 1_000_000
+
+
+def report(token="t", **values):
+    """A probe report, its times in ns from a start at 1 s."""
+    return {"token": token, "pid": 42, "start_ns": 1_000 * MS, "prewarmed": False, "thermal_state": "Nominal", **values}
+
+
+class StableTest(unittest.TestCase):
+    def test_runs_on_below_the_minimum(self):
+        self.assertFalse(ios_session.stable([200] * 5, 0, 5, 10, 20, 0.02))
+
+    def test_stops_at_the_maximum_however_the_median_moves(self):
+        self.assertTrue(ios_session.stable([100] * 10 + [300] * 10, 10, 20, 10, 20, 0.02))
+
+    def test_stops_once_a_turn_moves_the_median_by_little(self):
+        samples = [200, 202, 198, 201, 199, 200, 203, 197, 201, 199]
+        self.assertTrue(ios_session.stable(samples, 5, 10, 10, 20, 0.02))
+
+    def test_runs_on_while_a_turn_moves_the_median(self):
+        samples = [200, 201, 199, 200, 202, 240, 245, 238, 241, 250]
+        self.assertFalse(ios_session.stable(samples, 5, 10, 10, 20, 0.02))
+
+    def test_a_turn_that_measured_nothing_is_never_stable(self):
+        self.assertFalse(ios_session.stable([200] * 10, 10, 10, 10, 20, 0.02))
+
+
+class PlanTest(unittest.TestCase):
+    def plans(self, measures=("launch", "mount", "scroll")):
+        return ios_session.plan(
+            ["angular-lynx", "react-native"],
+            [("view", 1500), ("image", 5000)],
+            measures,
+            {"launch": (10, 20), "mount": (5, 10), "scroll": (4, 10)},
+            {"launch": 5, "mount": 5, "scroll": 2},
+        )
+
+    def test_one_install_for_the_pokedex_scrolling_first(self):
+        groups = ios_session.by_build(self.plans()["react-native"])
+        self.assertEqual([build for build, _ in groups], ["pokedex", "mount-view-1500", "mount-image-5000"])
+        self.assertEqual([m.kind for m in groups[0][1]], ["scroll", "launch"])
+
+    def test_a_finished_measurement_needs_no_install(self):
+        items = self.plans()["react-native"]
+        for measure in items:
+            if measure.build == "pokedex":
+                measure.done = True
+        self.assertEqual([build for build, _ in ios_session.by_build(items)], ["mount-view-1500", "mount-image-5000"])
+
+    def test_a_turn_never_goes_past_the_maximum(self):
+        measure = self.plans(("launch",))["angular-lynx"][0]
+        measure.runs = 18
+        self.assertEqual(measure.turn_runs(), 2)
+
+    def test_csv_names(self):
+        names = [m.csv_name for m in self.plans()["angular-lynx"]]
+        self.assertEqual(names, ["scroll", "launch", "mount-view-1500", "mount-image-5000"])
+
+    def test_the_builds_that_ask_for_local_network_access(self):
+        self.assertTrue(ios_session.needs_network("pokedex"))
+        self.assertTrue(ios_session.needs_network("mount-image-1500"))
+        self.assertFalse(ios_session.needs_network("mount-view-5000"))
+
+    def test_a_builds_screen(self):
+        self.assertEqual(ios_session.build_screen("pokedex"), "")
+        self.assertEqual(ios_session.build_screen("mount-text-5000"), "mount?kind=text&count=5000")
+
+
+class ReportTest(unittest.TestCase):
+    def test_waits_for_the_first_frame_unless_partial(self):
+        drawn = report(fully_drawn_ns=1_190 * MS)
+        self.assertIsNone(ios_session.report_values(drawn, "t", False))
+        self.assertEqual(ios_session.report_values(drawn, "t", False, partial=True)["first_frame_ms"], "")
+
+    def test_times_from_the_process_start(self):
+        values = ios_session.report_values(
+            report(first_frame_ns=1_120 * MS, fully_drawn_ns=1_190_500_000, mount_start_ns=1_100 * MS),
+            "t",
+            False,
+        )
+        self.assertEqual(values["first_frame_ms"], "120.0")
+        self.assertEqual(values["fully_drawn_ms"], "190.5")
+        self.assertEqual(values["mount_ms"], "90.5")
+        self.assertEqual(values["memory_mb"], "")
+        self.assertEqual(values["thermal_state"], "Nominal")
+
+    def test_a_report_from_another_launch_is_ignored(self):
+        self.assertIsNone(ios_session.report_values(report("old", fully_drawn_ns=1_190 * MS), "t", False))
+
+    def test_waits_for_fully_drawn(self):
+        self.assertIsNone(ios_session.report_values(report(first_frame_ns=1_120 * MS), "t", False))
+
+    def test_waits_for_the_memory_when_asked(self):
+        drawn = report(first_frame_ns=1_120 * MS, fully_drawn_ns=1_190 * MS)
+        self.assertIsNone(ios_session.report_values(drawn, "t", True))
+        values = ios_session.report_values(
+            {**drawn, "memory_bytes": 52_428_800, "peak_memory_bytes": 62_914_560}, "t", True
+        )
+        self.assertEqual((values["memory_mb"], values["peak_memory_mb"]), ("50.0", "60.0"))
+
+    def test_a_prewarmed_process_is_refused(self):
+        with self.assertRaises(ValueError):
+            ios_session.report_values({**report(fully_drawn_ns=1_190 * MS), "prewarmed": True}, "t", False)
+
+    def test_finds_the_pid_in_devicectl_output(self):
+        output = {"info": {"outcome": "success"}, "result": {"process": {"processIdentifier": 4242}}}
+        self.assertEqual(ios_session.find_pid(output), 4242)
+
+
+class SplitTest(unittest.TestCase):
+    def test_one_csv_per_rival_with_the_angular_lynx_rows_in_each(self):
+        with tempfile.TemporaryDirectory() as folder:
+            session = os.path.join(folder, "session-2026-12-17")
+            os.makedirs(session)
+            fields = ["app", "run", "fully_drawn_ms"]
+            rows = [
+                {"app": "angular-lynx", "run": "1", "fully_drawn_ms": "190"},
+                {"app": "react-native", "run": "1", "fully_drawn_ms": "205"},
+                {"app": "flutter", "run": "1", "fully_drawn_ms": "230"},
+            ]
+            for name in ("launch", "mount-view-1500"):
+                with open(os.path.join(session, f"{name}.csv"), "w", newline="") as file:
+                    writer = csv.DictWriter(file, fieldnames=fields)
+                    writer.writeheader()
+                    writer.writerows(rows)
+            # Twice, as a session that stopped and was run again does: the
+            # per-rival CSVs are written whole from the session's.
+            for _ in range(2):
+                ios_session.split_for_website(session, folder, "2026-12-17")
+            with open(os.path.join(folder, "launch-2026-12-17-react-native.csv"), newline="") as file:
+                self.assertEqual([row["app"] for row in csv.DictReader(file)], ["angular-lynx", "react-native"])
+            with open(os.path.join(folder, "mount-2026-12-17-view-1500-flutter.csv"), newline="") as file:
+                self.assertEqual([row["app"] for row in csv.DictReader(file)], ["angular-lynx", "flutter"])
+            self.assertFalse(os.path.exists(os.path.join(folder, "launch-2026-12-17-angular-lynx.csv")))
+
+
+class PreviousAppTest(unittest.TestCase):
+    def session(self):
+        session = ios_session.Session.__new__(ios_session.Session)
+        session.previous = ""
+        return session
+
+    def test_the_same_build_is_the_apps_name(self):
+        session = self.session()
+        self.assertEqual(session.previous_app("flutter", "pokedex"), "")
+        session.previous = ("flutter", "pokedex")
+        self.assertEqual(session.previous_app("flutter", "pokedex"), "flutter")
+
+    def test_another_screen_of_the_same_app_is_another_process(self):
+        session = self.session()
+        session.previous = ("flutter", "mount-view-1500")
+        self.assertEqual(session.previous_app("flutter", "pokedex"), "flutter:mount-view-1500")
+        session.previous = ("angular-lynx", "pokedex")
+        self.assertEqual(session.previous_app("flutter", "pokedex"), "angular-lynx")
+
+
+if __name__ == "__main__":
+    unittest.main()

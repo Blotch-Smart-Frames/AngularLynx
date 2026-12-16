@@ -9,92 +9,145 @@ import {
 import styles from './index.module.scss';
 
 /**
+ * How much a feature sells AngularLynx, which sets its bubble's size: large
+ * for a reason to pick it on its own, medium for what people check it has,
+ * and small for what they'd expect, or what supports something bigger.
+ */
+type Size = 'large' | 'medium' | 'small';
+
+/**
  * One bubble per feature, each linking to the page that teaches it. Angular's
  * own features come first, then the native UI Lynx draws, then what the phone
- * can do, then the tooling. Within each group the labels' lengths are
- * interleaved so no row of the cloud is all long or all short.
+ * can do, then the tooling. Within each group the sizes and the labels'
+ * lengths are interleaved, so the large bubbles spread over the cloud and no
+ * row is all long or all short.
  *
  * A bubble is for a feature someone would pick AngularLynx for, not for each
  * option or helper: the feature-cloud skill (.claude/skills/feature-cloud)
- * says what earns one, and how to word and place it.
+ * says what earns one, and how to size, word and place it.
  */
-const features = [
+const features: { label: string; link: string; size: Size }[] = [
   // Angular's own, working on Lynx.
-  { label: 'Signals', link: '/guide/concepts/signals' },
-  { label: 'Routing', link: '/guide/routing/' },
-  { label: 'Forms', link: '/guide/forms' },
-  { label: '@defer', link: '/guide/defer' },
-  { label: 'HTTP', link: '/guide/http' },
-  { label: 'WebSockets', link: '/guide/http#real-time-with-websockets' },
-  { label: 'i18n', link: '/guide/i18n/' },
-  { label: 'Share code with web', link: '/guide/sharing-code' },
+  { label: 'Signals', link: '/guide/concepts/signals', size: 'medium' },
+  { label: '@defer', link: '/guide/defer', size: 'small' },
+  { label: 'Share code with web', link: '/guide/sharing-code', size: 'large' },
+  { label: 'Routing', link: '/guide/routing/', size: 'medium' },
+  { label: 'HTTP', link: '/guide/http', size: 'small' },
+  { label: 'Forms', link: '/guide/forms', size: 'medium' },
+  { label: 'i18n', link: '/guide/i18n/', size: 'small' },
+  {
+    label: 'WebSockets',
+    link: '/guide/http#real-time-with-websockets',
+    size: 'small',
+  },
 
   // The native UI Lynx draws, and the components built on it.
-  { label: 'UI components', link: '/dolan/' },
-  { label: 'Liquid Glass', link: '/dolan/glass' },
-  { label: 'Charts', link: '/dolan/chart' },
-  { label: 'Dynamic color', link: '/dolan/dynamic-color' },
-  { label: 'Stack navigation', link: '/guide/routing/stack' },
-  { label: 'Gestures', link: '/guide/gestures/' },
-  { label: 'Native tabs', link: '/guide/routing/tabs' },
-  { label: 'Animations', link: '/guide/animations/' },
-  { label: 'Virtual lists', link: '/api/elements/list' },
-  { label: 'Haptics', link: '/api/angular-lynx/device/haptics' },
-  { label: 'Pull to refresh', link: '/api/elements/refresh' },
-  { label: 'Overlays', link: '/guide/overlays' },
-  { label: 'Splash screen', link: '/api/angular-lynx/host/splash-screen' },
-  { label: 'Canvas & WebGL', link: '/guide/canvas/' },
-  { label: '3D with three.js', link: '/guide/canvas/3d' },
-  { label: 'Accessibility', link: '/guide/accessibility' },
-  { label: 'Tailwind CSS', link: '/guide/tailwindcss' },
-  { label: 'Dark mode', link: '/guide/dark-mode' },
-  { label: 'CSS Modules', link: '/guide/css-modules' },
-  { label: 'Custom fonts', link: '/guide/custom-fonts/' },
+  { label: 'UI components', link: '/dolan/', size: 'large' },
+  { label: 'Charts', link: '/dolan/chart', size: 'medium' },
+  { label: 'Haptics', link: '/api/angular-lynx/device/haptics', size: 'small' },
+  { label: 'Liquid Glass', link: '/dolan/glass', size: 'large' },
+  { label: 'Gestures', link: '/guide/gestures/', size: 'medium' },
+  { label: 'Pull to refresh', link: '/api/elements/refresh', size: 'small' },
+  { label: 'Stack navigation', link: '/guide/routing/stack', size: 'large' },
+  { label: 'Dynamic color', link: '/dolan/dynamic-color', size: 'medium' },
+  { label: 'Overlays', link: '/guide/overlays', size: 'small' },
+  { label: 'Native tabs', link: '/guide/routing/tabs', size: 'large' },
+  { label: 'Virtual lists', link: '/api/elements/list', size: 'medium' },
+  {
+    label: 'Splash screen',
+    link: '/api/angular-lynx/host/splash-screen',
+    size: 'small',
+  },
+  { label: 'Animations', link: '/guide/animations/', size: 'large' },
+  { label: 'Accessibility', link: '/guide/accessibility', size: 'medium' },
+  { label: 'Custom fonts', link: '/guide/custom-fonts/', size: 'small' },
+  { label: 'Canvas & WebGL', link: '/guide/canvas/', size: 'medium' },
+  { label: '3D with three.js', link: '/guide/canvas/3d', size: 'large' },
+  { label: 'CSS Modules', link: '/guide/css-modules', size: 'small' },
+  { label: 'Tailwind CSS', link: '/guide/tailwindcss', size: 'medium' },
+  { label: 'Dark mode', link: '/guide/dark-mode', size: 'medium' },
 
   // What the phone can do, from the app's TypeScript.
-  { label: 'Camera & photos', link: '/guide/image-picker' },
-  { label: 'NFC', link: '/api/angular-lynx/hardware/nfc' },
   {
     label: 'Push notifications',
     link: '/api/angular-lynx/device/push-notifications',
+    size: 'large',
   },
-  { label: 'Geolocation', link: '/api/angular-lynx/hardware/geolocation' },
-  { label: 'Biometrics', link: '/api/angular-lynx/hardware/biometrics' },
-  { label: 'Bluetooth', link: '/api/angular-lynx/hardware/bluetooth' },
+  { label: 'Camera & photos', link: '/guide/image-picker', size: 'medium' },
+  {
+    label: 'Contacts',
+    link: '/api/angular-lynx/media/contacts',
+    size: 'small',
+  },
+  {
+    label: 'Biometrics',
+    link: '/api/angular-lynx/hardware/biometrics',
+    size: 'medium',
+  },
+  { label: 'NFC', link: '/api/angular-lynx/hardware/nfc', size: 'medium' },
+  {
+    label: 'Audio',
+    link: '/api/angular-lynx/hardware/audio-player',
+    size: 'small',
+  },
+  {
+    label: 'Geolocation',
+    link: '/api/angular-lynx/hardware/geolocation',
+    size: 'medium',
+  },
   {
     label: 'Barcode scanner',
     link: '/api/angular-lynx/hardware/barcode-scanner',
+    size: 'small',
   },
-  { label: 'Audio', link: '/api/angular-lynx/hardware/audio-player' },
-  { label: 'Motion & steps', link: '/api/angular-lynx/hardware/motion' },
-  { label: 'Contacts', link: '/api/angular-lynx/media/contacts' },
-  { label: 'Calendar events', link: '/api/angular-lynx/media/calendar' },
-  { label: 'Share sheet', link: '/guide/share' },
-  { label: 'Deep links', link: '/guide/deep-links' },
-  { label: 'App shortcuts', link: '/guide/shortcuts' },
-  { label: 'Storage', link: '/guide/persistent-storage' },
+  {
+    label: 'Bluetooth',
+    link: '/api/angular-lynx/hardware/bluetooth',
+    size: 'medium',
+  },
+  {
+    label: 'Motion & steps',
+    link: '/api/angular-lynx/hardware/motion',
+    size: 'small',
+  },
+  { label: 'Deep links', link: '/guide/deep-links', size: 'medium' },
+  { label: 'Share sheet', link: '/guide/share', size: 'small' },
+  {
+    label: 'In-app purchases',
+    link: '/api/angular-lynx/accounts/purchases',
+    size: 'large',
+  },
+  {
+    label: 'Calendar events',
+    link: '/api/angular-lynx/media/calendar',
+    size: 'small',
+  },
   {
     label: 'Sign in with Apple',
     link: '/api/angular-lynx/accounts/apple-sign-in',
+    size: 'medium',
   },
-  { label: 'In-app purchases', link: '/api/angular-lynx/accounts/purchases' },
+  { label: 'App shortcuts', link: '/guide/shortcuts', size: 'small' },
   {
     label: 'Google Sign-In',
     link: '/api/angular-lynx/accounts/google-sign-in',
+    size: 'medium',
   },
+  { label: 'Storage', link: '/guide/persistent-storage', size: 'small' },
 
   // Going further, and the tools from first save to the stores.
-  { label: 'Main-thread scripts', link: '/guide/main-thread/' },
-  { label: 'Native plugins', link: '/guide/native-plugins/' },
+  { label: 'Main-thread scripts', link: '/guide/main-thread/', size: 'medium' },
   {
     label: 'Live reload on device',
     link: '/guide/native-apps/devices#develop-in-the-real-app-with-ng-serve',
+    size: 'large',
   },
-  { label: 'Testing', link: '/guide/testing/' },
-  { label: 'Debugging', link: '/guide/debugging' },
-  { label: 'iOS & Android', link: '/guide/native-apps' },
-  { label: 'App Store', link: '/guide/publishing' },
-  { label: 'Embed in a native app', link: '/guide/embedding/' },
+  { label: 'Debugging', link: '/guide/debugging', size: 'small' },
+  { label: 'Native plugins', link: '/guide/native-plugins/', size: 'medium' },
+  { label: 'iOS & Android', link: '/guide/native-apps', size: 'large' },
+  { label: 'Testing', link: '/guide/testing/', size: 'medium' },
+  { label: 'App Store', link: '/guide/publishing', size: 'large' },
+  { label: 'Embed in a native app', link: '/guide/embedding/', size: 'medium' },
 ];
 
 /**
@@ -179,7 +232,7 @@ export const FeatureBubbles: FC = () => {
         {features.map((feature, index) => (
           <li
             key={feature.link}
-            className={styles['bubble']}
+            className={`${styles['bubble']} ${styles[feature.size]}`}
             style={
               {
                 '--i': index,

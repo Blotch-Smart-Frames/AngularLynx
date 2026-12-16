@@ -1,6 +1,6 @@
 ---
 name: feature-cloud
-description: Add, reword, move or remove a bubble in the website home page's "What's in the box" feature cloud, where each bubble names a feature and links to the page that teaches it. Use when a change adds a significant feature an app uses (a new phone capability such as a Lynx* service, a new kind of UI or navigation, an Angular feature that newly works on Lynx, a new way to build, run or ship the app), when a page a bubble links to moves or is renamed, or when asked to update the feature cloud or feature bubbles.
+description: Add, resize, reword, move or remove a bubble in the website home page's "What's in the box" feature cloud, where each bubble names a feature and links to the page that teaches it. Use when a change adds a significant feature an app uses (a new phone capability such as a Lynx* service, a new kind of UI or navigation, an Angular feature that newly works on Lynx, a new way to build, run or ship the app), when a page a bubble links to moves or is renamed, or when asked to update the feature cloud or feature bubbles.
 metadata:
   internal: true
 ---
@@ -33,7 +33,7 @@ When unsure, leave it out and say why in the PR. Each weak bubble makes the stro
 ## Write the bubble
 
 ```ts
-{ label: 'Push notifications', link: '/api/angular-lynx/device/push-notifications' },
+{ label: 'Push notifications', link: '/api/angular-lynx/device/push-notifications', size: 'large' },
 ```
 
 - **Label:** what a web developer would search for, in 1 to 3 words and under ~22 characters ("Embed in a native app" is the longest).
@@ -43,7 +43,12 @@ When unsure, leave it out and say why in the PR. Each weak bubble makes the stro
 - **Link:** the page that teaches the feature: the guide page if there is one, else its API page.
   - A folder's index page ends in `/` (`/guide/routing/`); a single page doesn't (`/guide/forms`).
   - Link a section with its anchor when the feature is part of a broader page (`/guide/http#real-time-with-websockets`).
-- **Place:** in its group, never just at the end. The groups run in this order, each under a comment: Angular's own; the native UI Lynx draws, with styling; what the phone can do; going further and the tooling. Put it beside a bubble of a different length, so no row is all long or all short.
+- **Size:** how much the feature sells AngularLynx, not how new or how much work it was.
+  - `large`: a reason to pick AngularLynx on its own, the kind of thing on a launch slide (push notifications, in-app purchases, Liquid Glass, live reload on the device, the App Store). Keep these to about a fifth of the cloud (12 of 54 today); when every bubble is large, none is.
+  - `medium`: what people check a framework has before they pick it (geolocation, biometrics, charts, testing).
+  - `small`: what they'd expect anyway, or what supports something bigger (HTTP, storage, overlays, a splash screen, a share sheet).
+  - The sizes are 1.12, 0.9 and 0.76 times the base text (24px on a desktop), set in `index.module.scss`. Don't add a larger size: the largest is only a little over the base, so one bubble never fills half a row.
+- **Place:** in its group, never just at the end. The groups run in this order, each under a comment: Angular's own; the native UI Lynx draws, with styling; what the phone can do; going further and the tooling. Put it beside bubbles of a different size and length, so the large ones spread over the cloud and no row is all long or all short.
 
 ## When a feature grows, moves or goes
 

@@ -16,8 +16,8 @@
     "@angular/forms": "22.3.0",
     "@angular/platform-browser": "22.3.0",
     "@angular/router": "22.3.0",
-    "@blotch/angular-lynx": "file:.local-packages/blotch-angular-lynx-22.3.9-bbd6952b.tgz",
-    "@blotch/dolan": "file:.local-packages/blotch-dolan-22.3.9-d48fae29.tgz",
+    "@blotch/angular-lynx": "file:.local-packages/blotch-angular-lynx-22.3.10-ed8eeed9.tgz",
+    "@blotch/dolan": "file:.local-packages/blotch-dolan-22.3.10-cdfca474.tgz",
     "rxjs": "7.8.2",
     "tslib": "2.9.1"
   },
@@ -25,9 +25,9 @@
     "@angular/build": "22.3.0",
     "@angular/cli": "22.3.0",
     "@angular/compiler-cli": "22.3.0",
-    "@blotch/angular-lynx-build": "file:.local-packages/blotch-angular-lynx-build-22.3.9-b4dc8fd7.tgz",
-    "@blotch/angular-lynx-native": "file:.local-packages/blotch-angular-lynx-native-22.3.9-14e77e77.tgz",
-    "@blotch/rsbuild-plugin-angular-lynx": "file:.local-packages/blotch-rsbuild-plugin-angular-lynx-22.3.9-33e20712.tgz",
+    "@blotch/angular-lynx-build": "file:.local-packages/blotch-angular-lynx-build-22.3.10-c06bde14.tgz",
+    "@blotch/angular-lynx-native": "file:.local-packages/blotch-angular-lynx-native-22.3.10-83b96db2.tgz",
+    "@blotch/rsbuild-plugin-angular-lynx": "file:.local-packages/blotch-rsbuild-plugin-angular-lynx-22.3.10-e667b037.tgz",
     "@lynx-js/types": "4.4.2",
     "@tailwindcss/postcss": "4.3.5",
     "jsdom": "30.1.3",
@@ -37,11 +37,11 @@
     "vitest": "5.1.1"
   },
   "overrides": {
-    "@blotch/angular-lynx": "file:.local-packages/blotch-angular-lynx-22.3.9-bbd6952b.tgz",
-    "@blotch/angular-lynx-build": "file:.local-packages/blotch-angular-lynx-build-22.3.9-b4dc8fd7.tgz",
-    "@blotch/angular-lynx-native": "file:.local-packages/blotch-angular-lynx-native-22.3.9-14e77e77.tgz",
-    "@blotch/dolan": "file:.local-packages/blotch-dolan-22.3.9-d48fae29.tgz",
-    "@blotch/rsbuild-plugin-angular-lynx": "file:.local-packages/blotch-rsbuild-plugin-angular-lynx-22.3.9-33e20712.tgz"
+    "@blotch/rsbuild-plugin-angular-lynx": "file:.local-packages/blotch-rsbuild-plugin-angular-lynx-22.3.10-e667b037.tgz",
+    "@blotch/angular-lynx-native": "file:.local-packages/blotch-angular-lynx-native-22.3.10-83b96db2.tgz",
+    "@blotch/angular-lynx-build": "file:.local-packages/blotch-angular-lynx-build-22.3.10-c06bde14.tgz",
+    "@blotch/angular-lynx": "file:.local-packages/blotch-angular-lynx-22.3.10-ed8eeed9.tgz",
+    "@blotch/dolan": "file:.local-packages/blotch-dolan-22.3.10-cdfca474.tgz"
   },
   "packageManager": "npm@11.19.1"
 }

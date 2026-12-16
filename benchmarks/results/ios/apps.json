@@ -21,7 +21,7 @@
   },
   "react-native-0.88": {
     "label": "React Native 0.88",
-    "versions": "React Native 0.88.1, Expo 58.0.25, React 19.3.0, Hermes V1",
+    "versions": "React Native 0.88.1, Expo 58.0.26, React 19.3.0, Hermes V1",
     "notes": "The same app on Expo SDK 58"
   },
   "angular-native": {

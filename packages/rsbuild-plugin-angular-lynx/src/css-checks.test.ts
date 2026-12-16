@@ -471,7 +471,7 @@ describe('cssChecksForLynx', () => {
     // claims the stylesheet.
     const referenced = write(
       'src/referenced-rules.css',
-      '.card .pin {\n  float: left;\n}\n@media print {\n  div.boxed {\n    float: right;\n  }\n}\n.pin:: {\n  clear: left;\n}\n:nth-child(2n + 1) {\n  clear: right;\n}\n:not(.lone) {\n  clear: none;\n}\nhtml[data-theme=dark] {\n  float: none;\n  color: red;\n}\n',
+      '.card .pin {\n  float: left;\n}\n@media print {\n  div.boxed {\n    float: right;\n  }\n}\n.pin:: {\n  clear: left;\n}\n:nth-child(2n + 1) {\n  clear: right;\n}\n:not(.lone) {\n  clear: none;\n}\nhtml[data-theme=dark] {\n  float: none;\n  color: red;\n}\nhtml:root[data-theme=light] {\n  float: inherit;\n  color: blue;\n}\n',
     );
     const file = write(
       'src/utilities.css',
@@ -544,12 +544,13 @@ describe('cssChecksForLynx', () => {
     expect(await built('.other{clear:none}')).toEqual([]);
     expect(
       await built(
-        ':not(.lone){clear:none}:nth-child(odd){clear:right}html[data-theme=dark]{color:red;float:none}',
+        ':not(.lone){clear:none}:nth-child(odd){clear:right}html[data-theme=dark]{color:red;float:none}html:root[data-theme=light]{color:#00f;float:inherit}',
       ),
     ).toEqual([
       at(16, 'clear', referenced),
       at(13, 'clear', referenced),
       at(19, 'float', referenced),
+      at(23, 'float', referenced),
     ]);
     // A functional utility's classes are its name and a value, a rule that
     // names nothing, or that postcss-selector-parser can't read, can match

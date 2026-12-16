@@ -1,0 +1,21 @@
+timestamp,device,os_build,app,bundle_id,run,previous_app,first_frame_ms,fully_drawn_ms,mount_ms,memory_mb,peak_memory_mb,thermal_state,battery_percent,charging,host_load
+2026-12-16T21:27:15+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,1,,,541.4,325.3,,,Nominal,100,false,7.9
+2026-12-16T21:27:33+00:00,"iPhone15,2",27.2.1 (24B156),react-native-0.88,com.angularlynx.bench.rival,1,angular-lynx,,867.4,487.6,,,Nominal,100,false,7.0
+2026-12-16T21:27:50+00:00,"iPhone15,2",27.2.1 (24B156),react-native-0.88,com.angularlynx.bench.rival,2,react-native-0.88,,732.1,480.1,,,Nominal,100,false,6.0
+2026-12-16T21:28:08+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,2,react-native-0.88,,520.2,321.6,,,Nominal,100,false,5.4
+2026-12-16T21:28:24+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,3,angular-lynx,,417.3,317.6,,,Nominal,100,false,6.8
+2026-12-16T21:28:40+00:00,"iPhone15,2",27.2.1 (24B156),react-native-0.88,com.angularlynx.bench.rival,3,angular-lynx,,599.9,477.6,,,Nominal,100,false,6.5
+2026-12-16T21:28:57+00:00,"iPhone15,2",27.2.1 (24B156),react-native-0.88,com.angularlynx.bench.rival,4,react-native-0.88,,606.3,485.6,,,Nominal,100,false,6.7
+2026-12-16T21:29:14+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,4,react-native-0.88,,514.4,319.4,,,Nominal,100,false,6.6
+2026-12-16T21:29:32+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,5,angular-lynx,,415.1,316.8,,,Nominal,100,false,6.8
+2026-12-16T21:29:50+00:00,"iPhone15,2",27.2.1 (24B156),react-native-0.88,com.angularlynx.bench.rival,5,angular-lynx,,699.1,479.0,,,Nominal,100,false,6.7
+2026-12-16T21:30:08+00:00,"iPhone15,2",27.2.1 (24B156),react-native-0.88,com.angularlynx.bench.rival,6,react-native-0.88,,592.3,479.3,,,Nominal,100,false,6.9
+2026-12-16T21:30:26+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,6,react-native-0.88,,428.1,318.0,,,Nominal,100,false,7.4
+2026-12-16T21:30:44+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,7,angular-lynx,,421.2,316.1,,,Nominal,100,false,6.7
+2026-12-16T21:31:02+00:00,"iPhone15,2",27.2.1 (24B156),react-native-0.88,com.angularlynx.bench.rival,7,angular-lynx,,612.5,479.6,,,Nominal,100,false,6.4
+2026-12-16T21:31:20+00:00,"iPhone15,2",27.2.1 (24B156),react-native-0.88,com.angularlynx.bench.rival,8,react-native-0.88,,615.1,509.6,,,Nominal,100,false,6.0
+2026-12-16T21:31:38+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,8,react-native-0.88,,487.8,317.9,,,Nominal,100,false,6.9
+2026-12-16T21:31:56+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,9,angular-lynx,,417.4,318.8,,,Nominal,100,false,6.7
+2026-12-16T21:32:13+00:00,"iPhone15,2",27.2.1 (24B156),react-native-0.88,com.angularlynx.bench.rival,9,angular-lynx,,696.5,480.9,,,Nominal,100,false,6.8
+2026-12-16T21:32:32+00:00,"iPhone15,2",27.2.1 (24B156),react-native-0.88,com.angularlynx.bench.rival,10,react-native-0.88,,601.5,476.2,,,Nominal,100,false,6.5
+2026-12-16T21:32:50+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,10,react-native-0.88,,496.4,324.0,,,Nominal,100,false,6.7

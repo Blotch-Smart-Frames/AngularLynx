@@ -161,14 +161,29 @@ a `main-thread:bindtap` whose `'main thread'` function sets the boxes' colors
 
 The **first tap** benchmark uses no screen of its own: it taps the Pokédex's
 first row's heart (accessibility label "Add to favorites" or "Remove from
-favorites") over and over from launch. XCTest can't tap that early: it sees
-the app in front about 1.3 s after launch, and its first tap waits for
-SpringBoard to settle, so on the Simulator the first tap lands about 2 s in,
-after the list is fully drawn. So it measures how fast the first tap after
-launch is answered, not how soon an app starts answering. The harness gives
-the first change to the last touch before its commit: right while an app
-answers faster than the taps come (XCTest's are about 0.36 s apart), and a
-lower bound when a late answer to one tap lands after the next.
+favorites") ten times from launch, as fast as XCTest can, about 0.6 s apart.
+XCTest can't tap that early: before each tap it waits for the app to idle,
+so the first tap lands about the time the app is first drawn, often before
+iOS hands the app touches at all, and is lost. So it measures how fast the
+first tap after launch is answered, not how soon an app starts answering.
+It taps at the app's coordinates, so XCTest waits for the app, not for
+SpringBoard as the other tap benchmarks do: right after a launch,
+SpringBoard can stay busy half a second longer for one app than another.
+Its home indicator takes on the color under it, and recolors when the
+app's first screen differs from the launch image SpringBoard drew, which
+iOS keeps per bundle ID, even across installs; on a phone in dark mode,
+that put XCTest's taps half a second later in AngularLynx's Pokédex than in
+ReactLynx's (issue #1436). For the same reason both Lynx apps open on a
+white launch screen in dark mode too, which their light list follows
+without a recolor. The harness gives the first change to the last touch
+before its commit: right while an app answers faster than the taps come,
+and a lower bound when a late answer to one tap lands after the next.
+
+The tapper skips a tap, and logs it, when the app isn't in front or a
+notification banner is down: XCTest taps the screen at a point, whatever is
+there, so a tap on the home screen opens the app whose icon is under it,
+and one on a banner opens the banner's app. A banner can still come down
+during XCTest's wait before a tap, so the phone runs in Do Not Disturb.
 
 ## Probe
 

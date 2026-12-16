@@ -88,8 +88,11 @@ PLANS = {
     # the animation does there of its own (a turn) would fall after every tap
     # and never before one.
     "busy": (3, 12, 1.37, 25),
-    # As fast as the tapper can, for the first six seconds.
-    "first-tap": (0, 40, 0.1, 10),
+    # As fast as the tapper can, from launch, at the app's coordinates (see
+    # TAP_ON in Tapper.swift). XCTest takes about 0.6 s a tap, so ten fill
+    # most of the recording. More used to run on after Instruments ended the
+    # app, and tapped the home screen (issue #1436).
+    "first-tap": (0, 10, 0.1, 10),
 }
 
 TAP_FIELDS = [
@@ -522,6 +525,7 @@ def main():
                     "TAP_COUNT": count,
                     "TAP_INTERVAL": interval,
                     "TAP_START": start_wait,
+                    **({"TAP_ON": "app"} if args.bench == "first-tap" else {}),
                 })
                 record(args.device, bundle_id, trace, seconds, args.instrument)
                 process.wait(timeout=120)

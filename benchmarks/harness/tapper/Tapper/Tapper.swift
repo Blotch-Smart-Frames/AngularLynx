@@ -1,3 +1,4 @@
+import QuartzCore
 import XCTest
 
 /// Taps the app in front for the benchmark harness (ios_tap.py), which runs
@@ -13,9 +14,35 @@ import XCTest
 ///   taken in turn.
 /// - `TAP_COUNT`: how many taps; `TAP_INTERVAL`: seconds from one tap to the
 ///   next; `TAP_START`: seconds to wait once the app is in front.
+/// - `TAP_ON`: `app` to tap at the app's coordinates rather than
+///   SpringBoard's (see below).
 ///
 /// The taps go to SpringBoard's coordinates, which are the screen's, so
-/// XCTest waits for SpringBoard to be idle before each one, not the app.
+/// XCTest waits for SpringBoard to be idle before each one, and after it.
+/// Its check for an alert in the way also waits briefly for the app in front
+/// to idle and reads its accessibility tree, the same for every app.
+///
+/// Right after a launch, though, SpringBoard can stay busy for half a second
+/// more for one app than another, for reasons of its own: the home indicator
+/// takes on the color under it, and recolors (an animation XCTest waits for)
+/// when the app's first screen is darker or lighter than the launch image
+/// SpringBoard drew, which iOS keeps per bundle ID, even across installs.
+/// That put XCTest's first taps half a second later in AngularLynx's
+/// Pokédex than in ReactLynx's (issue #1436). So the first tap benchmark
+/// taps at the app's coordinates (`TAP_ON=app`): XCTest then waits for the
+/// app to idle, the same check it makes of the app before every tap anyway,
+/// and not for SpringBoard.
+///
+/// A tap only goes while the app is in front and no notification banner is
+/// showing: one sent to the home screen would open whatever app's icon is
+/// under it, and one on a banner opens the banner's app. So each is skipped,
+/// and logged as `TAPPER SKIP`, once the app has gone (Instruments ends it
+/// when its recording does) or gone to the background, or while a banner is
+/// down. A banner can still come down during XCTest's wait before a tap, so
+/// the phone should be in Do Not Disturb.
+///
+/// Every `TAPPER` line's `mach=` is CACurrentMediaTime(), the clock the
+/// apps' probe writes its times in, to line the log up with a trace.
 final class Tapper: XCTestCase {
   private let env = ProcessInfo.processInfo.environment
 
@@ -35,6 +62,10 @@ final class Tapper: XCTestCase {
     let bundleID = try XCTUnwrap(env["TAP_APP"], "TAP_APP is the app to tap")
     let app = XCUIApplication(bundleIdentifier: bundleID)
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    // A notification banner, as XCTest's own check for one in the way names
+    // it. Looking reads SpringBoard's accessibility tree, never the app's.
+    let banner = springboard.otherElements["NotificationShortLookView"].firstMatch
+    let onApp = env["TAP_ON"] == "app"
     let points = points()
     let count = Int(number("TAP_COUNT", 10))
     let interval = number("TAP_INTERVAL", 1)
@@ -57,16 +88,34 @@ final class Tapper: XCTestCase {
       if now != state { print("TAPPER STATE \(now.rawValue) \(Date().timeIntervalSince1970)") }
       state = now
     }
-    print("TAPPER FRONT \(Date().timeIntervalSince1970)")
-    Thread.sleep(forTimeInterval: number("TAP_START", 0))
+    print("TAPPER FRONT \(Date().timeIntervalSince1970) mach=\(CACurrentMediaTime())")
+    wait(number("TAP_START", 0))
     for i in 0..<count {
       let started = Date()
-      springboard.coordinate(withNormalizedOffset: points[i % points.count]).tap()
-      print("TAPPER TAP \(i) \(started.timeIntervalSince1970) \(Date().timeIntervalSince(started))")
-      let rest = interval - Date().timeIntervalSince(started)
-      if rest > 0 { Thread.sleep(forTimeInterval: rest) }
+      let machStarted = CACurrentMediaTime()
+      // Right before the tap, so it can't reach the home screen: XCTest
+      // sends a tap at the screen, whatever is on it.
+      wait(0)
+      let now = app.state
+      if now != .runningForeground {
+        print("TAPPER SKIP \(i) \(started.timeIntervalSince1970) state=\(now.rawValue) mach=\(machStarted)")
+      } else if banner.exists {
+        print("TAPPER SKIP \(i) \(started.timeIntervalSince1970) banner mach=\(machStarted)")
+      } else {
+        (onApp ? app : springboard).coordinate(withNormalizedOffset: points[i % points.count]).tap()
+        print(
+          "TAPPER TAP \(i) \(started.timeIntervalSince1970) \(Date().timeIntervalSince(started)) mach=\(machStarted)")
+      }
+      wait(interval - Date().timeIntervalSince(started))
     }
     print("TAPPER DONE")
+  }
+
+  /// Waits on the run loop rather than with Thread.sleep: XCTest learns of
+  /// the app's state there, so a blocked one would leave `app.state` as it
+  /// was, and a tap could follow an app that has gone.
+  private func wait(_ seconds: TimeInterval) {
+    RunLoop.current.run(until: Date().addingTimeInterval(max(seconds, 0.001)))
   }
 
   /// Prints where the app's element with the accessibility label `TAP_LABEL`

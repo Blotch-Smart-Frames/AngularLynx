@@ -59,12 +59,37 @@ const BUNDLE_DIR = path.join(APP_DIR, 'dist');
 
 const flags = new Set(process.argv.slice(2));
 
-// The options an AngularLynx app sets in angular.json. Everything else (the
-// thread strategy, the modules, the splash, 120 fps) is the template's.
+// The original's icon and launch screen (apps/react-native/app.json): the
+// logo on white. The AngularLynx app's angular.json sets the same, so both
+// Lynx apps open on the same launch screen (issue #1436). The original turns
+// it black in dark mode, but both Lynx apps leave that out: they draw the
+// list in light colors either way, and the switch from black to white makes
+// iOS recolor its home indicator for half a second, which XCTest waits for
+// before it taps.
+const ORIGINAL_IMAGES = path.join(
+  APP_DIR,
+  '..',
+  'react-native',
+  'assets',
+  'images',
+);
+const LOOK = {
+  icon: path.join(ORIGINAL_IMAGES, 'icon.png'),
+  splash: {
+    image: path.join(ORIGINAL_IMAGES, 'splash-icon.png'),
+    imageWidth: 200,
+    backgroundColor: '#ffffff',
+  },
+};
+
+// The options an AngularLynx app sets in angular.json, as the AngularLynx
+// benchmark app sets them. Everything else (the thread strategy, the
+// modules, 120 fps) is the template's.
 const app = {
   appName: process.env.APP_NAME ?? 'LaunchPerfReactLynx',
   appId: process.env.APP_ID ?? 'com.angularlynx.bench.reactlynx',
   version: '1.0.0',
+  ...LOOK,
   ...(process.env.TEAM_ID && { ios: { teamId: process.env.TEAM_ID } }),
 };
 // buildNativeApp empties its output folder first, so each app ID (the

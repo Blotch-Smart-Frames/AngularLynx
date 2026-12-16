@@ -29,14 +29,34 @@ const found = (code: string): string[] =>
   );
 
 /**
+ * The CPU time this process has spent, in milliseconds. Wall time also
+ * counts the turns a step waits for a core when a busy runner shares its
+ * cores among more processes than it has, and those waits fall unevenly: a
+ * short step can finish within one turn, a longer one waits through several,
+ * and how many depends on what else runs at that moment. Even compared with
+ * parsing, a linear read's growth in wall time reached 6.2 on CI's runner,
+ * and 4.6 on a laptop with ten busy processes for each core, where in CPU
+ * time the same reads stayed between 0.6 and 1.8. Vitest's default pool runs
+ * one test file at a time in each of its processes, so the process's time is
+ * this file's. It isn't the thread's own time (`process.threadCpuUsage()`):
+ * Linux brings that up to date only on its scheduler's tick, a millisecond or
+ * more, longer than the smallest parse here takes, where it brings the
+ * process's up to date for the thread asking.
+ */
+const cpuTime = (): number => {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+};
+
+/**
  * How much faster `read`'s time grows than parsing's, from what `make`
- * writes at `size` to 20 × `size`. Each is timed as the best of five runs at
- * each size, after one to warm up, the runs taking turns, with the text
- * written before the clock starts. Parsing is the check's first step and is
- * linear, so a machine that slows the larger text (a busy runner, coverage,
- * caches it outgrows) slows both alike: work in step with the text grows as
- * parsing does, about 1, and work in step with its square about 20 times
- * as fast.
+ * writes at `size` to 20 × `size`. Each is timed in {@link cpuTime} as the
+ * least of five runs at each size, after one to warm up, the runs taking
+ * turns, with the text written before the clock starts. Parsing is the
+ * check's first step and is linear, so a machine that slows the larger text
+ * (coverage, caches it outgrows) slows both alike: work in step with the
+ * text grows as parsing does, about 1, and work in step with its square
+ * about 20 times as fast.
  */
 const growth = (
   make: (size: number) => string,
@@ -46,9 +66,9 @@ const growth = (
   const parse = (code: string): unknown =>
     ts.createSourceFile('/app/src/app.ts', code, ts.ScriptTarget.Latest, true);
   const time = (step: (code: string) => unknown, code: string): number => {
-    const start = performance.now();
+    const start = cpuTime();
     step(code);
-    return performance.now() - start;
+    return cpuTime() - start;
   };
   const small = make(size);
   const large = make(20 * size);
@@ -66,6 +86,15 @@ const growth = (
       }
     }
   }
+  // A clock that moves in steps longer than a step takes reads that step as
+  // 0: Windows brings a process's times up to date only on its scheduler's
+  // tick, about 15.6 ms. A parse read as 0 would make the growth 0, which
+  // passes any read, quadratic too, so the test fails instead of passing
+  // what it couldn't measure.
+  if ([...fastest.read, ...fastest.parse].some((taken) => !(taken > 0)))
+    throw new Error(
+      `growth() needs a clock that times each step, but read a step as 0 ms: ${JSON.stringify(fastest)}`,
+    );
   const ratio = ([atSmall, atLarge]: number[]): number => atLarge! / atSmall!;
   return ratio(fastest.read) / ratio(fastest.parse);
 };

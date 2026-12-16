@@ -7,6 +7,7 @@ import { attributeSelectorsForLynx } from './attribute-selectors';
 import {
   IMPORTANT_RANK,
   LAYOUT_FLAG,
+  OUTRANKING_TEXT_FLAG,
   RELATIVE_SIZE_FLAG,
   SMALLER_FLAG,
   VERTICAL_ALIGN_FLAG,
@@ -202,6 +203,45 @@ describe('styleIndexOf', () => {
         '.c) { color: red }',
       ]).rules,
     ).toEqual([]);
+  });
+});
+
+// Issue #1429: a rule naming `text` with more than types can win over an
+// HTML text tag's own rules on Lynx, so the runtime gives the tag the class
+// that restores its own value where one applies.
+describe('OUTRANKING_TEXT_FLAG', () => {
+  it.each([
+    [
+      '.card text { color: red }',
+      [['<text>'], COLOR | OUTRANKING_TEXT_FLAG, [[' ', ['card']]]],
+    ],
+    ['text.a { color: red }', [['<text>', 'a'], COLOR | OUTRANKING_TEXT_FLAG]],
+    [
+      '#a > text { color: red }',
+      [['<text>'], COLOR | OUTRANKING_TEXT_FLAG, [['>', ['#a']]]],
+    ],
+    [
+      'text:first-child { color: red }',
+      [['<text>'], COLOR | OUTRANKING_TEXT_FLAG],
+    ],
+    // Types alone lose to the tag's own rules, which have a class.
+    ['view > text { color: red }', [['<text>'], COLOR, [['>', ['<view>']]]]],
+    ['text:where(.a) { color: red }', [['<text>'], COLOR]],
+    // Only a rule for a Lynx <text>, and only one that sets a text style.
+    ['.card .a { color: red }', [['a'], COLOR, [[' ', ['card']]]]],
+    ['text .a { color: red }', [['a'], COLOR, [[' ', ['<text>']]]]],
+    ['text.a { display: flex }', [['<text>', 'a'], LAYOUT_FLAG]],
+  ])('marks %s as needed', (css, rule) => {
+    expect(styleIndexOf([css]).rules).toEqual([rule]);
+  });
+
+  it('marks only the selectors of a list that can outrank', () => {
+    expect(
+      styleIndexOf(['view > text, .card text { font-size: 2px }']).rules,
+    ).toEqual([
+      [['<text>'], FONT_SIZE, [['>', ['<view>']]]],
+      [['<text>'], FONT_SIZE | OUTRANKING_TEXT_FLAG, [[' ', ['card']]]],
+    ]);
   });
 });
 
@@ -403,6 +443,13 @@ describe('the vertical-align flag', () => {
   });
 
   // The runtime reads an inline vertical-align as the build reads a rule's.
+  it("has the runtime's outranking text bit", () => {
+    expect(runtime()).toContain(
+      'export const OUTRANKING_TEXT_FLAG = RELATIVE_SIZE_FLAG << 1;',
+    );
+    expect(OUTRANKING_TEXT_FLAG).toBe(RELATIVE_SIZE_FLAG << 1);
+  });
+
   it('reads a distance as the runtime does', () => {
     const own = fs.readFileSync(
       path.join(import.meta.dirname, 'style-index.ts'),

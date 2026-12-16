@@ -10,6 +10,7 @@ import {
   SMALLER_FLAG,
   VERTICAL_ALIGN_FLAG,
   hasAncestorTextRules,
+  hasOutrankingTextRules,
   inheritanceCopiesFor,
   inheritanceStyleFor,
   inlineBaselineShift,
@@ -26,6 +27,8 @@ import {
   matchedDisplayNoneFor,
   matchesVisibilityRule,
   matchedVerticalAlignFor,
+  OUTRANKING_TEXT_FLAG,
+  outrankingTextFlagsFor,
   parseVerticalAlign,
   RELATIVE_SIZE_FLAG,
   resetStyleIndex,
@@ -203,6 +206,39 @@ describe('hasAncestorTextRules', () => {
     expect(hasAncestorTextRules()).toBe(false);
     setIndex([[['a'], 1, [[' ', ['card']]]]]);
     expect(hasAncestorTextRules()).toBe(true);
+  });
+});
+
+// Issue #1429: the rules naming `text` that can win over an HTML text tag's
+// own rules on Lynx.
+describe('outrankingTextFlagsFor', () => {
+  const COLOR = textPropertyBit('color');
+  const FONT_SIZE = textPropertyBit('font-size');
+  const up =
+    (...ancestors: string[][]) =>
+    (index: number): ReadonlySet<string> | undefined =>
+      ancestors[index] && new Set(ancestors[index]);
+
+  it('finds none without an index', () => {
+    expect(hasOutrankingTextRules()).toBe(false);
+    expect(outrankingTextFlagsFor(new Set(['<text>']), up())).toBe(0);
+  });
+
+  it('gives the text properties of the marked rules that apply, and only theirs', () => {
+    setIndex([
+      [['<text>'], COLOR | OUTRANKING_TEXT_FLAG, [[' ', ['card']]]],
+      [['<text>', 'big'], FONT_SIZE | OUTRANKING_TEXT_FLAG, [], 1],
+      // Unmarked: types alone, or a rule of the tag's own.
+      [['<text>'], textPropertyBit('line-height'), [['>', ['<view>']]]],
+      [['red'], COLOR],
+    ]);
+    expect(hasOutrankingTextRules()).toBe(true);
+    const tag = new Set(['<text>', 'red', 'big']);
+    expect(outrankingTextFlagsFor(tag, up(['card'], ['<view>']))).toBe(
+      COLOR | FONT_SIZE,
+    );
+    expect(outrankingTextFlagsFor(tag, up(['<view>']))).toBe(FONT_SIZE);
+    expect(outrankingTextFlagsFor(new Set(['red']), up(['card']))).toBe(0);
   });
 });
 

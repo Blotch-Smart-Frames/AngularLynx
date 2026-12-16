@@ -13,6 +13,8 @@ import {
   INHERITED_TEXT_PROPERTIES,
   isRelativeFontSize,
   LYNX_TEXT_INHERITANCE_CLASS,
+  OWN_TEXT_STYLE_CLASS,
+  ownTextStyleSelector,
   scopedSelector,
   textInheritanceForLynx,
 } from './text-inheritance';
@@ -66,6 +68,17 @@ describe('FONT_FAMILY_CLASS', () => {
   it("is the runtime's class", () => {
     const value = /FONT_FAMILY_CLASS = '([^']+)'/.exec(runtimeTextFlow())![1];
     expect(FONT_FAMILY_CLASS).toBe(value);
+  });
+});
+
+describe('OWN_TEXT_STYLE_CLASS', () => {
+  // The runtime gives an HTML text tag that a `text` rule may outrank the
+  // class the overrides of those rules are narrowed to.
+  it("is the runtime's class", () => {
+    const value = /OWN_TEXT_STYLE_CLASS = '([^']+)'/.exec(
+      runtimeTextFlow(),
+    )![1];
+    expect(OWN_TEXT_STYLE_CLASS).toBe(value);
   });
 });
 
@@ -150,6 +163,37 @@ describe('fontFamilySelector', () => {
     ['text[', ''],
   ])('narrows %s to %s', (selector, expected) => {
     expect(fontFamilySelector(selector)).toBe(expected);
+  });
+});
+
+describe('ownTextStyleSelector', () => {
+  it.each([
+    ['.card text', '.card text._ngown'],
+    ['text.a', 'text.a._ngown'],
+    ['view > text.a', 'view > text.a._ngown'],
+    ['TEXT#a', 'TEXT#a._ngown'],
+    ['text[lang]', 'text[lang]._ngown'],
+    // Ahead of the pseudo-classes, so it's a class of the same element.
+    ['text:active', 'text._ngown:active'],
+    ['text:first-child', 'text._ngown:first-child'],
+    // Only the selectors whose subject is a Lynx <text> and that have more
+    // than types: an HTML text tag's own rules have a class at least, which
+    // wins over `view > text` anyway.
+    ['.card text, .a', '.card text._ngown'],
+    ['view > text, .card text', '.card text._ngown'],
+    ['text', ''],
+    ['view > text', ''],
+    ['page view text', ''],
+    ['text:where(.a)', ''],
+    ['text .a', ''],
+    ['.a', ''],
+    ['*', ''],
+    // A pseudo-element has no text style of the tag's to restore.
+    ['.a text::selection', ''],
+    // One PostCSS can't parse gets none.
+    ['text[', ''],
+  ])('narrows %s to %s', (selector, expected) => {
+    expect(ownTextStyleSelector(selector)).toBe(expected);
   });
 });
 
@@ -247,42 +291,42 @@ describe('textInheritanceForLynx', () => {
   it.each([
     [
       '.card text { font-family: Arial }',
-      '.card text { font-family: Arial }.card text._nginherit-text { --angular-lynx-font-family: Arial }.card text._ngfont { font-family: var(--angular-lynx-font-family) }',
+      '.card text { font-family: Arial }.card text._nginherit-text { --angular-lynx-font-family: Arial }.card text._ngfont { font-family: var(--angular-lynx-font-family) }.card text._ngown { font-family: var(--angular-lynx-font-family) }',
     ],
     // Only the family: every other property a tag inherits is inline.
     [
       '.card text { color: red; font-family: Arial; font-size: 12px }',
-      '.card text { color: red; font-family: Arial; font-size: 12px }.card text._nginherit-text { --angular-lynx-color: red; --angular-lynx-font-family: Arial; --angular-lynx-font-size: 12px }.card text._ngfont { font-family: var(--angular-lynx-font-family) }',
+      '.card text { color: red; font-family: Arial; font-size: 12px }.card text._nginherit-text { --angular-lynx-color: red; --angular-lynx-font-family: Arial; --angular-lynx-font-size: 12px }.card text._ngfont { font-family: var(--angular-lynx-font-family) }.card text._ngown { color: var(--angular-lynx-color); font-family: var(--angular-lynx-font-family); font-size: var(--angular-lynx-font-size) }',
     ],
     [
       '.card text, .title { FONT-FAMILY: Georgia }',
-      '.card text, .title { FONT-FAMILY: Georgia }.card text._nginherit-text, .title._nginherit { --angular-lynx-font-family: Georgia }.card text._ngfont { font-family: var(--angular-lynx-font-family) }',
+      '.card text, .title { FONT-FAMILY: Georgia }.card text._nginherit-text, .title._nginherit { --angular-lynx-font-family: Georgia }.card text._ngfont { font-family: var(--angular-lynx-font-family) }.card text._ngown { font-family: var(--angular-lynx-font-family) }',
     ],
     // As important as the rule, which it has to win over.
     [
       '.card text { font-family: Arial !important }',
-      '.card text { font-family: Arial !important }.card text._nginherit-text { --angular-lynx-font-family: Arial }.card text._ngfont { font-family: var(--angular-lynx-font-family) !important }',
+      '.card text { font-family: Arial !important }.card text._nginherit-text { --angular-lynx-font-family: Arial }.card text._ngfont { font-family: var(--angular-lynx-font-family) !important }.card text._ngown { font-family: var(--angular-lynx-font-family) !important }',
     ],
     // Arial comes first in a list that reads the variable, and is the family
     // when one with a fallback has no variable to read. (Neither has a copy,
     // which would refer to itself.)
     [
       '.card text { font-family: Arial, var(--angular-lynx-font-family) }',
-      '.card text { font-family: Arial, var(--angular-lynx-font-family) }.card text._ngfont { font-family: var(--angular-lynx-font-family) }',
+      '.card text { font-family: Arial, var(--angular-lynx-font-family) }.card text._ngfont { font-family: var(--angular-lynx-font-family) }.card text._ngown { font-family: var(--angular-lynx-font-family) }',
     ],
     [
       '.card text { font-family: var(--angular-lynx-font-family, Arial) }',
-      '.card text { font-family: var(--angular-lynx-font-family, Arial) }.card text._ngfont { font-family: var(--angular-lynx-font-family) }',
+      '.card text { font-family: var(--angular-lynx-font-family, Arial) }.card text._ngfont { font-family: var(--angular-lynx-font-family) }.card text._ngown { font-family: var(--angular-lynx-font-family) }',
     ],
     // The family that wins in the rule: an `!important` one over a later one.
     [
       '.card text { font-family: Arial !important; font-family: Courier }',
-      '.card text { font-family: Arial !important; font-family: Courier }.card text._nginherit-text { --angular-lynx-font-family: Arial }.card text._ngfont { font-family: var(--angular-lynx-font-family) !important }',
+      '.card text { font-family: Arial !important; font-family: Courier }.card text._nginherit-text { --angular-lynx-font-family: Arial }.card text._ngfont { font-family: var(--angular-lynx-font-family) !important }.card text._ngown { font-family: var(--angular-lynx-font-family) !important }',
     ],
     // In the rule's at-rule, after the copies' rule.
     [
       '@media (min-width: 600px) { .card text { font-family: Arial } }',
-      '@media (min-width: 600px) { .card text { font-family: Arial } .card text._nginherit-text { --angular-lynx-font-family: Arial } .card text._ngfont { font-family: var(--angular-lynx-font-family) } }',
+      '@media (min-width: 600px) { .card text { font-family: Arial } .card text._nginherit-text { --angular-lynx-font-family: Arial } .card text._ngfont { font-family: var(--angular-lynx-font-family) } .card text._ngown { font-family: var(--angular-lynx-font-family) } }',
     ],
     // A rule that sets the variable itself still gets the override. (The
     // space before the `}` was the custom property's, as PostCSS reads it.)
@@ -314,6 +358,66 @@ describe('textInheritanceForLynx', () => {
   it('leaves its overrides as they are', () => {
     const once = process('.card text { font-family: Arial }');
     expect(once.match(/_ngfont/g)).toHaveLength(1);
+  });
+
+  // A `text` rule with a class matches an HTML text tag on Lynx, which no
+  // `text` selector does on the web, and wins over the tag's own rule for a
+  // property both set: `.card text` over `.red`. The rule's own selector with
+  // the class gives the tag its own value back, from the variable its own
+  // rules' copies set (issue #1429).
+  it.each([
+    [
+      '.card text { color: blue }',
+      '.card text { color: blue }.card text._nginherit-text { --angular-lynx-color: blue }.card text._ngown { color: var(--angular-lynx-color) }',
+    ],
+    // Every inheritable property it sets, and none other.
+    [
+      '.card text { color: blue; margin: 0; LINE-HEIGHT: 2 }',
+      '.card text { color: blue; margin: 0; LINE-HEIGHT: 2 }.card text._nginherit-text { --angular-lynx-color: blue; --angular-lynx-line-height: 2 }.card text._ngown { color: var(--angular-lynx-color); line-height: var(--angular-lynx-line-height) }',
+    ],
+    // As important as the declaration that wins in the rule.
+    [
+      '.card text { color: blue !important; color: green }',
+      '.card text { color: blue !important; color: green }.card text._nginherit-text { --angular-lynx-color: blue }.card text._ngown { color: var(--angular-lynx-color) !important }',
+    ],
+    // A value that reads the variable still names one of its own, which
+    // isn't the tag's. The variable alone is what the override reads.
+    [
+      '.card text { font-size: calc(var(--angular-lynx-font-size) * 2); color: var(--angular-lynx-color) }',
+      '.card text { font-size: calc(var(--angular-lynx-font-size) * 2); color: var(--angular-lynx-color) }.card text._ngown { font-size: var(--angular-lynx-font-size) }',
+    ],
+    // Only the selectors with more than types.
+    [
+      'view > text, .card text { color: blue }',
+      'view > text, .card text { color: blue }view > text._nginherit-text, .card text._nginherit-text { --angular-lynx-color: blue }.card text._ngown { color: var(--angular-lynx-color) }',
+    ],
+    // In the rule's at-rule, after the copies' rule.
+    [
+      '@media (min-width: 600px) { text.a { color: blue } }',
+      '@media (min-width: 600px) { text.a { color: blue } text.a._nginherit-text { --angular-lynx-color: blue } text.a._ngown { color: var(--angular-lynx-color) } }',
+    ],
+  ])('gives an HTML text tag its own value back after %s', (css, expected) => {
+    expect(process(css)).toBe(expected);
+  });
+
+  it.each([
+    // Types alone lose to the tag's own rules, which have a class.
+    'view > text { color: blue }',
+    'text { color: blue }',
+    // A rule for an HTML text tag, or any other element, is its own.
+    '.card p { color: blue }',
+    '.card ._ngtag-p { color: blue }',
+    'text .a { color: blue }',
+    '.card text { margin: 0 }',
+    '.card text::selection { color: blue }',
+    '.card text { color: var(--angular-lynx-color) }',
+  ])('gives no own override after %s', (css) => {
+    expect(process(css)).not.toContain(OWN_TEXT_STYLE_CLASS);
+  });
+
+  it('leaves its own overrides as they are', () => {
+    const once = process('.card text { color: blue }');
+    expect(once.match(/_ngown/g)).toHaveLength(1);
   });
 
   it.each([

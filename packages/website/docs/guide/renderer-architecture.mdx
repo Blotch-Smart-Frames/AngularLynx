@@ -210,6 +210,8 @@ The font family is the exception. Lynx takes an inline `font-family: var(...)` a
 
 A rule naming `text` can beat that class, such as `.card text { font-family: Arial }`. So the build follows such a rule with its selector narrowed to the class: `.card text._ngfont`. That rule reads the variable again.
 
+A rule naming `text` can also beat a tag's own rule, as a `<p>` is a `<text>` on Lynx. `.card text { color: blue }` is more specific than `.red { color: red }`. So the build follows each such rule with one more: `.card text._ngown { color: var(--angular-lynx-color) }`. The runtime gives `_ngown` to a tag whose own rules set a property the `text` rule sets too. It also gives the tag `_nginherit`, so the copies of its own rules put its own value in the variable. A rule with types alone, such as `view > text`, loses to the tag's own rules anyway, and gets no override.
+
 - The build plugin gives the runtime an index of the app's rules. For each selector, it records what the selector requires of the element and its ancestors.
 - The runtime matches that index against the element tree.
 - It works the answer out again when an ancestor's classes change, if a rule needs one of the changed classes.

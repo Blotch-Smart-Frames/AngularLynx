@@ -111,6 +111,17 @@ export const VERTICAL_ALIGN_FLAG = SMALLER_FLAG << 1;
 export const RELATIVE_SIZE_FLAG = VERTICAL_ALIGN_FLAG << 1;
 
 /**
+ * The bit in a style index entry for a rule whose selector names `text` and
+ * has more than types (a class, an id, an attribute or a pseudo-class), with
+ * the bits of the text properties it sets. It matches an HTML text tag, as
+ * that's a `<text>` on Lynx, and can win over the tag's own rules, though
+ * it wouldn't match the tag on the web (issue #1429). See
+ * OWN_TEXT_STYLE_CLASS. Above RELATIVE_SIZE_FLAG, as in the build plugin's
+ * style-index.ts.
+ */
+export const OUTRANKING_TEXT_FLAG = RELATIVE_SIZE_FLAG << 1;
+
+/**
  * Whether a `font-size` is relative to the parent's size: a length in `em`
  * or a percentage, alone or in a `calc()`, but not `rem`, which is the
  * root's. The build plugin reads the stylesheet's values the same way (its
@@ -320,6 +331,20 @@ export const FONT_FAMILY_FLAG =
  * stylesheet's `var()` is substituted before its value is parsed.
  */
 export const FONT_FAMILY_CLASS = '_ngfont';
+
+/**
+ * The class that gives an HTML text tag its own value of each text property
+ * that a rule naming `text` sets: the build follows each rule with
+ * OUTRANKING_TEXT_FLAG with its selector narrowed to the class, reading each
+ * property's variable (`.card text._ngown { color: var(--angular-lynx-color)
+ * }`, text-inheritance.ts in the build plugin). LynxElement gives it, with
+ * INHERITANCE_CLASS, whose copies of the tag's own rules put its own value in
+ * the variable, to a tag whose own rules set a property that such a rule
+ * applying to it sets too (see outrankingTextFlagsFor). Without it,
+ * `.card text { color: blue }` drew `<p class="red">` in `.card` blue, where
+ * no `text` selector matches a `<p>` on the web (issue #1429).
+ */
+export const OWN_TEXT_STYLE_CLASS = '_ngown';
 
 /**
  * The inline declarations that give an element the inherited value of each
@@ -640,6 +665,13 @@ type IndexedRule = {
   readonly inState: boolean;
 };
 
+/** A rule with OUTRANKING_TEXT_FLAG: what it requires, and what it sets. */
+type OutrankingRule = {
+  readonly tokens: readonly string[];
+  readonly flags: number;
+  readonly ancestors: readonly AncestorStep[];
+};
+
 /** The index, by the first token each rule requires. */
 type IndexedRules = {
   /** What the rules whose selector's last part requires nothing set. */
@@ -647,6 +679,11 @@ type IndexedRules = {
   /** Those rules, for matchedStyleFlagsFor. */
   readonly anyRules: readonly IndexedRule[];
   readonly byToken: ReadonlyMap<string, readonly IndexedRule[]>;
+  /**
+   * The rules with OUTRANKING_TEXT_FLAG, with every token each requires,
+   * for outrankingTextFlagsFor. Few apps have any.
+   */
+  readonly outranking: readonly OutrankingRule[];
   /**
    * Whether a text property's rule requires an ancestor, so an element's
    * text styles can change when its ancestors' classes do.
@@ -706,9 +743,13 @@ const readIndex = (): IndexedRules | null => {
   const ancestorTokens = new Set<string>();
   const anyRules: IndexedRule[] = [];
   const byToken = new Map<string, IndexedRule[]>();
+  const outranking: OutrankingRule[] = [];
   for (const [tokens, flags, ancestors = [], inState] of index.rules) {
     const [first, ...rest] = tokens;
     const rule = { rest, flags, ancestors, inState: inState === 1 };
+    if (flags & OUTRANKING_TEXT_FLAG) {
+      outranking.push({ tokens, flags, ancestors });
+    }
     // A smaller size's rule counts too: where it applies decides the levels
     // of <small> an HTML text tag is in (see LynxElement's #sizeChain),
     // and so does a vertical-align's, which decides how far the tags inside
@@ -848,6 +889,7 @@ const readIndex = (): IndexedRules | null => {
     any,
     anyRules,
     byToken,
+    outranking,
     hasAncestorRules,
     ancestorTokens,
     verticalAligns,
@@ -909,6 +951,7 @@ const isRendererClass = (name: string): boolean =>
   name.startsWith('_ngattr-') ||
   name.startsWith(SMALLER_CLASS_PREFIX) ||
   name === FONT_FAMILY_CLASS ||
+  name === OWN_TEXT_STYLE_CLASS ||
   name === ANONYMOUS_TEXT_CLASS ||
   name === INHERITANCE_CLASS ||
   name === LYNX_TEXT_INHERITANCE_CLASS;
@@ -1231,6 +1274,39 @@ const ancestorsMatch = (
     }
     if (combinator === '>') return false;
   }
+};
+
+/**
+ * Whether the app has a rule with OUTRANKING_TEXT_FLAG, so an HTML text tag
+ * may need OWN_TEXT_STYLE_CLASS (see outrankingTextFlagsFor).
+ */
+export const hasOutrankingTextRules = (): boolean =>
+  !!readIndex()?.outranking.length;
+
+/**
+ * The text properties that the rules with OUTRANKING_TEXT_FLAG set, of those
+ * that apply to an element with these tokens, whose ancestors are as
+ * `ancestorAt` gives (see matchedStyleFlagsFor): the rules naming `text`
+ * that can win over an HTML text tag's own rules on Lynx. LynxElement asks
+ * with the tag's own tokens and `<text>`, which Lynx matches it by (see
+ * OWN_TEXT_STYLE_CLASS). A rule for a state, such as `:active`, counts: the
+ * class only gives the tag its own value, so it costs nothing while the
+ * state doesn't hold.
+ */
+export const outrankingTextFlagsFor = (
+  tokens: ReadonlySet<string>,
+  ancestorAt: (index: number) => ReadonlySet<string> | undefined,
+): number => {
+  let flags = 0;
+  for (const rule of readIndex()?.outranking ?? []) {
+    if (
+      rule.tokens.every((token) => tokens.has(token)) &&
+      ancestorsMatch(rule.ancestors, 0, 0, ancestorAt)
+    ) {
+      flags |= rule.flags;
+    }
+  }
+  return flags & ALL_TEXT_PROPERTIES;
 };
 
 /**

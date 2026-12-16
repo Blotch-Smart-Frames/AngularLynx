@@ -1104,6 +1104,12 @@ const wifiPermissions = (app: ResolvedApp): readonly string[] => [
     : []),
 ];
 
+/**
+ * The manifest's `<uses-permission>` and `<uses-feature>` lines for the app's
+ * permissions and switches. Each feature is optional unless a permission
+ * that needs it is set `required`, so Google Play offers the app to devices
+ * without the hardware by default.
+ */
 export const permissionEntries = (app: ResolvedApp): string => {
   const entries = Object.keys(app.permissions).map(
     (permission) => PERMISSION_MAP[permission as keyof typeof PERMISSION_MAP],
@@ -1116,6 +1122,14 @@ export const permissionEntries = (app: ResolvedApp): string => {
         : []),
     ]),
   ];
+  // Hardware two permissions share, such as Bluetooth's and location's
+  // location hardware, is required when either permission requires it.
+  // resolveAppOptions lets only a permission that needs hardware be required.
+  const required = new Set(
+    app.requiredHardware.flatMap(
+      (permission) => PERMISSION_MAP[permission].androidFeatures!,
+    ),
+  );
   return [
     ...usesPermissions([
       ...entries.flatMap((entry) => entry.android),
@@ -1126,7 +1140,7 @@ export const permissionEntries = (app: ResolvedApp): string => {
     ]),
     ...features.map(
       (name) =>
-        `<uses-feature android:name="${escapeXml(name)}" android:required="false" />`,
+        `<uses-feature android:name="${escapeXml(name)}" android:required="${required.has(name)}" />`,
     ),
   ].join('\n');
 };

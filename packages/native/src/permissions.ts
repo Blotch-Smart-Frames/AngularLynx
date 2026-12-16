@@ -31,9 +31,10 @@ export const PERMISSION_MAP: Record<
     readonly ios: readonly string[];
     readonly android: readonly AndroidPermission[];
     /**
-     * Hardware the Android permission implies. Declared as not required, or
-     * Google Play hides the app from devices without it (a tablet without a
-     * camera, say), which a permission alone silently causes.
+     * Hardware the Android permission implies. Declared as not required
+     * unless the app sets the permission's `required`, or Google Play hides
+     * the app from devices without it (a tablet without a camera, say),
+     * which a permission alone silently causes.
      */
     readonly androidFeatures?: readonly string[];
   }

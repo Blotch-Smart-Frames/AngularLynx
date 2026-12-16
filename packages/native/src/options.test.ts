@@ -23,6 +23,7 @@ describe('resolveAppOptions', () => {
       edgeToEdge: true,
       textScaling: { enabled: true },
       permissions: {},
+      requiredHardware: [],
       preciseLocation: undefined,
       filePicker: false,
       fileSharing: false,
@@ -529,6 +530,70 @@ describe('resolveAppOptions', () => {
     expect(() =>
       resolveAppOptions({ permissions: { camera: ' ' } }, defaults),
     ).toThrow(/permissions.camera/);
+    expect(() =>
+      resolveAppOptions({ permissions: { camera: null } as never }, defaults),
+    ).toThrow(/permissions.camera needs the reason/);
+    expect(() =>
+      resolveAppOptions(
+        { permissions: { camera: { required: true } } as never },
+        defaults,
+      ),
+    ).toThrow(/permissions.camera needs the reason/);
+  });
+
+  it('takes a reason with required, and requires the hardware only of the permissions that set it', () => {
+    const app = resolveAppOptions(
+      {
+        permissions: {
+          bluetooth: { reason: 'Finds your frame', required: true },
+          camera: { reason: 'Scans receipts', required: false },
+          microphone: { reason: 'Records notes' },
+          location: 'Shows the shops near you',
+        },
+      },
+      defaults,
+    );
+    expect(app.permissions).toEqual({
+      bluetooth: 'Finds your frame',
+      camera: 'Scans receipts',
+      microphone: 'Records notes',
+      location: 'Shows the shops near you',
+    });
+    expect(app.requiredHardware).toEqual(['bluetooth']);
+    expect(
+      resolveAppOptions({ permissions: { camera: 'Why' } }, defaults)
+        .requiredHardware,
+    ).toEqual([]);
+  });
+
+  it('leaves out a permission Angular CLI fills with an empty object, as it does each one the schema lets be an object', () => {
+    expect(
+      resolveAppOptions(
+        { permissions: { camera: {} as never, bluetooth: 'Finds your frame' } },
+        defaults,
+      ).permissions,
+    ).toEqual({ bluetooth: 'Finds your frame' });
+  });
+
+  it('rejects required on a permission that needs no hardware, and a required that is not true or false', () => {
+    expect(() =>
+      resolveAppOptions(
+        { permissions: { contacts: { reason: 'Why', required: true } } },
+        defaults,
+      ),
+    ).toThrow(
+      /permissions\.contacts can't be required: .*Only camera, microphone, location, bluetooth, nfc, motion take "required"/,
+    );
+    expect(() =>
+      resolveAppOptions(
+        {
+          permissions: {
+            camera: { reason: 'Why', required: 'false' as never },
+          },
+        },
+        defaults,
+      ),
+    ).toThrow(/permissions\.camera\.required "false" is not valid/);
   });
 
   it('adds the schemes canOpenURL asks about after the ones always there, each once', () => {

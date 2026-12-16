@@ -226,6 +226,38 @@ describe('permissionEntries', () => {
     );
   });
 
+  it('requires the hardware of a permission set required, all of it, and no other', () => {
+    const entries = permissionEntries(
+      app({
+        permissions: {
+          bluetooth: { reason: 'x', required: true },
+          camera: 'y',
+        },
+      }),
+    );
+    for (const feature of ['bluetooth_le', 'bluetooth', 'location']) {
+      expect(entries).toContain(
+        `<uses-feature android:name="android.hardware.${feature}" android:required="true" />`,
+      );
+    }
+    expect(entries).toContain(
+      '<uses-feature android:name="android.hardware.camera" android:required="false" />',
+    );
+  });
+
+  it('requires hardware two permissions share when either requires it', () => {
+    for (const permissions of [
+      { bluetooth: { reason: 'x', required: true }, location: 'y' },
+      { bluetooth: 'x', location: { reason: 'y', required: true } },
+    ]) {
+      const entries = permissionEntries(app({ permissions }));
+      expect(entries).toContain(
+        '<uses-feature android:name="android.hardware.location" android:required="true" />',
+      );
+      expect(entries.match(/"android\.hardware\.location"/g)).toHaveLength(1);
+    }
+  });
+
   it("keeps location on every Android version for an app that asks for it besides Bluetooth's", () => {
     for (const permissions of [
       { bluetooth: 'x', location: 'y' },

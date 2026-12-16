@@ -9,37 +9,145 @@ import {
 import styles from './index.module.scss';
 
 /**
- * One bubble per feature, each linking to the page that teaches it. Angular's
- * own features come first, then what Lynx adds, then the tooling; the labels'
- * lengths are interleaved so no row of the cloud is all long or all short.
+ * How much a feature sells AngularLynx, which sets its bubble's size: large
+ * for a reason to pick it on its own, medium for what people check it has,
+ * and small for what they'd expect, or what supports something bigger.
  */
-const features = [
-  { label: 'Signals', link: '/guide/concepts/signals' },
-  { label: 'Routing', link: '/guide/routing/' },
-  { label: 'Forms', link: '/guide/forms' },
-  { label: '@defer', link: '/guide/defer' },
-  { label: 'HTTP', link: '/guide/http' },
-  { label: 'UI components', link: '/dolan/' },
-  { label: 'Liquid Glass', link: '/dolan/glass' },
-  { label: 'Charts', link: '/dolan/chart' },
-  { label: 'Gestures', link: '/guide/gestures/' },
-  { label: 'Animations', link: '/guide/animations/' },
-  { label: 'Tailwind CSS', link: '/guide/tailwindcss' },
-  { label: 'CSS Modules', link: '/guide/css-modules' },
-  { label: 'Dark mode', link: '/guide/dark-mode' },
-  { label: 'Custom fonts', link: '/guide/custom-fonts/' },
-  { label: 'Overlays', link: '/guide/overlays' },
-  { label: 'Accessibility', link: '/guide/accessibility' },
-  { label: 'Storage', link: '/guide/persistent-storage' },
-  { label: 'i18n', link: '/guide/i18n/' },
-  { label: 'Canvas & WebGL', link: '/api/elements/canvas' },
-  { label: 'Main-thread scripts', link: '/guide/main-thread/' },
-  { label: 'Native modules', link: '/api/angular-lynx/host/native-module' },
-  { label: 'Testing', link: '/guide/testing/' },
-  { label: 'Debugging', link: '/guide/debugging' },
-  { label: 'iOS & Android', link: '/guide/native-apps' },
-  { label: 'App Store', link: '/guide/publishing' },
-  { label: 'Embed in a native app', link: '/guide/embedding/' },
+type Size = 'large' | 'medium' | 'small';
+
+/**
+ * One bubble per feature, each linking to the page that teaches it. Angular's
+ * own features come first, then the native UI Lynx draws, then what the phone
+ * can do, then the tooling. Within each group the sizes and the labels'
+ * lengths are interleaved, so the large bubbles spread over the cloud and no
+ * row is all long or all short.
+ *
+ * A bubble is for a feature someone would pick AngularLynx for, not for each
+ * option or helper: the feature-cloud skill (.claude/skills/feature-cloud)
+ * says what earns one, and how to size, word and place it.
+ */
+const features: { label: string; link: string; size: Size }[] = [
+  // Angular's own, working on Lynx.
+  { label: 'Signals', link: '/guide/concepts/signals', size: 'medium' },
+  { label: '@defer', link: '/guide/defer', size: 'small' },
+  { label: 'Share code with web', link: '/guide/sharing-code', size: 'large' },
+  { label: 'Routing', link: '/guide/routing/', size: 'medium' },
+  { label: 'HTTP', link: '/guide/http', size: 'small' },
+  { label: 'Forms', link: '/guide/forms', size: 'medium' },
+  { label: 'i18n', link: '/guide/i18n/', size: 'small' },
+  {
+    label: 'WebSockets',
+    link: '/guide/http#real-time-with-websockets',
+    size: 'small',
+  },
+
+  // The native UI Lynx draws, and the components built on it.
+  { label: 'UI components', link: '/dolan/', size: 'large' },
+  { label: 'Charts', link: '/dolan/chart', size: 'medium' },
+  { label: 'Haptics', link: '/api/angular-lynx/device/haptics', size: 'small' },
+  { label: 'Liquid Glass', link: '/dolan/glass', size: 'large' },
+  { label: 'Gestures', link: '/guide/gestures/', size: 'medium' },
+  { label: 'Pull to refresh', link: '/api/elements/refresh', size: 'small' },
+  { label: 'Stack navigation', link: '/guide/routing/stack', size: 'large' },
+  { label: 'Dynamic color', link: '/dolan/dynamic-color', size: 'medium' },
+  { label: 'Overlays', link: '/guide/overlays', size: 'small' },
+  { label: 'Native tabs', link: '/guide/routing/tabs', size: 'large' },
+  { label: 'Virtual lists', link: '/api/elements/list', size: 'medium' },
+  {
+    label: 'Splash screen',
+    link: '/api/angular-lynx/host/splash-screen',
+    size: 'small',
+  },
+  { label: 'Animations', link: '/guide/animations/', size: 'large' },
+  { label: 'Accessibility', link: '/guide/accessibility', size: 'medium' },
+  { label: 'Custom fonts', link: '/guide/custom-fonts/', size: 'small' },
+  { label: 'Canvas & WebGL', link: '/guide/canvas/', size: 'medium' },
+  { label: '3D with three.js', link: '/guide/canvas/3d', size: 'large' },
+  { label: 'CSS Modules', link: '/guide/css-modules', size: 'small' },
+  { label: 'Tailwind CSS', link: '/guide/tailwindcss', size: 'medium' },
+  { label: 'Dark mode', link: '/guide/dark-mode', size: 'medium' },
+
+  // What the phone can do, from the app's TypeScript.
+  {
+    label: 'Push notifications',
+    link: '/api/angular-lynx/device/push-notifications',
+    size: 'large',
+  },
+  { label: 'Camera & photos', link: '/guide/image-picker', size: 'medium' },
+  {
+    label: 'Contacts',
+    link: '/api/angular-lynx/media/contacts',
+    size: 'small',
+  },
+  {
+    label: 'Biometrics',
+    link: '/api/angular-lynx/hardware/biometrics',
+    size: 'medium',
+  },
+  { label: 'NFC', link: '/api/angular-lynx/hardware/nfc', size: 'medium' },
+  {
+    label: 'Audio',
+    link: '/api/angular-lynx/hardware/audio-player',
+    size: 'small',
+  },
+  {
+    label: 'Geolocation',
+    link: '/api/angular-lynx/hardware/geolocation',
+    size: 'medium',
+  },
+  {
+    label: 'Barcode scanner',
+    link: '/api/angular-lynx/hardware/barcode-scanner',
+    size: 'small',
+  },
+  {
+    label: 'Bluetooth',
+    link: '/api/angular-lynx/hardware/bluetooth',
+    size: 'medium',
+  },
+  {
+    label: 'Motion & steps',
+    link: '/api/angular-lynx/hardware/motion',
+    size: 'small',
+  },
+  { label: 'Deep links', link: '/guide/deep-links', size: 'medium' },
+  { label: 'Share sheet', link: '/guide/share', size: 'small' },
+  {
+    label: 'In-app purchases',
+    link: '/api/angular-lynx/accounts/purchases',
+    size: 'large',
+  },
+  {
+    label: 'Calendar events',
+    link: '/api/angular-lynx/media/calendar',
+    size: 'small',
+  },
+  {
+    label: 'Sign in with Apple',
+    link: '/api/angular-lynx/accounts/apple-sign-in',
+    size: 'medium',
+  },
+  { label: 'App shortcuts', link: '/guide/shortcuts', size: 'small' },
+  {
+    label: 'Google Sign-In',
+    link: '/api/angular-lynx/accounts/google-sign-in',
+    size: 'medium',
+  },
+  { label: 'Storage', link: '/guide/persistent-storage', size: 'small' },
+
+  // Going further, and the tools from first save to the stores.
+  { label: 'Main-thread scripts', link: '/guide/main-thread/', size: 'medium' },
+  {
+    label: 'Live reload on device',
+    link: '/guide/native-apps/devices#develop-in-the-real-app-with-ng-serve',
+    size: 'large',
+  },
+  { label: 'Debugging', link: '/guide/debugging', size: 'small' },
+  { label: 'Native plugins', link: '/guide/native-plugins/', size: 'medium' },
+  { label: 'iOS & Android', link: '/guide/native-apps', size: 'large' },
+  { label: 'Testing', link: '/guide/testing/', size: 'medium' },
+  { label: 'App Store', link: '/guide/publishing', size: 'large' },
+  { label: 'Embed in a native app', link: '/guide/embedding/', size: 'medium' },
 ];
 
 /**
@@ -54,6 +162,14 @@ const tilts = [-6, 4, -3, 7, -5, 2, 6, -4, 3, -7, 5, -2];
  * reading as a metronome.
  */
 const jitters = [0, 40, -30, 20, -10, 50, -40, 10, 30, -20, 0, 25];
+
+/**
+ * The gap between one bubble's pop and the next (in milliseconds). Each new
+ * feature would otherwise push the last bubble's pop later, so the whole
+ * cloud shares a fixed budget, and the gap only shrinks below 45ms once the
+ * list is long enough to need it.
+ */
+const stagger = Math.min(45, 1600 / features.length);
 
 /**
  * 'still': drawn in place, as the server renders it and as readers who prefer
@@ -106,14 +222,17 @@ export const FeatureBubbles: FC = () => {
         What's in the box
       </h2>
       <p className={styles['desc']}>
-        Angular's own features, plus the native ones Lynx adds. Pick one to read
-        how it works.
+        Angular's own features, plus the native UI and phone features
+        AngularLynx adds. Pick one to read how it works.
       </p>
-      <ul className={styles['cloud']}>
+      <ul
+        className={styles['cloud']}
+        style={{ '--stagger': `${stagger}ms` } as CSSProperties}
+      >
         {features.map((feature, index) => (
           <li
             key={feature.link}
-            className={styles['bubble']}
+            className={`${styles['bubble']} ${styles[feature.size]}`}
             style={
               {
                 '--i': index,

@@ -34,6 +34,24 @@
     margin: 0;
     padding: 0;
     list-style: none;
+    // Bubbles of different sizes share a row, so line them up on their middles
+    // rather than their tops.
+    align-items: center;
+  }
+
+  // A large bubble stands a little over the base size and no more: any larger
+  // and one feature would fill half a row, and the rest would read as small
+  // print. A small one stays big enough to read at a glance.
+  .large {
+    --scale: 1.12;
+  }
+
+  .medium {
+    --scale: 0.9;
+  }
+
+  .small {
+    --scale: 0.76;
   }
 
   // The lean lives on the list item and the hover on the link inside it, so
@@ -59,7 +77,10 @@
     border-radius: 999px;
     background: var(--home-bubble-bg);
     color: var(--home-bubble-color);
-    font-size: clamp(1.25rem, 1rem + 1.5vw, 2rem);
+    // The base size, which each bubble's size scales: small enough that some
+    // fifty bubbles fit in about a dozen rows on a desktop. At 2rem the cloud
+    // ran past a screen and a half.
+    font-size: calc(clamp(1.125rem, 0.875rem + 1vw, 1.5rem) * var(--scale, 1));
     font-weight: 500;
     letter-spacing: -0.015em;
     line-height: 1;
@@ -110,12 +131,12 @@
 
   &.in .bubble {
     animation: pop 520ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
-    animation-delay: calc(var(--i) * 45ms + var(--jitter));
+    animation-delay: calc(var(--i) * var(--stagger) + var(--jitter));
   }
 
   &.in .label {
     animation: rise 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
-    animation-delay: calc(var(--i) * 45ms + var(--jitter) + 60ms);
+    animation-delay: calc(var(--i) * var(--stagger) + var(--jitter) + 60ms);
   }
 }
 
@@ -171,6 +192,20 @@
 
     .link {
       padding: 0.6em 1em;
+    }
+
+    // A phone's base size is already small, so the sizes sit closer together:
+    // a small bubble at 0.76 would shrink below 14px.
+    .large {
+      --scale: 1.06;
+    }
+
+    .medium {
+      --scale: 0.94;
+    }
+
+    .small {
+      --scale: 0.84;
     }
   }
 }

@@ -88,10 +88,15 @@ Ionic Angular's mark comes from its web page. So it may come before WebKit has d
 
 ### Responding to a tap
 
-- **AngularLynx shows a tap's change in the next frame,** about 17 ms after the finger lifts. ReactLynx takes a frame more (34 ms) with its default handlers, which run on the background thread, and the same 17 ms with main-thread handlers.
-- **Updating rows takes the same time in both:** about 50 ms for one row of 1,000, 75 ms for every 10th row and 185 to 200 ms for every row.
-- **A busy handler holds up AngularLynx's animations.** A handler that spends 50 ms busy kept a sliding box still for 6 frames. ReactLynx's default handler doesn't: the box kept moving. With main-thread handlers, ReactLynx's box stood still for 5 frames.
-- **XCTest's first tap reached AngularLynx's Pokédex later,** about 1.45 s after launch against ReactLynx's 1.0 s. Both answered it in two frames. Why XCTest taps AngularLynx later isn't known yet.
+The times below run from the finger lifting to the first frame that can show the change. iOS puts that frame on the screen one frame (17 ms) later.
+
+- **AngularLynx has a tap's change ready for the next frame,** about 17 ms after the finger lifts.
+- **ReactLynx takes a frame more (34 ms) with its default handlers.** They run on the [background thread](/guide/glossary#background-thread).
+- **With [main-thread](/guide/glossary#main-thread) handlers, ReactLynx takes the same 17 ms.**
+- **Updating rows takes the same time in both.** One row of 1,000 takes about 50 ms, and every 10th row 75 ms. Every row takes 185 to 200 ms.
+- **A busy handler holds up AngularLynx's animations.** A handler that spends 50 ms busy kept a sliding box still for 6 frames. AngularLynx runs every handler on the main thread, beside Lynx's animations (see [Threads](/guide/concepts/threads#event-handlers)).
+- **ReactLynx's default handler doesn't hold them up:** its box kept moving. With main-thread handlers, ReactLynx's box stood still for 5 frames.
+- **[XCTest](/guide/glossary#xctest)'s first tap reached AngularLynx's Pokédex later,** about 1.45 s after launch against ReactLynx's 1.0 s. Both had its change ready within two frames. Why XCTest taps AngularLynx later isn't known yet.
 
 ### Download size
 
@@ -154,7 +159,7 @@ How soon each app shows what a tap changed. Each benchmark is a screen built int
 
 ReactLynx builds the tap, update and busy screens twice. One build uses its default tap handler, which runs on the background thread. The other uses a main-thread handler that sets the elements itself.
 
-### How a tap is timed
+:::details How a tap is timed
 
 - **Every app compiles the same probe,** `harness/probe/BenchProbe.m`. It marks each touch, commit and frame in UIKit, the same way in every app.
 - **The probe is off** unless the app is launched with `BENCH_PROBE=1`. So the launch and rendering runs go without it.
@@ -162,13 +167,17 @@ ReactLynx builds the tap, update and busy screens twice. One build uses its defa
 - **The busy screen** also counts the frames its box stood still in the half second after the touch.
 - **The first tap is a late one.** XCTest taps an app only once it sees it in front and the screen has settled, 1 to 1.5 s after launch. So it measures how fast the first tap after launch is answered, not how soon an app starts answering.
 - **Each number is a median, with its p90,** of the taps an app answered. Each cell says how many taps that was, and how many the app never answered.
-- **The apps alternate launch by launch** (A B, B A…), 10 launches each per screen, 12 taps a launch. Every tap is in the CSVs.
+- **The apps alternate launch by launch** (A B, B A…), 10 launches each per screen.
+- **The tap, update and busy screens get 12 taps a launch,** and every tap is in the CSVs.
+- **The first tap taps up to 40 times a launch,** a tenth of a second apart. Its CSV has one row per launch.
 
-The probe was checked against the frames iOS showed, in AngularLynx and ReactLynx on the iPhone 14 Pro on 2026-11-29. In both, a tap's change reached the screen exactly one frame (16.7 ms) after the probe's frame. So the times compare the apps as they are.
+The probe was checked against the frames iOS showed, in AngularLynx and ReactLynx on the iPhone 14 Pro on 2026-11-29. In both, a tap's change reached the screen exactly one frame (16.7 ms) after the probe's frame. So the times compare the apps as they are. That check wasn't repeated for the December runs.
+
+:::
 
 ### Tap
 
-The time from the finger lifting to the frame that shows the new count and color.
+The time from the finger lifting to the first frame that can show the new count and color.
 
 <TapTable bench="tap" />
 

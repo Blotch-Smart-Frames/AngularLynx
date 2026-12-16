@@ -16,6 +16,7 @@ import {
   locateFindings,
   resolveCssChecks,
 } from './css-checks.js';
+import { attributeSelectorsForLynx } from './attribute-selectors.js';
 import { tailwindForLynx } from './tailwind-v4/index.js';
 
 /** A folder of the files a test writes, removed when the tests end. */
@@ -463,10 +464,152 @@ describe('cssChecksForLynx', () => {
     ]);
   });
 
+  it('takes a generated declaration that sets the same value as one the app wrote for no author’s, unless their rules name something in common', async () => {
+    // An unused utility of the app's, a rule in a file @reference reads, and
+    // utilities that set what they set, each with no rule of the app's: in
+    // Tailwind 4's production build, without source maps, every declaration
+    // claims the stylesheet.
+    const referenced = write(
+      'src/referenced-rules.css',
+      '.card .pin {\n  float: left;\n}\n@media print {\n  div.boxed {\n    float: right;\n  }\n}\n.pin:: {\n  clear: left;\n}\n:nth-child(2n + 1) {\n  clear: right;\n}\n:not(.lone) {\n  clear: none;\n}\nhtml[data-theme=dark] {\n  float: none;\n  color: red;\n}\nhtml:root[data-theme=light] {\n  float: inherit;\n  color: blue;\n}\n',
+    );
+    const file = write(
+      'src/utilities.css',
+      '@import "tailwindcss";\n@reference "./referenced-rules.css";\n@utility pin-left {\n  float: left;\n}\n@utility tab-* {\n  clear: both;\n  tab-size: --value(integer);\n}\n:root {\n  text-transform: uppercase;\n}\n@keyframes spin {\n  from {\n    -webkit-line-clamp: 2;\n  }\n}\n',
+    );
+    const dependencies: Plugin = {
+      postcssPlugin: 'dependencies',
+      Once(_root, { result }) {
+        result.messages.push({
+          type: 'dependency',
+          plugin: 'test',
+          file: referenced,
+        });
+      },
+    };
+    /**
+     * The findings for Tailwind's output, as the build runs: lowered, which
+     * drops each of these declarations, with the rule it was in, and then
+     * its attribute selectors rewritten.
+     *
+     * @param css - What Tailwind wrote, minified.
+     * @returns The findings.
+     */
+    const built = (css: string): Promise<CssFinding[]> =>
+      check(css, file, [
+        dependencies,
+        tailwindForLynx({ assumeTailwind: true }),
+        attributeSelectorsForLynx(),
+      ]);
+    /**
+     * A finding of a property, at a line.
+     *
+     * @param line - The line.
+     * @param property - The property.
+     * @param where - The file.
+     * @returns The finding.
+     */
+    const at = (
+      line: number,
+      property = 'float',
+      where = file,
+    ): CssFinding => ({
+      property,
+      reason: 'property',
+      file: where,
+      start: { line, column: 3 },
+    });
+    expect(
+      await built('.float-left{float:left}.float-right{float:right}'),
+    ).toEqual([]);
+    // The utility, as Tailwind writes it with a variant or !important, and
+    // the rules the referenced file wrote.
+    expect(await built('.hover\\:pin-left:hover{float:left}')).toEqual([at(4)]);
+    expect(await built('.pin-left\\!{float:left!important}')).toEqual([at(4)]);
+    expect(
+      await built(
+        '.card .pin{float:left}@media print{._ngtag-div.boxed{float:right}}',
+      ),
+    ).toEqual([
+      at(2, 'float', referenced),
+      {
+        ...at(6, 'float', referenced),
+        start: { line: 6, column: 5 },
+      },
+    ]);
+    // The names in a selector's arguments, as the lowering found them before
+    // the attribute selectors were rewritten (`html[…]` is `page` and a
+    // class after), but not an `:nth-child()`'s, which Lightning CSS writes
+    // another way.
+    expect(await built('.other{clear:none}')).toEqual([]);
+    expect(
+      await built(
+        ':not(.lone){clear:none}:nth-child(odd){clear:right}html[data-theme=dark]{color:red;float:none}html:root[data-theme=light]{color:#00f;float:inherit}',
+      ),
+    ).toEqual([
+      at(16, 'clear', referenced),
+      at(13, 'clear', referenced),
+      at(19, 'float', referenced),
+      at(23, 'float', referenced),
+    ]);
+    // A functional utility's classes are its name and a value, a rule that
+    // names nothing, or that postcss-selector-parser can't read, can match
+    // anything, and a keyframe's selector is a time: each may be the
+    // output's, whatever its rule.
+    expect(await built('.clear-left{clear:left}')).toEqual([
+      at(10, 'clear', referenced),
+    ]);
+    expect(
+      await built(
+        '.clear-both{clear:both}.uppercase{text-transform:uppercase}@keyframes spin{0%{-webkit-line-clamp:2}}',
+      ),
+    ).toEqual([
+      at(7, 'clear'),
+      at(11, 'text-transform'),
+      { ...at(15, '-webkit-line-clamp'), start: { line: 15, column: 5 } },
+    ]);
+  });
+
+  it('takes a utility the app @applies for its author’s under any rule', async () => {
+    const file = write(
+      'src/applied.css',
+      '@import "tailwindcss";\n@utility stick-left {\n  float: left;\n}\n.btn {\n  @apply hover:stick-left;\n}\n',
+    );
+    const dependencies: Plugin = {
+      postcssPlugin: 'dependencies',
+      Once(_root, { result }) {
+        // One that can't be parsed, and one that can't be read, apply nothing.
+        for (const dependency of [
+          write('src/unclosed.css', '.a {'),
+          '/app/src/missing.css',
+        ]) {
+          result.messages.push({
+            type: 'dependency',
+            plugin: 'test',
+            file: dependency,
+          });
+        }
+      },
+    };
+    expect(
+      await check('.btn:hover{float:left}', file, [
+        dependencies,
+        tailwindForLynx({ assumeTailwind: true }),
+      ]),
+    ).toEqual([
+      {
+        property: 'float',
+        reason: 'property',
+        file,
+        start: { line: 3, column: 3 },
+      },
+    ]);
+  });
+
   it('reads a color name as a color only for a property that takes one', async () => {
     const referenced = write(
       'src/names.css',
-      '.unused {\n  counter-increment: aqua;\n  list-style: aqua;\n  list-style-image: url(aqua);\n  accent-color: aqua;\n}\n',
+      '.named {\n  counter-increment: aqua;\n  list-style: aqua;\n  list-style-image: url(aqua);\n  accent-color: aqua;\n}\n',
     );
     const file = write(
       'src/names-used.css',
@@ -486,7 +629,7 @@ describe('cssChecksForLynx', () => {
     // and two files.
     expect(
       await check(
-        '.\\[counter-increment\\:cyan\\]{counter-increment:cyan}.\\[list-style\\:cyan\\]{list-style:cyan}.\\[list-style-image\\:url\\(cyan\\)\\]{list-style-image:url(cyan)}.\\[accent-color\\:cyan\\]{accent-color:cyan}',
+        '.named{counter-increment:cyan;list-style:cyan;list-style-image:url(cyan);accent-color:cyan}',
         file,
         [dependencies],
       ),

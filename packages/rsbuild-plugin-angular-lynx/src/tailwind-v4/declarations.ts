@@ -51,12 +51,13 @@ export type LoweredRule = {
  * Lowers every declaration of one rule. Works on the rule as a whole because
  * the transform properties collapse into one declaration. `channelVariables`
  * are the colors the stylesheet gives a `-rgb` channel variable (see
- * colors.ts). Each declaration it drops, as Lynx would, goes to `onDrop`.
+ * colors.ts). Each declaration it drops, as Lynx would, goes to `onDrop`,
+ * with the rule it was in.
  */
 export const lowerDeclarations = (
   rule: Rule,
   channelVariables: ReadonlySet<string> = new Set(),
-  onDrop: (declaration: Declaration) => void = () => {},
+  onDrop: (declaration: Declaration, rule: Rule) => void = () => {},
 ): LoweredRule => {
   const composed: Declaration[] = [];
   // A copy: the loop inserts and removes declarations as it goes.
@@ -392,16 +393,16 @@ const expandLogical = (declaration: Declaration): void => {
  * `inherit`, or a value with a `var()`, stays; for one it doesn't, such as
  * `float: var(--side)`, the declaration goes whatever its value. Each removed
  * declaration goes to `onDrop`, for `cssChecks` to report the ones the app
- * wrote.
+ * wrote, with the rule, which the declaration no longer names as its parent.
  */
 const dropUnsupportedProperties = (
   rule: Rule,
-  onDrop: (declaration: Declaration) => void,
+  onDrop: (declaration: Declaration, rule: Rule) => void,
 ): void => {
   rule.each((node) => {
     if (node.type === 'decl' && unsupportedInLynx(node.prop, node.value)) {
       node.remove();
-      onDrop(node);
+      onDrop(node, rule);
     }
   });
 };

@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { RsbuildPluginAPI, Rspack } from '@lynx-js/rspeedy';
 import postcss, {
   type AtRule,
+  type Container,
   type Declaration,
   type Document,
   type Input,
@@ -10,6 +11,7 @@ import postcss, {
   type Root,
   type Rule,
 } from 'postcss';
+import selectorParser from 'postcss-selector-parser';
 import valueParser from 'postcss-value-parser';
 import * as ts from 'typescript';
 import { packageOf } from './script-checks.js';
@@ -185,7 +187,192 @@ type WrittenDeclaration = {
   readonly start: Position;
   /** The offset it starts at in the text PostCSS parsed. */
   readonly offset: number;
+  /**
+   * The names its rules' selectors and its `@utility` give what it styles
+   * ({@link namesAround}), or `undefined` when they could be any.
+   */
+  readonly names: ReadonlySet<string> | undefined;
+  /** The static `@utility` it's in, if it is in one ({@link utilityAround}). */
+  readonly utility: string | undefined;
 };
+
+/**
+ * The pseudo-classes and pseudo-elements whose arguments are selectors. Any
+ * other's are something else, such as `:nth-child(2n + 1)`'s, which
+ * postcss-selector-parser reads as the tags `2n` and `1`, and Lightning CSS
+ * writes as `odd`.
+ */
+const SELECTOR_PSEUDOS =
+  /^:{1,2}(?:is|where|not|has|matches|-webkit-any|-moz-any|host|host-context|slotted)$/i;
+
+/**
+ * The classes, ids and tags a selector names, anywhere in it that holds a
+ * selector, such as inside a `:not()`.
+ *
+ * @param selector - The selector, or a list of them.
+ * @returns The names, tags in lower case, or `undefined` when
+ *   postcss-selector-parser can't parse it.
+ */
+const selectorNames = (selector: string): string[] | undefined => {
+  const names: string[] = [];
+  const collect = (
+    container: selectorParser.Container<string | undefined>,
+  ): void => {
+    container.each((node) => {
+      if (node.type === 'class' || node.type === 'id') names.push(node.value);
+      if (node.type === 'tag') names.push(node.value.toLowerCase());
+      if (node.type === 'pseudo' && !SELECTOR_PSEUDOS.test(node.value)) {
+        return;
+      }
+      if (selectorParser.isContainer(node)) collect(node);
+    });
+  };
+  try {
+    selectorParser(collect).processSync(selector);
+  } catch {
+    return undefined;
+  }
+  return names;
+};
+
+/**
+ * The names a selector gives what it styles.
+ *
+ * @param selector - The selector.
+ * @returns Its names ({@link selectorNames}), or `undefined` when they could
+ *   be any: it names nothing, or can't be parsed.
+ */
+const namesOf = (selector: string): ReadonlySet<string> | undefined => {
+  const found = selectorNames(selector);
+  return found?.length ? new Set(found) : undefined;
+};
+
+/**
+ * The static `@utility` a declaration is in: Tailwind 4 writes its
+ * declarations under the utility's class, and also under any rule that
+ * `@apply`s it.
+ *
+ * @param parent - The declaration's parent.
+ * @returns The utility's name, or `undefined` outside one or in a functional
+ *   one (`tab-*`).
+ */
+const utilityAround = (
+  parent: Container | Document | undefined,
+): string | undefined => {
+  for (let node = parent; node; node = node.parent as typeof parent) {
+    if (
+      node.type === 'atrule' &&
+      (node as AtRule).name.toLowerCase() === 'utility'
+    ) {
+      const name = (node as AtRule).params.trim();
+      return name.includes('*') ? undefined : name;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * The utilities stylesheets `@apply`, which Tailwind 4 writes under the
+ * class of the rule that applies them, so their declarations may be any
+ * rule's.
+ *
+ * @param texts - The stylesheets' text.
+ * @returns Each name an `@apply` names, also without its variants and
+ *   `!important` ({@link asWritten}).
+ */
+const utilitiesApplied = (
+  texts: readonly (string | undefined)[],
+): ReadonlySet<string> => {
+  const applied = new Set<string>();
+  for (const text of texts) {
+    let root: Root;
+    try {
+      root = postcss.parse(text ?? '');
+    } catch {
+      continue;
+    }
+    root.walkAtRules(/^apply$/i, ({ params }) => {
+      for (const name of asWritten(new Set(params.trim().split(/\s+/)))!) {
+        applied.add(name);
+      }
+    });
+  }
+  return applied;
+};
+
+/**
+ * The names the rules around a declaration give what it styles: their
+ * selectors' classes, ids and tags ({@link selectorNames}), and a static
+ * `@utility`'s name, the class Tailwind 4 writes its declarations under.
+ * Lightning CSS rewrites a selector's spaces and merges rules, but keeps
+ * their names, so a declaration it wrote is the author's only if both name
+ * something in common: a utility Tailwind generated (`.float-left`) isn't
+ * one the app wrote that sets the same (`@utility pin-left { float: left }`,
+ * or a rule in a file `@reference` reads), when the app's never reached the
+ * output.
+ *
+ * @param parent - The declaration's parent.
+ * @returns The names, or `undefined` when they could be any: no rule around
+ *   it names anything (`:root`, `*`), a selector can't be parsed, a
+ *   functional `@utility` (`tab-*`), whose classes are its name and a value,
+ *   or a keyframe, whose selector is a time.
+ */
+const namesAround = (
+  parent: Container | Document | undefined,
+): ReadonlySet<string> | undefined => {
+  const names = new Set<string>();
+  for (let node = parent; node; node = node.parent as typeof parent) {
+    if (node.type === 'rule') {
+      const found = selectorNames((node as Rule).selector);
+      if (!found) return undefined;
+      for (const name of found) names.add(name);
+    } else if (node.type === 'atrule') {
+      const { name, params } = node as AtRule;
+      if (/keyframes$/i.test(name)) return undefined;
+      if (name.toLowerCase() === 'utility') {
+        if (params.includes('*')) return undefined;
+        names.add(params.trim());
+      }
+    }
+  }
+  return names.size > 0 ? names : undefined;
+};
+
+/**
+ * The names a written declaration's own may match in the output: each name,
+ * a tag the build wrote as a class (`._ngtag-div`, see type-selectors.ts) as
+ * the tag, and a utility's class with variants (`hover:pin-left`) or
+ * `!important` (`pin-left!`) as each of its parts, so the `@utility` it's of
+ * matches it.
+ *
+ * @param names - The names around a declaration in the output.
+ * @returns The names to match, or `undefined` for any.
+ */
+const asWritten = (
+  names: ReadonlySet<string> | undefined,
+): ReadonlySet<string> | undefined =>
+  names &&
+  new Set(
+    [...names].flatMap((name) => [
+      name,
+      name.replace(/^_ngtag-/, ''),
+      ...name.split(':').map((part) => part.replace(/^!+|!+$/g, '')),
+    ]),
+  );
+
+/**
+ * Whether two declarations' rules could be the same one: they name something
+ * in common, or either's names could be any.
+ *
+ * @param written - The names around the declaration written.
+ * @param output - The names it may match in the output ({@link asWritten}).
+ * @returns Whether they could.
+ */
+const sameRule = (
+  written: ReadonlySet<string> | undefined,
+  output: ReadonlySet<string> | undefined,
+): boolean =>
+  !written || !output || [...written].some((name) => output.has(name));
 
 /**
  * Whether a declaration sets what a finding is about: its property, with its
@@ -218,7 +405,7 @@ const declarationsIn = (text: string): WrittenDeclaration[] | undefined => {
     return undefined;
   }
   const declarations: WrittenDeclaration[] = [];
-  root.walkDecls(({ prop, value, source }) => {
+  root.walkDecls(({ prop, value, source, parent }) => {
     // PostCSS gives each declaration it parses the place it starts at.
     const { line, column, offset } = source!.start!;
     declarations.push({
@@ -226,6 +413,8 @@ const declarationsIn = (text: string): WrittenDeclaration[] | undefined => {
       value: value.trim().toLowerCase(),
       start: { line, column },
       offset,
+      names: namesAround(parent),
+      utility: utilityAround(parent),
     });
   });
   return declarations;
@@ -414,6 +603,8 @@ type StylesheetContext = {
    * also sets isn't the app's.
    */
   readonly placed: Set<string>;
+  /** The utilities the {@link written} files `@apply` ({@link utilitiesApplied}). */
+  readonly applied: () => ReadonlySet<string>;
 };
 
 /**
@@ -424,12 +615,15 @@ type StylesheetContext = {
  * one, and which the Tailwind 4 lowering drops anyway.
  *
  * @param declaration - The declaration.
+ * @param selector - For one the Tailwind 4 lowering dropped, the selector of
+ *   the rule it was in.
  * @param finding - What it sets, to look for it by.
  * @param context - The stylesheet's.
  * @returns The file and, when known, the place in it.
  */
 const whereWritten = (
   declaration: Declaration,
+  selector: string | undefined,
   finding: Pick<CssFinding, 'property' | 'value'>,
   {
     stylesheet,
@@ -438,6 +632,7 @@ const whereWritten = (
     linesOf,
     written,
     placed,
+    applied,
   }: StylesheetContext,
 ): { file: string; start?: Position } | undefined => {
   const input = declaration.source?.input;
@@ -490,15 +685,24 @@ const whereWritten = (
   // what it compiled with Lightning CSS and parses that again, so every
   // declaration, its utilities' included, claims the stylesheet, a
   // component's as much as a global one. It's the app's only if a file the
-  // stylesheet was made from declares it, with the same value, at a place no
-  // other declaration was placed at: a utility that sets the property to
-  // another value isn't the author's.
+  // stylesheet was made from declares it, with the same value, in a rule
+  // that names something the output's does, at a place no other declaration
+  // was placed at: a utility that sets the property to another value, or
+  // sets the same value under a class of its own, isn't the author's. A
+  // utility the app wrote and `@apply`s may be under any rule's class.
   const value = comparable(declaration.value, declaration.prop);
+  const names = asWritten(
+    selector === undefined
+      ? namesAround(declaration.parent)
+      : namesOf(selector),
+  );
   for (const candidate of written) {
     const declared = declarationsOf(candidate).find(
       (other) =>
         declares(other, finding) &&
         comparable(other.value, other.property) === value &&
+        (sameRule(other.names, names) ||
+          (other.utility !== undefined && applied().has(other.utility))) &&
         !placed.has(`${candidate}:${other.start.line}:${other.start.column}`),
     );
     if (declared) {
@@ -517,11 +721,14 @@ const whereWritten = (
  * @param declaration - A declaration of the stylesheet, or one the Tailwind 4
  *   lowering dropped from it.
  * @param context - The stylesheet's.
+ * @param selector - For one the lowering dropped, the selector of the rule
+ *   it was in.
  * @returns The finding, or `undefined`.
  */
 const findingFor = (
   declaration: Declaration,
   context: StylesheetContext,
+  selector?: string,
 ): CssFinding | undefined => {
   const reason = unsupportedInLynx(declaration.prop, declaration.value);
   const property = declaration.prop.toLowerCase();
@@ -543,7 +750,7 @@ const findingFor = (
       ? { value: declaration.value.trim().toLowerCase() }
       : {}),
   };
-  const where = whereWritten(declaration, what, context);
+  const where = whereWritten(declaration, selector, what, context);
   return where && { ...what, ...where };
 };
 
@@ -570,6 +777,18 @@ export const cssChecksForLynx = (collector: CssFindingCollector): Plugin => ({
     const textOf = memoize((file: string) =>
       read(file)?.replace(/^\uFEFF/, ''),
     );
+    const written = [
+      stylesheet,
+      ...result.messages.flatMap((message) =>
+        message.type === 'dependency' &&
+        typeof message['file'] === 'string' &&
+        /\.css$/i.test(message['file']) &&
+        !TAILWIND_STYLESHEET.test(message['file'])
+          ? [message['file']]
+          : [],
+      ),
+    ];
+    let applied: ReadonlySet<string> | undefined;
     const context: StylesheetContext = {
       stylesheet,
       textOf,
@@ -578,27 +797,20 @@ export const cssChecksForLynx = (collector: CssFindingCollector): Plugin => ({
       ),
       linesOf: memoize((input: Input) => input.css.split('\n')),
       placed: new Set(),
-      written: [
-        stylesheet,
-        ...result.messages.flatMap((message) =>
-          message.type === 'dependency' &&
-          typeof message['file'] === 'string' &&
-          /\.css$/i.test(message['file']) &&
-          !TAILWIND_STYLESHEET.test(message['file'])
-            ? [message['file']]
-            : [],
-        ),
-      ],
+      written,
+      // Read only when a utility's declaration is a candidate, and once.
+      applied: () => (applied ??= utilitiesApplied(written.map(textOf))),
     };
     const findings: CssFinding[] = [];
-    const check = (declaration: Declaration): void => {
-      const finding = findingFor(declaration, context);
+    const check = (declaration: Declaration, selector?: string): void => {
+      const finding = findingFor(declaration, context, selector);
       if (finding) findings.push(finding);
     };
-    root.walkDecls(check);
+    root.walkDecls((declaration) => check(declaration));
     for (const message of result.messages) {
       if (message.type === DROPPED_DECLARATION) {
-        check((message as DroppedDeclarationMessage).node);
+        const { node, selector } = message as DroppedDeclarationMessage;
+        check(node, selector);
       }
     }
     collector.record(stylesheet, findings);

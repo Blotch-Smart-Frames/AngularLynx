@@ -428,7 +428,7 @@
           },
           "required": ["reason"],
           "additionalProperties": false,
-          "description": "Why the app counts the person's steps with LynxMotion.steps() and stepsBetween(): iOS shows it when it asks for Motion & Fitness (NSMotionUsageDescription), and Android declares ACTIVITY_RECOGNITION, which Android 10 and later ask for with their own message. Needs \\\"motion\\\": true. Without it, the app has no step counter code; the other sensors need no permission. On Android, stepsBetween() also needs permissions.stepHistory. Or { \"reason\": ..., \"required\": true }, which makes Google Play offer the app only to devices with a step counter. Without it, Google Play offers the app to every device, those without the hardware too."
+          "description": "Why the app counts the person's steps with LynxMotion.steps() and stepsBetween(): iOS shows it when it asks for Motion & Fitness (NSMotionUsageDescription), and Android declares ACTIVITY_RECOGNITION, which Android 10 and later ask for with their own message. Needs \"motion\": true. Without it, the app has no step counter code; the other sensors need no permission. On Android, stepsBetween() also needs permissions.stepHistory. Or { \"reason\": ..., \"required\": true }, which makes Google Play offer the app only to devices with a step counter. Without it, Google Play offers the app to every device, those without the hardware too."
         },
         "stepHistory": {
           "type": "string",

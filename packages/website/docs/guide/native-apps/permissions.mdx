@@ -30,9 +30,24 @@ Android shows its own message, not your reason. The build declares the matching 
 
 - **Some are asked for at runtime,** the first time the app needs them: the camera, the microphone, the location, the contacts, the calendar, Bluetooth and step counting.
 - **Some are granted at install,** such as NFC and biometrics.
-- **Hardware is declared not required.** Google Play still offers the app to phones without it, such as a tablet without a camera. There, the API reports that it can't.
+- **Hardware is declared not required.** Google Play still offers the app to phones without it, such as a tablet without a camera. There, the API reports that it can't. To change that, see [Require the hardware](#require-the-hardware).
 
 The biometrics reason is the exception. It's also the prompt's default text, on both platforms.
+
+## Require the hardware
+
+Google Play offers the app to devices without the hardware a permission needs. An app that's no use without it, such as one that only reads a Bluetooth heart-rate strap, gives that permission as an object with `required`:
+
+```json title="angular.json"
+"permissions": {
+  "bluetooth": { "reason": "Reads your heart rate from the strap", "required": true }
+}
+```
+
+- **All the hardware the permission needs is required.** For `bluetooth`, that's Bluetooth LE, the classic Bluetooth radio and location hardware, since its permissions for older Android imply all three. Google Play then offers the app only to devices that have it.
+- **Only `camera`, `microphone`, `location`, `bluetooth`, `nfc` and `motion` take `required`.** The build rejects it on any other key, and a `required` that isn't `true` or `false`.
+- **Hardware two permissions share is required when either requires it,** such as the location hardware of `bluetooth` and `location`.
+- **iOS reads only the reason.**
 
 ## Every key
 
@@ -75,7 +90,7 @@ Without its key, a feature's native code is left out of the app. See [Without th
 - **`stepHistory`:** needs `motion` too, and does nothing on iOS, which reads its history with `motion`. On Android, Health Connect asks for `READ_STEPS` with its own screen. That screen links to one of the app's that shows the reason, so put your privacy policy's address in it. The key also adds Health Connect's client library. Google Play reviews an app that declares `READ_STEPS`: fill in the Health Connect declaration in Play Console (App content). See [`stepsBetween()`](/api/angular-lynx/hardware/motion#stepsbetween).
 
 :::details What each key writes
-The camera, microphone, location, Bluetooth LE, NFC and step counter hardware are also declared with `android:required="false"`.
+The camera, microphone, location, Bluetooth (Bluetooth LE, the classic radio and location), NFC and step counter hardware are also declared with `android:required="false"`, or `"true"` for a permission set [`required`](#require-the-hardware).
 
 | Key                 | iOS (Info.plist)                                                            | Android (manifest)                                                                                                 |
 | ------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |

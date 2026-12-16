@@ -211,7 +211,7 @@ describe('permissionEntries', () => {
     );
   });
 
-  it('declares Bluetooth with the permissions each Android version asks for, and its radio as optional', () => {
+  it('declares Bluetooth with the permissions each Android version asks for, and the hardware they imply as optional', () => {
     expect(permissionEntries(app({ permissions: { bluetooth: 'x' } }))).toBe(
       [
         '<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />',
@@ -220,6 +220,8 @@ describe('permissionEntries', () => {
         '<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" tools:targetApi="s" />',
         '<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />',
         '<uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />',
+        '<uses-feature android:name="android.hardware.bluetooth" android:required="false" />',
+        '<uses-feature android:name="android.hardware.location" android:required="false" />',
       ].join('\n'),
     );
   });
@@ -234,6 +236,7 @@ describe('permissionEntries', () => {
         '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
       );
       expect(entries.match(/ACCESS_FINE_LOCATION/g)).toHaveLength(1);
+      expect(entries.match(/"android\.hardware\.location"/g)).toHaveLength(1);
     }
   });
 });

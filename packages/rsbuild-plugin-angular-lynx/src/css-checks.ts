@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { RsbuildPluginAPI, Rspack } from '@lynx-js/rspeedy';
 import postcss, {
   type AtRule,
+  type Container,
   type Declaration,
   type Document,
   type Input,
@@ -10,6 +11,7 @@ import postcss, {
   type Root,
   type Rule,
 } from 'postcss';
+import selectorParser from 'postcss-selector-parser';
 import valueParser from 'postcss-value-parser';
 import * as ts from 'typescript';
 import { packageOf } from './script-checks.js';
@@ -185,7 +187,109 @@ type WrittenDeclaration = {
   readonly start: Position;
   /** The offset it starts at in the text PostCSS parsed. */
   readonly offset: number;
+  /**
+   * The names its rules' selectors and its `@utility` give what it styles
+   * ({@link namesAround}), or `undefined` when they could be any.
+   */
+  readonly names: ReadonlySet<string> | undefined;
 };
+
+/**
+ * The classes, ids and tags a selector names, anywhere in it, such as inside
+ * a `:not()`.
+ *
+ * @param selector - The selector, or a list of them.
+ * @returns The names, tags in lower case, or `undefined` when
+ *   postcss-selector-parser can't parse it.
+ */
+const selectorNames = (selector: string): string[] | undefined => {
+  const names: string[] = [];
+  try {
+    selectorParser((selectors) => {
+      selectors.walk((node) => {
+        if (node.type === 'class' || node.type === 'id') names.push(node.value);
+        if (node.type === 'tag') names.push(node.value.toLowerCase());
+      });
+    }).processSync(selector);
+  } catch {
+    return undefined;
+  }
+  return names;
+};
+
+/**
+ * The names the rules around a declaration give what it styles: their
+ * selectors' classes, ids and tags ({@link selectorNames}), and a static
+ * `@utility`'s name, the class Tailwind 4 writes its declarations under.
+ * Lightning CSS rewrites a selector's spaces and merges rules, but keeps
+ * their names, so a declaration it wrote is the author's only if both name
+ * something in common: a utility Tailwind generated (`.float-left`) isn't
+ * one the app wrote that sets the same (`@utility pin-left { float: left }`,
+ * or a rule in a file `@reference` reads), when the app's never reached the
+ * output.
+ *
+ * @param parent - The declaration's parent.
+ * @returns The names, or `undefined` when they could be any: no rule around
+ *   it names anything (`:root`, `*`), a selector can't be parsed, a
+ *   functional `@utility` (`tab-*`), whose classes are its name and a value,
+ *   or a keyframe, whose selector is a time.
+ */
+const namesAround = (
+  parent: Container | Document | undefined,
+): ReadonlySet<string> | undefined => {
+  const names = new Set<string>();
+  for (let node = parent; node; node = node.parent as typeof parent) {
+    if (node.type === 'rule') {
+      const found = selectorNames((node as Rule).selector);
+      if (!found) return undefined;
+      for (const name of found) names.add(name);
+    } else if (node.type === 'atrule') {
+      const { name, params } = node as AtRule;
+      if (/keyframes$/i.test(name)) return undefined;
+      if (name.toLowerCase() === 'utility') {
+        if (params.includes('*')) return undefined;
+        names.add(params.trim());
+      }
+    }
+  }
+  return names.size > 0 ? names : undefined;
+};
+
+/**
+ * The names a written declaration's own may match in the output: each name,
+ * a tag the build wrote as a class (`._ngtag-div`, see type-selectors.ts) as
+ * the tag, and a utility's class with variants (`hover:pin-left`) or
+ * `!important` (`pin-left!`) as each of its parts, so the `@utility` it's of
+ * matches it.
+ *
+ * @param names - The names around a declaration in the output.
+ * @returns The names to match, or `undefined` for any.
+ */
+const asWritten = (
+  names: ReadonlySet<string> | undefined,
+): ReadonlySet<string> | undefined =>
+  names &&
+  new Set(
+    [...names].flatMap((name) => [
+      name,
+      name.replace(/^_ngtag-/, ''),
+      ...name.split(':').map((part) => part.replace(/^!+|!+$/g, '')),
+    ]),
+  );
+
+/**
+ * Whether two declarations' rules could be the same one: they name something
+ * in common, or either's names could be any.
+ *
+ * @param written - The names around the declaration written.
+ * @param output - The names it may match in the output ({@link asWritten}).
+ * @returns Whether they could.
+ */
+const sameRule = (
+  written: ReadonlySet<string> | undefined,
+  output: ReadonlySet<string> | undefined,
+): boolean =>
+  !written || !output || [...written].some((name) => output.has(name));
 
 /**
  * Whether a declaration sets what a finding is about: its property, with its
@@ -218,7 +322,7 @@ const declarationsIn = (text: string): WrittenDeclaration[] | undefined => {
     return undefined;
   }
   const declarations: WrittenDeclaration[] = [];
-  root.walkDecls(({ prop, value, source }) => {
+  root.walkDecls(({ prop, value, source, parent }) => {
     // PostCSS gives each declaration it parses the place it starts at.
     const { line, column, offset } = source!.start!;
     declarations.push({
@@ -226,6 +330,7 @@ const declarationsIn = (text: string): WrittenDeclaration[] | undefined => {
       value: value.trim().toLowerCase(),
       start: { line, column },
       offset,
+      names: namesAround(parent),
     });
   });
   return declarations;
@@ -424,12 +529,14 @@ type StylesheetContext = {
  * one, and which the Tailwind 4 lowering drops anyway.
  *
  * @param declaration - The declaration.
+ * @param parent - The rule it is, or was, in.
  * @param finding - What it sets, to look for it by.
  * @param context - The stylesheet's.
  * @returns The file and, when known, the place in it.
  */
 const whereWritten = (
   declaration: Declaration,
+  parent: Container | undefined,
   finding: Pick<CssFinding, 'property' | 'value'>,
   {
     stylesheet,
@@ -490,15 +597,18 @@ const whereWritten = (
   // what it compiled with Lightning CSS and parses that again, so every
   // declaration, its utilities' included, claims the stylesheet, a
   // component's as much as a global one. It's the app's only if a file the
-  // stylesheet was made from declares it, with the same value, at a place no
-  // other declaration was placed at: a utility that sets the property to
-  // another value isn't the author's.
+  // stylesheet was made from declares it, with the same value, in a rule
+  // that names something the output's does, at a place no other declaration
+  // was placed at: a utility that sets the property to another value, or
+  // sets the same value under a class of its own, isn't the author's.
   const value = comparable(declaration.value, declaration.prop);
+  const names = asWritten(namesAround(parent));
   for (const candidate of written) {
     const declared = declarationsOf(candidate).find(
       (other) =>
         declares(other, finding) &&
         comparable(other.value, other.property) === value &&
+        sameRule(other.names, names) &&
         !placed.has(`${candidate}:${other.start.line}:${other.start.column}`),
     );
     if (declared) {
@@ -517,16 +627,18 @@ const whereWritten = (
  * @param declaration - A declaration of the stylesheet, or one the Tailwind 4
  *   lowering dropped from it.
  * @param context - The stylesheet's.
+ * @param parent - The rule it is in, or the one it was dropped from.
  * @returns The finding, or `undefined`.
  */
 const findingFor = (
   declaration: Declaration,
   context: StylesheetContext,
+  parent: Container | undefined = declaration.parent,
 ): CssFinding | undefined => {
   const reason = unsupportedInLynx(declaration.prop, declaration.value);
   const property = declaration.prop.toLowerCase();
   if (!reason || PROPERTIES_THE_RUNTIME_APPLIES.has(property)) return undefined;
-  let node = declaration.parent as AtRule | Rule | Root | Document | undefined;
+  let node = parent as AtRule | Rule | Root | Document | undefined;
   for (
     ;
     node;
@@ -543,7 +655,7 @@ const findingFor = (
       ? { value: declaration.value.trim().toLowerCase() }
       : {}),
   };
-  const where = whereWritten(declaration, what, context);
+  const where = whereWritten(declaration, parent, what, context);
   return where && { ...what, ...where };
 };
 
@@ -591,14 +703,15 @@ export const cssChecksForLynx = (collector: CssFindingCollector): Plugin => ({
       ],
     };
     const findings: CssFinding[] = [];
-    const check = (declaration: Declaration): void => {
-      const finding = findingFor(declaration, context);
+    const check = (declaration: Declaration, parent?: Container): void => {
+      const finding = findingFor(declaration, context, parent);
       if (finding) findings.push(finding);
     };
-    root.walkDecls(check);
+    root.walkDecls((declaration) => check(declaration));
     for (const message of result.messages) {
       if (message.type === DROPPED_DECLARATION) {
-        check((message as DroppedDeclarationMessage).node);
+        const { node, rule } = message as DroppedDeclarationMessage;
+        check(node, rule);
       }
     }
     collector.record(stylesheet, findings);

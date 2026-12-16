@@ -58,11 +58,12 @@ export const tailwindForLynx: PluginCreator<TailwindForLynxOptions> = ({
     lowerForLynx(
       root,
       (selector) => rule({ selector }),
-      (node) => {
+      (node, parent) => {
         const message: DroppedDeclarationMessage = {
           type: DROPPED_DECLARATION,
           plugin: 'angular-lynx-tailwind',
           node,
+          rule: parent,
         };
         result.messages.push(message);
       },
@@ -90,17 +91,23 @@ export type DroppedDeclarationMessage = {
   readonly type: typeof DROPPED_DECLARATION;
   readonly plugin: 'angular-lynx-tailwind';
   readonly node: Declaration;
+  /**
+   * The rule it was in. Removing the declaration took away its parent, and
+   * `cssChecks` reads the rule's selector to tell a utility Tailwind
+   * generated from a rule the app wrote.
+   */
+  readonly rule: Rule;
 };
 
 /**
  * Lowers a stylesheet Tailwind 4 compiled. `createRule` makes the rule that
  * holds the variables' starting values, and `onDrop` hears of each
- * declaration dropped because Lynx doesn't take it.
+ * declaration dropped because Lynx doesn't take it, with the rule it was in.
  */
 export const lowerForLynx = (
   root: Root,
   createRule: (selector: string) => Rule,
-  onDrop: (declaration: Declaration) => void,
+  onDrop: (declaration: Declaration, rule: Rule) => void,
 ): void => {
   flattenNesting(root);
   unwrapLayers(root);

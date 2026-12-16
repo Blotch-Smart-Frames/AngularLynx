@@ -96,7 +96,7 @@ The times below run from the finger lifting to the first frame that can show the
 - **Updating rows takes the same time in both.** One row of 1,000 takes about 50 ms, and every 10th row 75 ms. Every row takes 185 to 200 ms.
 - **A busy handler holds up AngularLynx's animations.** A handler that spends 50 ms busy kept a sliding box still for 6 frames. AngularLynx runs every handler on the main thread, beside Lynx's animations (see [Threads](/guide/concepts/threads#event-handlers)).
 - **ReactLynx's default handler doesn't hold them up:** its box kept moving. With main-thread handlers, ReactLynx's box stood still for 5 frames.
-- **[XCTest](/guide/glossary#xctest)'s first tap reaches both apps' Pokédex at the same time,** about 1.07 s after launch for AngularLynx and 1.06 s for ReactLynx. Both have its change ready within two frames.
+- **[XCTest](/guide/glossary#xctest)'s first tap changes both apps' Pokédex at the same time,** a median of about 1.07 s after launch in AngularLynx and 1.06 s in ReactLynx. Both have its change ready within two frames of the tap.
 - **On 15 December, XCTest tapped AngularLynx about 450 ms later.** The app wasn't slower: XCTest waited for the iPhone's home indicator, which spent half a second changing color after AngularLynx's dark launch screen (see "How a tap is timed" below).
 
 ### Download size
@@ -167,7 +167,7 @@ ReactLynx builds the tap, update and busy screens twice. One build uses its defa
 - **A tap's time** runs from the finger lifting, as the app receives it, to the first frame that can show the change.
 - **The busy screen** also counts the frames its box stood still in the half second after the touch.
 - **The first tap is a late one.** XCTest taps an app only once it sees it in front and settled, about 1 s after launch. So it measures how fast the first tap after launch is answered, not how soon an app starts answering.
-- **The tapper taps at the app's own coordinates.** Tapped at the screen's, XCTest also waits for the home screen to settle. When an app's first screen is lighter or darker than its launch screen, the home indicator at the bottom of the screen changes color over half a second, and XCTest waits for that too. iOS keeps each app's launch screen even after it's reinstalled, so on the dark-mode iPhone the wait fell on AngularLynx and not on ReactLynx. Both Lynx apps now launch on a white screen in dark mode too, since their Pokédex is always light.
+- **The first tap is tapped at the app's own coordinates.** The other screens are tapped at the screen's, from 3 to 5 s after launch, once everything on the screen has settled. Tapped at the screen's, XCTest also waits for the home screen to settle. When an app's first screen is lighter or darker than its launch screen, the home indicator at the bottom of the screen changes color over half a second, and XCTest waits for that too. iOS keeps each app's launch screen even after it's reinstalled, so on the dark-mode iPhone the wait fell on AngularLynx and not on ReactLynx. Both Lynx apps now launch on a white screen in dark mode too, since their Pokédex is always light.
 - **Each number is a median, with its p90,** of the taps an app answered. Each cell says how many taps that was, and how many the app never answered.
 - **The apps alternate launch by launch** (A B, B A…), 10 launches each per screen.
 - **The tap, update and busy screens get 12 taps a launch,** and every tap is in the CSVs.

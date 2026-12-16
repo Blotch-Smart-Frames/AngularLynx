@@ -1,3 +1,5 @@
+import { PERMISSION_MAP } from './permissions.ts';
+
 /**
  * The app identity and native settings a project declares in angular.json, as
  * options of the `@blotch/angular-lynx-build:application` builder.
@@ -485,13 +487,26 @@ export type Permission =
   | 'stepHistory';
 
 /**
- * {@link NativeAppOptions.permissions}: each permission's reason, and
- * `preciseLocation`'s reasons for asking iOS for the precise location once
- * (`LynxGeolocation.requestPermission({ precise })`). That's one reason, or
- * one for each purpose the app asks for it, by a key of the app's choosing,
- * since iOS shows the reason for the moment the app asks.
+ * A permission's reason, or its reason with `required`. Google Play offers
+ * an app to devices without the hardware its permissions need, such as a
+ * tablet without a camera, unless the permission is `required`: then Play
+ * hides the app from them. Only the permissions that need hardware take it.
  */
-export type PermissionOptions = Partial<Record<Permission, string>> & {
+export type PermissionOption =
+  | string
+  | { readonly reason: string; readonly required?: boolean };
+
+/**
+ * {@link NativeAppOptions.permissions}: each permission's reason (see
+ * {@link PermissionOption}), and `preciseLocation`'s reasons for asking iOS
+ * for the precise location once (`LynxGeolocation.requestPermission({
+ * precise })`). That's one reason, or one for each purpose the app asks for
+ * it, by a key of the app's choosing, since iOS shows the reason for the
+ * moment the app asks.
+ */
+export type PermissionOptions = Partial<
+  Record<Permission, PermissionOption>
+> & {
   readonly preciseLocation?: string | Readonly<Record<string, string>>;
 };
 
@@ -813,6 +828,11 @@ export type ResolvedApp = {
   readonly textScaling: ResolvedTextScaling;
   readonly permissions: Partial<Record<Permission, string>>;
   /**
+   * The permissions set `required: true`, whose hardware Google Play
+   * requires of a device before it offers the app.
+   */
+  readonly requiredHardware: readonly Permission[];
+  /**
    * `permissions.preciseLocation`'s reasons by their purpose key (its one
    * reason under {@link DEFAULT_PRECISE_LOCATION_PURPOSE}), which iOS's
    * `NSLocationTemporaryUsageDescriptionDictionary` holds, or undefined
@@ -971,6 +991,11 @@ const PERMISSIONS: readonly Permission[] = [
   'stepHistory',
 ];
 
+/** The permissions that need hardware, which `required` applies to. */
+const HARDWARE_PERMISSIONS = PERMISSIONS.filter(
+  (permission) => PERMISSION_MAP[permission].androidFeatures,
+);
+
 /** A `nativePlugins` entry, for messages. */
 const PLUGIN_EXAMPLE =
   '{ "path": "native/greeter", "ios": { "modules": { "Greeter": "GreeterModule" } } }';
@@ -1023,19 +1048,41 @@ export const resolveAppOptions = (
     );
   }
 
-  const { preciseLocation: rawPreciseLocation, ...permissions } =
+  const { preciseLocation: rawPreciseLocation, ...rawPermissions } =
     options.permissions ?? {};
-  for (const [permission, reason] of Object.entries(permissions)) {
-    if (!PERMISSIONS.includes(permission as Permission)) {
+  const permissions: Partial<Record<Permission, string>> = {};
+  const requiredHardware: Permission[] = [];
+  for (const [name, option] of Object.entries(rawPermissions)) {
+    if (!PERMISSIONS.includes(name as Permission)) {
       throw new NativeConfigError(
-        `Unknown permission "${permission}". Supported: ${[...PERMISSIONS, 'preciseLocation'].join(', ')}.`,
+        `Unknown permission "${name}". Supported: ${[...PERMISSIONS, 'preciseLocation'].join(', ')}.`,
       );
     }
+    const permission = name as Permission;
+    const { reason, required } =
+      option !== null && typeof option === 'object'
+        ? option
+        : { reason: option, required: false };
     if (typeof reason !== 'string' || !reason.trim()) {
       throw new NativeConfigError(
         `permissions.${permission} needs the reason shown to the user, e.g. "Scan receipts".`,
       );
     }
+    // Checked as the switches are: the manifest would require the hardware
+    // for any truthy value, so a string such as "false" would quietly hide
+    // the app from devices without it.
+    if (required !== undefined && typeof required !== 'boolean') {
+      throw new NativeConfigError(
+        `permissions.${permission}.required ${JSON.stringify(required)} is not valid. Use true to offer the app on Google Play only to devices with the hardware it needs, or false.`,
+      );
+    }
+    if (required && !PERMISSION_MAP[permission].androidFeatures) {
+      throw new NativeConfigError(
+        `permissions.${permission} can't be required: it needs no hardware for Google Play to look for. Only ${HARDWARE_PERMISSIONS.join(', ')} take "required".`,
+      );
+    }
+    permissions[permission] = reason;
+    if (required) requiredHardware.push(permission);
   }
 
   // Checked here because the generators keep the module, or the Info.plist
@@ -1334,6 +1381,7 @@ export const resolveAppOptions = (
     edgeToEdge: options.edgeToEdge ?? true,
     textScaling,
     permissions,
+    requiredHardware,
     preciseLocation,
     filePicker,
     fileSharing,

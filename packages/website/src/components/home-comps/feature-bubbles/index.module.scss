@@ -59,7 +59,9 @@
     border-radius: 999px;
     background: var(--home-bubble-bg);
     color: var(--home-bubble-color);
-    font-size: clamp(1.25rem, 1rem + 1.5vw, 2rem);
+    // Small enough that some fifty bubbles fit in about a dozen rows on a
+    // desktop: at 2rem the cloud ran past a screen and a half.
+    font-size: clamp(1.125rem, 0.875rem + 1vw, 1.5rem);
     font-weight: 500;
     letter-spacing: -0.015em;
     line-height: 1;
@@ -110,12 +112,12 @@
 
   &.in .bubble {
     animation: pop 520ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
-    animation-delay: calc(var(--i) * 45ms + var(--jitter));
+    animation-delay: calc(var(--i) * var(--stagger) + var(--jitter));
   }
 
   &.in .label {
     animation: rise 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
-    animation-delay: calc(var(--i) * 45ms + var(--jitter) + 60ms);
+    animation-delay: calc(var(--i) * var(--stagger) + var(--jitter) + 60ms);
   }
 }
 

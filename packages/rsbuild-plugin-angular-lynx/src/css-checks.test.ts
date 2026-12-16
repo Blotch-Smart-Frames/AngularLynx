@@ -16,6 +16,7 @@ import {
   locateFindings,
   resolveCssChecks,
 } from './css-checks.js';
+import { attributeSelectorsForLynx } from './attribute-selectors.js';
 import { tailwindForLynx } from './tailwind-v4/index.js';
 
 /** A folder of the files a test writes, removed when the tests end. */
@@ -470,7 +471,7 @@ describe('cssChecksForLynx', () => {
     // claims the stylesheet.
     const referenced = write(
       'src/referenced-rules.css',
-      '.card .pin {\n  float: left;\n}\n@media print {\n  div.boxed {\n    float: right;\n  }\n}\n.pin:: {\n  clear: left;\n}\n',
+      '.card .pin {\n  float: left;\n}\n@media print {\n  div.boxed {\n    float: right;\n  }\n}\n.pin:: {\n  clear: left;\n}\n:nth-child(2n + 1) {\n  clear: right;\n}\n:not(.lone) {\n  clear: none;\n}\nhtml[data-theme=dark] {\n  float: none;\n  color: red;\n}\n',
     );
     const file = write(
       'src/utilities.css',
@@ -488,7 +489,8 @@ describe('cssChecksForLynx', () => {
     };
     /**
      * The findings for Tailwind's output, as the build runs: lowered, which
-     * drops each of these declarations, with the rule it was in.
+     * drops each of these declarations, with the rule it was in, and then
+     * its attribute selectors rewritten.
      *
      * @param css - What Tailwind wrote, minified.
      * @returns The findings.
@@ -497,6 +499,7 @@ describe('cssChecksForLynx', () => {
       check(css, file, [
         dependencies,
         tailwindForLynx({ assumeTailwind: true }),
+        attributeSelectorsForLynx(),
       ]);
     /**
      * A finding of a property, at a line.
@@ -534,6 +537,20 @@ describe('cssChecksForLynx', () => {
         start: { line: 6, column: 5 },
       },
     ]);
+    // The names in a selector's arguments, as the lowering found them before
+    // the attribute selectors were rewritten (`html[…]` is `page` and a
+    // class after), but not an `:nth-child()`'s, which Lightning CSS writes
+    // another way.
+    expect(await built('.other{clear:none}')).toEqual([]);
+    expect(
+      await built(
+        ':not(.lone){clear:none}:nth-child(odd){clear:right}html[data-theme=dark]{color:red;float:none}',
+      ),
+    ).toEqual([
+      at(16, 'clear', referenced),
+      at(13, 'clear', referenced),
+      at(19, 'float', referenced),
+    ]);
     // A functional utility's classes are its name and a value, a rule that
     // names nothing, or that postcss-selector-parser can't read, can match
     // anything, and a keyframe's selector is a time: each may be the
@@ -549,6 +566,42 @@ describe('cssChecksForLynx', () => {
       at(7, 'clear'),
       at(11, 'text-transform'),
       { ...at(15, '-webkit-line-clamp'), start: { line: 15, column: 5 } },
+    ]);
+  });
+
+  it('takes a utility the app @applies for its author’s under any rule', async () => {
+    const file = write(
+      'src/applied.css',
+      '@import "tailwindcss";\n@utility stick-left {\n  float: left;\n}\n.btn {\n  @apply hover:stick-left;\n}\n',
+    );
+    const dependencies: Plugin = {
+      postcssPlugin: 'dependencies',
+      Once(_root, { result }) {
+        // One that can't be parsed, and one that can't be read, apply nothing.
+        for (const dependency of [
+          write('src/unclosed.css', '.a {'),
+          '/app/src/missing.css',
+        ]) {
+          result.messages.push({
+            type: 'dependency',
+            plugin: 'test',
+            file: dependency,
+          });
+        }
+      },
+    };
+    expect(
+      await check('.btn:hover{float:left}', file, [
+        dependencies,
+        tailwindForLynx({ assumeTailwind: true }),
+      ]),
+    ).toEqual([
+      {
+        property: 'float',
+        reason: 'property',
+        file,
+        start: { line: 3, column: 3 },
+      },
     ]);
   });
 

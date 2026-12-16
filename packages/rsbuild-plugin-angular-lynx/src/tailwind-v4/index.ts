@@ -63,7 +63,7 @@ export const tailwindForLynx: PluginCreator<TailwindForLynxOptions> = ({
           type: DROPPED_DECLARATION,
           plugin: 'angular-lynx-tailwind',
           node,
-          rule: parent,
+          selector: parent.selector,
         };
         result.messages.push(message);
       },
@@ -92,11 +92,13 @@ export type DroppedDeclarationMessage = {
   readonly plugin: 'angular-lynx-tailwind';
   readonly node: Declaration;
   /**
-   * The rule it was in. Removing the declaration took away its parent, and
-   * `cssChecks` reads the rule's selector to tell a utility Tailwind
+   * The selector of the rule it was in, as it was then. Removing the
+   * declaration took away its parent, and plugins after this one rewrite the
+   * rule's selector (attribute-selectors.ts writes `html[data-theme=dark]` as
+   * `page` and a class). `cssChecks` reads it to tell a utility Tailwind
    * generated from a rule the app wrote.
    */
-  readonly rule: Rule;
+  readonly selector: string;
 };
 
 /**

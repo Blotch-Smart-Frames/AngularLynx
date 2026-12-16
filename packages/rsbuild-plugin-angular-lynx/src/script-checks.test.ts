@@ -86,6 +86,15 @@ const growth = (
       }
     }
   }
+  // A clock that moves in steps longer than a step takes reads that step as
+  // 0: Windows brings a process's times up to date only on its scheduler's
+  // tick, about 15.6 ms. A parse read as 0 would make the growth 0, which
+  // passes any read, quadratic too, so the test fails instead of passing
+  // what it couldn't measure.
+  if ([...fastest.read, ...fastest.parse].some((taken) => !(taken > 0)))
+    throw new Error(
+      `growth() needs a clock that times each step, but read a step as 0 ms: ${JSON.stringify(fastest)}`,
+    );
   const ratio = ([atSmall, atLarge]: number[]): number => atLarge! / atSmall!;
   return ratio(fastest.read) / ratio(fastest.parse);
 };

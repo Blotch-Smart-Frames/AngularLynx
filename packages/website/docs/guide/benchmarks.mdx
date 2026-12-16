@@ -96,7 +96,8 @@ The times below run from the finger lifting to the first frame that can show the
 - **Updating rows takes the same time in both.** One row of 1,000 takes about 50 ms, and every 10th row 75 ms. Every row takes 185 to 200 ms.
 - **A busy handler holds up AngularLynx's animations.** A handler that spends 50 ms busy kept a sliding box still for 6 frames. AngularLynx runs every handler on the main thread, beside Lynx's animations (see [Threads](/guide/concepts/threads#event-handlers)).
 - **ReactLynx's default handler doesn't hold them up:** its box kept moving. With main-thread handlers, ReactLynx's box stood still for 5 frames.
-- **[XCTest](/guide/glossary#xctest)'s first tap reached AngularLynx's Pokédex later,** about 1.45 s after launch against ReactLynx's 1.0 s. Both had its change ready within two frames. Why XCTest taps AngularLynx later isn't known yet.
+- **[XCTest](/guide/glossary#xctest)'s first tap reaches both apps' Pokédex at the same time,** about 1.07 s after launch for AngularLynx and 1.06 s for ReactLynx. Both have its change ready within two frames.
+- **On 15 December, XCTest tapped AngularLynx about 450 ms later.** The app wasn't slower: XCTest waited for the iPhone's home indicator, which spent half a second changing color after AngularLynx's dark launch screen (see "How a tap is timed" below).
 
 ### Download size
 
@@ -165,11 +166,12 @@ ReactLynx builds the tap, update and busy screens twice. One build uses its defa
 - **The probe is off** unless the app is launched with `BENCH_PROBE=1`. So the launch and rendering runs go without it.
 - **A tap's time** runs from the finger lifting, as the app receives it, to the first frame that can show the change.
 - **The busy screen** also counts the frames its box stood still in the half second after the touch.
-- **The first tap is a late one.** XCTest taps an app only once it sees it in front and the screen has settled, 1 to 1.5 s after launch. So it measures how fast the first tap after launch is answered, not how soon an app starts answering.
+- **The first tap is a late one.** XCTest taps an app only once it sees it in front and settled, about 1 s after launch. So it measures how fast the first tap after launch is answered, not how soon an app starts answering.
+- **The tapper taps at the app's own coordinates.** Tapped at the screen's, XCTest also waits for the home screen to settle. When an app's first screen is lighter or darker than its launch screen, the home indicator at the bottom of the screen changes color over half a second, and XCTest waits for that too. iOS keeps each app's launch screen even after it's reinstalled, so on the dark-mode iPhone the wait fell on AngularLynx and not on ReactLynx. Both Lynx apps now launch on a white screen in dark mode too, since their Pokédex is always light.
 - **Each number is a median, with its p90,** of the taps an app answered. Each cell says how many taps that was, and how many the app never answered.
 - **The apps alternate launch by launch** (A B, B A…), 10 launches each per screen.
 - **The tap, update and busy screens get 12 taps a launch,** and every tap is in the CSVs.
-- **The first tap taps up to 40 times a launch,** a tenth of a second apart. Its CSV has one row per launch.
+- **The first tap taps 10 times a launch,** as fast as XCTest lets it, about 0.6 s apart. The tapper skips a tap when the app isn't in front or a notification is showing, so it never taps the home screen. Its CSV has one row per launch.
 
 The probe was checked against the frames iOS showed, in AngularLynx and ReactLynx on the iPhone 14 Pro on 2026-11-29. In both, a tap's change reached the screen exactly one frame (16.7 ms) after the probe's frame. So the times compare the apps as they are. That check wasn't repeated for the December runs.
 
@@ -195,7 +197,7 @@ The same, and how many frames the sliding box stood still in the half second aft
 
 ### First tap
 
-From the process starting to the first change a tap made, beside the time the Pokédex was fully drawn.
+From the process starting to the first change a tap made, beside the time the Pokédex was fully drawn. The phone was charging, from 60% to 72%, through the 16 December session, which slows launches, so these times don't compare with the launches above. It affected both apps alike, since they took turns.
 
 <FirstTapTable />
 

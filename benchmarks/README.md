@@ -111,7 +111,8 @@ python3 harness/summarize.py results/ios/scroll-*.csv
 #    them with the tapper, one installed at a time beside its runner, as in
 #    step 5. The scroll test's runner comes off first, to leave room for the
 #    tapper's under the free team's three apps; step 5 left a benchmark app
-#    on, which keeps the team trusted meanwhile
+#    on, which keeps the team trusted meanwhile. Turn on Do Not Disturb
+#    first: a notification banner that drops in can take a tap (SPEC.md)
 xcrun devicectl device uninstall app --device <UDID> com.angularlynx.bench.scroll.xctrunner
 python3 harness/ios_tap_session.py --device <UDID> --rival react-lynx --runs 10
 python3 harness/ios_tap_session.py --device <UDID> --rival react-lynx --handler main-thread --runs 10

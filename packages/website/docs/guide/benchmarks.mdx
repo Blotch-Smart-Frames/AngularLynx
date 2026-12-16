@@ -1,14 +1,17 @@
 import {
+  FirstTapTable,
   LaunchCharts,
   MountTable,
   ScrollCharts,
   SizeTable,
+  TapCaption,
+  TapTable,
   VersionTable,
 } from '../../src/components/benchmarks';
 
 # Benchmarks
 
-How fast an AngularLynx app starts and scrolls, how much memory and CPU it takes, and how big it is. Each is measured next to the same app in other frameworks, on a real iPhone.
+How fast an AngularLynx app starts, scrolls and answers a tap, how much memory and CPU it takes, and how big it is. Each is measured next to the same app in other frameworks, on a real iPhone.
 
 Every app, script and raw sample is in the repository's [`benchmarks/`](https://github.com/Blotch-Smart-Frames/AngularLynx/tree/master/benchmarks) folder.
 
@@ -18,6 +21,7 @@ Measured on an **iPhone 14 Pro**, each other app in its own session against Angu
 
 - **17 November 2026 (iOS 27.0.1):** the launches of React Native and Angular Native.
 - **iOS 27.2.1:** the scrolling on 27 and 29 November, NativeScript Angular on 28 November, Ionic Angular on 28 and 29 November, Flutter on 29 November and ReactLynx on 15 December.
+- **15 and 16 December (iOS 27.2.1):** the taps, against ReactLynx only.
 
 **Only the ReactLynx session shows AngularLynx as it is now.** AngularLynx got much faster at building screens and scrolling from late November. The other sessions ran its master of their day, from before that work.
 
@@ -81,6 +85,13 @@ Ionic Angular's mark comes from its web page. So it may come before WebKit has d
   - React Native 0.88: about 990 ms
   - React Native 0.81: about 1,055 ms
 - **After scrolling, AngularLynx takes about 70 MB,** against ReactLynx's 60 MB. In the November sessions it took about 72 MB, React Native 0.81 81 MB, and React Native 0.88 and Angular Native about 97 MB each.
+
+### Responding to a tap
+
+- **AngularLynx shows a tap's change in the next frame,** about 17 ms after the finger lifts. ReactLynx takes a frame more (34 ms) with its default handlers, which run on the background thread, and the same 17 ms with main-thread handlers.
+- **Updating rows takes the same time in both:** about 50 ms for one row of 1,000, 75 ms for every 10th row and 185 to 200 ms for every row.
+- **A busy handler holds up AngularLynx's animations.** A handler that spends 50 ms busy kept a sliding box still for 6 frames. ReactLynx's default handler doesn't: the box kept moving. With main-thread handlers, ReactLynx's box stood still for 5 frames.
+- **XCTest's first tap reached AngularLynx's Pokédex later,** about 1.45 s after launch against ReactLynx's 1.0 s. Both answered it in two frames. Why XCTest taps AngularLynx later isn't known yet.
 
 ### Download size
 
@@ -149,9 +160,37 @@ ReactLynx builds the tap, update and busy screens twice. One build uses its defa
 - **The probe is off** unless the app is launched with `BENCH_PROBE=1`. So the launch and rendering runs go without it.
 - **A tap's time** runs from the finger lifting, as the app receives it, to the first frame that can show the change.
 - **The busy screen** also counts the frames its box stood still in the half second after the touch.
-- **The first tap is a late one.** XCTest sees the app in front only about 1.3 s after launch. So it measures how fast the first tap after launch is answered, not how soon an app starts answering.
+- **The first tap is a late one.** XCTest taps an app only once it sees it in front and the screen has settled, 1 to 1.5 s after launch. So it measures how fast the first tap after launch is answered, not how soon an app starts answering.
+- **Each number is a median, with its p90,** of the taps an app answered. Each cell says how many taps that was, and how many the app never answered.
+- **The apps alternate launch by launch** (A B, B A…), 10 launches each per screen, 12 taps a launch. Every tap is in the CSVs.
 
 The probe was checked against the frames iOS showed, in AngularLynx and ReactLynx on the iPhone 14 Pro on 2026-11-29. In both, a tap's change reached the screen exactly one frame (16.7 ms) after the probe's frame. So the times compare the apps as they are.
+
+### Tap
+
+The time from the finger lifting to the frame that shows the new count and color.
+
+<TapTable bench="tap" />
+
+### Update
+
+The same, for each of the update screen's buttons.
+
+<TapTable bench="update" />
+
+### Busy
+
+The same, and how many frames the sliding box stood still in the half second after the tap. In one of AngularLynx's launches on 15 December, none of the 12 taps reached the app, so that row counts 9 launches.
+
+<TapTable bench="busy" />
+
+### First tap
+
+From the process starting to the first change a tap made, beside the time the Pokédex was fully drawn.
+
+<FirstTapTable />
+
+<TapCaption />
 
 Each session's taps go in [`results/ios`](https://github.com/Blotch-Smart-Frames/AngularLynx/tree/master/benchmarks/results/ios), one CSV per session. The screens are described in full in [what each app does](https://github.com/Blotch-Smart-Frames/AngularLynx/blob/master/benchmarks/SPEC.md).
 

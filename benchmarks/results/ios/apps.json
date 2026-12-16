@@ -9,6 +9,11 @@
     "versions": "@lynx-js/react 0.129.6, rspeedy 0.19.2, Lynx 4.1.0",
     "notes": "The port, in the same native shell as the AngularLynx app"
   },
+  "react-lynx-main-thread": {
+    "label": "ReactLynx, main-thread handlers",
+    "versions": "@lynx-js/react 0.129.6, rspeedy 0.19.2, Lynx 4.1.0",
+    "notes": "The ReactLynx port's tap, update and busy screens, with main-thread handlers that set the elements themselves"
+  },
   "react-native": {
     "label": "React Native 0.81",
     "versions": "React Native 0.81.5, Expo 54.0.33, React 19.1.0, Hermes",

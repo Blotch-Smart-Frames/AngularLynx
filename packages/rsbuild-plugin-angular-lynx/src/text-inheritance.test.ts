@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { tailwindForLynx } from './tailwind-v4/index';
 import {
   applyTextInheritance,
+  FONT_FAMILY_CLASS,
+  fontFamilySelector,
   INHERITANCE_CLASS,
   INHERITED_TEXT_PROPERTIES,
   isRelativeFontSize,
@@ -55,6 +57,15 @@ describe('LYNX_TEXT_INHERITANCE_CLASS', () => {
       runtimeTextFlow(),
     )![1];
     expect(LYNX_TEXT_INHERITANCE_CLASS).toBe(value);
+  });
+});
+
+describe('FONT_FAMILY_CLASS', () => {
+  // The runtime gives an element that inherits its family the class the
+  // overrides of `text` rules are narrowed to.
+  it("is the runtime's class", () => {
+    const value = /FONT_FAMILY_CLASS = '([^']+)'/.exec(runtimeTextFlow())![1];
+    expect(FONT_FAMILY_CLASS).toBe(value);
   });
 });
 
@@ -115,6 +126,30 @@ describe('scopedSelector', () => {
     ['.a[', '.a['],
   ])('narrows %s to %s', (selector, expected) => {
     expect(scopedSelector(selector)).toBe(expected);
+  });
+});
+
+describe('fontFamilySelector', () => {
+  it.each([
+    ['.card text', '.card text._ngfont'],
+    ['text', 'text._ngfont'],
+    ['view > text.a', 'view > text.a._ngfont'],
+    ['TEXT', 'TEXT._ngfont'],
+    // Ahead of the pseudo-classes, so it's a class of the same element.
+    ['.card text:active', '.card text._ngfont:active'],
+    // Only the selectors whose subject is a Lynx <text>: an HTML text tag
+    // has its own rules, and `.a` is one of them when it matches.
+    ['.card text, .a', '.card text._ngfont'],
+    ['.a, view text', 'view text._ngfont'],
+    ['text .a', ''],
+    ['.a', ''],
+    ['*', ''],
+    // A pseudo-element has no family of its own to restore.
+    ['text::selection', ''],
+    // One PostCSS can't parse gets none.
+    ['text[', ''],
+  ])('narrows %s to %s', (selector, expected) => {
+    expect(fontFamilySelector(selector)).toBe(expected);
   });
 });
 
@@ -203,6 +238,82 @@ describe('textInheritanceForLynx', () => {
     ],
   ])('copies %s', (css, expected) => {
     expect(process(css)).toBe(expected);
+  });
+
+  // A `text` rule matches an HTML text tag on Lynx, which no `text` selector
+  // does on the web. A tag inherits its family by a class, which a more
+  // specific rule beats, so the rule's own selector with the class gives
+  // the tag the family around it back (issue #1403).
+  it.each([
+    [
+      '.card text { font-family: Arial }',
+      '.card text { font-family: Arial }.card text._nginherit-text { --angular-lynx-font-family: Arial }.card text._ngfont { font-family: var(--angular-lynx-font-family) }',
+    ],
+    // Only the family: every other property a tag inherits is inline.
+    [
+      '.card text { color: red; font-family: Arial; font-size: 12px }',
+      '.card text { color: red; font-family: Arial; font-size: 12px }.card text._nginherit-text { --angular-lynx-color: red; --angular-lynx-font-family: Arial; --angular-lynx-font-size: 12px }.card text._ngfont { font-family: var(--angular-lynx-font-family) }',
+    ],
+    [
+      '.card text, .title { FONT-FAMILY: Georgia }',
+      '.card text, .title { FONT-FAMILY: Georgia }.card text._nginherit-text, .title._nginherit { --angular-lynx-font-family: Georgia }.card text._ngfont { font-family: var(--angular-lynx-font-family) }',
+    ],
+    // As important as the rule, which it has to win over.
+    [
+      '.card text { font-family: Arial !important }',
+      '.card text { font-family: Arial !important }.card text._nginherit-text { --angular-lynx-font-family: Arial }.card text._ngfont { font-family: var(--angular-lynx-font-family) !important }',
+    ],
+    // Arial comes first in a list that reads the variable, and is the family
+    // when one with a fallback has no variable to read. (Neither has a copy,
+    // which would refer to itself.)
+    [
+      '.card text { font-family: Arial, var(--angular-lynx-font-family) }',
+      '.card text { font-family: Arial, var(--angular-lynx-font-family) }.card text._ngfont { font-family: var(--angular-lynx-font-family) }',
+    ],
+    [
+      '.card text { font-family: var(--angular-lynx-font-family, Arial) }',
+      '.card text { font-family: var(--angular-lynx-font-family, Arial) }.card text._ngfont { font-family: var(--angular-lynx-font-family) }',
+    ],
+    // The family that wins in the rule: an `!important` one over a later one.
+    [
+      '.card text { font-family: Arial !important; font-family: Courier }',
+      '.card text { font-family: Arial !important; font-family: Courier }.card text._nginherit-text { --angular-lynx-font-family: Arial }.card text._ngfont { font-family: var(--angular-lynx-font-family) !important }',
+    ],
+    // In the rule's at-rule, after the copies' rule.
+    [
+      '@media (min-width: 600px) { .card text { font-family: Arial } }',
+      '@media (min-width: 600px) { .card text { font-family: Arial } .card text._nginherit-text { --angular-lynx-font-family: Arial } .card text._ngfont { font-family: var(--angular-lynx-font-family) } }',
+    ],
+    // A rule that sets the variable itself still gets the override. (The
+    // space before the `}` was the custom property's, as PostCSS reads it.)
+    [
+      'text { font-family: Arial; --angular-lynx-font-family: Georgia }',
+      'text { font-family: Arial; --angular-lynx-font-family: Georgia }text._nginherit-text { --angular-lynx-font-family: Georgia }text._ngfont { font-family: var(--angular-lynx-font-family)}',
+    ],
+  ])('gives the family back to an HTML text tag after %s', (css, expected) => {
+    expect(process(css)).toBe(expected);
+  });
+
+  it.each([
+    // A rule for an HTML text tag, or any other element, is its own.
+    '.card p { font-family: Arial }',
+    '.card ._ngtag-p { font-family: Arial }',
+    'text .a { font-family: Arial }',
+    '.card text { color: red }',
+    'text::selection { font-family: Arial }',
+  ])('gives no override after %s', (css) => {
+    expect(process(css)).not.toContain(FONT_FAMILY_CLASS);
+  });
+
+  // Its family is the override's already.
+  it('gives no override after a rule whose family is the variable', () => {
+    const css = '.card text { font-family: var(--angular-lynx-font-family) }';
+    expect(process(css)).toBe(css);
+  });
+
+  it('leaves its overrides as they are', () => {
+    const once = process('.card text { font-family: Arial }');
+    expect(once.match(/_ngfont/g)).toHaveLength(1);
   });
 
   it.each([

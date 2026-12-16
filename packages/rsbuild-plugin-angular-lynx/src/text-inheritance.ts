@@ -80,6 +80,66 @@ export const INHERITANCE_CLASS = '_nginherit';
 export const LYNX_TEXT_INHERITANCE_CLASS = '_nginherit-text';
 
 /**
+ * The class the runtime gives each HTML text tag and anonymous `<text>` that
+ * inherits its `font-family`, whose rule in the build's HTML text tag
+ * stylesheet reads `--angular-lynx-font-family` (styles/html-text-tags.css).
+ * A copy of `FONT_FAMILY_CLASS` in the runtime's lynx-element/text-flow.ts,
+ * kept the same by a test.
+ */
+export const FONT_FAMILY_CLASS = '_ngfont';
+
+/**
+ * Whether a compound selector names the Lynx `<text>` element.
+ */
+const namesText = (compound: selectorParser.Node[]): boolean =>
+  compound.some(
+    (node) => node.type === 'tag' && node.value.toLowerCase() === 'text',
+  );
+
+/**
+ * Adds a class to a selector's subject: in place of `*`, or after the tag,
+ * classes and id, ahead of the pseudo-classes, so it's a class of the same
+ * element (`.a:active` becomes `.a._nginherit:active`).
+ */
+const addSubjectClass = (
+  selector: selectorParser.Selector,
+  compound: selectorParser.Node[],
+  value: string,
+): void => {
+  const scope = selectorParser.className({ value });
+  // `*` alone: `svg|*` never reaches Lynx's CSS as an element.
+  const universal = compound.find(
+    (node) => node.type === 'universal' && node.toString().trim() === '*',
+  );
+  if (universal) {
+    universal.replaceWith(scope);
+    return;
+  }
+  const firstPseudo = compound.find((node) => node.type === 'pseudo');
+  if (firstPseudo) selector.insertBefore(firstPseudo, scope);
+  else selector.append(scope);
+};
+
+/**
+ * A selector's subject, its last compound, or null for one that styles a
+ * pseudo-element (`::placeholder`), which nothing is inside to read a copy
+ * and which has no font of its own.
+ */
+const subjectOf = (
+  selector: selectorParser.Selector,
+): selectorParser.Node[] | null => {
+  const nodes = selector.nodes;
+  let start = nodes.length;
+  while (start > 0 && nodes[start - 1]!.type !== 'combinator') start--;
+  const compound = nodes.slice(start);
+  return compound.some(
+    (node) => node.type === 'pseudo' && node.value.startsWith('::'),
+  )
+    ? null
+    : compound;
+};
+
+/**
  * Narrows each selector in a list to the elements with INHERITANCE_CLASS:
  * `.a:active` becomes `.a._nginherit:active`, `*` becomes `._nginherit`, and
  * one naming `text` to LYNX_TEXT_INHERITANCE_CLASS (`view > text` becomes
@@ -92,38 +152,34 @@ export const LYNX_TEXT_INHERITANCE_CLASS = '_nginherit-text';
  */
 const narrower = selectorParser((selectors) => {
   selectors.each((selector) => {
-    const nodes = selector.nodes;
-    let start = nodes.length;
-    while (start > 0 && nodes[start - 1]!.type !== 'combinator') start--;
-    const compound = nodes.slice(start);
-    if (
-      compound.some(
-        (node) => node.type === 'pseudo' && node.value.startsWith('::'),
-      )
-    ) {
+    const compound = subjectOf(selector);
+    if (!compound) {
       selector.remove();
       return;
     }
     // A `text` tag names the Lynx element: an HTML text tag's selector names
     // the tag (`p`), or its class once type selectors are rewritten.
-    const namesText = compound.some(
-      (node) => node.type === 'tag' && node.value.toLowerCase() === 'text',
+    addSubjectClass(
+      selector,
+      compound,
+      namesText(compound) ? LYNX_TEXT_INHERITANCE_CLASS : INHERITANCE_CLASS,
     );
-    const scope = selectorParser.className({
-      value: namesText ? LYNX_TEXT_INHERITANCE_CLASS : INHERITANCE_CLASS,
-    });
-    // `*` alone: `svg|*` never reaches Lynx's CSS as an element.
-    const universal = compound.find(
-      (node) => node.type === 'universal' && node.toString().trim() === '*',
-    );
-    if (universal) {
-      universal.replaceWith(scope);
+  });
+});
+
+/**
+ * Keeps the selectors in a list whose subject names `text`, narrowed to the
+ * elements with FONT_FAMILY_CLASS: `.card text` becomes `.card text._ngfont`,
+ * and `.a` goes. See fontFamilyRestorer.
+ */
+const fontNarrower = selectorParser((selectors) => {
+  selectors.each((selector) => {
+    const compound = subjectOf(selector);
+    if (!compound || !namesText(compound)) {
+      selector.remove();
       return;
     }
-    // Ahead of the pseudo-classes, after the tag, classes and id.
-    const firstPseudo = compound.find((node) => node.type === 'pseudo');
-    if (firstPseudo) selector.insertBefore(firstPseudo, scope);
-    else selector.append(scope);
+    addSubjectClass(selector, compound, FONT_FAMILY_CLASS);
   });
 });
 
@@ -139,6 +195,22 @@ export const scopedSelector = (selector: string): string => {
     return selector;
   }
 };
+
+/**
+ * The selector list of a `text` rule's family override (see
+ * textInheritanceForLynx), or '' if none of its selectors names `text`. One
+ * PostCSS can't parse gets none, as before the override.
+ */
+export const fontFamilySelector = (selector: string): string => {
+  try {
+    return fontNarrower.processSync(selector).trim();
+  } catch {
+    return '';
+  }
+};
+
+/** The family FONT_FAMILY_CLASS's rule gives an element. */
+const INHERITED_FONT_FAMILY = `var(${inheritanceVariable('font-family')})`;
 
 /**
  * Whether `container` is inside an at-rule whose rules aren't selectors.
@@ -157,6 +229,53 @@ const inNonSelectorAtRule = (container: Container): boolean => {
     }
   }
   return false;
+};
+
+/**
+ * Follows a rule naming `text` that sets a `font-family` with one that gives
+ * the elements with FONT_FAMILY_CLASS the family around them back:
+ * `.card text { font-family: Arial }` is followed by
+ * `.card text._ngfont { font-family: var(--angular-lynx-font-family) }`.
+ *
+ * An HTML text tag (`<p>`) is a `<text>` on Lynx, so `.card text` matches
+ * it, though on the web no `text` selector matches a `<p>`, which takes the
+ * family of the text around it. The runtime gives each such tag every other
+ * inherited value inline, which wins over any rule, but the family by
+ * FONT_FAMILY_CLASS, since Lynx reads an inline `font-family: var(...)` as a
+ * font's name (issue #1399). A class loses to a rule more specific than it,
+ * and Lynx has no `!important`, so `.card text` drew a `<p>` inside `.card`
+ * in Arial (issue #1403). The override is the rule's own selector and the
+ * class, so it's more specific than the rule and comes after it, and wins
+ * over it on Lynx and on the web alike. It reads only the variable, which
+ * holds the family of the nearest ancestor that sets one: the rule's own
+ * copy is narrowed to the Lynx `<text>`s with LYNX_TEXT_INHERITANCE_CLASS,
+ * which an HTML text tag never has.
+ *
+ * The runtime gives the class only to the HTML text tags and to the
+ * anonymous `<text>` it draws loose text in, which is no element on the web
+ * either, and not to one whose own rules or inline style set a family. So
+ * the rule still styles the Lynx `<text>`s an app writes. The runtime leaves
+ * `<text>` and the class out of the tokens it matches an HTML text tag's own
+ * rules by (LynxElement.#ruleTokens), so the override's place in the style
+ * index changes nothing it reads.
+ */
+const restoreFontFamily = (
+  rule: Rule,
+  family: Declaration,
+  narrowed: WeakSet<Rule>,
+): void => {
+  // A rule whose family is the variable alone is the override already. One
+  // that only reads it, in a list (`Arial, var(--angular-lynx-font-family)`)
+  // or with a fallback, still names a family of its own, and gets one.
+  if (family.value.trim().toLowerCase() === INHERITED_FONT_FAMILY) return;
+  const selector = fontFamilySelector(rule.selector);
+  if (!selector) return;
+  const override = rule.clone({ selector, nodes: [] });
+  override.append(
+    family.clone({ prop: 'font-family', value: INHERITED_FONT_FAMILY }),
+  );
+  narrowed.add(override);
+  rule.after(override);
 };
 
 /**
@@ -210,8 +329,18 @@ export const textInheritanceForLynx: PluginCreator<void> = () => ({
       const copies: Declaration[] = [];
       // The variables the rule sets itself.
       const explicit: Declaration[] = [];
+      // Its `font-family`, if it sets one: the one that wins in the rule, the
+      // last `!important` one or else the last, so the override is as
+      // important as the family it has to win over in the web preview.
+      let family: Declaration | undefined;
       rule.each((node) => {
         if (node.type !== 'decl') return;
+        if (
+          node.prop.toLowerCase() === 'font-family' &&
+          (!family?.important || node.important)
+        ) {
+          family = node;
+        }
         if (VARIABLES.has(node.prop)) {
           explicit.push(node);
           return;
@@ -244,6 +373,8 @@ export const textInheritanceForLynx: PluginCreator<void> = () => ({
         delete copy.raws.important;
         copies.push(copy);
       });
+      // The override goes after the copies' rule, so it's added first.
+      if (family) restoreFontFamily(rule, family, narrowed);
       if (copies.length === 0 && explicit.length === 0) return;
       const selector = scopedSelector(rule.selector);
       if (!selector) return;

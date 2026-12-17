@@ -641,13 +641,21 @@ export const findDeviceFeatureUses = (
         ts.isElementAccessExpression(expression)) &&
       expression.expression.kind === ts.SyntaxKind.ThisKeyword
     ) {
-      const owner = thisOwner(expression);
+      // A write through a `this` that isn't the instance's, in a function
+      // or an object's method inside the class, may still write the
+      // instance: `reset.call(this)`, `reset.bind(this)`, or the function
+      // set as one of its methods. So unlike a read, which the check only
+      // ties to the class's own `this`, it unties the enclosing class's
+      // field, as anything but the service would.
+      const instance = thisOwner(expression);
+      const owner = instance ?? ts.findAncestor(expression, ts.isClassLike);
       if (!owner) return;
       const own = fieldsOf(owner);
+      const written = instance ? bound : OTHER;
       if (ts.isPropertyAccessExpression(expression)) {
-        bind(own, expression.name.text, bound);
+        bind(own, expression.name.text, written);
       } else if (ts.isStringLiteralLike(expression.argumentExpression)) {
-        bind(own, expression.argumentExpression.text, bound);
+        bind(own, expression.argumentExpression.text, written);
       } else {
         anyFieldWritten.add(owner);
       }

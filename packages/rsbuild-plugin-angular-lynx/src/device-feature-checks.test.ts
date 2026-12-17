@@ -293,11 +293,24 @@ describe('findDeviceFeatureUses', () => {
     ]) {
       expect(calls(code), code).toEqual([]);
     }
-    // Nor does that object's or function's write reset the class's field.
+    // But their writes may reach the instance, through call(), apply() or
+    // bind(), or as a method the code sets on it, so they untie the field,
+    // even a write of the service itself.
+    for (const code of [
+      `load() { function reset() { this.contacts = { getAll: () => [] }; } reset.call(this); return this.contacts.getAll(); }`,
+      `load() { function reset() { this['contacts'] = null; } reset.apply(this, []); return this.contacts.getAll(); }`,
+      `load() { const reset = function () { this.contacts = null; }.bind(this); reset(); return this.contacts.getAll(); }`,
+      `load() { this.reset = { reset() { this.contacts = inject(LynxContacts); } }.reset; return this.contacts.getAll(); }`,
+      `static reset() { this.contacts = null; } load() { return this.contacts.getAll(); }`,
+    ]) {
+      expect(calls(code), code).toEqual([]);
+    }
+    // Outside any class, such a write has no field to untie.
     expect(
-      calls(
-        `load() { return this.contacts.getAll(); } search() { return { reset() { this.contacts = null; } }; }`,
-      ),
+      usesIn(`${IMPORTS}
+        function reset() { this.contacts = null; }
+        class A { contacts = inject(LynxContacts); load() { return this.contacts.getAll(); } }
+      `),
     ).toEqual(['LynxContacts.getAll()']);
   });
 

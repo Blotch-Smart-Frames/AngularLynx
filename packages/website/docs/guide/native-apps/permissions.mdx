@@ -36,7 +36,7 @@ The biometrics reason is the exception. It's also the prompt's default text, on 
 
 ## Require the hardware
 
-Google Play offers the app to devices without the hardware a permission needs. An app that's no use without it, such as one that only reads a Bluetooth heart-rate strap, gives that permission as an object with `required`:
+Google Play and the App Store offer the app to devices without the hardware a permission needs, such as a tablet without a camera or an iPad without NFC. An app that's no use without it, such as one that only reads a Bluetooth heart-rate strap, gives that permission as an object with `required`:
 
 ```json title="angular.json"
 "permissions": {
@@ -44,10 +44,26 @@ Google Play offers the app to devices without the hardware a permission needs. A
 }
 ```
 
-- **All the hardware the permission needs is required.** For `bluetooth`, that's Bluetooth LE, the classic Bluetooth radio and location hardware, since its permissions for older Android imply all three. Google Play then offers the app only to devices that have it.
+Both stores then offer the app only to devices that have the hardware.
+
+- **Decide before the app's first App Store release.** Apple doesn't accept an update that adds a requirement: people who have the app on a device without the hardware couldn't install the update.
 - **Only `camera`, `microphone`, `location`, `bluetooth`, `nfc` and `motion` take `required`.** The build rejects it on any other key, and a `required` that isn't `true` or `false`.
-- **Hardware two permissions share is required when either requires it,** such as the location hardware of `bluetooth` and `location`.
-- **iOS reads only the reason.**
+- **The Simulator and Android don't check.** `ng build --platform … --run` still opens the app on an iPhone Simulator, which has no NFC reader or camera. Android installs an app from outside Google Play on any phone. There, the API reports that it can't, as without `required`.
+
+### What each store looks for
+
+| Key          | Google Play (Android features)                                                             | App Store (`UIRequiredDeviceCapabilities`) |
+| ------------ | ------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| `camera`     | `android.hardware.camera`                                                                  | `still-camera`                             |
+| `microphone` | `android.hardware.microphone`                                                              | `microphone`                               |
+| `location`   | `android.hardware.location`                                                                | `location-services`                        |
+| `bluetooth`  | `android.hardware.bluetooth_le`, `android.hardware.bluetooth`, `android.hardware.location` | `bluetooth-le`                             |
+| `nfc`        | `android.hardware.nfc`                                                                     | `nfc`, which leaves out the iPads          |
+| `motion`     | `android.hardware.sensor.stepcounter`                                                      | Nothing: Apple has none for a step counter |
+
+- **On Android, all the hardware the permission needs is required.** `bluetooth` needs three, since its permissions for older Android imply all of them. iOS's Bluetooth needs only Bluetooth LE.
+- **Hardware two permissions share is required when either requires it,** such as the location hardware of `bluetooth` and `location` on Android.
+- **`location` asks for any way of finding the phone,** not GPS, so the App Store still offers the app on a Wi-Fi-only iPad.
 
 ## Every key
 
@@ -90,7 +106,7 @@ Without its key, a feature's native code is left out of the app. See [Without th
 - **`stepHistory`:** needs `motion` too, and does nothing on iOS, which reads its history with `motion`. On Android, Health Connect asks for `READ_STEPS` with its own screen. That screen links to one of the app's that shows the reason, so put your privacy policy's address in it. The key also adds Health Connect's client library. Google Play reviews an app that declares `READ_STEPS`: fill in the Health Connect declaration in Play Console (App content). See [`stepsBetween()`](/api/angular-lynx/hardware/motion#stepsbetween).
 
 :::details What each key writes
-The camera, microphone, location, Bluetooth (Bluetooth LE, the classic radio and location), NFC and step counter hardware are also declared with `android:required="false"`, or `"true"` for a permission set [`required`](#require-the-hardware).
+The camera, microphone, location, Bluetooth (Bluetooth LE, the classic radio and location), NFC and step counter hardware are also declared with `android:required="false"`, or `"true"` for a permission set [`required`](#require-the-hardware). On iOS, a `required` permission adds its capability to `UIRequiredDeviceCapabilities`, which always lists `arm64`.
 
 | Key                 | iOS (Info.plist)                                                            | Android (manifest)                                                                                                 |
 | ------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |

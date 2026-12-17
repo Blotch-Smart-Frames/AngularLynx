@@ -296,12 +296,12 @@
             },
             "required": {
               "type": "boolean",
-              "description": "Whether Google Play offers the app only to devices with the hardware this permission needs. Defaults to false, which offers it to every device."
+              "description": "Whether Google Play and the App Store offer the app only to devices with the hardware this permission needs. Defaults to false, which offers it to every device. The App Store doesn't accept an update that adds a requirement, so decide before the app's first release."
             }
           },
           "required": ["reason"],
           "additionalProperties": false,
-          "description": "Why the app uses the camera: iOS shows it the first time the app opens the camera. It also turns on LynxBarcodeScanner and LynxImagePicker's camera (pick({ source: 'camera' })): without it, the app has no scanner or camera code at all. Android's scanner runs in Google Play services and needs no permission, but Android still declares the camera, which it asks for before LynxImagePicker opens the camera app. Or { \"reason\": ..., \"required\": true }, which makes Google Play offer the app only to devices with a camera. Without it, Google Play offers the app to every device, those without the hardware too."
+          "description": "Why the app uses the camera: iOS shows it the first time the app opens the camera. It also turns on LynxBarcodeScanner and LynxImagePicker's camera (pick({ source: 'camera' })): without it, the app has no scanner or camera code at all. Android's scanner runs in Google Play services and needs no permission, but Android still declares the camera, which it asks for before LynxImagePicker opens the camera app. Or { \"reason\": ..., \"required\": true }, which makes Google Play and the App Store offer the app only to devices with a camera. Without it, they offer the app to every device, those without the hardware too."
         },
         "microphone": {
           "type": ["string", "object"],
@@ -312,12 +312,12 @@
             },
             "required": {
               "type": "boolean",
-              "description": "Whether Google Play offers the app only to devices with the hardware this permission needs. Defaults to false, which offers it to every device."
+              "description": "Whether Google Play and the App Store offer the app only to devices with the hardware this permission needs. Defaults to false, which offers it to every device. The App Store doesn't accept an update that adds a requirement, so decide before the app's first release."
             }
           },
           "required": ["reason"],
           "additionalProperties": false,
-          "description": "Why the app records from the microphone with LynxAudioRecorder: iOS shows it the first time the app records (NSMicrophoneUsageDescription), and Android declares RECORD_AUDIO, which it asks for with its own message. Without it, the app has no audio recorder module. Or { \"reason\": ..., \"required\": true }, which makes Google Play offer the app only to devices with a microphone. Without it, Google Play offers the app to every device, those without the hardware too."
+          "description": "Why the app records from the microphone with LynxAudioRecorder: iOS shows it the first time the app records (NSMicrophoneUsageDescription), and Android declares RECORD_AUDIO, which it asks for with its own message. Without it, the app has no audio recorder module. Or { \"reason\": ..., \"required\": true }, which makes Google Play and the App Store offer the app only to devices with a microphone. Without it, they offer the app to every device, those without the hardware too."
         },
         "location": {
           "type": ["string", "object"],
@@ -328,12 +328,12 @@
             },
             "required": {
               "type": "boolean",
-              "description": "Whether Google Play offers the app only to devices with the hardware this permission needs. Defaults to false, which offers it to every device."
+              "description": "Whether Google Play and the App Store offer the app only to devices with the hardware this permission needs. Defaults to false, which offers it to every device. The App Store doesn't accept an update that adds a requirement, so decide before the app's first release."
             }
           },
           "required": ["reason"],
           "additionalProperties": false,
-          "description": "Why the app finds where the phone is while it's in use (LynxGeolocation): iOS shows it in the location prompt (NSLocationWhenInUseUsageDescription), and Android declares the coarse and fine location permissions, which it asks for at runtime. Without it, the app has no geolocation module. Or { \"reason\": ..., \"required\": true }, which makes Google Play offer the app only to devices with location hardware. Without it, Google Play offers the app to every device, those without the hardware too."
+          "description": "Why the app finds where the phone is while it's in use (LynxGeolocation): iOS shows it in the location prompt (NSLocationWhenInUseUsageDescription), and Android declares the coarse and fine location permissions, which it asks for at runtime. Without it, the app has no geolocation module. Or { \"reason\": ..., \"required\": true }, which makes Google Play and the App Store offer the app only to devices with location hardware. Without it, they offer the app to every device, those without the hardware too."
         },
         "locationAlways": {
           "type": "string",
@@ -379,12 +379,12 @@
             },
             "required": {
               "type": "boolean",
-              "description": "Whether Google Play offers the app only to devices with the hardware this permission needs. Defaults to false, which offers it to every device."
+              "description": "Whether Google Play and the App Store offer the app only to devices with the hardware this permission needs. Defaults to false, which offers it to every device. The App Store doesn't accept an update that adds a requirement, so decide before the app's first release."
             }
           },
           "required": ["reason"],
           "additionalProperties": false,
-          "description": "Why the app connects to Bluetooth LE devices through LynxBluetooth: iOS asks the first time the app uses Bluetooth. Android asks with its own message, for nearby devices from Android 12 and for location before it. Without it, the app has no Bluetooth code at all. Or { \"reason\": ..., \"required\": true }, which makes Google Play offer the app only to devices with Bluetooth LE, a classic Bluetooth radio and location hardware, which its permissions need on older Android. Without it, Google Play offers the app to every device, those without the hardware too."
+          "description": "Why the app connects to Bluetooth LE devices through LynxBluetooth: iOS asks the first time the app uses Bluetooth. Android asks with its own message, for nearby devices from Android 12 and for location before it. Without it, the app has no Bluetooth code at all. Or { \"reason\": ..., \"required\": true }, which makes Google Play offer the app only to devices with Bluetooth LE, a classic Bluetooth radio and location hardware, which its permissions need on older Android, and the App Store only to devices with Bluetooth LE. Without it, they offer the app to every device, those without the hardware too."
         },
         "notifications": {
           "type": "string",
@@ -407,12 +407,12 @@
             },
             "required": {
               "type": "boolean",
-              "description": "Whether Google Play offers the app only to devices with the hardware this permission needs. Defaults to false, which offers it to every device."
+              "description": "Whether Google Play and the App Store offer the app only to devices with the hardware this permission needs. Defaults to false, which offers it to every device. The App Store doesn't accept an update that adds a requirement, so decide before the app's first release."
             }
           },
           "required": ["reason"],
           "additionalProperties": false,
-          "description": "Why the app reads or writes NFC tags (LynxNfc): iOS's NFCReaderUsageDescription. It also adds iOS's NFC Tag Reading entitlement, which a free Personal Team can't sign, and Android's NFC permission. Without it, the app has no NFC module. Or { \"reason\": ..., \"required\": true }, which makes Google Play offer the app only to devices with NFC. Without it, Google Play offers the app to every device, those without the hardware too."
+          "description": "Why the app reads or writes NFC tags (LynxNfc): iOS's NFCReaderUsageDescription. It also adds iOS's NFC Tag Reading entitlement, which a free Personal Team can't sign, and Android's NFC permission. Without it, the app has no NFC module. Or { \"reason\": ..., \"required\": true }, which makes Google Play and the App Store offer the app only to devices with NFC, which leaves out the iPads. Without it, they offer the app to every device, those without the hardware too."
         },
         "motion": {
           "type": ["string", "object"],
@@ -423,12 +423,12 @@
             },
             "required": {
               "type": "boolean",
-              "description": "Whether Google Play offers the app only to devices with the hardware this permission needs. Defaults to false, which offers it to every device."
+              "description": "Whether Google Play offers the app only to devices with a step counter. The App Store has no requirement for one, so iOS offers the app to every device either way. Defaults to false, which offers it to every device."
             }
           },
           "required": ["reason"],
           "additionalProperties": false,
-          "description": "Why the app counts the person's steps with LynxMotion.steps() and stepsBetween(): iOS shows it when it asks for Motion & Fitness (NSMotionUsageDescription), and Android declares ACTIVITY_RECOGNITION, which Android 10 and later ask for with their own message. Needs \"motion\": true. Without it, the app has no step counter code; the other sensors need no permission. On Android, stepsBetween() also needs permissions.stepHistory. Or { \"reason\": ..., \"required\": true }, which makes Google Play offer the app only to devices with a step counter. Without it, Google Play offers the app to every device, those without the hardware too."
+          "description": "Why the app counts the person's steps with LynxMotion.steps() and stepsBetween(): iOS shows it when it asks for Motion & Fitness (NSMotionUsageDescription), and Android declares ACTIVITY_RECOGNITION, which Android 10 and later ask for with their own message. Needs \"motion\": true. Without it, the app has no step counter code; the other sensors need no permission. On Android, stepsBetween() also needs permissions.stepHistory. Or { \"reason\": ..., \"required\": true }, which makes Google Play offer the app only to devices with a step counter. Without it, Google Play offers the app to every device, those without the hardware too. The App Store has no requirement for a step counter."
         },
         "stepHistory": {
           "type": "string",

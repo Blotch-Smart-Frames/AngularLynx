@@ -36,11 +36,11 @@
 		<key>UIApplicationSupportsMultipleScenes</key>
 		<false/>
 	</dict>
+	<!-- angular-lynx:info -->
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
 		<string>arm64</string>
 	</array>
-	<!-- angular-lynx:info -->
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

@@ -341,6 +341,10 @@ describe('infoPlistEntries', () => {
   it('lists the orientations', () => {
     expect(infoPlistEntries(app({ orientation: 'landscape' }))).toBe(
       [
+        '<key>UIRequiredDeviceCapabilities</key>',
+        '<array>',
+        '\t<string>arm64</string>',
+        '</array>',
         '<key>UILaunchScreen</key>',
         '<dict>',
         '\t<key>UIColorName</key>',
@@ -421,6 +425,58 @@ describe('infoPlistEntries', () => {
       );
       expect(entries.match(/NSLocalNetworkUsageDescription/g)).toHaveLength(1);
     }
+  });
+
+  it('requires the hardware of each permission set required, so the App Store offers the app only to devices with it', () => {
+    const capabilities = (permissions: object, options: object = {}) =>
+      /<key>UIRequiredDeviceCapabilities<\/key>\n<array>\n([^]*?)<\/array>/
+        .exec(infoPlistEntries(app({ permissions, ...options })))![1]!
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => /<string>(.*)<\/string>/.exec(line)![1]);
+    // A permission that isn't required lists nothing: iOS has no optional
+    // capability, and listing it would hide the app from iPads.
+    expect(
+      capabilities({ camera: 'Scans receipts', nfc: 'Reads tags' }),
+    ).toEqual(['arm64']);
+    expect(
+      capabilities({
+        camera: { reason: 'Scans receipts', required: true },
+        microphone: { reason: 'Records memos', required: true },
+        location: { reason: 'Finds stores', required: true },
+        bluetooth: { reason: 'Reads the strap', required: true },
+        nfc: { reason: 'Reads tags', required: false },
+      }),
+    ).toEqual([
+      'arm64',
+      'still-camera',
+      'microphone',
+      'location-services',
+      'bluetooth-le',
+    ]);
+    expect(
+      capabilities({ nfc: { reason: 'Reads tags', required: true } }),
+    ).toEqual(['arm64', 'nfc']);
+    // The App Store has no capability for counting steps.
+    expect(
+      capabilities(
+        { motion: { reason: 'Counts steps', required: true } },
+        { motion: true },
+      ),
+    ).toEqual(['arm64']);
+  });
+
+  it('keeps the template a valid plist, with the capabilities inside the generated part', () => {
+    const template = readFileSync(
+      path.join(TEMPLATES_DIR, 'ios/App/Info.plist'),
+      'utf8',
+    );
+    // The generated entries replace the marker's, so a key left outside it
+    // would appear twice, which makes the plist malformed.
+    expect(template.match(/UIRequiredDeviceCapabilities/g)).toHaveLength(1);
+    expect(template.indexOf('UIRequiredDeviceCapabilities')).toBeGreaterThan(
+      template.indexOf('<!-- angular-lynx:info -->'),
+    );
   });
 
   it("gives Bluetooth the app's reason, only when it asks for Bluetooth", () => {

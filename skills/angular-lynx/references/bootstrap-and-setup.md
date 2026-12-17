@@ -11,8 +11,10 @@ import { bootstrapApplication } from '@blotch/angular-lynx';
 import { AppComponent } from './app/app.component';
 import { appConfig } from './app/app.config';
 
-bootstrapApplication(AppComponent, appConfig);
+bootstrapApplication(AppComponent, appConfig).catch((err) => console.error(err));
 ```
+
+This is what `ng add` writes. `await bootstrapApplication(AppComponent, appConfig);` works too, if a lint rule asks for top-level `await`. On Lynx, `console.error` reports an error as one the app threw, so the `.catch()` loses nothing.
 
 ### `app.config.ts`
 
@@ -75,7 +77,7 @@ ng generate component my-feature  # A component with Lynx elements
 
 - **`provideRouter(routes)`** — Replaces browser routing with in-memory routing (`LynxLocationStrategy`). Adds `withRouterConfig({ resolveNavigationPromiseOnError: true })` so an unhandled navigation error can't leave a blank screen.
 
-- **`bootstrapApplication()`** — On main thread: waits for Lynx's `renderPage` callback before bootstrapping Angular. The background thread doesn't load `main.ts`: it starts from an entry the build generates, with the runtime and the files that define `backgroundFn()`s or `MainThreadRef`s. If one of those files bootstraps, the call returns a promise that never settles there. Also installs polyfills for `AbortController`, `queueMicrotask`, `setTimeout`/`setInterval` (from `lynx` global), and `document`/`window` mocks. It provides what `@angular/platform-browser`'s does except the DOM renderer: `EventManager` (with `EVENT_MANAGER_PLUGINS`), `ɵDomRendererFactory2` and `ɵSharedStylesHost` come only where a module of the app or its libraries names one of them (or `HammerModule`), as root services, and then `EVENT_MANAGER_PLUGINS` lists the DOM and key event plugins before the app's own, as Angular's does, and `ɵDomRendererFactory2` is Lynx's renderer factory, which angular-three's `provideNgtRenderer()` and `provideAnimations()` wrap. Code that injects or provides one by a name built at runtime calls `ɵenableDomRenderer()` before `bootstrapApplication()`, so the bootstrap lists the DOM and key event plugins. The testing library's `render()` keeps `BrowserModule`'s, with `ɵDomRendererFactory2` as Lynx's.
+- **`bootstrapApplication()`** — On main thread: waits for Lynx's `renderPage` callback before bootstrapping Angular, and settles once the first screen is drawn, so `main.ts` can await it at top level. The background thread doesn't load `main.ts`: it starts from an entry the build generates, with the runtime and the files that define `backgroundFn()`s or `MainThreadRef`s. If one of those files bootstraps, the call returns a promise that never settles there. Also installs polyfills for `AbortController`, `queueMicrotask`, `setTimeout`/`setInterval` (from `lynx` global), and `document`/`window` mocks. It provides what `@angular/platform-browser`'s does except the DOM renderer: `EventManager` (with `EVENT_MANAGER_PLUGINS`), `ɵDomRendererFactory2` and `ɵSharedStylesHost` come only where a module of the app or its libraries names one of them (or `HammerModule`), as root services, and then `EVENT_MANAGER_PLUGINS` lists the DOM and key event plugins before the app's own, as Angular's does, and `ɵDomRendererFactory2` is Lynx's renderer factory, which angular-three's `provideNgtRenderer()` and `provideAnimations()` wrap. Code that injects or provides one by a name built at runtime calls `ɵenableDomRenderer()` before `bootstrapApplication()`, so the bootstrap lists the DOM and key event plugins. The testing library's `render()` keeps `BrowserModule`'s, with `ɵDomRendererFactory2` as Lynx's.
 
 ## Root Component Pattern
 

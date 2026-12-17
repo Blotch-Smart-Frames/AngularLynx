@@ -122,10 +122,14 @@ const reportingErrorsOf =
  * reports an error a subscriber throws with `setTimeout(handler, timeout)`,
  * with no timeout. That call threw inside the subscriber, so the error never
  * reached the window, and code after the subscription didn't run.
+ *
+ * A fraction is dropped, as a browser's WebIDL `long` conversion does: Lynx's
+ * timers fire at once for a delay with one (750.5 waited 2 ms on Android, 0
+ * on iOS), so a backoff with jitter retried hundreds of times a second.
  */
 const delayOf = (delay: unknown): number => {
   const ms = Number(delay);
-  return Number.isFinite(ms) && ms > 0 ? ms : 0;
+  return Number.isFinite(ms) && ms > 0 ? Math.trunc(ms) : 0;
 };
 
 /**

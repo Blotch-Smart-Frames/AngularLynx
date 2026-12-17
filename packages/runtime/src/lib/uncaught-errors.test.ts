@@ -253,6 +253,26 @@ describe('installBrowserTimers', () => {
     ]);
   });
 
+  // Lynx's native timers fire at once for a delay with a fraction (750.5
+  // waited 2 ms on Android), where a browser converts it as a WebIDL long.
+  it('gives Lynx a whole number of milliseconds for a delay with a fraction', () => {
+    const timer = fakeTimer();
+    const target: Record<string | symbol, any> = {
+      setTimeout: timer.schedule,
+      setInterval: timer.schedule,
+    };
+    installBrowserTimers(target);
+
+    target['setTimeout'](() => {}, 750.5);
+    target['setInterval'](() => {}, 300.25);
+    target['setTimeout'](() => {}, 0.9);
+    target['setTimeout'](() => {}, '12.7');
+
+    expect(timer.schedule.mock.calls.map((call) => call[1])).toEqual([
+      750, 300, 0, 12,
+    ]);
+  });
+
   it('passes on a callback that is not a function', () => {
     const timer = fakeTimer();
     const target: Record<string | symbol, any> = {

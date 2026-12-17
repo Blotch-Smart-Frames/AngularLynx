@@ -105,7 +105,13 @@ const startDevServer = async (
       angularCli: {
         workspaceRoot: context.workspaceRoot,
         project: buildTarget.project,
-        buildOptions,
+        // The app this server opens is `ng serve --platform`'s, not the
+        // build target's: the build target's `platform` is what
+        // `ng build` builds, and a server without --platform serves either
+        // app. The plugin's checks read it to know which app's native code
+        // the bundle runs in (deviceFeatureChecks), so they mustn't warn
+        // about iOS while the server opens the Android app.
+        buildOptions: { ...buildOptions, platform: options.platform },
       },
       config: buildOptions.config,
       environment,

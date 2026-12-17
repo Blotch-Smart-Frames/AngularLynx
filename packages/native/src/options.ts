@@ -1075,13 +1075,18 @@ export const resolveAppOptions = (
     // for any truthy value, so a string such as "false" would quietly hide
     // the app from devices without it.
     if (required !== undefined && typeof required !== 'boolean') {
+      // Names only the stores the requirement reaches: `motion` has no App
+      // Store capability, so its `required` changes Google Play alone.
+      const stores = PERMISSION_MAP[permission].iosCapabilities
+        ? 'Google Play and the App Store'
+        : 'Google Play';
       throw new NativeConfigError(
-        `permissions.${permission}.required ${JSON.stringify(required)} is not valid. Use true to offer the app on Google Play only to devices with the hardware it needs, or false.`,
+        `permissions.${permission}.required ${JSON.stringify(required)} is not valid. Use true to offer the app on ${stores} only to devices with the hardware it needs, or false.`,
       );
     }
     if (required && !PERMISSION_MAP[permission].androidFeatures) {
       throw new NativeConfigError(
-        `permissions.${permission} can't be required: it needs no hardware for Google Play to look for. Only ${HARDWARE_PERMISSIONS.join(', ')} take "required".`,
+        `permissions.${permission} can't be required: it needs no hardware for Google Play or the App Store to look for. Only ${HARDWARE_PERMISSIONS.join(', ')} take "required".`,
       );
     }
     permissions[permission] = reason;

@@ -195,6 +195,28 @@ describe('the ng-add schematic', () => {
     );
   });
 
+  it("gives the root component the selector index.html names, with the project's prefix", async () => {
+    await ngNew('npm@11.6.0', { prefix: 'cs' });
+    expect(tree.readText('src/index.html')).toContain('<cs-root></cs-root>');
+
+    await ngAdd();
+
+    expect(tree.readText('src/app/app.ts')).toContain("selector: 'cs-root',");
+  });
+
+  it('gives the root component app-root in a project whose angular.json names no prefix', async () => {
+    await ngNew('npm@11.6.0');
+    const workspace = tree.readJson('angular.json') as {
+      projects: Record<string, Record<string, unknown>>;
+    };
+    delete workspace.projects['my-app']!['prefix'];
+    tree.overwrite('angular.json', JSON.stringify(workspace));
+
+    await ngAdd();
+
+    expect(tree.readText('src/app/app.ts')).toContain("selector: 'app-root',");
+  });
+
   it("keeps ng new's protected readonly title in the Lynx root component", async () => {
     await ngNew('npm@11.6.0');
     const title = "protected readonly title = signal('my-app');";

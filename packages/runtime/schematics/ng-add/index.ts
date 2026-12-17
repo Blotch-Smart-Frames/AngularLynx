@@ -68,7 +68,9 @@ export default (options: Schema): Rule =>
 
     const sourceRoot = (project.sourceRoot ?? `${project.root}/src`) as string;
     const projectRoot = project.root as string;
-    const prefix = (project.extensions['prefix'] as string) ?? 'app';
+    // The devkit reads `prefix` into the project itself, not its extensions:
+    // `ng new --prefix cs` names `<cs-root>` in index.html.
+    const prefix = project.prefix ?? 'app';
     // The tsconfig the app is built with. `ng new` points the build target's
     // `tsConfig` at tsconfig.app.json.
     const buildTsConfig = project.targets.get('build')?.options?.['tsConfig'];

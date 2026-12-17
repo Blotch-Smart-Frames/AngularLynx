@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { RsbuildPluginAPI, Rspack } from '@lynx-js/rspeedy';
 import * as ts from 'typescript';
@@ -140,11 +141,20 @@ type Rule = {
   /** How the message names the use, when it isn't the service or method. */
   readonly label?: string;
   readonly needs: readonly Setting[];
-  /** Which apps leave the code out: both, or only iOS. */
-  readonly apps?: 'the iOS app';
+  /**
+   * The apps the setting puts the code in, when it isn't both: Sign in with
+   * Apple is native on iOS only, and the step history only Android's
+   * Health Connect keeps apart.
+   */
+  readonly platforms?: readonly App[];
   /** What the API does without its native code, as the API pages say. */
   readonly effect: string;
 };
+
+/** A native app `ng build --platform` builds. */
+export type App = 'ios' | 'android';
+
+const BOTH_APPS: readonly App[] = ['ios', 'android'];
 
 const MICROPHONE = permission('microphone', 'Records your voice memos');
 const CAMERA = permission('camera', 'Takes photos and scans codes');
@@ -266,6 +276,13 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
       'steps() and stepsBetween() fail with unavailable and its permission is unsupported',
   },
   {
+    service: 'LynxMotion',
+    methods: ['stepsBetween'],
+    needs: [permission('stepHistory', 'Shows the steps you took today')],
+    platforms: ['android'],
+    effect: 'it rejects with unavailable, as Health Connect keeps the history',
+  },
+  {
     service: 'LynxNfc',
     needs: [permission('nfc', 'Reads the tag on your frame')],
     effect: 'its state is unsupported and every call rejects with unsupported',
@@ -309,7 +326,7 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
   {
     service: 'LynxAppleSignIn',
     needs: [toggle('signInWithApple')],
-    apps: 'the iOS app',
+    platforms: ['ios'],
     effect:
       'isAvailable() resolves false and signIn() rejects with unsupported',
   },
@@ -728,6 +745,40 @@ export const createDeviceFeatureUsageCollector =
     };
   };
 
+/**
+ * The file that marks an ejected platform's folder, as
+ * @blotch/angular-lynx-native's generate.ts names it: the build uses the
+ * folder as it is, with the features it was ejected with.
+ */
+export const EJECT_MARKER = '.angular-lynx-ejected';
+
+/**
+ * The apps whose native code the build options decide: the ones
+ * `ng build --platform` builds (both without it, as `ng build` and
+ * `ng serve` leave the choice for later), less the ejected ones, which keep
+ * the features they were ejected with whatever angular.json says.
+ *
+ * @param buildOptions - The Angular CLI's build options.
+ * @param projectRoot - The angular.json project's folder, which holds an
+ * ejected platform's `ios/` or `android/`.
+ */
+export const checkedApps = (
+  buildOptions: BuildOptions,
+  projectRoot: string,
+): App[] => {
+  const platform = buildOptions['platform'];
+  const built: readonly App[] =
+    platform === 'ios' || platform === 'android' ? [platform] : BOTH_APPS;
+  return built.filter(
+    (app) => !existsSync(path.join(projectRoot, app, EJECT_MARKER)),
+  );
+};
+
+const APP_NAMES: Readonly<Record<App, string>> = {
+  ios: 'iOS',
+  android: 'Android',
+};
+
 /** How many files a message names before it counts the rest. */
 const FILES_NAMED = 3;
 
@@ -747,16 +798,23 @@ const either = (names: readonly string[]): string =>
  * @param usage - What the bundle uses (DeviceFeatureUsageCollector.usesIn).
  * @param buildOptions - The Angular CLI's build options.
  * @param rootPath - The project's folder, which file names are relative to.
+ * @param apps - The apps the options decide (checkedApps): a rule only for
+ * apps outside them says nothing.
  * @returns One message per use, in DEVICE_FEATURE_RULES' order.
  */
 export const deviceFeatureCheckMessages = (
   usage: readonly DeviceFeatureUsage[],
   buildOptions: BuildOptions,
   rootPath: string,
+  apps: readonly App[] = BOTH_APPS,
 ): string[] => {
   const options = (compactOptions(buildOptions) ?? {}) as BuildOptions;
   return usage.flatMap((use) => {
     const rule = DEVICE_FEATURE_RULES[use.rule]!;
+    const affected = (rule.platforms ?? BOTH_APPS).filter((app) =>
+      apps.includes(app),
+    );
+    if (affected.length === 0) return [];
     if (rule.needs.some((setting) => setting.on(options))) return [];
     const names = use.files.map((file) =>
       path.relative(rootPath, file).split(path.sep).join('/'),
@@ -768,10 +826,18 @@ export const deviceFeatureCheckMessages = (
     const missing = either(rule.needs.map((setting) => setting.name));
     const fix = either(rule.needs.map((setting) => setting.add));
     return [
-      `${use.label} is used in ${files}, but angular.json's build options have no ${missing}, so ${rule.apps ?? 'the iOS and Android apps'} leave out its native code: ${rule.effect}. To fix it, add ${fix} to the build options. If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".`,
+      `${use.label} is used in ${files}, but angular.json's build options have no ${missing}, so ${leaveOut(affected)} its native code: ${rule.effect}. To fix it, add ${fix} to the build options. If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".`,
     ];
   });
 };
+
+/**
+ * `the iOS and Android apps leave out`, `the Android app leaves out`.
+ */
+const leaveOut = (apps: readonly App[]): string =>
+  apps.length > 1
+    ? `the ${apps.map((app) => APP_NAMES[app]).join(' and ')} apps leave out`
+    : `the ${APP_NAMES[apps[0]!]} app leaves out`;
 
 /** A module as rspack's `finishModules` passes it: its file and its layer. */
 type BundledModule = {
@@ -786,6 +852,8 @@ export type DeviceFeatureChecksOptions = {
   readonly level: Exclude<DeviceFeatureChecks, 'off'>;
   readonly buildOptions: BuildOptions;
   readonly rootPath: string;
+  /** The apps the build options decide (checkedApps). */
+  readonly apps: readonly App[];
 };
 
 /**
@@ -815,7 +883,7 @@ export class DeviceFeatureChecksPlugin {
     ) {
       return;
     }
-    const { collector, level, buildOptions, rootPath } = this.#options;
+    const { collector, level, buildOptions, rootPath, apps } = this.#options;
     compiler.hooks.thisCompilation.tap(PLUGIN_NAME, (compilation) => {
       compilation.hooks.finishModules.tap(PLUGIN_NAME, (modules) => {
         const files: string[] = [];
@@ -829,6 +897,7 @@ export class DeviceFeatureChecksPlugin {
           collector.usesIn(files),
           buildOptions,
           rootPath,
+          apps,
         )) {
           const error = new Error(message) as Error & { hideStack?: boolean };
           error.name =
@@ -846,30 +915,36 @@ export class DeviceFeatureChecksPlugin {
 
 /**
  * Adds DeviceFeatureChecksPlugin to the `lynx` environment, under the
- * Angular CLI only, unless `level` is `'off'`. The `web` environment runs in
- * a browser, which no setting changes.
+ * Angular CLI only, unless `level` is `'off'` or the build options decide
+ * no app's native code (both apps ejected, or the one `--platform` builds).
+ * The `web` environment runs in a browser, which no setting changes.
  */
 export const applyDeviceFeatureChecks = (
   api: Pick<RsbuildPluginAPI, 'modifyBundlerChain' | 'context'>,
   {
     level,
     buildOptions,
+    projectRoot,
     collector,
   }: {
     readonly level: DeviceFeatureChecks;
     /** The Angular CLI's build options, or undefined outside it. */
     readonly buildOptions: BuildOptions | undefined;
+    /** The angular.json project's folder. */
+    readonly projectRoot: string;
     readonly collector: DeviceFeatureUsageCollector;
   },
 ): void => {
   if (level === 'off' || !buildOptions) return;
+  const apps = checkedApps(buildOptions, projectRoot);
+  if (apps.length === 0) return;
   const rootPath = api.context.rootPath;
   api.modifyBundlerChain((chain, { environment }) => {
     if (environment.name !== 'lynx') return;
     chain
       .plugin(PLUGIN_NAME)
       .use(DeviceFeatureChecksPlugin, [
-        { collector, level, buildOptions, rootPath },
+        { collector, level, buildOptions, rootPath, apps },
       ]);
   });
 };

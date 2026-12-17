@@ -113,7 +113,10 @@ unsupported and every call rejects with unsupported. To fix it, add "permissions
 { "nfc": "Reads the tag on your frame" } to the build options.
 ```
 
-- **It checks every feature in the table above,** and the methods that need a setting of their own, such as `LynxContacts.getAll()`, `LynxMotion.steps()` and `LynxImagePicker.pick({ source: 'camera' })`.
+- **It checks every feature in the table above but three:** `backgroundAudio`, `backgroundRecording` and `fileSharing`, which change how a feature works rather than turn it on.
+- **It checks the methods that need a setting of their own,** such as `LynxContacts.getAll()`, `LynxMotion.steps()` and `LynxImagePicker.pick({ source: 'camera' })`.
+- **It checks the apps angular.json decides:** both, or the one `ng build --platform` builds. It leaves out an [ejected](#ejected-apps) app, which keeps the features it was ejected with.
+- **A setting for one app is checked for that app alone,** such as `signInWithApple` for iOS, and `permissions.stepHistory` for `stepsBetween()` on Android.
 - **It finds a method call on a service you get with `inject()`:** in a field, a variable, or `inject(LynxWifi).join()`. It doesn't see a call on a constructor parameter, or one whose options are in a variable.
 - **It reads your own code,** not packages'.
 - **Make it fail the build** with `"deviceFeatureChecks": "error"`, such as in CI. Code that never runs in the iOS or Android app can turn it off with `"off"`.

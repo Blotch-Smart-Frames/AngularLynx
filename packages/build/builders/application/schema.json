@@ -107,7 +107,7 @@
       "type": "string",
       "enum": ["warning", "error", "off"],
       "default": "warning",
-      "description": "How the build reports the app's code that uses a device API whose setting these options don't have, such as LynxNfc without permissions.nfc or LynxContacts.getAll() without permissions.contacts. ng build --platform leaves that feature's native code out of the iOS and Android apps, so the code builds and runs but the API can't reach the phone: it rejects with unavailable or reads unsupported. warning prints the API, the files, what it does in the apps and the setting to add, and the build passes; error fails the build; off leaves them out. It reads the app's own files, not packages', and a call on a service it can't tie to inject(), such as a constructor parameter's, isn't reported."
+      "description": "How the build reports the app's code that uses a device API whose setting these options don't have, such as LynxNfc without permissions.nfc or LynxContacts.getAll() without permissions.contacts. ng build --platform leaves that feature's native code out of the iOS and Android apps, so the code builds and runs but the API can't reach the phone: it rejects with unavailable or reads unsupported. warning prints the API, the files, what it does in the apps and the setting to add, and the build passes; error fails the build; off leaves them out. It reads the app's own files, not packages', and a call on a service it can't tie to inject(), such as a constructor parameter's, isn't reported. It checks the apps --platform builds (both without it), leaving out an ejected one, which keeps the features it was ejected with."
     },
     "browser": {
       "type": "string",

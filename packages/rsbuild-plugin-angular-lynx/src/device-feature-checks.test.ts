@@ -1,9 +1,19 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as ts from 'typescript';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   applyDeviceFeatureChecks,
+  checkedApps,
+  EJECT_MARKER,
   createDeviceFeatureUsageCollector,
   DEVICE_FEATURE_RULES,
   deviceFeatureCheckMessages,
@@ -107,6 +117,25 @@ describe('findDeviceFeatureUses', () => {
     expect(picker('options')).toEqual([]);
   });
 
+  it('reads the value a key ends up with', () => {
+    const picker = (options: string) =>
+      usesIn(`${IMPORTS}
+        class P { #picker = inject(LynxImagePicker); take() { return this.#picker.pick(${options}); } }
+      `);
+    const camera = ["LynxImagePicker.pick({ source: 'camera' })"];
+    // A later spread, computed key or shorthand may hold another source.
+    expect(picker(`{ source: 'camera', ...options }`)).toEqual([]);
+    expect(picker(`{ source: 'camera', [key]: 'library' }`)).toEqual([]);
+    expect(picker(`{ source: 'camera', source }`)).toEqual([]);
+    expect(picker(`{ source: 'camera', source: 'library' }`)).toEqual([]);
+    // What comes before the last one doesn't matter.
+    expect(picker(`{ ...options, source: 'camera' }`)).toEqual(camera);
+    expect(picker(`{ source: 'library', source: 'camera' }`)).toEqual(camera);
+    expect(picker(`{ source: 'camera', 1: true, quality: 0.8 }`)).toEqual(
+      camera,
+    );
+  });
+
   it('reads the other argument checks: true, and true or an object', () => {
     const geo = (call: string) =>
       usesIn(`
@@ -128,25 +157,6 @@ describe('findDeviceFeatureUses', () => {
     expect(geo('this.#geo.watchRegion(area, f)')).toEqual([
       'LynxGeolocation.watchRegion()',
     ]);
-  });
-
-  it('reads the value a key ends up with', () => {
-    const picker = (options: string) =>
-      usesIn(`${IMPORTS}
-        class P { #picker = inject(LynxImagePicker); take() { return this.#picker.pick(${options}); } }
-      `);
-    const camera = ["LynxImagePicker.pick({ source: 'camera' })"];
-    // A later spread, computed key or shorthand may hold another source.
-    expect(picker(`{ source: 'camera', ...options }`)).toEqual([]);
-    expect(picker(`{ source: 'camera', [key]: 'library' }`)).toEqual([]);
-    expect(picker(`{ source: 'camera', source }`)).toEqual([]);
-    expect(picker(`{ source: 'camera', source: 'library' }`)).toEqual([]);
-    // What comes before the last one doesn't matter.
-    expect(picker(`{ ...options, source: 'camera' }`)).toEqual(camera);
-    expect(picker(`{ source: 'library', source: 'camera' }`)).toEqual(camera);
-    expect(picker(`{ source: 'camera', 1: true, quality: 0.8 }`)).toEqual(
-      camera,
-    );
   });
 
   it("ties a field to its own class's service", () => {
@@ -437,10 +447,49 @@ describe('deviceFeatureCheckMessages', () => {
     );
   });
 
-  it('names the iOS app alone for an iOS feature', () => {
+  it('names the one app a setting changes', () => {
     expect(
       deviceFeatureCheckMessages([usage('LynxAppleSignIn')], {}, '/app')[0],
-    ).toContain('so the iOS app leave');
+    ).toContain('so the iOS app leaves out its native code');
+    // The step history is Android's alone: iOS reads it with
+    // permissions.motion.
+    const history = {
+      rule: DEVICE_FEATURE_RULES.findIndex((rule) =>
+        rule.needs.some(
+          (setting) => setting.name === 'permissions.stepHistory',
+        ),
+      ),
+      label: 'LynxMotion.stepsBetween()',
+      files: ['/app/src/app/walk.ts'],
+    };
+    const motion = { motion: true, permissions: { motion: 'Counts steps' } };
+    expect(deviceFeatureCheckMessages([history], motion, '/app')).toEqual([
+      expect.stringContaining(
+        'no permissions.stepHistory, so the Android app leaves out its native code',
+      ),
+    ]);
+    expect(
+      deviceFeatureCheckMessages(
+        [history],
+        { ...motion, permissions: { motion: 'Steps', stepHistory: 'History' } },
+        '/app',
+      ),
+    ).toEqual([]);
+  });
+
+  it('says nothing about the apps the build options no longer decide', () => {
+    // An Android build, or an ejected iOS project, has no use for Sign in
+    // with Apple's setting.
+    expect(
+      deviceFeatureCheckMessages([usage('LynxAppleSignIn')], {}, '/app', [
+        'android',
+      ]),
+    ).toEqual([]);
+    expect(
+      deviceFeatureCheckMessages([usage('LynxNfc')], {}, '/app', ['android']),
+    ).toEqual([
+      expect.stringContaining('so the Android app leaves out its native code'),
+    ]);
   });
 
   it('counts the files past three', () => {
@@ -465,6 +514,7 @@ const runPlugin = (
     cache = undefined as unknown,
     buildOptions = {} as Record<string, unknown>,
     collector = createDeviceFeatureUsageCollector(),
+    apps = ['ios', 'android'] as ('ios' | 'android')[],
   } = {},
 ) => {
   let finishModules: ((modules: Module[]) => void) | undefined;
@@ -493,6 +543,7 @@ const runPlugin = (
     level,
     buildOptions,
     rootPath: '/app',
+    apps,
   }).apply(compiler as never);
   finishModules?.(modules);
   return compilation;
@@ -557,10 +608,55 @@ describe('DeviceFeatureChecksPlugin', () => {
   });
 });
 
+/**
+ * A project folder whose `platforms` are ejected.
+ */
+const projects: string[] = [];
+const projectWith = (...ejected: string[]): string => {
+  const root = mkdtempSync(path.join(tmpdir(), 'device-feature-checks-'));
+  projects.push(root);
+  for (const platform of ejected) {
+    mkdirSync(path.join(root, platform));
+    writeFileSync(path.join(root, platform, EJECT_MARKER), '');
+  }
+  return root;
+};
+afterEach(() => {
+  for (const root of projects.splice(0)) {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+describe('checkedApps', () => {
+  it('checks the apps --platform builds, or both', () => {
+    const root = projectWith();
+    expect(checkedApps({}, root)).toEqual(['ios', 'android']);
+    expect(checkedApps({ platform: 'all' }, root)).toEqual(['ios', 'android']);
+    expect(checkedApps({ platform: 'ios' }, root)).toEqual(['ios']);
+    expect(checkedApps({ platform: 'android' }, root)).toEqual(['android']);
+  });
+
+  it('leaves out an ejected app, which keeps the features it was ejected with', () => {
+    expect(checkedApps({}, projectWith('ios'))).toEqual(['android']);
+    expect(checkedApps({ platform: 'ios' }, projectWith('ios'))).toEqual([]);
+    // A folder without the marker isn't an ejected project.
+    const root = projectWith();
+    mkdirSync(path.join(root, 'android'));
+    expect(checkedApps({}, root)).toEqual(['ios', 'android']);
+  });
+
+  it("uses the native build's marker", () => {
+    expect(
+      readFileSync(path.join(PACKAGES_DIR, 'native/src/generate.ts'), 'utf8'),
+    ).toContain(`export const EJECT_MARKER = '${EJECT_MARKER}';`);
+  });
+});
+
 describe('applyDeviceFeatureChecks', () => {
   const apply = (
     level: 'warning' | 'off',
     buildOptions: Record<string, unknown> | undefined,
+    projectRoot = projectWith(),
   ) => {
     let modify:
       | ((chain: unknown, utils: { environment: { name: string } }) => void)
@@ -571,6 +667,7 @@ describe('applyDeviceFeatureChecks', () => {
       {
         level,
         buildOptions,
+        projectRoot,
         collector: createDeviceFeatureUsageCollector(),
       },
     );
@@ -585,8 +682,22 @@ describe('applyDeviceFeatureChecks', () => {
     expect(chain.plugin).not.toHaveBeenCalled();
     modify()!(chain, { environment: { name: 'lynx' } });
     expect(use).toHaveBeenCalledWith(DeviceFeatureChecksPlugin, [
-      expect.objectContaining({ level: 'warning', rootPath: '/app' }),
+      expect.objectContaining({
+        level: 'warning',
+        rootPath: '/app',
+        apps: ['ios', 'android'],
+      }),
     ]);
+  });
+
+  it('adds nothing when no app it builds takes its features from angular.json', () => {
+    expect(
+      apply('warning', {}, projectWith('ios', 'android')).modifyBundlerChain,
+    ).not.toHaveBeenCalled();
+    expect(
+      apply('warning', { platform: 'android' }, projectWith('android'))
+        .modifyBundlerChain,
+    ).not.toHaveBeenCalled();
   });
 
   it("adds nothing with 'off', or outside the Angular CLI, which has no settings to check", () => {

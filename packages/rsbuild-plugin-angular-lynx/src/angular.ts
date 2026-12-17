@@ -312,6 +312,11 @@ export const applyAngularRules = async (
     applyDeviceFeatureChecks(api, {
       level: deviceFeatureChecks,
       buildOptions: cli?.buildOptions,
+      // Where the native build looks for an ejected `ios/` or `android/`.
+      projectRoot: path.join(
+        basePath,
+        workspace.projects.get(projectName)?.root ?? '',
+      ),
       collector: deviceFeatureUsage,
     });
   }

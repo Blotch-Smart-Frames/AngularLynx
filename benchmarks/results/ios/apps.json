@@ -1,7 +1,7 @@
 {
   "angular-lynx": {
     "label": "AngularLynx",
-    "versions": "AngularLynx master (22.2.26 + #438, #439 on 17 November; 22.3.1 at a5854d36 on 27 and 28 November, at 85eaa27e for Ionic Angular on 28 and 29 November, at 67dae6dd for Flutter on 29 November; 22.3.9 at 5a9772dc for ReactLynx on 15 December), Angular 22.2.6 then 22.3.0, Lynx 4.1.0",
+    "versions": "AngularLynx master (22.2.26 + #438, #439 on 17 November; 22.3.1 at a5854d36 on 27 and 28 November, at 85eaa27e for Ionic Angular on 28 and 29 November, at 67dae6dd for Flutter on 29 November; 22.3.9 at 5a9772dc for ReactLynx on 15 December; 22.3.10 at 5900e3ee for React Native 0.81, React Native 0.88 and Angular Native on 16 December), Angular 22.2.6 then 22.3.0, Lynx 4.1.0",
     "notes": "The port, built with ng build --platform ios"
   },
   "react-lynx": {
@@ -16,17 +16,17 @@
   },
   "react-native": {
     "label": "React Native 0.81",
-    "versions": "React Native 0.81.5, Expo 54.0.33, React 19.1.0, Hermes",
+    "versions": "React Native 0.81.5, Expo 54.0.38, React 19.1.0, Hermes",
     "notes": "Software Mansion's app, with the server's address changed and iOS 27's scene life cycle added"
   },
   "react-native-0.88": {
     "label": "React Native 0.88",
-    "versions": "React Native 0.88.1, Expo 58.0.25, React 19.3.0, Hermes V1",
+    "versions": "React Native 0.88.1, Expo 58.0.26, React 19.3.0, Hermes V1",
     "notes": "The same app on Expo SDK 58"
   },
   "angular-native": {
     "label": "Angular Native",
-    "versions": "@ng-native 0.22.2, Angular 22.2.6, React Native 0.88.1, Expo 58.0.25, Hermes V1",
+    "versions": "@ng-native 0.33.0, Angular 22.3.3, React Native 0.88.1, Expo 58.0.26, Hermes V1 (the scrolling on 29 November: @ng-native 0.29.0, Angular 22.3.0)",
     "notes": "The port, made from @ng-native/template"
   },
   "nativescript-angular": {

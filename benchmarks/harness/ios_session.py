@@ -781,7 +781,7 @@ class Session:
                 file.write(self.device.udid + "\n")
 
     def run(self, plans):
-        self.resume(plans)
+        """Runs the session's rounds, after resume()."""
         apps = list(plans)
         round_number = 0
         while any(not m.done for items in plans.values() for m in items):
@@ -1293,11 +1293,17 @@ def main():
     needed = sorted({m.build for items in plans.values() for m in items})
     check_builds(builds, args.apps, needed, args.simulator)
     session = Session(args, device, builds)
+    # Before anything changes the phone or the exports: a session that
+    # isn't this phone's to carry on stops here, with both as they were.
+    session.resume(plans)
     started = time.monotonic()
     try:
         if "scroll" in measures or not args.simulator:
-            # The runner also allows the local network prompt after each
-            # install, so a phone session needs it whatever it measures.
+            # On the phone the runner keeps the team trusted while no
+            # benchmark app is installed (#867), and allows the local
+            # network prompt after each install of a build that needs it
+            # (every launch is Pokédex's), so a phone session needs it
+            # whatever it measures.
             device.prepare_runner()
         # Room for the first build: none of the benchmark apps is on the
         # phone until its turn (the runner keeps the team trusted).

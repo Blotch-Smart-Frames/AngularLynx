@@ -248,6 +248,32 @@ const relayModuleCall = (
 };
 
 /**
+ * Main thread: lets go of a function sent with a relayed call, such as a
+ * native method's callback, once whatever it went to won't call it again.
+ * Such a function is otherwise kept for the page's lifetime (see
+ * {@link RelayedFunction}), with what it closes over: a callback for each
+ * request of a module that answers through one grew the heap by each
+ * response. A listener an emitter still holds is kept until it's removed.
+ * The background thread drops its stand-in, and what calls that stand-in
+ * after reaches nothing. On the background thread a function goes where it's
+ * sent as it is, so there's nothing to let go of.
+ *
+ * @param fn - The function, as it was sent.
+ */
+export const releaseFunction = (fn: Function): void => {
+  if (!isMainThread()) return;
+  const id = relayedFunctionIds.get(fn);
+  if (id === undefined) return;
+  const entry = relayedFunctions.get(id)!;
+  entry.pinned = false;
+  if (entry.listening.size > 0) return;
+  forgetFunction(id, entry);
+  callOnBackground('releaseFunctions', [id]).catch(() => {
+    // Without a background thread, there's no stand-in to drop.
+  });
+};
+
+/**
  * Prepares a relayed call's arguments: on the main thread, each function in
  * them, or in a plain object or array in them, becomes a marker that the
  * background thread calls back. Elsewhere the call runs in place, so the
@@ -483,6 +509,14 @@ const handlers = {
       // stand-in the emitter holds.
       for (const id of release) standIns.delete(id);
     }
+  },
+
+  /**
+   * Drops the stand-ins of functions the main thread has let go of
+   * (releaseFunction()).
+   */
+  releaseFunctions: (ids: number[]): void => {
+    for (const id of ids) standIns.delete(id);
   },
 
   /**

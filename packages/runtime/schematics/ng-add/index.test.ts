@@ -3,7 +3,7 @@ import {
   type UnitTestTree,
 } from '@angular-devkit/schematics/testing';
 import { createRequire } from 'node:module';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -94,6 +94,83 @@ describe('the ng-add schematic', () => {
     await ngAdd();
 
     expect(tree.exists('pnpm-workspace.yaml')).toBe(false);
+  });
+
+  it('adds the builders at exactly the version of the package it shipped in', async () => {
+    await ngNew('npm@11.6.0');
+
+    await ngAdd();
+
+    const { version } = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+    ) as { version: string };
+    const pkg = tree.readJson('package.json') as {
+      devDependencies: Record<string, string>;
+    };
+    expect(pkg.devDependencies['@blotch/angular-lynx-build']).toBe(version);
+  });
+
+  describe('the runtime', () => {
+    const { version } = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+    ) as { version: string };
+
+    /**
+     * Gives the app @blotch/angular-lynx at `spec`, as `ng add` saved it.
+     */
+    const installed = (
+      spec: string,
+      section: 'dependencies' | 'devDependencies' = 'dependencies',
+    ) => {
+      const pkg = tree.readJson('package.json') as Record<
+        string,
+        Record<string, string>
+      >;
+      pkg[section]![`@blotch/angular-lynx`] = spec;
+      tree.overwrite('package.json', JSON.stringify(pkg));
+    };
+
+    const runtimeSpec = (
+      section: 'dependencies' | 'devDependencies' = 'dependencies',
+    ) =>
+      (tree.readJson('package.json') as Record<string, Record<string, string>>)[
+        section
+      ]?.['@blotch/angular-lynx'];
+
+    // An app that had it installed already, where `ng add` leaves it.
+    it('is pinned where the app has it in devDependencies', async () => {
+      await ngNew('npm@11.6.0');
+      installed(`^${version}`, 'devDependencies');
+
+      await ngAdd();
+
+      expect(runtimeSpec('devDependencies')).toBe(version);
+      expect(runtimeSpec()).toBeUndefined();
+    });
+
+    it.each(['^', '~'])(
+      'is pinned to its exact version when saved as a %s range of it',
+      async (prefix) => {
+        await ngNew('npm@11.6.0');
+        installed(`${prefix}${version}`);
+
+        await ngAdd();
+
+        expect(runtimeSpec()).toBe(version);
+      },
+    );
+
+    it.each(['latest', 'file:../blotch-angular-lynx.tgz', '^22.0.0'])(
+      'is left at %s, a spec the app chose',
+      async (spec) => {
+        await ngNew('npm@11.6.0');
+        installed(spec);
+
+        await ngAdd();
+
+        expect(runtimeSpec()).toBe(spec);
+      },
+    );
   });
 
   it("replaces ng new's spec with one for the Lynx template", async () => {

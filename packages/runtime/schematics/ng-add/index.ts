@@ -589,6 +589,10 @@ const addCoreDependencies = (): Rule => {
       type: DependencyType.Dev,
       install: InstallBehavior.Auto,
     }),
+    // The runtime's peer: its types import Lynx's (TouchEvent, the main
+    // thread's types), and so do apps' event handlers. Installed by name so
+    // package managers that leave peers to the app (Yarn, npm with
+    // legacy-peer-deps) have it too.
     addDependency('@lynx-js/types', VERSIONS.lynxTypes, {
       type: DependencyType.Dev,
       install: InstallBehavior.Auto,

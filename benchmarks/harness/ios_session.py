@@ -8,7 +8,7 @@ round by round, each app timing its own launches.
     # none of it phone time)
     python3 ios_session.py build --builds ~/bench-builds
 
-    # The session (about two hours on the phone)
+    # The session (meant to take about two hours on the phone)
     python3 ios_session.py run --device <UDID> --builds ~/bench-builds
 
     # One Instruments recording of every process while the harness launches
@@ -536,8 +536,8 @@ class Session:
             file.close()
 
     def swap_in(self, app, build):
-        """Puts the build on the phone, in place of the one there, and warms
-        it up unless scroll (whose first run warms it up) comes first."""
+        """Puts the build on the phone, in place of the one there. Returns
+        whether it installed it, so turn() warms a new install up."""
         if self.installed == (app, build):
             return False
         if self.installed:

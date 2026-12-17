@@ -72,8 +72,11 @@ The check of the tap benchmarks' probe against Instruments' own frames (step 8) 
 
 [`harness/ios_session.py`](harness/ios_session.py) measures every app on
 the iPhone in one session: the Pokédex's launches, the six screens of many
-elements and scrolling, in about two hours of phone time. The session per
-rival below took more than ten (#1455).
+elements and scrolling. It's meant to take about two hours of phone time,
+where the sessions per rival below took more than ten (#1455); it hasn't run
+on the phone yet, so that's an estimate: about 30 minutes of the Pokédex's
+launches, 50 of mount screens with their installs, and 30 to 80 of
+scrolling, less as measurements stop early.
 
 ```sh
 # The fixture server, on the Mac

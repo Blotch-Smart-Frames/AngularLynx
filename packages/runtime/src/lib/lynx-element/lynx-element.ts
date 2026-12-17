@@ -4407,14 +4407,24 @@ export class LynxElement implements BaseLynxElement {
    * #ownSizeVariable): its rule divides that, and the copy, `calc(1em /
    * 1.2)`, can't read it, as Lynx resolves no `var()` inside a `calc()` in a
    * custom property.
+   *
+   * The text inside such a tag sets its size by the runtime's class for its
+   * level of them (see #setSmallerClass), one class, which `.card text`
+   * wins over too: `<small>b <b>c</b></small>` drew the `<b>` at 12px
+   * (issue #1469). The class counts as the `font-size` bit, as in
+   * #applyInheritance, and the build's stylesheet gives the override the
+   * size of the tag's parent (`._ngsmaller-1._ngown`), which the class
+   * draws it at. Not where the tag sets the variable itself, which the class
+   * divides, for the same reason as above.
    */
   #outrankedTextStyles(): number {
     if (this.#anonymous || !hasOutrankingTextRules()) return 0;
     const flags = this.#ruleFlags(true);
     const tokens = this.#ruleTokens();
     const smaller =
-      flags & SMALLER_FLAG &&
-      SMALLER_TAG_CLASSES.some((name) => tokens.has(name)) &&
+      (this.#smallerClass !== null ||
+        (flags & SMALLER_FLAG &&
+          SMALLER_TAG_CLASSES.some((name) => tokens.has(name)))) &&
       this.#ownSizeVariable() === undefined;
     const own = (flags & ALL_TEXT_PROPERTIES) | (smaller ? FONT_SIZE_FLAG : 0);
     if (!own) return 0;

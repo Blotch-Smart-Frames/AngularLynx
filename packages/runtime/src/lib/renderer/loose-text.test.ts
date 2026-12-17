@@ -2851,6 +2851,92 @@ describe('loose text, element by element', () => {
       );
     });
 
+    // Issue #1469: the text inside a `<small>` takes its size from the
+    // runtime's `_ngsmaller-*` class, one class, which `.probe text {
+    // font-size: 12px }` won over: `<small>b <b>c</b></small>` drew the `<b>`
+    // at 12px. The build gives the override the size the class draws it at.
+    it('gives the class to the tags inside a <small> under a rule that sets the size', () => {
+      const rules = (textRule: number): void => {
+        (
+          globalThis as { __angularLynxStyleIndex?: unknown }
+        ).__angularLynxStyleIndex = {
+          rules: [
+            [['<text>'], textRule | OUTRANKING_TEXT_FLAG, [[' ', ['probe']]]],
+            [['_ngtag-small'], SMALLER_FLAG],
+            [['_ngsmaller-1'], SMALLER_FLAG],
+            [['_ngsmaller-2'], SMALLER_FLAG],
+            [['big'], bit('font-size')],
+          ],
+        };
+        resetStyleIndex();
+      };
+      rules(bit('font-size'));
+      const tag = (name: string, className = ''): LynxElement => {
+        const el = doc.createElement(name);
+        if (className) el.setAttribute('class', className);
+        el.appendChild(doc.createText(name));
+        return el;
+      };
+      const view = probe();
+      const p = doc.createElement('p');
+      view.appendChild(p);
+      const small = tag('small', '_ngtag-small');
+      p.appendChild(small);
+      const b = tag('b');
+      small.appendChild(b);
+      const i = tag('i');
+      small.appendChild(i);
+      const inI = tag('b');
+      i.appendChild(inI);
+      const inner = tag('small', '_ngtag-small');
+      small.appendChild(inner);
+      const inInner = tag('b');
+      inner.appendChild(inInner);
+      // One whose own rule sets its size has no class for its level, and
+      // the copy of its rule.
+      const big = tag('b', 'big');
+      small.appendChild(big);
+      // One that sets the variable itself, which its class divides.
+      const own = tag('b');
+      own.setStyle('--angular-lynx-font-size', '30px');
+      small.appendChild(own);
+      const outside = tag('small', '_ngtag-small');
+      page.appendChild(outside);
+      const inOutside = tag('b');
+      outside.appendChild(inOutside);
+      commit();
+
+      const level = (el: LynxElement): string[] =>
+        [...native(el).classes].filter((name) =>
+          name.startsWith('_ngsmaller-'),
+        );
+      expect(level(b)).toEqual(['_ngsmaller-1']);
+      expect(level(inInner)).toEqual(['_ngsmaller-2']);
+      for (const el of [small, b, i, inI, inner, inInner, big]) {
+        expect(restoresOwn(el)).toBe(true);
+      }
+      // Its own rules' copies put the size in the variable, which the
+      // override would read on the tag where the build's rule doesn't.
+      expect(native(b).classes.has(INHERITANCE_CLASS)).toBe(true);
+      expect(level(big)).toEqual([]);
+      expect(restoresOwn(own)).toBe(false);
+      expect(restoresOwn(inOutside)).toBe(false);
+
+      // Without the variable, it's like any other tag inside.
+      own.removeStyle('--angular-lynx-font-size');
+      commit();
+      expect(restoresOwn(own)).toBe(true);
+
+      // A rule naming `text` that sets no size doesn't outrank the class.
+      rules(bit('color'));
+      view.setAttribute('class', '');
+      commit();
+      view.setAttribute('class', 'probe');
+      commit();
+      expect(restoresOwn(b)).toBe(false);
+      expect(restoresOwn(small)).toBe(false);
+    });
+
     it('takes it away when the tag’s own rules stop setting it, or the rule stops applying, and back', () => {
       const view = probe();
       const p = doc.createElement('p');

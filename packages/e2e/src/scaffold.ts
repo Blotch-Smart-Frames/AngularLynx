@@ -724,14 +724,15 @@ const readJson = <T>(file: string) =>
  * builders.
  */
 const checkOwnVersion = (
-  devDependencies: Record<string, string> | undefined,
+  dependencies: Record<string, string> | undefined,
   name: string,
   version: string,
   schematic: string,
+  field: 'dependencies' | 'devDependencies' = 'devDependencies',
 ) => {
   check(
-    devDependencies?.[name] === version,
-    `${schematic} added ${name}@${devDependencies?.[name]} to devDependencies, not ${version}. Our packages must be added at exactly the release the schematic shipped in (ownVersion in ng-add/versions.ts).`,
+    dependencies?.[name] === version,
+    `${schematic} left ${name}@${dependencies?.[name]} in ${field}, not ${version}. Our packages must be at exactly the release the schematic shipped in (ownVersion in ng-add/versions.ts).`,
   );
 };
 
@@ -877,6 +878,15 @@ const checkGeneratedProject = (
     '@blotch/angular-lynx-build',
     version,
     '`ng add`',
+  );
+  // `ng add` installs the runtime with the package manager's `^`, and
+  // pinOwnVersion pins it, so `npm update` can't move it past the builders.
+  checkOwnVersion(
+    pkg.dependencies,
+    '@blotch/angular-lynx',
+    version,
+    '`ng add`',
+    'dependencies',
   );
   // The builders bring rspeedy and its plugins, as @angular/build brings
   // esbuild and Vite.

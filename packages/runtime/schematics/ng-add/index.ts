@@ -13,6 +13,7 @@ import {
 import {
   addDependency,
   DependencyType,
+  ExistingBehavior,
   InstallBehavior,
 } from '@schematics/angular/utility/dependency';
 import type { JsonObject, JsonValue } from '@angular-devkit/core';
@@ -587,5 +588,33 @@ const addCoreDependencies = (): Rule => {
       type: DependencyType.Dev,
       install: InstallBehavior.Auto,
     }),
+    pinOwnVersion(),
   ]);
+};
+
+/**
+ * Pins @blotch/angular-lynx itself to its exact version, as the builders are.
+ *
+ * `ng add` saves it with the package manager's prefix (`^22.3.6` with npm),
+ * even for `ng add @blotch/angular-lynx@22.3.6`. Left that way, `npm update`
+ * or a lockfile refresh would move the runtime to a newer release and leave
+ * the builders behind, and the rsbuild plugin they bring writes imports of
+ * the runtime's own exports, so the two must match. Pinned, `ng update` moves
+ * all of them together (it keeps each one exact).
+ *
+ * Only a range of this very release is pinned: a dist-tag, a path or a
+ * tarball the app chose is left as it is.
+ */
+const pinOwnVersion = (): Rule => (tree: Tree) => {
+  const version = ownVersion();
+  const spec = new JSONFile(tree, '/package.json').get([
+    'dependencies',
+    '@blotch/angular-lynx',
+  ]);
+  if (spec !== `^${version}` && spec !== `~${version}`) return;
+  return addDependency('@blotch/angular-lynx', version, {
+    existing: ExistingBehavior.Replace,
+    // Brings the lockfile's copy of the spec in line, which `npm ci` checks.
+    install: InstallBehavior.Auto,
+  });
 };

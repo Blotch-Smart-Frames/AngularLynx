@@ -245,7 +245,7 @@ The web preview (the **Preview** link `ng serve` prints, `/__web_preview`) can't
   "dependencies": {
     "@angular/core": "^22.3.0",
     "@angular/router": "^22.3.0",
-    "@blotch/angular-lynx": "^22.3.0"
+    "@blotch/angular-lynx": "22.3.0"
   },
   "devDependencies": {
     "@blotch/angular-lynx-build": "22.3.0"
@@ -253,7 +253,7 @@ The web preview (the **Preview** link `ng serve` prints, `/__web_preview`) can't
 }
 ```
 
-`ng add` adds `@blotch/angular-lynx-build`, and `add-testing` adds `@blotch/angular-lynx-testing-library`, at exactly the version of `@blotch/angular-lynx` it installed. Every `@blotch` package is released at one version, so keep them on the same one and upgrade them together.
+`ng add` pins `@blotch/angular-lynx` to the exact version it installed, and adds `@blotch/angular-lynx-build` at that version; `add-testing` adds `@blotch/angular-lynx-testing-library` at it too. Every `@blotch` package is released at one version, and the build's rsbuild plugin writes imports of the runtime's own exports, so keep them on the same one and upgrade them together with `ng update @blotch/angular-lynx`.
 
 `@blotch/angular-lynx-build` is the only build dependency, as `@angular/build` is for a web app. It brings RSpeedy, the QR code plugin, `@blotch/rsbuild-plugin-angular-lynx` and `@blotch/angular-lynx-native` (the iOS and Android app builder) with it.
 

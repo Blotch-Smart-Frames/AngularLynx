@@ -301,7 +301,7 @@ const addTestingAndRunTests = async (
   const { scripts, devDependencies } = readJson<PackageJson>(
     path.join(appDir, 'package.json'),
   );
-  checkOwnRange(
+  checkOwnVersion(
     devDependencies,
     '@blotch/angular-lynx-testing-library',
     version,
@@ -717,20 +717,21 @@ const readJson = <T>(file: string) =>
   JSON.parse(readFileSync(file, 'utf8')) as T;
 
 /**
- * Checks that a schematic added one of our packages at the release it shipped
- * in. checkInstalledPackages can't see a stale range: while this release is
- * the newest, `^22.2.1` installs it too. The range only goes wrong after the
- * next release, when an older `ng add` would install newer builders.
+ * Checks that a schematic added one of our packages at exactly the release it
+ * shipped in. checkInstalledPackages can't see a stale version or a range:
+ * while this release is the newest, `^22.2.1` installs it too. They only go
+ * wrong after the next release, when an older `ng add` would install newer
+ * builders.
  */
-const checkOwnRange = (
+const checkOwnVersion = (
   devDependencies: Record<string, string> | undefined,
   name: string,
   version: string,
   schematic: string,
 ) => {
   check(
-    devDependencies?.[name] === `^${version}`,
-    `${schematic} added ${name}@${devDependencies?.[name]} to devDependencies, not ^${version}. Our packages must be added at the release the schematic shipped in (ownVersionRange in ng-add/versions.ts).`,
+    devDependencies?.[name] === version,
+    `${schematic} added ${name}@${devDependencies?.[name]} to devDependencies, not ${version}. Our packages must be added at exactly the release the schematic shipped in (ownVersion in ng-add/versions.ts).`,
   );
 };
 
@@ -871,7 +872,7 @@ const checkGeneratedProject = (
     Object.values(configurations).every((options) => !('mode' in options)),
     "angular.json's build configurations have a `mode` option, which Angular doesn't know.",
   );
-  checkOwnRange(
+  checkOwnVersion(
     pkg.devDependencies,
     '@blotch/angular-lynx-build',
     version,

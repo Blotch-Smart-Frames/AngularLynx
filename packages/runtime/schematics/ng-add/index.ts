@@ -27,7 +27,7 @@ import { denyAngularBuildScripts } from '../utility/pnpm-builds';
 import { setUpTailwind, tailwindVersionFor } from '../utility/tailwind';
 import { useLynxExtractI18n } from '../utility/extract-i18n-target';
 import type { Schema } from './schema';
-import { VERSIONS, ownVersionRange } from './versions';
+import { VERSIONS, ownVersion } from './versions';
 
 /**
  * Transforms a standard `ng new` Angular project into a Lynx-native application.
@@ -579,7 +579,7 @@ const addCoreDependencies = (): Rule => {
     // app. They bring rspeedy, the rsbuild plugin that compiles Angular, the
     // QR code plugin and the iOS and Android app builder with them. Taken at
     // this package's own release, which they were tested with.
-    addDependency('@blotch/angular-lynx-build', ownVersionRange(), {
+    addDependency('@blotch/angular-lynx-build', ownVersion(), {
       type: DependencyType.Dev,
       install: InstallBehavior.Auto,
     }),

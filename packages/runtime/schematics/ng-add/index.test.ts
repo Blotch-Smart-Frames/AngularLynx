@@ -3,7 +3,7 @@ import {
   type UnitTestTree,
 } from '@angular-devkit/schematics/testing';
 import { createRequire } from 'node:module';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -84,6 +84,20 @@ describe('the ng-add schematic', () => {
     await ngAdd();
 
     expect(tree.exists('pnpm-workspace.yaml')).toBe(false);
+  });
+
+  it('adds the builders at exactly the version of the package it shipped in', async () => {
+    await ngNew('npm@11.6.0');
+
+    await ngAdd();
+
+    const { version } = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+    ) as { version: string };
+    const pkg = tree.readJson('package.json') as {
+      devDependencies: Record<string, string>;
+    };
+    expect(pkg.devDependencies['@blotch/angular-lynx-build']).toBe(version);
   });
 
   it("replaces ng new's spec with one for the Lynx template", async () => {

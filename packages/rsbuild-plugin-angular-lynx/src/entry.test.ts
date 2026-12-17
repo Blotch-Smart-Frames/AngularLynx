@@ -655,6 +655,17 @@ describe('applyEntry', () => {
         tags('small', 'sub', 'sup'),
         'font-size: calc(var(--angular-lynx-font-size, 14px) / 1.2)',
       ],
+      // The size a tag with the runtime's `_ngown` draws at under a rule
+      // naming `text` (issue #1441): the size around it, or a <small>'s own,
+      // which has no copy to read.
+      [
+        '._ngown',
+        '--angular-lynx-own-font-size: var(--angular-lynx-font-size)',
+      ],
+      [
+        `${tags('small')}._ngown,${tags('sub')}._ngown,${tags('sup')}._ngown`,
+        '--angular-lynx-own-font-size: calc(1em / 1.2)',
+      ],
       // The runtime's classes for the text inside them, smaller again at
       // each level (issue #663), also without copies.
       ...[1.2, 1.44, 1.728, 2.0736, 2.48832].map((divisor, i) => [

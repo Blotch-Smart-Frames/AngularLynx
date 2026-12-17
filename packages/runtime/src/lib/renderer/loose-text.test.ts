@@ -2771,6 +2771,67 @@ describe('loose text, element by element', () => {
       }
     });
 
+    // Issue #1441: a `<small>`'s, `<sub>`'s or `<sup>`'s size rule is marked
+    // SMALLER_FLAG, not the `font-size` bit, and counted as no size of its
+    // own, so `.probe text { font-size: 12px }` drew it at 12px. A relative
+    // size of the tag's own counts as any size does: the build gives the
+    // override its own value, as written.
+    it('gives the class to a <small>, <sub> or <sup>, and to a tag with a relative size, under a rule that sets the size', () => {
+      (
+        globalThis as { __angularLynxStyleIndex?: unknown }
+      ).__angularLynxStyleIndex = {
+        rules: [
+          [
+            ['<text>'],
+            bit('font-size') | OUTRANKING_TEXT_FLAG,
+            [[' ', ['probe']]],
+          ],
+          [['_ngtag-small'], SMALLER_FLAG],
+          [['_ngtag-sub'], SMALLER_FLAG],
+          [['_ngtag-sup'], SMALLER_FLAG],
+          [['big'], bit('font-size') | RELATIVE_SIZE_FLAG],
+          [['red'], bit('color')],
+        ],
+      };
+      resetStyleIndex();
+      const tag = (name: string, className: string): LynxElement => {
+        const el = doc.createElement(name);
+        el.setAttribute('class', className);
+        el.appendChild(doc.createText(name));
+        return el;
+      };
+      const view = probe();
+      const p = doc.createElement('p');
+      view.appendChild(p);
+      const small = tag('small', '_ngtag-small');
+      p.appendChild(small);
+      const sub = tag('sub', '_ngtag-sub');
+      p.appendChild(sub);
+      const sup = tag('sup', '_ngtag-sup');
+      p.appendChild(sup);
+      const big = tag('p', 'big');
+      view.appendChild(big);
+      // Its own rules set nothing the rule sets.
+      const red = tag('p', 'red');
+      view.appendChild(red);
+      const outside = tag('small', '_ngtag-small');
+      page.appendChild(outside);
+      commit();
+
+      expect(restoresOwn(small)).toBe(true);
+      expect(restoresOwn(sub)).toBe(true);
+      expect(restoresOwn(sup)).toBe(true);
+      expect(restoresOwn(big)).toBe(true);
+      expect(restoresOwn(p)).toBe(false);
+      expect(restoresOwn(red)).toBe(false);
+      expect(restoresOwn(outside)).toBe(false);
+      // Its own rule still sets the size, so it inherits none inline, which
+      // would win over the override.
+      expect(String(native(small).attrs.get('style') ?? '')).not.toContain(
+        'font-size',
+      );
+    });
+
     it('takes it away when the tag’s own rules stop setting it, or the rule stops applying, and back', () => {
       const view = probe();
       const p = doc.createElement('p');

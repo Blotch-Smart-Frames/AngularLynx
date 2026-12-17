@@ -212,6 +212,8 @@ A rule naming `text` can beat that class, such as `.card text { font-family: Ari
 
 A rule naming `text` can also beat a tag's own rule, as a `<p>` is a `<text>` on Lynx. `.card text { color: blue }` is more specific than `.red { color: red }`. So the build follows each such rule with one more: `.card text._ngown { color: var(--angular-lynx-color) }`. The runtime gives `_ngown` to a tag whose own rules set a property the `text` rule sets too. It also gives the tag `_nginherit`, so the copies of its own rules put its own value in the variable. A rule with types alone, such as `view > text`, loses to the tag's own rules anyway, and gets no override.
 
+The size takes a variable of its own, `--angular-lynx-own-font-size`, because the one passed down can't hold a tag's own size. A relative size such as `2em` is copied there as `1em`, and a `<small>`'s rule has no copy at all. So the build also copies each rule's `font-size`, as written, for the tags with `_ngown` (`.big._ngown { --angular-lynx-own-font-size: 2em }`), and its stylesheet gives a `<small>`, `<sub>` or `<sup>` `calc(1em / 1.2)` there. A tag with `_ngown` whose own rules set no size reads the size around it.
+
 - The build plugin gives the runtime an index of the app's rules. For each selector, it records what the selector requires of the element and its ancestors.
 - The runtime matches that index against the element tree.
 - It works the answer out again when an ancestor's classes change, if a rule needs one of the changed classes.

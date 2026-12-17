@@ -4385,10 +4385,19 @@ export class LynxElement implements BaseLynxElement {
    * blue }` over `.red` (issue #1429). On the web it doesn't match the tag
    * at all. An anonymous `<text>` has no rules of its own, and inherits
    * everything inline (or by FONT_FAMILY_CLASS), which wins over any rule.
+   *
+   * A `<small>`'s, `<sub>`'s or `<sup>`'s rule sets its size too, marked
+   * SMALLER_FLAG rather than the `font-size` bit (see #ownTextStyles):
+   * counting the bit alone left `.card text { font-size: 12px }` the winner,
+   * so the `<small>` drew at 12px rather than the size around it divided by
+   * 1.2 (issue #1441).
    */
   #outrankedTextStyles(): number {
     if (this.#anonymous || !hasOutrankingTextRules()) return 0;
-    const own = this.#ruleFlags(true) & ALL_TEXT_PROPERTIES;
+    const flags = this.#ruleFlags(true);
+    const own =
+      (flags & ALL_TEXT_PROPERTIES) |
+      (flags & SMALLER_FLAG ? FONT_SIZE_FLAG : 0);
     if (!own) return 0;
     const tokens = this.#ruleTokens();
     tokens.add('<text>');

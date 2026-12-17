@@ -37,17 +37,28 @@ export const PERMISSION_MAP: Record<
      * which a permission alone silently causes.
      */
     readonly androidFeatures?: readonly string[];
+    /**
+     * The same hardware as the App Store names it, in Info.plist's
+     * `UIRequiredDeviceCapabilities`, which lists it only for a permission
+     * set `required`: iOS has no optional capability to declare, so a
+     * permission that isn't required lists nothing. A permission with
+     * `androidFeatures` and none of these (`motion`) only changes Google
+     * Play, since the App Store has no capability for that hardware.
+     */
+    readonly iosCapabilities?: readonly string[];
   }
 > = {
   camera: {
     ios: ['NSCameraUsageDescription'],
     android: ['android.permission.CAMERA'],
     androidFeatures: ['android.hardware.camera'],
+    iosCapabilities: ['still-camera'],
   },
   microphone: {
     ios: ['NSMicrophoneUsageDescription'],
     android: ['android.permission.RECORD_AUDIO'],
     androidFeatures: ['android.hardware.microphone'],
+    iosCapabilities: ['microphone'],
   },
   // Where the phone is, while the app is in use, through LynxGeolocation.
   // iOS asks with this reason the first time the app asks for the location.
@@ -62,6 +73,9 @@ export const PERMISSION_MAP: Record<
       'android.permission.ACCESS_FINE_LOCATION',
     ],
     androidFeatures: ['android.hardware.location'],
+    // Any way of finding the phone, as Android's feature is, rather than
+    // `gps`, which a Wi-Fi-only iPad lacks.
+    iosCapabilities: ['location-services'],
   },
   // Where the phone is while the app isn't in use, for LynxGeolocation's
   // requestPermission({ always: true }) and watchRegion(), and needed with
@@ -189,6 +203,8 @@ export const PERMISSION_MAP: Record<
       'android.hardware.bluetooth',
       'android.hardware.location',
     ],
+    // iOS's Bluetooth is Core Bluetooth's LE alone, and needs no location.
+    iosCapabilities: ['bluetooth-le'],
   },
   // Tracking the person across other companies' apps and websites, as an ad
   // or install-attribution SDK does with the advertising ID: iOS (14.5 and
@@ -212,6 +228,8 @@ export const PERMISSION_MAP: Record<
     ios: ['NFCReaderUsageDescription'],
     android: ['android.permission.NFC'],
     androidFeatures: ['android.hardware.nfc'],
+    // Leaves out the iPads, which have no NFC reader.
+    iosCapabilities: ['nfc'],
   },
   // Posting notifications with LynxNotifications. iOS asks at runtime with
   // its own message: there's no usage description for it. Android 13 and
@@ -240,6 +258,8 @@ export const PERMISSION_MAP: Record<
     ios: ['NSMotionUsageDescription'],
     android: ['android.permission.ACTIVITY_RECOGNITION'],
     androidFeatures: ['android.hardware.sensor.stepcounter'],
+    // No iosCapabilities: the App Store has no capability for counting
+    // steps, so `required` only changes Google Play.
   },
   // Reading the person's step history from Health Connect, for
   // LynxMotion.stepsBetween() on Android, which keeps it there: the step

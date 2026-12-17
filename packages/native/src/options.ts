@@ -487,10 +487,13 @@ export type Permission =
   | 'stepHistory';
 
 /**
- * A permission's reason, or its reason with `required`. Google Play offers
- * an app to devices without the hardware its permissions need, such as a
- * tablet without a camera, unless the permission is `required`: then Play
- * hides the app from them. Only the permissions that need hardware take it.
+ * A permission's reason, or its reason with `required`. Google Play and the
+ * App Store offer an app to devices without the hardware its permissions
+ * need, such as a tablet without a camera or an iPad without NFC, unless
+ * the permission is `required`: then they hide the app from them. Only the
+ * permissions that need hardware take it, and `motion`'s only changes Google
+ * Play, since the App Store has no requirement for a step counter. The App
+ * Store doesn't accept an update that adds a requirement.
  */
 export type PermissionOption =
   | string
@@ -828,8 +831,8 @@ export type ResolvedApp = {
   readonly textScaling: ResolvedTextScaling;
   readonly permissions: Partial<Record<Permission, string>>;
   /**
-   * The permissions set `required: true`, whose hardware Google Play
-   * requires of a device before it offers the app.
+   * The permissions set `required: true`, whose hardware Google Play and
+   * the App Store require of a device before they offer the app.
    */
   readonly requiredHardware: readonly Permission[];
   /**

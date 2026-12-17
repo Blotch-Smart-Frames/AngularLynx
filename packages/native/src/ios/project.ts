@@ -1487,6 +1487,20 @@ export const infoPlistEntries = (
     lines.push('</array>');
   };
 
+  // The hardware the App Store looks for before it offers the app: a 64-bit
+  // ARM processor, and the hardware of each permission set `required`, as
+  // Google Play looks for its Android features. Without them, the App Store
+  // also offers an iPhone app on iPads, which have no NFC reader. The Set
+  // keeps the list free of repeats should two permissions share one.
+  array('UIRequiredDeviceCapabilities', [
+    'arm64',
+    ...new Set(
+      app.requiredHardware.flatMap(
+        (permission) => PERMISSION_MAP[permission].iosCapabilities ?? [],
+      ),
+    ),
+  ]);
+
   // The launch screen: angular.json's splash, its color (LaunchBackground,
   // white by default) and its image, if it has one, centered on the whole
   // screen. LynxViewController draws the same over the app until the app

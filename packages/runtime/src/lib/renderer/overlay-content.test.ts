@@ -35,6 +35,7 @@ type FakeEl = {
   children: FakeEl[];
   classes: string[];
   style: string;
+  attrs: Map<string, unknown>;
 };
 
 let nextId = 1;
@@ -47,6 +48,7 @@ const makeEl = (tag: string): FakeEl => ({
   children: [],
   classes: [],
   style: '',
+  attrs: new Map(),
 });
 
 const detach = (child: FakeEl): void => {
@@ -102,7 +104,9 @@ const installNativeFakes = (): void => {
     n.classes = (s ?? '').split(' ').filter(Boolean);
   };
   g.__GetClasses = (n: FakeEl) => n.classes.slice();
-  g.__SetAttribute = () => {};
+  g.__SetAttribute = (n: FakeEl, name: string, value: unknown) => {
+    n.attrs.set(name, value);
+  };
   g.__GetAttributeByName = () => undefined;
   g.__SetID = () => {};
   g.__SetDataset = () => {};
@@ -134,14 +138,17 @@ const withClass = (name: string): FakeEl | undefined => {
   return walk(pageRoot);
 };
 
+const FULL_SIZE = 'width: 100%; height: 100%;';
+
 /**
- * The overlay's one native child, which must be the full-size view.
+ * The overlay's one native child, which must be the view the runtime made,
+ * full-size unless `style` says otherwise.
  */
-const contentOf = (overlay: FakeEl): FakeEl => {
+const contentOf = (overlay: FakeEl, style = FULL_SIZE): FakeEl => {
   expect(overlay.children).toHaveLength(1);
   const content = overlay.children[0]!;
   expect(content.tag).toBe('view');
-  expect(content.style).toBe('width: 100%; height: 100%;');
+  expect(content.style).toBe(style);
   return content;
 };
 
@@ -304,6 +311,41 @@ describe('<overlay> content', () => {
       expect(native(child.parentNode() as LynxElement)).toBe(contentRef);
     });
 
+    // Touches on the empty area of an overlay with events-pass-through
+    // reach what's under it only where nothing of the overlay's is hit, so
+    // its view sizes to its content then (see LynxElement's #passesTouches).
+    it('sizes the view to its content while touches pass through', () => {
+      overlay.setAttribute('events-pass-through', true);
+      const child = view();
+      overlay.appendChild(child);
+
+      expect(contentOf(native(overlay), '').children).toEqual([native(child)]);
+      // Native still gets the attribute.
+      expect(native(overlay).attrs.get('events-pass-through')).toBe(true);
+    });
+
+    it('makes the view full-size again when touches stop passing', () => {
+      overlay.appendChild(view());
+      overlay.setAttribute('events-pass-through', 'true');
+      contentOf(native(overlay), '');
+
+      overlay.setAttribute('events-pass-through', 'false');
+      contentOf(native(overlay));
+
+      overlay.setAttribute('events-pass-through', true);
+      overlay.removeAttribute('events-pass-through');
+      contentOf(native(overlay));
+    });
+
+    it('reads events-pass-through only on an overlay', () => {
+      const plain = view();
+      plain.setAttribute('events-pass-through', true);
+      plain.appendChild(view());
+
+      expect(native(plain).style).toBe('');
+      expect(native(plain).children).toHaveLength(1);
+    });
+
     it('lets a child of the view be removed', () => {
       const keep = view();
       const drop = view();
@@ -349,6 +391,77 @@ describe('<overlay> content', () => {
         withClass('scrim'),
         withClass('sheet'),
       ]);
+    });
+
+    it('takes a bare events-pass-through as on', () => {
+      @Component({
+        selector: 'test-toast',
+        schemas: [CUSTOM_ELEMENTS_SCHEMA],
+        template: `<overlay visible events-pass-through>
+          <view class="toast"></view>
+        </overlay>`,
+      })
+      class TestToast {}
+
+      const fixture = TestBed.createComponent(TestToast);
+      fixture.detectChanges();
+
+      const overlay = find('overlay')!;
+      expect(contentOf(overlay, '').children).toEqual([withClass('toast')]);
+      expect(overlay.attrs.get('events-pass-through')).toBe(true);
+    });
+
+    it('follows a bound events-pass-through on and off', () => {
+      @Component({
+        selector: 'test-bound',
+        schemas: [CUSTOM_ELEMENTS_SCHEMA],
+        template: `<overlay
+          visible
+          [attr.events-pass-through]="passes() || null"
+        >
+          <view class="sheet"></view>
+        </overlay>`,
+      })
+      class TestBound {
+        readonly passes = signal(true);
+      }
+
+      const fixture = TestBed.createComponent(TestBound);
+      fixture.detectChanges();
+      const overlay = find('overlay')!;
+      // Bound after the children went in, in the template's first pass.
+      const content = contentOf(overlay, '');
+
+      fixture.componentInstance.passes.set(false);
+      fixture.detectChanges();
+      expect(contentOf(overlay)).toBe(content);
+
+      fixture.componentInstance.passes.set(true);
+      fixture.detectChanges();
+      expect(contentOf(overlay, '')).toBe(content);
+      expect(content.children).toEqual([withClass('sheet')]);
+    });
+
+    it('follows a property binding of events-pass-through', () => {
+      @Component({
+        selector: 'test-property',
+        schemas: [CUSTOM_ELEMENTS_SCHEMA],
+        template: `<overlay visible [events-pass-through]="passes()">
+          <view class="sheet"></view>
+        </overlay>`,
+      })
+      class TestProperty {
+        readonly passes = signal(false);
+      }
+
+      const fixture = TestBed.createComponent(TestProperty);
+      fixture.detectChanges();
+      const overlay = find('overlay')!;
+      contentOf(overlay);
+
+      fixture.componentInstance.passes.set(true);
+      fixture.detectChanges();
+      contentOf(overlay, '');
     });
 
     it('shows and hides an @if in the view', () => {

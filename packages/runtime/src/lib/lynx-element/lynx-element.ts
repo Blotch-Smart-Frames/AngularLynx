@@ -307,6 +307,7 @@ const SPECIAL_ATTRIBUTE_NAMES: ReadonlySet<string> = new Set([
   'id',
   'content',
   'accessibility-traits',
+  'events-pass-through',
 ]);
 
 /**
@@ -1161,7 +1162,8 @@ const trimTextEdges = (text: string): string => {
  * The inline style of the view an `<overlay>` holds its children in (see
  * LynxElement's #overlayContent): the window's size, which Lynx gives the
  * overlay's first child. Nothing else, so the children lay out as in any
- * `<view>`.
+ * `<view>`. None while the overlay lets touches through (see
+ * #passesTouches).
  */
 const OVERLAY_CONTENT_STYLE = 'width: 100%; height: 100%;';
 
@@ -1607,6 +1609,21 @@ export class LynxElement implements BaseLynxElement {
    * the overlay's children, finds it, and `parentNode()` of a child is it.
    */
   #overlayContent: LynxElement | null = null;
+  /**
+   * For an `<overlay>`, whether its `events-pass-through` is on: a touch on
+   * its empty area goes to what's under it. Lynx tells the empty area from
+   * the content by what's hit: on iOS, a touch that hits no view of the
+   * content (`LynxOverlayContainer`'s `hitTest:withEvent:`), and on Android
+   * one outside the overlay's direct children (`LynxOverlayView`'s
+   * `needHandleEvent`). A full-size view would be hit everywhere, and take
+   * every touch. So while it's on, the view (see #overlayContent) has no
+   * size of its own, and is as big as what's in it, as the overlay's own
+   * first child was before the runtime added the view. iOS and Android read
+   * `true` and `'true'` as on (`LynxConverter`'s `toBOOL`, Kotlin's
+   * `toBoolean()`); the template's bare attribute is `true` (see
+   * templateAttributeValue).
+   */
+  #passesTouches = false;
   /**
    * flushCount() when LynxDocument made this element's native element (see
    * markUnplaced), or -1 for a wrapper of one made elsewhere (a hydrated
@@ -3077,6 +3094,12 @@ export class LynxElement implements BaseLynxElement {
     // #setQuoteDepth). It still goes to native below.
     if (name === 'lang') this.#setLang(value);
     if (name === 'enable-new-animator') this.#notePlatformAnimator(value);
+    // An overlay's content is full-screen only while touches stop at it
+    // (see #passesTouches). It still goes to native below.
+    if (name === 'events-pass-through' && this.tagName === 'overlay') {
+      this.#passesTouches = value === true || value === 'true';
+      this.#overlayContent?.setInlineStyles(this.#overlayContentStyle());
+    }
     // An `<a href>` or `<abbr title>` gets the class the build's browser
     // styles for it match, as Lynx can't match `a[href]` (see
     // ATTRIBUTE_STYLED_TAGS). The attribute still goes to native below.
@@ -6004,7 +6027,7 @@ export class LynxElement implements BaseLynxElement {
       createNativeRefByTag('view', getPageId()),
       'view',
     );
-    content.setInlineStyles(OVERLAY_CONTENT_STYLE);
+    content.setInlineStyles(this.#overlayContentStyle());
     this.#overlayContent = content;
     // Not taken for a child itself (see appendChild).
     this.appendChild(content);
@@ -6020,11 +6043,19 @@ export class LynxElement implements BaseLynxElement {
     const content = new LynxElement(ref);
     content.tagName = 'view';
     // Kept for a rebuild (see #recreateSubtree), as the view had it.
-    content.setInlineStyles(OVERLAY_CONTENT_STYLE);
+    content.setInlineStyles(this.#overlayContentStyle());
     // Where it is natively, so the overlay's children go in it.
     content.#jsParent = this;
     (this.#children ??= []).push(content);
     this.#overlayContent = content;
+  }
+
+  /**
+   * The inline style of this overlay's full-size view (see #overlayContent):
+   * none while touches pass through it (see #passesTouches).
+   */
+  #overlayContentStyle(): string {
+    return this.#passesTouches ? '' : OVERLAY_CONTENT_STYLE;
   }
 
   /**

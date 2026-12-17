@@ -146,6 +146,13 @@ export class LynxHydrateDocument implements LynxDocumentBase {
     if (el.tagName === 'input' || el.tagName === 'textarea') {
       listenForKeyboard(el);
     }
+    // An overlay's children are in the full-size view the runtime gives it
+    // (see LynxElement's #overlayContent), which the snapshot has as the
+    // overlay's one child, right after it. Angular never asks for it, so
+    // it's taken here, and the overlay puts its children in it.
+    if (el.tagName === 'overlay' && __FirstElement(el.element)) {
+      el.hydrateOverlayContent(this.#queue[this.#cursor++]!);
+    }
     // As LynxDocument does: an HTML text tag inherits text styles, and an
     // inline one shares a line with the text beside it.
     if (el.tagName === 'text' && WEB_TEXT_TAGS.has(tag)) {

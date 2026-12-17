@@ -1158,6 +1158,14 @@ const trimTextEdges = (text: string): string => {
 };
 
 /**
+ * The inline style of the view an `<overlay>` holds its children in (see
+ * LynxElement's #overlayContent): the window's size, which Lynx gives the
+ * overlay's first child. Nothing else, so the children lay out as in any
+ * `<view>`.
+ */
+const OVERLAY_CONTENT_STYLE = 'width: 100%; height: 100%;';
+
+/**
  * Whether the first LynxElement has made layout reads ask for a flush, and
  * animations count as writes waiting for one (see the constructor).
  */
@@ -1577,6 +1585,28 @@ export class LynxElement implements BaseLynxElement {
    * nearly every element gets it when it's inserted anyway.
    */
   #jsParent: LynxElement | null | undefined = null;
+  /**
+   * For an `<overlay>`, the full-size `<view>` it holds its children in,
+   * from its first child on: every insert into the overlay goes in it (see
+   * #overlayContentFor).
+   *
+   * Lynx lays an overlay out at 0×0 and sizes its content only through its
+   * first child, which it measures at the window's size, less the child's
+   * margins, and puts at the top left, whatever the overlay's own `width`,
+   * `height` or `position` say (`LynxUIOverlayShadowNode`'s
+   * `customMeasureLayoutNode` and `customAlignLayoutNode`, `LynxUIOverlay.m`
+   * on iOS, `LynxUIOverlayShadowNode.kt` on Android). A second child, or a
+   * first one positioned absolutely, is laid out against the 0×0 overlay,
+   * so a scrim then a sheet, or a sheet docked with `bottom: 0`, drew
+   * shrunk at the top left, and took taps meant for something else. Lynx
+   * for Web shows only the first child too (`x-overlay-ng > *:not(:first-child)`
+   * is `display: none`). With every child in one view the window's size,
+   * an overlay is full-screen, as an app expects.
+   *
+   * The view is a real element: an `overlay > view` selector, or a query of
+   * the overlay's children, finds it, and `parentNode()` of a child is it.
+   */
+  #overlayContent: LynxElement | null = null;
   /**
    * flushCount() when LynxDocument made this element's native element (see
    * markUnplaced), or -1 for a wrapper of one made elsewhere (a hydrated
@@ -5552,6 +5582,16 @@ export class LynxElement implements BaseLynxElement {
   }
 
   insertBefore(newChild: LynxElement, refChild: LynxElement | null): void {
+    // An overlay's children go in its full-size view (see #overlayContent),
+    // and the view itself as the start of it.
+    if (this.tagName === 'overlay' && newChild !== this.#overlayContent) {
+      const content = this.#overlayContentFor();
+      content.insertBefore(
+        newChild,
+        refChild === content ? content.#firstChild() : refChild,
+      );
+      return;
+    }
     // Inserts and moves ask for no flush themselves (see nativeWriteEpoch).
     this.#wroteChild(newChild);
     if (newChild.isRootPageElement) return;
@@ -5911,6 +5951,11 @@ export class LynxElement implements BaseLynxElement {
   }
 
   appendChild(newChild: LynxElement): void {
+    // An overlay's children go in its full-size view (see #overlayContent).
+    if (this.tagName === 'overlay' && newChild !== this.#overlayContent) {
+      this.#overlayContentFor().appendChild(newChild);
+      return;
+    }
     this.#wroteChild(newChild);
     if (newChild.isRootPageElement) return;
     // The commonest insert there is, `<text>{{ value }}</text>`'s text going
@@ -5938,6 +5983,59 @@ export class LynxElement implements BaseLynxElement {
 
   #append(newChild: LynxElement): void {
     this.#appendPrepared(newChild, newChild.#prepareInsert(this));
+  }
+
+  /**
+   * This overlay's full-size view (see #overlayContent), made and put in it
+   * now if it has none in it. A view that has left it, or whose removal is
+   * waiting for the end of the cycle (`removeChildren()`, say), is never
+   * used again: what goes in it would go with it.
+   */
+  #overlayContentFor(): LynxElement {
+    const current = this.#overlayContent;
+    if (
+      current &&
+      current.#jsParent === this &&
+      !LynxElement.#pendingRemovals.has(current)
+    ) {
+      return current;
+    }
+    const content = LynxElement.made(
+      createNativeRefByTag('view', getPageId()),
+      'view',
+    );
+    content.setInlineStyles(OVERLAY_CONTENT_STYLE);
+    this.#overlayContent = content;
+    // Not taken for a child itself (see appendChild).
+    this.appendChild(content);
+    return content;
+  }
+
+  /**
+   * @internal Takes `ref` as this overlay's full-size view (see
+   * #overlayContent): the one a server render made, which the snapshot
+   * holds in it (see LynxHydrateDocument).
+   */
+  hydrateOverlayContent(ref: ElementRef): void {
+    const content = new LynxElement(ref);
+    content.tagName = 'view';
+    // Kept for a rebuild (see #recreateSubtree), as the view had it.
+    content.setInlineStyles(OVERLAY_CONTENT_STYLE);
+    // Where it is natively, so the overlay's children go in it.
+    content.#jsParent = this;
+    (this.#children ??= []).push(content);
+    this.#overlayContent = content;
+  }
+
+  /**
+   * The first of this element's children as Angular sees them (see
+   * #entering), or null.
+   */
+  #firstChild(): LynxElement | null {
+    const first = __FirstElement(this.element);
+    return first
+      ? LynxElement.#entering(LynxElement.#canonicalFor(first))
+      : null;
   }
 
   /**

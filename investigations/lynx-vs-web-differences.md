@@ -216,6 +216,8 @@ The native `<overlay>` element occupies **no space** (`OverlayShadowNode::Measur
 
 ### The fix
 
+The runtime now does this itself: every child of an `<overlay>` goes in a `<view>` of the runtime's, `width: 100%; height: 100%`, which is the overlay's only child (LynxElement's `#overlayContent`). So content is full-screen by default, siblings stack in that view, and an `@if` straight under `<overlay>` works. What follows is the history of the problem.
+
 Make the overlay's first child a **full-size backdrop view** (`class="h-full w-full"`), then position content inside it. This is why `bottom-sheet` (overlay → `h-full w-full` backdrop → `position: absolute; bottom: 0` panel) docks correctly, and the toast did not until wrapped the same way.
 
 An `@if` directly inside the overlay does the same, even with a full-size view in it: Angular inserts a hidden `<view>` to anchor the block and puts the block's content before it, and the overlay still didn't size that content. The alert dialog had its two panels in an `@if` straight under `<overlay>`, and on the iOS 27 Simulator its glass panel drew in the top-left corner. Wrapping the `@if` in an `h-full w-full` view fixed it.

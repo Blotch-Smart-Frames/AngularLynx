@@ -14,8 +14,11 @@ import {
   isRelativeFontSize,
   LYNX_TEXT_INHERITANCE_CLASS,
   OWN_FONT_SIZE_VARIABLE,
+  OWN_SIZE_DIVISOR_VARIABLE,
+  OWN_SIZE_VARIABLE_CLASS,
   OWN_TEXT_STYLE_CLASS,
   ownFontSizeSelector,
+  ownSizeVariableSelector,
   ownTextStyleSelector,
   scopedSelector,
   textInheritanceForLynx,
@@ -23,6 +26,10 @@ import {
 
 const process = (css: string) =>
   postcss([textInheritanceForLynx()]).process(css, { from: undefined }).css;
+
+/** The override that divides the size variable a tag sets itself. */
+const D =
+  '.card text._ngown-var { font-size: calc(var(--angular-lynx-font-size, 14px) / var(--angular-lynx-own-size-divisor)) }';
 
 const runtimeTextFlow = (): string =>
   fs.readFileSync(
@@ -81,6 +88,25 @@ describe('OWN_TEXT_STYLE_CLASS', () => {
       runtimeTextFlow(),
     )![1];
     expect(OWN_TEXT_STYLE_CLASS).toBe(value);
+  });
+});
+
+describe('OWN_SIZE_VARIABLE_CLASS', () => {
+  // The runtime gives an HTML text tag that divides the size variable it
+  // sets itself the class the divided overrides are narrowed to, and sets
+  // the number they divide by.
+  it("is the runtime's class", () => {
+    const value = /OWN_SIZE_VARIABLE_CLASS = '([^']+)'/.exec(
+      runtimeTextFlow(),
+    )![1];
+    expect(OWN_SIZE_VARIABLE_CLASS).toBe(value);
+  });
+
+  it("divides by the runtime's variable", () => {
+    const value = /OWN_SIZE_DIVISOR_VARIABLE = '([^']+)'/.exec(
+      runtimeTextFlow(),
+    )![1];
+    expect(OWN_SIZE_DIVISOR_VARIABLE).toBe(value);
   });
 });
 
@@ -165,6 +191,20 @@ describe('fontFamilySelector', () => {
     ['text[', ''],
   ])('narrows %s to %s', (selector, expected) => {
     expect(fontFamilySelector(selector)).toBe(expected);
+  });
+});
+
+describe('ownSizeVariableSelector', () => {
+  // The same selectors as ownTextStyleSelector keeps, with the other class.
+  it.each([
+    ['.card text', '.card text._ngown-var'],
+    ['text:active', 'text._ngown-var:active'],
+    ['.card text, .a', '.card text._ngown-var'],
+    ['view > text', ''],
+    ['.a', ''],
+    ['text[', ''],
+  ])('narrows %s to %s', (selector, expected) => {
+    expect(ownSizeVariableSelector(selector)).toBe(expected);
   });
 });
 
@@ -317,7 +357,7 @@ describe('textInheritanceForLynx', () => {
     // Only the family: every other property a tag inherits is inline.
     [
       '.card text { color: red; font-family: Arial; font-size: 12px }',
-      '.card text { color: red; font-family: Arial; font-size: 12px }.card text._nginherit-text { --angular-lynx-color: red; --angular-lynx-font-family: Arial; --angular-lynx-font-size: 12px }.card text._ngfont { font-family: var(--angular-lynx-font-family) }.card text._ngown { color: var(--angular-lynx-color); font-family: var(--angular-lynx-font-family); font-size: var(--angular-lynx-own-font-size) }',
+      '.card text { color: red; font-family: Arial; font-size: 12px }.card text._nginherit-text { --angular-lynx-color: red; --angular-lynx-font-family: Arial; --angular-lynx-font-size: 12px }.card text._ngfont { font-family: var(--angular-lynx-font-family) }.card text._ngown { color: var(--angular-lynx-color); font-family: var(--angular-lynx-font-family); font-size: var(--angular-lynx-own-font-size) }.card text._ngown-var { font-size: calc(var(--angular-lynx-font-size, 14px) / var(--angular-lynx-own-size-divisor)) }',
     ],
     [
       '.card text, .title { FONT-FAMILY: Georgia }',
@@ -405,7 +445,7 @@ describe('textInheritanceForLynx', () => {
     // isn't the tag's. The variable alone is what the override reads.
     [
       '.card text { font-size: calc(var(--angular-lynx-font-size) * 2); color: var(--angular-lynx-color) }',
-      '.card text { font-size: calc(var(--angular-lynx-font-size) * 2); color: var(--angular-lynx-color) }.card text._ngown { font-size: var(--angular-lynx-own-font-size) }',
+      '.card text { font-size: calc(var(--angular-lynx-font-size) * 2); color: var(--angular-lynx-color) }.card text._ngown { font-size: var(--angular-lynx-own-font-size) }.card text._ngown-var { font-size: calc(var(--angular-lynx-font-size, 14px) / var(--angular-lynx-own-size-divisor)) }',
     ],
     // Only the selectors with more than types.
     [
@@ -444,7 +484,7 @@ describe('textInheritanceForLynx', () => {
   it.each([
     [
       '.card text { font-size: 12px } .big { font-size: 2em }',
-      '.card text { font-size: 12px }.card text._nginherit-text { --angular-lynx-font-size: 12px }.card text._ngown { font-size: var(--angular-lynx-own-font-size) } .big { font-size: 2em } .big._nginherit { --angular-lynx-font-size: 1em } .big._ngown { --angular-lynx-own-font-size: 2em }',
+      '.card text { font-size: 12px }.card text._nginherit-text { --angular-lynx-font-size: 12px }.card text._ngown { font-size: var(--angular-lynx-own-font-size) }.card text._ngown-var { font-size: calc(var(--angular-lynx-font-size, 14px) / var(--angular-lynx-own-size-divisor)) } .big { font-size: 2em } .big._nginherit { --angular-lynx-font-size: 1em } .big._ngown { --angular-lynx-own-font-size: 2em }',
     ],
     // Every size, so the copies win over each other as the sizes do, and
     // without `!important`, as the other copies.
@@ -460,7 +500,7 @@ describe('textInheritanceForLynx', () => {
     // Only the selectors that could be a tag's own.
     [
       '.big, .card text { font-size: 2em }',
-      '.big, .card text { font-size: 2em }.big._nginherit, .card text._nginherit-text { --angular-lynx-font-size: 1em }.card text._ngown { font-size: var(--angular-lynx-own-font-size) }.big._ngown { --angular-lynx-own-font-size: 2em }',
+      '.big, .card text { font-size: 2em }.big._nginherit, .card text._nginherit-text { --angular-lynx-font-size: 1em }.card text._ngown { font-size: var(--angular-lynx-own-font-size) }.card text._ngown-var { font-size: calc(var(--angular-lynx-font-size, 14px) / var(--angular-lynx-own-size-divisor)) }.big._ngown { --angular-lynx-own-font-size: 2em }',
     ],
     [
       '@media (min-width: 600px) { .big { font-size: 2em } }',
@@ -485,6 +525,38 @@ describe('textInheritanceForLynx', () => {
   it('leaves its own overrides as they are', () => {
     const once = process('.card text { color: blue }');
     expect(once.match(/_ngown/g)).toHaveLength(1);
+    const size = process('.card text { font-size: 12px }');
+    expect(size.match(/_ngown-var/g)).toHaveLength(1);
+  });
+
+  // A tag that sets the size variable itself and divides it, as a <small>
+  // does, draws at that variable divided by 1.2 for each level, which a
+  // custom property can't hold on Lynx: a `var()` inside a `calc()` there is
+  // never resolved. So the size's override is followed by one narrowed to the
+  // runtime's class for such a tag, which divides the variable in
+  // `font-size` itself (issue #1496).
+  it.each([
+    [
+      '.card text { font-size: 12px !important }',
+      `.card text { font-size: 12px !important }.card text._nginherit-text { --angular-lynx-font-size: 12px }.card text._ngown { font-size: var(--angular-lynx-own-font-size) !important }${D.replace(' }', ' !important }')}`,
+    ],
+    [
+      '@media (min-width: 600px) { .card text { font-size: 12px } }',
+      `@media (min-width: 600px) { .card text { font-size: 12px } .card text._nginherit-text { --angular-lynx-font-size: 12px } .card text._ngown { font-size: var(--angular-lynx-own-font-size) } ${D} }`,
+    ],
+  ])(
+    'divides the size variable of a tag that sets it after %s',
+    (css, expected) => {
+      expect(process(css)).toBe(expected);
+    },
+  );
+
+  it.each([
+    '.card text { color: blue }',
+    `.card text { font-size: var(${OWN_FONT_SIZE_VARIABLE}) }`,
+    'view > text { font-size: 12px }',
+  ])('divides no size variable after %s', (css) => {
+    expect(process(css)).not.toContain(OWN_SIZE_VARIABLE_CLASS);
   });
 
   it.each([

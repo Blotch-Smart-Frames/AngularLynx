@@ -97,6 +97,10 @@ import {
   FONT_FAMILY_CLASS,
   FONT_FAMILY_FLAG,
   OWN_TEXT_STYLE_CLASS,
+  OWN_SIZE_VARIABLE_CLASS,
+  OWN_SIZE_DIVISOR_VARIABLE,
+  SMALLER_CLASS_PREFIX,
+  smallerDivisorFor,
   hasOutrankingTextRules,
   outrankingTextFlagsFor,
   styleFlagsFor,
@@ -522,14 +526,6 @@ const isCustomProperty = (name: string): boolean => name.startsWith('--');
  * inside it read (see text-flow.ts).
  */
 const SIZE_VARIABLE = inheritanceVariable('font-size');
-
-/**
- * The variable the build's override for OWN_TEXT_STYLE_CLASS reads a tag's
- * own size from (`.card text._ngown { font-size:
- * var(--angular-lynx-own-font-size) }`, text-inheritance.ts in the build
- * plugin). See #ownSizeVariableStyle.
- */
-const OWN_FONT_SIZE_VARIABLE = '--angular-lynx-own-font-size';
 
 /**
  * What kind of size an element passes to the HTML text tags inside through
@@ -1620,6 +1616,12 @@ export class LynxElement implements BaseLynxElement {
    * text properties a rule naming `text` sets (see #setOwnStyleClass).
    */
   #ownStyleClass = false;
+  /**
+   * Whether it has OWN_SIZE_VARIABLE_CLASS, which divides the size variable
+   * its inline style sets under a rule naming `text` (see
+   * #ownSizeDivisor).
+   */
+  #ownSizeClass = false;
   /**
    * The inline declarations that give a #webText element the text styles
    * it inherits: one `var()` for each property its own rules don't set.
@@ -4317,7 +4319,12 @@ export class LynxElement implements BaseLynxElement {
       (smaller ? FONT_SIZE_FLAG : 0);
     this.#setFontClass(!(own & FONT_FAMILY_FLAG));
     this.#setOwnStyleClass(this.#outrankedTextStyles() !== 0);
-    const inherited = [inheritanceStyleFor(own), this.#ownSizeVariableStyle()]
+    const divisor = this.#ownSizeDivisor();
+    this.#setOwnSizeClass(divisor !== undefined);
+    const inherited = [
+      inheritanceStyleFor(own),
+      divisor === undefined ? '' : `${OWN_SIZE_DIVISOR_VARIABLE}: ${divisor}`,
+    ]
       .filter(Boolean)
       .join('; ');
     const shift = this.#baselineShift(tags);
@@ -4392,6 +4399,9 @@ export class LynxElement implements BaseLynxElement {
     // And the one that gives it its own text styles back (see
     // #setOwnStyleClass), which a rule naming `text` requires with it.
     if (this.#ownStyleClass) tokens.delete(OWN_TEXT_STYLE_CLASS);
+    // And the one that divides the size variable it sets itself (see
+    // #setOwnSizeClass).
+    if (this.#ownSizeClass) tokens.delete(OWN_SIZE_VARIABLE_CLASS);
     return tokens;
   }
 
@@ -4413,10 +4423,11 @@ export class LynxElement implements BaseLynxElement {
    * that divides the variable the same way is marked SMALLER_FLAG too, but
    * has no such copy, so the class would draw its tag at the size around
    * it, where `.probe .compact` used to win over `.probe text` (review of
-   * #1468). Nor on a tag that sets the variable itself (see
-   * #ownSizeVariable): its rule divides that, and the copy, `calc(1em /
-   * 1.2)`, can't read it, as Lynx resolves no `var()` inside a `calc()` in a
-   * custom property.
+   * #1468). On a tag that sets the variable itself (see #ownSizeVariable),
+   * the copy, `calc(1em / 1.2)`, is the wrong size: its rule divides that
+   * variable, which the copy can't read, as Lynx resolves no `var()` inside
+   * a `calc()` in a custom property. Such a tag gets OWN_SIZE_VARIABLE_CLASS
+   * as well, whose override divides it (see #ownSizeDivisor).
    *
    * The text inside such a tag sets its size by the runtime's class for its
    * level of them (see #setSmallerClass), one class, which `.card text`
@@ -4424,17 +4435,14 @@ export class LynxElement implements BaseLynxElement {
    * (issue #1469). The class counts as the `font-size` bit, as in
    * #applyInheritance, and the build's stylesheet gives the override the
    * size of the tag's parent (`._ngsmaller-1._ngown`), which the class
-   * draws it at. Not where the tag sets the variable itself, which the class
-   * divides, for the same reason as above. Where such a tag has the class
-   * for another property, its inline style keeps the override on its
-   * variable (see #ownSizeVariableStyle).
+   * draws it at. A tag there that sets the variable itself, which the class
+   * divides, gets OWN_SIZE_VARIABLE_CLASS too, for the same reason as above.
    */
   #outrankedTextStyles(): number {
     if (this.#anonymous || !hasOutrankingTextRules()) return 0;
     const flags = this.#ruleFlags(true);
     const tokens = this.#ruleTokens();
-    const smaller =
-      this.#dividesSize(flags, tokens) && this.#ownSizeVariable() === undefined;
+    const smaller = this.#dividesSize(flags, tokens);
     const own = (flags & ALL_TEXT_PROPERTIES) | (smaller ? FONT_SIZE_FLAG : 0);
     if (!own) return 0;
     tokens.add('<text>');
@@ -4456,26 +4464,59 @@ export class LynxElement implements BaseLynxElement {
   }
 
   /**
-   * The inline declaration that keeps the size of a tag that divides the
-   * variable it sets itself (see #dividesSize, #ownSizeVariable) when it has
-   * OWN_TEXT_STYLE_CLASS for another property, such as its color: the
-   * build's `1em` and `calc(1em / 1.2)` for those tags (`._ngsmaller-1._ngown`,
-   * `small._ngown`) are sizes around it, which drew a `<b class="red"
-   * style="--angular-lynx-font-size: 30px">` in a `<small>` under `.card
-   * text { font-size: 12px }` at the size around the `<b>`, not its own
-   * (review of #1489). The override reads its variable instead, as for a
-   * tag that divides nothing (`._ngown`), undivided: Lynx resolves no
-   * `var()` inside a `calc()` in a custom property. An inline `var()` alone
-   * works there (see smallerClassFor). Empty for any other element.
+   * The number the size variable of a tag with OWN_TEXT_STYLE_CLASS is
+   * divided by, where its inline style sets the variable itself (see
+   * #ownSizeVariable) and it divides it (see #dividesSize): 1.2 for each
+   * level its class for its level of `<small>`s counts, or once by the rule
+   * of a `<small>`, `<sub>` or `<sup>` that has none, where no rule of its
+   * own sets its size. Undefined for any other element.
+   *
+   * The override for OWN_TEXT_STYLE_CLASS gives such a tag its own size
+   * variable's size from `--angular-lynx-own-font-size`, where Lynx can't
+   * divide it: it resolves no `var()` inside a `calc()` in a custom
+   * property. So `.card text { font-size: 12px }` drew a `<b
+   * style="--angular-lynx-font-size: 30px">` in a `<small>` at 30px, its
+   * variable undivided, where it draws at 25px outside `.card` (issue
+   * #1496). The build follows the override with one narrowed to
+   * OWN_SIZE_VARIABLE_CLASS that divides the variable in `font-size` itself
+   * by OWN_SIZE_DIVISOR_VARIABLE, which the tag's inline style sets to this
+   * number (see #applyInheritance), a plain number Lynx reads inline.
    */
-  #ownSizeVariableStyle(): string {
+  #ownSizeDivisor(): string | undefined {
     if (!this.#ownStyleClass || this.#ownSizeVariable() === undefined) {
-      return '';
+      return undefined;
     }
-    if (!this.#dividesSize(this.#ruleFlags(true), this.#ruleTokens())) {
-      return '';
+    if (this.#smallerClass !== null) {
+      return smallerDivisorFor(
+        Number(this.#smallerClass.slice(SMALLER_CLASS_PREFIX.length)),
+      );
     }
-    return `${OWN_FONT_SIZE_VARIABLE}: var(${SIZE_VARIABLE})`;
+    // A rule of the app's that sets its size comes after the tag's and wins
+    // over it (`<small class="big">`): the build's copy of it gives the
+    // override that size.
+    const flags = this.#ruleFlags(true);
+    if (
+      flags & FONT_SIZE_FLAG ||
+      !this.#dividesSize(flags, this.#ruleTokens())
+    ) {
+      return undefined;
+    }
+    return smallerDivisorFor(1);
+  }
+
+  /**
+   * Gives this HTML text tag OWN_SIZE_VARIABLE_CLASS while it divides the
+   * size variable it sets itself under a rule naming `text` (see
+   * #ownSizeDivisor), or takes it away. Kept as #setSmallerClass keeps its
+   * class.
+   */
+  #setOwnSizeClass(divides: boolean): void {
+    if (this.#ownSizeClass === divides) return;
+    this.#ownSizeClass = divides;
+    this.#swapRuntimeClass(
+      divides ? null : OWN_SIZE_VARIABLE_CLASS,
+      divides ? OWN_SIZE_VARIABLE_CLASS : null,
+    );
   }
 
   /**
@@ -4880,7 +4921,8 @@ export class LynxElement implements BaseLynxElement {
     // recreation gives the new native element, as for a fresh one. Native
     // has it already, so it isn't added there again.
     // The same goes for OWN_TEXT_STYLE_CLASS, which would keep the tag
-    // reading its variables after it left the `text` rule's element.
+    // reading its variables after it left the `text` rule's element, and
+    // OWN_SIZE_VARIABLE_CLASS.
     if (this.#nativeClasses === false) {
       const native = __GetClasses(this.element);
       if (native.includes(FONT_FAMILY_CLASS)) {
@@ -4890,6 +4932,10 @@ export class LynxElement implements BaseLynxElement {
       if (native.includes(OWN_TEXT_STYLE_CLASS)) {
         this.#ownStyleClass = true;
         this.#ownSnapshotClass(OWN_TEXT_STYLE_CLASS);
+      }
+      if (native.includes(OWN_SIZE_VARIABLE_CLASS)) {
+        this.#ownSizeClass = true;
+        this.#ownSnapshotClass(OWN_SIZE_VARIABLE_CLASS);
       }
     }
     LynxElement.#pendingInheritance.add(this);

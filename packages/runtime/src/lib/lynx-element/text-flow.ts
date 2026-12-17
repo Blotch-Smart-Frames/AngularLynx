@@ -347,6 +347,41 @@ export const FONT_FAMILY_CLASS = '_ngfont';
 export const OWN_TEXT_STYLE_CLASS = '_ngown';
 
 /**
+ * The class LynxElement gives an HTML text tag with OWN_TEXT_STYLE_CLASS
+ * whose inline style sets the size variable itself, which it divides as a
+ * `<small>`, `<sub>` or `<sup>`, or by its class for its level of them (see
+ * smallerClassFor). The build follows each override that restores a size
+ * with one narrowed to this class, which divides the variable in
+ * `font-size` itself by OWN_SIZE_DIVISOR_VARIABLE (`.card text._ngown-var {
+ * font-size: calc(var(--angular-lynx-font-size, 14px) /
+ * var(--angular-lynx-own-size-divisor)) }`, text-inheritance.ts in the build
+ * plugin). The override's own size variable can't hold that: Lynx resolves
+ * no `var()` inside a `calc()` in a custom property (issue #1496).
+ */
+export const OWN_SIZE_VARIABLE_CLASS = '_ngown-var';
+
+/**
+ * The number OWN_SIZE_VARIABLE_CLASS's rule divides the tag's size variable
+ * by, which LynxElement sets in its inline style (see smallerDivisorFor). A
+ * plain number in a custom property, which Lynx reads inline.
+ */
+export const OWN_SIZE_DIVISOR_VARIABLE = '--angular-lynx-own-size-divisor';
+
+/**
+ * What the build's rules divide the size variable by for each level of
+ * `<small>`, `<sub>` or `<sup>` (see smallerClassFor), up to
+ * MAX_SMALLER_LEVELS: 1.2 for each, written as the build's
+ * styles/html-text-tags.css writes them, which `1.2 ** 3` isn't.
+ */
+const SMALLER_DIVISORS = ['1.2', '1.44', '1.728', '2.0736', '2.48832'];
+
+/**
+ * The divisor for `levels` levels of `<small>`s (see SMALLER_DIVISORS).
+ */
+export const smallerDivisorFor = (levels: number): string =>
+  SMALLER_DIVISORS[Math.min(levels, MAX_SMALLER_LEVELS) - 1]!;
+
+/**
  * The inline declarations that give an element the inherited value of each
  * text property not in `ownProperties`, the ones its own rules may set,
  * except `font-family`, which FONT_FAMILY_CLASS gives it. They go ahead of
@@ -952,6 +987,7 @@ const isRendererClass = (name: string): boolean =>
   name.startsWith(SMALLER_CLASS_PREFIX) ||
   name === FONT_FAMILY_CLASS ||
   name === OWN_TEXT_STYLE_CLASS ||
+  name === OWN_SIZE_VARIABLE_CLASS ||
   name === ANONYMOUS_TEXT_CLASS ||
   name === INHERITANCE_CLASS ||
   name === LYNX_TEXT_INHERITANCE_CLASS;

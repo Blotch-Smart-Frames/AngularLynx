@@ -171,7 +171,7 @@ UI test tools such as [Maestro](https://maestro.mobile.dev) and Appium find elem
   flatten="false"
   accessibility-element="true"
   accessibility-label="New item"
-  (bindtap)="add()"
+  (click)="add()"
 ></view>
 ```
 
@@ -208,7 +208,7 @@ export default defineConfig({
 Plain Vitest compiles your components as the tests run, not ahead of time as `ng test` does. So it covers less:
 
 - **Components with `templateUrl` or `styleUrl` don't render.** Nothing loads their files, and `render()` fails with "Component 'Profile' is not resolved". Inline templates and styles work.
-- **`render()` can't set signal inputs.** Set a writable signal on the component instead (see [Reach into the component](./patterns#reach-into-the-component)).
+- **`render()` can't set signal inputs.** An `input()` has no `set()`, so a spec that changes one needs `ng test`. A `signal()` or `model()` on the component can be set on the instance (see [Reach into the component](./patterns#reach-into-the-component)).
 - **Templates aren't type-checked.**
 - **No `providersFile`.** A setup file that calls `getTestBed().initTestEnvironment()` with your providers does the same.
 - **Background functions run alongside the specs,** not in a realm of their own.

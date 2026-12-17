@@ -139,10 +139,10 @@ With `DateTimeFormat`, a 12-hour time on the phone has a **narrow no-break space
 
 Node 26 writes a plain space. Your specs run on Node's own `Intl`, not the polyfills, so a string a spec expects can differ on the phone by a character you can't see.
 
-To match a time in both, use a pattern: `\s` matches either space.
+To match a time in both, use a pattern: `\s` matches either space, and `^` and `$` keep `12:30 PM` from matching.
 
 ```typescript
-expect(getByText(/2:30\sPM/)).toBeTruthy();
+expect(getByText(/^2:30\sPM$/)).toBeTruthy();
 ```
 
 ## Sorting

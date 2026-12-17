@@ -161,6 +161,10 @@ class Measure:
         self.samples = []
         self.runs = 0
         self.done = False
+        # A turn a stopped session cut short (resume_measure): the runs it
+        # still has to make, and how many samples there were before it.
+        self.pending = 0
+        self.pending_before = 0
 
     @property
     def name(self):
@@ -172,12 +176,19 @@ class Measure:
         return "launch" if self.kind == "launch" else self.name
 
     def turn_runs(self):
-        """How many runs this turn makes: per_turn, but never past maximum."""
-        return max(0, min(self.per_turn, self.maximum - self.runs))
+        """How many runs this turn makes: per_turn (or what's left of a turn
+        cut short), but never past maximum."""
+        return max(0, min(self.pending or self.per_turn, self.maximum - self.runs))
+
+    def turn_start(self):
+        """How many samples there were before this turn: before the turn a
+        stopped session cut short, when this turn finishes it."""
+        return self.pending_before if self.pending else len(self.samples)
 
     def finish_turn(self, before, tolerance):
         """After a turn: done once stable() says so. before is how many samples
         there were before the turn."""
+        self.pending = 0
         self.done = stable(self.samples, before, self.runs, self.minimum, self.maximum, tolerance)
 
 
@@ -196,21 +207,35 @@ def stable(samples, before, runs, minimum, maximum, tolerance):
 
 def resume_measure(measure, rows, tolerance):
     """Takes up a measurement from its rows in the session's CSV (the
-    launches, or a scroll CSV's swipes, in the order they were made). Its
-    last per_turn runs count as the last turn, so the stop rule judges it as
-    it would have after that turn: a measurement whose median was still
-    moving carries on, rather than stopping because it has its minimum."""
+    launches, or a scroll CSV's swipes, in the order they were made), so the
+    stop rule judges it as an unbroken session would have. Every turn makes
+    per_turn runs, so turns end at multiples of it: after a whole turn, the
+    last per_turn runs are that turn, and a measurement whose median was
+    still moving carries on rather than stopping at its minimum. A turn the
+    stop cut short is finished first, and judged whole."""
     if measure.kind == "scroll":
         runs = list(dict.fromkeys(row["run"] for row in rows))
-        earlier = set(runs[: max(0, len(runs) - measure.per_turn)])
         measure.runs = len(runs)
         measure.samples = [float(row["cpu_ms"]) for row in rows if row.get("cpu_ms")]
-        before = sum(1 for row in rows if row.get("cpu_ms") and row["run"] in earlier)
+
+        def samples_before(count):
+            earlier = set(runs[:count])
+            return sum(1 for row in rows if row.get("cpu_ms") and row["run"] in earlier)
+
     else:
         measure.runs = len(rows)
         measure.samples = [float(row["fully_drawn_ms"]) for row in rows if row.get("fully_drawn_ms")]
-        before = max(0, len(measure.samples) - measure.per_turn)
-    measure.finish_turn(before, tolerance)
+
+        def samples_before(count):
+            return sum(1 for row in rows[:count] if row.get("fully_drawn_ms"))
+
+    cut_short = measure.runs % measure.per_turn
+    if cut_short and measure.runs < measure.maximum:
+        measure.pending = measure.per_turn - cut_short
+        measure.pending_before = samples_before(measure.runs - cut_short)
+        measure.done = False
+        return
+    measure.finish_turn(samples_before(max(0, measure.runs - measure.per_turn)), tolerance)
 
 
 def plan(apps, screens, measures, runs, per_turn):
@@ -637,7 +662,7 @@ class Session:
     def run_launches(self, measure):
         """A turn of launches of the Pokédex or a mount screen."""
         name = measure.csv_name
-        before = len(measure.samples)
+        before = measure.turn_start()
         turn, made = measure.turn_runs(), 0
         while made < turn:
             row = self.launch_once(measure)
@@ -664,7 +689,7 @@ class Session:
     def run_scrolls(self, measure):
         """A turn of scroll runs, each a launch and its swipes (ios_scroll)."""
         bundle_id = bundle_id_for(measure.app)
-        before = len(measure.samples)
+        before = measure.turn_start()
         turn, made = measure.turn_runs(), 0
         while made < turn:
             row = self.base_row(measure.app, measure.runs + 1)

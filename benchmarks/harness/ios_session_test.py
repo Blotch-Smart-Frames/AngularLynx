@@ -179,6 +179,21 @@ class ResumeTest(unittest.TestCase):
         ios_session.resume_measure(measure, self.launches(100, 300, 500, 900), 0.02)
         self.assertTrue(measure.done)
 
+    def test_a_turn_cut_short_is_finished_and_judged_whole(self):
+        measure = ios_session.Measure("flutter", "launch", "pokedex", 10, 20, 5)
+        # Two turns, the median moving from 100 to 150, and one run of a third.
+        ios_session.resume_measure(measure, self.launches(100, 100, 100, 200, 200, 200, 100, 100, 200, 200, 150), 0.02)
+        self.assertEqual((measure.runs, measure.done), (11, False))
+        self.assertEqual(measure.turn_runs(), 4)
+        self.assertEqual(measure.turn_start(), 10)
+        # The four runs that finish the third turn: with its first, they
+        # leave the median at 150, so it's done.
+        measure.samples += [150, 150, 150, 150]
+        measure.runs += 4
+        measure.finish_turn(measure.turn_start(), 0.02)
+        self.assertTrue(measure.done)
+        self.assertEqual(measure.turn_runs(), 5)
+
     def test_scrolling_counts_its_last_turn_by_run(self):
         measure = ios_session.Measure("flutter", "scroll", "pokedex", 2, 10, 1)
         rows = [{"app": "flutter", "run": run, "cpu_ms": cpu} for run, cpu in (("1", "10"), ("1", "10"), ("2", "30"), ("2", "30"))]

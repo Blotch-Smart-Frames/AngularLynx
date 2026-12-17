@@ -103,6 +103,18 @@ describe('the ng-add schematic', () => {
     expect(spec).not.toContain('h1');
   });
 
+  it('narrows the root element in the spec it writes instead of asserting its type, which a strict lint rejects', async () => {
+    await ngNew('npm@11.6.0');
+
+    await ngAdd();
+
+    const spec = tree.readText('src/app/app.spec.ts');
+    expect(spec).toContain(
+      '    const compiled: unknown = fixture.nativeElement;\n    assert(compiled instanceof HTMLElement);\n',
+    );
+    expect(spec).not.toMatch(/\bas HTMLElement\b/);
+  });
+
   it("writes a main.ts that bootstraps with AngularLynx's bootstrapApplication and logs a rejection, as ng new's does", async () => {
     await ngNew('npm@11.6.0');
 

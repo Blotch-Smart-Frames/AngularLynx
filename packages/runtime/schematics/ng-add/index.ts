@@ -244,7 +244,10 @@ const replaceAppSpec = (sourceRoot: string, projectName: string): Rule => {
     // TestBed renders it through Angular's DOM renderer, where <text> is an
     // element like any other. Angular 20+ names it app.spec.ts; earlier
     // versions used app.component.spec.ts. A project made with
-    // `--skip-tests` has neither and gets none.
+    // `--skip-tests` has neither and gets none. It narrows `nativeElement`
+    // (typed `any`) with Vitest's `assert` rather than asserting it
+    // `as HTMLElement`, as ng new's does: a strict lint rejects a type
+    // assertion, and one from `any` more so.
     const specs = [
       `${sourceRoot}/app/app.spec.ts`,
       `${sourceRoot}/app/app.component.spec.ts`,
@@ -276,7 +279,8 @@ describe('App', () => {
   it('should render title', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
-    const compiled = fixture.nativeElement as HTMLElement;
+    const compiled: unknown = fixture.nativeElement;
+    assert(compiled instanceof HTMLElement);
     expect(compiled.querySelector('text')?.textContent).toContain('${projectName}');
   });
 });

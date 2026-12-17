@@ -1,3 +1,4 @@
+import { useLocation } from '@rspress/core/runtime';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   type Comparison as ComparisonData,
@@ -329,16 +330,13 @@ export const Accordion = ({
   readonly children: ReactNode;
 }) => {
   const ref = useRef<HTMLDetailsElement>(null);
+  // The router's hash, not the window's `hashchange`: Rspress's links (the
+  // page outline's too) move to a heading with the history API, which fires
+  // no `hashchange`. The router also follows back and forward.
+  const { hash } = useLocation();
   useEffect(() => {
-    const openIfNamed = () => {
-      if (window.location.hash === `#${heading}` && ref.current) {
-        ref.current.open = true;
-      }
-    };
-    openIfNamed();
-    window.addEventListener('hashchange', openIfNamed);
-    return () => window.removeEventListener('hashchange', openIfNamed);
-  }, [heading]);
+    if (hash === `#${heading}` && ref.current) ref.current.open = true;
+  }, [hash, heading]);
   return (
     <details ref={ref} className={styles['accordion']}>
       <summary className={styles['summary']}>{title}</summary>

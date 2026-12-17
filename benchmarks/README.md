@@ -88,7 +88,8 @@ node fixtures/server.mjs
 # see their READMEs). Build on the day: the builds hold the Mac's LAN address
 python3 harness/ios_session.py build --builds <folder>
 
-# The session. Do Not Disturb on, the phone charged and off its cable
+# The session. Do Not Disturb on, the phone charged and off its cable, and
+# the phone to itself: it installs and uninstalls the benchmark bundle IDs
 python3 harness/ios_session.py run --device <UDID> --builds <folder>
 
 # The medians, from the session's own CSVs: each per-rival CSV holds

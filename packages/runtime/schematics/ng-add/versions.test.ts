@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-import { VERSIONS, ownVersionRange } from './versions';
+import { VERSIONS, ownVersion } from './versions';
 
 // Read from here rather than imported: it must be the runtime's
 // package.json, not schematics/package.json one folder closer.
@@ -9,9 +9,9 @@ const runtimePackage = JSON.parse(
   readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
 ) as { version: string; peerDependencies: Record<string, string> };
 
-describe('ownVersionRange', () => {
-  it("is a caret range on the runtime's own version", () => {
-    expect(ownVersionRange()).toBe(`^${runtimePackage.version}`);
+describe('ownVersion', () => {
+  it("is exactly the runtime's own version, not a range", () => {
+    expect(ownVersion()).toBe(runtimePackage.version);
   });
 });
 

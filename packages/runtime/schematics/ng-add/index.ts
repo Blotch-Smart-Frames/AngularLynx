@@ -13,6 +13,7 @@ import {
 import {
   addDependency,
   DependencyType,
+  ExistingBehavior,
   InstallBehavior,
 } from '@schematics/angular/utility/dependency';
 import type { JsonObject, JsonValue } from '@angular-devkit/core';
@@ -27,7 +28,7 @@ import { denyAngularBuildScripts } from '../utility/pnpm-builds';
 import { setUpTailwind, tailwindVersionFor } from '../utility/tailwind';
 import { useLynxExtractI18n } from '../utility/extract-i18n-target';
 import type { Schema } from './schema';
-import { VERSIONS, ownVersionRange } from './versions';
+import { VERSIONS, ownVersion } from './versions';
 
 /**
  * Transforms a standard `ng new` Angular project into a Lynx-native application.
@@ -585,7 +586,7 @@ const addCoreDependencies = (): Rule => {
     // app. They bring rspeedy, the rsbuild plugin that compiles Angular, the
     // QR code plugin and the iOS and Android app builder with them. Taken at
     // this package's own release, which they were tested with.
-    addDependency('@blotch/angular-lynx-build', ownVersionRange(), {
+    addDependency('@blotch/angular-lynx-build', ownVersion(), {
       type: DependencyType.Dev,
       install: InstallBehavior.Auto,
     }),
@@ -597,5 +598,39 @@ const addCoreDependencies = (): Rule => {
       type: DependencyType.Dev,
       install: InstallBehavior.Auto,
     }),
+    pinOwnVersion(),
   ]);
+};
+
+/**
+ * Pins @blotch/angular-lynx itself to its exact version, as the builders are.
+ *
+ * `ng add` saves it with the package manager's prefix (`^22.3.6` with npm),
+ * even for `ng add @blotch/angular-lynx@22.3.6`. Left that way, `npm update`
+ * or a lockfile refresh would move the runtime to a newer release and leave
+ * the builders behind, and the rsbuild plugin they bring writes imports of
+ * the runtime's own exports, so the two must match. Pinned, `ng update` moves
+ * all of them together (it keeps each one exact).
+ *
+ * Only a range of this very release is pinned: a dist-tag, a path or a
+ * tarball the app chose is left as it is.
+ */
+const pinOwnVersion = (): Rule => (tree: Tree) => {
+  const version = ownVersion();
+  const pkg = new JSONFile(tree, '/package.json');
+  // In whichever section the app has it: `ng add` saves it in
+  // `dependencies`, but leaves one already installed where it is.
+  const section = ([DependencyType.Default, DependencyType.Dev] as const).find(
+    (type) => {
+      const spec = pkg.get([type, '@blotch/angular-lynx']);
+      return spec === `^${version}` || spec === `~${version}`;
+    },
+  );
+  if (section === undefined) return;
+  return addDependency('@blotch/angular-lynx', version, {
+    type: section,
+    existing: ExistingBehavior.Replace,
+    // Brings the lockfile's copy of the spec in line, which `npm ci` checks.
+    install: InstallBehavior.Auto,
+  });
 };

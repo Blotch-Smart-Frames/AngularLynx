@@ -825,9 +825,25 @@ def find_builds(folder, apps):
     return builds
 
 
-def check_builds(builds, apps, needed):
-    """Stops before the session if a build it needs is missing or has the
-    wrong bundle ID, rather than partway through."""
+def platform(simulator):
+    """The CFBundleSupportedPlatforms a build for the phone or the Simulator has."""
+    return "iPhoneSimulator" if simulator else "iPhoneOS"
+
+
+def info_plist(path):
+    with open(os.path.join(path, "Info.plist"), "rb") as file:
+        return plistlib.load(file)
+
+
+def built_for(path):
+    """The platform the .app at path was built for (iPhoneOS or iPhoneSimulator)."""
+    return (info_plist(path).get("CFBundleSupportedPlatforms") or ["?"])[0]
+
+
+def check_builds(builds, apps, needed, simulator):
+    """Stops before the session if a build it needs is missing, has the
+    wrong bundle ID or was built for the other platform, rather than
+    partway through."""
     missing = []
     for app in apps:
         for build in needed:
@@ -835,10 +851,11 @@ def check_builds(builds, apps, needed):
             if not path:
                 missing.append(f"{app}/{build}.app")
                 continue
-            with open(os.path.join(path, "Info.plist"), "rb") as file:
-                bundle_id = plistlib.load(file).get("CFBundleIdentifier")
+            bundle_id = info_plist(path).get("CFBundleIdentifier")
             if bundle_id != bundle_id_for(app):
                 missing.append(f"{app}/{build}.app is {bundle_id}, not {bundle_id_for(app)}")
+            if built_for(path) != platform(simulator):
+                missing.append(f"{app}/{build}.app is built for {built_for(path)}, not {platform(simulator)}")
     if missing:
         raise SystemExit("builds missing from --builds (run `ios_session.py build`):\n  " + "\n  ".join(missing))
 
@@ -853,6 +870,13 @@ def build(args):
         for name in names:
             out = os.path.join(args.builds, app, f"{name}.app")
             if os.path.exists(out) and not args.force:
+                # A folder of the phone's builds isn't one of the Simulator's:
+                # stop rather than keep them, or replace an hour of builds.
+                if built_for(out) != platform(args.simulator):
+                    raise SystemExit(
+                        f"{out} is built for {built_for(out)}: use another --builds folder for "
+                        f"{platform(args.simulator)}, or --force to replace it"
+                    )
                 print(f"{app} {name}: already built", flush=True)
                 continue
             print(f"{app} {name}: building", flush=True)
@@ -992,7 +1016,7 @@ def cross_check(args, device, builds):
     and in the trace, which the start doesn't move."""
     screens = parse_screens(args.screens, args.simulator) if args.screens else []
     needed = [POKEDEX] + [screen_build(kind, count) for kind, count in screens]
-    check_builds(builds, args.apps, needed)
+    check_builds(builds, args.apps, needed, args.simulator)
     if not device.simulator:
         device.prepare_runner()
     work = tempfile.mkdtemp(prefix="ios-cross-check-")
@@ -1183,7 +1207,7 @@ def main():
         {"launch": args.launch_turn, "mount": args.mount_turn, "scroll": args.scroll_turn},
     )
     needed = sorted({m.build for items in plans.values() for m in items})
-    check_builds(builds, args.apps, needed)
+    check_builds(builds, args.apps, needed, args.simulator)
     session = Session(args, device, builds)
     started = time.monotonic()
     try:

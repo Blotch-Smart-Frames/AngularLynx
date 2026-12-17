@@ -3,6 +3,7 @@ reports (python3 -m unittest discover -s benchmarks/harness -p '*_test.py')."""
 
 import csv
 import os
+import plistlib
 import sys
 import tempfile
 import unittest
@@ -182,6 +183,24 @@ class ResumeTest(unittest.TestCase):
         self.assertEqual((measure.runs, measure.done), (2, False))
         ios_session.resume_measure(measure, rows[:2] + [{**row, "cpu_ms": "10"} for row in rows[2:]], 0.02)
         self.assertTrue(measure.done)
+
+
+class CheckBuildsTest(unittest.TestCase):
+    def folder(self, root, platform):
+        path = os.path.join(root, "flutter", "pokedex.app")
+        os.makedirs(path)
+        with open(os.path.join(path, "Info.plist"), "wb") as file:
+            plistlib.dump({"CFBundleIdentifier": ios_session.bundle_id_for("flutter"), "CFBundleSupportedPlatforms": [platform]}, file)
+        return ios_session.find_builds(root, ["flutter"])
+
+    def test_a_build_for_the_platform_passes(self):
+        with tempfile.TemporaryDirectory() as root:
+            ios_session.check_builds(self.folder(root, "iPhoneSimulator"), ["flutter"], ["pokedex"], True)
+
+    def test_a_phone_build_on_the_simulator_stops_the_session(self):
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaisesRegex(SystemExit, "built for iPhoneOS, not iPhoneSimulator"):
+                ios_session.check_builds(self.folder(root, "iPhoneOS"), ["flutter"], ["pokedex"], True)
 
 
 class SplitTest(unittest.TestCase):

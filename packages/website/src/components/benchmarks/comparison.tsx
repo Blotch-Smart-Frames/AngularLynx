@@ -313,40 +313,35 @@ export const Comparison = ({
 };
 
 /**
- * A section of detail, closed until the reader opens it. It opens by itself
- * when the address names it (`#id`), so a link into the page from elsewhere
- * still lands on what it points at.
+ * A section of detail under its heading, closed until the reader opens it.
+ * It opens by itself when the address names its heading (`#heading`), so a
+ * link from another page, or the page's own outline, shows what it points at.
  */
 export const Accordion = ({
-  id,
+  heading,
   title,
-  hint,
   children,
 }: {
-  readonly id: string;
+  /** The id of the heading the section belongs to. */
+  readonly heading: string;
+  /** What's inside, in a few words. */
   readonly title: string;
-  /** What's inside, in a few words, beside the title. */
-  readonly hint?: string;
   readonly children: ReactNode;
 }) => {
   const ref = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const openIfNamed = () => {
-      if (window.location.hash === `#${id}` && ref.current) {
+      if (window.location.hash === `#${heading}` && ref.current) {
         ref.current.open = true;
-        ref.current.scrollIntoView();
       }
     };
     openIfNamed();
     window.addEventListener('hashchange', openIfNamed);
     return () => window.removeEventListener('hashchange', openIfNamed);
-  }, [id]);
+  }, [heading]);
   return (
-    <details id={id} ref={ref} className={styles['accordion']}>
-      <summary className={styles['summary']}>
-        <span className={styles['summary-title']}>{title}</span>
-        {hint && <span className={styles['summary-hint']}>{hint}</span>}
-      </summary>
+    <details ref={ref} className={styles['accordion']}>
+      <summary className={styles['summary']}>{title}</summary>
       <div className={styles['body']}>{children}</div>
     </details>
   );

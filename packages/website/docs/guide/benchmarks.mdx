@@ -44,9 +44,11 @@ Every app scrolls smoothly, with next to no dropped frames. What differs is the 
 
 ## Every number
 
-Each section below has the full results: every run, the other measures, and what they show. They're closed to keep the page short.
+The full results: every run, the other measures, and what they show. Open a section to see them.
 
-<Accordion id="launch" title="Launch" hint="Every launch, first frame and memory">
+### Launch
+
+<Accordion heading="launch" title="Every launch, its first frame and memory">
 
 - **The first screen is complete sooner than in React Native, Angular Native, NativeScript Angular and Ionic Angular.** AngularLynx's list is drawn 165 to 190 ms after launch in most sessions. The others, against AngularLynx in their session:
   - React Native 0.81: about 205 ms, against 190 ms
@@ -74,7 +76,9 @@ Each section below has the full results: every run, the other measures, and what
 
 </Accordion>
 
-<Accordion id="rendering-many-elements" title="Building a big screen" hint="Every screen of 1,500 and 5,000 elements">
+### Rendering many elements
+
+<Accordion heading="rendering-many-elements" title="Every screen of 1,500 and 5,000 elements">
 
 Each app was built to open on a screen of 1,500 or 5,000 plain views, texts or images. They aren't in a list that renders only what's on screen.
 
@@ -111,7 +115,9 @@ Ionic Angular's mark comes from its web page. So it may come before WebKit has d
 
 </Accordion>
 
-<Accordion id="scrolling-in-detail" title="Scrolling" hint="Frame rate, hitches, CPU and memory">
+### Scrolling in detail
+
+<Accordion heading="scrolling-in-detail" title="Frame rate, hitches, CPU and memory of every run">
 
 - **Scrolling is smooth in every app,** with next to no [hitches](/guide/glossary#hitch). Angular Native had the most on 29 November: 2 ms of them a second of scrolling, which Apple still counts as good.
 - **Every app scrolls at about 85 frames a second except React Native 0.88.** It draws about 110 on the phone's 120 Hz screen. Why it draws more often isn't known yet.
@@ -153,7 +159,9 @@ On the iOS Simulator, that change cut the instructions AngularLynx runs per swip
 
 </Accordion>
 
-<Accordion id="responding-to-a-tap" title="Responding to a tap" hint="AngularLynx against ReactLynx">
+### Responding to a tap
+
+<Accordion heading="responding-to-a-tap" title="Every tap, AngularLynx against ReactLynx">
 
 The times below run from the finger lifting to the first frame that can show the change. iOS puts that frame on the screen one frame (17 ms) later.
 
@@ -222,7 +230,9 @@ Each session's taps go in [`results/ios`](https://github.com/Blotch-Smart-Frames
 
 </Accordion>
 
-<Accordion id="app-size" title="App size" hint="Installed and download size">
+### App size
+
+<Accordion heading="app-size" title="Installed and download size">
 
 The release build for a phone, as it's installed and zipped into an [`.ipa`](/guide/glossary#ipa). The zipped size is close to what a download sends, before the App Store's own encryption and thinning.
 
@@ -235,7 +245,9 @@ The release build for a phone, as it's installed and zipped into an [`.ipa`](/gu
 
 </Accordion>
 
-<Accordion id="on-an-android-phone" title="On an Android phone" hint="AngularLynx against ReactLynx on a Pixel 9 Pro Fold">
+### On an Android phone
+
+<Accordion heading="on-an-android-phone" title="AngularLynx against ReactLynx on a Pixel 9 Pro Fold">
 
 AngularLynx against ReactLynx on a **Pixel 9 Pro Fold**, a high-end phone (Google Tensor G4):
 
@@ -279,7 +291,9 @@ Medians, from the launch's start unless the row says otherwise:
 
 </Accordion>
 
-<Accordion id="sessions" title="When each app was measured" hint="Date, battery and charging of every session">
+### When each app was measured
+
+<Accordion heading="when-each-app-was-measured" title="Date, battery and charging of every session">
 
 The sessions behind the summary, newest for each app. Every one ran on an iPhone 14 Pro, on iOS 27.2.1.
 

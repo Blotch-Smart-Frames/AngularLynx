@@ -42,7 +42,8 @@ Lynx provides native modules and the module registry only on the [background thr
 - **Results are copied as JSON**, and arrive as a promise.
 - **Callbacks you pass,** such as a listener or a native method's callback, are called back on the main thread with their arguments copied as JSON. Setting a signal in one updates the screen.
 - **A listener you remove is let go.** This holds for a function you pass only to a module's `addListener()`, such as `GlobalEventEmitter`'s. Each `addListener(event, listener)` counts once, on every event. Once `removeListener(event, listener)` or `removeAllListeners()` has removed them all, the main thread forgets the listener. Then it, and what it holds, can be garbage collected, and an event already on its way doesn't call it.
-- **Every other function you pass is kept while the page is open,** since the host can call it at any time. That covers a native method's callback, `on()`'s callback and a registered module's methods. A listener you've also passed one of those ways is kept too.
+- **Every other function you pass is kept while the page is open,** since the host can call it at any time. That covers a native method's callback, `on()`'s callback and a registered module's methods. A listener you've also passed one of those ways is kept too. Once the host won't call one again, such as a callback that has answered its request, [`release()`](#lynxnativemodulerelease) lets it go.
+- **A method of an object you pass is sent on its own.** Each method of a plain object among the arguments becomes a callback, kept like the others, and the object's other fields are copied as they are when you call. So an object whose state changes later, such as an `AbortSignal`, doesn't reach the host as one. Pass plain data, and functions as arguments of their own.
 - **A module is a stand-in.** `getNativeModule()` and `getJSModule()` return an object whose methods each run on the background thread and return a promise of the result.
 
 See [Threads](/guide/concepts/threads).
@@ -62,7 +63,31 @@ Calls the host's bridge method `name` with `params`, which defaults to `{}`. Res
 on(name: string, callback: (...args: unknown[]) => void): void;
 ```
 
-Listens for the bridge event `name` from the host. `callback` gets the event's arguments, copied as JSON. There's no way to stop listening.
+Listens for the bridge event `name` from the host. `callback` gets the event's arguments, copied as JSON. There's no way to stop listening, but [`release(callback)`](#lynxnativemodulerelease) lets go of `callback`, after which the event reaches nothing.
+
+### `LynxNativeModule.release()`
+
+```typescript
+release(callback: (...args: any[]) => unknown): void;
+```
+
+Lets go of `callback`, a function you passed to a native or JavaScript module's method or to `on()`, once the host won't call it again. It, and what it holds, can then be garbage collected, and the host calling it reaches nothing. Pass the function itself. Until you release it, it's kept while the page is open, so a module that answers each request through a new callback keeps every one of them, with the answers they closed over:
+
+```typescript
+const modules = inject(LynxNativeModule);
+const http = modules.getNativeModule('HttpModule');
+
+const send = (request: HttpRequest) =>
+  new Promise((resolve) => {
+    const done = (response: unknown) => {
+      modules.release(done);
+      resolve(response);
+    };
+    http?.send(request, done);
+  });
+```
+
+A listener a module's `addListener()` holds stays until `removeListener()` removes it. On the background thread, and for a function you never passed, `release()` does nothing.
 
 ### `LynxNativeModule.getNativeModule()`
 

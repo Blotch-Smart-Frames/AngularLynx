@@ -26,6 +26,12 @@ export type ScaffoldOptions = {
   /** Version of our packages to install, e.g. 22.2.0. */
   readonly version: string;
   /**
+   * Set when the packages are a release from the public registry rather
+   * than this checkout's, packed: such a release can be from before a change
+   * the checks expect (see {@link pinsOwnVersion}).
+   */
+  readonly published?: boolean;
+  /**
    * `create` runs `npm create angular-lynx`, exactly as the README says.
    * `ng-add` runs `ng new` and `ng add` separately, which is the only way to
    * vary the Angular version or package manager, and to pass `ng add`
@@ -100,7 +106,12 @@ export const scaffoldApp = async (
 
   // Step 2: check what the scaffold produced.
   step('Layer 2: check the generated project');
-  checkGeneratedProject(appDir, options.version, options.packageManager);
+  checkGeneratedProject(
+    appDir,
+    options.version,
+    options.packageManager,
+    pinsOwnVersion(options),
+  );
   if (options.tailwind) {
     checkTailwindSetup(appDir, options.tailwindVersion ?? '4');
   }
@@ -138,7 +149,13 @@ export const scaffoldApp = async (
   useHelloInApp(appDir);
   if (!options.buildOnly) {
     await buildApp(appDir, pm, registry, context, ['lynx']);
-    await addTestingAndRunTests(appDir, pm, exec, options.version);
+    await addTestingAndRunTests(
+      appDir,
+      pm,
+      exec,
+      options.version,
+      pinsOwnVersion(options),
+    );
     // dolan's theme maps its colors for Tailwind, so it needs Tailwind: on
     // Tailwind 3, the plugin it copies imports it.
     if (options.tailwind) {
@@ -271,6 +288,7 @@ const addTestingAndRunTests = async (
   pm: PackageManagerCommands,
   exec: (command: string, args: string[]) => Promise<{ output: string }>,
   version: string,
+  pinned: boolean,
 ) => {
   step(
     'Layer 2: ng generate @blotch/angular-lynx:add-testing, then run the tests',
@@ -306,6 +324,7 @@ const addTestingAndRunTests = async (
     '@blotch/angular-lynx-testing-library',
     version,
     'add-testing',
+    pinned,
   );
   check(
     scripts?.['test'] === 'ng test',
@@ -724,9 +743,15 @@ const readJson = <T>(file: string) =>
 const lastRangedRelease = [22, 3, 10] as const;
 
 /**
- * Whether `version` (a release or a prerelease of one) pins our packages.
+ * Whether the packages under test pin themselves: this checkout's always do,
+ * and so does a published release after {@link lastRangedRelease} (or a
+ * prerelease of one).
  */
-const pinsOwnVersion = (version: string) => {
+const pinsOwnVersion = ({
+  version,
+  published,
+}: Pick<ScaffoldOptions, 'version' | 'published'>) => {
+  if (!published) return true;
   const parts = version.split('-')[0]!.split('.').map(Number);
   const newer = lastRangedRelease.findIndex(
     (part, index) => (parts[index] ?? 0) !== part,
@@ -741,15 +766,16 @@ const pinsOwnVersion = (version: string) => {
  * wrong after the next release, when an older `ng add` would install newer
  * builders.
  *
- * A release from before the pin is checked for the `^` range it wrote, and
- * the runtime, which `ng add` then left as the package manager saved it, is
- * not checked (`ranged: 'unchecked'`).
+ * A release from before the pin (`pinned` false) is checked for the `^`
+ * range it wrote, and the runtime, which `ng add` then left as the package
+ * manager saved it, is not checked (`ranged: 'unchecked'`).
  */
 const checkOwnVersion = (
   dependencies: Record<string, string> | undefined,
   name: string,
   version: string,
   schematic: string,
+  pinned: boolean,
   {
     field = 'devDependencies',
     ranged = 'caret',
@@ -758,7 +784,6 @@ const checkOwnVersion = (
     readonly ranged?: 'caret' | 'unchecked';
   } = {},
 ) => {
-  const pinned = pinsOwnVersion(version);
   if (!pinned && ranged === 'unchecked') return;
   const expected = pinned ? version : `^${version}`;
   check(
@@ -812,6 +837,7 @@ const checkGeneratedProject = (
   appDir: string,
   version: string,
   packageManager: PackageManager,
+  pinned: boolean,
 ) => {
   check(
     existsSync(path.join(appDir, 'src/rspeedy-env.d.ts')),
@@ -909,6 +935,7 @@ const checkGeneratedProject = (
     '@blotch/angular-lynx-build',
     version,
     '`ng add`',
+    pinned,
   );
   // `ng add` installs the runtime with the package manager's `^`, and
   // pinOwnVersion pins it, so `npm update` can't move it past the builders.
@@ -917,6 +944,7 @@ const checkGeneratedProject = (
     '@blotch/angular-lynx',
     version,
     '`ng add`',
+    pinned,
     { field: 'dependencies', ranged: 'unchecked' },
   );
   // The builders bring rspeedy and its plugins, as @angular/build brings

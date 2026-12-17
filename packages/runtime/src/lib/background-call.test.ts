@@ -758,6 +758,14 @@ describe('callOnBackground()', () => {
     };
 
     describe('on the background thread', () => {
+      it('releases nothing, as its functions go to the module as they are', async () => {
+        const { mod } = await loadBackground();
+        const callback = () => {};
+
+        expect(mod.relayFunctions(callback)).toBe(callback);
+        expect(() => mod.releaseFunction(callback)).not.toThrow();
+      });
+
       it('requests and cancels resource prefetches', async () => {
         const requestResourcePrefetch = vi.fn((_data, done) =>
           done({ code: 0 }),
@@ -1208,6 +1216,15 @@ describe('callOnBackground()', () => {
             void on.main[type]?.({ data }),
         };
         const emitter = lynxEmitter();
+        // A module that answers each request through the callback sent
+        // with it, and keeps the callback, as a native module may.
+        const sender = {
+          held: [] as Array<(...args: unknown[]) => void>,
+          send(request: string, callback: (...args: unknown[]) => void) {
+            this.held.push(callback);
+            callback(`answer ${request}`);
+          },
+        };
         vi.stubGlobal('lynxTestingEnv', {
           backgroundThread: {
             globalThis: { lynx: { getCoreContext: () => core } },
@@ -1219,7 +1236,11 @@ describe('callOnBackground()', () => {
             getJSContext: () => js,
             getCoreContext: () => core,
             getJSModule: (name: string) =>
-              name === 'GlobalEventEmitter' ? emitter : undefined,
+              name === 'GlobalEventEmitter'
+                ? emitter
+                : name === 'Sender'
+                  ? sender
+                  : undefined,
           },
         });
         const proxy = mod.relayedModule('js', 'GlobalEventEmitter') as {
@@ -1234,7 +1255,13 @@ describe('callOnBackground()', () => {
           removeAllListeners(event?: string): Promise<void>;
           emit(event: string, args: unknown[]): Promise<void>;
         };
-        return { mod, proxy, emitter, calls };
+        const senderProxy = mod.relayedModule('js', 'Sender') as {
+          send(
+            request: string,
+            callback: (...args: any[]) => void,
+          ): Promise<void>;
+        };
+        return { mod, proxy, emitter, calls, sender, senderProxy };
       };
 
       /**
@@ -1396,6 +1423,72 @@ describe('callOnBackground()', () => {
         await expect(missing.removeListener('ping', listener)).rejects.toThrow(
           'lynx.getJSModule: Missing.removeListener is not available',
         );
+      });
+
+      it('lets a released callback be collected, and drops its stand-in, so a later call reaches nothing', async () => {
+        const { mod, sender, senderProxy, calls } = await loadBoth();
+        const seen: unknown[] = [];
+        let { listener, payload } = heavyListener(seen);
+
+        await senderProxy.send('one', listener);
+        await flush();
+        mod.releaseFunction(listener);
+        listener = undefined as never;
+        await collect();
+        sender.held[0]!('late');
+        await flush();
+
+        expect(seen).toEqual(['answer one']);
+        expect(payload.deref()).toBeUndefined();
+        expect(calls.at(-1)).toMatchObject({
+          name: 'releaseFunctions',
+          args: [[expect.any(Number)]],
+        });
+      });
+
+      it('keeps a callback until it is released', async () => {
+        const { sender, senderProxy } = await loadBoth();
+        const seen: unknown[] = [];
+        let { listener, payload } = heavyListener(seen);
+
+        await senderProxy.send('one', listener);
+        listener = undefined as never;
+        await collect();
+        sender.held[0]!('again');
+        await flush();
+
+        expect(payload.deref()).toBeDefined();
+        expect(seen).toEqual(['answer one', 'again']);
+      });
+
+      it('keeps a released function its emitter still holds, until removeListener lets go of it', async () => {
+        const { mod, proxy, emitter, senderProxy, calls } = await loadBoth();
+        const seen: unknown[] = [];
+        const listener = (value: unknown) => seen.push(value);
+
+        await proxy.addListener('ping', listener);
+        await senderProxy.send('one', listener);
+        mod.releaseFunction(listener);
+        await proxy.emit('ping', ['still']);
+        await flush();
+        await proxy.removeListener('ping', listener);
+
+        expect(seen).toEqual(['answer one', 'still']);
+        expect(calls.map((call) => call.name)).not.toContain(
+          'releaseFunctions',
+        );
+        expect(calls.at(-1)!.args[4]).toEqual([expect.any(Number)]);
+        expect(emitter.events.get('ping')).toEqual([]);
+      });
+
+      it('sends the function again as a new one once it is released', async () => {
+        const { mod } = await loadBoth();
+        const callback = () => {};
+
+        const first = mod.relayFunctions(callback);
+        mod.releaseFunction(callback);
+
+        expect(mod.relayFunctions(callback)).not.toEqual(first);
       });
 
       it('relays other functions given to addListener as it always has', async () => {

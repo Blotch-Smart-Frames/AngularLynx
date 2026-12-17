@@ -5,6 +5,7 @@ import {
   relayedModule,
   relayFunctions,
   relayModuleObject,
+  releaseFunction,
 } from '../background-call';
 import type { NativeModuleMap, NativeModuleProxy } from './native-module.types';
 
@@ -89,6 +90,25 @@ export class LynxNativeModule {
         // Without a background thread there's no bridge to listen to.
       },
     );
+  }
+
+  /**
+   * Lets go of a function this thread gave a native module's or a JS module's
+   * method, or `on()`, once the module won't call it again, such as a
+   * callback that has answered its one request. From the main thread such a
+   * function is kept while the page is open, with everything it holds, since
+   * the module could call it at any time; after this, it can be collected,
+   * and the module calling it reaches nothing. A listener given to an
+   * emitter's `addListener()` stays until `removeListener()` removes it.
+   *
+   * Pass the function itself. A method of an object you passed was sent on
+   * its own, so release each one you're done with.
+   *
+   * No-op for a function that wasn't sent, and on the background thread,
+   * where functions go to the module as they are.
+   */
+  release(callback: (...args: any[]) => unknown): void {
+    releaseFunction(callback);
   }
 
   /**

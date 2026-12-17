@@ -241,6 +241,40 @@ describe('LynxNativeModule', () => {
       await Promise.resolve();
     });
 
+    it('release() tells the background thread to drop the stand-in of a callback it sent', () => {
+      const modules = new LynxNativeModule();
+      const callback = vi.fn();
+      modules.on('onDeepLink', callback);
+      const id = sent()[0].args[1].__angularLynxCallback;
+
+      modules.release(callback);
+      modules.release(callback);
+
+      expect(sent().slice(1)).toMatchObject([
+        { name: 'releaseFunctions', args: [[id]] },
+      ]);
+    });
+
+    it('release() sends nothing for a function it never sent', () => {
+      new LynxNativeModule().release(vi.fn());
+
+      expect(sent()).toEqual([]);
+    });
+
+    it('swallows a release() the relay rejects', async () => {
+      const modules = new LynxNativeModule();
+      const callback = vi.fn();
+      modules.on('onDeepLink', callback);
+      (globalThis as any).lynx = {
+        getJSContext: () => {
+          throw new Error('no background thread');
+        },
+      };
+
+      expect(() => modules.release(callback)).not.toThrow();
+      await Promise.resolve();
+    });
+
     it('returns a proxy from getNativeModule() whose methods relay', () => {
       const device = new LynxNativeModule().getNativeModule('DeviceModule') as {
         getBatteryLevel(done: () => void): Promise<unknown>;

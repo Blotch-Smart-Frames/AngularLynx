@@ -265,7 +265,7 @@ describe('UiDatePicker', () => {
     expect(sheet.getByText('December 2026')).toBeTruthy();
 
     // Closed from the backdrop, without a day.
-    fireEvent.tap(overlay.querySelector('view')!);
+    fireEvent.tap(overlay.querySelector(':scope > view > view')!);
     await waitForClose(overlay);
 
     sheet = await openSheet();
@@ -449,7 +449,7 @@ describe('UiDatePicker clearable', () => {
     );
     let sheet = await openSheet();
     expect(sheet.queryByText('Clear')).toBeNull();
-    fireEvent.tap(overlay.querySelector('view')!);
+    fireEvent.tap(overlay.querySelector(':scope > view > view')!);
     await waitForClose(overlay);
 
     host.clearable.set(false);
@@ -608,7 +608,7 @@ describe('UiDatePicker in a form', () => {
 
     fireEvent.tap(triggerOf(container));
     await waitForOpen();
-    fireEvent.tap(overlay.querySelector('view')!);
+    fireEvent.tap(overlay.querySelector(':scope > view > view')!);
     await waitForClose(overlay);
 
     expect(host.ends.touched).toBe(true);

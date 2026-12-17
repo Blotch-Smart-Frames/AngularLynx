@@ -908,6 +908,15 @@ def parse_screens(text, simulator):
     return ios_mount.SIMULATOR_SCREENS if simulator else ios_mount.SCREENS
 
 
+def positive(text):
+    """A count over zero: a turn of no runs would never reach a minimum, and
+    the session would start round after round."""
+    value = int(text)
+    if value <= 0:
+        raise argparse.ArgumentTypeError(f"{text}: has to be over 0")
+    return value
+
+
 def parse_runs(text):
     """--*-runs' MIN:MAX."""
     low, high = (int(part) for part in text.split(":"))
@@ -1151,9 +1160,9 @@ def main():
     running.add_argument("--launch-runs", type=parse_runs, default=(10, 20), help="Pokédex launches per app, MIN:MAX")
     running.add_argument("--mount-runs", type=parse_runs, default=(5, 10), help="launches per mount screen, MIN:MAX")
     running.add_argument("--scroll-runs", type=parse_runs, default=(4, 10), help="scroll runs per app, MIN:MAX")
-    running.add_argument("--launch-turn", type=int, default=5, help="Pokédex launches per turn")
-    running.add_argument("--mount-turn", type=int, default=5, help="launches per mount screen per turn")
-    running.add_argument("--scroll-turn", type=int, default=2, help="scroll runs per turn")
+    running.add_argument("--launch-turn", type=positive, default=5, help="Pokédex launches per turn")
+    running.add_argument("--mount-turn", type=positive, default=5, help="launches per mount screen per turn")
+    running.add_argument("--scroll-turn", type=positive, default=2, help="scroll runs per turn")
     running.add_argument(
         "--tolerance",
         type=float,
@@ -1171,7 +1180,7 @@ def main():
     checking = commands.add_parser("cross-check", help="the app's timing beside Instruments', launch by launch")
     common(checking)
     checking.add_argument("--device", required=True)
-    checking.add_argument("--runs", type=int, default=5, help="launches per app and build")
+    checking.add_argument("--runs", type=positive, default=5, help="launches per app and build")
     checking.add_argument("--screens", help="kind:count,... of mount screens to check too (default: only the Pokédex)")
     checking.add_argument("--memory-at", type=float, default=7, help="as for run")
     checking.add_argument("--rest", type=float, default=3, help="seconds between launches")

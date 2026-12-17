@@ -187,6 +187,14 @@ class ResumeTest(unittest.TestCase):
         self.assertTrue(measure.done)
 
 
+class PositiveTest(unittest.TestCase):
+    def test_a_turn_of_no_runs_is_refused(self):
+        self.assertEqual(ios_session.positive("5"), 5)
+        for text in ("0", "-1"):
+            with self.assertRaises(ios_session.argparse.ArgumentTypeError):
+                ios_session.positive(text)
+
+
 class ReadReportTest(unittest.TestCase):
     def test_a_copy_past_its_time_is_no_report_yet(self):
         with tempfile.TemporaryDirectory() as work:

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { compile } from 'tailwindcss';
 import postcss, { type AcceptedPlugin } from 'postcss';
 import { describe, expect, it } from 'vitest';
@@ -141,5 +142,17 @@ describe('postcssPluginsForLynx', () => {
     expect(squash(result.css)).toBe(
       'page.dark .a { color: #fff; } page.dark .a._nginherit { --angular-lynx-color: #fff; }',
     );
+  });
+
+  // The entry's types (and the plugin options' `cssChecks`) import
+  // `postcss`. As a dev dependency, the JavaScript carried its own copy, but
+  // the types resolved only where an app happened to have one hoisted, at
+  // whatever version that was, and not at all under a strict package manager.
+  it('declares postcss, which its types and code import, as a dependency', () => {
+    const { dependencies, devDependencies } = JSON.parse(
+      readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+    ) as Record<'dependencies' | 'devDependencies', Record<string, string>>;
+    expect(dependencies).toHaveProperty('postcss');
+    expect(devDependencies).not.toHaveProperty('postcss');
   });
 });

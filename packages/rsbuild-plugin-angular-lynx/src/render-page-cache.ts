@@ -1,11 +1,18 @@
 import type { RsbuildPluginAPI } from '@rsbuild/core';
 
+/** Which thread's script a setup list is for, as Lynx's plugin passes it. */
+type SetupListContext = { isMainThread: boolean };
+
 /**
  * The options of Lynx's `LynxCacheEventsPlugin` this reads: its transformer
- * of the setup list, each entry of which is the source of one cache.
+ * of the setup list, each entry of which is the source of one cache. Lynx
+ * calls it once per thread, with the thread in `context`.
  */
 type CacheEventsOptions = {
-  setupListTransformer?: (setupList: string[]) => string[];
+  setupListTransformer?: (
+    setupList: string[],
+    context: SetupListContext,
+  ) => string[];
 };
 
 /** The id `@lynx-js/rsbuild-plugin` registers Lynx's cache-events plugin by. */
@@ -58,10 +65,18 @@ export const applyRenderPageWithoutCache = (api: RsbuildPluginAPI): void => {
         return [
           {
             ...options,
-            setupListTransformer: (setupList: string[]) =>
-              withoutRenderPageCache(
-                transform ? transform(setupList) : setupList,
-              ),
+            // The context goes on to a transformer already set, which may
+            // read it (Lynx documents per-thread transformers), and only the
+            // main thread's list loses its renderPage cache.
+            setupListTransformer: (
+              setupList: string[],
+              context: SetupListContext,
+            ) => {
+              const list = transform
+                ? transform(setupList, context)
+                : setupList;
+              return context.isMainThread ? withoutRenderPageCache(list) : list;
+            },
           },
         ];
       });

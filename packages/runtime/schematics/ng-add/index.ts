@@ -125,8 +125,10 @@ const replaceMainTs = (sourceRoot: string): Rule => {
     // browser globals (document, history, navigator) which don't exist on
     // Lynx, so we replace the bootstrap entrypoint with the AngularLynx
     // equivalent that wires the Lynx renderer instead. The rejection is
-    // handled, as ng new's is: Lynx reports console.error as an error the app
-    // threw, and a floating promise fails a strict lint.
+    // handled, as ng new's is: Angular hands a failed bootstrap to the app's
+    // ErrorHandler before it rejects, and provideRenderer()'s reports it to
+    // Lynx, so logging it loses nothing, and a floating promise fails a strict
+    // lint.
     const mainPath = `${sourceRoot}/main.ts`;
     const content = `import { bootstrapApplication } from '@blotch/angular-lynx';
 import { App } from './app/app';

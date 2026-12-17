@@ -64,6 +64,15 @@ const tapOf = (args?: unknown[]): unknown[] | undefined => {
   return tapped;
 };
 
+/** The transformer the tap leaves in Lynx's options, as Lynx calls it. */
+type Transformer = (
+  setupList: string[],
+  context: { isMainThread: boolean },
+) => string[];
+
+const MAIN_THREAD = { isMainThread: true };
+const BACKGROUND = { isMainThread: false };
+
 describe('applyRenderPageWithoutCache', () => {
   it("runs a transformer the plugin was given before taking out the renderPage cache, and keeps the plugin's other options", () => {
     const [options] = tapOf([
@@ -71,11 +80,35 @@ describe('applyRenderPageWithoutCache', () => {
         other: true,
         setupListTransformer: (list: string[]) => [...list, TT_METHOD],
       },
-    ]) as [{ other: boolean; setupListTransformer: (l: string[]) => string[] }];
+    ]) as [{ other: boolean; setupListTransformer: Transformer }];
     expect(options.other).toBe(true);
-    expect(options.setupListTransformer([RENDER_PAGE, PROCESS_DATA])).toEqual([
-      PROCESS_DATA,
-      TT_METHOD,
+    expect(
+      options.setupListTransformer([RENDER_PAGE, PROCESS_DATA], MAIN_THREAD),
+    ).toEqual([PROCESS_DATA, TT_METHOD]);
+  });
+
+  it('passes the thread on to a transformer the plugin was given, which Lynx documents per-thread ones reading', () => {
+    const [options] = tapOf([
+      {
+        setupListTransformer: (
+          list: string[],
+          { isMainThread }: { isMainThread: boolean },
+        ) => (isMainThread ? list : [...list, TT_METHOD]),
+      },
+    ]) as [{ setupListTransformer: Transformer }];
+    expect(options.setupListTransformer([], BACKGROUND)).toEqual([TT_METHOD]);
+    expect(
+      options.setupListTransformer([RENDER_PAGE, PROCESS_DATA], MAIN_THREAD),
+    ).toEqual([PROCESS_DATA]);
+  });
+
+  it("takes the renderPage cache out of the main thread's list only", () => {
+    const [options] = tapOf([{}]) as [{ setupListTransformer: Transformer }];
+    expect(
+      options.setupListTransformer([RENDER_PAGE, PROCESS_DATA], MAIN_THREAD),
+    ).toEqual([PROCESS_DATA]);
+    expect(options.setupListTransformer([RENDER_PAGE], BACKGROUND)).toEqual([
+      RENDER_PAGE,
     ]);
   });
 
@@ -100,6 +133,7 @@ globalThis.renderPage = () => {
 };
 export const ɵstartBackgroundThread = () => {};
 export const ɵloadBackgroundModules = () => {};
+export const backgroundFn = (fn) => fn;
 export const bootstrapApplication = async () => {
   await page;
   globalThis.events.push('bootstrapped');
@@ -112,60 +146,58 @@ export const bootstrapApplication = async () => {
  */
 describe('an entry that awaits its bootstrap at top level', () => {
   let root: string;
-  let appDir: string;
 
-  beforeAll(() => {
-    // The real path: the Angular compile's output is looked up by the path
-    // it was compiled from, and rspack resolves modules to theirs.
-    root = fs.realpathSync(
-      fs.mkdtempSync(path.join(os.tmpdir(), 'angular-lynx-render-page-')),
-    );
-    appDir = path.join(root, 'app');
-    const files: Record<string, string> = {
-      'app/angular.json': JSON.stringify({
-        version: 1,
-        projects: {
-          app: {
-            projectType: 'application',
-            root: '',
-            sourceRoot: 'src',
-            architect: {
-              build: { builder: '@blotch/angular-lynx-build:application' },
-            },
+  /**
+   * The files of an app whose `src/main.ts` is `main`.
+   */
+  const appFiles = (main: string): Record<string, string> => ({
+    'angular.json': JSON.stringify({
+      version: 1,
+      projects: {
+        app: {
+          projectType: 'application',
+          root: '',
+          sourceRoot: 'src',
+          architect: {
+            build: { builder: '@blotch/angular-lynx-build:application' },
           },
         },
-      }),
-      'app/tsconfig.json': JSON.stringify({
-        compilerOptions: {
-          strict: true,
-          target: 'ES2022',
-          module: 'ES2022',
-          moduleResolution: 'bundler',
-        },
-        files: ['src/main.ts', 'src/runtime.d.ts'],
-      }),
-      'app/src/runtime.js': RUNTIME,
-      'app/src/runtime.d.ts': `declare module '@blotch/angular-lynx' {
+      },
+    }),
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: {
+        strict: true,
+        target: 'ES2022',
+        module: 'ES2022',
+        moduleResolution: 'bundler',
+      },
+      files: ['src/main.ts', 'src/runtime.d.ts'],
+    }),
+    'src/runtime.js': RUNTIME,
+    'src/runtime.d.ts': `declare module '@blotch/angular-lynx' {
   export const bootstrapApplication: () => Promise<void>;
+  export const backgroundFn: <T>(fn: T) => T;
 }
 `,
-      'app/src/main.ts': `import { bootstrapApplication } from '@blotch/angular-lynx';
+    'src/main.ts': main,
+  });
 
-await bootstrapApplication();
-(globalThis as unknown as { events: string[] }).events.push('entry done');
-`,
-    };
-    for (const [file, contents] of Object.entries(files)) {
-      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-      fs.writeFileSync(path.join(root, file), contents);
+  /**
+   * Writes an app with `main` as its entry into `root/name`.
+   */
+  const writeApp = (name: string, main: string): string => {
+    const appDir = path.join(root, name);
+    for (const [file, contents] of Object.entries(appFiles(main))) {
+      fs.mkdirSync(path.dirname(path.join(appDir, file)), { recursive: true });
+      fs.writeFileSync(path.join(appDir, file), contents);
     }
-  });
+    return appDir;
+  };
 
-  afterAll(() => {
-    fs.rmSync(root, { recursive: true, force: true });
-  });
-
-  it('bootstraps once the engine calls renderPage, where Lynx held the call until the bootstrap was done', async () => {
+  /**
+   * Builds the app in `appDir` for Lynx, in development mode.
+   */
+  const build = async (appDir: string): Promise<void> => {
     const rspeedy = await createRspeedy({
       cwd: appDir,
       rspeedyConfig: {
@@ -205,6 +237,30 @@ await bootstrapApplication();
     });
     const { close } = await rspeedy.build();
     await close();
+  };
+
+  beforeAll(() => {
+    // The real path: the Angular compile's output is looked up by the path
+    // it was compiled from, and rspack resolves modules to theirs.
+    root = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'angular-lynx-render-page-')),
+    );
+  });
+
+  afterAll(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('bootstraps once the engine calls renderPage, where Lynx held the call until the bootstrap was done', async () => {
+    const appDir = writeApp(
+      'app',
+      `import { bootstrapApplication } from '@blotch/angular-lynx';
+
+await bootstrapApplication();
+(globalThis as unknown as { events: string[] }).events.push('entry done');
+`,
+    );
+    await build(appDir);
 
     const events: string[] = [];
     const context = vm.createContext({ events, lynx: {} });
@@ -225,5 +281,29 @@ await bootstrapApplication();
       'bootstrapped',
       'entry done',
     ]);
+  }, 120_000);
+
+  // On the background thread, bootstrapApplication()'s promise never settles,
+  // so such an entry never finishes loading there. Marked, the runtime waits
+  // for it only until it bootstraps (background-modules.ts).
+  it("marks the entry as the app's own in the background entry when it defines a background function", async () => {
+    const appDir = writeApp(
+      'app-with-background-fn',
+      `import { backgroundFn, bootstrapApplication } from '@blotch/angular-lynx';
+
+export const ping = backgroundFn(() => 'pong');
+await bootstrapApplication();
+`,
+    );
+    await build(appDir);
+
+    const entry = fs.readFileSync(
+      path.join(
+        appDir,
+        'node_modules/.cache/angular-lynx/background-entries/lynx/main.js',
+      ),
+      'utf8',
+    );
+    expect(entry).toMatch(/"src\/main\.ts", \(\) => import\([^)]*\), true\],/);
   }, 120_000);
 });

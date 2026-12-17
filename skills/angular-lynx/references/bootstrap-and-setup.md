@@ -16,7 +16,7 @@ bootstrapApplication(AppComponent, appConfig).catch((err) =>
 );
 ```
 
-This is what `ng add` writes. `await bootstrapApplication(AppComponent, appConfig);` works too, if a lint rule asks for top-level `await`. On Lynx, `console.error` reports an error as one the app threw, so the `.catch()` loses nothing.
+This is what `ng add` writes. `await bootstrapApplication(AppComponent, appConfig);` works too, if a lint rule asks for top-level `await`; a background function `main.ts` defines must then come above the `await`, since the code after it never runs on the background thread. A failed bootstrap goes to the app's `ErrorHandler` before the promise rejects, as in Angular, and `provideRenderer()`'s reports it to Lynx, so the `.catch()` loses nothing.
 
 ### `app.config.ts`
 

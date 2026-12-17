@@ -2345,6 +2345,216 @@ describe('renderer teardown', () => {
     });
   });
 
+  describe("turning a removed modal's exclusive focus off", () => {
+    // What reached native, in order: each element's removal from its parent,
+    // and each write of accessibility-exclusive-focus. Android's Lynx takes
+    // an element out of its exclusive map only when the attribute goes off
+    // or its native view is destroyed, never when it leaves the tree: while
+    // the map holds one, a screen reader reaches only what's under it, so
+    // after a confirm dialog closed, TalkBack reached nothing on the page.
+    let writes: string[];
+    /**
+     * An element's id, else its first class, else its tag: a rebuilt element
+     * gets its attributes before its classes.
+     */
+    const label = (n: FakeEl) =>
+      (n.attrs.get('id') as string | undefined) ?? [...n.classes][0] ?? n.tag;
+    beforeEach(() => {
+      writes = [];
+      const g = globalThis as unknown as FakeNativeGlobal<FakeEl>;
+      const remove = g.__RemoveElement;
+      const set = g.__SetAttribute;
+      g.__RemoveElement = (parent: FakeEl, child: FakeEl) => {
+        writes.push(`remove ${label(child)}`);
+        return remove(parent, child);
+      };
+      const flushTree = g.__FlushElementTree;
+      g.__FlushElementTree = (n?: FakeEl, ...rest: unknown[]) => {
+        if (n) writes.push(`flush ${label(n)}`);
+        return (flushTree as (...args: unknown[]) => unknown)(n, ...rest);
+      };
+      g.__SetAttribute = (n: FakeEl, name: string, value: unknown) => {
+        if (name === 'accessibility-exclusive-focus') {
+          writes.push(`${label(n)} exclusive: ${value}`);
+        }
+        set(n, name, value);
+      };
+    });
+
+    /**
+     * A confirm dialog: a scrim, and in it the modal.
+     */
+    @Component({
+      selector: 'confirm-host',
+      schemas: [CUSTOM_ELEMENTS_SCHEMA],
+      encapsulation: ViewEncapsulation.None,
+      template: `
+        @if (open()) {
+          <view class="scrim">
+            <view class="modal" accessibility-exclusive-focus="true">
+              <text>Delete it?</text>
+            </view>
+          </view>
+        }
+        @if (sheet()) {
+          <view class="sheet" aria-modal="true"></view>
+        }
+        <view class="kept" accessibility-exclusive-focus="true"></view>
+      `,
+    })
+    class ConfirmHost {
+      readonly open = signal(true);
+      readonly sheet = signal(true);
+    }
+
+    it('turns it off before the modal leaves the tree, and leaves every other element alone', async () => {
+      const fixture = TestBed.createComponent(ConfirmHost);
+      fixture.detectChanges();
+      writes.length = 0;
+
+      fixture.componentInstance.open.set(false);
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes).toEqual([
+        'modal exclusive: false',
+        'flush modal',
+        'remove scrim',
+      ]);
+      expect(
+        findByClass('kept')[0]!.attrs.get('accessibility-exclusive-focus'),
+      ).toBe(true);
+    });
+
+    it('turns off the one aria-modal gives', async () => {
+      const fixture = TestBed.createComponent(ConfirmHost);
+      fixture.detectChanges();
+      writes.length = 0;
+
+      fixture.componentInstance.sheet.set(false);
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes).toEqual([
+        'sheet exclusive: false',
+        'flush sheet',
+        'remove sheet',
+      ]);
+    });
+
+    it('writes nothing more for a modal whose exclusive focus went off before it left', async () => {
+      @Component({
+        selector: 'toggled-modal-host',
+        schemas: [CUSTOM_ELEMENTS_SCHEMA],
+        encapsulation: ViewEncapsulation.None,
+        template: `
+          @if (open()) {
+            <view
+              class="modal"
+              [attr.accessibility-exclusive-focus]="held() ? 'true' : null"
+            ></view>
+          }
+        `,
+      })
+      class ToggledModalHost {
+        readonly open = signal(true);
+        readonly held = signal(true);
+      }
+      const fixture = TestBed.createComponent(ToggledModalHost);
+      fixture.detectChanges();
+      fixture.componentInstance.held.set(false);
+      fixture.detectChanges();
+      writes.length = 0;
+
+      fixture.componentInstance.open.set(false);
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes).toEqual(['remove modal']);
+    });
+
+    it('turns it off in a static <list-item> the list takes out', async () => {
+      @Component({
+        selector: 'list-modal-host',
+        schemas: [CUSTOM_ELEMENTS_SCHEMA],
+        encapsulation: ViewEncapsulation.None,
+        template: `
+          <list>
+            @if (open()) {
+              <list-item class="row" item-key="row">
+                <view class="modal" accessibility-exclusive-focus="true"></view>
+              </list-item>
+            }
+          </list>
+        `,
+      })
+      class ListModalHost {
+        readonly open = signal(true);
+      }
+      const fixture = TestBed.createComponent(ListModalHost);
+      fixture.detectChanges();
+      writes.length = 0;
+
+      fixture.componentInstance.open.set(false);
+      fixture.detectChanges();
+      await flush();
+
+      // Native keeps a list's item after the list's update says it's gone.
+      expect(writes).toEqual(['modal exclusive: false']);
+    });
+
+    it('has it on again when the modal comes back, rebuilt', async () => {
+      // Whether the frame shows its content.
+      const frameOpen = signal(true);
+      @Component({
+        selector: 'modal-frame',
+        schemas: [CUSTOM_ELEMENTS_SCHEMA],
+        encapsulation: ViewEncapsulation.None,
+        template: `@if (open()) {
+          <view class="frame"><ng-content /></view>
+        }`,
+      })
+      class ModalFrame {
+        readonly open = frameOpen;
+      }
+      @Component({
+        selector: 'projected-modal-host',
+        schemas: [CUSTOM_ELEMENTS_SCHEMA],
+        encapsulation: ViewEncapsulation.None,
+        imports: [ModalFrame],
+        template: `<modal-frame
+          ><view id="modal" accessibility-exclusive-focus="true"></view
+        ></modal-frame>`,
+      })
+      class ProjectedModalHost {}
+      const fixture = TestBed.createComponent(ProjectedModalHost);
+      fixture.detectChanges();
+
+      frameOpen.set(false);
+      fixture.detectChanges();
+      await flush();
+      writes.length = 0;
+      frameOpen.set(true);
+      fixture.detectChanges();
+      await flush();
+
+      // The projected modal outlived its frame, and comes back in a new
+      // native element, with its attributes.
+      expect(writes).toContain('modal exclusive: true');
+      writes.length = 0;
+
+      frameOpen.set(false);
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes).toEqual([
+        'modal exclusive: false',
+        'flush modal',
+        'remove frame',
+      ]);
+    });
+  });
+
   describe("ending the platform's animations of a destroyed view (issue #841)", () => {
     // What reached native, in order: each element's removal from its parent,
     // and each inline style written. On iOS the platform's animator puts a

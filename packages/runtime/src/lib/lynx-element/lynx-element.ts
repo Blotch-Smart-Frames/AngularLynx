@@ -2147,6 +2147,14 @@ export class LynxElement implements BaseLynxElement {
   static #platformAnimated = new Set<LynxElement>();
 
   /**
+   * The elements whose `accessibility-exclusive-focus` is on (written by the
+   * app, or by `aria-modal`), and whose native elements are in use: not
+   * removed or released since. A modal or two at most. See
+   * #liftExclusiveFocus.
+   */
+  static #exclusiveFocus = new Set<LynxElement>();
+
+  /**
    * Set when Angular destroys this element, until it's released (see
    * #release) or put back in the tree.
    */
@@ -3258,6 +3266,8 @@ export class LynxElement implements BaseLynxElement {
   #writePlainAttribute(name: string, value: unknown): void {
     this.#removedAttributes?.delete(name);
     __SetAttribute(this.element, name, value);
+    if (name === 'accessibility-exclusive-focus')
+      this.#noteExclusiveFocus(value);
     // Set outside change detection (from a timer, a promise, a gesture), it
     // reaches native only with a flush (see scheduleSettleFlush), which
     // requestSettleFlush asks for. Inside one, as most writes are, end()
@@ -3278,6 +3288,8 @@ export class LynxElement implements BaseLynxElement {
     // Mirror for recreation. removeAttribute() funnels here with value=null,
     // so drop the key then rather than replaying a cleared attribute.
     this.#attrs?.delete(name);
+    if (name === 'accessibility-exclusive-focus')
+      this.#noteExclusiveFocus(null);
   }
 
   /**
@@ -7276,6 +7288,44 @@ export class LynxElement implements BaseLynxElement {
   }
 
   /**
+   * Turns `accessibility-exclusive-focus` off natively on this element and
+   * those under it that have it on, ahead of their removal in the same
+   * flush. Android's Lynx keeps an element with it on in a map
+   * (LynxAccessibilityHelper's exclusive UIs), which only setting it off or
+   * the native view's destroy() takes it out of: removing it from the tree
+   * left it there, and while the map holds any element, a screen reader
+   * reaches only what's under one. So once a confirm dialog with it closed,
+   * TalkBack reached nothing on the page, until the app restarted.
+   *
+   * Written straight to native, not to the element's attributes, which a
+   * rebuild replays: one put back in the tree has it on again.
+   */
+  #liftExclusiveFocus(): void {
+    for (const el of LynxElement.#exclusiveFocus) {
+      if (!el.#isInSubtreeOf(this)) continue;
+      LynxElement.#exclusiveFocus.delete(el);
+      __SetAttribute(el.element, 'accessibility-exclusive-focus', false);
+      // On its own, ahead of the removal: Lynx drops the change of an
+      // element the same flush removes, and its map kept the element. Not
+      // inside the first render, which native flushes itself once renderPage
+      // returns (see isFirstRenderPending), before any map holds it.
+      if (!isFirstRenderPending()) __FlushElementTree(el.element);
+    }
+  }
+
+  /**
+   * Notes whether this element's `accessibility-exclusive-focus` is on (see
+   * #liftExclusiveFocus).
+   */
+  #noteExclusiveFocus(value: unknown): void {
+    if (value === true || value === 'true') {
+      LynxElement.#exclusiveFocus.add(this);
+    } else {
+      LynxElement.#exclusiveFocus.delete(this);
+    }
+  }
+
+  /**
    * Whether this element is `root` or under it, through the parents Angular
    * gave it. A list's item goes through its list first, as parentNode()
    * does: one moved in from another parent keeps that one as its JS parent
@@ -7432,6 +7482,7 @@ export class LynxElement implements BaseLynxElement {
     // While the element is still in the tree, the animations under it that
     // iOS's platform animator would keep running (see #endPlatformAnimations).
     if (LynxElement.#platformAnimated.size > 0) this.#endPlatformAnimations();
+    if (LynxElement.#exclusiveFocus.size > 0) this.#liftExclusiveFocus();
     if (this.#folded) {
       // Its text was its parent's `text` attribute (see #folded), which goes
       // with it. It's rebuilt with a native element of its own if it comes
@@ -7503,6 +7554,14 @@ export class LynxElement implements BaseLynxElement {
       LynxElement.#platformAnimated.delete(this)
     ) {
       __AddInlineStyle(this.element, 'animation', 'none');
+    }
+    // Released without a removal of its own that lifted it (see
+    // #liftExclusiveFocus), as above.
+    if (
+      LynxElement.#exclusiveFocus.size > 0 &&
+      LynxElement.#exclusiveFocus.delete(this)
+    ) {
+      __SetAttribute(this.element, 'accessibility-exclusive-focus', false);
     }
     noteReleased();
     this.deregisterNative();
@@ -7704,6 +7763,9 @@ export class LynxElement implements BaseLynxElement {
         // Its release took it out of the elements whose animations end
         // with them (see #endPlatformAnimations).
         if (name === 'enable-new-animator') this.#notePlatformAnimator(value);
+        if (name === 'accessibility-exclusive-focus') {
+          this.#noteExclusiveFocus(value);
+        }
       }
     }
     // Its lone text went with its old element (see #loneText).

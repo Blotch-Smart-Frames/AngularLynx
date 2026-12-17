@@ -1,0 +1,266 @@
+/**
+ * The page's summary: each other app's newest result beside AngularLynx's
+ * from the same session, one median each, with the phone's conditions.
+ * Everything here is worked out from the CSVs, so a new session replaces an
+ * app's row by itself.
+ */
+
+import {
+  APPS,
+  deviceName,
+  type Launch,
+  MOUNTS,
+  percentile,
+  runKey,
+  SCROLL_SESSIONS,
+  type ScrollRun,
+  SESSIONS,
+} from './data';
+
+/**
+ * Sessions from this day on ran AngularLynx as it is now. The November ones
+ * ran its master of their day, from before it got about three times as fast
+ * at building screens, so the summary marks them.
+ */
+export const CURRENT_SINCE = '2026-12-15';
+
+/** What the summary compares: launching, a screen of 5,000 elements, or scrolling. */
+export type Measure = 'launch' | 'view' | 'text' | 'image' | 'scroll';
+
+/** How many elements the summary's big screens have: the larger of the two sizes. */
+export const MOUNT_COUNT = 5000;
+
+/** What the phone was like through a session, in a few words each. */
+export type Conditions = {
+  /** "16 Dec 2026", or a range. */
+  readonly date: string;
+  readonly device: string;
+  readonly osBuild: string;
+  /** "100%" or "89–98%", empty when the CSV has no battery. */
+  readonly battery: string;
+  readonly charging: 'yes' | 'no' | 'partly' | 'unknown';
+  /** iOS called the phone warmer than nominal for some of the runs. */
+  readonly warm: boolean;
+};
+
+/** One other app beside AngularLynx, from the same session. */
+export type ComparisonRow = {
+  readonly rival: string;
+  /** The session's date, `YYYY-MM-DD`. */
+  readonly date: string;
+  /** AngularLynx's median. */
+  readonly ours: number;
+  /** The other app's median. */
+  readonly theirs: number;
+  /** How many runs each median is of: AngularLynx's, then the other app's. */
+  readonly runs: readonly [number, number];
+  /**
+   * AngularLynx's runs, as one string. Rows with the same key came from one
+   * session that measured every app, so they share one AngularLynx.
+   */
+  readonly oursKey: string;
+  /** Through the session, both apps' runs. */
+  readonly conditions: Conditions;
+  /** Through AngularLynx's runs alone. */
+  readonly oursConditions: Conditions;
+  /**
+   * Through the other app's runs alone. When rows share one AngularLynx,
+   * each app's own turns can still differ in battery, charging or heat.
+   */
+  readonly theirsConditions: Conditions;
+  /** The session ran AngularLynx as it is now (see {@link CURRENT_SINCE}). */
+  readonly current: boolean;
+};
+
+export type Comparison = {
+  readonly rows: readonly ComparisonRow[];
+  /**
+   * Every row's AngularLynx is the same runs: one session measured every
+   * app, so the summary shows AngularLynx once.
+   */
+  readonly shared: boolean;
+};
+
+/** The few things each kind of run says about the phone. */
+type PhoneState = {
+  readonly device: string;
+  readonly osBuild: string;
+  readonly timestamp: string;
+  readonly batteryPercent?: number;
+  readonly charging?: boolean;
+  readonly thermalState: string;
+};
+
+const formatDay = (day: string): string =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+
+/** "17 Nov 2026", or a range when the runs span days: "27–28 Nov 2026". */
+export const dateRange = (timestamps: readonly string[]): string => {
+  const days = [...new Set(timestamps.map((t) => t.slice(0, 10)))].sort();
+  if (days.length === 0) return '';
+  const first = days[0];
+  const last = days.at(-1)!;
+  if (first === last) return formatDay(first);
+  return first.slice(0, 7) === last.slice(0, 7)
+    ? `${Number(first.slice(8))}–${formatDay(last)}`
+    : `${formatDay(first)} to ${formatDay(last)}`;
+};
+
+export const conditionsOf = (runs: readonly PhoneState[]): Conditions => {
+  const unique = <T>(values: readonly T[]) => [...new Set(values)];
+  const battery = runs.flatMap((run) =>
+    run.batteryPercent === undefined ? [] : [run.batteryPercent],
+  );
+  const low = Math.min(...battery);
+  const high = Math.max(...battery);
+  const charging = unique(runs.map((run) => run.charging));
+  return {
+    date: dateRange(runs.map((run) => run.timestamp)),
+    device: unique(runs.map((run) => deviceName(run.device))).join(', '),
+    osBuild: unique(runs.map((run) => run.osBuild)).join(', '),
+    battery:
+      battery.length === 0 ? '' : low === high ? `${low}%` : `${low}–${high}%`,
+    charging: charging.includes(undefined)
+      ? 'unknown'
+      : charging.length > 1
+        ? 'partly'
+        : charging[0]
+          ? 'yes'
+          : 'no',
+    // The harness writes each reading it took, such as "Fair/Nominal" when
+    // the state changed during the run.
+    warm: runs.some((run) => /Fair|Serious|Critical/.test(run.thermalState)),
+  };
+};
+
+/** The other apps in the order apps.json lists them, AngularLynx left out. */
+const RIVAL_ORDER = Object.keys(APPS).filter((app) => app !== 'angular-lynx');
+
+/**
+ * One row per other app, from its newest session that measured both apps,
+ * current sessions first. `sessions` lists each app's sessions newest first.
+ */
+const rowsOf = <Run extends PhoneState & { readonly app: string }>(
+  sessions: readonly {
+    readonly rival: string;
+    readonly date: string;
+    readonly runs: readonly Run[];
+  }[],
+  value: (run: Run) => number | undefined,
+): Comparison => {
+  const rowOf = (
+    rival: string,
+    session: (typeof sessions)[number],
+  ): ComparisonRow | undefined => {
+    const values = (app: string) =>
+      session.runs.flatMap((run) => {
+        const v = run.app === app ? value(run) : undefined;
+        return v === undefined ? [] : [v];
+      });
+    const ours = values('angular-lynx');
+    const theirs = values(rival);
+    if (ours.length === 0 || theirs.length === 0) return undefined;
+    return {
+      rival,
+      date: session.date,
+      ours: percentile(ours, 0.5),
+      theirs: percentile(theirs, 0.5),
+      runs: [ours.length, theirs.length],
+      oursKey: session.runs
+        .filter((run) => run.app === 'angular-lynx' && value(run) !== undefined)
+        .map((run) => run.timestamp)
+        .sort()
+        .join(),
+      conditions: conditionsOf(session.runs),
+      oursConditions: conditionsOf(
+        session.runs.filter((run) => run.app === 'angular-lynx'),
+      ),
+      theirsConditions: conditionsOf(
+        session.runs.filter((run) => run.app === rival),
+      ),
+      current: session.date >= CURRENT_SINCE,
+    };
+  };
+  const rows = RIVAL_ORDER.flatMap((rival) => {
+    // A session whose runs all failed still writes its CSV (the harness
+    // records a failed run as a row without a time), so the newest file can
+    // have nothing to compare. Fall back to the newest one that does, rather
+    // than drop the app from the summary; every session stays in the
+    // detailed charts below it.
+    for (const session of sessions) {
+      if (session.rival !== rival) continue;
+      const row = rowOf(rival, session);
+      if (row) return [row];
+    }
+    return [];
+  }).sort((a, b) => Number(b.current) - Number(a.current));
+  return {
+    rows,
+    shared:
+      rows.length > 1 && rows.every((row) => row.oursKey === rows[0].oursKey),
+  };
+};
+
+/**
+ * Launched again, right after the app's own last launch: the case the page
+ * leads with, and the only one a session of every app measures.
+ */
+const fullyDrawnAgain = (launch: Launch) =>
+  launch.condition === 'again' ? launch.fullyDrawnMs : undefined;
+
+const byNewest = <Session extends { readonly date: string }>(
+  sessions: readonly Session[],
+) => [...sessions].sort((a, b) => b.date.localeCompare(a.date));
+
+/** Each other app's newest result for one measure, beside AngularLynx's. */
+export const compare = (measure: Measure): Comparison => {
+  switch (measure) {
+    case 'launch':
+      return rowsOf(
+        byNewest(
+          SESSIONS.map((session) => ({
+            rival: session.rival,
+            date: session.id.slice(0, 10),
+            runs: session.launches,
+          })),
+        ),
+        fullyDrawnAgain,
+      );
+    case 'scroll':
+      return rowsOf(
+        byNewest(
+          SCROLL_SESSIONS.map((session) => ({
+            rival: session.rival,
+            date: session.id.slice(0, 10),
+            runs: session.runs,
+          })),
+        ),
+        (run: ScrollRun) => run.cpuMsPerSwipe,
+      );
+    default:
+      return rowsOf(
+        byNewest(
+          MOUNTS.filter(
+            (mount) => mount.kind === measure && mount.count === MOUNT_COUNT,
+          ).map((mount) => ({
+            rival: mount.rival,
+            date: mount.date,
+            runs: mount.launches,
+          })),
+        ),
+        fullyDrawnAgain,
+      );
+  }
+};
+
+/** Every launch in the results, each counted once (see {@link runKey}). */
+export const countRuns = (
+  runs: readonly Parameters<typeof runKey>[0][],
+  app: string,
+): number =>
+  new Set(runs.filter((run) => run.app === app).map((run) => runKey(run))).size;

@@ -58,6 +58,7 @@ API element pages share one heading order: Usage, Attributes, Events, Methods, C
 Guide sidebar (`/guide/` in `rspress.config.ts`), in reading order:
 
 - **Get Started** — What is AngularLynx, Quick Start, the Tutorial, Coming from Web Angular
+- **Comparison** — Benchmarks: AngularLynx against the same app in other frameworks
 - **Core Concepts** — How a Lynx app runs, threads, signals, the JavaScript environment, the glossary
 - **Build the UI** — Elements, events, gestures, overlays, forms, accessibility
 - **Style** — CSS on Lynx, Tailwind, CSS Modules, dark mode, fonts, safe area, animations

@@ -38,6 +38,8 @@ export type Launch = {
   readonly peakMemoryMb?: number;
   readonly thermalState: string;
   readonly batteryPercent?: number;
+  /** Whether the phone was plugged in. Undefined in a CSV without the column. */
+  readonly charging?: boolean;
   /**
    * The app launched before it, from the CSV's `previous_app` column, which
    * counts a run the harness dropped over `--max-load` and launched again
@@ -105,6 +107,12 @@ const number = (value: string): number | undefined =>
   value === '' ? undefined : Number(value);
 
 /**
+ * The CSV's `charging` column, `true` or `false`; missing in the oldest CSVs.
+ */
+const boolean = (value: string | undefined): boolean | undefined =>
+  value === 'true' ? true : value === 'false' ? false : undefined;
+
+/**
  * Sets each launch's condition from the app launched before it: its
  * `previous_app`, as `summarize.py` does, or in an older CSV the row before.
  * Rows are written as each trace is read, which isn't always the order they
@@ -148,6 +156,7 @@ const readLaunches = (text: string, session: string): Launch[] =>
       | 'peak_memory_mb'
       | 'thermal_state'
       | 'battery_percent'
+      | 'charging'
       | 'previous_app'
     >(text).map((row) => ({
       app: row.app,
@@ -162,6 +171,7 @@ const readLaunches = (text: string, session: string): Launch[] =>
       peakMemoryMb: number(row.peak_memory_mb),
       thermalState: row.thermal_state,
       batteryPercent: number(row.battery_percent),
+      charging: boolean(row.charging),
       // A row has a key only for its CSV's columns: an older CSV has no
       // previous_app at all, where an empty one marks a session's first
       // launch.
@@ -187,6 +197,8 @@ const mountFiles = import.meta.webpackContext(
 
 /** One mount session: a screen of `count` elements, AngularLynx and one other app. */
 export type MountSession = {
+  /** The CSV's date, `YYYY-MM-DD`. */
+  readonly date: string;
   readonly kind: 'view' | 'text' | 'image';
   readonly count: number;
   readonly rival: string;
@@ -202,9 +214,10 @@ export const MOUNTS: readonly MountSession[] = mountFiles
         file,
       );
     if (!match) return [];
-    const [, , kind, count, rival] = match;
+    const [, date, kind, count, rival] = match;
     return [
       {
+        date,
         kind: kind as MountSession['kind'],
         count: Number(count),
         rival,
@@ -218,6 +231,23 @@ export const MOUNTS: readonly MountSession[] = mountFiles
       ['view', 'text', 'image'].indexOf(a.kind) -
         ['view', 'text', 'image'].indexOf(b.kind),
   );
+
+/**
+ * A run's identity across CSVs. A session that measures every app at once
+ * (`harness/ios_session.py`) writes AngularLynx's runs into each rival's CSV,
+ * so one launch can be in several files: counted by this, it counts once.
+ */
+export const runKey = (run: {
+  readonly app: string;
+  readonly device: string;
+  readonly timestamp: string;
+  readonly run: number;
+}): string => `${run.app} ${run.device} ${run.timestamp} ${run.run}`;
+
+/** The runs, each counted once however many CSVs it's in (see {@link runKey}). */
+export const uniqueRuns = <Run extends Parameters<typeof runKey>[0]>(
+  runs: readonly Run[],
+): Run[] => [...new Map(runs.map((run) => [runKey(run), run])).values()];
 
 /** Linear interpolation between the closest ranks, as the harness's summarize.py. */
 export const percentile = (values: readonly number[], p: number): number => {
@@ -265,6 +295,7 @@ export const APP_ORDER: readonly string[] = Object.keys(APPS).filter((app) =>
  * each app is compared with AngularLynx from its own session.
  */
 export type Session = {
+  /** `<date>-<rival>`, from the CSV's name. */
   readonly id: string;
   /** The other app. */
   readonly rival: string;
@@ -280,7 +311,13 @@ export const SESSIONS: readonly Session[] = [
       launches.find((launch) => launch.app !== 'angular-lynx')?.app ?? '';
     return { id, rival, launches };
   })
-  .sort((a, b) => APP_ORDER.indexOf(a.rival) - APP_ORDER.indexOf(b.rival));
+  // In the apps' order, and an app's newest session first: its ids start
+  // with their date.
+  .sort(
+    (a, b) =>
+      APP_ORDER.indexOf(a.rival) - APP_ORDER.indexOf(b.rival) ||
+      b.id.localeCompare(a.id),
+  );
 
 /** Every CSV of the scroll benchmark (`harness/ios_scroll.py`). */
 const scrollFiles = import.meta.webpackContext(
@@ -317,6 +354,8 @@ export type ScrollRun = {
   /** The app's footprint after the last swipe. */
   readonly memoryMb?: number;
   readonly thermalState: string;
+  readonly batteryPercent?: number;
+  readonly charging?: boolean;
 };
 
 const sum = (values: readonly number[]): number =>
@@ -336,6 +375,8 @@ const readScrollRuns = (text: string, session: string): ScrollRun[] => {
     | 'cpu_ms'
     | 'memory_mb'
     | 'thermal_state'
+    | 'battery_percent'
+    | 'charging'
   >(text);
   const runs = new Map<string, typeof rows>();
   for (const row of rows) {
@@ -389,6 +430,8 @@ const readScrollRuns = (text: string, session: string): ScrollRun[] => {
             : undefined,
         memoryMb: number(last.memory_mb),
         thermalState: first.thermal_state,
+        batteryPercent: number(first.battery_percent ?? ''),
+        charging: boolean(first.charging),
       },
     ];
   });
@@ -411,7 +454,8 @@ export const SCROLL_SESSIONS: readonly ScrollSession[] = scrollFiles
   })
   .sort(
     (a, b) =>
-      Object.keys(APPS).indexOf(a.rival) - Object.keys(APPS).indexOf(b.rival),
+      Object.keys(APPS).indexOf(a.rival) - Object.keys(APPS).indexOf(b.rival) ||
+      b.id.localeCompare(a.id),
   );
 
 const tapFiles = import.meta.webpackContext(

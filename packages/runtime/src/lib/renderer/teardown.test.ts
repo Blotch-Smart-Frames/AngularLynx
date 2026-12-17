@@ -53,12 +53,20 @@ import {
   ViewContainerRef,
   ViewEncapsulation,
 } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import {
   BrowserTestingModule,
   platformBrowserTesting,
 } from '@angular/platform-browser/testing';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import {
   type BaseLynxElement,
   LynxElement,
@@ -2552,6 +2560,181 @@ describe('renderer teardown', () => {
         'flush modal',
         'remove frame',
       ]);
+    });
+  });
+
+  describe('hiding the fields behind an open modal on Android', () => {
+    // What reached native: each write of accessibility-elements-hidden, by
+    // the field's id. Lynx keeps a screen reader in a modal only for its
+    // <view>s and <text>s: TalkBack still reached a page's <input>s behind
+    // an open sheet.
+    let writes: string[];
+    // Destroyed after each test: a modal left open would hide the next
+    // test's fields.
+    let fixtures: ComponentFixture<SheetHost>[];
+    beforeEach(() => {
+      fixtures = [];
+      vi.stubGlobal('SystemInfo', { platform: 'Android' });
+      writes = [];
+      const g = globalThis as unknown as FakeNativeGlobal<FakeEl>;
+      const set = g.__SetAttribute;
+      g.__SetAttribute = (n: FakeEl, name: string, value: unknown) => {
+        if (name === 'accessibility-elements-hidden') {
+          writes.push(`${String(n.attrs.get('id'))} hidden: ${String(value)}`);
+        }
+        set(n, name, value);
+      };
+    });
+    afterEach(async () => {
+      for (const fixture of fixtures) {
+        fixture.componentInstance.open.set(false);
+        fixture.detectChanges();
+        await flush();
+        fixture.destroy();
+      }
+      vi.unstubAllGlobals();
+      vi.stubGlobal('__MAIN_THREAD__', true);
+    });
+
+    /**
+     * A log in page, with a sheet over it whose own field stays reachable.
+     */
+    @Component({
+      selector: 'sheet-host',
+      schemas: [CUSTOM_ELEMENTS_SCHEMA],
+      encapsulation: ViewEncapsulation.None,
+      template: `
+        <input id="email" />
+        <textarea id="note" [attr.aria-hidden]="noteHidden()"></textarea>
+        @if (later()) {
+          <input id="later" />
+        }
+        @if (open()) {
+          <view class="scrim">
+            <view accessibility-exclusive-focus="true">
+              <input id="code" />
+            </view>
+          </view>
+        }
+      `,
+    })
+    class SheetHost {
+      readonly open = signal(false);
+      readonly later = signal(false);
+      readonly noteHidden = signal<string | null>(null);
+    }
+
+    const opened = async () => {
+      const fixture = TestBed.createComponent(SheetHost);
+      fixtures.push(fixture);
+      fixture.detectChanges();
+      await flush();
+      writes.length = 0;
+      fixture.componentInstance.open.set(true);
+      fixture.detectChanges();
+      await flush();
+      return fixture;
+    };
+
+    it("hides the page's fields while it's open, not its own, and shows them once it's gone", async () => {
+      const fixture = await opened();
+
+      expect(writes.sort()).toEqual([
+        'email hidden: true',
+        'note hidden: true',
+      ]);
+      writes.length = 0;
+
+      fixture.componentInstance.open.set(false);
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes.sort()).toEqual([
+        'email hidden: false',
+        'note hidden: false',
+      ]);
+    });
+
+    it('hides a field that goes in the page while the modal is open', async () => {
+      const fixture = await opened();
+      writes.length = 0;
+
+      fixture.componentInstance.later.set(true);
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes).toContain('later hidden: true');
+    });
+
+    it("keeps a field hidden that the app hides itself, and gives it back the app's own value", async () => {
+      const fixture = await opened();
+      writes.length = 0;
+
+      // The app's own value, kept while the modal hides the field.
+      fixture.componentInstance.noteHidden.set('true');
+      fixture.detectChanges();
+      await flush();
+      fixture.componentInstance.noteHidden.set(null);
+      fixture.detectChanges();
+      await flush();
+      fixture.componentInstance.noteHidden.set('true');
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes).not.toContain('note hidden: false');
+      writes.length = 0;
+
+      fixture.componentInstance.open.set(false);
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes.sort()).toEqual([
+        'email hidden: false',
+        'note hidden: true',
+      ]);
+    });
+
+    it('hides nothing for a modal that is not in the page', async () => {
+      /**
+       * A frame that shows what it's given only when open.
+       */
+      @Component({
+        selector: 'closed-frame',
+        schemas: [CUSTOM_ELEMENTS_SCHEMA],
+        encapsulation: ViewEncapsulation.None,
+        template: `@if (open()) {
+          <view><ng-content /></view>
+        }`,
+      })
+      class ClosedFrame {
+        readonly open = signal(false);
+      }
+      /**
+       * A field, and a modal its frame doesn't show yet.
+       */
+      @Component({
+        selector: 'unshown-modal-host',
+        schemas: [CUSTOM_ELEMENTS_SCHEMA],
+        encapsulation: ViewEncapsulation.None,
+        imports: [ClosedFrame],
+        template: `<input id="email" /><closed-frame
+            ><view accessibility-exclusive-focus="true"></view
+          ></closed-frame>`,
+      })
+      class UnshownModalHost {}
+      const fixture = TestBed.createComponent(UnshownModalHost);
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes).toEqual([]);
+      fixture.destroy();
+    });
+
+    it('leaves the fields alone on iOS, where Lynx hides what is beside the modal', async () => {
+      vi.stubGlobal('SystemInfo', { platform: 'iOS' });
+      await opened();
+
+      expect(writes).toEqual([]);
     });
   });
 

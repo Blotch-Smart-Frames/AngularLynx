@@ -292,3 +292,142 @@ describe('afterBackgroundModulesLoad', () => {
     await expect(result).resolves.toBe('ran');
   });
 });
+
+// Issue #1494: calls stop waiting for the app's entry when it bootstraps, but
+// an entry that doesn't await its bootstrap may still define a function after
+// it.
+describe('afterAppEntryDefines', () => {
+  let consoleError: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    consoleError.mockRestore();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /**
+   * Loads an app entry that bootstraps at once, and finishes loading, or
+   * fails, when the test says.
+   */
+  const loadEntry = async () => {
+    const modules = await load();
+    let finish!: (failure?: Error) => void;
+    modules.ɵloadBackgroundModules([
+      [
+        'mmmmmmmmmm',
+        'src/main.ts',
+        () =>
+          new Promise<void>((resolve, reject) => {
+            modules.markAppEntryBootstrapped();
+            finish = (failure) => (failure ? reject(failure) : resolve());
+          }),
+        true,
+      ],
+    ]);
+    await settle();
+    return { ...modules, finish };
+  };
+
+  it("runs at once for a module that isn't the app's entry, or no module", async () => {
+    const { ɵloadBackgroundModules, afterAppEntryDefines } = await load();
+    ɵloadBackgroundModules([
+      ['aaaaaaaaaa', 'src/app/a.ts', () => new Promise(() => {})],
+    ]);
+
+    for (const id of ['aaaaaaaaaa:0', 'dddddddddd:0', '__angular_bg_0']) {
+      expect(
+        afterAppEntryDefines(
+          id,
+          () => false,
+          () => 'ran',
+        ),
+      ).toBe('ran');
+    }
+  });
+
+  it('runs at once when the value is defined, or the entry has loaded', async () => {
+    const { afterAppEntryDefines, finish } = await loadEntry();
+
+    expect(
+      afterAppEntryDefines(
+        'mmmmmmmmmm:0',
+        () => true,
+        () => 'ran',
+      ),
+    ).toBe('ran');
+    finish();
+    await settle();
+    expect(
+      afterAppEntryDefines(
+        'mmmmmmmmmm:1',
+        () => false,
+        () => 'ran',
+      ),
+    ).toBe('ran');
+  });
+
+  it('runs every call held for the value once it is defined', async () => {
+    const { afterAppEntryDefines, noteBackgroundValueDefined } =
+      await loadEntry();
+    const run = vi.fn(() => 'ran');
+
+    const first = afterAppEntryDefines('mmmmmmmmmm:0', () => false, run);
+    const second = afterAppEntryDefines('mmmmmmmmmm:0', () => false, run);
+    noteBackgroundValueDefined('mmmmmmmmmm:1');
+    await settle();
+    expect(run).not.toHaveBeenCalled();
+    noteBackgroundValueDefined('mmmmmmmmmm:0');
+
+    await expect(first).resolves.toBe('ran');
+    await expect(second).resolves.toBe('ran');
+    expect(run).toHaveBeenCalledTimes(2);
+    // Nothing waits for it any more.
+    noteBackgroundValueDefined('mmmmmmmmmm:0');
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('runs the held calls when the entry finishes loading or fails, and passes on what they throw', async () => {
+    for (const failure of [undefined, new Error('boom')]) {
+      const { afterAppEntryDefines, finish } = await loadEntry();
+
+      const result = afterAppEntryDefines(
+        'mmmmmmmmmm:0',
+        () => false,
+        () => {
+          throw new Error('not found');
+        },
+      );
+      finish(failure);
+
+      await expect(result).rejects.toThrow('not found');
+    }
+  });
+
+  it('gives up after the timeout, and the error says why the entry never defined the value', async () => {
+    const {
+      afterAppEntryDefines,
+      describeBackgroundModuleOf,
+      APP_ENTRY_DEFINE_TIMEOUT_MS,
+    } = await loadEntry();
+    vi.useFakeTimers();
+    const run = vi.fn(() => describeBackgroundModuleOf('mmmmmmmmmm:0'));
+
+    const result = afterAppEntryDefines('mmmmmmmmmm:0', () => false, run);
+    vi.advanceTimersByTime(APP_ENTRY_DEFINE_TIMEOUT_MS - 1);
+    expect(run).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+
+    await expect(result).resolves.toBe(
+      " It's defined in src/main.ts, which hadn't defined it on the " +
+        'background thread 10 seconds after the call arrived: it has called ' +
+        'bootstrapApplication() but not finished loading there. Code below ' +
+        'an awaited bootstrapApplication() never runs on that thread, where ' +
+        'its promise never settles: define background functions above the ' +
+        'bootstrapApplication() call.',
+    );
+  });
+});

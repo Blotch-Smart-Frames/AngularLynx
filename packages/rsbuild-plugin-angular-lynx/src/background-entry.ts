@@ -173,7 +173,9 @@ export const createBackgroundEntries = ({
  * settles on the background thread, so an entry that awaits it at top level
  * never finishes loading there, and calls that waited for the modules would
  * wait forever. The runtime waits for a marked module only until it
- * bootstraps.
+ * bootstraps, then holds a call to a function the module hasn't defined yet
+ * until it does, as one that doesn't await its bootstrap may define one
+ * further down (issue #1494).
  *
  * @param options.modules - The files to load, in order.
  * @param options.root - The project root, which the files' keys and paths are

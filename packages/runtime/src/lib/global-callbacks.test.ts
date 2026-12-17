@@ -1015,6 +1015,88 @@ describe('global-callbacks', () => {
       expect((await reply)['returnValue']).toBe('hi back');
     });
 
+    // Issue #1494: an entry that calls bootstrapApplication() without
+    // awaiting it, then awaits something else, declares its function after
+    // the bootstrap released the calls that waited for it.
+    it("answers a call to a function the app's entry declares after its bootstrap", async () => {
+      const fake = makeFakeJSContext();
+      await load({
+        mainThread: false,
+        lynx: { getCoreContext: () => fake.ctx },
+      });
+      const { ɵloadBackgroundModules, markAppEntryBootstrapped } =
+        await import('./background-modules');
+      let declare!: () => void;
+      ɵloadBackgroundModules([
+        [
+          'mmmmmmmmmm',
+          'src/main.ts',
+          () =>
+            new Promise<void>((resolve) => {
+              markAppEntryBootstrapped();
+              declare = () => {
+                (globalThis as any).registerWorklet(
+                  'background',
+                  'mmmmmmmmmm:0',
+                  () => 'pong',
+                );
+                resolve();
+              };
+            }),
+          true,
+        ],
+      ]);
+
+      const reply = call(
+        fake,
+        'Lynx.Worklet.runOnBackground',
+        'Lynx.Worklet.BgFunctionCallRet',
+        'mmmmmmmmmm:0',
+        [],
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      declare();
+
+      expect((await reply)['returnValue']).toBe('pong');
+    });
+
+    it("says a function the app's entry never declares, once the entry has loaded", async () => {
+      const fake = makeFakeJSContext();
+      await load({
+        mainThread: false,
+        lynx: { getCoreContext: () => fake.ctx },
+      });
+      const { ɵloadBackgroundModules, markAppEntryBootstrapped } =
+        await import('./background-modules');
+      let finishLoading!: () => void;
+      ɵloadBackgroundModules([
+        [
+          'mmmmmmmmmm',
+          'src/main.ts',
+          () =>
+            new Promise<void>((resolve) => {
+              markAppEntryBootstrapped();
+              finishLoading = resolve;
+            }),
+          true,
+        ],
+      ]);
+
+      const reply = call(
+        fake,
+        'Lynx.Worklet.runOnBackground',
+        'Lynx.Worklet.BgFunctionCallRet',
+        'mmmmmmmmmm:1',
+        [],
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      finishLoading();
+
+      expect((await reply)['error']).toBe(
+        "[angular-lynx] Background function not found: mmmmmmmmmm:1. It's defined in src/main.ts.",
+      );
+    });
+
     it('swallows a getCoreContext that throws during background listener setup', async () => {
       await expect(
         load({

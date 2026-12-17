@@ -151,7 +151,7 @@ the same session in each, as the Benchmarks page reads them:
 `first_frame_ms`, `fully_drawn_ms`, `mount_ms`, `memory_mb` and
 `peak_memory_mb` are the app's own numbers, and `thermal_state` is
 `ProcessInfo.thermalState` as the app read it. It replaces only the per-rival CSVs it
-wrote itself (`session-<date>/exported.txt` lists them): a file of the same
+wrote itself, where it wrote them (`session-<date>/exported.txt` lists their paths): a file of the same
 name from another session, such as one a session per rival wrote that day,
 is left alone and named, to move before running it again. If the session stops, run the
 same command again: the runs in `session-<date>/` count, and a measurement

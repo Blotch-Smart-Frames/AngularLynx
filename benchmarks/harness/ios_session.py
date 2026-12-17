@@ -798,7 +798,8 @@ def split_for_website(folder, out_dir, date):
     see resume()).
 
     It replaces only the files it wrote itself, which <folder>/exported.txt
-    lists: another session's file under the same name, such as one
+    lists by their full path, so a session folder moved under another
+    --out-dir owns nothing there yet: another session's file under the same name, such as one
     ios_launch.py wrote that day, may be the only copy of its rows, so it's
     left alone and named (move it, or the session's folder, and run again).
     Each file is written beside its name and then moved over it, so an
@@ -820,14 +821,14 @@ def split_for_website(folder, out_dir, date):
                 out = os.path.join(out_dir, f"mount-{date}-{name[len('mount-'):]}-{rival}.csv")
             else:
                 out = os.path.join(out_dir, f"{name}-{date}-{rival}.csv")
-            base = os.path.basename(out)
-            if os.path.exists(out) and base not in owned:
+            key = os.path.realpath(out)
+            if os.path.exists(out) and key not in owned:
                 refused.append(out)
                 continue
-            if base not in owned:
-                owned.add(base)
+            if key not in owned:
+                owned.add(key)
                 with open(manifest, "a") as file:
-                    file.write(base + "\n")
+                    file.write(key + "\n")
             partial = out + ".partial"
             with open(partial, "w", newline="") as file:
                 writer = csv.DictWriter(file, fieldnames=fields)

@@ -319,6 +319,26 @@ class SplitTest(unittest.TestCase):
             with open(earlier) as file:
                 self.assertEqual(file.read(), "app,run\nflutter,1\nflutter,2\n")
 
+    def test_a_session_moved_under_another_folder_owns_nothing_there(self):
+        with tempfile.TemporaryDirectory() as root:
+            first, second = os.path.join(root, "a"), os.path.join(root, "b")
+            session = os.path.join(first, "session-2026-12-17")
+            os.makedirs(session)
+            os.makedirs(second)
+            with open(os.path.join(session, "launch.csv"), "w", newline="") as file:
+                file.write("app,run\nangular-lynx,1\nflutter,1\n")
+            ios_session.split_for_website(session, first, "2026-12-17")
+            # The folder moves under b, where another session's export has
+            # the name this one wrote under a.
+            moved = os.path.join(second, "session-2026-12-17")
+            os.rename(session, moved)
+            other = os.path.join(second, "launch-2026-12-17-flutter.csv")
+            with open(other, "w") as file:
+                file.write("app,run\nflutter,7\n")
+            ios_session.split_for_website(moved, second, "2026-12-17")
+            with open(other) as file:
+                self.assertEqual(file.read(), "app,run\nflutter,7\n")
+
 
 class PreviousAppTest(unittest.TestCase):
     def session(self):

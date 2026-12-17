@@ -172,6 +172,8 @@ For Lynx, it also:
 - loads both after your polyfills. Those are the build target's `polyfills`, unless the `test` target has its own `polyfills` (Angular 22.3 added the option). The tests then load that list in place of the app's, and `"polyfills": []` loads none of them;
 - loads imported images, fonts and media as file URLs, as RSpeedy does in the app.
 
+On Node 24, it runs the tests without Node's [compile cache](https://nodejs.org/api/module.html#module-compile-cache) (`NODE_COMPILE_CACHE`). Node 24's V8 can corrupt a class's private names when it compiles a method from cached code, which made tests that `render()` a component fail at random on a warm cache, with `TypeError: Receiver must be class #…` or a worker crash. Node 26 keeps the cache.
+
 It runs your project's own `@angular/build`, which must match your Angular version. See [Testing](/guide/testing/) for writing tests.
 
 ## extract-i18n

@@ -964,7 +964,14 @@ class Recording:
             started.set()
 
         threading.Thread(target=read, daemon=True).start()
-        if not started.wait(ios_launch.RECORDING_START_TIMEOUT) or self.process.poll() is not None:
+        try:
+            ready = started.wait(ios_launch.RECORDING_START_TIMEOUT) and self.process.poll() is None
+        except BaseException:
+            # Ctrl-C while it starts: xctrace, in its own session, wouldn't
+            # see it, and would record until --time-limit.
+            self.kill()
+            raise
+        if not ready:
             self.kill()
             raise SystemExit(f"xctrace didn't start recording: {''.join(self.output)[-800:]}")
 
@@ -1044,13 +1051,13 @@ def cross_check(args, device, builds):
         if new_file:
             writer.writeheader()
     recording = None
-    if not args.app_launch:
-        recording = Recording(args.device, os.path.join(work, "session.trace"), args.time_limit)
-        print("recording every process", flush=True)
-        recording.start()
     installed = None
     launches = []  # (app, build, run, pid, own values, traced values or None)
     try:
+        if not args.app_launch:
+            print("recording every process", flush=True)
+            recording = Recording(args.device, os.path.join(work, "session.trace"), args.time_limit)
+            recording.start()
         for app in args.apps:
             bundle_id = bundle_id_for(app)
             for build in needed:
@@ -1082,11 +1089,17 @@ def cross_check(args, device, builds):
                     print(f"{app:>20} {build:<18} run {run:>2}: {launches[-1][4].get('fully_drawn_ms') or '-'} ms in the app", flush=True)
                     time.sleep(args.rest)
     finally:
-        if installed:
-            device.uninstall(installed)
-        if recording:
-            print("saving the recording", flush=True)
-            recording.stop()
+        # The recording ends whatever happened, a failed uninstall included,
+        # so xctrace doesn't record on until --time-limit.
+        try:
+            if installed:
+                device.uninstall(installed)
+        except subprocess.SubprocessError as error:
+            print(f"uninstalling {installed} failed: {error}", file=sys.stderr, flush=True)
+        finally:
+            if recording and recording.process and recording.process.poll() is None:
+                print("saving the recording", flush=True)
+                recording.stop()
     if recording:
         data = tables(recording.trace, "dyld-activity-interval", "PointsOfInterestEvents")
         launches = [

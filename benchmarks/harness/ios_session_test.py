@@ -4,6 +4,7 @@ reports (python3 -m unittest discover -s benchmarks/harness -p '*_test.py')."""
 import csv
 import os
 import plistlib
+import signal
 import subprocess
 import sys
 import tempfile
@@ -185,6 +186,19 @@ class ResumeTest(unittest.TestCase):
         self.assertEqual((measure.runs, measure.done), (2, False))
         ios_session.resume_measure(measure, rows[:2] + [{**row, "cpu_ms": "10"} for row in rows[2:]], 0.02)
         self.assertTrue(measure.done)
+
+
+class RecordingTest(unittest.TestCase):
+    def test_ctrl_c_while_it_starts_ends_the_recorder(self):
+        recording = ios_session.Recording("UDID", "unused.trace", 60)
+        recording.command = ["sleep", "30"]
+        # A real Ctrl-C, while start() waits for a "Ctrl-C to stop" that
+        # sleep never prints.
+        ios_session.threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGINT)).start()
+        with self.assertRaises(KeyboardInterrupt):
+            recording.start()
+        self.assertIsNotNone(recording.process.poll())
+        recording.process.stdout.close()
 
 
 class PositiveTest(unittest.TestCase):

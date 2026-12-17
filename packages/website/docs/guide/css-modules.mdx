@@ -60,13 +60,17 @@ There's nothing to configure. Any file ending in `.module.css` is a CSS Module.
 
 ## TypeScript types
 
-Apps created with `npm create angular-lynx` already have the types. They come from `src/rspeedy-env.d.ts`, which `ng add` writes:
+Apps created with `npm create angular-lynx` already have the types. They come from the build package, which `ng add` lists in `tsconfig.app.json` and `tsconfig.spec.json`:
 
-```typescript title="src/rspeedy-env.d.ts"
-/// <reference types="@blotch/angular-lynx-build/client" />
+```json title="tsconfig.app.json"
+{
+  "compilerOptions": {
+    "types": ["@blotch/angular-lynx-build/client"]
+  }
+}
 ```
 
-If TypeScript reports `Cannot find module './card.module.css'`, add that file.
+If TypeScript reports `Cannot find module './card.module.css'`, add that entry. An app made before `ng add` wrote it has `src/rspeedy-env.d.ts` (`/// <reference types="@blotch/angular-lynx-build/client" />`) instead, which works the same.
 
 ## Compared with component styles
 

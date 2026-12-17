@@ -18,6 +18,7 @@ import {
 
 import type { Schema } from './schema';
 import { VERSIONS, ownVersionRange } from '../ng-add/versions';
+import { addTsconfigTypes } from '../utility/tsconfig-types';
 
 export default (options: Schema): Rule =>
   async (tree: Tree) => {
@@ -40,10 +41,19 @@ export default (options: Schema): Rule =>
       );
     }
 
+    const projectRoot = project.root;
     return chain([
       useLynxTestBuilder(projectName),
       updatePackageScripts(),
       addTestingDependencies(),
+      // The unit-test builder loads the setup itself, so no file of the app
+      // names the library. Listed in the specs' `types`, the setup's types
+      // load, which type jest-dom's matchers (`toBeInTheDocument()`) in
+      // specs, and the dependency is visible to tools that look for its use.
+      addTsconfigTypes(
+        `${projectRoot ? projectRoot + '/' : ''}tsconfig.spec.json`,
+        '@blotch/angular-lynx-testing-library/setup',
+      ),
     ]);
   };
 

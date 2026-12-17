@@ -780,9 +780,13 @@ const checkGeneratedProject = (
   version: string,
   packageManager: PackageManager,
 ) => {
+  // ng new's tsconfigs open with a comment, so this reads the text rather
+  // than parsing it as JSON.
   check(
-    existsSync(path.join(appDir, 'src/rspeedy-env.d.ts')),
-    '`ng add` didn\'t create src/rspeedy-env.d.ts. If it printed "does not provide any `ng add` actions", the schematics failed to load.',
+    readFileSync(path.join(appDir, 'tsconfig.app.json'), 'utf8').includes(
+      '"@blotch/angular-lynx-build/client"',
+    ),
+    '`ng add` didn\'t add the build package\'s client types to tsconfig.app.json. If it printed "does not provide any `ng add` actions", the schematics failed to load.',
   );
   // angular.json holds the build config; lynx.config.ts is only for
   // customizing rspeedy.

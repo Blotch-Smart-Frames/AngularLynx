@@ -142,8 +142,8 @@ export const conditionsOf = (runs: readonly PhoneState[]): Conditions => {
 const RIVAL_ORDER = Object.keys(APPS).filter((app) => app !== 'angular-lynx');
 
 /**
- * One row per other app, from its newest session, current sessions first.
- * `sessions` lists each app's sessions newest first.
+ * One row per other app, from its newest session that measured both apps,
+ * current sessions first. `sessions` lists each app's sessions newest first.
  */
 const rowsOf = <Run extends PhoneState & { readonly app: string }>(
   sessions: readonly {
@@ -153,9 +153,10 @@ const rowsOf = <Run extends PhoneState & { readonly app: string }>(
   }[],
   value: (run: Run) => number | undefined,
 ): Comparison => {
-  const rows = RIVAL_ORDER.flatMap((rival): ComparisonRow[] => {
-    const session = sessions.find((s) => s.rival === rival);
-    if (!session) return [];
+  const rowOf = (
+    rival: string,
+    session: (typeof sessions)[number],
+  ): ComparisonRow | undefined => {
     const values = (app: string) =>
       session.runs.flatMap((run) => {
         const v = run.app === app ? value(run) : undefined;
@@ -163,31 +164,40 @@ const rowsOf = <Run extends PhoneState & { readonly app: string }>(
       });
     const ours = values('angular-lynx');
     const theirs = values(rival);
-    if (ours.length === 0 || theirs.length === 0) return [];
-    return [
-      {
-        rival,
-        date: session.date,
-        ours: percentile(ours, 0.5),
-        theirs: percentile(theirs, 0.5),
-        runs: [ours.length, theirs.length],
-        oursKey: session.runs
-          .filter(
-            (run) => run.app === 'angular-lynx' && value(run) !== undefined,
-          )
-          .map((run) => run.timestamp)
-          .sort()
-          .join(),
-        conditions: conditionsOf(session.runs),
-        oursConditions: conditionsOf(
-          session.runs.filter((run) => run.app === 'angular-lynx'),
-        ),
-        theirsConditions: conditionsOf(
-          session.runs.filter((run) => run.app === rival),
-        ),
-        current: session.date >= CURRENT_SINCE,
-      },
-    ];
+    if (ours.length === 0 || theirs.length === 0) return undefined;
+    return {
+      rival,
+      date: session.date,
+      ours: percentile(ours, 0.5),
+      theirs: percentile(theirs, 0.5),
+      runs: [ours.length, theirs.length],
+      oursKey: session.runs
+        .filter((run) => run.app === 'angular-lynx' && value(run) !== undefined)
+        .map((run) => run.timestamp)
+        .sort()
+        .join(),
+      conditions: conditionsOf(session.runs),
+      oursConditions: conditionsOf(
+        session.runs.filter((run) => run.app === 'angular-lynx'),
+      ),
+      theirsConditions: conditionsOf(
+        session.runs.filter((run) => run.app === rival),
+      ),
+      current: session.date >= CURRENT_SINCE,
+    };
+  };
+  const rows = RIVAL_ORDER.flatMap((rival) => {
+    // A session whose runs all failed still writes its CSV (the harness
+    // records a failed run as a row without a time), so the newest file can
+    // have nothing to compare. Fall back to the newest one that does, rather
+    // than drop the app from the summary; every session stays in the
+    // detailed charts below it.
+    for (const session of sessions) {
+      if (session.rival !== rival) continue;
+      const row = rowOf(rival, session);
+      if (row) return [row];
+    }
+    return [];
   }).sort((a, b) => Number(b.current) - Number(a.current));
   return {
     rows,

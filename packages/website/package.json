@@ -24,7 +24,7 @@
     "@lynx-js/lynx-core": "^0.1.4",
     "@lynx-js/web-core": "^0.30.0",
     "@lynx-js/web-elements": "^0.12.20",
-    "@rspress/core": "^2.1.6",
+    "@rspress/core": "^2.2.0",
     "@tanstack/charts": "^1.5.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -35,7 +35,7 @@
     "@shikijs/transformers": "^4.6.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "sass": "^1.108.1",
+    "sass": "^1.109.0",
     "typescript": "~5.6.3"
   }
 }

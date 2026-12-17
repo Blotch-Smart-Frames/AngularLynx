@@ -110,9 +110,11 @@ describe('the ng-add schematic', () => {
 
     const spec = tree.readText('src/app/app.spec.ts');
     expect(spec).toContain(
-      '    const compiled: unknown = fixture.nativeElement;\n    assert(compiled instanceof HTMLElement);\n',
+      "    const compiled: unknown = fixture.nativeElement;\n    if (!(compiled instanceof HTMLElement)) {\n      throw new Error('The root element is not an HTMLElement');\n    }\n",
     );
     expect(spec).not.toMatch(/\bas HTMLElement\b/);
+    // Karma's Jasmine, which an existing test target may keep, has no assert.
+    expect(spec).not.toMatch(/\bassert\(/);
   });
 
   it("writes a main.ts that bootstraps with AngularLynx's bootstrapApplication and logs a rejection, as ng new's does", async () => {

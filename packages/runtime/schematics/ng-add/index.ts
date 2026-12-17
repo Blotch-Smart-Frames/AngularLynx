@@ -280,7 +280,9 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const compiled: unknown = fixture.nativeElement;
-    assert(compiled instanceof HTMLElement);
+    if (!(compiled instanceof HTMLElement)) {
+      throw new Error('The root element is not an HTMLElement');
+    }
     expect(compiled.querySelector('text')?.textContent).toContain('${projectName}');
   });
 });

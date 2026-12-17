@@ -1,5 +1,9 @@
 # Bootstrap & Project Setup
 
+## Creating the App
+
+`npm create angular-lynx my-app` runs `ng new`, `ng add @blotch/angular-lynx` and `npm install` in a project of its own. To put the app in an existing monorepo, run the steps from the workspace root: `npx @angular/cli@22 new mobile --directory apps/mobile --skip-git --skip-install --style css --ssr false`, then install from the root (its `workspaces` must include the folder), then `npx ng add @blotch/angular-lynx` in the app's folder. With Bun, pass `--package-manager bun` and use `bunx` and `bun install`; Bun's isolated installs build and test as usual. In a pnpm monorepo, `ng add` prints the `allowBuilds` entries for the root's `pnpm-workspace.yaml` rather than giving the app a file of its own.
+
 ## Minimal App
 
 Three files are needed to bootstrap an AngularLynx app:

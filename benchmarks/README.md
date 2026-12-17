@@ -91,8 +91,10 @@ python3 harness/ios_session.py build --builds <folder>
 # The session. Do Not Disturb on, the phone charged and off its cable
 python3 harness/ios_session.py run --device <UDID> --builds <folder>
 
-python3 harness/summarize.py results/ios/launch-<date>-*.csv
-python3 harness/summarize.py results/ios/scroll-<date>-*.csv
+# The medians, from the session's own CSVs: each per-rival CSV holds
+# AngularLynx's rows too, so summarizing those would count them once per rival
+python3 harness/summarize.py results/ios/session-<date>/launch.csv
+python3 harness/summarize.py results/ios/session-<date>/scroll.csv
 ```
 
 How it differs from the sessions per rival:

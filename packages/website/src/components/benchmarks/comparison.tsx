@@ -71,7 +71,7 @@ const format = (value: number, unit: string) =>
   `${Math.round(value).toLocaleString('en-US')} ${unit}`;
 
 /**
- * "16 Dec 2026 · battery 100%, not charging · warm".
+ * "16 Dec 2026 · battery 100%, not plugged in · phone warm".
  */
 const conditionsText = (conditions: Conditions): string =>
   [
@@ -157,7 +157,7 @@ const Headline = ({
   const good = [
     behind.length > 0 && `${better} ${list(behind)}`,
     level.length > 0 &&
-      `${measure === 'scroll' ? 'about as much as' : 'level with'} ${list(level)}`,
+      `${measure === 'scroll' ? 'about as much CPU as' : 'level with'} ${list(level)}`,
   ].filter((part): part is string => Boolean(part));
   const sentence = [
     good.join(', '),

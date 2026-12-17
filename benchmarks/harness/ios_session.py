@@ -1,0 +1,1322 @@
+#!/usr/bin/env python3
+"""Measures every benchmark app on an iPhone in one session: the Pokédex's
+launch, the screens of many elements and scrolling, the apps taking turns
+round by round, each app timing its own launches.
+
+    # Before the session, on the Mac: each app's Pokédex and each mount
+    # screen, built for the phone into one folder (an hour or two of builds,
+    # none of it phone time)
+    python3 ios_session.py build --builds ~/bench-builds
+
+    # The session (meant to take about two hours on the phone)
+    python3 ios_session.py run --device <UDID> --builds ~/bench-builds
+
+    # One Instruments recording of every process while the harness launches
+    # a few apps, to check that the trace and the apps' own timing agree
+    python3 ios_session.py cross-check --device <UDID> --builds ~/bench-builds \\
+        --apps angular-lynx,react-native --runs 5
+
+It replaces a session per rival (ios_launch.py, ios_mount.py --rival and
+ios_scroll.py, which still work, and reproduce November's method) in three
+ways:
+
+- **One session for every app.** AngularLynx is one app of the round, not
+  half of every session: each round gives every app a turn, in an order that
+  reverses and rotates from round to round (ios_launch.run_order), so battery,
+  heat and the Mac's load fall on every app alike.
+- **The app times itself.** Each launch is `devicectl device process launch`
+  with BENCH_TIMING=<token> in its environment, which turns on the probe's
+  timing (probe/BenchProbe.m, "Timing"): the app reads its process's start
+  time from the kernel and takes the time of its first frame and of its
+  marks, then writes them to a file in its container, which the harness
+  copies off the phone. A launch takes about ten seconds, rather than an
+  Instruments recording's half a minute or more, and can't hang the session
+  on a recording that never ends.
+- **Each measurement stops once it's stable**: once it has --*-runs' minimum
+  and its median moved by at most --tolerance (2%) with the last turn's runs,
+  or at the maximum, which is the old harness's fixed count. A steady app
+  finishes sooner.
+
+The phone holds one benchmark build at a time. A free Apple team can have
+three of its apps on a phone, and two places are taken: by Blotch's console
+app, and by the scroll test's runner (ios-scroll), which stays installed the
+whole session, so iOS keeps trusting the team's developer and doesn't ask for
+UI automation's approval again (#867). So an app's turn installs its build,
+and the next turn's install replaces it. Each install is followed by a launch
+that isn't measured: the runner's testWarmUp for a build that reaches the
+fixture server (the Pokédex, the image screens), which allows the local
+network prompt each new install asks with, and a plain launch otherwise. When
+the app still has scroll runs to make, the first of them is that launch
+instead. So none of the measured launches is the first after an install, and
+each follows a launch of the same app: every launch is the "again" case the
+Benchmarks page leads with (iOS has the app's files in memory). The "after
+other" case, about 80 ms slower, would need a second app on the phone between
+launches.
+
+The mount screens are still chosen when the app is built (BENCH_SCREEN), so
+each is a build of its own, installed for its turn.
+
+Each launch is ended after it's read (`devicectl device process terminate`),
+so every launch is a new process with warm file caches, as xctrace's were.
+The Pokédex's launches wait --memory-at seconds (7) from the process's start
+for its memory, the physical footprint Activity Monitor read about then, at
+the end of its 8 s recording; the mount screens are read as soon as they're
+drawn.
+
+CSVs:
+
+- Each measurement's rows as they come, in <out-dir>/session-<date>/:
+  launch.csv, mount-<kind>-<count>.csv and scroll.csv, every app in one.
+- At the end (and if the session stops early), one per rival, beside the
+  older sessions', with AngularLynx's rows from the same session in each, as
+  the Benchmarks page reads them: launch-<date>-<rival>.csv,
+  mount-<date>-<kind>-<count>-<rival>.csv and scroll-<date>-<rival>.csv. The
+  columns are the old harnesses' (ios_launch.FIELDS, ios_scroll.FIELDS).
+
+With --simulator, --device is a booted Simulator: the builds are the
+Simulator's (build --simulator), each launch is `simctl launch`, the report
+is read from the app's container on the Mac, and a warm-up is a plain launch
+(the Simulator asks for no local network access). Scrolling is left out
+there by default. A Simulator's numbers aren't a phone's (README).
+"""
+
+import argparse
+import csv
+import datetime
+import glob
+import json
+import os
+import plistlib
+import shutil
+import signal
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import ios_launch  # noqa: E402
+import ios_mount  # noqa: E402
+import ios_scroll  # noqa: E402
+from xctrace_tables import tables  # noqa: E402
+
+APPS = [
+    "angular-lynx",
+    "react-lynx",
+    "react-native",
+    "react-native-0.88",
+    "angular-native",
+    "nativescript-angular",
+    "ionic-angular",
+    "flutter",
+]
+OURS = "angular-lynx"
+POKEDEX = "pokedex"
+# Where the probe writes its report, in the app's data container.
+REPORT = "Library/Caches/bench-timing.json"
+# A session whose launches fail this many times in a row measures nothing.
+FAILURES_IN_A_ROW = 3
+
+
+def screen_build(kind, count):
+    """The name of a mount screen's build, as its folder in --builds has it."""
+    return f"mount-{kind}-{count}"
+
+
+def build_screen(build):
+    """BENCH_SCREEN for a build's name: empty for the Pokédex."""
+    if build == POKEDEX:
+        return ""
+    _, kind, count = build.split("-")
+    return f"mount?kind={kind}&count={count}"
+
+
+def bundle_id_for(app):
+    """AngularLynx keeps its bundle ID and every other app takes the rival's,
+    as in the older sessions: a free team registers only ten App IDs a week,
+    and the Expo apps take theirs from `expo prebuild`."""
+    return ios_mount.OURS if app == OURS else ios_mount.RIVAL
+
+
+# MARK: - Measurements
+
+
+class Measure:
+    """One thing measured for one app: its Pokédex launches, one mount screen,
+    or scrolling. samples holds the value the stop rule watches, one per
+    launch (fully drawn) or per swipe (CPU time); runs counts launches or
+    scroll runs."""
+
+    def __init__(self, app, kind, build, minimum, maximum, per_turn):
+        self.app = app
+        self.kind = kind  # "launch", "mount" or "scroll"
+        self.build = build
+        self.minimum = minimum
+        self.maximum = maximum
+        self.per_turn = per_turn
+        self.samples = []
+        self.runs = 0
+        self.done = False
+        # A turn a stopped session cut short (resume_measure): the runs it
+        # still has to make, and how many samples there were before it.
+        self.pending = 0
+        self.pending_before = 0
+
+    @property
+    def name(self):
+        return "scroll" if self.kind == "scroll" else self.build
+
+    @property
+    def csv_name(self):
+        """Its CSV in the session's folder: launch, scroll or mount-<kind>-<count>."""
+        return "launch" if self.kind == "launch" else self.name
+
+    def turn_runs(self):
+        """How many runs this turn makes: per_turn (or what's left of a turn
+        cut short), but never past maximum."""
+        return max(0, min(self.pending or self.per_turn, self.maximum - self.runs))
+
+    def turn_start(self):
+        """How many samples there were before this turn: before the turn a
+        stopped session cut short, when this turn finishes it."""
+        return self.pending_before if self.pending else len(self.samples)
+
+    def finish_turn(self, before, tolerance):
+        """After a turn: done once stable() says so. before is how many samples
+        there were before the turn."""
+        self.pending = 0
+        self.done = stable(self.samples, before, self.runs, self.minimum, self.maximum, tolerance)
+
+
+def stable(samples, before, runs, minimum, maximum, tolerance):
+    """Whether a measurement can stop: at maximum runs, or with at least
+    minimum runs and a median that moved by at most tolerance (a fraction of
+    it) when the last turn's samples were added to the samples before it."""
+    if runs >= maximum:
+        return True
+    if runs < minimum or before == 0 or len(samples) <= before:
+        return False
+    now = statistics.median(samples)
+    then = statistics.median(samples[:before])
+    return now > 0 and abs(now - then) / now <= tolerance
+
+
+def resume_measure(measure, rows, tolerance):
+    """Takes up a measurement from its rows in the session's CSV (the
+    launches, or a scroll CSV's swipes, in the order they were made), so the
+    stop rule judges it as an unbroken session would have. Every turn makes
+    per_turn runs, so turns end at multiples of it: after a whole turn, the
+    last per_turn runs are that turn, and a measurement whose median was
+    still moving carries on rather than stopping at its minimum. A turn the
+    stop cut short is finished first, and judged whole."""
+    if measure.kind == "scroll":
+        runs = list(dict.fromkeys(row["run"] for row in rows))
+        measure.runs = len(runs)
+        measure.samples = [float(row["cpu_ms"]) for row in rows if row.get("cpu_ms")]
+
+        def samples_before(count):
+            earlier = set(runs[:count])
+            return sum(1 for row in rows if row.get("cpu_ms") and row["run"] in earlier)
+
+    else:
+        measure.runs = len(rows)
+        measure.samples = [float(row["fully_drawn_ms"]) for row in rows if row.get("fully_drawn_ms")]
+
+        def samples_before(count):
+            return sum(1 for row in rows[:count] if row.get("fully_drawn_ms"))
+
+    cut_short = measure.runs % measure.per_turn
+    if cut_short and measure.runs < measure.maximum:
+        measure.pending = measure.per_turn - cut_short
+        measure.pending_before = samples_before(measure.runs - cut_short)
+        measure.done = False
+        return
+    measure.finish_turn(samples_before(max(0, measure.runs - measure.per_turn)), tolerance)
+
+
+def plan(apps, screens, measures, runs, per_turn):
+    """Every app's measurements, in the order a turn makes them: scrolling
+    first (its first run is the Pokédex's warm-up), then the Pokédex's
+    launches, then each mount screen."""
+    plans = {}
+    for app in apps:
+        items = []
+        if "scroll" in measures:
+            items.append(Measure(app, "scroll", POKEDEX, *runs["scroll"], per_turn["scroll"]))
+        if "launch" in measures:
+            items.append(Measure(app, "launch", POKEDEX, *runs["launch"], per_turn["launch"]))
+        if "mount" in measures:
+            for kind, count in screens:
+                items.append(Measure(app, "mount", screen_build(kind, count), *runs["mount"], per_turn["mount"]))
+        plans[app] = items
+    return plans
+
+
+def by_build(items):
+    """A turn's measurements still to make, grouped by the build they need, in
+    order: one install for the Pokédex's scrolling and launches."""
+    groups = {}
+    for item in items:
+        if not item.done:
+            groups.setdefault(item.build, []).append(item)
+    return list(groups.items())
+
+
+def needs_network(build):
+    """Whether a build reaches the fixture server, so a new install of it asks
+    for local network access: the Pokédex and the image screens."""
+    return build == POKEDEX or "-image-" in build
+
+
+# MARK: - Reports
+
+
+def report_values(report, token, memory, partial=False):
+    """A launch's CSV cells from the app's report, or None when the report
+    isn't this launch's or isn't complete yet: fully drawn, the first frame
+    (which a Lynx app's engine thread can report drawn before the main
+    thread's first pass commits) and, if memory, the memory reading. partial
+    takes a report with fully drawn and without the rest, once waiting has
+    run out. Raises ValueError for a prewarmed process, which iOS started
+    before the launch, so its start says nothing of it."""
+    if not report or report.get("token") != token:
+        return None
+    if report.get("prewarmed"):
+        raise ValueError("iOS had prewarmed the process")
+    start = report.get("start_ns")
+    fully_drawn = report.get("fully_drawn_ns")
+    if not start or fully_drawn is None:
+        return None
+    if not partial and ("first_frame_ns" not in report or (memory and "memory_bytes" not in report)):
+        return None
+    ms = lambda ns: f"{(ns - start) / 1e6:.1f}" if ns else ""
+    mb = lambda b: f"{b / 1048576:.1f}" if b else ""
+    mount_start = report.get("mount_start_ns")
+    return {
+        "first_frame_ms": ms(report.get("first_frame_ns")),
+        "fully_drawn_ms": ms(fully_drawn),
+        "mount_ms": ios_launch.mount_ms(fully_drawn, mount_start),
+        "memory_mb": mb(report.get("memory_bytes")),
+        "peak_memory_mb": mb(report.get("peak_memory_bytes")),
+        "thermal_state": report.get("thermal_state", ""),
+    }
+
+
+# MARK: - Devices
+
+
+class Phone:
+    """An iPhone over USB, through devicectl and ideviceinfo."""
+
+    simulator = False
+
+    def __init__(self, udid, team):
+        self.udid = udid
+        self.team = team
+        self.xctestrun = None
+        self.work = tempfile.mkdtemp(prefix="ios-session-")
+
+    def info(self):
+        device = ios_launch.device_value(self.udid, "ProductType")
+        version = ios_launch.device_value(self.udid, "ProductVersion")
+        build = ios_launch.device_value(self.udid, "BuildVersion")
+        return device, f"{version} ({build})"
+
+    def conditions(self):
+        battery = "com.apple.mobile.battery"
+        return {
+            "battery_percent": ios_launch.device_value(self.udid, "BatteryCurrentCapacity", battery),
+            "charging": ios_launch.device_value(self.udid, "BatteryIsCharging", battery),
+        }
+
+    def devicectl(self, noun, verb, *args, timeout=120):
+        # --device straight after the command: after a launch's bundle ID,
+        # devicectl would hand it to the app as an argument.
+        return subprocess.run(
+            ["xcrun", "devicectl", "device", noun, verb, "--device", self.udid, *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+
+    def install(self, path):
+        self.devicectl("install", "app", path, timeout=600)
+
+    def uninstall(self, bundle_id):
+        self.devicectl("uninstall", "app", bundle_id)
+
+    def launch(self, bundle_id, env):
+        output = os.path.join(self.work, "launch.json")
+        self.devicectl(
+            "process", "launch",
+            "--terminate-existing",
+            "--environment-variables", json.dumps(env),
+            "--json-output", output,
+            bundle_id,
+        )
+        with open(output) as file:
+            return find_pid(json.load(file))
+
+    def terminate(self, bundle_id, pid):
+        if pid:
+            # The process may have ended already: that's what's wanted.
+            try:
+                self.devicectl("process", "terminate", "--pid", str(pid), "--kill")
+            except subprocess.CalledProcessError:
+                pass
+
+    def read_report(self, bundle_id, timeout):
+        local = os.path.join(self.work, "bench-timing.json")
+        if os.path.exists(local):
+            os.remove(local)
+        try:
+            self.devicectl(
+                "copy", "from",
+                "--domain-type", "appDataContainer",
+                "--domain-identifier", bundle_id,
+                "--source", REPORT,
+                "--destination", local,
+                timeout=timeout,
+            )
+            with open(local) as file:
+                return json.load(file)
+        except (subprocess.SubprocessError, OSError, ValueError):
+            # Not written yet, or a copy that didn't finish in time: either
+            # way, no report this time (await_report tries again until its
+            # deadline).
+            return None
+
+    def prepare_runner(self):
+        """Builds the scroll test's runner and installs it before any
+        benchmark app comes off, so the team's developer stays trusted (#867):
+        its first test run would install it only after the first swap."""
+        print("building the UI test runner", flush=True)
+        self.xctestrun = ios_scroll.build_runner(self.udid, self.team, os.path.join(self.work, "build"))
+        products = os.path.dirname(self.xctestrun)
+        runners = glob.glob(os.path.join(products, "*-iphoneos", "*-Runner.app"))
+        if not runners:
+            raise SystemExit(f"no UI test runner app in {products}")
+        self.install(runners[0])
+
+    def warm_up(self, bundle_id, build):
+        """The unmeasured launch after an install: the runner's testWarmUp,
+        which allows the local network prompt, for a build that reaches the
+        fixture server; a plain launch otherwise."""
+        if not needs_network(build):
+            return plain_warm_up(self, bundle_id)
+        result_bundle = os.path.join(self.work, f"warm-up-{time.time_ns()}.xcresult")
+        result = subprocess.run(
+            [
+                "xcodebuild", "test-without-building",
+                "-xctestrun", self.xctestrun,
+                "-destination", f"id={self.udid}",
+                "-resultBundlePath", result_bundle,
+                f"-only-testing:{ios_scroll.WARM_UP_TEST}",
+            ],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "TEST_RUNNER_BENCH_BUNDLE_ID": bundle_id},
+        )
+        shutil.rmtree(result_bundle, ignore_errors=True)
+        if result.returncode != 0:
+            raise RuntimeError(f"the warm-up failed: {(result.stdout + result.stderr).strip()[-800:]}")
+
+    def scroll(self, bundle_id, swipes, name):
+        return ios_scroll.run_once(self.udid, self.xctestrun, bundle_id, swipes, self.work, name)
+
+
+class Simulator:
+    """A booted iOS Simulator, through simctl."""
+
+    simulator = True
+
+    def __init__(self, udid):
+        self.udid = udid
+
+    def info(self):
+        return ios_launch.simulator_info(self.udid)
+
+    def conditions(self):
+        return {}
+
+    def simctl(self, *args, timeout=120):
+        return subprocess.run(["xcrun", "simctl", *args], check=True, capture_output=True, text=True, timeout=timeout)
+
+    def install(self, path):
+        self.simctl("install", self.udid, path)
+
+    def uninstall(self, bundle_id):
+        self.simctl("uninstall", self.udid, bundle_id)
+
+    def launch(self, bundle_id, env):
+        # simctl hands the app every SIMCTL_CHILD_-prefixed variable.
+        child = {**os.environ, **{f"SIMCTL_CHILD_{key}": value for key, value in env.items()}}
+        output = subprocess.run(
+            ["xcrun", "simctl", "launch", "--terminate-running-process", self.udid, bundle_id],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=child,
+        ).stdout
+        # "<bundle id>: <pid>"
+        return int(output.strip().rsplit(":", 1)[1])
+
+    def terminate(self, bundle_id, pid):
+        subprocess.run(["xcrun", "simctl", "terminate", self.udid, bundle_id], capture_output=True)
+
+    def read_report(self, bundle_id, timeout):
+        try:
+            container = self.simctl("get_app_container", self.udid, bundle_id, "data", timeout=timeout).stdout.strip()
+            with open(os.path.join(container, REPORT)) as file:
+                return json.load(file)
+        except (subprocess.SubprocessError, OSError, ValueError):
+            return None
+
+    def prepare_runner(self):
+        pass
+
+    def warm_up(self, bundle_id, build):
+        return plain_warm_up(self, bundle_id)
+
+    def scroll(self, bundle_id, swipes, name):
+        raise SystemExit("scrolling runs on a phone: leave it out with --measures launch,mount")
+
+
+def find_pid(result):
+    """The launched process's pid in devicectl's JSON output, wherever its
+    version puts it (result.process.processIdentifier in Xcode 27)."""
+    if isinstance(result, dict):
+        if isinstance(result.get("processIdentifier"), int):
+            return result["processIdentifier"]
+        values = result.values()
+    elif isinstance(result, list):
+        values = result
+    else:
+        return None
+    for value in values:
+        pid = find_pid(value)
+        if pid:
+            return pid
+    return None
+
+
+def await_report(device, bundle_id, token, memory, timeout, first_wait):
+    """Reads the app's report until it holds this launch's values, or until
+    timeout seconds have passed. Returns its CSV cells, or None (and says
+    what the report held last)."""
+    time.sleep(first_wait)
+    deadline = time.monotonic() + timeout
+    while True:
+        # Each read gets what's left of the timeout (a second at least, for
+        # the last one), so a copy that hangs can't hold the session past it.
+        report = device.read_report(bundle_id, max(1.0, deadline - time.monotonic()))
+        values = report_values(report, token, memory)
+        if values is not None:
+            return values
+        if time.monotonic() > deadline:
+            values = report_values(report, token, memory, partial=True)
+            if values is not None:
+                print(f"{bundle_id}: no first frame or memory by the deadline", file=sys.stderr, flush=True)
+                return values
+            if report is None:
+                why = "no report in the app's container"
+            elif report.get("token") != token:
+                why = "only an earlier launch's report"
+            else:
+                why = f"an incomplete report: {', '.join(sorted(report))}"
+            print(f"{bundle_id}: {why} after {first_wait + timeout:.0f} s", file=sys.stderr, flush=True)
+            return None
+        time.sleep(0.5)
+
+
+def plain_warm_up(device, bundle_id):
+    """Launches the app once and ends it once it's drawn (or after 15 s)."""
+    token = uuid.uuid4().hex
+    pid = device.launch(bundle_id, {"BENCH_TIMING": token})
+    try:
+        await_report(device, bundle_id, token, False, 15, 1)
+    finally:
+        device.terminate(bundle_id, pid)
+
+
+# MARK: - The session
+
+
+class Session:
+    def __init__(self, args, device, builds):
+        self.args = args
+        self.device = device
+        self.builds = builds  # {app: {build: path}}
+        self.installed = None  # (app, build)
+        self.previous = ""  # (app, build) launched last, or ""
+        self.failures = 0
+        self.date = args.date
+        self.folder = os.path.join(args.out_dir, f"session-{self.date}")
+        os.makedirs(self.folder, exist_ok=True)
+        self.machine, self.os_build = device.info()
+        self.writers = {}
+
+    def writer(self, name, fields):
+        """The session's CSV for a measurement (launch, mount-view-1500 or
+        scroll), opened to append."""
+        if name not in self.writers:
+            path = os.path.join(self.folder, f"{name}.csv")
+            ios_mount.check_outs([path], fields)
+            new_file = not os.path.exists(path) or os.path.getsize(path) == 0
+            file = open(path, "a", newline="")
+            writer = csv.DictWriter(file, fieldnames=fields)
+            if new_file:
+                writer.writeheader()
+            self.writers[name] = (file, writer)
+        return self.writers[name][1]
+
+    def write(self, name, fields, rows):
+        writer = self.writer(name, fields)
+        writer.writerows(rows)
+        self.writers[name][0].flush()
+
+    def close(self):
+        for file, _ in self.writers.values():
+            file.close()
+
+    def swap_in(self, app, build):
+        """Puts the build on the phone, in place of the one there. Returns
+        whether it installed it, so turn() warms a new install up."""
+        if self.installed == (app, build):
+            return False
+        if self.installed:
+            self.device.uninstall(bundle_id_for(self.installed[0]))
+        print(f"== {app} {build}: installing", flush=True)
+        self.device.install(self.builds[app][build])
+        self.installed = (app, build)
+        return True
+
+    def previous_app(self, app, build):
+        """previous_app's value for a launch of the build: the app's name when
+        the process before was this build's, so the Benchmarks page and
+        summarize.py count the launch as "again"; otherwise the other build's
+        app, or app:build for the same app's other screen, which was a
+        different process (as ios_mount.split_session has it)."""
+        if not self.previous:
+            return ""
+        before_app, before_build = self.previous
+        if (before_app, before_build) == (app, build):
+            return app
+        return before_app if before_app != app else f"{before_app}:{before_build}"
+
+    def base_row(self, app, run):
+        return {
+            "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+            "device": self.machine,
+            "os_build": self.os_build,
+            "app": app,
+            "bundle_id": bundle_id_for(app),
+            "run": run,
+            **self.device.conditions(),
+        }
+
+    def launch_once(self, measure):
+        """One measured launch: its row, or None if the app didn't report."""
+        app, build = measure.app, measure.build
+        bundle_id = bundle_id_for(app)
+        row = self.base_row(app, measure.runs + 1)
+        row["previous_app"] = self.previous_app(app, build)
+        row["host_load"] = f"{os.getloadavg()[0]:.1f}"
+        token = uuid.uuid4().hex
+        env = {"BENCH_TIMING": token}
+        memory = measure.kind == "launch"
+        if memory:
+            env["BENCH_MEMORY_AT"] = str(self.args.memory_at)
+        try:
+            pid = self.device.launch(bundle_id, env)
+        except subprocess.CalledProcessError as error:
+            print(f"{app} {build}: the launch failed: {error.stderr.strip()[-500:]}", file=sys.stderr, flush=True)
+            return None
+        finally:
+            # A failed launch may still have started the app.
+            self.previous = (app, build)
+        try:
+            values = await_report(
+                self.device,
+                bundle_id,
+                token,
+                memory,
+                self.args.report_timeout,
+                self.args.memory_at if memory else 1,
+            )
+        except ValueError as error:
+            print(f"{app} {build}: {error}, launching again", file=sys.stderr, flush=True)
+            values = None
+        finally:
+            self.device.terminate(bundle_id, pid)
+        time.sleep(self.args.rest)
+        if values is None:
+            return None
+        return {**row, **values}
+
+    def run_launches(self, measure):
+        """A turn of launches of the Pokédex or a mount screen."""
+        name = measure.csv_name
+        before = measure.turn_start()
+        turn, made = measure.turn_runs(), 0
+        while made < turn:
+            row = self.launch_once(measure)
+            if row is None or not row["fully_drawn_ms"]:
+                self.failures += 1
+                print(f"{measure.app} {measure.build}: no report from the app", file=sys.stderr, flush=True)
+                if self.failures >= FAILURES_IN_A_ROW:
+                    raise SystemExit(f"{self.failures} launches in a row didn't report: ending the session")
+                continue
+            self.failures = 0
+            measure.runs += 1
+            made += 1
+            measure.samples.append(float(row["fully_drawn_ms"]))
+            self.write(name, ios_launch.FIELDS, [row])
+            print(
+                f"{measure.app:>20} {measure.build:<18} run {measure.runs:>2}: "
+                f"first frame {row['first_frame_ms'] or '-':>7} ms, fully drawn {row['fully_drawn_ms']:>7} ms, "
+                f"mount {row['mount_ms'] or '-':>7} ms, memory {row['memory_mb'] or '-'} MB, "
+                f"{row['thermal_state']}, battery {row.get('battery_percent') or '-'}%",
+                flush=True,
+            )
+        measure.finish_turn(before, self.args.tolerance)
+
+    def run_scrolls(self, measure):
+        """A turn of scroll runs, each a launch and its swipes (ios_scroll)."""
+        bundle_id = bundle_id_for(measure.app)
+        before = measure.turn_start()
+        turn, made = measure.turn_runs(), 0
+        while made < turn:
+            row = self.base_row(measure.app, measure.runs + 1)
+            row["host_load"] = f"{os.getloadavg()[0]:.1f}"
+            try:
+                swipes, thermal = self.device.scroll(bundle_id, self.args.swipes, measure.app)
+            except Exception as error:  # noqa: BLE001 - one bad run shouldn't end a session
+                self.failures += 1
+                print(f"{measure.app} scroll: {error}", file=sys.stderr, flush=True)
+                if self.failures >= FAILURES_IN_A_ROW:
+                    raise SystemExit(f"{self.failures} runs in a row failed: ending the session")
+                continue
+            finally:
+                self.previous = (measure.app, POKEDEX)
+            self.failures = 0
+            measure.runs += 1
+            made += 1
+            rows = [{**row, "swipe": i, "thermal_state": thermal, **values} for i, values in enumerate(swipes, 1)]
+            measure.samples += [float(s["cpu_ms"]) for s in swipes if s.get("cpu_ms")]
+            self.write("scroll", ios_scroll.FIELDS, rows)
+            fps = sorted(float(s["fps"]) for s in swipes if s.get("fps"))
+            print(
+                f"{measure.app:>20} scroll run {measure.runs:>2}: {len(swipes)} swipes, "
+                f"fps median {fps[len(fps) // 2] if fps else '?'}, {thermal}",
+                flush=True,
+            )
+            time.sleep(self.args.rest)
+        measure.finish_turn(before, self.args.tolerance)
+
+    def turn(self, app, items):
+        for build, measures in by_build(items):
+            installed = self.swap_in(app, build)
+            if installed and measures[0].kind != "scroll":
+                print(f"== {app} {build}: warming up", flush=True)
+                try:
+                    self.device.warm_up(bundle_id_for(app), build)
+                except (RuntimeError, subprocess.CalledProcessError) as error:
+                    # Once more: a UI test run can fail to start, as one in
+                    # each of #1454's scroll sessions did.
+                    print(f"{app} {build}: {error}; warming up again", file=sys.stderr, flush=True)
+                    self.device.warm_up(bundle_id_for(app), build)
+                finally:
+                    self.previous = (app, build)
+            for measure in measures:
+                if measure.kind == "scroll":
+                    self.run_scrolls(measure)
+                else:
+                    self.run_launches(measure)
+
+    def resume(self, plans):
+        """Carries on a session that stopped: the runs already in the session's
+        CSVs count, and a measurement is done if the stop rule would have
+        ended it after its last turn there, or at its maximum."""
+        # The CSVs hold the phone's model, which two phones can share, so
+        # the session's folder keeps the UDID of the phone that started it:
+        # runs on another phone of the same model aren't this session's.
+        recorded = os.path.join(self.folder, DEVICE)
+        if os.path.exists(recorded):
+            with open(recorded) as file:
+                udid = file.read().strip()
+            if udid != self.device.udid:
+                raise SystemExit(
+                    f"{self.folder} is a session on {udid}, not {self.device.udid}: "
+                    "give this session another --date or --out-dir"
+                )
+        for items in plans.values():
+            for measure in items:
+                path = os.path.join(self.folder, f"{measure.csv_name}.csv")
+                if not os.path.exists(path):
+                    continue
+                with open(path, newline="") as file:
+                    rows = [row for row in csv.DictReader(file) if row["app"] == measure.app]
+                # Another phone's runs, or the same phone's on another iOS,
+                # aren't this session's to carry on.
+                other = {(row.get("device"), row.get("os_build")) for row in rows} - {(self.machine, self.os_build)}
+                if other:
+                    found = ", ".join(sorted(f"{d} {o}" for d, o in other))
+                    raise SystemExit(
+                        f"{path} holds runs on {found}, not {self.machine} {self.os_build}: "
+                        "give this session another --date or --out-dir"
+                    )
+                resume_measure(measure, rows, self.args.tolerance)
+                if measure.runs:
+                    print(f"{measure.app} {measure.name}: {measure.runs} runs already", flush=True)
+        # Only once the runs there are found to be this phone's, so a phone
+        # refused above doesn't claim the session from the one that wrote them.
+        if not os.path.exists(recorded):
+            with open(recorded, "w") as file:
+                file.write(self.device.udid + "\n")
+
+    def run(self, plans):
+        """Runs the session's rounds, after resume()."""
+        apps = list(plans)
+        round_number = 0
+        while any(not m.done for items in plans.values() for m in items):
+            round_number += 1
+            print(f"=== round {round_number}", flush=True)
+            for app in ios_launch.run_order(apps, round_number):
+                self.turn(app, plans[app])
+        print(f"=== done after {round_number} rounds", flush=True)
+
+    def finish(self):
+        """Uninstalls the last build, which leaves the runner (and the
+        team's trust) on the phone, and splits the session's CSVs."""
+        self.close()
+        if self.installed:
+            try:
+                self.device.uninstall(bundle_id_for(self.installed[0]))
+            except subprocess.CalledProcessError as error:
+                print(f"uninstalling {self.installed[0]} failed: {error.stderr}", file=sys.stderr, flush=True)
+        split_for_website(self.folder, self.args.out_dir, self.date)
+
+
+EXPORTED = "exported.txt"
+DEVICE = "device.txt"
+
+
+def split_for_website(folder, out_dir, date):
+    """Writes each of the session's CSVs as one CSV per rival, holding the
+    rival's rows and AngularLynx's, under the names the Benchmarks page
+    reads (launch-<date>-<rival>.csv and so on). The session's own CSVs are
+    the record: each per-rival CSV is written from them whole, replacing the
+    one an earlier part of the session wrote (a session run again carries on,
+    see resume()).
+
+    It replaces only the files it wrote itself, which <folder>/exported.txt
+    lists by their full path, so a session folder moved under another
+    --out-dir owns nothing there yet: another session's file under the same name, such as one
+    ios_launch.py wrote that day, may be the only copy of its rows, so it's
+    left alone and named (move it, or the session's folder, and run again).
+    Each file is written beside its name and then moved over it, so an
+    interruption leaves the earlier export whole."""
+    manifest = os.path.join(folder, EXPORTED)
+    owned = set()
+    if os.path.exists(manifest):
+        with open(manifest) as file:
+            owned = {line.strip() for line in file if line.strip()}
+    refused = []
+    for path in sorted(glob.glob(os.path.join(folder, "*.csv"))):
+        name = os.path.splitext(os.path.basename(path))[0]
+        with open(path, newline="") as file:
+            reader = csv.DictReader(file)
+            fields = reader.fieldnames or []
+            rows = list(reader)
+        for rival, rival_rows in by_rival(rows).items():
+            if name.startswith("mount-"):
+                out = os.path.join(out_dir, f"mount-{date}-{name[len('mount-'):]}-{rival}.csv")
+            else:
+                out = os.path.join(out_dir, f"{name}-{date}-{rival}.csv")
+            key = os.path.realpath(out)
+            if os.path.exists(out) and key not in owned:
+                refused.append(out)
+                continue
+            if key not in owned:
+                owned.add(key)
+                with open(manifest, "a") as file:
+                    file.write(key + "\n")
+            partial = out + ".partial"
+            with open(partial, "w", newline="") as file:
+                writer = csv.DictWriter(file, fieldnames=fields)
+                writer.writeheader()
+                writer.writerows(rival_rows)
+            os.replace(partial, out)
+            print(f"wrote {out}", flush=True)
+    if refused:
+        print(
+            "left alone, as this session didn't write them (move them and run the session again to export):\n  "
+            + "\n  ".join(refused),
+            file=sys.stderr,
+            flush=True,
+        )
+
+
+def by_rival(rows):
+    """Each rival's rows with AngularLynx's, in the session's order. Without
+    AngularLynx in the session, each app's rows alone."""
+    apps = list(dict.fromkeys(row["app"] for row in rows))
+    rivals = [app for app in apps if app != OURS]
+    return {rival: [row for row in rows if row["app"] in (rival, OURS)] for rival in rivals}
+
+
+# MARK: - Builds
+
+
+def find_builds(folder, apps):
+    """{app: {build: path to its .app}} from a --builds folder."""
+    builds = {}
+    for app in apps:
+        for path in sorted(glob.glob(os.path.join(folder, app, "*.app"))):
+            builds.setdefault(app, {})[os.path.splitext(os.path.basename(path))[0]] = path
+    return builds
+
+
+def platform(simulator):
+    """The CFBundleSupportedPlatforms a build for the phone or the Simulator has."""
+    return "iPhoneSimulator" if simulator else "iPhoneOS"
+
+
+def info_plist(path):
+    with open(os.path.join(path, "Info.plist"), "rb") as file:
+        return plistlib.load(file)
+
+
+def built_for(path):
+    """The platform the .app at path was built for (iPhoneOS or iPhoneSimulator)."""
+    return (info_plist(path).get("CFBundleSupportedPlatforms") or ["?"])[0]
+
+
+def check_builds(builds, apps, needed, simulator):
+    """Stops before the session if a build it needs is missing, has the
+    wrong bundle ID or was built for the other platform, rather than
+    partway through."""
+    missing = []
+    for app in apps:
+        for build in needed:
+            path = builds.get(app, {}).get(build)
+            if not path:
+                missing.append(f"{app}/{build}.app")
+                continue
+            bundle_id = info_plist(path).get("CFBundleIdentifier")
+            if bundle_id != bundle_id_for(app):
+                missing.append(f"{app}/{build}.app is {bundle_id}, not {bundle_id_for(app)}")
+            if built_for(path) != platform(simulator):
+                missing.append(f"{app}/{build}.app is built for {built_for(path)}, not {platform(simulator)}")
+    if missing:
+        raise SystemExit("builds missing from --builds (run `ios_session.py build`):\n  " + "\n  ".join(missing))
+
+
+def build(args):
+    """Builds each app's Pokédex and mount screens into --builds, one .app per
+    build: build_ios_app.sh writes each app's builds to one place, so each is
+    copied out before the next."""
+    screens = parse_screens(args.screens, args.simulator)
+    names = [POKEDEX] + [screen_build(kind, count) for kind, count in screens]
+    for app in args.apps:
+        for name in names:
+            out = os.path.join(args.builds, app, f"{name}.app")
+            if os.path.exists(out) and not args.force:
+                # A folder of the phone's builds isn't one of the Simulator's:
+                # stop rather than keep them, or replace an hour of builds.
+                if built_for(out) != platform(args.simulator):
+                    raise SystemExit(
+                        f"{out} is built for {built_for(out)}: use another --builds folder for "
+                        f"{platform(args.simulator)}, or --force to replace it"
+                    )
+                print(f"{app} {name}: already built", flush=True)
+                continue
+            print(f"{app} {name}: building", flush=True)
+            command = ["sh", os.path.join(HERE, "build_ios_app.sh")]
+            if args.simulator:
+                command.append("--simulator")
+            built = subprocess.run(
+                [*command, app, bundle_id_for(app), build_screen(name)],
+                check=True,
+                stdout=subprocess.PIPE,
+                text=True,
+            ).stdout.strip().splitlines()[-1]
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            shutil.rmtree(out, ignore_errors=True)
+            subprocess.run(["ditto", built, out], check=True)
+
+
+def parse_screens(text, simulator):
+    """--screens: kind:count,..., none for no mount screens, or the default."""
+    if text == "none":
+        return []
+    if text:
+        return [(s.split(":")[0], int(s.split(":")[1])) for s in text.split(",")]
+    return ios_mount.SIMULATOR_SCREENS if simulator else ios_mount.SCREENS
+
+
+def positive(text):
+    """A count over zero: a turn of no runs would never reach a minimum, and
+    the session would start round after round."""
+    value = int(text)
+    if value <= 0:
+        raise argparse.ArgumentTypeError(f"{text}: has to be over 0")
+    return value
+
+
+def parse_runs(text):
+    """--*-runs' MIN:MAX."""
+    low, high = (int(part) for part in text.split(":"))
+    if not 0 < low <= high:
+        raise argparse.ArgumentTypeError(f"{text}: MIN:MAX, with 0 < MIN <= MAX")
+    return low, high
+
+
+# MARK: - The cross-check
+
+
+class Recording:
+    """One Instruments recording of every process on the device, Points of
+    Interest and dyld Activity, from start() until stop(): the launches the
+    harness makes meanwhile are its own, not xctrace's."""
+
+    def __init__(self, udid, trace, limit):
+        self.command = [
+            "xcrun", "xctrace", "record",
+            "--instrument", "Points of Interest",
+            "--instrument", "dyld Activity",
+            "--device", udid,
+            "--all-processes",
+            "--time-limit", f"{limit}s",
+            "--output", trace,
+            "--no-prompt",
+        ]
+        self.trace = trace
+        self.process = None
+        self.output = []
+
+    def start(self):
+        # In a session of its own, as ios_launch.record_simulator's, so a
+        # Ctrl-C at the terminal doesn't reach it before stop() does.
+        self.process = subprocess.Popen(
+            self.command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True
+        )
+        started = threading.Event()
+
+        def read():
+            for line in self.process.stdout:
+                self.output.append(line)
+                if "Ctrl-C to stop" in line:
+                    started.set()
+            started.set()
+
+        threading.Thread(target=read, daemon=True).start()
+        try:
+            ready = started.wait(ios_launch.RECORDING_START_TIMEOUT) and self.process.poll() is None
+        except BaseException:
+            # Ctrl-C while it starts: xctrace, in its own session, wouldn't
+            # see it, and would record until --time-limit.
+            self.kill()
+            raise
+        if not ready:
+            self.kill()
+            raise SystemExit(f"xctrace didn't start recording: {''.join(self.output)[-800:]}")
+
+    def stop(self):
+        """Ends the recording as Ctrl-C does, and waits for xctrace to save it."""
+        self.process.send_signal(signal.SIGINT)
+        try:
+            self.process.wait(timeout=600)
+        except subprocess.TimeoutExpired:
+            self.kill()
+            raise SystemExit("xctrace hadn't saved the recording 10 minutes after it was stopped")
+        if not os.path.exists(self.trace):
+            raise SystemExit(f"xctrace saved no trace: {''.join(self.output)[-800:]}")
+
+    def kill(self):
+        if self.process and self.process.poll() is None:
+            os.killpg(self.process.pid, signal.SIGKILL)
+            self.process.wait()
+
+
+def traced_launch(dyld, events, pid):
+    """A launch's fully drawn and mount_ms as the trace has them, from dyld's
+    start of the process: ios_launch.measure_light's reading, for one pid of
+    an all-processes recording. None without the process's launch."""
+    launches = [r for r in dyld if r["type"][1] == "Launch Executable" and ios_launch.of_pid(r["process"], pid)]
+    if not launches:
+        return None
+    start = min(int(r["start"][0]) for r in launches)
+    fully_drawn, mount_start = ios_launch.marks(events, pid, start)
+    return {
+        "fully_drawn_ms": f"{fully_drawn / 1e6:.1f}" if fully_drawn is not None else "",
+        "mount_ms": ios_launch.mount_ms(fully_drawn, mount_start),
+    }
+
+
+def differences(pairs, columns):
+    """The app's value minus the trace's, per app and column, over the
+    launches both have."""
+    found = {}
+    for app, own, traced in pairs:
+        for column in columns:
+            if own.get(column) and traced.get(column):
+                found.setdefault((app, column), []).append(float(own[column]) - float(traced[column]))
+    return found
+
+
+def cross_check(args, device, builds):
+    """Checks the apps' own timing against Instruments: one recording of every
+    process while the harness launches each app's Pokédex (and, with
+    --screens, its mount screens) as a session does, then each launch's fully
+    drawn and mount_ms from the app beside the same launch's from the trace.
+
+    The trace times a launch from dyld's start of the process, the app from
+    the kernel's, which comes a little before it, so the app's numbers should
+    be the larger by the same few milliseconds in every app.
+
+    It doesn't let xctrace launch the apps (ios_launch.py's way): xctrace
+    starts a process suspended while it attaches, so the kernel's start time
+    comes hundreds of milliseconds before dyld's (600 to 800 ms on the
+    Simulator). --app-launch does it that way all the same, to compare the
+    first frame, which only the App Launch template records: it prints how
+    long each launch took from its first frame to fully drawn, in the app
+    and in the trace, which the start doesn't move."""
+    screens = parse_screens(args.screens, args.simulator) if args.screens else []
+    needed = [POKEDEX] + [screen_build(kind, count) for kind, count in screens]
+    check_builds(builds, args.apps, needed, args.simulator)
+    if not device.simulator:
+        device.prepare_runner()
+    work = tempfile.mkdtemp(prefix="ios-cross-check-")
+    out = writer = None
+    fields = ["app", "build", "run", "pid", "source", "first_frame_ms", "fully_drawn_ms", "mount_ms", "drawn_after_first_frame_ms"]
+    if args.out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+        new_file = not os.path.exists(args.out) or os.path.getsize(args.out) == 0
+        out = open(args.out, "a", newline="")
+        writer = csv.DictWriter(out, fieldnames=fields)
+        if new_file:
+            writer.writeheader()
+    recording = None
+    installed = None
+    launches = []  # (app, build, run, pid, own values, traced values or None)
+    try:
+        if not args.app_launch:
+            print("recording every process", flush=True)
+            recording = Recording(args.device, os.path.join(work, "session.trace"), args.time_limit)
+            recording.start()
+        for app in args.apps:
+            bundle_id = bundle_id_for(app)
+            for build in needed:
+                if installed:
+                    device.uninstall(installed)
+                device.install(builds[app][build])
+                installed = bundle_id
+                device.warm_up(bundle_id, build)
+                memory = build == POKEDEX
+                for run in range(1, args.runs + 1):
+                    token = uuid.uuid4().hex
+                    env = {"BENCH_TIMING": token}
+                    if args.app_launch:
+                        trace = os.path.join(work, f"{app}-{build}-{run}.trace")
+                        ios_launch.record(args.device, bundle_id, trace, args.seconds, [], env=env)
+                        traced = ios_launch.measure(trace)
+                        shutil.rmtree(trace, ignore_errors=True)
+                        own = report_values(device.read_report(bundle_id, 30), token, False, partial=True) or {}
+                        launches.append((app, build, run, "", own, traced))
+                    else:
+                        if memory:
+                            env["BENCH_MEMORY_AT"] = str(args.memory_at)
+                        pid = device.launch(bundle_id, env)
+                        try:
+                            own = await_report(device, bundle_id, token, memory, 20, args.memory_at if memory else 1)
+                        finally:
+                            device.terminate(bundle_id, pid)
+                        launches.append((app, build, run, pid, own or {}, None))
+                    print(f"{app:>20} {build:<18} run {run:>2}: {launches[-1][4].get('fully_drawn_ms') or '-'} ms in the app", flush=True)
+                    time.sleep(args.rest)
+    finally:
+        # The recording ends whatever happened, a failed uninstall included,
+        # so xctrace doesn't record on until --time-limit.
+        try:
+            if installed:
+                device.uninstall(installed)
+        except subprocess.SubprocessError as error:
+            print(f"uninstalling {installed} failed: {error}", file=sys.stderr, flush=True)
+        finally:
+            if recording and recording.process and recording.process.poll() is None:
+                print("saving the recording", flush=True)
+                recording.stop()
+    if recording:
+        data = tables(recording.trace, "dyld-activity-interval", "PointsOfInterestEvents")
+        launches = [
+            (app, build, run, pid, own, traced_launch(data["dyld-activity-interval"], data["PointsOfInterestEvents"], str(pid)) or {})
+            for app, build, run, pid, own, _ in launches
+        ]
+    shutil.rmtree(work, ignore_errors=True)
+
+    gap = lambda values: (
+        f"{float(values['fully_drawn_ms']) - float(values['first_frame_ms']):.1f}"
+        if values.get("fully_drawn_ms") and values.get("first_frame_ms")
+        else ""
+    )
+    for app, build, run, pid, own, traced in launches:
+        own = {**own, "drawn_after_first_frame_ms": gap(own)}
+        traced = {**traced, "drawn_after_first_frame_ms": gap(traced)}
+        line = f"{app:>20} {build:<18} run {run:>2}: fully drawn {own.get('fully_drawn_ms') or '-'} in the app, {traced.get('fully_drawn_ms') or '-'} in the trace"
+        if build != POKEDEX:
+            line += f"; mount {own.get('mount_ms') or '-'} / {traced.get('mount_ms') or '-'}"
+        if args.app_launch:
+            line += f"; first frame to fully drawn {own['drawn_after_first_frame_ms'] or '-'} / {traced['drawn_after_first_frame_ms'] or '-'}"
+        print(line, flush=True)
+        if writer:
+            for source, values in (("app", own), ("instruments", traced)):
+                writer.writerow({"app": app, "build": build, "run": run, "pid": pid, "source": source, **{f: values.get(f, "") for f in fields[5:]}})
+    if out:
+        out.close()
+    columns = ["drawn_after_first_frame_ms"] if args.app_launch else ["fully_drawn_ms", "mount_ms"]
+    pairs = [
+        (f"{app} {build}", {**own, "drawn_after_first_frame_ms": gap(own)}, {**traced, "drawn_after_first_frame_ms": gap(traced)})
+        for app, build, _, _, own, traced in launches
+    ]
+    print("median difference, the app's own minus the trace's:", flush=True)
+    for (label, column), values in differences(pairs, columns).items():
+        print(f"{label:>40} {column}: {statistics.median(values):+.1f} ms over {len(values)} launches", flush=True)
+
+
+# MARK: - Main
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def apps_list(text):
+        apps = [app for app in text.split(",") if app]
+        unknown = [app for app in apps if app not in APPS]
+        if unknown:
+            raise argparse.ArgumentTypeError(f"unknown apps: {', '.join(unknown)} (one of {', '.join(APPS)})")
+        return apps
+
+    def common(command):
+        command.add_argument("--builds", required=True, help="the folder of builds (ios_session.py build)")
+        command.add_argument("--apps", type=apps_list, default=APPS, help="comma-separated (default: all eight)")
+        command.add_argument("--simulator", action="store_true", help="a booted iOS Simulator, with its builds")
+
+    building = commands.add_parser("build", help="build every app's Pokédex and mount screens into --builds")
+    common(building)
+    building.add_argument("--screens", help="kind:count,..., or none (default: as ios_mount.py)")
+    building.add_argument("--force", action="store_true", help="build again what's already in --builds")
+
+    running = commands.add_parser("run", help="the session")
+    common(running)
+    running.add_argument("--device", required=True, help="the iPhone's UDID, or with --simulator a booted Simulator's")
+    running.add_argument("--screens", help="kind:count,..., or none (default: as ios_mount.py)")
+    running.add_argument(
+        "--measures",
+        default=None,
+        help="comma-separated: launch, mount, scroll (default: all three, or launch,mount with --simulator)",
+    )
+    running.add_argument("--launch-runs", type=parse_runs, default=(10, 20), help="Pokédex launches per app, MIN:MAX")
+    running.add_argument("--mount-runs", type=parse_runs, default=(5, 10), help="launches per mount screen, MIN:MAX")
+    running.add_argument("--scroll-runs", type=parse_runs, default=(4, 10), help="scroll runs per app, MIN:MAX")
+    running.add_argument("--launch-turn", type=positive, default=5, help="Pokédex launches per turn")
+    running.add_argument("--mount-turn", type=positive, default=5, help="launches per mount screen per turn")
+    running.add_argument("--scroll-turn", type=positive, default=2, help="scroll runs per turn")
+    running.add_argument(
+        "--tolerance",
+        type=float,
+        default=0.02,
+        help="stop a measurement once its median moves by at most this fraction with a turn's runs (default 0.02)",
+    )
+    running.add_argument("--swipes", type=int, default=10, help="swipes measured per scroll run")
+    running.add_argument("--memory-at", type=float, default=7, help="seconds from the process's start to read memory")
+    running.add_argument("--report-timeout", type=float, default=20, help="seconds to wait for a launch's report")
+    running.add_argument("--rest", type=float, default=2, help="seconds between launches")
+    running.add_argument("--team", default=os.environ.get("TEAM_ID", "F64LTK85F6"), help="the runner's signing team")
+    running.add_argument("--out-dir", help="where the CSVs go (default ../results/ios, or ios-simulator)")
+    running.add_argument(
+        "--date",
+        default=datetime.date.today().isoformat(),
+        help="the CSVs' date, and the session-<date> folder a session carries on from (default: today)",
+    )
+
+    checking = commands.add_parser("cross-check", help="the app's timing beside Instruments', launch by launch")
+    common(checking)
+    checking.add_argument("--device", required=True)
+    checking.add_argument("--runs", type=positive, default=5, help="launches per app and build")
+    checking.add_argument("--screens", help="kind:count,... of mount screens to check too (default: only the Pokédex)")
+    checking.add_argument("--memory-at", type=float, default=7, help="as for run")
+    checking.add_argument("--rest", type=float, default=3, help="seconds between launches")
+    checking.add_argument("--time-limit", type=int, default=3600, help="the recording's limit in seconds, in case it isn't stopped")
+    checking.add_argument(
+        "--app-launch",
+        action="store_true",
+        help="let xctrace launch each app with the App Launch template instead, to compare first frame to fully drawn",
+    )
+    checking.add_argument("--seconds", type=int, default=10, help="with --app-launch, how long each recording lasts")
+    checking.add_argument("--team", default=os.environ.get("TEAM_ID", "F64LTK85F6"), help="the runner's signing team")
+    checking.add_argument("--out", help="a CSV to append both sources' values to")
+
+    args = parser.parse_args()
+    if args.command == "build":
+        build(args)
+        return
+    device = Simulator(args.device) if args.simulator else Phone(args.device, args.team)
+    builds = find_builds(args.builds, args.apps)
+    if args.command == "cross-check":
+        if args.app_launch and args.simulator:
+            parser.error("--app-launch needs a phone: on the Simulator, the App Launch template records no phases")
+        cross_check(args, device, builds)
+        return
+
+    measures = (args.measures or ("launch,mount" if args.simulator else "launch,mount,scroll")).split(",")
+    unknown = set(measures) - {"launch", "mount", "scroll"}
+    if unknown:
+        parser.error(f"unknown measures: {', '.join(sorted(unknown))}")
+    if not args.out_dir:
+        args.out_dir = os.path.join(HERE, "..", "results", "ios-simulator" if args.simulator else "ios")
+    screens = parse_screens(args.screens, args.simulator)
+    plans = plan(
+        args.apps,
+        screens,
+        measures,
+        {"launch": args.launch_runs, "mount": args.mount_runs, "scroll": args.scroll_runs},
+        {"launch": args.launch_turn, "mount": args.mount_turn, "scroll": args.scroll_turn},
+    )
+    needed = sorted({m.build for items in plans.values() for m in items})
+    check_builds(builds, args.apps, needed, args.simulator)
+    session = Session(args, device, builds)
+    # Before anything changes the phone or the exports: a session that
+    # isn't this phone's to carry on stops here, with both as they were.
+    session.resume(plans)
+    started = time.monotonic()
+    try:
+        if "scroll" in measures or not args.simulator:
+            # On the phone the runner keeps the team trusted while no
+            # benchmark app is installed (#867), and allows the local
+            # network prompt after each install of a build that needs it
+            # (every launch is Pokédex's), so a phone session needs it
+            # whatever it measures.
+            device.prepare_runner()
+        # Room for the first build: none of the benchmark apps is on the
+        # phone until its turn (the runner keeps the team trusted).
+        for bundle_id in {bundle_id_for(app) for app in args.apps}:
+            try:
+                device.uninstall(bundle_id)
+            except subprocess.CalledProcessError:
+                pass
+        session.run(plans)
+    finally:
+        session.finish()
+        print(f"the session took {(time.monotonic() - started) / 60:.0f} minutes", flush=True)
+
+
+if __name__ == "__main__":
+    main()

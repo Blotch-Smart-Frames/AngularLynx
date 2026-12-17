@@ -302,7 +302,13 @@ def measure_light(trace, memory=None):
     }
 
 
-def record(udid, bundle_id, trace, seconds, extra_instruments, light=False):
+def env_args(env):
+    """xctrace's --env options for the launched app's environment (such as
+    ios_session.py's BENCH_TIMING, for its cross-check)."""
+    return [arg for key, value in (env or {}).items() for arg in ("--env", f"{key}={value}")]
+
+
+def record(udid, bundle_id, trace, seconds, extra_instruments, light=False, env=None):
     command = ["xcrun", "xctrace", "record"]
     if light:
         # About 15 s a launch instead of 60: no CPU sampling, no launch phases.
@@ -325,6 +331,7 @@ def record(udid, bundle_id, trace, seconds, extra_instruments, light=False):
         "--time-limit", f"{seconds}s",
         "--output", trace,
         "--no-prompt",
+        *env_args(env),
         "--launch", "--", bundle_id,
     ]
     subprocess.run(command, check=True, capture_output=True, text=True)
@@ -363,7 +370,7 @@ RECORDING_START_TIMEOUT = 120
 FAILURES_IN_A_ROW = 3
 
 
-def record_simulator(udid, bundle_id, trace, seconds, memory_after, thermal=True):
+def record_simulator(udid, bundle_id, trace, seconds, memory_after, thermal=True, env=None):
     """Records a launch on the Simulator, and returns the app's (pid, bytes)
     from footprint memory_after seconds into the recording, or None.
 
@@ -390,6 +397,7 @@ def record_simulator(udid, bundle_id, trace, seconds, memory_after, thermal=True
         "--time-limit", f"{seconds}s",
         "--output", trace,
         "--no-prompt",
+        *env_args(env),
         "--launch", "--", bundle_id,
     ]
     # In a session of its own, so a stuck recording's kill takes the

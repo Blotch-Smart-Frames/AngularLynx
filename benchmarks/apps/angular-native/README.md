@@ -61,6 +61,8 @@ the rest. The ones that matter:
   `MountEnd` and `TTFD` after the commit that creates all `count` elements, plus a frame. On
   Android the mount marks are `LaunchPerf` log lines; TTFD is `reportFullyDrawn()`.
 
+The benchmark's probe (`harness/probe/BenchProbe.m`) is compiled in through a link in `modules/app-startup-module/ios` (run `expo prebuild` again after pulling it, so CocoaPods picks it up), and the startup module posts a `BenchMark` notification named for each `TTFD` and `MountStart` as it emits it, so `harness/ios_session.py` can time the launch from inside the app (`benchmarks/SPEC.md`, "Timing"). Both do nothing unless the app is launched with `BENCH_PROBE=1` or `BENCH_TIMING`.
+
 ## Configuration
 
 All at build time:

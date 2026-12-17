@@ -55,6 +55,8 @@ the rest. The ones that matter:
 - **Mount screen** (`src/app/pages/mount.ts`): `MountStart` from its constructor, then `MountEnd`
   and `TTFD` a frame after the pass that creates all `count` views.
 
+The benchmark's probe (`harness/probe/BenchProbe.m`) is compiled in `harness/build_ios_app.sh` copying it into `App_Resources/iOS/src` (git-ignored) before `ns prepare`, and `AppStartup.swift` posts a `BenchMark` notification named for each `TTFD` and `MountStart` as it emits it, so `harness/ios_session.py` can time the launch from inside the app (`benchmarks/SPEC.md`, "Timing"). Both do nothing unless the app is launched with `BENCH_PROBE=1` or `BENCH_TIMING`.
+
 ## Configuration
 
 All at build time:

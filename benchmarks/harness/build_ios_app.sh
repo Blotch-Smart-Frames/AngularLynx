@@ -20,9 +20,12 @@
 # pod's resource bundle. The flutter app needs Flutter (`flutter` on the PATH).
 #
 # Every app is built with the probe (probe/BenchProbe.m), which does nothing
-# unless the app is launched with BENCH_PROBE=1: the Lynx apps' generated
-# projects compile every file in App/, so it's copied there before
-# xcodebuild; the React Native apps' startup module links to it.
+# unless the app is launched with BENCH_PROBE=1 (the tap benchmarks) or
+# BENCH_TIMING=<token> (ios_session.py's in-app timing): the Lynx apps'
+# generated projects compile every file in App/, so it's copied there before
+# xcodebuild, as it is into NativeScript's App_Resources/iOS/src before
+# `ns prepare`; the Expo apps' startup module, the Ionic app's App folder
+# and the Flutter app's Runner folder link to it.
 set -eu
 simulator=
 if [ "${1:-}" = --simulator ]; then
@@ -168,6 +171,9 @@ case "$app" in
       GEM_PATH="$(ls -d "$(brew --prefix)"/Cellar/cocoapods/*/libexec | tail -1)"
       export GEM_PATH
     fi
+    # NativeScript adds the native sources in App_Resources/iOS/src to the
+    # project it prepares, so the probe goes there first (git-ignored).
+    cp "$probe" App_Resources/iOS/src/BenchProbe.m
     BENCH_SCREEN="$screen" FIXTURE_ORIGIN="$origin" BUNDLE_ID="$bundle_id" \
       npx ns prepare ios --release >"$log" 2>&1
     if [ -n "$simulator" ]; then

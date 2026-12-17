@@ -1,0 +1,383 @@
+"""Tests for ios_session.py's stop rule, its turns and how it reads the apps'
+reports (python3 -m unittest discover -s benchmarks/harness -p '*_test.py')."""
+
+import csv
+import os
+import plistlib
+import signal
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ios_session  # noqa: E402
+
+MS = 1_000_000
+
+
+def report(token="t", **values):
+    """A probe report, its times in ns from a start at 1 s."""
+    return {"token": token, "pid": 42, "start_ns": 1_000 * MS, "prewarmed": False, "thermal_state": "Nominal", **values}
+
+
+class StableTest(unittest.TestCase):
+    def test_runs_on_below_the_minimum(self):
+        self.assertFalse(ios_session.stable([200] * 5, 0, 5, 10, 20, 0.02))
+
+    def test_stops_at_the_maximum_however_the_median_moves(self):
+        self.assertTrue(ios_session.stable([100] * 10 + [300] * 10, 10, 20, 10, 20, 0.02))
+
+    def test_stops_once_a_turn_moves_the_median_by_little(self):
+        samples = [200, 202, 198, 201, 199, 200, 203, 197, 201, 199]
+        self.assertTrue(ios_session.stable(samples, 5, 10, 10, 20, 0.02))
+
+    def test_runs_on_while_a_turn_moves_the_median(self):
+        samples = [200, 201, 199, 200, 202, 240, 245, 238, 241, 250]
+        self.assertFalse(ios_session.stable(samples, 5, 10, 10, 20, 0.02))
+
+    def test_a_turn_that_measured_nothing_is_never_stable(self):
+        self.assertFalse(ios_session.stable([200] * 10, 10, 10, 10, 20, 0.02))
+
+
+class PlanTest(unittest.TestCase):
+    def plans(self, measures=("launch", "mount", "scroll")):
+        return ios_session.plan(
+            ["angular-lynx", "react-native"],
+            [("view", 1500), ("image", 5000)],
+            measures,
+            {"launch": (10, 20), "mount": (5, 10), "scroll": (4, 10)},
+            {"launch": 5, "mount": 5, "scroll": 2},
+        )
+
+    def test_one_install_for_the_pokedex_scrolling_first(self):
+        groups = ios_session.by_build(self.plans()["react-native"])
+        self.assertEqual([build for build, _ in groups], ["pokedex", "mount-view-1500", "mount-image-5000"])
+        self.assertEqual([m.kind for m in groups[0][1]], ["scroll", "launch"])
+
+    def test_a_finished_measurement_needs_no_install(self):
+        items = self.plans()["react-native"]
+        for measure in items:
+            if measure.build == "pokedex":
+                measure.done = True
+        self.assertEqual([build for build, _ in ios_session.by_build(items)], ["mount-view-1500", "mount-image-5000"])
+
+    def test_a_turn_never_goes_past_the_maximum(self):
+        measure = self.plans(("launch",))["angular-lynx"][0]
+        measure.runs = 18
+        self.assertEqual(measure.turn_runs(), 2)
+
+    def test_csv_names(self):
+        names = [m.csv_name for m in self.plans()["angular-lynx"]]
+        self.assertEqual(names, ["scroll", "launch", "mount-view-1500", "mount-image-5000"])
+
+    def test_the_builds_that_ask_for_local_network_access(self):
+        self.assertTrue(ios_session.needs_network("pokedex"))
+        self.assertTrue(ios_session.needs_network("mount-image-1500"))
+        self.assertFalse(ios_session.needs_network("mount-view-5000"))
+
+    def test_a_builds_screen(self):
+        self.assertEqual(ios_session.build_screen("pokedex"), "")
+        self.assertEqual(ios_session.build_screen("mount-text-5000"), "mount?kind=text&count=5000")
+
+
+class ReportTest(unittest.TestCase):
+    def test_waits_for_the_first_frame_unless_partial(self):
+        drawn = report(fully_drawn_ns=1_190 * MS)
+        self.assertIsNone(ios_session.report_values(drawn, "t", False))
+        self.assertEqual(ios_session.report_values(drawn, "t", False, partial=True)["first_frame_ms"], "")
+
+    def test_times_from_the_process_start(self):
+        values = ios_session.report_values(
+            report(first_frame_ns=1_120 * MS, fully_drawn_ns=1_190_500_000, mount_start_ns=1_100 * MS),
+            "t",
+            False,
+        )
+        self.assertEqual(values["first_frame_ms"], "120.0")
+        self.assertEqual(values["fully_drawn_ms"], "190.5")
+        self.assertEqual(values["mount_ms"], "90.5")
+        self.assertEqual(values["memory_mb"], "")
+        self.assertEqual(values["thermal_state"], "Nominal")
+
+    def test_a_report_from_another_launch_is_ignored(self):
+        self.assertIsNone(ios_session.report_values(report("old", fully_drawn_ns=1_190 * MS), "t", False))
+
+    def test_waits_for_fully_drawn(self):
+        self.assertIsNone(ios_session.report_values(report(first_frame_ns=1_120 * MS), "t", False))
+
+    def test_waits_for_the_memory_when_asked(self):
+        drawn = report(first_frame_ns=1_120 * MS, fully_drawn_ns=1_190 * MS)
+        self.assertIsNone(ios_session.report_values(drawn, "t", True))
+        values = ios_session.report_values(
+            {**drawn, "memory_bytes": 52_428_800, "peak_memory_bytes": 62_914_560}, "t", True
+        )
+        self.assertEqual((values["memory_mb"], values["peak_memory_mb"]), ("50.0", "60.0"))
+
+    def test_a_prewarmed_process_is_refused(self):
+        with self.assertRaises(ValueError):
+            ios_session.report_values({**report(fully_drawn_ns=1_190 * MS), "prewarmed": True}, "t", False)
+
+    def test_finds_the_pid_in_devicectl_output(self):
+        output = {"info": {"outcome": "success"}, "result": {"process": {"processIdentifier": 4242}}}
+        self.assertEqual(ios_session.find_pid(output), 4242)
+
+
+def dyld(start_ns, pid="42", kind="Launch Executable"):
+    """A dyld-activity-interval row as xctrace_tables.tables() hands it back."""
+    return {"type": (kind, kind, None), "start": (str(start_ns), None, None), "process": (None, f"App ({pid})", None)}
+
+
+def event(time_ns, name, message=None, pid="42"):
+    row = {"time": (str(time_ns), None, None), "process": (None, f"App ({pid})", None), "name": (name, name, None)}
+    if message is not None:
+        row["message"] = (message, message, None)
+    return row
+
+
+class TracedLaunchTest(unittest.TestCase):
+    def test_times_each_pid_from_its_own_dyld_start(self):
+        rows = [dyld(1_000 * MS, "42"), dyld(9_000 * MS, "43")]
+        events = [
+            event(1_100 * MS, "Mark", "MountStart", "42"),
+            event(1_190 * MS, "Fully Drawn", pid="42"),
+            event(9_205 * MS, "TTFD", pid="43"),
+        ]
+        self.assertEqual(ios_session.traced_launch(rows, events, "42"), {"fully_drawn_ms": "190.0", "mount_ms": "90.0"})
+        self.assertEqual(ios_session.traced_launch(rows, events, "43"), {"fully_drawn_ms": "205.0", "mount_ms": ""})
+
+    def test_a_pid_whose_launch_the_trace_missed(self):
+        self.assertIsNone(ios_session.traced_launch([dyld(1_000 * MS, "42")], [], "7"))
+
+    def test_differences_per_app_and_column(self):
+        pairs = [
+            ("flutter", {"fully_drawn_ms": "201.0", "mount_ms": ""}, {"fully_drawn_ms": "200.0", "mount_ms": "90"}),
+            ("flutter", {"fully_drawn_ms": "203.0"}, {"fully_drawn_ms": "201.0"}),
+        ]
+        self.assertEqual(
+            ios_session.differences(pairs, ["fully_drawn_ms", "mount_ms"]), {("flutter", "fully_drawn_ms"): [1.0, 2.0]}
+        )
+
+
+class ResumeTest(unittest.TestCase):
+    def launches(self, *values):
+        return [{"app": "flutter", "fully_drawn_ms": str(v)} for v in values]
+
+    def test_a_measurement_still_moving_carries_on(self):
+        measure = ios_session.Measure("flutter", "launch", "pokedex", 10, 20, 5)
+        ios_session.resume_measure(measure, self.launches(*[100] * 5, *[200] * 5), 0.02)
+        self.assertEqual(measure.runs, 10)
+        self.assertFalse(measure.done)
+
+    def test_a_steady_measurement_is_done(self):
+        measure = ios_session.Measure("flutter", "launch", "pokedex", 10, 20, 5)
+        ios_session.resume_measure(measure, self.launches(*[100] * 10), 0.02)
+        self.assertTrue(measure.done)
+
+    def test_one_at_its_maximum_is_done(self):
+        measure = ios_session.Measure("flutter", "launch", "pokedex", 2, 4, 2)
+        ios_session.resume_measure(measure, self.launches(100, 300, 500, 900), 0.02)
+        self.assertTrue(measure.done)
+
+    def test_a_turn_cut_short_is_finished_and_judged_whole(self):
+        measure = ios_session.Measure("flutter", "launch", "pokedex", 10, 20, 5)
+        # Two turns, the median moving from 100 to 150, and one run of a third.
+        ios_session.resume_measure(measure, self.launches(100, 100, 100, 200, 200, 200, 100, 100, 200, 200, 150), 0.02)
+        self.assertEqual((measure.runs, measure.done), (11, False))
+        self.assertEqual(measure.turn_runs(), 4)
+        self.assertEqual(measure.turn_start(), 10)
+        # The four runs that finish the third turn: with its first, they
+        # leave the median at 150, so it's done.
+        measure.samples += [150, 150, 150, 150]
+        measure.runs += 4
+        measure.finish_turn(measure.turn_start(), 0.02)
+        self.assertTrue(measure.done)
+        self.assertEqual(measure.turn_runs(), 5)
+
+    def test_scrolling_counts_its_last_turn_by_run(self):
+        measure = ios_session.Measure("flutter", "scroll", "pokedex", 2, 10, 1)
+        rows = [{"app": "flutter", "run": run, "cpu_ms": cpu} for run, cpu in (("1", "10"), ("1", "10"), ("2", "30"), ("2", "30"))]
+        ios_session.resume_measure(measure, rows, 0.02)
+        self.assertEqual((measure.runs, measure.done), (2, False))
+        ios_session.resume_measure(measure, rows[:2] + [{**row, "cpu_ms": "10"} for row in rows[2:]], 0.02)
+        self.assertTrue(measure.done)
+
+
+class RecordingTest(unittest.TestCase):
+    def test_ctrl_c_while_it_starts_ends_the_recorder(self):
+        recording = ios_session.Recording("UDID", "unused.trace", 60)
+        recording.command = ["sleep", "30"]
+        # A real Ctrl-C, while start() waits for a "Ctrl-C to stop" that
+        # sleep never prints.
+        ios_session.threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGINT)).start()
+        with self.assertRaises(KeyboardInterrupt):
+            recording.start()
+        self.assertIsNotNone(recording.process.poll())
+        recording.process.stdout.close()
+
+
+class PositiveTest(unittest.TestCase):
+    def test_a_turn_of_no_runs_is_refused(self):
+        self.assertEqual(ios_session.positive("5"), 5)
+        for text in ("0", "-1"):
+            with self.assertRaises(ios_session.argparse.ArgumentTypeError):
+                ios_session.positive(text)
+
+
+class ReadReportTest(unittest.TestCase):
+    def test_a_copy_past_its_time_is_no_report_yet(self):
+        with tempfile.TemporaryDirectory() as work:
+            phone = ios_session.Phone.__new__(ios_session.Phone)
+            phone.work, phone.udid = work, "UDID"
+            with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("devicectl", 3)) as run:
+                self.assertIsNone(phone.read_report("com.angularlynx.bench.rival", 3))
+            self.assertEqual(run.call_args.kwargs["timeout"], 3)
+
+    def test_each_read_gets_whats_left_of_the_timeout(self):
+        timeouts = []
+
+        class Device:
+            def read_report(self, bundle_id, timeout):
+                timeouts.append(timeout)
+                return None
+
+        with mock.patch.object(ios_session.time, "sleep"):
+            self.assertIsNone(ios_session.await_report(Device(), "id", "token", False, 0, 0))
+        self.assertEqual(timeouts, [1.0])
+
+
+class ResumeDeviceTest(unittest.TestCase):
+    def test_another_phones_runs_are_not_carried_on(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "launch.csv"), "w") as file:
+                file.write("app,device,os_build,fully_drawn_ms\nflutter,\"iPhone15,4\",26.2 (23C55),200\n")
+            session = ios_session.Session.__new__(ios_session.Session)
+            session.folder, session.machine, session.os_build = folder, "iPhone17,1", "26.2 (23C55)"
+            session.device = mock.Mock(udid="00008120-000A")
+            session.args = mock.Mock(tolerance=0.02)
+            measure = ios_session.Measure("flutter", "launch", "pokedex", 10, 20, 5)
+            with self.assertRaisesRegex(SystemExit, "another --date"):
+                session.resume({"flutter": [measure]})
+            # The refused phone didn't claim the session: the one that wrote
+            # the runs still carries it on.
+            session.machine, session.device = "iPhone15,4", mock.Mock(udid="00008120-000B")
+            session.resume({"flutter": [ios_session.Measure("flutter", "launch", "pokedex", 10, 20, 5)]})
+
+    def test_another_phone_of_the_same_model_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "launch.csv"), "w") as file:
+                file.write("app,device,os_build,run,fully_drawn_ms\nflutter,\"iPhone15,4\",26.2 (23C55),1,200\n")
+            session = ios_session.Session.__new__(ios_session.Session)
+            session.folder, session.machine, session.os_build = folder, "iPhone15,4", "26.2 (23C55)"
+            session.device = mock.Mock(udid="00008120-000A")
+            session.args = mock.Mock(tolerance=0.02)
+            # The phone that started it records itself, and carries on.
+            session.resume({"flutter": [ios_session.Measure("flutter", "launch", "pokedex", 10, 20, 5)]})
+            session.device = mock.Mock(udid="00008120-000B")
+            with self.assertRaisesRegex(SystemExit, "a session on 00008120-000A, not 00008120-000B"):
+                session.resume({"flutter": [ios_session.Measure("flutter", "launch", "pokedex", 10, 20, 5)]})
+
+
+class CheckBuildsTest(unittest.TestCase):
+    def folder(self, root, platform):
+        path = os.path.join(root, "flutter", "pokedex.app")
+        os.makedirs(path)
+        with open(os.path.join(path, "Info.plist"), "wb") as file:
+            plistlib.dump({"CFBundleIdentifier": ios_session.bundle_id_for("flutter"), "CFBundleSupportedPlatforms": [platform]}, file)
+        return ios_session.find_builds(root, ["flutter"])
+
+    def test_a_build_for_the_platform_passes(self):
+        with tempfile.TemporaryDirectory() as root:
+            ios_session.check_builds(self.folder(root, "iPhoneSimulator"), ["flutter"], ["pokedex"], True)
+
+    def test_a_phone_build_on_the_simulator_stops_the_session(self):
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaisesRegex(SystemExit, "built for iPhoneOS, not iPhoneSimulator"):
+                ios_session.check_builds(self.folder(root, "iPhoneOS"), ["flutter"], ["pokedex"], True)
+
+
+class SplitTest(unittest.TestCase):
+    def test_one_csv_per_rival_with_the_angular_lynx_rows_in_each(self):
+        with tempfile.TemporaryDirectory() as folder:
+            session = os.path.join(folder, "session-2026-12-17")
+            os.makedirs(session)
+            fields = ["app", "run", "fully_drawn_ms"]
+            rows = [
+                {"app": "angular-lynx", "run": "1", "fully_drawn_ms": "190"},
+                {"app": "react-native", "run": "1", "fully_drawn_ms": "205"},
+                {"app": "flutter", "run": "1", "fully_drawn_ms": "230"},
+            ]
+            for name in ("launch", "mount-view-1500"):
+                with open(os.path.join(session, f"{name}.csv"), "w", newline="") as file:
+                    writer = csv.DictWriter(file, fieldnames=fields)
+                    writer.writeheader()
+                    writer.writerows(rows)
+            # Twice, as a session that stopped and was run again does: the
+            # per-rival CSVs are written whole from the session's.
+            for _ in range(2):
+                ios_session.split_for_website(session, folder, "2026-12-17")
+            with open(os.path.join(folder, "launch-2026-12-17-react-native.csv"), newline="") as file:
+                self.assertEqual([row["app"] for row in csv.DictReader(file)], ["angular-lynx", "react-native"])
+            with open(os.path.join(folder, "mount-2026-12-17-view-1500-flutter.csv"), newline="") as file:
+                self.assertEqual([row["app"] for row in csv.DictReader(file)], ["angular-lynx", "flutter"])
+            self.assertFalse(os.path.exists(os.path.join(folder, "launch-2026-12-17-angular-lynx.csv")))
+
+    def test_another_sessions_file_under_the_same_name_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            session = os.path.join(folder, "session-2026-12-17")
+            os.makedirs(session)
+            with open(os.path.join(session, "launch.csv"), "w", newline="") as file:
+                writer = csv.DictWriter(file, fieldnames=["app", "run"])
+                writer.writeheader()
+                writer.writerows([{"app": "angular-lynx", "run": "1"}, {"app": "flutter", "run": "1"}])
+            # What ios_launch.py wrote that morning.
+            earlier = os.path.join(folder, "launch-2026-12-17-flutter.csv")
+            with open(earlier, "w") as file:
+                file.write("app,run\nflutter,1\nflutter,2\n")
+            ios_session.split_for_website(session, folder, "2026-12-17")
+            with open(earlier) as file:
+                self.assertEqual(file.read(), "app,run\nflutter,1\nflutter,2\n")
+
+    def test_a_session_moved_under_another_folder_owns_nothing_there(self):
+        with tempfile.TemporaryDirectory() as root:
+            first, second = os.path.join(root, "a"), os.path.join(root, "b")
+            session = os.path.join(first, "session-2026-12-17")
+            os.makedirs(session)
+            os.makedirs(second)
+            with open(os.path.join(session, "launch.csv"), "w", newline="") as file:
+                file.write("app,run\nangular-lynx,1\nflutter,1\n")
+            ios_session.split_for_website(session, first, "2026-12-17")
+            # The folder moves under b, where another session's export has
+            # the name this one wrote under a.
+            moved = os.path.join(second, "session-2026-12-17")
+            os.rename(session, moved)
+            other = os.path.join(second, "launch-2026-12-17-flutter.csv")
+            with open(other, "w") as file:
+                file.write("app,run\nflutter,7\n")
+            ios_session.split_for_website(moved, second, "2026-12-17")
+            with open(other) as file:
+                self.assertEqual(file.read(), "app,run\nflutter,7\n")
+
+
+class PreviousAppTest(unittest.TestCase):
+    def session(self):
+        session = ios_session.Session.__new__(ios_session.Session)
+        session.previous = ""
+        return session
+
+    def test_the_same_build_is_the_apps_name(self):
+        session = self.session()
+        self.assertEqual(session.previous_app("flutter", "pokedex"), "")
+        session.previous = ("flutter", "pokedex")
+        self.assertEqual(session.previous_app("flutter", "pokedex"), "flutter")
+
+    def test_another_screen_of_the_same_app_is_another_process(self):
+        session = self.session()
+        session.previous = ("flutter", "mount-view-1500")
+        self.assertEqual(session.previous_app("flutter", "pokedex"), "flutter:mount-view-1500")
+        session.previous = ("angular-lynx", "pokedex")
+        self.assertEqual(session.previous_app("flutter", "pokedex"), "angular-lynx")
+
+
+if __name__ == "__main__":
+    unittest.main()

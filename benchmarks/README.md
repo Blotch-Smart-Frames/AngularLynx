@@ -10,20 +10,20 @@ numbers.
 This folder is outside the npm workspaces on purpose: Expo and the other
 frameworks never touch the monorepo's build.
 
-| Folder                      | What's in it                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`SPEC.md`](SPEC.md)        | What every app does, screen by screen                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `apps/react-native`         | [Software Mansion's `launchperf-poke-rn`](https://github.com/software-mansion-labs/launchperf-poke-rn) (MIT), with only the API's base URL changed, and the scene life cycle iOS 27 requires: Expo 54, React Native 0.81                                                                                                                                                                                                                                                               |
-| `apps/react-native-0.88`    | The same app on Expo SDK 58 / React Native 0.88, the base Angular Native uses                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `apps/angular-lynx`         | The port to AngularLynx, on this repository's packages                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `apps/react-lynx`           | The port to ReactLynx, in the same native shell as the AngularLynx app, on iOS and Android                                                                                                                                                                                                                                                                                                                                                                                             |
-| `apps/angular-native`       | The port to Angular Native (Expo SDK 58)                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `apps/nativescript-angular` | The port to NativeScript Angular (NativeScript 9)                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `apps/ionic-angular`        | The port to Ionic Angular on Capacitor 8                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `apps/flutter`              | The port to Flutter, made with `flutter create`. It draws its own Material and Cupertino widgets rather than UIKit's (its README says which)                                                                                                                                                                                                                                                                                                                                           |
-| `fixtures/`                 | Recorded PokeAPI responses and sprites, and the server that hands them to the apps                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `harness/`                  | The scripts that launch the apps under Instruments and read the traces, the UI test that scrolls them (`ios-scroll/`), the probe every app compiles for the tap benchmarks (`harness/probe`), the XCUITest bundle that taps them (`harness/tapper`), the ones that launch them on Android with adb (`android_*`), and `node-mount.mjs` and `node-scroll.mjs`, which time the AngularLynx app's main-thread JavaScript in QuickJS or Node as a screen mounts and as the Pokédex scrolls |
-| `results/`                  | Every run, as CSV                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Folder                      | What's in it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`SPEC.md`](SPEC.md)        | What every app does, screen by screen                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `apps/react-native`         | [Software Mansion's `launchperf-poke-rn`](https://github.com/software-mansion-labs/launchperf-poke-rn) (MIT), with only the API's base URL changed, the scene life cycle iOS 27 requires, and the benchmark's probe with the one line in its startup module that hands the probe its marks: Expo 54, React Native 0.81                                                                                                                                                                                                                                                                                  |
+| `apps/react-native-0.88`    | The same app on Expo SDK 58 / React Native 0.88, the base Angular Native uses                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `apps/angular-lynx`         | The port to AngularLynx, on this repository's packages                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `apps/react-lynx`           | The port to ReactLynx, in the same native shell as the AngularLynx app, on iOS and Android                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `apps/angular-native`       | The port to Angular Native (Expo SDK 58)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `apps/nativescript-angular` | The port to NativeScript Angular (NativeScript 9)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `apps/ionic-angular`        | The port to Ionic Angular on Capacitor 8                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `apps/flutter`              | The port to Flutter, made with `flutter create`. It draws its own Material and Cupertino widgets rather than UIKit's (its README says which)                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `fixtures/`                 | Recorded PokeAPI responses and sprites, and the server that hands them to the apps                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `harness/`                  | `ios_session.py`, which measures every app on the iPhone in one session with the apps timing themselves (below), the scripts that launch the apps under Instruments and read the traces, the UI test that scrolls them (`ios-scroll/`), the probe every app compiles for the tap benchmarks (`harness/probe`), the XCUITest bundle that taps them (`harness/tapper`), the ones that launch them on Android with adb (`android_*`), and `node-mount.mjs` and `node-scroll.mjs`, which time the AngularLynx app's main-thread JavaScript in QuickJS or Node as a screen mounts and as the Pokédex scrolls |
+| `results/`                  | Every run, as CSV                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 ## The app
 
@@ -43,8 +43,9 @@ milliseconds in every run, and "fully drawn" measures the framework.
   never Lynx Explorer.
 - **A real phone** for every published number. A Simulator run (below) only
   compares runs of one session with each other.
-- **Alternating apps**, run by run (A B, B A, A B…), so heat, battery and
-  background work fall on every app alike.
+- **Alternating apps**, run by run (A B, B A, A B…), or in one session of
+  every app, turn by turn, so heat, battery and background work fall on every
+  app alike.
 - **Battery, charging, thermal state and OS build** recorded with every run.
 - **Medians and p90**, and every raw sample in `results/`.
 
@@ -66,6 +67,140 @@ The check of the tap benchmarks' probe against Instruments' own frames (step 8) 
 [`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds the same two apps on a physical Android phone, a Pixel 9 Pro Fold (high-end), with its README: launches, mounts and scrolling, as CSV like the others. The website lists its medians on the Benchmarks page, apart from the iPhone's charts.
 
 ## Running it
+
+### Every app in one session
+
+[`harness/ios_session.py`](harness/ios_session.py) measures every app on
+the iPhone in one session: the Pokédex's launches, the six screens of many
+elements and scrolling. It's meant to take about two hours of phone time,
+where the sessions per rival below took more than ten (#1455); it hasn't run
+on the phone yet, so that's an estimate: about 30 minutes of the Pokédex's
+launches, 50 of mount screens with their installs, and 30 to 80 of
+scrolling, less as measurements stop early.
+
+```sh
+# The fixture server, on the Mac
+node fixtures/server.mjs
+
+# Each app's Pokédex and its six mount screens, built for the phone into one
+# folder: 56 builds, an hour or two of the Mac's time and none of the phone's
+# (the Expo apps need `expo prebuild` with com.angularlynx.bench.rival first,
+# see their READMEs). Build on the day: the builds hold the Mac's LAN address
+python3 harness/ios_session.py build --builds <folder>
+
+# The session. Do Not Disturb on, the phone charged and off its cable, and
+# the phone to itself: it installs and uninstalls the benchmark bundle IDs
+python3 harness/ios_session.py run --device <UDID> --builds <folder>
+
+# The medians, from the session's own CSVs: each per-rival CSV holds
+# AngularLynx's rows too, so summarizing those would count them once per rival
+python3 harness/summarize.py results/ios/session-<date>/launch.csv
+python3 harness/summarize.py results/ios/session-<date>/scroll.csv
+```
+
+How it differs from the sessions per rival:
+
+- **One session, the apps taking turns.** Each round gives every app a turn,
+  in an order that reverses and rotates from round to round, as
+  `ios_launch.py`'s runs do, so battery, heat and the Mac's load fall on
+  every app alike, and AngularLynx is measured once per round rather than
+  once per rival.
+- **The app times itself.** Each launch is `devicectl device process
+  launch`, with no Instruments recording. The app's probe
+  (`harness/probe/BenchProbe.m`, compiled into every app) reads the
+  process's start time from the kernel, takes the time of the first frame
+  and of the app's fully drawn and `MountStart` marks, and writes them to a
+  file in the app's container, which the harness copies off the phone
+  ([`SPEC.md`](SPEC.md), "Timing"). A launch takes about ten seconds, where
+  an Instruments recording took half a minute or more, and none can hang the
+  session as a recording that never ended did in #1433.
+- **Each measurement stops once it's stable.** After each turn, a
+  measurement with at least its minimum runs stops if the turn moved its
+  median (fully drawn for launches, CPU time per swipe for scrolling) by 2%
+  or less (`--tolerance`). Otherwise it runs on to its maximum, which is the
+  old fixed count: `--launch-runs 10:20` Pokédex launches,
+  `--mount-runs 5:10` per screen and `--scroll-runs 4:10` scroll runs of ten
+  swipes, in turns of 5, 5 and 2 (`--launch-turn` and so on).
+- **The runner stays on the phone** for the whole session (#867): it's
+  installed before any benchmark app comes off, so iOS keeps trusting the
+  team and doesn't ask for UI automation's approval again.
+
+A free team's three apps on the phone are Blotch's console app, the runner
+and one benchmark build, so each turn installs its app's build in place of
+the last one, then launches it once unmeasured: the runner's `testWarmUp`
+allows the local network prompt that each new install asks with (the
+Pokédex and the image screens), or a scroll run does the same as it starts.
+So no measured launch is the first after an install, and each follows a
+launch of the same app: every launch is the "again" case (iOS still has the
+app's files in memory), the one the Benchmarks page leads with. The "after
+other" case needs a second benchmark app on the phone, so these sessions
+don't measure it.
+
+The Pokédex's launches wait 7 s from the process's start for the app's
+memory (`--memory-at`), about when the 8 s recordings' last Activity Monitor
+sample was; a mount screen is read as soon as it's drawn. Each launch is
+ended once it's read, so every launch is a new process, as each recording's
+was.
+
+The rows go to `results/ios/session-<date>/` as they come (`launch.csv`,
+`mount-<kind>-<count>.csv`, `scroll.csv`, every app in each), and at the end
+to one CSV per rival beside the older sessions', with AngularLynx's rows from
+the same session in each, as the Benchmarks page reads them:
+`launch-<date>-<rival>.csv`, `mount-<date>-<kind>-<count>-<rival>.csv` and
+`scroll-<date>-<rival>.csv`, with the same columns as before. Their
+`first_frame_ms`, `fully_drawn_ms`, `mount_ms`, `memory_mb` and
+`peak_memory_mb` are the app's own numbers, and `thermal_state` is
+`ProcessInfo.thermalState` as the app read it. It replaces only the per-rival CSVs it
+wrote itself, where it wrote them (`session-<date>/exported.txt` lists their paths): a file of the same
+name from another session, such as one a session per rival wrote that day,
+is left alone and named, to move before running it again. If the session stops, run the
+same command again: the runs in `session-<date>/` count, and a measurement
+the stop rule would have ended is done. On a later day, add
+`--date <the session's date>`, or it starts a new session in today's folder.
+It carries on only on the same phone (`session-<date>/device.txt` holds its
+UDID) and iOS build as the runs already there. `--apps` and `--measures` run part of
+it; `run --help` lists the rest.
+
+#### Checking the app's timing against Instruments
+
+Before a session's numbers are published, `cross-check` checks the apps'
+own timing against Instruments on the same launches: it records every
+process on the phone once (Points of Interest and dyld Activity) while it
+launches each app's Pokédex as a session does, then prints each launch's
+fully drawn from the app beside the trace's, and the median difference:
+
+```sh
+python3 harness/ios_session.py cross-check --device <UDID> --builds <folder> \
+  --apps angular-lynx,react-native,flutter --runs 5 --screens view:5000 \
+  --out results/ios/cross-check-<date>.csv
+```
+
+`--screens` checks those mount screens' `mount_ms` too. The trace times a
+launch from dyld's start of the process and the app from the kernel's, a
+little earlier, so the app's numbers should be larger by about a millisecond
+in every app. On the Simulator, in AngularLynx and ReactLynx, they were 0.6
+to 0.7 ms larger for fully drawn and 0.1 ms for `mount_ms`, launch by launch.
+
+It doesn't let xctrace launch the apps, as `ios_launch.py` does: xctrace
+starts the process suspended while it attaches, so the kernel's start time
+comes hundreds of milliseconds before dyld's (600 to 800 ms on the
+Simulator). That's also why the first frame isn't in this check: only the
+App Launch template records it, and that template has to launch the app.
+`--app-launch` does it that way, one recording per launch, and compares the
+time from the first frame to fully drawn, which the start doesn't move: the
+probe's first frame is the main thread's commit of the first visible window,
+and App Launch's "Initial Frame Rendering" ends once the render server has
+the frame, so the app's gap should be larger by a frame or so.
+
+Neither has been run on the iPhone yet: they're the first step of the first
+session.
+
+### A session per rival (November's method)
+
+The scripts each rival's session ran until #1455, which `ios_session.py`
+reuses. They still work, and reproduce the November and early December
+results: one session per rival, AngularLynx in each, every launch an
+Instruments recording.
 
 ```sh
 # 1. The fixture server, on the Mac
@@ -174,7 +309,12 @@ committed in `harness/ios-scroll`. After changing `project.yml`, run
 
 The phone is shared, so the launch and mount runs can also go on a booted
 Simulator, to see whether a change made an app faster or slower before
-someone takes the phone:
+someone takes the phone. `ios_session.py` takes `--simulator` too, with
+builds made by `build --simulator`: it launches with `simctl`, reads each
+report from the app's container on the Mac, and leaves scrolling out. It
+doesn't wait for a quiet Mac, as `ios_launch.py --simulator` does, so it's a
+check that the apps report, not a measurement. The scripts below are what the
+Simulator runs use:
 
 ```sh
 # Build and install each app for the Simulator (it reaches the fixture server

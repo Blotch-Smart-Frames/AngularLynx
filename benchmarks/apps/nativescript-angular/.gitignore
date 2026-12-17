@@ -29,3 +29,6 @@ typings/
 
 # xcodebuild -derivedDataPath output (README)
 /build
+
+# The benchmark's probe, copied in by harness/build_ios_app.sh before `ns prepare`
+App_Resources/iOS/src/BenchProbe.m

@@ -16,6 +16,7 @@
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		5F9B5BFE79C5B6F97DBA6012 /* AppStartupPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B224967C7B8997EE58EEDB0E /* AppStartupPlugin.swift */; };
+		B3E1C0A12F0D4A0100BE4C01 /* BenchProbe.m in Sources */ = {isa = PBXBuildFile; fileRef = B3E1C0A12F0D4A0100BE4C02 /* BenchProbe.m */; };
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
 		4EE4286A0376408BB02C8175 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 316072D05487440385F99EB3 /* App.swift */; };
 		56D920F8CDAA45F9A7DC80AF /* CapacitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF10F397114A488EA091E28C /* CapacitorView.swift */; };
@@ -32,6 +33,7 @@
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
 		9582B6822FE993A50072D4E8 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		B224967C7B8997EE58EEDB0E /* AppStartupPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppStartupPlugin.swift; sourceTree = "<group>"; };
+		B3E1C0A12F0D4A0100BE4C02 /* BenchProbe.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = BenchProbe.m; sourceTree = "<group>"; };
 		CFBE3005FE115A621B15DB1F /* ViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
 		316072D05487440385F99EB3 /* App.swift */ = {isa = PBXFileReference; name = "App.swift"; path = "App.swift"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = sourcecode.swift; explicitFileType = undefined; includeInIndex = 0; };
 		CF10F397114A488EA091E28C /* CapacitorView.swift */ = {isa = PBXFileReference; name = "CapacitorView.swift"; path = "CapacitorView.swift"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = sourcecode.swift; explicitFileType = undefined; includeInIndex = 0; };
@@ -77,6 +79,7 @@
 				2FAD9762203C412B000D30F8 /* config.xml */,
 				50B271D01FEDC1A000F3C39B /* public */,
 				B224967C7B8997EE58EEDB0E /* AppStartupPlugin.swift */,
+				B3E1C0A12F0D4A0100BE4C02 /* BenchProbe.m */,
 				CFBE3005FE115A621B15DB1F /* ViewController.swift */,
 				316072D05487440385F99EB3 /* App.swift */,
 				CF10F397114A488EA091E28C /* CapacitorView.swift */,
@@ -167,6 +170,7 @@
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
 				5F9B5BFE79C5B6F97DBA6012 /* AppStartupPlugin.swift in Sources */,
+				B3E1C0A12F0D4A0100BE4C01 /* BenchProbe.m in Sources */,
 				459F8804D25E486E6EF68FDB /* ViewController.swift in Sources */,
 				4EE4286A0376408BB02C8175 /* App.swift in Sources */,
 				56D920F8CDAA45F9A7DC80AF /* CapacitorView.swift in Sources */,

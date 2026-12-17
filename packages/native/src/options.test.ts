@@ -582,7 +582,7 @@ describe('resolveAppOptions', () => {
         defaults,
       ),
     ).toThrow(
-      /permissions\.contacts can't be required: .*Only camera, microphone, location, bluetooth, nfc, motion take "required"/,
+      /permissions\.contacts can't be required: it needs no hardware for Google Play or the App Store to look for\. Only camera, microphone, location, bluetooth, nfc, motion take "required"/,
     );
     expect(() =>
       resolveAppOptions(
@@ -593,7 +593,23 @@ describe('resolveAppOptions', () => {
         },
         defaults,
       ),
-    ).toThrow(/permissions\.camera\.required "false" is not valid/);
+    ).toThrow(
+      'permissions.camera.required "false" is not valid. Use true to offer the app on Google Play and the App Store only to devices with the hardware it needs, or false.',
+    );
+  });
+
+  it('names only Google Play in the invalid required error for motion, which has no App Store requirement', () => {
+    expect(() =>
+      resolveAppOptions(
+        {
+          motion: true,
+          permissions: { motion: { reason: 'Why', required: 1 as never } },
+        },
+        defaults,
+      ),
+    ).toThrow(
+      'permissions.motion.required 1 is not valid. Use true to offer the app on Google Play only to devices with the hardware it needs, or false.',
+    );
   });
 
   it('adds the schemes canOpenURL asks about after the ones always there, each once', () => {

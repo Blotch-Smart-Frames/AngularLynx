@@ -100,6 +100,15 @@ export const FONT_FAMILY_CLASS = '_ngfont';
 export const OWN_TEXT_STYLE_CLASS = '_ngown';
 
 /**
+ * The variable that holds an HTML text tag's own `font-size`, as its own
+ * rules write it, for the overrides narrowed to OWN_TEXT_STYLE_CLASS (see
+ * restoreOwnTextStyles). `--angular-lynx-font-size` can't: it holds the size
+ * the tags inside take, which for a relative size is `1em` (issue #701), and
+ * a `<small>`'s rule has no copy at all (issue #1441).
+ */
+export const OWN_FONT_SIZE_VARIABLE = '--angular-lynx-own-font-size';
+
+/**
  * The specificity (as specificityOf packs it) from which a rule naming
  * `text` can win over an HTML text tag's own rules: one class. Their
  * selectors have a class at least, as the build turns type selectors into
@@ -228,6 +237,31 @@ const ownNarrower = selectorParser((selectors) => {
 });
 
 /**
+ * Keeps the selectors in a list whose subject could be an HTML text tag on
+ * the web, narrowed to the elements with OWN_TEXT_STYLE_CLASS: `.big`
+ * becomes `.big._ngown`, and `.card text` goes, as do `page` and `:root`,
+ * the page, which is never one. See restoreOwnFontSize.
+ */
+const ownSizeNarrower = selectorParser((selectors) => {
+  selectors.each((selector) => {
+    const compound = subjectOf(selector);
+    if (
+      !compound ||
+      namesText(compound) ||
+      compound.some(
+        (node) =>
+          (node.type === 'tag' && node.value.toLowerCase() === 'page') ||
+          (node.type === 'pseudo' && node.value.toLowerCase() === ':root'),
+      )
+    ) {
+      selector.remove();
+      return;
+    }
+    addSubjectClass(selector, compound, OWN_TEXT_STYLE_CLASS);
+  });
+});
+
+/**
  * The selector list of a rule's copies (see textInheritanceForLynx), or ''
  * if none of its selectors needs them. One PostCSS can't parse is kept as it
  * is: its copies cost what they did, but stay correct.
@@ -261,6 +295,19 @@ export const fontFamilySelector = (selector: string): string => {
 export const ownTextStyleSelector = (selector: string): string => {
   try {
     return ownNarrower.processSync(selector).trim();
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * The selector list of a rule's copy of its `font-size` for the HTML text
+ * tags with OWN_TEXT_STYLE_CLASS (see restoreOwnFontSize), or '' if every
+ * one of its selectors names `text`. One PostCSS can't parse gets none.
+ */
+export const ownFontSizeSelector = (selector: string): string => {
+  try {
+    return ownSizeNarrower.processSync(selector).trim();
   } catch {
     return '';
   }
@@ -366,6 +413,12 @@ const restoreFontFamily = (
  * narrowed to LYNX_TEXT_INHERITANCE_CLASS, which an HTML text tag never
  * has, so none of them is in the variable.
  *
+ * `font-size` reads OWN_FONT_SIZE_VARIABLE instead, which the tag's own
+ * rules set as they write it (see restoreOwnFontSize): the size variable
+ * holds `1em` for a relative size, the size of the tag's parent, and
+ * nothing of a `<small>`'s, whose rule reads it, so `.big { font-size: 2em
+ * }` and a `<small>` both drew at the size around them (issue #1441).
+ *
  * A rule naming `text` with types alone, such as the theme's `view > text`,
  * loses to the tag's own rules anyway (see OUTRANKING_SPECIFICITY), and has
  * no override.
@@ -377,7 +430,11 @@ const restoreOwnTextStyles = (
 ): void => {
   const restored: Declaration[] = [];
   for (const [property, declaration] of declarations) {
-    const value = `var(${inheritanceVariable(property)})`;
+    const value = `var(${
+      property === 'font-size'
+        ? OWN_FONT_SIZE_VARIABLE
+        : inheritanceVariable(property)
+    })`;
     // One that is the variable alone gives what the override would. Any
     // other value is overridden, even one that reads the variable (`Arial,
     // var(--angular-lynx-font-family)`): on the web, the rule doesn't style
@@ -392,6 +449,56 @@ const restoreOwnTextStyles = (
   override.append(restored);
   narrowed.add(override);
   rule.after(override);
+};
+
+/** The variable a `font-size` is copied to for the tags inside. */
+const SIZE_VARIABLE = inheritanceVariable('font-size');
+
+/**
+ * Follows a rule that sets a `font-size` with one that copies it, as
+ * written, to OWN_FONT_SIZE_VARIABLE for the HTML text tags with
+ * OWN_TEXT_STYLE_CLASS: `.big { font-size: 2em }` is followed by
+ * `.big._ngown { --angular-lynx-own-font-size: 2em }`, which the overrides
+ * of the rules naming `text` read (see restoreOwnTextStyles).
+ *
+ * The size the tags inside take can't serve: its copy of `2em` is `1em`
+ * (see textInheritanceForLynx), so `.card text._ngown { font-size:
+ * var(--angular-lynx-font-size) }` drew `<p class="big">` in `.card` at the
+ * size around it, where the web draws twice that (issue #1441). Only the
+ * tag reads its own copy, through its override: a tag inside that has the
+ * class too gets the variable back from the build's `._ngown` rule (see
+ * styles/html-text-tags.css), or a rule of its own here. With the build's
+ * `font-size` inheritance, `2em` from a `var()` is twice the size of the
+ * tag's parent, as on the web (issue #701).
+ *
+ * Every size gets the copy, not only a relative one, so the copies win over
+ * each other as the declarations do: `.big` and a later `.fixed { font-size:
+ * 12px }` draw a `<p class="big fixed">` at 12px. A rule whose selector
+ * names `text` gets none, as it isn't one of an HTML text tag's own on the
+ * web, nor does a value that reads the size variable, which would be the
+ * size from above rather than the one it makes. The build's rule for
+ * `<small>`, `<sub>` and `<sup>` has its own copy instead, in
+ * styles/html-text-tags.css.
+ */
+const restoreOwnFontSize = (
+  rule: Rule,
+  size: Declaration,
+  narrowed: WeakSet<Rule>,
+): void => {
+  if (
+    readsVariable(size.value, SIZE_VARIABLE) ||
+    readsVariable(size.value, OWN_FONT_SIZE_VARIABLE)
+  ) {
+    return;
+  }
+  const selector = ownFontSizeSelector(rule.selector);
+  if (!selector) return;
+  const copy = size.clone({ prop: OWN_FONT_SIZE_VARIABLE, important: false });
+  delete copy.raws.important;
+  const own = rule.clone({ selector, nodes: [] });
+  own.append(copy);
+  narrowed.add(own);
+  rule.after(own);
 };
 
 /**
@@ -492,6 +599,8 @@ export const textInheritanceForLynx: PluginCreator<void> = () => ({
         copies.push(copy);
       });
       // The overrides go after the copies' rule, so they're added first.
+      const size = winners.get('font-size');
+      if (size) restoreOwnFontSize(rule, size, narrowed);
       if (winners.size) restoreOwnTextStyles(rule, winners, narrowed);
       const family = winners.get('font-family');
       if (family) restoreFontFamily(rule, family, narrowed);

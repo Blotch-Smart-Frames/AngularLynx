@@ -331,6 +331,11 @@ static uint64_t BenchTimingFirstFrame;
 static uint64_t BenchTimingFullyDrawn;
 static uint64_t BenchTimingMountStart;
 static double BenchTimingMemoryAt;
+// The memory reading, once made: every write after it carries it, as each
+// write replaces the file.
+static uint64_t BenchTimingMemory;
+static uint64_t BenchTimingPeakMemory;
+static uint64_t BenchTimingMemoryReadAt;
 
 static uint64_t BenchTimingNow(void) { return clock_gettime_nsec_np(CLOCK_REALTIME); }
 
@@ -354,8 +359,19 @@ static NSString *BenchTimingThermalState(void) {
   return @"Unknown";
 }
 
-// Writes what's known so far. withMemory adds the footprint as it is now.
-static void BenchTimingWrite(BOOL withMemory) {
+// Writes what's known so far. readMemory reads the footprint first.
+static void BenchTimingWrite(BOOL readMemory) {
+  if (readMemory) {
+    task_vm_info_data_t vm;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &count) == KERN_SUCCESS) {
+      os_unfair_lock_lock(&BenchTimingLock);
+      BenchTimingMemory = vm.phys_footprint;
+      if (count >= TASK_VM_INFO_REV4_COUNT) BenchTimingPeakMemory = vm.ledger_phys_footprint_peak;
+      BenchTimingMemoryReadAt = BenchTimingNow();
+      os_unfair_lock_unlock(&BenchTimingLock);
+    }
+  }
   os_unfair_lock_lock(&BenchTimingLock);
   NSMutableDictionary *report = [@{
     @"token" : @(BenchTimingToken),
@@ -370,19 +386,26 @@ static void BenchTimingWrite(BOOL withMemory) {
   if (BenchTimingFirstFrame) report[@"first_frame_ns"] = @(BenchTimingFirstFrame);
   if (BenchTimingFullyDrawn) report[@"fully_drawn_ns"] = @(BenchTimingFullyDrawn);
   if (BenchTimingMountStart) report[@"mount_start_ns"] = @(BenchTimingMountStart);
-  os_unfair_lock_unlock(&BenchTimingLock);
-  if (withMemory) {
-    task_vm_info_data_t vm;
-    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
-    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &count) == KERN_SUCCESS) {
-      report[@"memory_bytes"] = @(vm.phys_footprint);
-      if (count >= TASK_VM_INFO_REV4_COUNT) report[@"peak_memory_bytes"] = @(vm.ledger_phys_footprint_peak);
-      report[@"memory_at_ns"] = @(BenchTimingNow());
-    }
+  if (BenchTimingMemoryReadAt) {
+    report[@"memory_bytes"] = @(BenchTimingMemory);
+    if (BenchTimingPeakMemory) report[@"peak_memory_bytes"] = @(BenchTimingPeakMemory);
+    report[@"memory_at_ns"] = @(BenchTimingMemoryReadAt);
   }
+  os_unfair_lock_unlock(&BenchTimingLock);
   NSData *json = [NSJSONSerialization dataWithJSONObject:report options:0 error:NULL];
   NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
   [json writeToFile:[caches stringByAppendingPathComponent:@"bench-timing.json"] atomically:YES];
+}
+
+// Every write goes through one serial queue, so a later report can't be
+// overwritten by an earlier one, and none holds the lock the app's threads
+// take at a mark while it writes.
+static dispatch_queue_t BenchTimingQueue;
+
+static void BenchTimingWriteLater(BOOL readMemory, double delay) {
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), BenchTimingQueue, ^{
+    BenchTimingWrite(readMemory);
+  });
 }
 
 // A mark the app made, by its signpost's name: the shell's Mark event passes
@@ -405,11 +428,7 @@ static void BenchTimingMark(NSString *name) {
   os_unfair_lock_unlock(&BenchTimingLock);
   // Off the marking thread, which is the app's own (its JavaScript's, or the
   // main thread), so the write takes nothing from what's measured.
-  if (fullyDrawn) {
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-      BenchTimingWrite(NO);
-    });
-  }
+  if (fullyDrawn) BenchTimingWriteLater(NO, 0);
 }
 
 static BOOL BenchTimingWindowVisible(void) {
@@ -437,11 +456,7 @@ static void BenchTimingAfterCommit(CFRunLoopObserverRef observer, CFRunLoopActiv
   CFRunLoopObserverInvalidate(observer);
   // A Lynx app's engine thread can report it fully drawn before the main
   // thread's first pass has committed: the report then goes out again.
-  if (drawn) {
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-      BenchTimingWrite(NO);
-    });
-  }
+  if (drawn) BenchTimingWriteLater(NO, 0);
 }
 
 static void (*BenchTimingShellFullyDrawnOriginal)(id, SEL);
@@ -489,6 +504,9 @@ static void BenchTimingWrapShell(void) {
   BenchTimingToken = getenv("BENCH_TIMING");
   if (BenchTimingToken == NULL || BenchTimingToken[0] == '\0') return;
   BenchTimingStart = BenchTimingProcessStart();
+  BenchTimingQueue = dispatch_queue_create(
+      "com.angularlynx.bench.timing",
+      dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
 
   // Every app posts its marks as it emits their signposts (see above).
   [NSNotificationCenter.defaultCenter addObserverForName:@"BenchMark"
@@ -510,10 +528,7 @@ static void BenchTimingWrapShell(void) {
     // From the process's start, not from now: dyld has already run.
     double elapsed = (double)(BenchTimingNow() - BenchTimingStart) / NSEC_PER_SEC;
     double delay = MAX(0, BenchTimingMemoryAt - elapsed);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
-                   dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-                     BenchTimingWrite(YES);
-                   });
+    BenchTimingWriteLater(YES, delay);
   }
 }
 @end

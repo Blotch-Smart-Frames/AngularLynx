@@ -821,6 +821,9 @@ def build(args):
 
 
 def parse_screens(text, simulator):
+    """--screens: kind:count,..., none for no mount screens, or the default."""
+    if text == "none":
+        return []
     if text:
         return [(s.split(":")[0], int(s.split(":")[1])) for s in text.split(",")]
     return ios_mount.SIMULATOR_SCREENS if simulator else ios_mount.SCREENS
@@ -928,13 +931,13 @@ def main():
 
     building = commands.add_parser("build", help="build every app's Pokédex and mount screens into --builds")
     common(building)
-    building.add_argument("--screens", help="kind:count,... (default: as ios_mount.py)")
+    building.add_argument("--screens", help="kind:count,..., or none (default: as ios_mount.py)")
     building.add_argument("--force", action="store_true", help="build again what's already in --builds")
 
     running = commands.add_parser("run", help="the session")
     common(running)
     running.add_argument("--device", required=True, help="the iPhone's UDID, or with --simulator a booted Simulator's")
-    running.add_argument("--screens", help="kind:count,... (default: as ios_mount.py)")
+    running.add_argument("--screens", help="kind:count,..., or none (default: as ios_mount.py)")
     running.add_argument(
         "--measures",
         default=None,

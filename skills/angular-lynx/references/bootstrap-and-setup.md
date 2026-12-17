@@ -11,7 +11,9 @@ import { bootstrapApplication } from '@blotch/angular-lynx';
 import { AppComponent } from './app/app.component';
 import { appConfig } from './app/app.config';
 
-bootstrapApplication(AppComponent, appConfig).catch((err) => console.error(err));
+bootstrapApplication(AppComponent, appConfig).catch((err) =>
+  console.error(err),
+);
 ```
 
 This is what `ng add` writes. `await bootstrapApplication(AppComponent, appConfig);` works too, if a lint rule asks for top-level `await`. On Lynx, `console.error` reports an error as one the app threw, so the `.catch()` loses nothing.

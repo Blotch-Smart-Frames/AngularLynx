@@ -13,8 +13,11 @@ import {
   type TapSession,
   TAP_SESSIONS,
 } from './data';
+import { countRuns } from './compare';
 import { launchPoints, type Metric, MetricChart } from './metric-chart';
 import styles from './index.module.scss';
+
+export { Accordion, Comparison, SessionTable } from './comparison';
 
 /**
  * "17 Nov 2026", or a range when the runs span days.
@@ -41,9 +44,10 @@ const Caption = () => {
     ...new Set(LAUNCHES.map((launch) => deviceName(launch.device))),
   ];
   const builds = [...new Set(LAUNCHES.map((launch) => launch.osBuild))];
+  // Each launch once: a session of every app puts AngularLynx's launches in
+  // every other app's CSV.
   const runs = APP_ORDER.map(
-    (app) =>
-      `${APPS[app].label} ${LAUNCHES.filter((launch) => launch.app === app).length}`,
+    (app) => `${APPS[app].label} ${countRuns(LAUNCHES, app)}`,
   );
   return (
     <p className={styles['caption']}>
@@ -313,7 +317,7 @@ const ScrollCaption = () => {
   // Every app in apps.json, not APP_ORDER, which lists only the apps with
   // launches: an app could have scroll runs alone.
   const perApp = Object.keys(APPS).flatMap((app) => {
-    const count = runs.filter((run) => run.app === app).length;
+    const count = countRuns(runs, app);
     return count > 0 ? [`${APPS[app].label} ${count}`] : [];
   });
   return (

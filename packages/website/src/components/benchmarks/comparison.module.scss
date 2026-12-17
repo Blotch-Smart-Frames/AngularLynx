@@ -1,0 +1,213 @@
+// The summary: a list of apps, each a verdict and two short bars, readable
+// on a phone. Colors match the detail charts: AngularLynx in the site's red,
+// the others in one gray.
+
+.comparison {
+  margin: 16px 0 8px;
+}
+
+.headline {
+  margin: 0 0 12px;
+  font-size: 16px;
+  line-height: 1.5;
+  font-weight: 500;
+  color: var(--rp-c-text-1);
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.row {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--rp-c-divider-light);
+  border-radius: 10px;
+  background: var(--rp-c-bg);
+}
+
+// AngularLynx once, above every other app, when one session measured them all.
+.reference {
+  margin-bottom: 10px;
+  background: var(--rp-c-bg-soft);
+}
+
+.row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 6px;
+}
+
+.name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--rp-c-text-1);
+}
+
+.verdict {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--rp-c-text-2);
+}
+
+.bar-row {
+  display: grid;
+  grid-template-columns: minmax(96px, 9em) 1fr;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 13px;
+}
+
+.bar-label {
+  color: var(--rp-c-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bar {
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: #8b8b94;
+}
+
+// The bars' scale: the track less a column for the values.
+.area {
+  flex: 1;
+  min-width: 0;
+}
+
+.ours {
+  background: #dd0031;
+}
+
+.value {
+  flex: none;
+  min-width: 4.5em;
+  text-align: right;
+  // Digits of one width, so the values line up.
+  font-variant-numeric: tabular-nums; /* cspell:disable-line */
+  color: var(--rp-c-text-1);
+  white-space: nowrap;
+}
+
+.meta {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--rp-c-text-2);
+}
+
+.older {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--rp-c-text-2);
+}
+
+.caption {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--rp-c-text-2);
+}
+
+.switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--rp-c-bg-mute);
+}
+
+.option {
+  padding: 6px 12px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--rp-c-text-2);
+  cursor: pointer;
+}
+
+.selected {
+  background: var(--rp-c-bg);
+  color: var(--rp-c-text-1);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+// The detail sections: closed by default, one line each until opened.
+.accordion {
+  margin: 12px 0;
+  border: 1px solid var(--rp-c-divider-light);
+  border-radius: 10px;
+  scroll-margin-top: 80px;
+
+  &[open] > .summary::after {
+    transform: rotate(135deg);
+  }
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 14px 40px 14px 16px;
+  position: relative;
+  cursor: pointer;
+  list-style: none;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+
+  // A chevron that turns down when the section is open.
+  &::after {
+    content: '';
+    position: absolute;
+    right: 18px;
+    top: 21px;
+    width: 7px;
+    height: 7px;
+    border-top: 2px solid var(--rp-c-text-2);
+    border-right: 2px solid var(--rp-c-text-2);
+    transform: rotate(45deg);
+    transition: transform 0.15s ease;
+  }
+}
+
+.summary-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--rp-c-text-1);
+}
+
+.summary-hint {
+  font-size: 13px;
+  color: var(--rp-c-text-2);
+}
+
+.body {
+  padding: 0 16px 16px;
+  border-top: 1px solid var(--rp-c-divider-light);
+}

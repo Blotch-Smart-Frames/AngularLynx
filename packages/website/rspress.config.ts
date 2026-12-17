@@ -185,6 +185,11 @@ export default defineConfig({
         { text: 'Tutorial: Build a Todo App', link: '/guide/tutorial' },
         { text: 'Coming from Web Angular', link: '/guide/coming-from-web' },
         { dividerType: 'solid' },
+        // Right after Get Started: it's what someone choosing a framework
+        // reads, before they learn how AngularLynx works.
+        { sectionHeaderText: 'Comparison' },
+        { text: 'Benchmarks', link: '/guide/benchmarks' },
+        { dividerType: 'solid' },
         { sectionHeaderText: 'Core Concepts' },
         { text: 'How a Lynx App Runs', link: '/guide/concepts/how-it-runs' },
         { text: 'Threads', link: '/guide/concepts/threads' },
@@ -293,7 +298,6 @@ export default defineConfig({
         { text: 'Debugging', link: '/guide/debugging' },
         { text: 'Handling Errors', link: '/guide/error-handling' },
         { text: 'Profiling', link: '/guide/profiling' },
-        { text: 'Benchmarks', link: '/guide/benchmarks' },
         {
           text: 'Testing',
           collapsed: true,

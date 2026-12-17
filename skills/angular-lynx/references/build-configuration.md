@@ -99,6 +99,8 @@ Like Angular's own dev server, `ng serve` builds its `buildTarget` (by default t
 
 On Node 24, `ng test` runs its workers without Node's compile cache (`NODE_COMPILE_CACHE`): Node 24's V8 corrupts a class's private names when it compiles a method from cached code, so a warm cache made `render()` fail at random, with `TypeError: Receiver must be class #…` (a different member each run) or a worker crashing with `SIGSEGV`. A plain `vitest` run, outside `ng test`, needs `NODE_DISABLE_COMPILE_CACHE=1` on Node 24 for the same reason. Node 26 is unaffected.
 
+`ng test` is the supported runner. A tool that starts Vitest itself (Stryker's Vitest runner) needs a `vitest.config.ts` that defines `__DEV__` and `__MAIN_THREAD__` as `true` and `__WEB__`, `__PROFILE__` and `__ENABLE_SSR__` as `false`, sets `oxc: { decorator: { legacy: true } }`, and runs `environment: 'jsdom'`, `globals: true` and `setupFiles: ['@blotch/angular-lynx-testing-library/setup']`. It compiles components just in time, so a component with `templateUrl` or `styleUrl` fails `render()` with "Component 'X' is not resolved" (inline templates work), `render()` can't set signal inputs (set a writable signal on the instance), templates aren't type-checked, `providersFile` isn't read, and background functions run alongside the specs. To mutation-test specs that need `ng test`, run it as a command per mutant (Stryker's `command` test runner with `ng test --watch=false`).
+
 `fireEvent` has a method for each common event (`tap`, `input`, `scroll`, `layoutchange`, an `<image>`'s `load` and `error`, `uiappear` and `uidisappear` for an element coming into view and leaving it, …). Pass what the element would report as `detail`, and the handler gets it as `$event.detail`:
 
 ```typescript

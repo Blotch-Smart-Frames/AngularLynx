@@ -133,6 +133,18 @@ Lynx Explorer sends no name. There the zone is `'Etc/Unknown'`, and its name sho
 
 It adds about 1.6 MB to the bundle, and to the web preview's too, where it does nothing.
 
+## A space before AM and PM
+
+With `DateTimeFormat`, a 12-hour time on the phone has a **narrow no-break space** (U+202F) before AM or PM: `2:30 PM` is `'2:30\u202FPM'`. FormatJS's data has it, as Unicode's current locale data (CLDR) does.
+
+Node 26 writes a plain space. Your specs run on Node's own `Intl`, not the polyfills, so a string a spec expects can differ on the phone by a character you can't see.
+
+To match a time in both, use a pattern: `\s` matches either space.
+
+```typescript
+expect(getByText(/2:30\sPM/)).toBeTruthy();
+```
+
 ## Sorting
 
 FormatJS has no `Intl.Collator`, so the `Collator` entry is AngularLynx's own.

@@ -51,6 +51,8 @@ export default defineConfig({
 });
 ```
 
+Plain Vitest compiles components just in time, so it covers less than `ng test`: a component with `templateUrl` or `styleUrl` fails `render()` with "Component 'X' is not resolved" (nothing loads its files; inline templates and styles work), `render()` can't set signal inputs, templates aren't type-checked, and `providersFile` isn't read.
+
 ## API
 
 ### `render(component, options?)`

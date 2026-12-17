@@ -345,7 +345,7 @@ class Phone:
             except subprocess.CalledProcessError:
                 pass
 
-    def read_report(self, bundle_id):
+    def read_report(self, bundle_id, timeout):
         local = os.path.join(self.work, "bench-timing.json")
         if os.path.exists(local):
             os.remove(local)
@@ -356,11 +356,14 @@ class Phone:
                 "--domain-identifier", bundle_id,
                 "--source", REPORT,
                 "--destination", local,
+                timeout=timeout,
             )
             with open(local) as file:
                 return json.load(file)
-        except (subprocess.CalledProcessError, OSError, ValueError):
-            # Not written yet.
+        except (subprocess.SubprocessError, OSError, ValueError):
+            # Not written yet, or a copy that didn't finish in time: either
+            # way, no report this time (await_report tries again until its
+            # deadline).
             return None
 
     def prepare_runner(self):
@@ -416,8 +419,8 @@ class Simulator:
     def conditions(self):
         return {}
 
-    def simctl(self, *args):
-        return subprocess.run(["xcrun", "simctl", *args], check=True, capture_output=True, text=True)
+    def simctl(self, *args, timeout=120):
+        return subprocess.run(["xcrun", "simctl", *args], check=True, capture_output=True, text=True, timeout=timeout)
 
     def install(self, path):
         self.simctl("install", self.udid, path)
@@ -441,12 +444,12 @@ class Simulator:
     def terminate(self, bundle_id, pid):
         subprocess.run(["xcrun", "simctl", "terminate", self.udid, bundle_id], capture_output=True)
 
-    def read_report(self, bundle_id):
+    def read_report(self, bundle_id, timeout):
         try:
-            container = self.simctl("get_app_container", self.udid, bundle_id, "data").stdout.strip()
+            container = self.simctl("get_app_container", self.udid, bundle_id, "data", timeout=timeout).stdout.strip()
             with open(os.path.join(container, REPORT)) as file:
                 return json.load(file)
-        except (subprocess.CalledProcessError, OSError, ValueError):
+        except (subprocess.SubprocessError, OSError, ValueError):
             return None
 
     def prepare_runner(self):
@@ -484,7 +487,9 @@ def await_report(device, bundle_id, token, memory, timeout, first_wait):
     time.sleep(first_wait)
     deadline = time.monotonic() + timeout
     while True:
-        report = device.read_report(bundle_id)
+        # Each read gets what's left of the timeout (a second at least, for
+        # the last one), so a copy that hangs can't hold the session past it.
+        report = device.read_report(bundle_id, max(1.0, deadline - time.monotonic()))
         values = report_values(report, token, memory)
         if values is not None:
             return values
@@ -1054,7 +1059,7 @@ def cross_check(args, device, builds):
                         ios_launch.record(args.device, bundle_id, trace, args.seconds, [], env=env)
                         traced = ios_launch.measure(trace)
                         shutil.rmtree(trace, ignore_errors=True)
-                        own = report_values(device.read_report(bundle_id), token, False, partial=True) or {}
+                        own = report_values(device.read_report(bundle_id, 30), token, False, partial=True) or {}
                         launches.append((app, build, run, "", own, traced))
                     else:
                         if memory:

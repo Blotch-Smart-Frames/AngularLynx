@@ -4,9 +4,11 @@ reports (python3 -m unittest discover -s benchmarks/harness -p '*_test.py')."""
 import csv
 import os
 import plistlib
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ios_session  # noqa: E402
@@ -183,6 +185,28 @@ class ResumeTest(unittest.TestCase):
         self.assertEqual((measure.runs, measure.done), (2, False))
         ios_session.resume_measure(measure, rows[:2] + [{**row, "cpu_ms": "10"} for row in rows[2:]], 0.02)
         self.assertTrue(measure.done)
+
+
+class ReadReportTest(unittest.TestCase):
+    def test_a_copy_past_its_time_is_no_report_yet(self):
+        with tempfile.TemporaryDirectory() as work:
+            phone = ios_session.Phone.__new__(ios_session.Phone)
+            phone.work, phone.udid = work, "UDID"
+            with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("devicectl", 3)) as run:
+                self.assertIsNone(phone.read_report("com.angularlynx.bench.rival", 3))
+            self.assertEqual(run.call_args.kwargs["timeout"], 3)
+
+    def test_each_read_gets_whats_left_of_the_timeout(self):
+        timeouts = []
+
+        class Device:
+            def read_report(self, bundle_id, timeout):
+                timeouts.append(timeout)
+                return None
+
+        with mock.patch.object(ios_session.time, "sleep"):
+            self.assertIsNone(ios_session.await_report(Device(), "id", "token", False, 0, 0))
+        self.assertEqual(timeouts, [1.0])
 
 
 class CheckBuildsTest(unittest.TestCase):

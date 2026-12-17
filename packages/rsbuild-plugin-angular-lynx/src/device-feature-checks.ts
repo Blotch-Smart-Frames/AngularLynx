@@ -573,27 +573,112 @@ export const findDeviceFeatureUses = (
     return isInject ? serviceOf(expression.arguments[0]) : undefined;
   };
 
+  /**
+   * The class whose instance `this` is at `node`: the nearest class, through
+   * arrow functions, which keep the `this` around them. A function, an object
+   * literal's method or accessor, and a static member or block each have a
+   * `this` of their own, which isn't the instance, so there's none:
+   * `{ contacts: …, find() { this.contacts.getAll() } }` inside a class reads
+   * the object's `contacts`, not the class's.
+   */
+  const thisOwner = (node: ts.Node): ts.ClassLikeDeclaration | undefined => {
+    for (let current = node.parent; current; current = current.parent) {
+      if (ts.isArrowFunction(current)) continue;
+      if (
+        !ts.isFunctionLike(current) &&
+        !ts.isPropertyDeclaration(current) &&
+        !ts.isClassStaticBlockDeclaration(current)
+      ) {
+        continue;
+      }
+      // The first thing up the tree that gives `this` a value: a method,
+      // constructor, accessor or field of a class gives it the instance.
+      const owner = current.parent;
+      const isStatic =
+        ts.isClassStaticBlockDeclaration(current) ||
+        (ts.canHaveModifiers(current) &&
+          ts
+            .getModifiers(current)
+            ?.some(
+              (modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword,
+            ));
+      return ts.isClassLike(owner) && !isStatic ? owner : undefined;
+    }
+    return undefined;
+  };
+
   // What each class's fields (`this.#nfc`, `this.nfc`) and the module's
   // variables hold, by name. A name also given something else, such as a
-  // field reset to another value, or a variable of another function or a
-  // parameter with the same name, ties to no service: the check doesn't
-  // follow scopes and assignments in order, so it stays quiet rather than
-  // pin `contacts.getAll()` on the wrong `contacts`.
+  // field or variable reset to another value, or a variable of another
+  // function or a parameter with the same name, ties to no service: the
+  // check doesn't follow scopes and assignments in order, so it stays quiet
+  // rather than pin `contacts.getAll()` on the wrong `contacts`.
   const fields = new Map<ts.Node, Map<string, Bound>>();
-  const fieldsOf = (node: ts.Node): Map<string, Bound> | undefined => {
-    const owner = ts.findAncestor(node.parent, ts.isClassLike);
-    if (!owner) return undefined;
+  const fieldsOf = (owner: ts.ClassLikeDeclaration): Map<string, Bound> => {
     const own = fields.get(owner) ?? new Map<string, Bound>();
     fields.set(owner, own);
     return own;
   };
+  // Classes that write a field whose name the code computes (`this[key] =
+  // …`), which may be any of them, so none of their fields ties to a service.
+  const anyFieldWritten = new Set<ts.Node>();
   const variables = new Map<string, Bound>();
+
+  /**
+   * Records a write to `target`, the left side of an assignment or a
+   * `for (… of …)`: `value` is what an `=` gives it, and undefined for a
+   * write the check can't read (`+=`, a destructuring's part, a loop's
+   * item), which ties it to no service. A destructuring writes each name
+   * and field in it.
+   */
+  const assign = (target: ts.Expression, value?: ts.Expression): void => {
+    const expression = unwrap(target);
+    const bound = injected(value) ?? OTHER;
+    if (ts.isIdentifier(expression)) {
+      bind(variables, expression.text, bound);
+    } else if (
+      (ts.isPropertyAccessExpression(expression) ||
+        ts.isElementAccessExpression(expression)) &&
+      expression.expression.kind === ts.SyntaxKind.ThisKeyword
+    ) {
+      const owner = thisOwner(expression);
+      if (!owner) return;
+      const own = fieldsOf(owner);
+      if (ts.isPropertyAccessExpression(expression)) {
+        bind(own, expression.name.text, bound);
+      } else if (ts.isStringLiteralLike(expression.argumentExpression)) {
+        bind(own, expression.argumentExpression.text, bound);
+      } else {
+        anyFieldWritten.add(owner);
+      }
+    } else if (ts.isObjectLiteralExpression(expression)) {
+      for (const property of expression.properties) {
+        // A method or accessor can't be a destructuring's target, so a
+        // pattern holds only these three.
+        if (ts.isPropertyAssignment(property)) assign(property.initializer);
+        else if (ts.isShorthandPropertyAssignment(property)) {
+          assign(property.name);
+        } else if (ts.isSpreadAssignment(property)) {
+          assign(property.expression);
+        }
+      }
+    } else if (ts.isArrayLiteralExpression(expression)) {
+      for (const element of expression.elements) {
+        assign(ts.isSpreadElement(element) ? element.expression : element);
+      }
+    } else if (ts.isBinaryExpression(expression)) {
+      // A destructuring's default, `[contacts = fallback] = …`, the one
+      // expression with an operator a pattern can hold.
+      assign(expression.left);
+    }
+  };
+
   const collectBindings = (node: ts.Node): void => {
     if (ts.isPropertyDeclaration(node) && node.initializer) {
       const name = propertyNameText(node.name);
-      const own = fieldsOf(node);
-      if (name !== undefined && own) {
-        bind(own, name, injected(node.initializer) ?? OTHER);
+      const owner = thisOwner(node.initializer);
+      if (name !== undefined && owner) {
+        bind(fieldsOf(owner), name, injected(node.initializer) ?? OTHER);
       }
     } else if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
       bind(variables, node.name.text, injected(node.initializer) ?? OTHER);
@@ -604,12 +689,29 @@ export const findDeviceFeatureUses = (
       bind(variables, node.name.text, OTHER);
     } else if (
       ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-      ts.isPropertyAccessExpression(node.left) &&
-      node.left.expression.kind === ts.SyntaxKind.ThisKeyword
+      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
     ) {
-      const own = fieldsOf(node);
-      if (own) bind(own, node.left.name.text, injected(node.right) ?? OTHER);
+      // `contacts = new URL(…)` replaces the service, and `contacts ??= …`
+      // or `+=` may: only a plain `=` says what the target holds.
+      assign(
+        node.left,
+        node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+          ? node.right
+          : undefined,
+      );
+    } else if (
+      (ts.isForOfStatement(node) || ts.isForInStatement(node)) &&
+      !ts.isVariableDeclarationList(node.initializer)
+    ) {
+      // `for (contacts of lists)` writes each item to `contacts`.
+      assign(node.initializer);
+    } else if (
+      (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+      (node.operator === ts.SyntaxKind.PlusPlusToken ||
+        node.operator === ts.SyntaxKind.MinusMinusToken)
+    ) {
+      assign(node.operand);
     }
     ts.forEachChild(node, collectBindings);
   };
@@ -631,8 +733,9 @@ export const findDeviceFeatureUses = (
       ts.isPropertyAccessExpression(expression) &&
       expression.expression.kind === ts.SyntaxKind.ThisKeyword
     ) {
-      const owner = ts.findAncestor(expression, ts.isClassLike);
-      return bound(owner && fields.get(owner), expression.name.text);
+      const owner = thisOwner(expression);
+      if (!owner || anyFieldWritten.has(owner)) return undefined;
+      return bound(fields.get(owner), expression.name.text);
     }
     if (ts.isIdentifier(expression)) return bound(variables, expression.text);
     return injected(expression);
@@ -753,12 +856,14 @@ export const createDeviceFeatureUsageCollector =
 export const EJECT_MARKER = '.angular-lynx-ejected';
 
 /**
- * The apps whose native code the build options decide: the ones
- * `ng build --platform` builds (both without it, as `ng build` and
- * `ng serve` leave the choice for later), less the ejected ones, which keep
- * the features they were ejected with whatever angular.json says.
+ * The apps whose native code the build options decide: the one
+ * `ng build --platform` builds or `ng serve --platform` opens (both without
+ * it, as `ng build` and `ng serve` then leave the choice for later), less
+ * the ejected ones, which keep the features they were ejected with whatever
+ * angular.json says.
  *
- * @param buildOptions - The Angular CLI's build options.
+ * @param buildOptions - The Angular CLI's build options. The dev server
+ * gives them its own `--platform`, not the build target's.
  * @param projectRoot - The angular.json project's folder, which holds an
  * ejected platform's `ios/` or `android/`.
  */

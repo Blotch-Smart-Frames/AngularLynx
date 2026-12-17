@@ -219,6 +219,88 @@ describe('findDeviceFeatureUses', () => {
     ).toEqual([]);
   });
 
+  it('leaves out a variable or field the code gives something else, however it writes it', () => {
+    const calls = (writes: string) =>
+      usesIn(`${IMPORTS}
+        let contacts = inject(LynxContacts);
+        class A {
+          contacts = inject(LynxContacts);
+          reset(key, data, lists) { ${writes} }
+          load() { return this.contacts.getAll('x'); }
+        }
+        contacts.getAll('x');
+      `).filter((label) => label !== 'LynxContacts');
+    // Kept as they were, both calls are the service's, as they are when the
+    // code writes the service again, or another object's `contacts`.
+    for (const writes of [
+      '',
+      `this.contacts = inject(LynxContacts);`,
+      `data.contacts = null; ({ a: data.contacts } = data);`,
+    ]) {
+      expect(calls(writes), writes).toEqual(['LynxContacts.getAll()']);
+    }
+    // Each write here may put something else in them.
+    for (const writes of [
+      `contacts = new URL(data); this.contacts = new URLSearchParams();`,
+      `contacts ??= data; this.contacts ||= data;`,
+      `contacts++; this['contacts'] = data;`,
+      `!data; --contacts; this.contacts--;`,
+      `({ contacts, a: this.contacts } = data);`,
+      `[contacts, ...this.contacts] = data;`,
+      `({ contacts = data, ...this.contacts } = data);`,
+      `[contacts = data, { a: this.contacts = data }] = data;`,
+      `for (contacts of lists); for (this.contacts in data);`,
+    ]) {
+      expect(calls(writes), writes).toEqual([]);
+    }
+    // A method in a pattern isn't JavaScript, but the parser reads it, and
+    // it writes nothing.
+    expect(calls(`({ contacts() {} } = data);`)).toEqual([
+      'LynxContacts.getAll()',
+    ]);
+    // A field whose name the code computes may be any of the class's.
+    expect(
+      usesIn(`${IMPORTS}
+        class A { contacts = inject(LynxContacts); set(key, value) { this[key] = value; } load() { return this.contacts.getAll(); } }
+      `),
+    ).toEqual([]);
+  });
+
+  it("reads `this` as the class's only where it is the class's instance", () => {
+    const calls = (code: string) =>
+      usesIn(`${IMPORTS}
+        class A { contacts = inject(LynxContacts); ${code} }
+      `).filter((label) => label !== 'LynxContacts');
+    // Methods, accessors, field initializers, and arrow functions in them,
+    // which keep the `this` around them.
+    for (const code of [
+      `load() { return this.contacts.getAll(); }`,
+      `get all() { return this.contacts.getAll(); }`,
+      `all = this.contacts.getAll();`,
+      `load = () => this.contacts.getAll();`,
+      `load() { return [1].map(() => this.contacts.getAll()); }`,
+    ]) {
+      expect(calls(code), code).toEqual(['LynxContacts.getAll()']);
+    }
+    // An object literal's method, a function, and a static member each have
+    // a `this` of their own.
+    for (const code of [
+      `search() { return { contacts: new URLSearchParams(), find() { return this.contacts.getAll('x'); } }; }`,
+      `search() { return { contacts: new URLSearchParams(), get all() { return this.contacts.getAll('x'); } }; }`,
+      `search() { return function () { return this.contacts.getAll('x'); }; }`,
+      `static find() { return this.contacts.getAll('x'); }`,
+      `static { this.contacts.getAll('x'); }`,
+    ]) {
+      expect(calls(code), code).toEqual([]);
+    }
+    // Nor does that object's or function's write reset the class's field.
+    expect(
+      calls(
+        `load() { return this.contacts.getAll(); } search() { return { reset() { this.contacts = null; } }; }`,
+      ),
+    ).toEqual(['LynxContacts.getAll()']);
+  });
+
   it("doesn't count an import or re-export alone, a type, or another package's class", () => {
     expect(usesIn(`${IMPORTS} export {};`)).toEqual([]);
     expect(

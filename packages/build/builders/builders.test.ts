@@ -1026,6 +1026,7 @@ describe('dev-server builder', () => {
     const serveApp = async (
       options: Parameters<typeof runDevServer>[0],
       buildNativeApp = vi.fn(async () => ({ artifacts: [], projectDir: '' })),
+      buildTarget: Record<string, unknown> = {},
     ) => {
       installAngularBuild('22.2.2');
       const fake = fakeRspeedy();
@@ -1033,6 +1034,7 @@ describe('dev-server builder', () => {
         'my-app:build:development': {
           appId: 'com.example.app',
           optimization: false,
+          ...buildTarget,
         },
       });
       const importNative = vi.fn(async () => ({ buildNativeApp }) as never);
@@ -1107,6 +1109,28 @@ describe('dev-server builder', () => {
       expect(passedConfig()['plugins']).toContainEqual(
         qrCodePlugin({ fullscreen: true }),
       );
+    });
+
+    it("tells the plugin the app it opens, not the build target's platform", async () => {
+      /**
+       * The platform the plugin's context gives the device-feature checks.
+       */
+      const pluginPlatform = (passedConfig: () => Record<string, unknown>) =>
+        (
+          (passedConfig()['plugins'] as unknown[]).find(
+            (plugin) =>
+              (plugin as { name?: string }).name === 'lynx:angular-cli-context',
+          ) as { context: { buildOptions: Record<string, unknown> } }
+        ).context.buildOptions['platform'];
+      // The build target builds iOS, but this server opens the Android app,
+      // so the device-feature checks mustn't warn about iOS's settings.
+      const android = await serveApp({ platform: 'android' }, undefined, {
+        platform: 'ios',
+      });
+      expect(pluginPlatform(android.passedConfig)).toBe('android');
+      // Without --platform, the server's bundle may run in either app.
+      const either = await serveApp({}, undefined, { platform: 'ios' });
+      expect(pluginPlatform(either.passedConfig)).toBeUndefined();
     });
 
     it("doesn't load the native builder without --platform", async () => {

@@ -725,6 +725,15 @@ class Session:
                     continue
                 with open(path, newline="") as file:
                     rows = [row for row in csv.DictReader(file) if row["app"] == measure.app]
+                # Another phone's runs, or the same phone's on another iOS,
+                # aren't this session's to carry on.
+                other = {(row.get("device"), row.get("os_build")) for row in rows} - {(self.machine, self.os_build)}
+                if other:
+                    found = ", ".join(sorted(f"{d} {o}" for d, o in other))
+                    raise SystemExit(
+                        f"{path} holds runs on {found}, not {self.machine} {self.os_build}: "
+                        "give this session another --date or --out-dir"
+                    )
                 resume_measure(measure, rows, self.args.tolerance)
                 if measure.runs:
                     print(f"{measure.app} {measure.name}: {measure.runs} runs already", flush=True)
@@ -1188,7 +1197,11 @@ def main():
     running.add_argument("--rest", type=float, default=2, help="seconds between launches")
     running.add_argument("--team", default=os.environ.get("TEAM_ID", "F64LTK85F6"), help="the runner's signing team")
     running.add_argument("--out-dir", help="where the CSVs go (default ../results/ios, or ios-simulator)")
-    running.add_argument("--date", default=datetime.date.today().isoformat(), help="the CSVs' date")
+    running.add_argument(
+        "--date",
+        default=datetime.date.today().isoformat(),
+        help="the CSVs' date, and the session-<date> folder a session carries on from (default: today)",
+    )
 
     checking = commands.add_parser("cross-check", help="the app's timing beside Instruments', launch by launch")
     common(checking)

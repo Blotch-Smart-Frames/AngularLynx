@@ -152,7 +152,10 @@ wrote itself (`session-<date>/exported.txt` lists them): a file of the same
 name from another session, such as one a session per rival wrote that day,
 is left alone and named, to move before running it again. If the session stops, run the
 same command again: the runs in `session-<date>/` count, and a measurement
-that already has its minimum is done. `--apps` and `--measures` run part of
+the stop rule would have ended is done. On a later day, add
+`--date <the session's date>`, or it starts a new session in today's folder.
+It carries on only on the same phone and iOS build as the runs already
+there. `--apps` and `--measures` run part of
 it; `run --help` lists the rest.
 
 #### Checking the app's timing against Instruments

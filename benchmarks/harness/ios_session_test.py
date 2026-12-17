@@ -231,6 +231,19 @@ class ReadReportTest(unittest.TestCase):
         self.assertEqual(timeouts, [1.0])
 
 
+class ResumeDeviceTest(unittest.TestCase):
+    def test_another_phones_runs_are_not_carried_on(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "launch.csv"), "w") as file:
+                file.write("app,device,os_build,fully_drawn_ms\nflutter,\"iPhone15,4\",26.2 (23C55),200\n")
+            session = ios_session.Session.__new__(ios_session.Session)
+            session.folder, session.machine, session.os_build = folder, "iPhone17,1", "26.2 (23C55)"
+            session.args = mock.Mock(tolerance=0.02)
+            measure = ios_session.Measure("flutter", "launch", "pokedex", 10, 20, 5)
+            with self.assertRaisesRegex(SystemExit, "another --date"):
+                session.resume({"flutter": [measure]})
+
+
 class CheckBuildsTest(unittest.TestCase):
     def folder(self, root, platform):
         path = os.path.join(root, "flutter", "pokedex.app")

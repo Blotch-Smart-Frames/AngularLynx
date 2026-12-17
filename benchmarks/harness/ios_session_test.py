@@ -119,6 +119,42 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(ios_session.find_pid(output), 4242)
 
 
+def dyld(start_ns, pid="42", kind="Launch Executable"):
+    """A dyld-activity-interval row as xctrace_tables.tables() hands it back."""
+    return {"type": (kind, kind, None), "start": (str(start_ns), None, None), "process": (None, f"App ({pid})", None)}
+
+
+def event(time_ns, name, message=None, pid="42"):
+    row = {"time": (str(time_ns), None, None), "process": (None, f"App ({pid})", None), "name": (name, name, None)}
+    if message is not None:
+        row["message"] = (message, message, None)
+    return row
+
+
+class TracedLaunchTest(unittest.TestCase):
+    def test_times_each_pid_from_its_own_dyld_start(self):
+        rows = [dyld(1_000 * MS, "42"), dyld(9_000 * MS, "43")]
+        events = [
+            event(1_100 * MS, "Mark", "MountStart", "42"),
+            event(1_190 * MS, "Fully Drawn", pid="42"),
+            event(9_205 * MS, "TTFD", pid="43"),
+        ]
+        self.assertEqual(ios_session.traced_launch(rows, events, "42"), {"fully_drawn_ms": "190.0", "mount_ms": "90.0"})
+        self.assertEqual(ios_session.traced_launch(rows, events, "43"), {"fully_drawn_ms": "205.0", "mount_ms": ""})
+
+    def test_a_pid_whose_launch_the_trace_missed(self):
+        self.assertIsNone(ios_session.traced_launch([dyld(1_000 * MS, "42")], [], "7"))
+
+    def test_differences_per_app_and_column(self):
+        pairs = [
+            ("flutter", {"fully_drawn_ms": "201.0", "mount_ms": ""}, {"fully_drawn_ms": "200.0", "mount_ms": "90"}),
+            ("flutter", {"fully_drawn_ms": "203.0"}, {"fully_drawn_ms": "201.0"}),
+        ]
+        self.assertEqual(
+            ios_session.differences(pairs, ["fully_drawn_ms", "mount_ms"]), {("flutter", "fully_drawn_ms"): [1.0, 2.0]}
+        )
+
+
 class SplitTest(unittest.TestCase):
     def test_one_csv_per_rival_with_the_angular_lynx_rows_in_each(self):
         with tempfile.TemporaryDirectory() as folder:

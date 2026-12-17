@@ -151,24 +151,37 @@ it; `run --help` lists the rest.
 
 #### Checking the app's timing against Instruments
 
-Before a session's numbers are published, `cross-check` launches each app's
-Pokédex under Instruments, as `ios_launch.py` does, with the app timing
-itself too, and prints both, launch by launch, with the median difference:
+Before a session's numbers are published, `cross-check` checks the apps'
+own timing against Instruments on the same launches: it records every
+process on the phone once (Points of Interest and dyld Activity) while it
+launches each app's Pokédex as a session does, then prints each launch's
+fully drawn from the app beside the trace's, and the median difference:
 
 ```sh
 python3 harness/ios_session.py cross-check --device <UDID> --builds <folder> \
-  --apps angular-lynx,react-native,flutter --runs 5 \
+  --apps angular-lynx,react-native,flutter --runs 5 --screens view:5000 \
   --out results/ios/cross-check-<date>.csv
 ```
 
-Fully drawn should agree within a few milliseconds: both are the same mark,
-taken from a process start that differs by dyld's start, about 2 ms. The
-first frame differs by definition: the probe's is the end of the main thread's
-pass that committed the app's first visible window, App Launch's the end of
-its "Initial Frame Rendering", which waits for the render server, so the
-probe's should come a frame or so earlier, by the same amount in every app.
-This check hasn't been run on the iPhone yet: it's the first step of the
-first session.
+`--screens` checks those mount screens' `mount_ms` too. The trace times a
+launch from dyld's start of the process and the app from the kernel's, a
+little earlier, so the app's numbers should be larger by about a millisecond
+in every app. On the Simulator, in AngularLynx and ReactLynx, they were 0.6
+to 0.7 ms larger for fully drawn and 0.1 ms for `mount_ms`, launch by launch.
+
+It doesn't let xctrace launch the apps, as `ios_launch.py` does: xctrace
+starts the process suspended while it attaches, so the kernel's start time
+comes hundreds of milliseconds before dyld's (600 to 800 ms on the
+Simulator). That's also why the first frame isn't in this check: only the
+App Launch template records it, and that template has to launch the app.
+`--app-launch` does it that way, one recording per launch, and compares the
+time from the first frame to fully drawn, which the start doesn't move: the
+probe's first frame is the main thread's commit of the first visible window,
+and App Launch's "Initial Frame Rendering" ends once the render server has
+the frame, so the app's gap should be larger by a frame or so.
+
+Neither has been run on the iPhone yet: they're the first step of the first
+session.
 
 ### A session per rival (November's method)
 

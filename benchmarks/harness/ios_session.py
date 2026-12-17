@@ -11,8 +11,8 @@ round by round, each app timing its own launches.
     # The session (about two hours on the phone)
     python3 ios_session.py run --device <UDID> --builds ~/bench-builds
 
-    # One Instruments recording per launch, beside the app's own timing, to
-    # check that the two agree (a few launches per app)
+    # One Instruments recording of every process while the harness launches
+    # a few apps, to check that the trace and the apps' own timing agree
     python3 ios_session.py cross-check --device <UDID> --builds ~/bench-builds \\
         --apps angular-lynx,react-native --runs 5
 
@@ -88,10 +88,12 @@ import json
 import os
 import plistlib
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 
@@ -100,6 +102,7 @@ sys.path.insert(0, HERE)
 import ios_launch  # noqa: E402
 import ios_mount  # noqa: E402
 import ios_scroll  # noqa: E402
+from xctrace_tables import tables  # noqa: E402
 
 APPS = [
     "angular-lynx",
@@ -840,74 +843,200 @@ def parse_runs(text):
 # MARK: - The cross-check
 
 
+class Recording:
+    """One Instruments recording of every process on the device, Points of
+    Interest and dyld Activity, from start() until stop(): the launches the
+    harness makes meanwhile are its own, not xctrace's."""
+
+    def __init__(self, udid, trace, limit):
+        self.command = [
+            "xcrun", "xctrace", "record",
+            "--instrument", "Points of Interest",
+            "--instrument", "dyld Activity",
+            "--device", udid,
+            "--all-processes",
+            "--time-limit", f"{limit}s",
+            "--output", trace,
+            "--no-prompt",
+        ]
+        self.trace = trace
+        self.process = None
+        self.output = []
+
+    def start(self):
+        # In a session of its own, as ios_launch.record_simulator's, so a
+        # Ctrl-C at the terminal doesn't reach it before stop() does.
+        self.process = subprocess.Popen(
+            self.command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True
+        )
+        started = threading.Event()
+
+        def read():
+            for line in self.process.stdout:
+                self.output.append(line)
+                if "Ctrl-C to stop" in line:
+                    started.set()
+            started.set()
+
+        threading.Thread(target=read, daemon=True).start()
+        if not started.wait(ios_launch.RECORDING_START_TIMEOUT) or self.process.poll() is not None:
+            self.kill()
+            raise SystemExit(f"xctrace didn't start recording: {''.join(self.output)[-800:]}")
+
+    def stop(self):
+        """Ends the recording as Ctrl-C does, and waits for xctrace to save it."""
+        self.process.send_signal(signal.SIGINT)
+        try:
+            self.process.wait(timeout=600)
+        except subprocess.TimeoutExpired:
+            self.kill()
+            raise SystemExit("xctrace hadn't saved the recording 10 minutes after it was stopped")
+        if not os.path.exists(self.trace):
+            raise SystemExit(f"xctrace saved no trace: {''.join(self.output)[-800:]}")
+
+    def kill(self):
+        if self.process and self.process.poll() is None:
+            os.killpg(self.process.pid, signal.SIGKILL)
+            self.process.wait()
+
+
+def traced_launch(dyld, events, pid):
+    """A launch's fully drawn and mount_ms as the trace has them, from dyld's
+    start of the process: ios_launch.measure_light's reading, for one pid of
+    an all-processes recording. None without the process's launch."""
+    launches = [r for r in dyld if r["type"][1] == "Launch Executable" and ios_launch.of_pid(r["process"], pid)]
+    if not launches:
+        return None
+    start = min(int(r["start"][0]) for r in launches)
+    fully_drawn, mount_start = ios_launch.marks(events, pid, start)
+    return {
+        "fully_drawn_ms": f"{fully_drawn / 1e6:.1f}" if fully_drawn is not None else "",
+        "mount_ms": ios_launch.mount_ms(fully_drawn, mount_start),
+    }
+
+
+def differences(pairs, columns):
+    """The app's value minus the trace's, per app and column, over the
+    launches both have."""
+    found = {}
+    for app, own, traced in pairs:
+        for column in columns:
+            if own.get(column) and traced.get(column):
+                found.setdefault((app, column), []).append(float(own[column]) - float(traced[column]))
+    return found
+
+
 def cross_check(args, device, builds):
-    """Launches each app's Pokédex under Instruments, as ios_launch.py does,
-    with the app's own timing on too, and prints the two side by side: what
-    a phone session's numbers rest on."""
-    check_builds(builds, args.apps, [POKEDEX])
+    """Checks the apps' own timing against Instruments: one recording of every
+    process while the harness launches each app's Pokédex (and, with
+    --screens, its mount screens) as a session does, then each launch's fully
+    drawn and mount_ms from the app beside the same launch's from the trace.
+
+    The trace times a launch from dyld's start of the process, the app from
+    the kernel's, which comes a little before it, so the app's numbers should
+    be the larger by the same few milliseconds in every app.
+
+    It doesn't let xctrace launch the apps (ios_launch.py's way): xctrace
+    starts a process suspended while it attaches, so the kernel's start time
+    comes hundreds of milliseconds before dyld's (600 to 800 ms on the
+    Simulator). --app-launch does it that way all the same, to compare the
+    first frame, which only the App Launch template records: it prints how
+    long each launch took from its first frame to fully drawn, in the app
+    and in the trace, which the start doesn't move."""
+    screens = parse_screens(args.screens, args.simulator) if args.screens else []
+    needed = [POKEDEX] + [screen_build(kind, count) for kind, count in screens]
+    check_builds(builds, args.apps, needed)
     if not device.simulator:
         device.prepare_runner()
-    out = None
+    work = tempfile.mkdtemp(prefix="ios-cross-check-")
+    out = writer = None
+    fields = ["app", "build", "run", "pid", "source", "first_frame_ms", "fully_drawn_ms", "mount_ms", "drawn_after_first_frame_ms"]
     if args.out:
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+        new_file = not os.path.exists(args.out) or os.path.getsize(args.out) == 0
         out = open(args.out, "a", newline="")
-        fields = ["app", "run", "source", "first_frame_ms", "fully_drawn_ms", "memory_mb", "peak_memory_mb"]
         writer = csv.DictWriter(out, fieldnames=fields)
-        if out.tell() == 0:
+        if new_file:
             writer.writeheader()
+    recording = None
+    if not args.app_launch:
+        recording = Recording(args.device, os.path.join(work, "session.trace"), args.time_limit)
+        print("recording every process", flush=True)
+        recording.start()
     installed = None
-    work = tempfile.mkdtemp(prefix="ios-cross-check-")
-    differences = {}
+    launches = []  # (app, build, run, pid, own values, traced values or None)
     try:
         for app in args.apps:
             bundle_id = bundle_id_for(app)
-            if installed:
-                device.uninstall(installed)
-            device.install(builds[app][POKEDEX])
-            installed = bundle_id
-            device.warm_up(bundle_id, POKEDEX)
-            for run in range(1, args.runs + 1):
-                token = uuid.uuid4().hex
-                env = {"BENCH_TIMING": token, "BENCH_MEMORY_AT": str(args.memory_at)}
-                trace = os.path.join(work, f"{app}-{run}.trace")
-                if device.simulator:
-                    memory = ios_launch.record_simulator(
-                        args.device, bundle_id, trace, args.seconds, args.memory_at + 1, env=env
-                    )
-                    traced = ios_launch.measure_light(trace, memory)
-                else:
-                    ios_launch.record(args.device, bundle_id, trace, args.seconds, [], env=env)
-                    traced = ios_launch.measure(trace)
-                shutil.rmtree(trace, ignore_errors=True)
-                own = report_values(device.read_report(bundle_id), token, True) or {}
-                for column in ("first_frame_ms", "fully_drawn_ms"):
-                    if traced.get(column) and own.get(column):
-                        differences.setdefault((app, column), []).append(
-                            float(own[column]) - float(traced[column])
-                        )
-                print(
-                    f"{app:>20} run {run:>2}: first frame {own.get('first_frame_ms') or '-'} in the app, "
-                    f"{traced.get('first_frame_ms') or '-'} in Instruments; fully drawn "
-                    f"{own.get('fully_drawn_ms') or '-'} / {traced.get('fully_drawn_ms') or '-'} ms; memory "
-                    f"{own.get('memory_mb') or '-'} / {traced.get('memory_mb') or '-'} MB",
-                    flush=True,
-                )
-                if out:
-                    for source, values in (("app", own), ("instruments", traced)):
-                        writer.writerow(
-                            {"app": app, "run": run, "source": source, **{f: values.get(f, "") for f in fields[3:]}}
-                        )
-                    out.flush()
-                time.sleep(args.rest)
+            for build in needed:
+                if installed:
+                    device.uninstall(installed)
+                device.install(builds[app][build])
+                installed = bundle_id
+                device.warm_up(bundle_id, build)
+                memory = build == POKEDEX
+                for run in range(1, args.runs + 1):
+                    token = uuid.uuid4().hex
+                    env = {"BENCH_TIMING": token}
+                    if args.app_launch:
+                        trace = os.path.join(work, f"{app}-{build}-{run}.trace")
+                        ios_launch.record(args.device, bundle_id, trace, args.seconds, [], env=env)
+                        traced = ios_launch.measure(trace)
+                        shutil.rmtree(trace, ignore_errors=True)
+                        own = report_values(device.read_report(bundle_id), token, False, partial=True) or {}
+                        launches.append((app, build, run, "", own, traced))
+                    else:
+                        if memory:
+                            env["BENCH_MEMORY_AT"] = str(args.memory_at)
+                        pid = device.launch(bundle_id, env)
+                        try:
+                            own = await_report(device, bundle_id, token, memory, 20, args.memory_at if memory else 1)
+                        finally:
+                            device.terminate(bundle_id, pid)
+                        launches.append((app, build, run, pid, own or {}, None))
+                    print(f"{app:>20} {build:<18} run {run:>2}: {launches[-1][4].get('fully_drawn_ms') or '-'} ms in the app", flush=True)
+                    time.sleep(args.rest)
     finally:
         if installed:
             device.uninstall(installed)
-        if out:
-            out.close()
-        shutil.rmtree(work, ignore_errors=True)
-    print("median difference, the app's own minus Instruments':", flush=True)
-    for (app, column), values in differences.items():
-        print(f"{app:>20} {column}: {statistics.median(values):+.1f} ms over {len(values)} launches", flush=True)
+        if recording:
+            print("saving the recording", flush=True)
+            recording.stop()
+    if recording:
+        data = tables(recording.trace, "dyld-activity-interval", "PointsOfInterestEvents")
+        launches = [
+            (app, build, run, pid, own, traced_launch(data["dyld-activity-interval"], data["PointsOfInterestEvents"], str(pid)) or {})
+            for app, build, run, pid, own, _ in launches
+        ]
+    shutil.rmtree(work, ignore_errors=True)
+
+    gap = lambda values: (
+        f"{float(values['fully_drawn_ms']) - float(values['first_frame_ms']):.1f}"
+        if values.get("fully_drawn_ms") and values.get("first_frame_ms")
+        else ""
+    )
+    for app, build, run, pid, own, traced in launches:
+        own = {**own, "drawn_after_first_frame_ms": gap(own)}
+        traced = {**traced, "drawn_after_first_frame_ms": gap(traced)}
+        line = f"{app:>20} {build:<18} run {run:>2}: fully drawn {own.get('fully_drawn_ms') or '-'} in the app, {traced.get('fully_drawn_ms') or '-'} in the trace"
+        if build != POKEDEX:
+            line += f"; mount {own.get('mount_ms') or '-'} / {traced.get('mount_ms') or '-'}"
+        if args.app_launch:
+            line += f"; first frame to fully drawn {own['drawn_after_first_frame_ms'] or '-'} / {traced['drawn_after_first_frame_ms'] or '-'}"
+        print(line, flush=True)
+        if writer:
+            for source, values in (("app", own), ("instruments", traced)):
+                writer.writerow({"app": app, "build": build, "run": run, "pid": pid, "source": source, **{f: values.get(f, "") for f in fields[5:]}})
+    if out:
+        out.close()
+    columns = ["drawn_after_first_frame_ms"] if args.app_launch else ["fully_drawn_ms", "mount_ms"]
+    pairs = [
+        (f"{app} {build}", {**own, "drawn_after_first_frame_ms": gap(own)}, {**traced, "drawn_after_first_frame_ms": gap(traced)})
+        for app, build, _, _, own, traced in launches
+    ]
+    print("median difference, the app's own minus the trace's:", flush=True)
+    for (label, column), values in differences(pairs, columns).items():
+        print(f"{label:>40} {column}: {statistics.median(values):+.1f} ms over {len(values)} launches", flush=True)
 
 
 # MARK: - Main
@@ -966,10 +1095,17 @@ def main():
     checking = commands.add_parser("cross-check", help="the app's timing beside Instruments', launch by launch")
     common(checking)
     checking.add_argument("--device", required=True)
-    checking.add_argument("--runs", type=int, default=5, help="launches per app")
-    checking.add_argument("--seconds", type=int, default=10, help="how long each recording lasts")
+    checking.add_argument("--runs", type=int, default=5, help="launches per app and build")
+    checking.add_argument("--screens", help="kind:count,... of mount screens to check too (default: only the Pokédex)")
     checking.add_argument("--memory-at", type=float, default=7, help="as for run")
     checking.add_argument("--rest", type=float, default=3, help="seconds between launches")
+    checking.add_argument("--time-limit", type=int, default=3600, help="the recording's limit in seconds, in case it isn't stopped")
+    checking.add_argument(
+        "--app-launch",
+        action="store_true",
+        help="let xctrace launch each app with the App Launch template instead, to compare first frame to fully drawn",
+    )
+    checking.add_argument("--seconds", type=int, default=10, help="with --app-launch, how long each recording lasts")
     checking.add_argument("--team", default=os.environ.get("TEAM_ID", "F64LTK85F6"), help="the runner's signing team")
     checking.add_argument("--out", help="a CSV to append both sources' values to")
 
@@ -980,8 +1116,8 @@ def main():
     device = Simulator(args.device) if args.simulator else Phone(args.device, args.team)
     builds = find_builds(args.builds, args.apps)
     if args.command == "cross-check":
-        if args.simulator and args.memory_at + 1 >= args.seconds:
-            parser.error("--memory-at has to be over a second under --seconds: the app ends with the recording")
+        if args.app_launch and args.simulator:
+            parser.error("--app-launch needs a phone: on the Simulator, the App Launch template records no phases")
         cross_check(args, device, builds)
         return
 

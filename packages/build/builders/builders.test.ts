@@ -1263,6 +1263,7 @@ describe('unit-test builder', () => {
       createRealm = vi.fn<UnitTestBuilderDeps['createBackgroundRealmBuild']>(
         async () => REALM,
       ),
+      v8Version = '14.6.202.34',
     } = {},
   ) => {
     const { angularBuild, calls } = fakeAngularBuild();
@@ -1286,6 +1287,7 @@ describe('unit-test builder', () => {
         importAngularBuild: async () => angularBuild,
         hasTestingLibrary: () => testingLibrary,
         createBackgroundRealmBuild: createRealm,
+        v8Version,
       }),
     );
     return { ...ctx, result, createRealm, ...calls[0]! };
@@ -1446,6 +1448,25 @@ describe('unit-test builder', () => {
 
   // The realm the testing library runs the background thread's modules in
   // (issue #1276).
+  describe("Node's compile cache", () => {
+    afterEach(() => {
+      delete process.env['NODE_DISABLE_COMPILE_CACHE'];
+    });
+
+    // V8 13.6 (Node 24) reads a class's private names from freed memory when
+    // it compiles a method lazily from Node's compile cache: render() failed
+    // with "Receiver must be class #…" or a SIGSEGV on a warm cache.
+    it("turns it off for Vitest's workers on Node 24's V8", async () => {
+      await test({}, { v8Version: '13.6.233.17' });
+      expect(process.env['NODE_DISABLE_COMPILE_CACHE']).toBe('1');
+    });
+
+    it('leaves it on from V8 14, as in Node 26', async () => {
+      await test({}, { v8Version: '14.6.202.34' });
+      expect(process.env['NODE_DISABLE_COMPILE_CACHE']).toBeUndefined();
+    });
+  });
+
   describe('the background realm', () => {
     afterEach(() => {
       delete process.env['ANGULAR_LYNX_BACKGROUND_REALM'];
@@ -1612,6 +1633,7 @@ describe('unit-test builder', () => {
         },
         hasTestingLibrary: () => false,
         createBackgroundRealmBuild: async () => REALM,
+        v8Version: '14.6.202.34',
       }),
     );
     expect(result).toEqual({

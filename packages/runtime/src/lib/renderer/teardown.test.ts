@@ -2713,7 +2713,7 @@ describe('renderer teardown', () => {
        * A field, and a modal its frame doesn't show yet.
        */
       @Component({
-        selector: 'unshown-modal-host',
+        selector: 'closed-modal-host',
         schemas: [CUSTOM_ELEMENTS_SCHEMA],
         encapsulation: ViewEncapsulation.None,
         imports: [ClosedFrame],
@@ -2721,8 +2721,8 @@ describe('renderer teardown', () => {
             ><view accessibility-exclusive-focus="true"></view
           ></closed-frame>`,
       })
-      class UnshownModalHost {}
-      const fixture = TestBed.createComponent(UnshownModalHost);
+      class ClosedModalHost {}
+      const fixture = TestBed.createComponent(ClosedModalHost);
       fixture.detectChanges();
       await flush();
 

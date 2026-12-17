@@ -717,22 +717,53 @@ const readJson = <T>(file: string) =>
   JSON.parse(readFileSync(file, 'utf8')) as T;
 
 /**
+ * The last release whose schematics saved our packages as a `^` range of
+ * themselves, before `ng add` pinned them. A run against it (`--registry
+ * public` before the next release is out) checks for what it wrote.
+ */
+const lastRangedRelease = [22, 3, 10] as const;
+
+/**
+ * Whether `version` (a release or a prerelease of one) pins our packages.
+ */
+const pinsOwnVersion = (version: string) => {
+  const parts = version.split('-')[0]!.split('.').map(Number);
+  const newer = lastRangedRelease.findIndex(
+    (part, index) => (parts[index] ?? 0) !== part,
+  );
+  return newer !== -1 && (parts[newer] ?? 0) > lastRangedRelease[newer]!;
+};
+
+/**
  * Checks that a schematic added one of our packages at exactly the release it
  * shipped in. checkInstalledPackages can't see a stale version or a range:
  * while this release is the newest, `^22.2.1` installs it too. They only go
  * wrong after the next release, when an older `ng add` would install newer
  * builders.
+ *
+ * A release from before the pin is checked for the `^` range it wrote, and
+ * the runtime, which `ng add` then left as the package manager saved it, is
+ * not checked (`ranged: 'unchecked'`).
  */
 const checkOwnVersion = (
   dependencies: Record<string, string> | undefined,
   name: string,
   version: string,
   schematic: string,
-  field: 'dependencies' | 'devDependencies' = 'devDependencies',
+  {
+    field = 'devDependencies',
+    ranged = 'caret',
+  }: {
+    readonly field?: 'dependencies' | 'devDependencies';
+    readonly ranged?: 'caret' | 'unchecked';
+  } = {},
 ) => {
+  const pinned = pinsOwnVersion(version);
+  if (!pinned && ranged === 'unchecked') return;
+  const expected = pinned ? version : `^${version}`;
   check(
-    dependencies?.[name] === version,
-    `${schematic} left ${name}@${dependencies?.[name]} in ${field}, not ${version}. Our packages must be at exactly the release the schematic shipped in (ownVersion in ng-add/versions.ts).`,
+    dependencies?.[name] === expected,
+    `${schematic} left ${name}@${dependencies?.[name]} in ${field}, not ${expected}. Our packages must be at exactly the release the schematic shipped in (ownVersion in ng-add/versions.ts).`,
   );
 };
 
@@ -886,7 +917,7 @@ const checkGeneratedProject = (
     '@blotch/angular-lynx',
     version,
     '`ng add`',
-    'dependencies',
+    { field: 'dependencies', ranged: 'unchecked' },
   );
   // The builders bring rspeedy and its plugins, as @angular/build brings
   // esbuild and Vite.

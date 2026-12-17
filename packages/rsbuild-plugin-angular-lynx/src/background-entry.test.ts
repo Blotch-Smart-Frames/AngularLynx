@@ -57,6 +57,24 @@ describe('renderBackgroundEntry', () => {
     expect(source).not.toContain('Rebuild');
   });
 
+  // Its bootstrapApplication() never settles on the background thread, so
+  // one that awaits it never finishes loading there: the runtime waits for a
+  // marked module only until it bootstraps.
+  it("marks the app's own entry, such as a main.ts that defines a background function", () => {
+    const source = renderBackgroundEntry({
+      modules: ['/app/src/a.ts', '/app/src/main.ts'],
+      root: '/app',
+      appEntries: new Set(['/app/src/main.ts']),
+    });
+
+    expect(source).toContain(
+      `"src/a.ts", () => import(/* webpackMode: "eager", webpackExports: [] */ "/app/src/a.ts")],`,
+    );
+    expect(source).toContain(
+      `"src/main.ts", () => import(/* webpackMode: "eager", webpackExports: [] */ "/app/src/main.ts"), true],`,
+    );
+  });
+
   it('only starts the background thread without modules', () => {
     expect(renderBackgroundEntry({ modules: [], root: '/app' })).toMatch(
       /\nimport \{ ɵstartBackgroundThread \} from '@blotch\/angular-lynx';\nɵstartBackgroundThread\(\);\n$/,
@@ -150,6 +168,22 @@ describe('createBackgroundEntries', () => {
     ).toEqual([]);
     expect(findLibraryModules).toHaveBeenCalledTimes(1);
     expect(findLibraryModules).toHaveBeenCalledWith(root);
+
+    // The app's entry, once it defines a background function, is marked.
+    entries.update('lynx', {
+      appModules: new Set(['/app/a.ts', '/app/main.ts']),
+      appEntries: new Set(['/app/main.ts']),
+      watch: false,
+      rebuilt: false,
+    });
+    expect(fs.readFileSync(main, 'utf8')).toBe(
+      renderBackgroundEntry({
+        modules: ['/lib/fesm2022/lib.mjs', '/app/a.ts', '/app/main.ts'],
+        root,
+        appEntries: new Set(['/app/main.ts']),
+      }),
+    );
+    expect(fs.readFileSync(main, 'utf8')).toContain('"/app/main.ts"), true],');
   });
 
   it('has nothing to write for an environment without entries', () => {

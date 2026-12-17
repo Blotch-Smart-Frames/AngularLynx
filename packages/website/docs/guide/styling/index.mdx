@@ -29,6 +29,7 @@ Tailwind's own Preflight and utilities aren't reported: Tailwind writes a utilit
 | `position: fixed` pins to the viewport        | Positions against the `page`. Use `<overlay>` for floating UI                         |
 | `:hover`, `::before`, `!important`            | [Not supported](#selectors-and-rules)                                                 |
 | `hsl(240 6% 10%)`                             | [Dropped silently](#colors). Write `hsl(240, 6%, 10%)` or `rgba()`                    |
+| `filter` takes any list of functions          | [One function](#filters): `blur`, `grayscale`, `brightness`, `contrast` or `saturate` |
 
 ## The root is `page`
 
@@ -246,6 +247,19 @@ Lynx's CSS engine matches no attribute selector, so the build turns each into a 
 ```
 
 The mouse events are for the [web preview](/guide/glossary#web-preview), which sends no touches for a cursor. The [UI components](/dolan/) draw their pressed states this way.
+
+## Filters
+
+```css
+.avatar-offline {
+  filter: grayscale(100%);
+}
+```
+
+- **One function per `filter`.** Lynx reads `blur()`, `grayscale()`, `brightness()`, `contrast()`, `saturate()` and `none`.
+- **Anything else drops the whole declaration** on iOS and Android, and the element gets no filter. That's two functions (`blur(4px) grayscale(1)`), and `invert()`, `sepia()`, `hue-rotate()`, `drop-shadow()` and `opacity()`.
+- **The web preview draws them all**, because the browser does. Check filters on a phone.
+- For a shadow, use `box-shadow`. For a see-through element, use `opacity`.
 
 ## Component styles
 

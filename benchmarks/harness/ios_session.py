@@ -747,13 +747,29 @@ class Session:
         split_for_website(self.folder, self.args.out_dir, self.date)
 
 
+EXPORTED = "exported.txt"
+
+
 def split_for_website(folder, out_dir, date):
     """Writes each of the session's CSVs as one CSV per rival, holding the
     rival's rows and AngularLynx's, under the names the Benchmarks page
     reads (launch-<date>-<rival>.csv and so on). The session's own CSVs are
     the record: each per-rival CSV is written from them whole, replacing the
     one an earlier part of the session wrote (a session run again carries on,
-    see resume())."""
+    see resume()).
+
+    It replaces only the files it wrote itself, which <folder>/exported.txt
+    lists: another session's file under the same name, such as one
+    ios_launch.py wrote that day, may be the only copy of its rows, so it's
+    left alone and named (move it, or the session's folder, and run again).
+    Each file is written beside its name and then moved over it, so an
+    interruption leaves the earlier export whole."""
+    manifest = os.path.join(folder, EXPORTED)
+    owned = set()
+    if os.path.exists(manifest):
+        with open(manifest) as file:
+            owned = {line.strip() for line in file if line.strip()}
+    refused = []
     for path in sorted(glob.glob(os.path.join(folder, "*.csv"))):
         name = os.path.splitext(os.path.basename(path))[0]
         with open(path, newline="") as file:
@@ -765,11 +781,28 @@ def split_for_website(folder, out_dir, date):
                 out = os.path.join(out_dir, f"mount-{date}-{name[len('mount-'):]}-{rival}.csv")
             else:
                 out = os.path.join(out_dir, f"{name}-{date}-{rival}.csv")
-            with open(out, "w", newline="") as file:
+            base = os.path.basename(out)
+            if os.path.exists(out) and base not in owned:
+                refused.append(out)
+                continue
+            if base not in owned:
+                owned.add(base)
+                with open(manifest, "a") as file:
+                    file.write(base + "\n")
+            partial = out + ".partial"
+            with open(partial, "w", newline="") as file:
                 writer = csv.DictWriter(file, fieldnames=fields)
                 writer.writeheader()
                 writer.writerows(rival_rows)
+            os.replace(partial, out)
             print(f"wrote {out}", flush=True)
+    if refused:
+        print(
+            "left alone, as this session didn't write them (move them and run the session again to export):\n  "
+            + "\n  ".join(refused),
+            file=sys.stderr,
+            flush=True,
+        )
 
 
 def by_rival(rows):

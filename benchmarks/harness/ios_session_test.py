@@ -210,6 +210,22 @@ class SplitTest(unittest.TestCase):
                 self.assertEqual([row["app"] for row in csv.DictReader(file)], ["angular-lynx", "flutter"])
             self.assertFalse(os.path.exists(os.path.join(folder, "launch-2026-12-17-angular-lynx.csv")))
 
+    def test_another_sessions_file_under_the_same_name_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            session = os.path.join(folder, "session-2026-12-17")
+            os.makedirs(session)
+            with open(os.path.join(session, "launch.csv"), "w", newline="") as file:
+                writer = csv.DictWriter(file, fieldnames=["app", "run"])
+                writer.writeheader()
+                writer.writerows([{"app": "angular-lynx", "run": "1"}, {"app": "flutter", "run": "1"}])
+            # What ios_launch.py wrote that morning.
+            earlier = os.path.join(folder, "launch-2026-12-17-flutter.csv")
+            with open(earlier, "w") as file:
+                file.write("app,run\nflutter,1\nflutter,2\n")
+            ios_session.split_for_website(session, folder, "2026-12-17")
+            with open(earlier) as file:
+                self.assertEqual(file.read(), "app,run\nflutter,1\nflutter,2\n")
+
 
 class PreviousAppTest(unittest.TestCase):
     def session(self):

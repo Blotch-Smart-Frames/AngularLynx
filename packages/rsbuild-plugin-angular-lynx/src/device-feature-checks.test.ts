@@ -148,6 +148,15 @@ describe('findDeviceFeatureUses', () => {
     );
   });
 
+  it("ties a field to its own class's service", () => {
+    expect(
+      usesIn(`${IMPORTS}
+        class A { #s = inject(LynxContacts); }
+        class B { #s = inject(LynxWifi); go() { this.#s.join(); } }
+      `),
+    ).toEqual(['LynxWifi.join()']);
+  });
+
   it("leaves out calls it can't tie to a service", () => {
     // A constructor parameter, whose type the compiled code has lost.
     expect(
@@ -155,11 +164,40 @@ describe('findDeviceFeatureUses', () => {
         class A { constructor(contacts) { this.contacts = contacts; } load() { return this.contacts.getAll(); } }
       `),
     ).toEqual([]);
-    // One name for two services, in two classes.
+    // A field of another class with the same name.
     expect(
       usesIn(`${IMPORTS}
-        class A { #s = inject(LynxContacts); }
-        class B { #s = inject(LynxWifi); go() { this.#s.join(); } }
+        class Friends { contacts = inject(LynxContacts); }
+        class Search { contacts = new URLSearchParams(); find() { return this.contacts.getAll('x'); } }
+      `),
+    ).toEqual([]);
+    // A field one class sets to the service and to something else.
+    expect(
+      usesIn(`${IMPORTS}
+        class A { contacts = inject(LynxContacts); reset() { this.contacts = new URLSearchParams(); this.contacts.getAll('x'); } }
+      `),
+    ).toEqual([]);
+    // A parameter, or another variable, with the name a variable has.
+    expect(
+      usesIn(`${IMPORTS}
+        function a() { const contacts = inject(LynxContacts); }
+        function b(contacts) { return contacts.getAll('x'); }
+      `),
+    ).toEqual([]);
+    expect(
+      usesIn(`${IMPORTS}
+        function a() { const contacts = inject(LynxContacts); }
+        function b() { const contacts = new URLSearchParams(); return contacts.getAll('x'); }
+        function c() { const { contacts } = data; return contacts.getAll('x'); }
+      `),
+    ).toEqual([]);
+    // A variable declared without a value, and `this` outside a class.
+    expect(
+      usesIn(`${IMPORTS}
+        let contacts;
+        contacts = inject(LynxContacts);
+        contacts.getAll();
+        function Friends() { this.contacts = inject(LynxContacts); this.contacts.getAll(); }
       `),
     ).toEqual([]);
     // A method of the same name on something else.

@@ -439,15 +439,23 @@ const argumentsMatch = (
   return false;
 };
 
-/** A binding that refers to an injected service, or to two (ambiguous). */
+/**
+ * A binding that refers to an injected service, to something else, or to
+ * both, which ties it to none.
+ */
+const OTHER = Symbol('other');
 const AMBIGUOUS = Symbol('ambiguous');
-type Bound = string | typeof AMBIGUOUS;
+type Bound = string | typeof OTHER | typeof AMBIGUOUS;
 
-const bind = (bindings: Map<string, Bound>, name: string, service: string) => {
+const bind = (
+  bindings: Map<string, Bound>,
+  name: string,
+  value: string | typeof OTHER,
+) => {
   const bound = bindings.get(name);
   bindings.set(
     name,
-    bound === undefined || bound === service ? service : AMBIGUOUS,
+    bound === undefined || bound === value ? value : AMBIGUOUS,
   );
 };
 
@@ -548,27 +556,43 @@ export const findDeviceFeatureUses = (
     return isInject ? serviceOf(expression.arguments[0]) : undefined;
   };
 
-  // The fields (`this.#nfc`, `this.nfc`) and variables bound to an injected
-  // service, by name. Two classes in one module may use one name for two
-  // services: that name ties to neither.
-  const fields = new Map<string, Bound>();
+  // What each class's fields (`this.#nfc`, `this.nfc`) and the module's
+  // variables hold, by name. A name also given something else, such as a
+  // field reset to another value, or a variable of another function or a
+  // parameter with the same name, ties to no service: the check doesn't
+  // follow scopes and assignments in order, so it stays quiet rather than
+  // pin `contacts.getAll()` on the wrong `contacts`.
+  const fields = new Map<ts.Node, Map<string, Bound>>();
+  const fieldsOf = (node: ts.Node): Map<string, Bound> | undefined => {
+    const owner = ts.findAncestor(node.parent, ts.isClassLike);
+    if (!owner) return undefined;
+    const own = fields.get(owner) ?? new Map<string, Bound>();
+    fields.set(owner, own);
+    return own;
+  };
   const variables = new Map<string, Bound>();
   const collectBindings = (node: ts.Node): void => {
-    if (ts.isPropertyDeclaration(node)) {
-      const service = injected(node.initializer);
+    if (ts.isPropertyDeclaration(node) && node.initializer) {
       const name = propertyNameText(node.name);
-      if (service && name !== undefined) bind(fields, name, service);
+      const own = fieldsOf(node);
+      if (name !== undefined && own) {
+        bind(own, name, injected(node.initializer) ?? OTHER);
+      }
     } else if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
-      const service = injected(node.initializer);
-      if (service) bind(variables, node.name.text, service);
+      bind(variables, node.name.text, injected(node.initializer) ?? OTHER);
+    } else if (
+      (ts.isParameter(node) || ts.isBindingElement(node)) &&
+      ts.isIdentifier(node.name)
+    ) {
+      bind(variables, node.name.text, OTHER);
     } else if (
       ts.isBinaryExpression(node) &&
       node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
       ts.isPropertyAccessExpression(node.left) &&
       node.left.expression.kind === ts.SyntaxKind.ThisKeyword
     ) {
-      const service = injected(node.right);
-      if (service) bind(fields, node.left.name.text, service);
+      const own = fieldsOf(node);
+      if (own) bind(own, node.left.name.text, injected(node.right) ?? OTHER);
     }
     ts.forEachChild(node, collectBindings);
   };
@@ -579,15 +603,19 @@ export const findDeviceFeatureUses = (
    */
   const receiverOf = (node: ts.Expression): string | undefined => {
     const expression = unwrap(node);
-    const bound = (bindings: Map<string, Bound>, name: string) => {
-      const service = bindings.get(name);
-      return service === AMBIGUOUS ? undefined : service;
+    const bound = (
+      bindings: Map<string, Bound> | undefined,
+      name: string,
+    ): string | undefined => {
+      const service = bindings?.get(name);
+      return typeof service === 'string' ? service : undefined;
     };
     if (
       ts.isPropertyAccessExpression(expression) &&
       expression.expression.kind === ts.SyntaxKind.ThisKeyword
     ) {
-      return bound(fields, expression.name.text);
+      const owner = ts.findAncestor(expression, ts.isClassLike);
+      return bound(owner && fields.get(owner), expression.name.text);
     }
     if (ts.isIdentifier(expression)) return bound(variables, expression.text);
     return injected(expression);

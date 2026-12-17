@@ -190,6 +190,22 @@ describe('runtime bootstrapApplication', () => {
       expect(mockNgBootstrap).not.toHaveBeenCalled();
       expect(settled).not.toHaveBeenCalled();
     });
+
+    // A main.ts that defines a background function and awaits its bootstrap
+    // at top level never finishes loading on this thread.
+    it("lets calls that waited for the app's entry run, though the entry awaits it", async () => {
+      // The copy of the loader the runtime imported after resetModules().
+      const { ɵloadBackgroundModules, afterBackgroundModulesLoad } =
+        await import('./background-modules');
+      ɵloadBackgroundModules([
+        ['mmmmmmmmmm', 'src/main.ts', () => new Promise(() => {}), true],
+      ]);
+      const call = afterBackgroundModulesLoad(() => 'ran');
+
+      void bootstrapApplication(class App {});
+
+      await expect(call).resolves.toBe('ran');
+    });
   });
 
   // The build's background entry calls it after importing the modules that

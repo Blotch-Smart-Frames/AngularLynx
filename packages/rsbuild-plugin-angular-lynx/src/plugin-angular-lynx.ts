@@ -16,6 +16,7 @@ import {
   createNativeFeaturesCollector,
 } from './native-features.js';
 import { applyNestedCalc } from './nested-calc.js';
+import { applyRenderPageWithoutCache } from './render-page-cache.js';
 import { applyResolve } from './resolve.js';
 import { applySafeArea } from './safe-area.js';
 import { applySticky } from './sticky.js';
@@ -129,6 +130,9 @@ export const pluginAngularLynx = (
       // More minifier passes for the background scripts, which use little of
       // what they hold (see background-minify.ts).
       applyBackgroundMinify(api);
+      // An entry with a top-level `await` gets the engine's renderPage() call
+      // as one without does (see render-page-cache.ts).
+      applyRenderPageWithoutCache(api);
       applyDevLogger(api);
       applyWebPreviewIsolation(api);
       // Reloads the web preview after each rebuild, which can't take hot

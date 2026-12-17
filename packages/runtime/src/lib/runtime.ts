@@ -23,6 +23,7 @@ import './polyfills';
 import { pageReady } from './global-callbacks';
 import './exposure/global-exposure-bridge';
 import './background-call';
+import { markAppEntryBootstrapped } from './background-modules';
 import './lynx-logger/lynx-logger';
 import { installLazyBundleLoader } from './lazy-bundle/chunk-loader';
 import { handOverPageToNextApp } from './lynx-document/page-ref';
@@ -69,6 +70,10 @@ export const bootstrapApplication = async (
   options?: ApplicationConfig,
 ): Promise<ApplicationRef> => {
   if (!__MAIN_THREAD__) {
+    // The app's entry got this far, so the background functions it defines
+    // above this call have registered, and calls that waited for the entry to
+    // load can run: an entry that awaits this never finishes loading here.
+    markAppEntryBootstrapped();
     // A pending promise rather than a rejected one: main.ts usually ends in
     // `.catch(console.error)`, which would log an error on every launch.
     // Nothing that needs an ApplicationRef can run here anyway.

@@ -180,6 +180,23 @@ describe('the ng-add schematic', () => {
     expect(spec).not.toContain('h1');
   });
 
+  it("writes a main.ts that bootstraps with AngularLynx's bootstrapApplication and logs a rejection, as ng new's does", async () => {
+    await ngNew('npm@11.6.0');
+
+    await ngAdd();
+
+    // A floating promise fails a strict lint (no-floating-promises). On Lynx,
+    // console.error reports the error as one the app threw.
+    expect(tree.readText('src/main.ts')).toBe(
+      `import { bootstrapApplication } from '@blotch/angular-lynx';
+import { App } from './app/app';
+import { appConfig } from './app/app.config';
+
+bootstrapApplication(App, appConfig).catch((err) => console.error(err));
+`,
+    );
+  });
+
   it("writes an app config with the Lynx renderer and the router, and no change detection provider, as ng new's", async () => {
     await ngNew('npm@11.6.0');
     expect(tree.readText('src/app/app.config.ts')).not.toContain(

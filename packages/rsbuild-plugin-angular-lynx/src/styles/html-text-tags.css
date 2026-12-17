@@ -139,6 +139,11 @@ sup {
  *
  * A `<small>` in a `<small>` has `_ngsmaller-2` too, and divides its
  * parent's size again: the tags' rule comes after this one and wins.
+ *
+ * A tag that sets the size variable itself divides that, not its parent's
+ * size: the runtime's inline style keeps the override on its variable,
+ * which wins over these (#ownSizeVariableStyle in the runtime's
+ * lynx-element.ts).
  */
 ._ngsmaller-1._ngown,
 ._ngsmaller-2._ngown,

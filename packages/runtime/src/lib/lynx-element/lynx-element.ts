@@ -524,6 +524,14 @@ const isCustomProperty = (name: string): boolean => name.startsWith('--');
 const SIZE_VARIABLE = inheritanceVariable('font-size');
 
 /**
+ * The variable the build's override for OWN_TEXT_STYLE_CLASS reads a tag's
+ * own size from (`.card text._ngown { font-size:
+ * var(--angular-lynx-own-font-size) }`, text-inheritance.ts in the build
+ * plugin). See #ownSizeVariableStyle.
+ */
+const OWN_FONT_SIZE_VARIABLE = '--angular-lynx-own-font-size';
+
+/**
  * What kind of size an element passes to the HTML text tags inside through
  * SIZE_VARIABLE (see LynxElement's #passedSize): none, the size from above
  * passing through, a relative one copied as `1em`, or any other.
@@ -4309,7 +4317,9 @@ export class LynxElement implements BaseLynxElement {
       (smaller ? FONT_SIZE_FLAG : 0);
     this.#setFontClass(!(own & FONT_FAMILY_FLAG));
     this.#setOwnStyleClass(this.#outrankedTextStyles() !== 0);
-    const inherited = inheritanceStyleFor(own);
+    const inherited = [inheritanceStyleFor(own), this.#ownSizeVariableStyle()]
+      .filter(Boolean)
+      .join('; ');
     const shift = this.#baselineShift(tags);
     // A tag's own inline `vertical-align` would win over a shift ahead of
     // it, and the shift includes it, so it goes after it (see
@@ -4415,21 +4425,57 @@ export class LynxElement implements BaseLynxElement {
    * #applyInheritance, and the build's stylesheet gives the override the
    * size of the tag's parent (`._ngsmaller-1._ngown`), which the class
    * draws it at. Not where the tag sets the variable itself, which the class
-   * divides, for the same reason as above.
+   * divides, for the same reason as above. Where such a tag has the class
+   * for another property, its inline style keeps the override on its
+   * variable (see #ownSizeVariableStyle).
    */
   #outrankedTextStyles(): number {
     if (this.#anonymous || !hasOutrankingTextRules()) return 0;
     const flags = this.#ruleFlags(true);
     const tokens = this.#ruleTokens();
     const smaller =
-      (this.#smallerClass !== null ||
-        (flags & SMALLER_FLAG &&
-          SMALLER_TAG_CLASSES.some((name) => tokens.has(name)))) &&
-      this.#ownSizeVariable() === undefined;
+      this.#dividesSize(flags, tokens) && this.#ownSizeVariable() === undefined;
     const own = (flags & ALL_TEXT_PROPERTIES) | (smaller ? FONT_SIZE_FLAG : 0);
     if (!own) return 0;
     tokens.add('<text>');
     return outrankingTextFlagsFor(tokens, this.#ancestorTokens()) & own;
+  }
+
+  /**
+   * Whether this HTML text tag draws at a size divided from the variable:
+   * by the runtime's class for its level of `<small>`s, or as a `<small>`,
+   * `<sub>` or `<sup>` by its own rule (see #outrankedTextStyles). `flags`
+   * and `tokens` are its rules' (#ruleFlags, #ruleTokens).
+   */
+  #dividesSize(flags: number, tokens: ReadonlySet<string>): boolean {
+    return (
+      this.#smallerClass !== null ||
+      (!!(flags & SMALLER_FLAG) &&
+        SMALLER_TAG_CLASSES.some((name) => tokens.has(name)))
+    );
+  }
+
+  /**
+   * The inline declaration that keeps the size of a tag that divides the
+   * variable it sets itself (see #dividesSize, #ownSizeVariable) when it has
+   * OWN_TEXT_STYLE_CLASS for another property, such as its color: the
+   * build's `1em` and `calc(1em / 1.2)` for those tags (`._ngsmaller-1._ngown`,
+   * `small._ngown`) are sizes around it, which drew a `<b class="red"
+   * style="--angular-lynx-font-size: 30px">` in a `<small>` under `.card
+   * text { font-size: 12px }` at the size around the `<b>`, not its own
+   * (review of #1489). The override reads its variable instead, as for a
+   * tag that divides nothing (`._ngown`), undivided: Lynx resolves no
+   * `var()` inside a `calc()` in a custom property. An inline `var()` alone
+   * works there (see smallerClassFor). Empty for any other element.
+   */
+  #ownSizeVariableStyle(): string {
+    if (!this.#ownStyleClass || this.#ownSizeVariable() === undefined) {
+      return '';
+    }
+    if (!this.#dividesSize(this.#ruleFlags(true), this.#ruleTokens())) {
+      return '';
+    }
+    return `${OWN_FONT_SIZE_VARIABLE}: var(${SIZE_VARIABLE})`;
   }
 
   /**

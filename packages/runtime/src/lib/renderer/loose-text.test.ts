@@ -2866,11 +2866,12 @@ describe('loose text, element by element', () => {
             [['_ngsmaller-1'], SMALLER_FLAG],
             [['_ngsmaller-2'], SMALLER_FLAG],
             [['big'], bit('font-size')],
+            [['red'], bit('color')],
           ],
         };
         resetStyleIndex();
       };
-      rules(bit('font-size'));
+      rules(bit('font-size') | bit('color'));
       const tag = (name: string, className = ''): LynxElement => {
         const el = doc.createElement(name);
         if (className) el.setAttribute('class', className);
@@ -2900,6 +2901,17 @@ describe('loose text, element by element', () => {
       const own = tag('b');
       own.setStyle('--angular-lynx-font-size', '30px');
       small.appendChild(own);
+      // The same with a color of its own, and a <small> that sets it.
+      const ownRed = tag('b', 'red');
+      ownRed.setStyle('--angular-lynx-font-size', '30px');
+      small.appendChild(ownRed);
+      const smallRed = tag('small', '_ngtag-small red');
+      smallRed.setStyle('--angular-lynx-font-size', '30px');
+      p.appendChild(smallRed);
+      // And one outside the <small>, which divides nothing.
+      const plainRed = tag('b', 'red');
+      plainRed.setStyle('--angular-lynx-font-size', '30px');
+      p.appendChild(plainRed);
       const outside = tag('small', '_ngtag-small');
       page.appendChild(outside);
       const inOutside = tag('b');
@@ -2922,10 +2934,33 @@ describe('loose text, element by element', () => {
       expect(restoresOwn(own)).toBe(false);
       expect(restoresOwn(inOutside)).toBe(false);
 
+      /**
+       * One that has the class for its color keeps the override on its
+       * variable, where the build's `1em` and `calc(1em / 1.2)` would draw
+       * it at the size around it (review of #1489).
+       */
+      const style = (el: LynxElement): string =>
+        String(native(el).attrs.get('style') ?? '');
+      const keepsVariable =
+        '--angular-lynx-own-font-size: var(--angular-lynx-font-size)';
+      expect(level(ownRed)).toEqual(['_ngsmaller-1']);
+      for (const el of [ownRed, smallRed]) {
+        expect(restoresOwn(el)).toBe(true);
+        expect(style(el)).toContain(keepsVariable);
+      }
+      // The build's `._ngown` reads the variable on a tag outside one.
+      expect(restoresOwn(plainRed)).toBe(true);
+      for (const el of [own, b, small, big, plainRed]) {
+        expect(style(el)).not.toContain('--angular-lynx-own-font-size');
+      }
+
       // Without the variable, it's like any other tag inside.
       own.removeStyle('--angular-lynx-font-size');
+      ownRed.removeStyle('--angular-lynx-font-size');
       commit();
       expect(restoresOwn(own)).toBe(true);
+      expect(restoresOwn(ownRed)).toBe(true);
+      expect(style(ownRed)).not.toContain('--angular-lynx-own-font-size');
 
       // A rule naming `text` that sets no size doesn't outrank the class.
       rules(bit('color'));

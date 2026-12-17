@@ -2820,6 +2820,11 @@ describe('loose text, element by element', () => {
       page.appendChild(outside);
       const compact = tag('p', 'compact');
       view.appendChild(compact);
+      // One that sets the variable itself divides that, which the build's
+      // copy of its size can't read.
+      const own = tag('small', '_ngtag-small');
+      own.setStyle('--angular-lynx-font-size', '30px');
+      p.appendChild(own);
       commit();
 
       expect(restoresOwn(small)).toBe(true);
@@ -2833,6 +2838,12 @@ describe('loose text, element by element', () => {
       // read, which would draw the tag at the size around it, so its rule
       // keeps competing with the `text` rule as before (review of #1468).
       expect(restoresOwn(compact)).toBe(false);
+      expect(restoresOwn(own)).toBe(false);
+
+      // Without it, it's any <small> again.
+      own.removeStyle('--angular-lynx-font-size');
+      commit();
+      expect(restoresOwn(own)).toBe(true);
       // Its own rule still sets the size, so it inherits none inline, which
       // would win over the override.
       expect(String(native(small).attrs.get('style') ?? '')).not.toContain(

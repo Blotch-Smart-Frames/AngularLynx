@@ -4403,17 +4403,20 @@ export class LynxElement implements BaseLynxElement {
    * that divides the variable the same way is marked SMALLER_FLAG too, but
    * has no such copy, so the class would draw its tag at the size around
    * it, where `.probe .compact` used to win over `.probe text` (review of
-   * #1468).
+   * #1468). Nor on a tag that sets the variable itself (see
+   * #ownSizeVariable): its rule divides that, and the copy, `calc(1em /
+   * 1.2)`, can't read it, as Lynx resolves no `var()` inside a `calc()` in a
+   * custom property.
    */
   #outrankedTextStyles(): number {
     if (this.#anonymous || !hasOutrankingTextRules()) return 0;
     const flags = this.#ruleFlags(true);
     const tokens = this.#ruleTokens();
-    const own =
-      (flags & ALL_TEXT_PROPERTIES) |
-      (flags & SMALLER_FLAG && SMALLER_TAG_CLASSES.some((c) => tokens.has(c))
-        ? FONT_SIZE_FLAG
-        : 0);
+    const smaller =
+      flags & SMALLER_FLAG &&
+      SMALLER_TAG_CLASSES.some((name) => tokens.has(name)) &&
+      this.#ownSizeVariable() === undefined;
+    const own = (flags & ALL_TEXT_PROPERTIES) | (smaller ? FONT_SIZE_FLAG : 0);
     if (!own) return 0;
     tokens.add('<text>');
     return outrankingTextFlagsFor(tokens, this.#ancestorTokens()) & own;

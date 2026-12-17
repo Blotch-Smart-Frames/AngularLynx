@@ -755,9 +755,6 @@ class Session:
                     f"{self.folder} is a session on {udid}, not {self.device.udid}: "
                     "give this session another --date or --out-dir"
                 )
-        else:
-            with open(recorded, "w") as file:
-                file.write(self.device.udid + "\n")
         for items in plans.values():
             for measure in items:
                 path = os.path.join(self.folder, f"{measure.csv_name}.csv")
@@ -777,6 +774,11 @@ class Session:
                 resume_measure(measure, rows, self.args.tolerance)
                 if measure.runs:
                     print(f"{measure.app} {measure.name}: {measure.runs} runs already", flush=True)
+        # Only once the runs there are found to be this phone's, so a phone
+        # refused above doesn't claim the session from the one that wrote them.
+        if not os.path.exists(recorded):
+            with open(recorded, "w") as file:
+                file.write(self.device.udid + "\n")
 
     def run(self, plans):
         self.resume(plans)

@@ -258,6 +258,10 @@ class ResumeDeviceTest(unittest.TestCase):
             measure = ios_session.Measure("flutter", "launch", "pokedex", 10, 20, 5)
             with self.assertRaisesRegex(SystemExit, "another --date"):
                 session.resume({"flutter": [measure]})
+            # The refused phone didn't claim the session: the one that wrote
+            # the runs still carries it on.
+            session.machine, session.device = "iPhone15,4", mock.Mock(udid="00008120-000B")
+            session.resume({"flutter": [ios_session.Measure("flutter", "launch", "pokedex", 10, 20, 5)]})
 
     def test_another_phone_of_the_same_model_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:

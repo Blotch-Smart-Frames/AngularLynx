@@ -12,6 +12,11 @@ import {
   applyBackgroundGlobalsCheck,
   createBackgroundGlobalsCollector,
 } from './background-globals.js';
+import {
+  applyDeviceFeatureChecks,
+  createDeviceFeatureUsageCollector,
+  resolveDeviceFeatureChecks,
+} from './device-feature-checks.js';
 import type { NativeFeaturesCollector } from './native-features.js';
 import {
   scanCompiledOutputForAnimateClasses,
@@ -293,6 +298,23 @@ export const applyAngularRules = async (
     collector: backgroundGlobals,
     backgroundEntries,
   });
+  // A device API whose angular.json setting is missing, such as LynxNfc
+  // without permissions.nfc, builds and runs, but the native build leaves
+  // its code out of the apps, so the build says so (see
+  // device-feature-checks.ts). Only under the Angular CLI, whose build
+  // options hold the settings. The transform below records each module.
+  const deviceFeatureChecks = resolveDeviceFeatureChecks(cli?.buildOptions);
+  const deviceFeatureUsage =
+    deviceFeatureChecks === 'off' || !cli
+      ? undefined
+      : createDeviceFeatureUsageCollector();
+  if (deviceFeatureUsage) {
+    applyDeviceFeatureChecks(api, {
+      level: deviceFeatureChecks,
+      buildOptions: cli?.buildOptions,
+      collector: deviceFeatureUsage,
+    });
+  }
   applyFileReplacements(api, buildOptions.fileReplacements);
   // The compiled size of each component stylesheet, which `transformStylesheet`
   // records on every compile, for `anyComponentStyle` budgets.
@@ -1221,6 +1243,8 @@ export const applyAngularRules = async (
     // device bundle's main thread, where a canvas is drawn.
     if (!background && context.environment.name === 'lynx') {
       nativeFeatures.record(context.resourcePath, code);
+      // The device APIs it uses, from the main thread, where the app runs.
+      deviceFeatureUsage?.record(context.resourcePath, code);
     }
     // What it uses of Intl, from the device bundle, on either thread: the
     // web bundle runs in a browser, which has Intl.

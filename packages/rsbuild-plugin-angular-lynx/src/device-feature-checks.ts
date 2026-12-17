@@ -1,0 +1,826 @@
+import path from 'node:path';
+import type { RsbuildPluginAPI, Rspack } from '@lynx-js/rspeedy';
+import * as ts from 'typescript';
+import { isAngularLynxPackageModule, LAYERS, THIRD_PARTY } from './layers.js';
+import { scriptKind } from './on-demand.js';
+
+/**
+ * How the build reports the app's code that uses a device API whose
+ * angular.json setting is missing, such as `LynxNfc` without
+ * `permissions.nfc`. `ng build --platform` leaves that feature's native code
+ * out of the iOS and Android apps, so the code builds and runs but the API
+ * can't reach the phone: a fact about the build, not a guess about the
+ * device.
+ *
+ * - `'warning'`, the default: as warnings, which leave the build passing.
+ * - `'error'`: as errors, which fail it.
+ * - `'off'`: not at all.
+ *
+ * The same levels as `elementChecks`. Only angular.json sets it: the
+ * settings it checks against are AngularLynx's build options, so a plain
+ * rspeedy app has nothing to check.
+ */
+export type DeviceFeatureChecks = 'warning' | 'error' | 'off';
+
+/** The values `deviceFeatureChecks` takes, for checking angular.json's. */
+const LEVELS: readonly DeviceFeatureChecks[] = ['warning', 'error', 'off'];
+
+/**
+ * The level a build uses: angular.json's `deviceFeatureChecks` build option,
+ * and `'warning'` without it.
+ *
+ * @param buildOptions - The Angular CLI's build options, under `ng build` or
+ *   `ng serve`.
+ * @returns The level to report at.
+ */
+export const resolveDeviceFeatureChecks = (
+  buildOptions: Readonly<Record<string, unknown>> | undefined,
+): DeviceFeatureChecks => {
+  const value = buildOptions?.['deviceFeatureChecks'] ?? 'warning';
+  if (!LEVELS.includes(value as DeviceFeatureChecks)) {
+    throw new Error(
+      `deviceFeatureChecks must be 'warning', 'error' or 'off', not ${JSON.stringify(value)}.`,
+    );
+  }
+  return value as DeviceFeatureChecks;
+};
+
+/** The build options, as angular.json and the command line give them. */
+type BuildOptions = Readonly<Record<string, unknown>>;
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null;
+
+/**
+ * The options without `undefined` values and the objects left empty by
+ * that, as the native build reads them (`compact` in
+ * @blotch/angular-lynx-native's options.ts). Angular CLI fills in every
+ * property the schema declares for an option object, as `undefined` when
+ * angular.json doesn't set it, so an app without `permissions` still gets
+ * `permissions.nfc` as `{ reason: undefined, required: undefined }`, which
+ * isn't a setting.
+ */
+const compactOptions = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(compactOptions);
+  if (!isRecord(value)) return value;
+  const entries = Object.entries(value)
+    .map(([key, entry]) => [key, compactOptions(entry)] as const)
+    .filter(([, entry]) => entry !== undefined);
+  return entries.length === 0 ? undefined : Object.fromEntries(entries);
+};
+
+/** An angular.json build option that turns on a device feature. */
+type Setting = {
+  /** How a message names it: `permissions.nfc`, `filePicker`. */
+  readonly name: string;
+  /** What to add to the build options, for the message's fix. */
+  readonly add: string;
+  /** Whether the build options turn it on. */
+  readonly on: (options: BuildOptions) => boolean;
+};
+
+/**
+ * A `permissions` key. Any value turns it on: the native build checks the
+ * reason itself, and fails on an empty one.
+ */
+const permission = (key: string, reason: string): Setting => ({
+  name: `permissions.${key}`,
+  add: `"permissions": { "${key}": "${reason}" }`,
+  on: (options) =>
+    isRecord(options['permissions']) &&
+    options['permissions'][key] !== undefined &&
+    options['permissions'][key] !== null,
+});
+
+/**
+ * A switch: `true`, or an object for one that takes settings
+ * (`inAppPurchases`, `shareTarget`, `googleSignIn`). `false` leaves the
+ * feature out.
+ */
+const toggle = (key: string, add = `"${key}": true`): Setting => ({
+  name: key,
+  add,
+  on: (options) => Boolean(options[key]),
+});
+
+/**
+ * One of `wifi`'s parts, each of which brings its own methods.
+ */
+const wifiPart = (part: string): Setting => ({
+  name: `wifi.${part}`,
+  add: `"wifi": { "${part}": true }`,
+  on: (options) => isRecord(options['wifi']) && options['wifi'][part] === true,
+});
+
+/**
+ * An object literal property a call's argument must have for a rule to
+ * apply: `pick({ source: 'camera' })`. `true` matches `true`, a string the
+ * same string, and `'set'` `true` or an object (`background: { … }`). A
+ * variable, or a property spread in, can't be read, so it doesn't match:
+ * the check stays quiet rather than guess.
+ */
+type ArgumentProperty = {
+  /** The argument's position. */
+  readonly argument: number;
+  readonly property: string;
+  readonly value: true | 'set' | { readonly string: string };
+};
+
+/** A use of a device API, and the settings any one of which turns it on. */
+type Rule = {
+  /** The runtime's export: `LynxNfc`. */
+  readonly service: string;
+  /**
+   * The methods the rule is about. Without them, any use of the service
+   * counts: `inject(LynxNfc)`, a provider, a subclass.
+   */
+  readonly methods?: readonly string[];
+  /** What a call's argument must hold for the rule to apply. */
+  readonly when?: ArgumentProperty;
+  /** How the message names the use, when it isn't the service or method. */
+  readonly label?: string;
+  readonly needs: readonly Setting[];
+  /** Which apps leave the code out: both, or only iOS. */
+  readonly apps?: 'the iOS app';
+  /** What the API does without its native code, as the API pages say. */
+  readonly effect: string;
+};
+
+const MICROPHONE = permission('microphone', 'Records your voice memos');
+const CAMERA = permission('camera', 'Takes photos and scans codes');
+const LOCATION = permission('location', 'Shows the shops near you');
+const LOCATION_ALWAYS = permission(
+  'locationAlways',
+  'Tells you when you reach the shop',
+);
+const CALENDAR = permission('calendar', 'Shows your free times');
+const MOTION = permission('motion', 'Counts your steps');
+const BIOMETRICS = permission('biometrics', 'Unlocks your account');
+
+/**
+ * Every device API an angular.json setting turns on, from the API pages'
+ * "Turn it on" sections and the device features guide. A service some of
+ * whose methods need no setting (`LynxContacts.pick()`, the image picker's
+ * library) has rules for the other methods only.
+ */
+export const DEVICE_FEATURE_RULES: readonly Rule[] = [
+  {
+    service: 'LynxAudioRecorder',
+    needs: [MICROPHONE],
+    effect:
+      'its permission is unsupported and start() rejects with unavailable',
+  },
+  {
+    service: 'LynxBarcodeScanner',
+    needs: [CAMERA],
+    effect: 'scan() rejects with unavailable',
+  },
+  {
+    service: 'LynxBiometrics',
+    needs: [BIOMETRICS],
+    effect:
+      'availability() reports none and authenticate() rejects with unavailable',
+  },
+  {
+    service: 'LynxBluetooth',
+    needs: [permission('bluetooth', 'Reads your heart rate from the strap')],
+    effect: 'its state is unsupported and every call rejects with unavailable',
+  },
+  {
+    service: 'LynxCalendar',
+    needs: [toggle('calendar')],
+    effect: 'addEvent() and its other calls reject with unavailable',
+  },
+  {
+    service: 'LynxCalendar',
+    methods: ['events'],
+    needs: [CALENDAR],
+    effect: 'it rejects with unavailable',
+  },
+  {
+    service: 'LynxCalendar',
+    methods: ['saveEvent'],
+    needs: [
+      CALENDAR,
+      permission('calendarWriteOnly', 'Saves your booking to your calendar'),
+    ],
+    effect: 'it rejects with unavailable',
+  },
+  {
+    service: 'LynxContacts',
+    methods: ['getAll', 'requestPermission'],
+    needs: [permission('contacts', 'Finds friends who already use the app')],
+    effect:
+      'getAll() rejects with unavailable and its permission is unsupported',
+  },
+  {
+    service: 'LynxFilePicker',
+    needs: [toggle('filePicker')],
+    effect: 'pick() and save() reject with unavailable',
+  },
+  {
+    service: 'LynxGeolocation',
+    needs: [LOCATION],
+    effect: 'its state is unsupported and every call rejects with unavailable',
+  },
+  {
+    service: 'LynxGeolocation',
+    methods: ['watchRegion'],
+    needs: [LOCATION_ALWAYS],
+    effect: 'it rejects with unavailable',
+  },
+  {
+    service: 'LynxGeolocation',
+    methods: ['requestPermission'],
+    when: { argument: 0, property: 'always', value: true },
+    label: 'LynxGeolocation.requestPermission({ always: true })',
+    needs: [LOCATION_ALWAYS],
+    effect: 'it rejects with unavailable',
+  },
+  {
+    service: 'LynxGeolocation',
+    methods: ['watchPosition'],
+    when: { argument: 0, property: 'background', value: 'set' },
+    label: 'LynxGeolocation.watchPosition({ background })',
+    needs: [toggle('backgroundLocation')],
+    effect: 'it rejects with unavailable',
+  },
+  {
+    service: 'LynxImagePicker',
+    methods: ['pick'],
+    when: { argument: 0, property: 'source', value: { string: 'camera' } },
+    label: "LynxImagePicker.pick({ source: 'camera' })",
+    needs: [CAMERA],
+    effect: 'it rejects with unavailable',
+  },
+  {
+    service: 'LynxMotion',
+    needs: [toggle('motion')],
+    effect: 'its sensors never emit and availability() reports none',
+  },
+  {
+    service: 'LynxMotion',
+    methods: ['steps', 'stepsBetween', 'requestPermission'],
+    needs: [MOTION],
+    effect:
+      'steps() and stepsBetween() fail with unavailable and its permission is unsupported',
+  },
+  {
+    service: 'LynxNfc',
+    needs: [permission('nfc', 'Reads the tag on your frame')],
+    effect: 'its state is unsupported and every call rejects with unsupported',
+  },
+  {
+    service: 'LynxNotifications',
+    needs: [permission('notifications', 'Reminds you of your bookings')],
+    effect:
+      'its permission is unsupported and schedule() rejects with unavailable',
+  },
+  {
+    service: 'LynxPhotoLibrary',
+    needs: [permission('savePhotos', 'Saves your edits to Photos')],
+    effect: 'save() rejects with unavailable',
+  },
+  {
+    service: 'LynxPurchases',
+    needs: [toggle('inAppPurchases')],
+    effect: 'every call rejects with unavailable',
+  },
+  {
+    service: 'LynxPushNotifications',
+    needs: [toggle('pushNotifications')],
+    effect: 'register() rejects with unavailable',
+  },
+  {
+    service: 'LynxSecureStorage',
+    methods: ['setItem'],
+    when: { argument: 2, property: 'requireBiometrics', value: true },
+    label: 'LynxSecureStorage.setItem() with requireBiometrics',
+    needs: [BIOMETRICS],
+    effect: 'it rejects with unavailable',
+  },
+  {
+    service: 'LynxShareTarget',
+    needs: [
+      toggle('shareTarget', '"shareTarget": { "mimeTypes": ["image/*"] }'),
+    ],
+    effect: 'the app is in no share sheet, so shares never emits',
+  },
+  {
+    service: 'LynxAppleSignIn',
+    needs: [toggle('signInWithApple')],
+    apps: 'the iOS app',
+    effect:
+      'isAvailable() resolves false and signIn() rejects with unsupported',
+  },
+  {
+    service: 'LynxGoogleSignIn',
+    needs: [
+      toggle(
+        'googleSignIn',
+        '"googleSignIn": { "webClientId": "…", "iosClientId": "…" }',
+      ),
+    ],
+    effect:
+      'isAvailable() resolves false and signIn() rejects with unsupported',
+  },
+  {
+    service: 'LynxStoreReview',
+    needs: [toggle('storeReview')],
+    effect: 'request() resolves without showing anything',
+  },
+  {
+    service: 'LynxTracking',
+    needs: [permission('tracking', 'Shows you ads that match your interests')],
+    effect: 'status() is unsupported',
+  },
+  {
+    service: 'LynxWifi',
+    methods: ['join', 'leave'],
+    needs: [wifiPart('join')],
+    effect: 'it rejects with unavailable',
+  },
+  {
+    service: 'LynxWifi',
+    methods: ['currentNetwork'],
+    needs: [wifiPart('readCurrentNetwork')],
+    effect: 'it rejects with unavailable',
+  },
+];
+
+/** The package the services come from. */
+const RUNTIME_PACKAGE = '@blotch/angular-lynx';
+
+/** Where `inject()` comes from. */
+const ANGULAR_CORE = '@angular/core';
+
+const SERVICES: ReadonlySet<string> = new Set(
+  DEVICE_FEATURE_RULES.map((rule) => rule.service),
+);
+
+/**
+ * Text a module needs before it's worth parsing: an import of the runtime
+ * and a service's name. It matches more than that (a comment, a string),
+ * never less.
+ */
+const HINT = new RegExp(`\\b(?:${[...SERVICES].join('|')})\\b`);
+
+/** A use a module makes: the rule, and how the message names it. */
+export type DeviceFeatureUse = {
+  /** The rule's place in DEVICE_FEATURE_RULES. */
+  readonly rule: number;
+  /** How the message names the use: `LynxNfc`, `LynxContacts.getAll()`. */
+  readonly label: string;
+};
+
+/**
+ * The expression inside any parentheses around `node`.
+ */
+const unwrap = (node: ts.Expression): ts.Expression =>
+  ts.isParenthesizedExpression(node) ? unwrap(node.expression) : node;
+
+/**
+ * A property's name in `{ name: … }` or `{ 'name': … }`.
+ */
+const propertyNameText = (name: ts.PropertyName): string | undefined =>
+  ts.isIdentifier(name) ||
+  ts.isStringLiteral(name) ||
+  ts.isPrivateIdentifier(name)
+    ? name.text
+    : undefined;
+
+/**
+ * Whether a call's arguments hold what a rule's `when` asks for.
+ */
+const argumentsMatch = (
+  call: ts.CallExpression,
+  when: ArgumentProperty | undefined,
+): boolean => {
+  if (!when) return true;
+  const argument = call.arguments[when.argument];
+  if (!argument) return false;
+  const object = unwrap(argument);
+  if (!ts.isObjectLiteralExpression(object)) return false;
+  const assignment = object.properties.find(
+    (property): property is ts.PropertyAssignment =>
+      ts.isPropertyAssignment(property) &&
+      propertyNameText(property.name) === when.property,
+  );
+  if (!assignment) return false;
+  const value = unwrap(assignment.initializer);
+  if (when.value === true) return value.kind === ts.SyntaxKind.TrueKeyword;
+  if (when.value === 'set') {
+    return (
+      value.kind === ts.SyntaxKind.TrueKeyword ||
+      ts.isObjectLiteralExpression(value)
+    );
+  }
+  return ts.isStringLiteralLike(value) && value.text === when.value.string;
+};
+
+/** A binding that refers to an injected service, or to two (ambiguous). */
+const AMBIGUOUS = Symbol('ambiguous');
+type Bound = string | typeof AMBIGUOUS;
+
+const bind = (bindings: Map<string, Bound>, name: string, service: string) => {
+  const bound = bindings.get(name);
+  bindings.set(
+    name,
+    bound === undefined || bound === service ? service : AMBIGUOUS,
+  );
+};
+
+/**
+ * What a module uses of the device APIs that need a setting: each service
+ * it names (imported from `@blotch/angular-lynx`, by name or through a
+ * namespace), and each method it calls on one it injects, as the app's
+ * code does: `#nfc = inject(LynxNfc)` then `this.#nfc.read()`, a variable
+ * `const contacts = inject(LynxContacts)`, or `inject(LynxWifi).join()`.
+ * A call it can't tie to a service, such as one on a constructor
+ * parameter, isn't counted, so the check misses it rather than report a
+ * call that isn't one.
+ *
+ * @param code - The module's code, as the bundle has it.
+ * @param filename - The module's path, for whether it's TypeScript.
+ */
+export const findDeviceFeatureUses = (
+  code: string,
+  filename: string,
+): DeviceFeatureUse[] => {
+  if (!code.includes(RUNTIME_PACKAGE) || !HINT.test(code)) return [];
+  const sourceFile = ts.createSourceFile(
+    filename,
+    code,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKind(filename),
+  );
+
+  // The module's names for the services, and for the runtime's and
+  // Angular's namespaces and inject().
+  const services = new Map<string, string>();
+  const runtimeNamespaces = new Set<string>();
+  const injects = new Set<string>();
+  const coreNamespaces = new Set<string>();
+  for (const statement of sourceFile.statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      statement.importClause?.isTypeOnly
+    ) {
+      continue;
+    }
+    const from = statement.moduleSpecifier.text;
+    const bindings = statement.importClause?.namedBindings;
+    if (from !== RUNTIME_PACKAGE && from !== ANGULAR_CORE) continue;
+    if (bindings && ts.isNamespaceImport(bindings)) {
+      (from === RUNTIME_PACKAGE ? runtimeNamespaces : coreNamespaces).add(
+        bindings.name.text,
+      );
+    } else if (bindings) {
+      for (const specifier of bindings.elements) {
+        if (specifier.isTypeOnly) continue;
+        const imported = (specifier.propertyName ?? specifier.name).text;
+        if (from === RUNTIME_PACKAGE && SERVICES.has(imported)) {
+          services.set(specifier.name.text, imported);
+        } else if (from === ANGULAR_CORE && imported === 'inject') {
+          injects.add(specifier.name.text);
+        }
+      }
+    }
+  }
+  if (services.size === 0 && runtimeNamespaces.size === 0) return [];
+
+  /**
+   * The service an expression names: `LynxNfc`, `lynx.LynxNfc`.
+   */
+  const serviceOf = (node: ts.Expression): string | undefined => {
+    const expression = unwrap(node);
+    if (ts.isIdentifier(expression)) return services.get(expression.text);
+    if (
+      ts.isPropertyAccessExpression(expression) &&
+      ts.isIdentifier(expression.expression) &&
+      runtimeNamespaces.has(expression.expression.text) &&
+      SERVICES.has(expression.name.text)
+    ) {
+      return expression.name.text;
+    }
+    return undefined;
+  };
+
+  /**
+   * The service `inject(X)` (or `core.inject(X)`) returns.
+   */
+  const injected = (node: ts.Expression | undefined): string | undefined => {
+    if (!node) return undefined;
+    const expression = unwrap(node);
+    if (!ts.isCallExpression(expression) || !expression.arguments[0]) {
+      return undefined;
+    }
+    const callee = unwrap(expression.expression);
+    const isInject =
+      (ts.isIdentifier(callee) && injects.has(callee.text)) ||
+      (ts.isPropertyAccessExpression(callee) &&
+        ts.isIdentifier(callee.expression) &&
+        coreNamespaces.has(callee.expression.text) &&
+        callee.name.text === 'inject');
+    return isInject ? serviceOf(expression.arguments[0]) : undefined;
+  };
+
+  // The fields (`this.#nfc`, `this.nfc`) and variables bound to an injected
+  // service, by name. Two classes in one module may use one name for two
+  // services: that name ties to neither.
+  const fields = new Map<string, Bound>();
+  const variables = new Map<string, Bound>();
+  const collectBindings = (node: ts.Node): void => {
+    if (ts.isPropertyDeclaration(node)) {
+      const service = injected(node.initializer);
+      const name = propertyNameText(node.name);
+      if (service && name !== undefined) bind(fields, name, service);
+    } else if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      const service = injected(node.initializer);
+      if (service) bind(variables, node.name.text, service);
+    } else if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isPropertyAccessExpression(node.left) &&
+      node.left.expression.kind === ts.SyntaxKind.ThisKeyword
+    ) {
+      const service = injected(node.right);
+      if (service) bind(fields, node.left.name.text, service);
+    }
+    ts.forEachChild(node, collectBindings);
+  };
+  collectBindings(sourceFile);
+
+  /**
+   * The service a method is called on: `this.#nfc`, `nfc`, `inject(X)`.
+   */
+  const receiverOf = (node: ts.Expression): string | undefined => {
+    const expression = unwrap(node);
+    const bound = (bindings: Map<string, Bound>, name: string) => {
+      const service = bindings.get(name);
+      return service === AMBIGUOUS ? undefined : service;
+    };
+    if (
+      ts.isPropertyAccessExpression(expression) &&
+      expression.expression.kind === ts.SyntaxKind.ThisKeyword
+    ) {
+      return bound(fields, expression.name.text);
+    }
+    if (ts.isIdentifier(expression)) return bound(variables, expression.text);
+    return injected(expression);
+  };
+
+  const used = new Map<number, string>();
+  const use = (rule: number, label: string) => {
+    if (!used.has(rule)) used.set(rule, label);
+  };
+  const visit = (node: ts.Node): void => {
+    // Any use of a service, outside its import and a re-export of it:
+    // inject(LynxNfc), a provider, `lynx.LynxNfc`.
+    if (
+      (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) &&
+      !ts.isImportSpecifier(node.parent) &&
+      !ts.isExportSpecifier(node.parent) &&
+      !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node)
+    ) {
+      const service = serviceOf(node);
+      if (service) {
+        DEVICE_FEATURE_RULES.forEach((rule, index) => {
+          if (rule.service === service && !rule.methods) {
+            use(index, service);
+          }
+        });
+      }
+    }
+    // A method called on an injected service.
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(unwrap(node.expression))
+    ) {
+      const callee = unwrap(node.expression) as ts.PropertyAccessExpression;
+      const service = receiverOf(callee.expression);
+      const method = callee.name.text;
+      if (service) {
+        DEVICE_FEATURE_RULES.forEach((rule, index) => {
+          if (
+            rule.service === service &&
+            rule.methods?.includes(method) &&
+            argumentsMatch(node, rule.when)
+          ) {
+            use(index, rule.label ?? `${service}.${method}()`);
+          }
+        });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return [...used].map(([rule, label]) => ({ rule, label }));
+};
+
+/**
+ * Modules whose uses aren't the app's: AngularLynx's own packages, whose
+ * services name one another, and other packages, which may use a service
+ * only when the app asks for it. The check is about the app's code, whose
+ * fix is the app's angular.json.
+ */
+const isExempt = (file: string): boolean =>
+  THIRD_PARTY.test(file) || isAngularLynxPackageModule(file);
+
+/** A use, with every file that makes it. */
+export type DeviceFeatureUsage = DeviceFeatureUse & {
+  readonly files: readonly string[];
+};
+
+/**
+ * Keeps, for each module of the `lynx` environment's main thread, what it
+ * uses of the device APIs, as angular.ts's transform reports them.
+ */
+export type DeviceFeatureUsageCollector = {
+  /**
+   * Records a module as it's bundled. The module transformed again (a
+   * watch rebuild) replaces what it said.
+   */
+  record(file: string, code: string): void;
+  /** What the modules among `files` use, each with the files that use it. */
+  usesIn(files: Iterable<string>): DeviceFeatureUsage[];
+};
+
+export const createDeviceFeatureUsageCollector =
+  (): DeviceFeatureUsageCollector => {
+    const used = new Map<string, readonly DeviceFeatureUse[]>();
+    return {
+      record(file, code) {
+        const key = path.normalize(file);
+        if (isExempt(key)) return;
+        const uses = findDeviceFeatureUses(code, file);
+        if (uses.length > 0) used.set(key, uses);
+        else used.delete(key);
+      },
+      usesIn(files) {
+        const usage = new Map<
+          number,
+          { use: DeviceFeatureUse; files: Set<string> }
+        >();
+        for (const file of files) {
+          const key = path.normalize(file);
+          for (const use of used.get(key) ?? []) {
+            const entry = usage.get(use.rule) ?? { use, files: new Set() };
+            entry.files.add(key);
+            usage.set(use.rule, entry);
+          }
+        }
+        return [...usage.values()]
+          .sort((a, b) => a.use.rule - b.use.rule)
+          .map(({ use, files }) => ({ ...use, files: [...files] }));
+      },
+    };
+  };
+
+/** How many files a message names before it counts the rest. */
+const FILES_NAMED = 3;
+
+/**
+ * `a`, `a or b`, `a, b or c`.
+ */
+const either = (names: readonly string[]): string =>
+  names.length > 1
+    ? `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`
+    : names[0]!;
+
+/**
+ * The message for each use whose setting the build options don't turn on:
+ * what the code uses, in which files, what it does in the apps without the
+ * setting, and the setting to add.
+ *
+ * @param usage - What the bundle uses (DeviceFeatureUsageCollector.usesIn).
+ * @param buildOptions - The Angular CLI's build options.
+ * @param rootPath - The project's folder, which file names are relative to.
+ * @returns One message per use, in DEVICE_FEATURE_RULES' order.
+ */
+export const deviceFeatureCheckMessages = (
+  usage: readonly DeviceFeatureUsage[],
+  buildOptions: BuildOptions,
+  rootPath: string,
+): string[] => {
+  const options = (compactOptions(buildOptions) ?? {}) as BuildOptions;
+  return usage.flatMap((use) => {
+    const rule = DEVICE_FEATURE_RULES[use.rule]!;
+    if (rule.needs.some((setting) => setting.on(options))) return [];
+    const names = use.files.map((file) =>
+      path.relative(rootPath, file).split(path.sep).join('/'),
+    );
+    const files =
+      names.length > FILES_NAMED
+        ? `${names.slice(0, FILES_NAMED).join(', ')} and ${names.length - FILES_NAMED} more`
+        : names.join(', ');
+    const missing = either(rule.needs.map((setting) => setting.name));
+    const fix = either(rule.needs.map((setting) => setting.add));
+    return [
+      `${use.label} is used in ${files}, but angular.json's build options have no ${missing}, so ${rule.apps ?? 'the iOS and Android apps'} leave out its native code: ${rule.effect}. To fix it, add ${fix} to the build options. If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".`,
+    ];
+  });
+};
+
+/** A module as rspack's `finishModules` passes it: its file and its layer. */
+type BundledModule = {
+  nameForCondition(): string | null | undefined;
+  readonly layer?: string | null;
+};
+
+const PLUGIN_NAME = 'lynx:angular:device-feature-checks';
+
+export type DeviceFeatureChecksOptions = {
+  readonly collector: DeviceFeatureUsageCollector;
+  readonly level: Exclude<DeviceFeatureChecks, 'off'>;
+  readonly buildOptions: BuildOptions;
+  readonly rootPath: string;
+};
+
+/**
+ * Reports, for the `lynx` environment, the device APIs the bundle's modules
+ * use without their setting, from rspack's module graph once it's built
+ * (`finishModules`), so a file only reached for its types, or left out of
+ * this build, doesn't count.
+ *
+ * A module rspack takes from its persistent cache isn't transformed again,
+ * so the collector never hears about it. With that cache on, nothing is
+ * reported, as with `intlChecks`: a check that sees only some modules would
+ * come and go.
+ */
+export class DeviceFeatureChecksPlugin {
+  readonly #options: DeviceFeatureChecksOptions;
+
+  constructor(options: DeviceFeatureChecksOptions) {
+    this.#options = options;
+  }
+
+  apply(compiler: Rspack.Compiler): void {
+    const cache = compiler.options.cache;
+    if (
+      typeof cache === 'object' &&
+      cache !== null &&
+      cache.type === 'persistent'
+    ) {
+      return;
+    }
+    const { collector, level, buildOptions, rootPath } = this.#options;
+    compiler.hooks.thisCompilation.tap(PLUGIN_NAME, (compilation) => {
+      compilation.hooks.finishModules.tap(PLUGIN_NAME, (modules) => {
+        const files: string[] = [];
+        for (const module of modules as Iterable<BundledModule>) {
+          const file = module.nameForCondition();
+          if (file && module.layer === LAYERS.MAIN_THREAD) files.push(file);
+        }
+        const reports =
+          level === 'error' ? compilation.errors : compilation.warnings;
+        for (const message of deviceFeatureCheckMessages(
+          collector.usesIn(files),
+          buildOptions,
+          rootPath,
+        )) {
+          const error = new Error(message) as Error & { hideStack?: boolean };
+          error.name =
+            level === 'error'
+              ? 'DeviceFeatureCheckError'
+              : 'DeviceFeatureCheckWarning';
+          // The stack would point into this plugin, not at the app's code.
+          error.hideStack = true;
+          reports.push(error as never);
+        }
+      });
+    });
+  }
+}
+
+/**
+ * Adds DeviceFeatureChecksPlugin to the `lynx` environment, under the
+ * Angular CLI only, unless `level` is `'off'`. The `web` environment runs in
+ * a browser, which no setting changes.
+ */
+export const applyDeviceFeatureChecks = (
+  api: Pick<RsbuildPluginAPI, 'modifyBundlerChain' | 'context'>,
+  {
+    level,
+    buildOptions,
+    collector,
+  }: {
+    readonly level: DeviceFeatureChecks;
+    /** The Angular CLI's build options, or undefined outside it. */
+    readonly buildOptions: BuildOptions | undefined;
+    readonly collector: DeviceFeatureUsageCollector;
+  },
+): void => {
+  if (level === 'off' || !buildOptions) return;
+  const rootPath = api.context.rootPath;
+  api.modifyBundlerChain((chain, { environment }) => {
+    if (environment.name !== 'lynx') return;
+    chain
+      .plugin(PLUGIN_NAME)
+      .use(DeviceFeatureChecksPlugin, [
+        { collector, level, buildOptions, rootPath },
+      ]);
+  });
+};

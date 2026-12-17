@@ -1634,6 +1634,7 @@ describe('unit-test builder', () => {
       'elementChecks',
       'scriptChecks',
       'scriptChecksAllow',
+      'deviceFeatureChecks',
       'appName',
       'appId',
       'version',

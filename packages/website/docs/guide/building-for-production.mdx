@@ -139,7 +139,8 @@ The build reports code that builds but goes wrong on the phone. Each check print
   "elementChecks": "error",
   "intlChecks": "error",
   "scriptChecks": "error",
-  "cssChecks": "error"
+  "cssChecks": "error",
+  "deviceFeatureChecks": "error"
 }
 ```
 
@@ -147,10 +148,11 @@ The build reports code that builds but goes wrong on the phone. Each check print
 - **`intlChecks`**: code that needs an `Intl` API Lynx lacks and the `intl` option doesn't add. See [Use `Intl`](/guide/i18n/intl#the-build-tells-you-whats-missing).
 - **`scriptChecks`**: a Unicode property escape (`\p{L}`) given to `RegExp` in a string, which Lynx's engine rejects. One built inside a function stays a warning, and `scriptChecksAllow` accepts a module's that your app never calls. See [String patterns with `\p{…}`](/guide/concepts/javascript-environment#string-patterns).
 - **`cssChecks`**: CSS, yours or a package's, that Lynx leaves out of the native bundle, so it does nothing on the phone: a property Lynx doesn't have, such as `float`, or a keyword its property doesn't take, such as `position: static`. See [CSS on Lynx](/guide/styling).
+- **`deviceFeatureChecks`**: a device API your code uses whose setting angular.json doesn't have, such as `LynxNfc` without `permissions.nfc`. The iOS and Android apps leave its native code out, so it can't reach the phone. See [The build finds a missing setting](/guide/native-apps/device-features#the-build-finds-a-missing-setting).
 
-A build with Rsbuild's persistent cache (`performance.buildCache`) runs none of `intlChecks`, `scriptChecks` and `cssChecks`, even set to `"error"`: it doesn't read cached modules again. Keep the cache off in the build your CI runs.
+A build with Rsbuild's persistent cache (`performance.buildCache`) runs none of `intlChecks`, `scriptChecks`, `cssChecks` and `deviceFeatureChecks`, even set to `"error"`: it doesn't read cached modules again. Keep the cache off in the build your CI runs.
 
-`pluginAngularLynx()` takes the same options, and one set there in `lynx.config.ts` wins over `angular.json`'s: leave them out of it, or set them to `"error"` there too.
+`pluginAngularLynx()` takes the same options but `deviceFeatureChecks`, and one set there in `lynx.config.ts` wins over `angular.json`'s: leave them out of it, or set them to `"error"` there too.
 
 ## Customize RSpeedy
 

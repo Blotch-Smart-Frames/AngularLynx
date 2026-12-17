@@ -66,6 +66,13 @@ export type ApplicationBuilderOptions = NativeAppOptions & {
    */
   readonly scriptChecksAllow?: readonly string[];
   /**
+   * How the build reports the app's code that uses a device API whose
+   * setting the build options don't have, which
+   * @blotch/rsbuild-plugin-angular-lynx reads from the build options it's
+   * passed.
+   */
+  readonly deviceFeatureChecks?: 'warning' | 'error' | 'off';
+  /**
    * The Angular compiler options `ng new` puts in the build target (browser,
    * tsConfig, polyfills, styles, optimization, ...).
    * @blotch/rsbuild-plugin-angular-lynx and `ng test` read them;

@@ -245,9 +245,11 @@ const replaceAppSpec = (sourceRoot: string, projectName: string): Rule => {
     // element like any other. Angular 20+ names it app.spec.ts; earlier
     // versions used app.component.spec.ts. A project made with
     // `--skip-tests` has neither and gets none. It narrows `nativeElement`
-    // (typed `any`) with Vitest's `assert` rather than asserting it
-    // `as HTMLElement`, as ng new's does: a strict lint rejects a type
-    // assertion, and one from `any` more so.
+    // (typed `any`) with an `instanceof` check that throws rather than
+    // asserting it `as HTMLElement`, as ng new's does: a strict lint rejects
+    // a type assertion, and one from `any` more so. Not with Vitest's global
+    // `assert`, which Karma's Jasmine (a test target `ng add` keeps may use
+    // it) doesn't have.
     const specs = [
       `${sourceRoot}/app/app.spec.ts`,
       `${sourceRoot}/app/app.component.spec.ts`,

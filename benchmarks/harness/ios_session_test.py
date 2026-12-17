@@ -155,6 +155,35 @@ class TracedLaunchTest(unittest.TestCase):
         )
 
 
+class ResumeTest(unittest.TestCase):
+    def launches(self, *values):
+        return [{"app": "flutter", "fully_drawn_ms": str(v)} for v in values]
+
+    def test_a_measurement_still_moving_carries_on(self):
+        measure = ios_session.Measure("flutter", "launch", "pokedex", 10, 20, 5)
+        ios_session.resume_measure(measure, self.launches(*[100] * 5, *[200] * 5), 0.02)
+        self.assertEqual(measure.runs, 10)
+        self.assertFalse(measure.done)
+
+    def test_a_steady_measurement_is_done(self):
+        measure = ios_session.Measure("flutter", "launch", "pokedex", 10, 20, 5)
+        ios_session.resume_measure(measure, self.launches(*[100] * 10), 0.02)
+        self.assertTrue(measure.done)
+
+    def test_one_at_its_maximum_is_done(self):
+        measure = ios_session.Measure("flutter", "launch", "pokedex", 2, 4, 2)
+        ios_session.resume_measure(measure, self.launches(100, 300, 500, 900), 0.02)
+        self.assertTrue(measure.done)
+
+    def test_scrolling_counts_its_last_turn_by_run(self):
+        measure = ios_session.Measure("flutter", "scroll", "pokedex", 2, 10, 1)
+        rows = [{"app": "flutter", "run": run, "cpu_ms": cpu} for run, cpu in (("1", "10"), ("1", "10"), ("2", "30"), ("2", "30"))]
+        ios_session.resume_measure(measure, rows, 0.02)
+        self.assertEqual((measure.runs, measure.done), (2, False))
+        ios_session.resume_measure(measure, rows[:2] + [{**row, "cpu_ms": "10"} for row in rows[2:]], 0.02)
+        self.assertTrue(measure.done)
+
+
 class SplitTest(unittest.TestCase):
     def test_one_csv_per_rival_with_the_angular_lynx_rows_in_each(self):
         with tempfile.TemporaryDirectory() as folder:

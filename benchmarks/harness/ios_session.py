@@ -194,6 +194,25 @@ def stable(samples, before, runs, minimum, maximum, tolerance):
     return now > 0 and abs(now - then) / now <= tolerance
 
 
+def resume_measure(measure, rows, tolerance):
+    """Takes up a measurement from its rows in the session's CSV (the
+    launches, or a scroll CSV's swipes, in the order they were made). Its
+    last per_turn runs count as the last turn, so the stop rule judges it as
+    it would have after that turn: a measurement whose median was still
+    moving carries on, rather than stopping because it has its minimum."""
+    if measure.kind == "scroll":
+        runs = list(dict.fromkeys(row["run"] for row in rows))
+        earlier = set(runs[: max(0, len(runs) - measure.per_turn)])
+        measure.runs = len(runs)
+        measure.samples = [float(row["cpu_ms"]) for row in rows if row.get("cpu_ms")]
+        before = sum(1 for row in rows if row.get("cpu_ms") and row["run"] in earlier)
+    else:
+        measure.runs = len(rows)
+        measure.samples = [float(row["fully_drawn_ms"]) for row in rows if row.get("fully_drawn_ms")]
+        before = max(0, len(measure.samples) - measure.per_turn)
+    measure.finish_turn(before, tolerance)
+
+
 def plan(apps, screens, measures, runs, per_turn):
     """Every app's measurements, in the order a turn makes them: scrolling
     first (its first run is the Pokédex's warm-up), then the Pokédex's
@@ -692,7 +711,8 @@ class Session:
 
     def resume(self, plans):
         """Carries on a session that stopped: the runs already in the session's
-        CSVs count, and a measurement with its minimum already is done."""
+        CSVs count, and a measurement is done if the stop rule would have
+        ended it after its last turn there, or at its maximum."""
         for items in plans.values():
             for measure in items:
                 path = os.path.join(self.folder, f"{measure.csv_name}.csv")
@@ -700,13 +720,7 @@ class Session:
                     continue
                 with open(path, newline="") as file:
                     rows = [row for row in csv.DictReader(file) if row["app"] == measure.app]
-                if measure.kind == "scroll":
-                    measure.runs = len({row["run"] for row in rows})
-                    measure.samples = [float(row["cpu_ms"]) for row in rows if row.get("cpu_ms")]
-                else:
-                    measure.runs = len(rows)
-                    measure.samples = [float(row["fully_drawn_ms"]) for row in rows if row.get("fully_drawn_ms")]
-                measure.done = measure.runs >= measure.minimum
+                resume_measure(measure, rows, self.args.tolerance)
                 if measure.runs:
                     print(f"{measure.app} {measure.name}: {measure.runs} runs already", flush=True)
 

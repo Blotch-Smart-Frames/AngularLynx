@@ -213,6 +213,7 @@ try {
     app = await scaffoldApp(
       {
         version: version!,
+        published: args.registry === 'public',
         // `npm create` is the README path, so it's the default. Only the
         // ng new + ng add path can vary Angular, the package manager or
         // ng add's options.

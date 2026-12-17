@@ -217,6 +217,62 @@ describe('afterBackgroundModulesLoad', () => {
     expect(afterBackgroundModulesLoad(() => 'later')).toBe('later');
   });
 
+  // An entry that awaits its bootstrap at top level never finishes loading on
+  // the background thread, where bootstrapApplication()'s promise never
+  // settles.
+  it("stops waiting for the app's entry once it bootstraps, though its load never settles", async () => {
+    const {
+      ɵloadBackgroundModules,
+      afterBackgroundModulesLoad,
+      markAppEntryBootstrapped,
+    } = await load();
+    const other = deferred();
+    ɵloadBackgroundModules([
+      ['aaaaaaaaaa', 'src/app/a.ts', other.load],
+      ['mmmmmmmmmm', 'src/main.ts', () => new Promise(() => {}), true],
+    ]);
+    const run = vi.fn(() => 'ran');
+
+    const result = afterBackgroundModulesLoad(run);
+    other.settle();
+    await settle();
+    expect(run).not.toHaveBeenCalled();
+    markAppEntryBootstrapped();
+
+    await expect(result).resolves.toBe('ran');
+    expect(afterBackgroundModulesLoad(() => 'later')).toBe('later');
+  });
+
+  it("still waits for a module that isn't the app's entry when the entry bootstraps", async () => {
+    const {
+      ɵloadBackgroundModules,
+      afterBackgroundModulesLoad,
+      markAppEntryBootstrapped,
+    } = await load();
+    const other = deferred();
+    ɵloadBackgroundModules([
+      ['aaaaaaaaaa', 'src/app/a.ts', other.load],
+      ['mmmmmmmmmm', 'src/main.ts', () => new Promise(() => {}), true],
+    ]);
+    const run = vi.fn(() => 'ran');
+
+    const result = afterBackgroundModulesLoad(run);
+    markAppEntryBootstrapped();
+    await settle();
+    expect(run).not.toHaveBeenCalled();
+    other.settle();
+
+    await expect(result).resolves.toBe('ran');
+  });
+
+  it('takes a bootstrap before any module loads as nothing to wait for', async () => {
+    const { markAppEntryBootstrapped, afterBackgroundModulesLoad } =
+      await load();
+
+    expect(() => markAppEntryBootstrapped()).not.toThrow();
+    expect(afterBackgroundModulesLoad(() => 'ran')).toBe('ran');
+  });
+
   // A hot update runs the entry again while the first round may be loading.
   it('waits for the latest round when the entry runs again', async () => {
     const { ɵloadBackgroundModules, afterBackgroundModulesLoad } = await load();

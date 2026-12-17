@@ -34,8 +34,9 @@ ng add @blotch/angular-lynx
   - `extract-i18n` uses `@blotch/angular-lynx-build:extract-i18n`, so `ng extract-i18n` works. Angular CLI can't pick an extractor for the Lynx build by itself.
   - `cli.schematicCollections` lists `@blotch/angular-lynx` first, so `ng generate component` makes Lynx components.
 - **`package.json`**: `start` runs `ng serve` and `build` runs `ng build`. Adds `@blotch/angular-lynx-build` and `@lynx-js/types` as dev dependencies.
+- **Exact versions of our packages.** Angular's `ng add` saves a package with the package manager's range, such as `^22.3.6` with npm. This one saves `@blotch/angular-lynx` and `@blotch/angular-lynx-build` at the exact release it installed, `22.3.6`. The builders' rsbuild plugin writes imports of the runtime's own exports into your bundle, so the two must come from the same release, and a range would let `npm update` move one without the other. Upgrade them together with [`ng update`](#ng-update), not one on its own. Only a `^` or `~` range of the release `ng add` installed is pinned: a tag, a path or a tarball you chose stays as it is.
 - **`.gitignore`**: adds `.dev-logs`, where `ng serve` writes [`LynxLogger`](/guide/debugging#stream-logs-to-your-computer)'s output.
-- **`pnpm-workspace.yaml`**, in a pnpm app: `allowBuilds` denies the install scripts of Angular's build tools (`esbuild`, `@parcel/watcher`, `lmdb` and `msgpackr-extract`). pnpm 11 and later fail `pnpm add` until every dependency's install script is allowed or denied, and these have nothing to do: their binaries come prebuilt. Decisions already there stay. Apps on npm, Yarn or bun, or on pnpm before 10.26, get no file.
+- **`pnpm-workspace.yaml`**, in a pnpm app: `allowBuilds` denies the install scripts of Angular's build tools (`esbuild`, `@parcel/watcher`, `lmdb` and `msgpackr-extract`). pnpm 11 and later fail `pnpm add` until every dependency's install script is allowed or denied, and these have nothing to do: their binaries come prebuilt. Decisions already there stay. In a pnpm monorepo, whose `pnpm-workspace.yaml` is in a folder above the app, `ng add` prints the entries for that file instead. Apps on npm, Yarn or bun, or on pnpm before 10.26, get no file.
 - **Tailwind CSS**, unless `--tailwind=false`: the same changes as [`add-tailwind`](#add-tailwind).
 
 It doesn't write a `lynx.config.ts`. The builders read everything from `angular.json` (see [`@blotch/angular-lynx-build`](/api/build/)).
@@ -123,7 +124,7 @@ Adds the [testing library](/api/testing-library/), so tests can render component
 
 **What it changes:**
 
-- **`package.json`**: adds `@blotch/angular-lynx-testing-library` as a dev dependency, plus `vitest` and `jsdom` if they're missing. `ng new` already adds both. Sets the `test` script to `ng test`.
+- **`package.json`**: adds `@blotch/angular-lynx-testing-library` as a dev dependency, at the same exact version as `@blotch/angular-lynx` (see [`ng-add`](#ng-add)), plus `vitest` and `jsdom` if they're missing. `ng new` already adds both. Sets the `test` script to `ng test`.
 - **`angular.json`**: points `test` at `@blotch/angular-lynx-build:unit-test`, if it isn't already. `ng add` does this for new projects.
 
 There's no Vitest config or setup file to add: `ng test` loads the library's setup itself. Components you generate from then on get a test that renders them on Lynx.

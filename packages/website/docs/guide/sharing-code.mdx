@@ -2,6 +2,25 @@
 
 Keep your stores and services in one library that both your Angular web app and your AngularLynx app import. Extend `@blotch/angular-lynx/tsconfig.shared.json` in that library, and TypeScript flags a browser-only API before it crashes on a phone.
 
+## Add the app to your workspace
+
+`npm create angular-lynx` makes a project of its own, with npm. To put an AngularLynx app in a monorepo you already have, run its steps yourself, from the workspace's root:
+
+```bash
+npx @angular/cli@22 new mobile --directory apps/mobile --skip-git --skip-install --style css --ssr false
+npm install
+cd apps/mobile
+npx ng add @blotch/angular-lynx
+```
+
+- **`--directory`** puts the app where your workspace keeps its apps. The root `package.json`'s `workspaces` must include that folder, such as `"workspaces": ["apps/*"]`.
+- **`--skip-install`, then install from the root,** so the workspace installs the app's dependencies with everything else.
+- **Run `ng add` in the app's folder,** where its `angular.json` is. It installs AngularLynx's packages and converts the app, as in the [Quick Start](/guide/quick-start).
+
+**With Bun,** pass `--package-manager bun` to `ng new`, and use `bunx` and `bun install`. Bun's isolated installs, which link the app's packages from the root's `node_modules`, build and test as usual.
+
+**With pnpm,** `ng add` prints `allowBuilds` entries for the workspace root's `pnpm-workspace.yaml`, rather than giving the app a file of its own. Add them there: pnpm 11 fails installs without them.
+
 ## Set up the library
 
 Give the shared library a `tsconfig.json` of its own that extends the preset:

@@ -886,6 +886,7 @@ export const applyAngularRules = async (
     );
     const changedEntries = backgroundEntries.update(environment.name, {
       appModules: backgroundModules,
+      appEntries,
       watch: isWatch,
       // A change to a file Angular reads but whose output stayed the same,
       // such as saving a file unchanged, changes nothing in the bundle.

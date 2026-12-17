@@ -13,6 +13,7 @@ import {
 import {
   addDependency,
   DependencyType,
+  ExistingBehavior,
   InstallBehavior,
 } from '@schematics/angular/utility/dependency';
 import type { JsonObject, JsonValue } from '@angular-devkit/core';
@@ -27,7 +28,7 @@ import { denyAngularBuildScripts } from '../utility/pnpm-builds';
 import { setUpTailwind, tailwindVersionFor } from '../utility/tailwind';
 import { useLynxExtractI18n } from '../utility/extract-i18n-target';
 import type { Schema } from './schema';
-import { VERSIONS, ownVersionRange } from './versions';
+import { VERSIONS, ownVersion } from './versions';
 
 /**
  * Transforms a standard `ng new` Angular project into a Lynx-native application.
@@ -67,7 +68,9 @@ export default (options: Schema): Rule =>
 
     const sourceRoot = (project.sourceRoot ?? `${project.root}/src`) as string;
     const projectRoot = project.root as string;
-    const prefix = (project.extensions['prefix'] as string) ?? 'app';
+    // The devkit reads `prefix` into the project itself, not its extensions:
+    // `ng new --prefix cs` names `<cs-root>` in index.html.
+    const prefix = project.prefix ?? 'app';
     // The tsconfig the app is built with. `ng new` points the build target's
     // `tsConfig` at tsconfig.app.json.
     const buildTsConfig = project.targets.get('build')?.options?.['tsConfig'];
@@ -124,13 +127,17 @@ const replaceMainTs = (sourceRoot: string): Rule => {
     // @angular/platform-browser. That platform implementation reaches into
     // browser globals (document, history, navigator) which don't exist on
     // Lynx, so we replace the bootstrap entrypoint with the AngularLynx
-    // equivalent that wires the Lynx renderer instead.
+    // equivalent that wires the Lynx renderer instead. The rejection is
+    // handled, as ng new's is: most failures reach the app's ErrorHandler,
+    // which provideRenderer()'s reports to Lynx, before it rejects, but one
+    // from an environment initializer, or a provider factory it runs, only
+    // rejects, and a floating promise fails a strict lint.
     const mainPath = `${sourceRoot}/main.ts`;
     const content = `import { bootstrapApplication } from '@blotch/angular-lynx';
 import { App } from './app/app';
 import { appConfig } from './app/app.config';
 
-bootstrapApplication(App, appConfig);
+bootstrapApplication(App, appConfig).catch((err) => console.error(err));
 `;
     tree.overwrite(mainPath, content);
   };
@@ -579,7 +586,7 @@ const addCoreDependencies = (): Rule => {
     // app. They bring rspeedy, the rsbuild plugin that compiles Angular, the
     // QR code plugin and the iOS and Android app builder with them. Taken at
     // this package's own release, which they were tested with.
-    addDependency('@blotch/angular-lynx-build', ownVersionRange(), {
+    addDependency('@blotch/angular-lynx-build', ownVersion(), {
       type: DependencyType.Dev,
       install: InstallBehavior.Auto,
     }),
@@ -587,5 +594,39 @@ const addCoreDependencies = (): Rule => {
       type: DependencyType.Dev,
       install: InstallBehavior.Auto,
     }),
+    pinOwnVersion(),
   ]);
+};
+
+/**
+ * Pins @blotch/angular-lynx itself to its exact version, as the builders are.
+ *
+ * `ng add` saves it with the package manager's prefix (`^22.3.6` with npm),
+ * even for `ng add @blotch/angular-lynx@22.3.6`. Left that way, `npm update`
+ * or a lockfile refresh would move the runtime to a newer release and leave
+ * the builders behind, and the rsbuild plugin they bring writes imports of
+ * the runtime's own exports, so the two must match. Pinned, `ng update` moves
+ * all of them together (it keeps each one exact).
+ *
+ * Only a range of this very release is pinned: a dist-tag, a path or a
+ * tarball the app chose is left as it is.
+ */
+const pinOwnVersion = (): Rule => (tree: Tree) => {
+  const version = ownVersion();
+  const pkg = new JSONFile(tree, '/package.json');
+  // In whichever section the app has it: `ng add` saves it in
+  // `dependencies`, but leaves one already installed where it is.
+  const section = ([DependencyType.Default, DependencyType.Dev] as const).find(
+    (type) => {
+      const spec = pkg.get([type, '@blotch/angular-lynx']);
+      return spec === `^${version}` || spec === `~${version}`;
+    },
+  );
+  if (section === undefined) return;
+  return addDependency('@blotch/angular-lynx', version, {
+    type: section,
+    existing: ExistingBehavior.Replace,
+    // Brings the lockfile's copy of the spec in line, which `npm ci` checks.
+    install: InstallBehavior.Auto,
+  });
 };

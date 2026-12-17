@@ -16,13 +16,15 @@
 
 /**
  * A module the entry loads: the key its cross-thread IDs start with (the part
- * before the colon), its path from the project root, and an eager `import()`
- * of it.
+ * before the colon), its path from the project root, an eager `import()` of
+ * it, and whether it's the app's own entry, such as a `main.ts` that defines a
+ * background function itself.
  */
 export type ɵBackgroundModule = readonly [
   key: string,
   file: string,
   load: () => Promise<unknown>,
+  appEntry?: boolean,
 ];
 
 type ModuleState = {
@@ -43,6 +45,27 @@ const modules = new Map<string, ModuleState>();
 let loading: Promise<unknown> | undefined;
 
 /**
+ * Ends the latest round's wait for the app's entry: see
+ * {@link markAppEntryBootstrapped}. Unset until a round loads the entry.
+ */
+let entryBootstrapped: (() => void) | undefined;
+
+/**
+ * Tells the loader that the app's entry has called `bootstrapApplication()`
+ * on the background thread, where its promise never settles.
+ *
+ * An entry that awaits it at top level (`await bootstrapApplication(...)`)
+ * never finishes loading there, so calls that waited for it would wait
+ * forever. By this call its imports have run, and so has its top-level code
+ * above the bootstrap, which is where its background functions register; the
+ * code below it never runs on this thread. So the wait for the entry ends
+ * here.
+ */
+export const markAppEntryBootstrapped = (): void => {
+  entryBootstrapped?.();
+};
+
+/**
  * Loads the background entry's modules, each on its own. Only the generated
  * entry calls it.
  *
@@ -58,12 +81,18 @@ let loading: Promise<unknown> | undefined;
 export const ɵloadBackgroundModules = (
   list: readonly ɵBackgroundModule[],
 ): void => {
-  const loads = list.map(([key, file, load]) => {
+  // Only the app's entry bootstraps; any other module is waited for until it
+  // settles, as one that awaits something of its own at top level may still
+  // register a function after it.
+  const bootstrapped = new Promise<void>((resolve) => {
+    entryBootstrapped = resolve;
+  });
+  const loads = list.map(([key, file, load, appEntry]) => {
     const state: ModuleState = { file };
     // A hot update runs the entry again, and a module that failed may load
     // now: the newest attempt is the one to report.
     modules.set(key, state);
-    return load().catch((error: unknown) => {
+    const loaded = load().catch((error: unknown) => {
       state.error = error;
       try {
         reportFailedModule(file, error);
@@ -72,6 +101,7 @@ export const ɵloadBackgroundModules = (
         // (afterBackgroundModulesLoad), and would all fail with its error.
       }
     });
+    return appEntry ? Promise.race([loaded, bootstrapped]) : loaded;
   });
   const current = Promise.all(loads).then(() => {
     // A hot update may have started another round meanwhile.

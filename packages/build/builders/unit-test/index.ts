@@ -46,6 +46,8 @@ export type UnitTestBuilderDeps = {
     fileReplacements: { replace: string; with: string }[];
     polyfills: string[];
   }) => Promise<BackgroundRealmBuild>;
+  /** The V8 version Node runs on (`process.versions.v8`). */
+  readonly v8Version: string;
 };
 
 /**
@@ -87,6 +89,7 @@ const defaultDeps: UnitTestBuilderDeps = {
     importAngularBuild<AngularBuildModule>(projectRoot),
   hasTestingLibrary,
   createBackgroundRealmBuild,
+  v8Version: process.versions.v8,
 };
 
 /**
@@ -95,6 +98,19 @@ const defaultDeps: UnitTestBuilderDeps = {
  * unit-test.ts and the testing library's background-realm.ts).
  */
 const BACKGROUND_REALM_VARIABLE = 'ANGULAR_LYNX_BACKGROUND_REALM';
+
+/**
+ * Whether Node's compile cache (`NODE_COMPILE_CACHE`, `module.enableCompileCache()`)
+ * breaks the tests on this V8. V8 13.6, Node 24's (24.24.0 has it still),
+ * reads a class's private names from freed memory when it compiles one of its
+ * methods lazily from code the cache restored. So on a warm cache, specs that
+ * build the runtime's elements, whose class has many private members, failed
+ * at random: `TypeError: Receiver must be class #<a different member each
+ * run>`, or the Vitest worker crashed with SIGSEGV. The first run, which only
+ * writes the cache, passed. V8 14 (Node 26) doesn't.
+ */
+const compileCacheBreaksTests = (v8Version: string): boolean =>
+  Number.parseInt(v8Version, 10) < 14;
 
 /**
  * The options as Angular CLI hands them to Angular's own builders. For a
@@ -213,6 +229,11 @@ export const runUnitTest = async function* (
   if (realm) {
     // Vitest's workers inherit it, and the library's setup reads it.
     process.env[BACKGROUND_REALM_VARIABLE] = realm.manifest;
+  }
+  if (compileCacheBreaksTests(deps.v8Version)) {
+    // Vitest's workers start without the cache. This process has read it
+    // already, and runs none of the specs.
+    process.env['NODE_DISABLE_COMPILE_CACHE'] = '1';
   }
   // Angular takes the test target's own polyfills in place of the build
   // target's, which would leave the Lynx setup out with them: every test

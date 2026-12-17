@@ -3,7 +3,7 @@ import {
   type UnitTestTree,
 } from '@angular-devkit/schematics/testing';
 import { createRequire } from 'node:module';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -86,6 +86,83 @@ describe('the ng-add schematic', () => {
     expect(tree.exists('pnpm-workspace.yaml')).toBe(false);
   });
 
+  it('adds the builders at exactly the version of the package it shipped in', async () => {
+    await ngNew('npm@11.6.0');
+
+    await ngAdd();
+
+    const { version } = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+    ) as { version: string };
+    const pkg = tree.readJson('package.json') as {
+      devDependencies: Record<string, string>;
+    };
+    expect(pkg.devDependencies['@blotch/angular-lynx-build']).toBe(version);
+  });
+
+  describe('the runtime', () => {
+    const { version } = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+    ) as { version: string };
+
+    /**
+     * Gives the app @blotch/angular-lynx at `spec`, as `ng add` saved it.
+     */
+    const installed = (
+      spec: string,
+      section: 'dependencies' | 'devDependencies' = 'dependencies',
+    ) => {
+      const pkg = tree.readJson('package.json') as Record<
+        string,
+        Record<string, string>
+      >;
+      pkg[section]![`@blotch/angular-lynx`] = spec;
+      tree.overwrite('package.json', JSON.stringify(pkg));
+    };
+
+    const runtimeSpec = (
+      section: 'dependencies' | 'devDependencies' = 'dependencies',
+    ) =>
+      (tree.readJson('package.json') as Record<string, Record<string, string>>)[
+        section
+      ]?.['@blotch/angular-lynx'];
+
+    // An app that had it installed already, where `ng add` leaves it.
+    it('is pinned where the app has it in devDependencies', async () => {
+      await ngNew('npm@11.6.0');
+      installed(`^${version}`, 'devDependencies');
+
+      await ngAdd();
+
+      expect(runtimeSpec('devDependencies')).toBe(version);
+      expect(runtimeSpec()).toBeUndefined();
+    });
+
+    it.each(['^', '~'])(
+      'is pinned to its exact version when saved as a %s range of it',
+      async (prefix) => {
+        await ngNew('npm@11.6.0');
+        installed(`${prefix}${version}`);
+
+        await ngAdd();
+
+        expect(runtimeSpec()).toBe(version);
+      },
+    );
+
+    it.each(['latest', 'file:../blotch-angular-lynx.tgz', '^22.0.0'])(
+      'is left at %s, a spec the app chose',
+      async (spec) => {
+        await ngNew('npm@11.6.0');
+        installed(spec);
+
+        await ngAdd();
+
+        expect(runtimeSpec()).toBe(spec);
+      },
+    );
+  });
+
   it("replaces ng new's spec with one for the Lynx template", async () => {
     await ngNew('npm@11.6.0');
     expect(tree.readText('src/app/app.spec.ts')).toContain(
@@ -101,6 +178,23 @@ describe('the ng-add schematic', () => {
       "expect(compiled.querySelector('text')?.textContent).toContain('my-app');",
     );
     expect(spec).not.toContain('h1');
+  });
+
+  it("writes a main.ts that bootstraps with AngularLynx's bootstrapApplication and logs a rejection, as ng new's does", async () => {
+    await ngNew('npm@11.6.0');
+
+    await ngAdd();
+
+    // A floating promise fails a strict lint (no-floating-promises). On Lynx,
+    // console.error reports the error as one the app threw.
+    expect(tree.readText('src/main.ts')).toBe(
+      `import { bootstrapApplication } from '@blotch/angular-lynx';
+import { App } from './app/app';
+import { appConfig } from './app/app.config';
+
+bootstrapApplication(App, appConfig).catch((err) => console.error(err));
+`,
+    );
   });
 
   it("writes an app config with the Lynx renderer and the router, and no change detection provider, as ng new's", async () => {
@@ -131,6 +225,28 @@ describe('the ng-add schematic', () => {
     expect(tree.readText('src/app/app.config.ts')).toContain(
       "import {\n  type ApplicationConfig,\n  provideBrowserGlobalErrorListeners,\n} from '@angular/core';",
     );
+  });
+
+  it("gives the root component the selector index.html names, with the project's prefix", async () => {
+    await ngNew('npm@11.6.0', { prefix: 'cs' });
+    expect(tree.readText('src/index.html')).toContain('<cs-root></cs-root>');
+
+    await ngAdd();
+
+    expect(tree.readText('src/app/app.ts')).toContain("selector: 'cs-root',");
+  });
+
+  it('gives the root component app-root in a project whose angular.json names no prefix', async () => {
+    await ngNew('npm@11.6.0');
+    const workspace = tree.readJson('angular.json') as {
+      projects: Record<string, Record<string, unknown>>;
+    };
+    delete workspace.projects['my-app']!['prefix'];
+    tree.overwrite('angular.json', JSON.stringify(workspace));
+
+    await ngAdd();
+
+    expect(tree.readText('src/app/app.ts')).toContain("selector: 'app-root',");
   });
 
   it("keeps ng new's protected readonly title in the Lynx root component", async () => {

@@ -127,6 +127,32 @@ sup {
   --angular-lynx-own-font-size: var(--angular-lynx-font-size);
 }
 
+/*
+ * The text inside a `<small>`, `<sub>` or `<sup>` takes its size from the
+ * runtime's `_ngsmaller-*` class (below), which `.card text` wins over too,
+ * so the runtime gives it `_ngown` as well. The class draws it at its
+ * parent's size: the tag's, or another tag's inside it, which is drawn at
+ * the tag's. So does `1em` here. The size variable above it still holds the
+ * size around the outermost tag: `.card text` drew `<small>b <b>c</b></small>`'s
+ * `<b>` at 12px, and a `<b class="red">` there, which has `_ngown` for its
+ * color, at the size around the `<small>` (issue #1469).
+ *
+ * A `<small>` in a `<small>` has `_ngsmaller-2` too, and divides its
+ * parent's size again: the tags' rule comes after this one and wins.
+ *
+ * A tag that sets the size variable itself divides that, not its parent's
+ * size: the runtime's inline style keeps the override on its variable,
+ * which wins over these (#ownSizeVariableStyle in the runtime's
+ * lynx-element.ts).
+ */
+._ngsmaller-1._ngown,
+._ngsmaller-2._ngown,
+._ngsmaller-3._ngown,
+._ngsmaller-4._ngown,
+._ngsmaller-5._ngown {
+  --angular-lynx-own-font-size: 1em;
+}
+
 small._ngown,
 sub._ngown,
 sup._ngown {

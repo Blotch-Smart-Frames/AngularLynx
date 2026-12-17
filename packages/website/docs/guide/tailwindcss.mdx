@@ -256,8 +256,11 @@ These are the gaps you'll notice first:
 - **`inline` and `inline-block`** have no effect. Lynx has no flow layout.
 - **`overflow-auto` and `overflow-scroll`** don't scroll a `<view>`. Use `<scroll-view>`.
 - **`uppercase`, `lowercase` and `capitalize`** do nothing. Lynx has no `text-transform`.
-- **Two filters on one element**, such as `blur-sm grayscale`, don't combine. Lynx takes one filter function.
-- **`ring-offset-*` doesn't widen a ring**, and **`drop-shadow-<color>`** doesn't color a drop shadow.
+- **Most filters.** Only `blur-*`, `grayscale`, `brightness-*`, `contrast-*` and `saturate-*` draw on a phone. `invert`, `sepia`, `hue-rotate-*` and `drop-shadow-*` do nothing there.
+- **Two filters on one element**, such as `blur-sm grayscale`. Lynx takes one filter function, so the element gets neither.
+- **`ring-offset-*` doesn't widen a ring.**
+
+The web preview draws every filter, because the browser does. Check filters on a phone.
 
 [CSS on Lynx](/guide/styling/) lists every CSS difference.
 

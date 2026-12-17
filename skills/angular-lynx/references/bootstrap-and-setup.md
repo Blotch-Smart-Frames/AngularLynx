@@ -1,5 +1,9 @@
 # Bootstrap & Project Setup
 
+## Creating the App
+
+`npm create angular-lynx my-app` runs `ng new`, `ng add @blotch/angular-lynx` and `npm install` in a project of its own. To put the app in an existing monorepo, run the steps from the workspace root: `npx @angular/cli@22 new mobile --directory apps/mobile --skip-git --skip-install --style css --ssr false`, then install from the root (its `workspaces` must include the folder), then `npx ng add @blotch/angular-lynx` in the app's folder. With Bun, pass `--package-manager bun` and use `bunx` and `bun install`; Bun's isolated installs build and test as usual. In a pnpm monorepo, `ng add` prints the `allowBuilds` entries for the root's `pnpm-workspace.yaml` rather than giving the app a file of its own.
+
 ## Minimal App
 
 Three files are needed to bootstrap an AngularLynx app:
@@ -11,8 +15,12 @@ import { bootstrapApplication } from '@blotch/angular-lynx';
 import { AppComponent } from './app/app.component';
 import { appConfig } from './app/app.config';
 
-bootstrapApplication(AppComponent, appConfig);
+bootstrapApplication(AppComponent, appConfig).catch((err) =>
+  console.error(err),
+);
 ```
+
+This is what `ng add` writes. `await bootstrapApplication(AppComponent, appConfig);` works too, if a lint rule asks for top-level `await`. Either way, a background function `main.ts` defines goes above the `bootstrapApplication()` call: on the background thread its promise never settles, and the runtime takes calls once the entry has called it. An error from an `APP_INITIALIZER` or from creating the root component goes to the app's `ErrorHandler`, which `provideRenderer()`'s reports to Lynx, before the promise rejects; one thrown before that, such as by a `provideEnvironmentInitializer()` callback, only rejects it, so keep the `.catch()`.
 
 ### `app.config.ts`
 
@@ -75,7 +83,7 @@ ng generate component my-feature  # A component with Lynx elements
 
 - **`provideRouter(routes)`** — Replaces browser routing with in-memory routing (`LynxLocationStrategy`). Adds `withRouterConfig({ resolveNavigationPromiseOnError: true })` so an unhandled navigation error can't leave a blank screen.
 
-- **`bootstrapApplication()`** — On main thread: waits for Lynx's `renderPage` callback before bootstrapping Angular. The background thread doesn't load `main.ts`: it starts from an entry the build generates, with the runtime and the files that define `backgroundFn()`s or `MainThreadRef`s. If one of those files bootstraps, the call returns a promise that never settles there. Also installs polyfills for `AbortController`, `queueMicrotask`, `setTimeout`/`setInterval` (from `lynx` global, taking a delay as a browser does: missing, not a number or negative is 0, and a fraction is dropped, since Lynx's own fire at once for `750.5`), and `document`/`window` mocks. It provides what `@angular/platform-browser`'s does except the DOM renderer: `EventManager` (with `EVENT_MANAGER_PLUGINS`), `ɵDomRendererFactory2` and `ɵSharedStylesHost` come only where a module of the app or its libraries names one of them (or `HammerModule`), as root services, and then `EVENT_MANAGER_PLUGINS` lists the DOM and key event plugins before the app's own, as Angular's does, and `ɵDomRendererFactory2` is Lynx's renderer factory, which angular-three's `provideNgtRenderer()` and `provideAnimations()` wrap. Code that injects or provides one by a name built at runtime calls `ɵenableDomRenderer()` before `bootstrapApplication()`, so the bootstrap lists the DOM and key event plugins. The testing library's `render()` keeps `BrowserModule`'s, with `ɵDomRendererFactory2` as Lynx's.
+- **`bootstrapApplication()`** — On main thread: waits for Lynx's `renderPage` callback before bootstrapping Angular, and settles once Angular has bootstrapped the app and created its root component (Lynx draws the first screen after), so `main.ts` can await it at top level. The background thread doesn't load `main.ts`: it starts from an entry the build generates, with the runtime and the files that define `backgroundFn()`s or `MainThreadRef`s. If one of those files bootstraps, the call returns a promise that never settles there. Also installs polyfills for `AbortController`, `queueMicrotask`, `setTimeout`/`setInterval` (from `lynx` global, taking a delay as a browser does: missing, not a number or negative is 0, and a fraction is dropped, since Lynx's own fire at once for `750.5`), and `document`/`window` mocks. It provides what `@angular/platform-browser`'s does except the DOM renderer: `EventManager` (with `EVENT_MANAGER_PLUGINS`), `ɵDomRendererFactory2` and `ɵSharedStylesHost` come only where a module of the app or its libraries names one of them (or `HammerModule`), as root services, and then `EVENT_MANAGER_PLUGINS` lists the DOM and key event plugins before the app's own, as Angular's does, and `ɵDomRendererFactory2` is Lynx's renderer factory, which angular-three's `provideNgtRenderer()` and `provideAnimations()` wrap. Code that injects or provides one by a name built at runtime calls `ɵenableDomRenderer()` before `bootstrapApplication()`, so the bootstrap lists the DOM and key event plugins. The testing library's `render()` keeps `BrowserModule`'s, with `ɵDomRendererFactory2` as Lynx's.
 
 ## Root Component Pattern
 

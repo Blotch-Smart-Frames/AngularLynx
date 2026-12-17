@@ -41,6 +41,7 @@ import {
   INHERITED_TEXT_PROPERTIES,
   OUTRANKING_TEXT_FLAG,
   OWN_TEXT_STYLE_CLASS,
+  OWN_SIZE_VARIABLE_CLASS,
   resetStyleIndex,
   RELATIVE_SIZE_FLAG,
   SMALLER_FLAG,
@@ -2821,7 +2822,8 @@ describe('loose text, element by element', () => {
       const compact = tag('p', 'compact');
       view.appendChild(compact);
       // One that sets the variable itself divides that, which the build's
-      // copy of its size can't read.
+      // copy of its size can't read, so it divides it by a class of its own
+      // (issue #1496).
       const own = tag('small', '_ngtag-small');
       own.setStyle('--angular-lynx-font-size', '30px');
       p.appendChild(own);
@@ -2838,12 +2840,18 @@ describe('loose text, element by element', () => {
       // read, which would draw the tag at the size around it, so its rule
       // keeps competing with the `text` rule as before (review of #1468).
       expect(restoresOwn(compact)).toBe(false);
-      expect(restoresOwn(own)).toBe(false);
+      expect(restoresOwn(own)).toBe(true);
+      expect(native(own).classes.has(OWN_SIZE_VARIABLE_CLASS)).toBe(true);
+      expect(String(native(own).attrs.get('style') ?? '')).toContain(
+        '--angular-lynx-own-size-divisor: 1.2',
+      );
+      expect(native(small).classes.has(OWN_SIZE_VARIABLE_CLASS)).toBe(false);
 
       // Without it, it's any <small> again.
       own.removeStyle('--angular-lynx-font-size');
       commit();
       expect(restoresOwn(own)).toBe(true);
+      expect(native(own).classes.has(OWN_SIZE_VARIABLE_CLASS)).toBe(false);
       // Its own rule still sets the size, so it inherits none inline, which
       // would win over the override.
       expect(String(native(small).attrs.get('style') ?? '')).not.toContain(
@@ -2908,6 +2916,15 @@ describe('loose text, element by element', () => {
       const smallRed = tag('small', '_ngtag-small red');
       smallRed.setStyle('--angular-lynx-font-size', '30px');
       p.appendChild(smallRed);
+      // A <small> in a <small> that sets it, which its class divides twice.
+      const ownInner = tag('small', '_ngtag-small');
+      ownInner.setStyle('--angular-lynx-font-size', '30px');
+      small.appendChild(ownInner);
+      // And a <small> whose own rule sets its size, which wins over the
+      // tag's: the build's copy of that rule gives the override its size.
+      const bigSmall = tag('small', '_ngtag-small big');
+      bigSmall.setStyle('--angular-lynx-font-size', '30px');
+      p.appendChild(bigSmall);
       // And one outside the <small>, which divides nothing.
       const plainRed = tag('b', 'red');
       plainRed.setStyle('--angular-lynx-font-size', '30px');
@@ -2931,27 +2948,41 @@ describe('loose text, element by element', () => {
       // override would read on the tag where the build's rule doesn't.
       expect(native(b).classes.has(INHERITANCE_CLASS)).toBe(true);
       expect(level(big)).toEqual([]);
-      expect(restoresOwn(own)).toBe(false);
       expect(restoresOwn(inOutside)).toBe(false);
 
       /**
-       * One that has the class for its color keeps the override on its
-       * variable, where the build's `1em` and `calc(1em / 1.2)` would draw
-       * it at the size around it (review of #1489).
+       * One that sets the variable itself divides it, for its size alone or
+       * with the class for its color too: the build's `1em` and `calc(1em /
+       * 1.2)` would draw it at the size around it, and its variable read as
+       * it is, undivided (issue #1496). The class narrows the build's
+       * override that divides the variable by the number its inline style
+       * sets, 1.2 for each level.
        */
       const style = (el: LynxElement): string =>
         String(native(el).attrs.get('style') ?? '');
-      const keepsVariable =
-        '--angular-lynx-own-font-size: var(--angular-lynx-font-size)';
+      const divides = (el: LynxElement): boolean =>
+        native(el).classes.has(OWN_SIZE_VARIABLE_CLASS);
+      const divisor = (value: string): string =>
+        `--angular-lynx-own-size-divisor: ${value}`;
+      expect(level(own)).toEqual(['_ngsmaller-1']);
       expect(level(ownRed)).toEqual(['_ngsmaller-1']);
-      for (const el of [ownRed, smallRed]) {
+      expect(level(ownInner)).toEqual(['_ngsmaller-2']);
+      for (const el of [own, ownRed, smallRed, ownInner]) {
         expect(restoresOwn(el)).toBe(true);
-        expect(style(el)).toContain(keepsVariable);
-      }
-      // The build's `._ngown` reads the variable on a tag outside one.
-      expect(restoresOwn(plainRed)).toBe(true);
-      for (const el of [own, b, small, big, plainRed]) {
+        expect(divides(el)).toBe(true);
         expect(style(el)).not.toContain('--angular-lynx-own-font-size');
+      }
+      for (const el of [own, ownRed, smallRed]) {
+        expect(style(el)).toContain(divisor('1.2'));
+      }
+      expect(style(ownInner)).toContain(divisor('1.44'));
+      // The build's `._ngown` reads the variable on a tag outside one, and
+      // the copy of `.big` on the <small> it sizes.
+      expect(restoresOwn(plainRed)).toBe(true);
+      expect(restoresOwn(bigSmall)).toBe(true);
+      for (const el of [b, small, big, plainRed, bigSmall]) {
+        expect(divides(el)).toBe(false);
+        expect(style(el)).not.toContain('--angular-lynx-own-size-divisor');
       }
 
       // Without the variable, it's like any other tag inside.
@@ -2960,7 +2991,10 @@ describe('loose text, element by element', () => {
       commit();
       expect(restoresOwn(own)).toBe(true);
       expect(restoresOwn(ownRed)).toBe(true);
-      expect(style(ownRed)).not.toContain('--angular-lynx-own-font-size');
+      for (const el of [own, ownRed]) {
+        expect(divides(el)).toBe(false);
+        expect(style(el)).not.toContain('--angular-lynx-own-size-divisor');
+      }
 
       // A rule naming `text` that sets no size doesn't outrank the class.
       rules(bit('color'));
@@ -3044,6 +3078,40 @@ describe('loose text, element by element', () => {
       commit();
       expect(restoresOwn(p)).toBe(false);
       expect(native(p).classes.has('red')).toBe(true);
+    });
+
+    // The same goes for the class that divides the size variable a tag sets
+    // itself (issue #1496): unowned, it stayed on a tag that no longer sets
+    // the variable, and kept it at its divided size.
+    it('owns the size variable class a hydrated tag has from the snapshot', () => {
+      (
+        globalThis as { __angularLynxStyleIndex?: unknown }
+      ).__angularLynxStyleIndex = {
+        rules: [
+          [['<text>', 'hot'], bit('font-size') | OUTRANKING_TEXT_FLAG],
+          [['_ngtag-small'], SMALLER_FLAG],
+        ],
+      };
+      resetStyleIndex();
+      const g = globalThis as unknown as FakeNativeGlobal<FakeEl>;
+      const smallRef = g.__CreateText();
+      for (const name of [
+        '_ngtag-small',
+        'hot',
+        OWN_TEXT_STYLE_CLASS,
+        OWN_SIZE_VARIABLE_CLASS,
+      ]) {
+        smallRef.classes.add(name);
+      }
+      g.__AppendElement(native(page), smallRef);
+      const small = new LynxElement(smallRef as never);
+      small.tagName = 'text';
+      small.markWebText(true);
+      commit();
+      // Its own rule still divides the size around it, which the build's
+      // `small._ngown` gives the override, but it sets no variable.
+      expect(restoresOwn(small)).toBe(true);
+      expect(native(small).classes.has(OWN_SIZE_VARIABLE_CLASS)).toBe(false);
     });
   });
 

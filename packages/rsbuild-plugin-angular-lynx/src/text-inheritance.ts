@@ -109,6 +109,26 @@ export const OWN_TEXT_STYLE_CLASS = '_ngown';
 export const OWN_FONT_SIZE_VARIABLE = '--angular-lynx-own-font-size';
 
 /**
+ * The class the runtime gives an HTML text tag with OWN_TEXT_STYLE_CLASS
+ * that sets `--angular-lynx-font-size` in its own inline style and divides
+ * it, as a `<small>`, `<sub>` or `<sup>`, or a tag inside one, does. Each
+ * override that restores a size is followed by one narrowed to this class
+ * that divides the variable (see restoreOwnTextStyles). A copy of
+ * `OWN_SIZE_VARIABLE_CLASS` in the runtime's lynx-element/text-flow.ts, kept
+ * the same by a test.
+ */
+export const OWN_SIZE_VARIABLE_CLASS = '_ngown-var';
+
+/**
+ * The number the runtime sets inline on a tag with OWN_SIZE_VARIABLE_CLASS:
+ * 1.2 for each level of `<small>`, `<sub>` or `<sup>` that divides its size
+ * variable, as the build's `_ngsmaller-*` classes and the tags' own rule
+ * divide it. A copy of `OWN_SIZE_DIVISOR_VARIABLE` in the runtime's
+ * lynx-element/text-flow.ts, kept the same by a test.
+ */
+export const OWN_SIZE_DIVISOR_VARIABLE = '--angular-lynx-own-size-divisor';
+
+/**
  * The specificity (as specificityOf packs it) from which a rule naming
  * `text` can win over an HTML text tag's own rules: one class. Their
  * selectors have a class at least, as the build turns type selectors into
@@ -221,20 +241,29 @@ const fontNarrower = selectorParser((selectors) => {
  * `.card text._ngown`, and `view > text` and `.a` go. See
  * restoreOwnTextStyles.
  */
-const ownNarrower = selectorParser((selectors) => {
-  selectors.each((selector) => {
-    const compound = subjectOf(selector);
-    if (
-      !compound ||
-      !namesText(compound) ||
-      specificityOf(selector) < OUTRANKING_SPECIFICITY
-    ) {
-      selector.remove();
-      return;
-    }
-    addSubjectClass(selector, compound, OWN_TEXT_STYLE_CLASS);
+const ownNarrowerFor = (className: string) =>
+  selectorParser((selectors) => {
+    selectors.each((selector) => {
+      const compound = subjectOf(selector);
+      if (
+        !compound ||
+        !namesText(compound) ||
+        specificityOf(selector) < OUTRANKING_SPECIFICITY
+      ) {
+        selector.remove();
+        return;
+      }
+      addSubjectClass(selector, compound, className);
+    });
   });
-});
+
+const ownNarrower = ownNarrowerFor(OWN_TEXT_STYLE_CLASS);
+
+/**
+ * The same as ownNarrower, narrowed to OWN_SIZE_VARIABLE_CLASS instead:
+ * `.card text` becomes `.card text._ngown-var`. See restoreOwnTextStyles.
+ */
+const ownVariableNarrower = ownNarrowerFor(OWN_SIZE_VARIABLE_CLASS);
 
 /**
  * Keeps the selectors in a list whose subject could be an HTML text tag on
@@ -295,6 +324,19 @@ export const fontFamilySelector = (selector: string): string => {
 export const ownTextStyleSelector = (selector: string): string => {
   try {
     return ownNarrower.processSync(selector).trim();
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * The selector list of a `text` rule's override of the size of an HTML text
+ * tag that divides the size variable it sets itself (see
+ * restoreOwnTextStyles), or '' where ownTextStyleSelector is.
+ */
+export const ownSizeVariableSelector = (selector: string): string => {
+  try {
+    return ownVariableNarrower.processSync(selector).trim();
   } catch {
     return '';
   }
@@ -419,10 +461,35 @@ const restoreFontFamily = (
  * nothing of a `<small>`'s, whose rule reads it, so `.big { font-size: 2em
  * }` and a `<small>` both drew at the size around them (issue #1441).
  *
+ * A tag that sets `--angular-lynx-font-size` in its own inline style and
+ * divides it, as a `<small>` does, or a tag inside one by the runtime's
+ * `_ngsmaller-*` class, draws at that variable divided by 1.2 for each
+ * level. The override can't read that size from a custom property: Lynx
+ * resolves no `var()` inside a `calc()` there. So a size's override is
+ * followed by one narrowed to OWN_SIZE_VARIABLE_CLASS that divides the
+ * variable in `font-size` itself, by OWN_SIZE_DIVISOR_VARIABLE, a number the
+ * runtime sets inline on such a tag: `.card text._ngown-var { font-size:
+ * calc(var(--angular-lynx-font-size, 14px) /
+ * var(--angular-lynx-own-size-divisor)) }`. It's as specific as the override
+ * and comes after it, so it wins on a tag with both classes. Without it,
+ * `.card text { font-size: 12px }` drew a `<b style="--angular-lynx-font-size:
+ * 30px">` in a `<small>` at 12px, or at 30px with `_ngown` for its color,
+ * where it draws at 25px outside `.card` (issue #1496).
+ *
  * A rule naming `text` with types alone, such as the theme's `view > text`,
  * loses to the tag's own rules anyway (see OUTRANKING_SPECIFICITY), and has
  * no override.
  */
+/** The variable a `font-size` is copied to for the tags inside. */
+const SIZE_VARIABLE = inheritanceVariable('font-size');
+
+/**
+ * The size OWN_SIZE_VARIABLE_CLASS's override gives a tag: its own size
+ * variable, divided once for each level of `<small>`s, as the build's
+ * `_ngsmaller-*` classes divide it (styles/html-text-tags.css).
+ */
+const DIVIDED_OWN_SIZE = `calc(var(${SIZE_VARIABLE}, 14px) / var(${OWN_SIZE_DIVISOR_VARIABLE}))`;
+
 const restoreOwnTextStyles = (
   rule: Rule,
   declarations: ReadonlyMap<string, Declaration>,
@@ -449,10 +516,16 @@ const restoreOwnTextStyles = (
   override.append(restored);
   narrowed.add(override);
   rule.after(override);
+  const size = restored.find((declaration) => declaration.prop === 'font-size');
+  if (!size) return;
+  const divided = rule.clone({
+    selector: ownSizeVariableSelector(rule.selector),
+    nodes: [],
+  });
+  divided.append(size.clone({ value: DIVIDED_OWN_SIZE }));
+  narrowed.add(divided);
+  override.after(divided);
 };
-
-/** The variable a `font-size` is copied to for the tags inside. */
-const SIZE_VARIABLE = inheritanceVariable('font-size');
 
 /**
  * Follows a rule that sets a `font-size` with one that copies it, as

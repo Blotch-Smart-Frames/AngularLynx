@@ -37,7 +37,9 @@ import java.util.concurrent.TimeUnit
  * A send that would queue more than OkHttp's 16 MiB closes the socket
  * without the closing handshake, with an `error` and a `close` of 1006, as
  * the iOS module does and the standard says of a socket whose buffer is
- * full, rather than OkHttp's own close with 1001.
+ * full, rather than OkHttp's own close with 1001. A socket that hasn't
+ * connected and finished its opening handshake in 240 seconds fails the
+ * same way, as on iOS and in Chromium.
  *
  * Only an app whose code names `WebSocket` has it: the generator deletes
  * this file, and the lines between MainActivity's `// angular-lynx:websocket`
@@ -70,11 +72,16 @@ class WebSocketModule : LynxContextModule {
         return sockets.remove(id, socket)
     }
 
-    // No read timeout: a socket may stay quiet for as long as it likes. No
+    // No read timeout: a socket may stay quiet for as long as it likes. But
+    // connecting and the opening handshake get 240 seconds, as Chromium
+    // gives them, so a server that never answers the upgrade fails the
+    // socket (error, then close 1006) rather than leaving it connecting for
+    // good. OkHttp stops the call timeout once the socket opens. No
     // redirects: the standard fails a handshake answered with anything but
     // 101, where OkHttp would follow a 3xx and open the socket elsewhere.
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(240, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .followRedirects(false)
         .build()

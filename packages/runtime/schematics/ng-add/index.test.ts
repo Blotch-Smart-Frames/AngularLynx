@@ -108,20 +108,35 @@ describe('the ng-add schematic', () => {
     /**
      * Gives the app @blotch/angular-lynx at `spec`, as `ng add` saved it.
      */
-    const installed = (spec: string) => {
-      const pkg = tree.readJson('package.json') as {
-        dependencies: Record<string, string>;
-      };
-      pkg.dependencies['@blotch/angular-lynx'] = spec;
+    const installed = (
+      spec: string,
+      section: 'dependencies' | 'devDependencies' = 'dependencies',
+    ) => {
+      const pkg = tree.readJson('package.json') as Record<
+        string,
+        Record<string, string>
+      >;
+      pkg[section]![`@blotch/angular-lynx`] = spec;
       tree.overwrite('package.json', JSON.stringify(pkg));
     };
 
-    const runtimeSpec = () =>
-      (
-        tree.readJson('package.json') as {
-          dependencies: Record<string, string>;
-        }
-      ).dependencies['@blotch/angular-lynx'];
+    const runtimeSpec = (
+      section: 'dependencies' | 'devDependencies' = 'dependencies',
+    ) =>
+      (tree.readJson('package.json') as Record<string, Record<string, string>>)[
+        section
+      ]?.['@blotch/angular-lynx'];
+
+    // An app that had it installed already, where `ng add` leaves it.
+    it('is pinned where the app has it in devDependencies', async () => {
+      await ngNew('npm@11.6.0');
+      installed(`^${version}`, 'devDependencies');
+
+      await ngAdd();
+
+      expect(runtimeSpec('devDependencies')).toBe(version);
+      expect(runtimeSpec()).toBeUndefined();
+    });
 
     it.each(['^', '~'])(
       'is pinned to its exact version when saved as a %s range of it',

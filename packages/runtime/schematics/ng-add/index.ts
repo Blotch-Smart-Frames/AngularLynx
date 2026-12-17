@@ -609,12 +609,18 @@ const addCoreDependencies = (): Rule => {
  */
 const pinOwnVersion = (): Rule => (tree: Tree) => {
   const version = ownVersion();
-  const spec = new JSONFile(tree, '/package.json').get([
-    'dependencies',
-    '@blotch/angular-lynx',
-  ]);
-  if (spec !== `^${version}` && spec !== `~${version}`) return;
+  const pkg = new JSONFile(tree, '/package.json');
+  // In whichever section the app has it: `ng add` saves it in
+  // `dependencies`, but leaves one already installed where it is.
+  const section = ([DependencyType.Default, DependencyType.Dev] as const).find(
+    (type) => {
+      const spec = pkg.get([type, '@blotch/angular-lynx']);
+      return spec === `^${version}` || spec === `~${version}`;
+    },
+  );
+  if (section === undefined) return;
   return addDependency('@blotch/angular-lynx', version, {
+    type: section,
     existing: ExistingBehavior.Replace,
     // Brings the lockfile's copy of the spec in line, which `npm ci` checks.
     install: InstallBehavior.Auto,

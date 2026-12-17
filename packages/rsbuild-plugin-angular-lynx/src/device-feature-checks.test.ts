@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import * as ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 import {
   applyDeviceFeatureChecks,
@@ -605,12 +606,48 @@ describe('DEVICE_FEATURE_RULES', () => {
       const file = path.join(dir, entry.name);
       if (entry.isDirectory()) return runtimeSource(file);
       return entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')
-        ? [readFileSync(file, 'utf8')]
+        ? [file]
         : [];
     });
-  const runtime = runtimeSource(
+  // Each class of the runtime: whether it's exported, its methods, and the
+  // class it extends, whose methods it has too.
+  const classes = new Map<
+    string,
+    { exported: boolean; methods: string[]; base?: string }
+  >();
+  for (const file of runtimeSource(
     path.join(PACKAGES_DIR, 'runtime/src/lib'),
-  ).join('\n');
+  )) {
+    const source = ts.createSourceFile(
+      file,
+      readFileSync(file, 'utf8'),
+      ts.ScriptTarget.Latest,
+    );
+    for (const statement of source.statements) {
+      if (!ts.isClassDeclaration(statement) || !statement.name) continue;
+      const base = statement.heritageClauses
+        ?.find((clause) => clause.token === ts.SyntaxKind.ExtendsKeyword)
+        ?.types[0]?.expression.getText(source);
+      classes.set(statement.name.text, {
+        exported:
+          ts
+            .getModifiers(statement)
+            ?.some(
+              (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+            ) ?? false,
+        methods: statement.members.flatMap((member) =>
+          ts.isMethodDeclaration(member) && ts.isIdentifier(member.name)
+            ? [member.name.text]
+            : [],
+        ),
+        base,
+      });
+    }
+  }
+  const methodsOf = (name: string | undefined): string[] => {
+    const found = name === undefined ? undefined : classes.get(name);
+    return found ? [...found.methods, ...methodsOf(found.base)] : [];
+  };
   const schema = JSON.parse(
     readFileSync(
       path.join(PACKAGES_DIR, 'build/builders/application/schema.json'),
@@ -622,12 +659,12 @@ describe('DEVICE_FEATURE_RULES', () => {
 
   it("names the runtime's services and their methods", () => {
     for (const rule of DEVICE_FEATURE_RULES) {
-      expect(runtime).toMatch(new RegExp(`export class ${rule.service}\\b`));
-      for (const method of rule.methods ?? []) {
-        expect(runtime, `${rule.service}.${method}`).toMatch(
-          new RegExp(`\\n  (?:override )?(?:async )?${method}(?:<[^>]*>)?\\(`),
-        );
-      }
+      expect(classes.get(rule.service)?.exported, rule.service).toBe(true);
+      // On the service itself, so a method of the same name on another
+      // service doesn't keep a renamed one in the rules.
+      expect(methodsOf(rule.service), rule.service).toEqual(
+        expect.arrayContaining([...(rule.methods ?? [])]),
+      );
     }
   });
 

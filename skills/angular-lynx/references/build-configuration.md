@@ -250,14 +250,15 @@ The web preview (the **Preview** link `ng serve` prints, `/__web_preview`) can't
     "@blotch/angular-lynx": "22.3.0"
   },
   "devDependencies": {
-    "@blotch/angular-lynx-build": "22.3.0"
+    "@blotch/angular-lynx-build": "22.3.0",
+    "@lynx-js/types": "^4.4.2"
   }
 }
 ```
 
 `ng add` pins `@blotch/angular-lynx` to the exact version it installed, and adds `@blotch/angular-lynx-build` at that version; `add-testing` adds `@blotch/angular-lynx-testing-library` at it too. Every `@blotch` package is released at one version, and the build's rsbuild plugin writes imports of the runtime's own exports, so keep them on the same one and upgrade them together with `ng update @blotch/angular-lynx`.
 
-`@blotch/angular-lynx-build` is the only build dependency, as `@angular/build` is for a web app. It brings RSpeedy, the QR code plugin, `@blotch/rsbuild-plugin-angular-lynx` and `@blotch/angular-lynx-native` (the iOS and Android app builder) with it.
+`@blotch/angular-lynx-build` is the only build dependency, as `@angular/build` is for a web app. It brings RSpeedy, the QR code plugin, `@blotch/rsbuild-plugin-angular-lynx` and `@blotch/angular-lynx-native` (the iOS and Android app builder) with it. `@lynx-js/types` is `@blotch/angular-lynx`'s peer dependency, since its types import Lynx's (`TouchEvent` and the rest); `ng add` installs it.
 
 On pnpm 11 and later, `pnpm install` and `pnpm add` fail with `ERR_PNPM_IGNORED_BUILDS` while any dependency's install script is neither allowed nor denied. The four scripts in an Angular app belong to Angular's build tools, which come with prebuilt binaries, so `ng add` denies them in a pnpm app's `pnpm-workspace.yaml` (pnpm 10.26 and later). An app set up before `ng add` did this needs the same entries, or `pnpm approve-builds`:
 

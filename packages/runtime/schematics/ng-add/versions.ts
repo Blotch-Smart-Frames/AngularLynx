@@ -12,7 +12,9 @@ import path from 'node:path';
  */
 export const VERSIONS = {
   /**
-   * @lynx-js/types — TypeScript type definitions for the Lynx runtime APIs
+   * @lynx-js/types — TypeScript type definitions for the Lynx runtime APIs.
+   * The runtime's own types import it, so it's also the runtime's peer
+   * dependency, at this same range (versions.test.ts holds them together).
    */
   lynxTypes: '^4.4.2',
   /**

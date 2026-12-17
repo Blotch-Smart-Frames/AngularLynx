@@ -9,6 +9,7 @@ import {
   LAYOUT_FLAG,
   OUTRANKING_TEXT_FLAG,
   RELATIVE_SIZE_FLAG,
+  SIZE_VARIABLE_FLAG,
   SMALLER_FLAG,
   VERTICAL_ALIGN_FLAG,
   parseVerticalAlign,
@@ -183,8 +184,19 @@ describe('styleIndexOf', () => {
     ['font-size: 2em', FONT_SIZE | RELATIVE_SIZE_FLAG],
     ['font-size: 80%', FONT_SIZE | RELATIVE_SIZE_FLAG],
     ['font-size: 1.25rem', FONT_SIZE],
-    // A rule that sets the variable itself keeps its value, not `1em`.
-    ['font-size: 2em; --angular-lynx-font-size: 20px', FONT_SIZE],
+    // A rule that sets the variable itself keeps its value, not `1em`, and
+    // is marked so a <small> it applies to keeps dividing that value under a
+    // rule naming `text` (review of #1468).
+    [
+      'font-size: 2em; --angular-lynx-font-size: 20px',
+      FONT_SIZE | SIZE_VARIABLE_FLAG,
+    ],
+    ['--angular-lynx-font-size: 30px', SIZE_VARIABLE_FLAG],
+    [
+      'font-size: calc(var(--angular-lynx-font-size, 14px) / 1.2); --angular-lynx-font-size: 30px',
+      SMALLER_FLAG | SIZE_VARIABLE_FLAG,
+    ],
+    ['--angular-lynx-font-size-x: 30px', 0],
     // Any vertical-align, whose distance is in verticalAligns (issue #715).
     ['vertical-align: 0.4em', VERTICAL_ALIGN_FLAG],
     ['vertical-align: super', VERTICAL_ALIGN_FLAG],
@@ -448,6 +460,13 @@ describe('the vertical-align flag', () => {
       'export const OUTRANKING_TEXT_FLAG = RELATIVE_SIZE_FLAG << 1;',
     );
     expect(OUTRANKING_TEXT_FLAG).toBe(RELATIVE_SIZE_FLAG << 1);
+  });
+
+  it("has the runtime's size variable bit", () => {
+    expect(runtime()).toContain(
+      'export const SIZE_VARIABLE_FLAG = OUTRANKING_TEXT_FLAG << 1;',
+    );
+    expect(SIZE_VARIABLE_FLAG).toBe(OUTRANKING_TEXT_FLAG << 1);
   });
 
   it('reads a distance as the runtime does', () => {

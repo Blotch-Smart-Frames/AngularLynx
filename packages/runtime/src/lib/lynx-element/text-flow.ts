@@ -122,6 +122,16 @@ export const RELATIVE_SIZE_FLAG = VERTICAL_ALIGN_FLAG << 1;
 export const OUTRANKING_TEXT_FLAG = RELATIVE_SIZE_FLAG << 1;
 
 /**
+ * The bit in a style index entry for a rule that sets
+ * `--angular-lynx-font-size` itself. A `<small>`'s, `<sub>`'s or `<sup>`'s
+ * own size divides that variable, which the build's copy of its size for
+ * OWN_TEXT_STYLE_CLASS can't read, so such a tag gets no class for its size
+ * (see LynxElement's #outrankedTextStyles). Above OUTRANKING_TEXT_FLAG, as
+ * in the build plugin's style-index.ts.
+ */
+export const SIZE_VARIABLE_FLAG = OUTRANKING_TEXT_FLAG << 1;
+
+/**
  * Whether a `font-size` is relative to the parent's size: a length in `em`
  * or a percentage, alone or in a `calc()`, but not `rem`, which is the
  * root's. The build plugin reads the stylesheet's values the same way (its
@@ -756,7 +766,11 @@ const readIndex = (): IndexedRules | null => {
     // it move (see baselineShiftFor).
     if (
       ancestors.length &&
-      flags & (ALL_TEXT_PROPERTIES | SMALLER_FLAG | VERTICAL_ALIGN_FLAG)
+      flags &
+        (ALL_TEXT_PROPERTIES |
+          SMALLER_FLAG |
+          VERTICAL_ALIGN_FLAG |
+          SIZE_VARIABLE_FLAG)
     ) {
       hasAncestorRules = true;
       for (const [, required] of ancestors) {

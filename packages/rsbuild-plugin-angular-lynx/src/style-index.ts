@@ -78,6 +78,19 @@ export const RELATIVE_SIZE_FLAG = VERTICAL_ALIGN_FLAG << 1;
 export const OUTRANKING_TEXT_FLAG = RELATIVE_SIZE_FLAG << 1;
 
 /**
+ * The bit for a rule that sets `--angular-lynx-font-size` itself. A
+ * `<small>`'s, `<sub>`'s or `<sup>`'s size rule divides that variable, and
+ * the copy of its size that the override of a rule naming `text` reads,
+ * `calc(1em / 1.2)` (see styles/html-text-tags.css), divides its parent's
+ * size instead: Lynx resolves no `var()` inside a `calc()` in a custom
+ * property. So the runtime gives no OWN_TEXT_STYLE_CLASS for the size to
+ * such a tag whose own rules set the variable, as for one whose inline
+ * style does (review of #1468). Above OUTRANKING_TEXT_FLAG, as in the
+ * runtime's text-flow.ts.
+ */
+export const SIZE_VARIABLE_FLAG = OUTRANKING_TEXT_FLAG << 1;
+
+/**
  * How far a `vertical-align` moves the text off the baseline: the `em` of
  * the element's own size, plus pixels. The runtime adds up the distances of
  * the tags around an HTML text tag, so it keeps the two apart (an outer
@@ -593,7 +606,9 @@ export const styleIndexOf = (stylesheets: readonly string[]): StyleIndex => {
       // A rule that sets the variable itself keeps its own value, with no
       // copy (see text-inheritance.ts): the variable isn't `1em` there, so
       // the runtime divides it for each `<small>` as it divides any size.
-      if (setsSizeVariable) flags &= ~RELATIVE_SIZE_FLAG;
+      if (setsSizeVariable) {
+        flags = (flags & ~RELATIVE_SIZE_FLAG) | SIZE_VARIABLE_FLAG;
+      }
       if (!flags) return;
       const distance =
         flags & VERTICAL_ALIGN_FLAG ? verticalAlignOf(rule) : undefined;

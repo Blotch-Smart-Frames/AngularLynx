@@ -64,6 +64,7 @@ import {
   LAYOUT_FLAG,
   NOT_BLOCK_CONTAINERS,
   RELATIVE_SIZE_FLAG,
+  SIZE_VARIABLE_FLAG,
   SMALLER_FLAG,
   type BaselineDistance,
   type ShiftLink,
@@ -4403,10 +4404,10 @@ export class LynxElement implements BaseLynxElement {
    * that divides the variable the same way is marked SMALLER_FLAG too, but
    * has no such copy, so the class would draw its tag at the size around
    * it, where `.probe .compact` used to win over `.probe text` (review of
-   * #1468). Nor on a tag that sets the variable itself (see
-   * #ownSizeVariable): its rule divides that, and the copy, `calc(1em /
-   * 1.2)`, can't read it, as Lynx resolves no `var()` inside a `calc()` in a
-   * custom property.
+   * #1468). Nor on a tag that sets the variable itself, inline (see
+   * #ownSizeVariable) or in its own rules (SIZE_VARIABLE_FLAG): its rule
+   * divides that, and the copy, `calc(1em / 1.2)`, can't read it, as Lynx
+   * resolves no `var()` inside a `calc()` in a custom property.
    */
   #outrankedTextStyles(): number {
     if (this.#anonymous || !hasOutrankingTextRules()) return 0;
@@ -4414,6 +4415,7 @@ export class LynxElement implements BaseLynxElement {
     const tokens = this.#ruleTokens();
     const smaller =
       flags & SMALLER_FLAG &&
+      !(flags & SIZE_VARIABLE_FLAG) &&
       SMALLER_TAG_CLASSES.some((name) => tokens.has(name)) &&
       this.#ownSizeVariable() === undefined;
     const own = (flags & ALL_TEXT_PROPERTIES) | (smaller ? FONT_SIZE_FLAG : 0);

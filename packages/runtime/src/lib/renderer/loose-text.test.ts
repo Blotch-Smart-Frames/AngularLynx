@@ -43,6 +43,7 @@ import {
   OWN_TEXT_STYLE_CLASS,
   resetStyleIndex,
   RELATIVE_SIZE_FLAG,
+  SIZE_VARIABLE_FLAG,
   SMALLER_FLAG,
   VERTICAL_ALIGN_FLAG,
 } from '../lynx-element/text-flow';
@@ -2793,6 +2794,8 @@ describe('loose text, element by element', () => {
           [['red'], bit('color')],
           // An app's rule that divides the variable as the build's does.
           [['compact'], SMALLER_FLAG],
+          // And one that sets the variable itself.
+          [['sized'], SIZE_VARIABLE_FLAG],
         ],
       };
       resetStyleIndex();
@@ -2821,10 +2824,12 @@ describe('loose text, element by element', () => {
       const compact = tag('p', 'compact');
       view.appendChild(compact);
       // One that sets the variable itself divides that, which the build's
-      // copy of its size can't read.
+      // copy of its size can't read: inline, or in its own rules.
       const own = tag('small', '_ngtag-small');
       own.setStyle('--angular-lynx-font-size', '30px');
       p.appendChild(own);
+      const sized = tag('small', '_ngtag-small sized');
+      p.appendChild(sized);
       commit();
 
       expect(restoresOwn(small)).toBe(true);
@@ -2839,6 +2844,7 @@ describe('loose text, element by element', () => {
       // keeps competing with the `text` rule as before (review of #1468).
       expect(restoresOwn(compact)).toBe(false);
       expect(restoresOwn(own)).toBe(false);
+      expect(restoresOwn(sized)).toBe(false);
 
       // Without it, it's any <small> again.
       own.removeStyle('--angular-lynx-font-size');

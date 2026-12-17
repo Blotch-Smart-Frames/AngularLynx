@@ -202,4 +202,27 @@ describe('LynxElement rebuilt from what it keeps', () => {
       ['__SetAttribute', id(el), 'accessibility-label', 'Tapped'],
     ]);
   });
+
+  // While renderPage runs, nothing has reached native's accessibility map yet,
+  // and native flushes once it returns (see isFirstRenderPending), so the
+  // modal's exclusive focus goes off with that flush, not one of its own.
+  it("turns a removed modal's exclusive focus off without a flush of its own during the first render", () => {
+    const flushes: unknown[] = [];
+    g()['__FlushElementTree'] = (n?: unknown) => flushes.push(n);
+    const modal = view();
+    modal.setAttribute('accessibility-exclusive-focus', 'true');
+    parent.appendChild(modal);
+    log = [];
+
+    modal.remove();
+    LynxElement.commitPendingRemovals();
+
+    expect(log).toContainEqual([
+      '__SetAttribute',
+      id(modal),
+      'accessibility-exclusive-focus',
+      false,
+    ]);
+    expect(flushes).toEqual([]);
+  });
 });

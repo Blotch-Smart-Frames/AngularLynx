@@ -311,6 +311,8 @@ describe('foldStaticBlocks', () => {
     ['a role', '["role", "button"]'],
     ['an aria-label', '["aria-label", "Close"]'],
     ['the platform’s animators', '["enable-new-animator", "false"]'],
+    // The runtime turns it off before the element leaves the page.
+    ['exclusive focus', '["accessibility-exclusive-focus", "true"]'],
     ['a binding’s name', '[3, "src"]'],
     ['a template', '[4, "ngIf"]'],
     ['display', '[2, "display", "block"]'],

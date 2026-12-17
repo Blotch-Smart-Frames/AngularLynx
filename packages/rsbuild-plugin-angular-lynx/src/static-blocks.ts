@@ -70,6 +70,10 @@ const SPECIAL_ATTRIBUTES: ReadonlySet<string> = new Set([
   'id',
   'accessibility-traits',
   'enable-new-animator',
+  // The runtime turns it off before the element's removal, which Android's
+  // Lynx otherwise never takes it out of its exclusive map for (see
+  // LynxElement's #liftExclusiveFocus).
+  'accessibility-exclusive-focus',
   ...ARIA_ATTRIBUTES,
 ]);
 

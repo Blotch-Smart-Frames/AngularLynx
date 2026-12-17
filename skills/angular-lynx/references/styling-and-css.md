@@ -128,7 +128,7 @@ A `prefers-color-scheme` query on its own is the exception: see "Dark Mode" belo
 ## CSS Property Restrictions
 
 - **`overflow`**: Only `visible` (default) and `hidden`. No `auto` or `scroll` (use `<scroll-view>`).
-- **`filter`**: Only one function at a time. Supported: `blur`, `grayscale`, `brightness`, `contrast`, `saturate`.
+- **`filter`**: Only one function at a time. Supported: `blur`, `grayscale`, `brightness`, `contrast`, `saturate` (and `none`). Two functions, or any other (`invert`, `sepia`, `hue-rotate`, `drop-shadow`, `opacity`), drop the whole declaration on iOS and Android, so the element gets no filter; the web preview draws them. In Tailwind, `invert`, `sepia`, `hue-rotate-*` and `drop-shadow-*` do nothing on a phone, and two filter classes on one element (`blur-sm grayscale`) give it neither. Use `box-shadow` for a shadow.
 - **`box-shadow`**: No `inset` keyword.
 - **`text-shadow`**: One layer only, all 4 params required (`offset-x offset-y blur-radius color`).
 - **`font-weight`**: No `lighter`/`bolder`. Use `normal`, `bold`, or numeric `100`–`1000`.

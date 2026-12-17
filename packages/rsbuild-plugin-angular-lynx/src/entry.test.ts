@@ -662,6 +662,13 @@ describe('applyEntry', () => {
         '._ngown',
         '--angular-lynx-own-font-size: var(--angular-lynx-font-size)',
       ],
+      // The text inside a <small>, which its runtime class draws at its
+      // parent's size (issue #1469). Before the tags' own, which win on a
+      // <small> in a <small>.
+      [
+        [1, 2, 3, 4, 5].map((level) => `._ngsmaller-${level}._ngown`).join(','),
+        '--angular-lynx-own-font-size: 1em',
+      ],
       [
         `${tags('small')}._ngown,${tags('sub')}._ngown,${tags('sup')}._ngown`,
         '--angular-lynx-own-font-size: calc(1em / 1.2)',

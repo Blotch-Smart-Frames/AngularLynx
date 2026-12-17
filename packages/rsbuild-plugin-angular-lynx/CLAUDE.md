@@ -64,6 +64,7 @@ src/
   cross-thread-transform.ts            # Cross-thread IDs for module-level backgroundFn/MainThreadRef
   background-globals.ts                # Warns about a module the background thread loads that names an element function (__CreateView…) at module level
   css-checks.ts                        # The `cssChecks` option: warns about CSS Lynx leaves out of the native bundle, at the line the app or a package wrote it
+  device-feature-checks.ts             # The `deviceFeatureChecks` option: warns about a device API the app's code uses whose angular.json setting is missing (LynxNfc without permissions.nfc)
   hot-updates.ts                       # Hot update accept code for entries and component modules
   client/                              # Hot update clients the dev bundles run (see Hot Updates)
   web-preview-reload.ts                # Reloads the web preview's page after each rebuild (see Hot Updates)

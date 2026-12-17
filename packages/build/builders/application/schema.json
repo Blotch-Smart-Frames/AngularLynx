@@ -103,6 +103,12 @@
       "default": [],
       "description": "Modules whose scriptChecks patterns built inside a function the app accepts, because it never calls that function on Lynx: each the path of a file or its end, matched after a /, such as zod/v4/core/regexes.js (Zod's emoji()) or src/app/slug.ts. Not a folder or a glob. Such a pattern there is then not reported; one the module builds as it loads, or a string it exports, still is. So is one whose flags the check can't read, such as new RegExp('\\\\p{L}', flags) in function f(flags), as the entry may not have been written for it. An entry that accepts nothing in a build is a warning, unless scriptChecks is off: so is one for a module whose only such patterns have flags the check can't read."
     },
+    "deviceFeatureChecks": {
+      "type": "string",
+      "enum": ["warning", "error", "off"],
+      "default": "warning",
+      "description": "How the build reports the app's code that uses a device API whose setting these options don't have, such as LynxNfc without permissions.nfc or LynxContacts.getAll() without permissions.contacts. ng build --platform leaves that feature's native code out of the iOS and Android apps, so the code builds and runs but the API can't reach the phone: it rejects with unavailable or reads unsupported. warning prints the API, the files, what it does in the apps and the setting to add, and the build passes; error fails the build; off leaves them out. It reads the app's own files, not packages', and a call on a service it can't tie to inject(), such as a constructor parameter's, isn't reported. It checks the apps --platform builds (both without it), leaving out an ejected one, which keeps the features it was ejected with."
+    },
     "browser": {
       "type": "string",
       "description": "Angular: the app's entry point. Read by @blotch/rsbuild-plugin-angular-lynx and `ng test`, and rspeedy's `source.entry` unless lynx.config.ts sets one."

@@ -129,6 +129,25 @@ describe('findDeviceFeatureUses', () => {
     ]);
   });
 
+  it('reads the value a key ends up with', () => {
+    const picker = (options: string) =>
+      usesIn(`${IMPORTS}
+        class P { #picker = inject(LynxImagePicker); take() { return this.#picker.pick(${options}); } }
+      `);
+    const camera = ["LynxImagePicker.pick({ source: 'camera' })"];
+    // A later spread, computed key or shorthand may hold another source.
+    expect(picker(`{ source: 'camera', ...options }`)).toEqual([]);
+    expect(picker(`{ source: 'camera', [key]: 'library' }`)).toEqual([]);
+    expect(picker(`{ source: 'camera', source }`)).toEqual([]);
+    expect(picker(`{ source: 'camera', source: 'library' }`)).toEqual([]);
+    // What comes before the last one doesn't matter.
+    expect(picker(`{ ...options, source: 'camera' }`)).toEqual(camera);
+    expect(picker(`{ source: 'library', source: 'camera' }`)).toEqual(camera);
+    expect(picker(`{ source: 'camera', 1: true, quality: 0.8 }`)).toEqual(
+      camera,
+    );
+  });
+
   it("leaves out calls it can't tie to a service", () => {
     // A constructor parameter, whose type the compiled code has lost.
     expect(

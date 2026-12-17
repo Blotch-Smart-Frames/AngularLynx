@@ -380,14 +380,34 @@ const unwrap = (node: ts.Expression): ts.Expression =>
   ts.isParenthesizedExpression(node) ? unwrap(node.expression) : node;
 
 /**
- * A property's name in `{ name: … }` or `{ 'name': … }`.
+ * A property's name in `{ name: … }`, `{ 'name': … }` or `{ 1: … }`, or
+ * undefined for a computed one (`[key]`), which could be any.
  */
 const propertyNameText = (name: ts.PropertyName): string | undefined =>
   ts.isIdentifier(name) ||
   ts.isStringLiteral(name) ||
+  ts.isNumericLiteral(name) ||
   ts.isPrivateIdentifier(name)
     ? name.text
     : undefined;
+
+/**
+ * Whether a property's value is what a rule's `when` asks for.
+ */
+const valueMatches = (
+  node: ts.Expression,
+  expected: ArgumentProperty['value'],
+): boolean => {
+  const value = unwrap(node);
+  if (expected === true) return value.kind === ts.SyntaxKind.TrueKeyword;
+  if (expected === 'set') {
+    return (
+      value.kind === ts.SyntaxKind.TrueKeyword ||
+      ts.isObjectLiteralExpression(value)
+    );
+  }
+  return ts.isStringLiteralLike(value) && value.text === expected.string;
+};
 
 /**
  * Whether a call's arguments hold what a rule's `when` asks for.
@@ -401,21 +421,22 @@ const argumentsMatch = (
   if (!argument) return false;
   const object = unwrap(argument);
   if (!ts.isObjectLiteralExpression(object)) return false;
-  const assignment = object.properties.find(
-    (property): property is ts.PropertyAssignment =>
-      ts.isPropertyAssignment(property) &&
-      propertyNameText(property.name) === when.property,
-  );
-  if (!assignment) return false;
-  const value = unwrap(assignment.initializer);
-  if (when.value === true) return value.kind === ts.SyntaxKind.TrueKeyword;
-  if (when.value === 'set') {
-    return (
-      value.kind === ts.SyntaxKind.TrueKeyword ||
-      ts.isObjectLiteralExpression(value)
-    );
+  // The key's last write wins, so read from the end. A spread, a computed
+  // key or a shorthand property met first may hold another value, which
+  // the check can't read, so it stays quiet: `{ source: 'camera',
+  // ...options }` may open the library.
+  for (const property of [...object.properties].reverse()) {
+    if (ts.isSpreadAssignment(property)) return false;
+    const name = propertyNameText(property.name);
+    if (name === undefined) return false;
+    if (name === when.property) {
+      return (
+        ts.isPropertyAssignment(property) &&
+        valueMatches(property.initializer, when.value)
+      );
+    }
   }
-  return ts.isStringLiteralLike(value) && value.text === when.value.string;
+  return false;
 };
 
 /** A binding that refers to an injected service, or to two (ambiguous). */

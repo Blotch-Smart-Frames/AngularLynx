@@ -56,6 +56,7 @@ import {
 } from '../routed-outlet';
 import { type RoutedAhead, routeAhead } from './route-ahead';
 import { LynxTabPage, setTabActive } from './tab-page';
+import { putInFrame } from '../routed-page';
 
 /** A tab: its routed component, and the frame it's shown or hidden in. */
 type Tab = {
@@ -692,7 +693,7 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
     this.#renderer.appendChild(this.#host, frame);
     // The view container puts the component's host beside the outlet; it
     // belongs in its frame.
-    this.#renderer.appendChild(frame, ref.location.nativeElement);
+    putInFrame(this.#renderer, frame, ref.location.nativeElement);
     const tab: Tab = {
       // Every route an outlet shows has one: only the root's doesn't.
       config: tabOf(route).routeConfig!,

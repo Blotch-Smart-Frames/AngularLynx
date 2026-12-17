@@ -101,6 +101,38 @@ sup {
   font-size: calc(var(--angular-lynx-font-size, 14px) / 1.2);
 }
 
+/*
+ * The size an HTML text tag draws at under a rule naming `text` that would
+ * otherwise win over its own, such as `.card text { font-size: 12px }`: the
+ * build follows that rule with `.card text._ngown { font-size:
+ * var(--angular-lynx-own-font-size) }`, and the runtime gives `_ngown` to
+ * the tags it would outrank (OWN_TEXT_STYLE_CLASS in text-inheritance.ts).
+ *
+ * A tag whose own rules set no size takes the size around it, the one the
+ * variable passes down. One whose own rules set it has a copy of that
+ * rule's size, as written, which is more specific than this and comes later
+ * (restoreOwnFontSize in text-inheritance.ts). The copy is the tag's own
+ * alone: a tag inside with `_ngown` gets this rule again, rather than the
+ * copy it would inherit.
+ *
+ * A `<small>`'s rule reads the size variable, so it has no copy: this one
+ * stands for it. `1em` is the size of the tag's parent, the size the
+ * variable holds there, with the build's `font-size` inheritance (issue
+ * #685). Lynx never resolves a `var()` inside a `calc()` in a custom
+ * property, and `calc(1em / 1.2)` has none. Without it, `.card text` drew a
+ * `<small>` in `.card` at the rule's 12px (issue #1441). A `<small>` in a
+ * `<small>` divides its parent's size, which is the outer one's, again.
+ */
+._ngown {
+  --angular-lynx-own-font-size: var(--angular-lynx-font-size);
+}
+
+small._ngown,
+sub._ngown,
+sup._ngown {
+  --angular-lynx-own-font-size: calc(1em / 1.2);
+}
+
 ._ngsmaller-1 {
   font-size: calc(var(--angular-lynx-font-size, 14px) / 1.2);
 }

@@ -21,7 +21,7 @@
     "@lynx-js/rspeedy": "0.19.2",
     "@lynx-js/template-webpack-plugin": "0.16.11",
     "@lynx-js/types": "4.4.2",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "typescript": "6.0.3"
   },
   "engines": {

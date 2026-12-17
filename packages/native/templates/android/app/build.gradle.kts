@@ -262,7 +262,7 @@ dependencies {
     // generator leaves the tests and these lines out of every app's project.
     // angular-lynx:unit-tests
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     // /angular-lynx:unit-tests
 
     // The Lynx engine, its JavaScript runtime (PrimJS) and its JS SDK.

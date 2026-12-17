@@ -173,6 +173,14 @@ type Listener = {
 };
 
 /**
+ * The classes of the tags whose own smaller size the build's stylesheet
+ * copies for OWN_TEXT_STYLE_CLASS (see #outrankedTextStyles).
+ */
+const SMALLER_TAG_CLASSES: readonly string[] = ['small', 'sub', 'sup'].map(
+  tagClassOf,
+);
+
+/**
  * The key native Lynx stores an element's event handler under. It keeps ONE
  * handler per event name (`AttributeHolder::SetStaticEvent` assigns into a map
  * keyed by name), whatever its bind/catch/capture type, so a second
@@ -4385,12 +4393,31 @@ export class LynxElement implements BaseLynxElement {
    * blue }` over `.red` (issue #1429). On the web it doesn't match the tag
    * at all. An anonymous `<text>` has no rules of its own, and inherits
    * everything inline (or by FONT_FAMILY_CLASS), which wins over any rule.
+   *
+   * A `<small>`'s, `<sub>`'s or `<sup>`'s rule sets its size too, marked
+   * SMALLER_FLAG rather than the `font-size` bit (see #ownTextStyles):
+   * counting the bit alone left `.card text { font-size: 12px }` the winner,
+   * so the `<small>` drew at 12px rather than the size around it divided by
+   * 1.2 (issue #1441). It counts only on those tags, whose own size the
+   * build's stylesheet gives the override (`small._ngown`). An app's rule
+   * that divides the variable the same way is marked SMALLER_FLAG too, but
+   * has no such copy, so the class would draw its tag at the size around
+   * it, where `.probe .compact` used to win over `.probe text` (review of
+   * #1468). Nor on a tag that sets the variable itself (see
+   * #ownSizeVariable): its rule divides that, and the copy, `calc(1em /
+   * 1.2)`, can't read it, as Lynx resolves no `var()` inside a `calc()` in a
+   * custom property.
    */
   #outrankedTextStyles(): number {
     if (this.#anonymous || !hasOutrankingTextRules()) return 0;
-    const own = this.#ruleFlags(true) & ALL_TEXT_PROPERTIES;
-    if (!own) return 0;
+    const flags = this.#ruleFlags(true);
     const tokens = this.#ruleTokens();
+    const smaller =
+      flags & SMALLER_FLAG &&
+      SMALLER_TAG_CLASSES.some((name) => tokens.has(name)) &&
+      this.#ownSizeVariable() === undefined;
+    const own = (flags & ALL_TEXT_PROPERTIES) | (smaller ? FONT_SIZE_FLAG : 0);
+    if (!own) return 0;
     tokens.add('<text>');
     return outrankingTextFlagsFor(tokens, this.#ancestorTokens()) & own;
   }

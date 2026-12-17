@@ -13,7 +13,9 @@ import {
   INHERITED_TEXT_PROPERTIES,
   isRelativeFontSize,
   LYNX_TEXT_INHERITANCE_CLASS,
+  OWN_FONT_SIZE_VARIABLE,
   OWN_TEXT_STYLE_CLASS,
+  ownFontSizeSelector,
   ownTextStyleSelector,
   scopedSelector,
   textInheritanceForLynx,
@@ -197,6 +199,25 @@ describe('ownTextStyleSelector', () => {
   });
 });
 
+describe('ownFontSizeSelector', () => {
+  it.each([
+    ['.big', '.big._ngown'],
+    ['.card ._ngtag-p', '.card ._ngtag-p._ngown'],
+    ['*', '._ngown'],
+    ['.a:active', '.a._ngown:active'],
+    // A rule naming `text` isn't an HTML text tag's own on the web, and the
+    // page is never one.
+    ['.card text', ''],
+    ['.big, .card text', '.big._ngown'],
+    ['page', ''],
+    [':root', ''],
+    ['.a::placeholder', ''],
+    ['.a[', ''],
+  ])('narrows %s to %s', (selector, expected) => {
+    expect(ownFontSizeSelector(selector)).toBe(expected);
+  });
+});
+
 describe('textInheritanceForLynx', () => {
   it.each([
     [
@@ -205,7 +226,7 @@ describe('textInheritanceForLynx', () => {
     ],
     [
       '.a { font-size: 12px; line-height: 16px; margin: 0 }',
-      '.a { font-size: 12px; line-height: 16px; margin: 0 }.a._nginherit { --angular-lynx-font-size: 12px; --angular-lynx-line-height: 16px }',
+      '.a { font-size: 12px; line-height: 16px; margin: 0 }.a._nginherit { --angular-lynx-font-size: 12px; --angular-lynx-line-height: 16px }.a._ngown { --angular-lynx-own-font-size: 12px }',
     ],
     // The variable is a default for the element's descendants, so it isn't
     // important: one an element sets for itself still wins.
@@ -242,7 +263,7 @@ describe('textInheritanceForLynx', () => {
     // property's, as PostCSS reads it.)
     [
       '.a { color: red; font-size: 1px; --angular-lynx-color: blue }',
-      '.a { color: red; font-size: 1px; --angular-lynx-color: blue }.a._nginherit { --angular-lynx-font-size: 1px; --angular-lynx-color: blue }',
+      '.a { color: red; font-size: 1px; --angular-lynx-color: blue }.a._nginherit { --angular-lynx-font-size: 1px; --angular-lynx-color: blue }.a._ngown { --angular-lynx-own-font-size: 1px}',
     ],
     [
       '.a { color: red; --angular-lynx-color: blue }',
@@ -265,20 +286,20 @@ describe('textInheritanceForLynx', () => {
     // already the `<p>`'s (issue #701). Other properties keep theirs.
     [
       '.a { font-size: 2em; line-height: 1.5em }',
-      '.a { font-size: 2em; line-height: 1.5em }.a._nginherit { --angular-lynx-font-size: 1em; --angular-lynx-line-height: 1.5em }',
+      '.a { font-size: 2em; line-height: 1.5em }.a._nginherit { --angular-lynx-font-size: 1em; --angular-lynx-line-height: 1.5em }.a._ngown { --angular-lynx-own-font-size: 2em }',
     ],
     [
       '.a { font-size: 150% !important }',
-      '.a { font-size: 150% !important }.a._nginherit { --angular-lynx-font-size: 1em }',
+      '.a { font-size: 150% !important }.a._nginherit { --angular-lynx-font-size: 1em }.a._ngown { --angular-lynx-own-font-size: 150% }',
     ],
     [
       '.a { FONT-SIZE: calc(1.2em + 2px) }',
-      '.a { FONT-SIZE: calc(1.2em + 2px) }.a._nginherit { --angular-lynx-font-size: 1em }',
+      '.a { FONT-SIZE: calc(1.2em + 2px) }.a._nginherit { --angular-lynx-font-size: 1em }.a._ngown { --angular-lynx-own-font-size: calc(1.2em + 2px) }',
     ],
     // The root's size isn't the parent's.
     [
       '.a { font-size: 1.25rem }',
-      '.a { font-size: 1.25rem }.a._nginherit { --angular-lynx-font-size: 1.25rem }',
+      '.a { font-size: 1.25rem }.a._nginherit { --angular-lynx-font-size: 1.25rem }.a._ngown { --angular-lynx-own-font-size: 1.25rem }',
     ],
   ])('copies %s', (css, expected) => {
     expect(process(css)).toBe(expected);
@@ -296,7 +317,7 @@ describe('textInheritanceForLynx', () => {
     // Only the family: every other property a tag inherits is inline.
     [
       '.card text { color: red; font-family: Arial; font-size: 12px }',
-      '.card text { color: red; font-family: Arial; font-size: 12px }.card text._nginherit-text { --angular-lynx-color: red; --angular-lynx-font-family: Arial; --angular-lynx-font-size: 12px }.card text._ngfont { font-family: var(--angular-lynx-font-family) }.card text._ngown { color: var(--angular-lynx-color); font-family: var(--angular-lynx-font-family); font-size: var(--angular-lynx-font-size) }',
+      '.card text { color: red; font-family: Arial; font-size: 12px }.card text._nginherit-text { --angular-lynx-color: red; --angular-lynx-font-family: Arial; --angular-lynx-font-size: 12px }.card text._ngfont { font-family: var(--angular-lynx-font-family) }.card text._ngown { color: var(--angular-lynx-color); font-family: var(--angular-lynx-font-family); font-size: var(--angular-lynx-own-font-size) }',
     ],
     [
       '.card text, .title { FONT-FAMILY: Georgia }',
@@ -384,7 +405,7 @@ describe('textInheritanceForLynx', () => {
     // isn't the tag's. The variable alone is what the override reads.
     [
       '.card text { font-size: calc(var(--angular-lynx-font-size) * 2); color: var(--angular-lynx-color) }',
-      '.card text { font-size: calc(var(--angular-lynx-font-size) * 2); color: var(--angular-lynx-color) }.card text._ngown { font-size: var(--angular-lynx-font-size) }',
+      '.card text { font-size: calc(var(--angular-lynx-font-size) * 2); color: var(--angular-lynx-color) }.card text._ngown { font-size: var(--angular-lynx-own-font-size) }',
     ],
     // Only the selectors with more than types.
     [
@@ -413,6 +434,52 @@ describe('textInheritanceForLynx', () => {
     '.card text { color: var(--angular-lynx-color) }',
   ])('gives no own override after %s', (css) => {
     expect(process(css)).not.toContain(OWN_TEXT_STYLE_CLASS);
+  });
+
+  // An HTML text tag's own size, as its rule writes it, for the override of
+  // a `text` rule that sets one: the size variable holds `1em` for a
+  // relative size, so `.card text { font-size: 12px }` drew `<p
+  // class="big">` in `.card` at the size around it, not twice that (issue
+  // #1441).
+  it.each([
+    [
+      '.card text { font-size: 12px } .big { font-size: 2em }',
+      '.card text { font-size: 12px }.card text._nginherit-text { --angular-lynx-font-size: 12px }.card text._ngown { font-size: var(--angular-lynx-own-font-size) } .big { font-size: 2em } .big._nginherit { --angular-lynx-font-size: 1em } .big._ngown { --angular-lynx-own-font-size: 2em }',
+    ],
+    // Every size, so the copies win over each other as the sizes do, and
+    // without `!important`, as the other copies.
+    [
+      '.fixed { font-size: 12px !important }',
+      '.fixed { font-size: 12px !important }.fixed._nginherit { --angular-lynx-font-size: 12px }.fixed._ngown { --angular-lynx-own-font-size: 12px }',
+    ],
+    // The size that wins in the rule.
+    [
+      '.a { font-size: 2em; font-size: 150% }',
+      '.a { font-size: 2em; font-size: 150% }.a._nginherit { --angular-lynx-font-size: 1em }.a._ngown { --angular-lynx-own-font-size: 150% }',
+    ],
+    // Only the selectors that could be a tag's own.
+    [
+      '.big, .card text { font-size: 2em }',
+      '.big, .card text { font-size: 2em }.big._nginherit, .card text._nginherit-text { --angular-lynx-font-size: 1em }.card text._ngown { font-size: var(--angular-lynx-own-font-size) }.big._ngown { --angular-lynx-own-font-size: 2em }',
+    ],
+    [
+      '@media (min-width: 600px) { .big { font-size: 2em } }',
+      '@media (min-width: 600px) { .big { font-size: 2em } .big._nginherit { --angular-lynx-font-size: 1em } .big._ngown { --angular-lynx-own-font-size: 2em } }',
+    ],
+  ])('copies an HTML text tag’s own size after %s', (css, expected) => {
+    expect(process(css)).toBe(expected);
+  });
+
+  it.each([
+    // The size from above, not the one it makes: a `<small>`'s copy is in
+    // styles/html-text-tags.css.
+    '.a { font-size: calc(var(--angular-lynx-font-size, 14px) / 1.2) }',
+    `.a { font-size: var(${OWN_FONT_SIZE_VARIABLE}) }`,
+    'page { font-size: 16px }',
+    ':root { font-size: 16px }',
+    'text.a { font-size: 16px }',
+  ])('copies no own size after %s', (css) => {
+    expect(process(css)).not.toContain(`${OWN_FONT_SIZE_VARIABLE}:`);
   });
 
   it('leaves its own overrides as they are', () => {

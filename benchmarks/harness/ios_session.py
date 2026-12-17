@@ -743,6 +743,21 @@ class Session:
         """Carries on a session that stopped: the runs already in the session's
         CSVs count, and a measurement is done if the stop rule would have
         ended it after its last turn there, or at its maximum."""
+        # The CSVs hold the phone's model, which two phones can share, so
+        # the session's folder keeps the UDID of the phone that started it:
+        # runs on another phone of the same model aren't this session's.
+        recorded = os.path.join(self.folder, DEVICE)
+        if os.path.exists(recorded):
+            with open(recorded) as file:
+                udid = file.read().strip()
+            if udid != self.device.udid:
+                raise SystemExit(
+                    f"{self.folder} is a session on {udid}, not {self.device.udid}: "
+                    "give this session another --date or --out-dir"
+                )
+        else:
+            with open(recorded, "w") as file:
+                file.write(self.device.udid + "\n")
         for items in plans.values():
             for measure in items:
                 path = os.path.join(self.folder, f"{measure.csv_name}.csv")
@@ -787,6 +802,7 @@ class Session:
 
 
 EXPORTED = "exported.txt"
+DEVICE = "device.txt"
 
 
 def split_for_website(folder, out_dir, date):

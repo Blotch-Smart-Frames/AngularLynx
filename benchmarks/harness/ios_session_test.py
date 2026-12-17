@@ -253,10 +253,25 @@ class ResumeDeviceTest(unittest.TestCase):
                 file.write("app,device,os_build,fully_drawn_ms\nflutter,\"iPhone15,4\",26.2 (23C55),200\n")
             session = ios_session.Session.__new__(ios_session.Session)
             session.folder, session.machine, session.os_build = folder, "iPhone17,1", "26.2 (23C55)"
+            session.device = mock.Mock(udid="00008120-000A")
             session.args = mock.Mock(tolerance=0.02)
             measure = ios_session.Measure("flutter", "launch", "pokedex", 10, 20, 5)
             with self.assertRaisesRegex(SystemExit, "another --date"):
                 session.resume({"flutter": [measure]})
+
+    def test_another_phone_of_the_same_model_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "launch.csv"), "w") as file:
+                file.write("app,device,os_build,run,fully_drawn_ms\nflutter,\"iPhone15,4\",26.2 (23C55),1,200\n")
+            session = ios_session.Session.__new__(ios_session.Session)
+            session.folder, session.machine, session.os_build = folder, "iPhone15,4", "26.2 (23C55)"
+            session.device = mock.Mock(udid="00008120-000A")
+            session.args = mock.Mock(tolerance=0.02)
+            # The phone that started it records itself, and carries on.
+            session.resume({"flutter": [ios_session.Measure("flutter", "launch", "pokedex", 10, 20, 5)]})
+            session.device = mock.Mock(udid="00008120-000B")
+            with self.assertRaisesRegex(SystemExit, "a session on 00008120-000A, not 00008120-000B"):
+                session.resume({"flutter": [ios_session.Measure("flutter", "launch", "pokedex", 10, 20, 5)]})
 
 
 class CheckBuildsTest(unittest.TestCase):

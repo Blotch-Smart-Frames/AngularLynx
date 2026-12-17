@@ -157,8 +157,8 @@ is left alone and named, to move before running it again. If the session stops, 
 same command again: the runs in `session-<date>/` count, and a measurement
 the stop rule would have ended is done. On a later day, add
 `--date <the session's date>`, or it starts a new session in today's folder.
-It carries on only on the same phone and iOS build as the runs already
-there. `--apps` and `--measures` run part of
+It carries on only on the same phone (`session-<date>/device.txt` holds its
+UDID) and iOS build as the runs already there. `--apps` and `--measures` run part of
 it; `run --help` lists the rest.
 
 #### Checking the app's timing against Instruments

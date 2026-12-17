@@ -1449,8 +1449,13 @@ describe('unit-test builder', () => {
   // The realm the testing library runs the background thread's modules in
   // (issue #1276).
   describe("Node's compile cache", () => {
+    // Each test starts with the variable unset, whatever the shell that runs
+    // it has, and the shell's value comes back afterwards.
+    beforeEach(() => {
+      vi.stubEnv('NODE_DISABLE_COMPILE_CACHE', undefined);
+    });
     afterEach(() => {
-      delete process.env['NODE_DISABLE_COMPILE_CACHE'];
+      vi.unstubAllEnvs();
     });
 
     // V8 13.6 (Node 24) reads a class's private names from freed memory when

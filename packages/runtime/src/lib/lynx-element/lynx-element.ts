@@ -173,6 +173,14 @@ type Listener = {
 };
 
 /**
+ * The classes of the tags whose own smaller size the build's stylesheet
+ * copies for OWN_TEXT_STYLE_CLASS (see #outrankedTextStyles).
+ */
+const SMALLER_TAG_CLASSES: readonly string[] = ['small', 'sub', 'sup'].map(
+  tagClassOf,
+);
+
+/**
  * The key native Lynx stores an element's event handler under. It keeps ONE
  * handler per event name (`AttributeHolder::SetStaticEvent` assigns into a map
  * keyed by name), whatever its bind/catch/capture type, so a second
@@ -4390,16 +4398,23 @@ export class LynxElement implements BaseLynxElement {
    * SMALLER_FLAG rather than the `font-size` bit (see #ownTextStyles):
    * counting the bit alone left `.card text { font-size: 12px }` the winner,
    * so the `<small>` drew at 12px rather than the size around it divided by
-   * 1.2 (issue #1441).
+   * 1.2 (issue #1441). It counts only on those tags, whose own size the
+   * build's stylesheet gives the override (`small._ngown`). An app's rule
+   * that divides the variable the same way is marked SMALLER_FLAG too, but
+   * has no such copy, so the class would draw its tag at the size around
+   * it, where `.probe .compact` used to win over `.probe text` (review of
+   * #1468).
    */
   #outrankedTextStyles(): number {
     if (this.#anonymous || !hasOutrankingTextRules()) return 0;
     const flags = this.#ruleFlags(true);
+    const tokens = this.#ruleTokens();
     const own =
       (flags & ALL_TEXT_PROPERTIES) |
-      (flags & SMALLER_FLAG ? FONT_SIZE_FLAG : 0);
+      (flags & SMALLER_FLAG && SMALLER_TAG_CLASSES.some((c) => tokens.has(c))
+        ? FONT_SIZE_FLAG
+        : 0);
     if (!own) return 0;
-    const tokens = this.#ruleTokens();
     tokens.add('<text>');
     return outrankingTextFlagsFor(tokens, this.#ancestorTokens()) & own;
   }

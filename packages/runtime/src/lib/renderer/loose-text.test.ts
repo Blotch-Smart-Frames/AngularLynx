@@ -2791,6 +2791,8 @@ describe('loose text, element by element', () => {
           [['_ngtag-sup'], SMALLER_FLAG],
           [['big'], bit('font-size') | RELATIVE_SIZE_FLAG],
           [['red'], bit('color')],
+          // An app's rule that divides the variable as the build's does.
+          [['compact'], SMALLER_FLAG],
         ],
       };
       resetStyleIndex();
@@ -2816,6 +2818,8 @@ describe('loose text, element by element', () => {
       view.appendChild(red);
       const outside = tag('small', '_ngtag-small');
       page.appendChild(outside);
+      const compact = tag('p', 'compact');
+      view.appendChild(compact);
       commit();
 
       expect(restoresOwn(small)).toBe(true);
@@ -2825,6 +2829,10 @@ describe('loose text, element by element', () => {
       expect(restoresOwn(p)).toBe(false);
       expect(restoresOwn(red)).toBe(false);
       expect(restoresOwn(outside)).toBe(false);
+      // The build has no copy of an app's divided size for the override to
+      // read, which would draw the tag at the size around it, so its rule
+      // keeps competing with the `text` rule as before (review of #1468).
+      expect(restoresOwn(compact)).toBe(false);
       // Its own rule still sets the size, so it inherits none inline, which
       // would win over the override.
       expect(String(native(small).attrs.get('style') ?? '')).not.toContain(

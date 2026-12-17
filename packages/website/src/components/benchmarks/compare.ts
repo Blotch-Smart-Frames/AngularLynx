@@ -59,7 +59,15 @@ export type ComparisonRow = {
    * session that measured every app, so they share one AngularLynx.
    */
   readonly oursKey: string;
+  /** Through the session, both apps' runs. */
   readonly conditions: Conditions;
+  /** Through AngularLynx's runs alone. */
+  readonly oursConditions: Conditions;
+  /**
+   * Through the other app's runs alone. When rows share one AngularLynx,
+   * each app's own turns can still differ in battery, charging or heat.
+   */
+  readonly theirsConditions: Conditions;
   /** The session ran AngularLynx as it is now (see {@link CURRENT_SINCE}). */
   readonly current: boolean;
 };
@@ -171,6 +179,12 @@ const rowsOf = <Run extends PhoneState & { readonly app: string }>(
           .sort()
           .join(),
         conditions: conditionsOf(session.runs),
+        oursConditions: conditionsOf(
+          session.runs.filter((run) => run.app === 'angular-lynx'),
+        ),
+        theirsConditions: conditionsOf(
+          session.runs.filter((run) => run.app === rival),
+        ),
         current: session.date >= CURRENT_SINCE,
       },
     ];

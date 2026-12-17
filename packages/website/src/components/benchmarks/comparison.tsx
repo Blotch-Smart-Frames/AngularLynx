@@ -199,9 +199,9 @@ const Row = ({
         <Bar app="angular-lynx" value={row.ours} max={max} unit={unit} />
       )}
       <Bar app={row.rival} value={row.theirs} max={max} unit={unit} />
-      {!shared && (
-        <p className={styles['meta']}>{conditionsText(row.conditions)}</p>
-      )}
+      <p className={styles['meta']}>
+        {conditionsText(shared ? row.theirsConditions : row.conditions)}
+      </p>
     </li>
   );
 };
@@ -247,7 +247,9 @@ const ComparisonChart = ({ measure }: { readonly measure: Measure }) => {
       {data.shared && (
         <div className={`${styles['row']} ${styles['reference']}`}>
           <Bar app="angular-lynx" value={first.ours} max={max} unit={unit} />
-          <p className={styles['meta']}>{conditionsText(first.conditions)}</p>
+          <p className={styles['meta']}>
+            {conditionsText(first.oursConditions)}
+          </p>
         </div>
       )}
       {rows(current)}

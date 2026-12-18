@@ -234,6 +234,11 @@ describe('declaredTailwind', () => {
       ['4.x', 4],
       ['3.4.19', 3],
       ['=v4.0.0', 4],
+      ['>=4 <5', 4],
+      ['>=4.1.0 <4.5.0', 4],
+      ['4.0.0 - 4.9.0', 4],
+      ['^4.0.0-beta.1', 4],
+      ['~3.4.0 || ^3.4.10', 3],
     ] as const) {
       expect(declaredTailwind(declaring(range))?.major, range).toBe(major);
     }
@@ -244,7 +249,11 @@ describe('declaredTailwind', () => {
       '*',
       'latest',
       '>=3 <5',
+      '>=3',
+      '<5',
       '3.x || 4.x',
+      'not a range',
+      '<0.0.0-0',
       'workspace:*',
     ]) {
       expect(declaredTailwind(declaring(range)), range).toBeUndefined();

@@ -764,6 +764,8 @@ describe('stylesheetImports', () => {
       "@import './styles/tailwind.css';",
       '@import "./styles/tailwind.css" layer(theme);',
       "@import url('./styles/../styles/tailwind.css');",
+      '@import url(./styles/tailwind.css);',
+      '@import url( "./styles/tailwind.css" ) layer(theme);',
     ]) {
       const dir = importing(`@import 'tailwindcss';\n${line}`);
       expect(stylesheetImports(dir, 'src/styles.css', theme(dir)), line).toBe(
@@ -780,9 +782,59 @@ describe('stylesheetImports', () => {
     expect(stylesheetImports(dir, 'src/styles.css', theme(dir))).toBe(false);
   });
 
+  it('ignores an import that is commented out', async () => {
+    const { stylesheetImports } = await import('./init');
+    const dir = importing(
+      "/* @import './styles/tailwind.css'; */\n/*\n@import url(./styles/tailwind.css);\n*/\n@import './styles/default.css';",
+    );
+    expect(stylesheetImports(dir, 'src/styles.css', theme(dir))).toBe(false);
+  });
+
   it('is false without the stylesheet', async () => {
     const { stylesheetImports } = await import('./init');
     const dir = importing('');
     expect(stylesheetImports(dir, 'src/missing.css', theme(dir))).toBe(false);
+  });
+});
+
+describe('globalStylesheets', () => {
+  beforeEach(() => {
+    fixture = createFixture({});
+  });
+
+  const writeBuild = (build: unknown) =>
+    writeFileSync(
+      join(fixture.dir, 'angular.json'),
+      JSON.stringify({ projects: { app: { architect: { build } } } }),
+    );
+
+  it("lists every global stylesheet of the first project's build, its configurations' too", async () => {
+    const { globalStylesheets } = await import('./init');
+    writeBuild({
+      options: {
+        styles: [
+          'src/reset.css',
+          { input: 'src/styles.css', bundleName: 'styles' },
+        ],
+      },
+      configurations: {
+        production: { styles: ['src/reset.css', 'src/print.css'] },
+        development: {},
+      },
+    });
+    expect(globalStylesheets(fixture.dir)).toEqual([
+      'src/reset.css',
+      'src/styles.css',
+      'src/print.css',
+    ]);
+  });
+
+  it('falls back to src/styles.css', async () => {
+    const { globalStylesheets } = await import('./init');
+    expect(globalStylesheets(fixture.dir)).toEqual(['src/styles.css']);
+    writeBuild({ options: { styles: [] } });
+    expect(globalStylesheets(fixture.dir)).toEqual(['src/styles.css']);
+    writeFileSync(join(fixture.dir, 'angular.json'), '{}');
+    expect(globalStylesheets(fixture.dir)).toEqual(['src/styles.css']);
   });
 });

@@ -2867,6 +2867,61 @@ describe('updateCommand — a Tailwind install package.json disagrees with', () 
       untouched();
     });
 
+    it("stops for an import in any global stylesheet, a configuration's too", async () => {
+      for (const [options, configuration] of [
+        [['src/reset.css', { input: 'src/global.css' }], undefined],
+        [['src/reset.css'], ['src/global.css']],
+      ]) {
+        setup({
+          files: {
+            'angular.json': JSON.stringify({
+              projects: {
+                app: {
+                  architect: {
+                    build: {
+                      options: { styles: options },
+                      configurations: configuration && {
+                        production: { styles: configuration },
+                      },
+                    },
+                  },
+                },
+              },
+            }),
+            'src/reset.css': 'page { margin: 0; }',
+            'src/global.css': "@import './styles/tailwind.css';",
+          },
+        });
+        const p = await import('@clack/prompts');
+
+        const { updateCommand } = await import('./update');
+        await expect(updateCommand({ force: true })).rejects.toThrow(
+          'process.exit(1)',
+        );
+        expect(logged(p.log.error)).toContain(
+          "src/global.css imports the theme's tailwind.css",
+        );
+        untouched();
+        fixture.cleanup();
+      }
+    });
+
+    it('deletes it when the import is commented out', async () => {
+      setup({
+        declared: '^3.4.0',
+        installed: '3.4.19',
+        files: {
+          'tailwind.config.ts': 'export default {};',
+          ...stylesheet("/* @import './styles/tailwind.css'; */"),
+        },
+      });
+
+      const { updateCommand } = await import('./update');
+      await updateCommand({ force: true });
+
+      expect(existsSync(themePath('tailwind.css'))).toBe(false);
+    });
+
     it("deletes it when the stylesheet imports only a package's tailwind.css", async () => {
       setup({
         declared: '^3.4.0',

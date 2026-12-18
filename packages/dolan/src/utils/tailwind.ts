@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import pc from 'picocolors';
+import { minVersion, subset, validRange } from 'semver';
 import { detectPackageManager } from './packages.js';
 
 /** The config files Tailwind 3 reads. Tailwind 4 needs none. */
@@ -82,10 +83,30 @@ export const declaredTailwind = (
   const range =
     manifest['dependencies']?.['tailwindcss'] ??
     manifest['devDependencies']?.['tailwindcss'];
-  const major = range?.match(/^\s*[~^=]?\s*v?(\d+)(\.[\dxX*]+){0,2}\s*$/)?.[1];
+  const major = range === undefined ? undefined : singleMajor(range);
   return range === undefined || major === undefined
     ? undefined
-    : { range, major: Number(major) };
+    : { range, major };
+};
+
+/**
+ * The one major every version in `range` has, if it has one: 4 for `^4.3.3`,
+ * `>=4 <5`, `4.0.0 - 4.9.0` or `^4.0.0-beta.1`. Undefined for a range that
+ * spans majors (`*`, `>=3`, `3.x || 4.x`) or isn't one (`latest`,
+ * `workspace:*`).
+ */
+const singleMajor = (range: string): number | undefined => {
+  if (validRange(range) === null) return undefined;
+  // A valid range has a lowest version unless it matches none (`<0.0.0-0`),
+  // and that one then holds no major either.
+  const major = minVersion(range)?.major;
+  if (major === undefined) return undefined;
+  // Prereleases of the next major sort below it, so `-0` bounds both ends.
+  return subset(range, `>=${major}.0.0-0 <${major + 1}.0.0-0`, {
+    includePrerelease: true,
+  })
+    ? major
+    : undefined;
 };
 
 /**

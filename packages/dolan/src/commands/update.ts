@@ -13,7 +13,7 @@ import {
   themeFilesFor,
   usesTailwind4,
 } from '../utils/tailwind.js';
-import { globalStylesheet, stylesheetImports } from './init.js';
+import { globalStylesheets, stylesheetImports } from './init.js';
 import { configExists, readConfig } from '../config.js';
 import { resolveDependencies } from '../registry.js';
 import { getUiSourceDir } from '../utils/resolve-paths.js';
@@ -388,17 +388,18 @@ export const updateCommand = async (options: {
   const themeDir = resolve(cwd, config.aliases.theme);
   const droppedTheme = droppedThemeFiles(cwd, themeDir, lockfile);
 
-  // Deleting a tailwind.css the stylesheet imports breaks the build, so stop
+  // Deleting a tailwind.css a global stylesheet imports breaks the build, so stop
   // before changing anything. dolan takes the app for Tailwind 3 while it
   // has a Tailwind config, or has no Tailwind 4 to resolve, even when the
   // stylesheet is still set up for Tailwind 4.
-  const stylesheet = globalStylesheet(cwd);
-  if (
-    droppedTheme.includes('tailwind.css') &&
-    stylesheetImports(cwd, stylesheet, join(themeDir, 'tailwind.css'))
-  ) {
+  const importer = droppedTheme.includes('tailwind.css')
+    ? globalStylesheets(cwd).find((stylesheet) =>
+        stylesheetImports(cwd, stylesheet, join(themeDir, 'tailwind.css')),
+      )
+    : undefined;
+  if (importer !== undefined) {
     p.log.error(
-      `${pc.dim(stylesheet)} imports the theme's ${pc.cyan('tailwind.css')}, which this update would delete: dolan sets the theme up for Tailwind 3 while the app has a ${pc.dim('tailwind.config.*')} or no Tailwind 4 installed. On Tailwind 4, install it and move the config's settings into your stylesheet; on Tailwind 3, remove the import. Then run ${pc.bold('dolan update')} again.`,
+      `${pc.dim(importer)} imports the theme's ${pc.cyan('tailwind.css')}, which this update would delete: dolan sets the theme up for Tailwind 3 while the app has a ${pc.dim('tailwind.config.*')} or no Tailwind 4 installed. On Tailwind 4, install it and move the config's settings into your stylesheet; on Tailwind 3, remove the import. Then run ${pc.bold('dolan update')} again.`,
     );
     process.exit(1);
   }

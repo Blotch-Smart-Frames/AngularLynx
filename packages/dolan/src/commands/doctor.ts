@@ -73,19 +73,28 @@ export const doctorCommand = async () => {
 
   checkDirectories(cwd, config, pass, fail);
 
+  // What maps the theme's colors to Tailwind's utilities: tailwind.css for
+  // Tailwind 4, tailwind-plugin.ts for Tailwind 3. Unknown while the
+  // installed Tailwind isn't the major package.json asks for: checkTailwind
+  // says so, and the checks that read the file skip it rather than name the
+  // wrong one.
+  const mismatch = tailwindInstallMismatch(cwd);
+  const tailwindFile =
+    mismatch === undefined ? themeFilesFor(cwd)[2] : undefined;
+
   // --- 3. Required files ---
 
-  checkRequiredFiles(cwd, config, pass, warn);
+  checkRequiredFiles(cwd, config, tailwindFile, pass, warn);
 
   checkThemeRootSize(cwd, config, pass, warn);
 
   checkThemeChannels(cwd, config, pass, warn);
 
-  checkComponentColors(cwd, config, pass, warn);
+  checkComponentColors(cwd, config, tailwindFile, pass, warn);
 
   // --- 4. Tailwind integration ---
 
-  checkTailwind(cwd, config, pass, warn);
+  checkTailwind(cwd, config, mismatch, pass, warn);
 
   // --- 5. Package dependencies ---
 
@@ -178,20 +187,21 @@ const checkDirectories = (
 const checkRequiredFiles = (
   cwd: string,
   config: DolanConfig,
+  tailwindFile: string | undefined,
   pass: (msg: string) => void,
   warn: (msg: string) => void,
 ) => {
   const themeDir = resolve(cwd, config.aliases.theme);
 
-  // What maps the colors to Tailwind's utilities: tailwind.css for
-  // Tailwind 4, tailwind-plugin.ts for Tailwind 3.
-  const tailwindFile = themeFilesFor(cwd)[2]!;
-  if (existsSync(join(themeDir, tailwindFile))) {
-    pass(`${pc.cyan(tailwindFile)} found in theme`);
-  } else {
-    warn(
-      `${pc.cyan(tailwindFile)} missing from ${pc.dim(config.aliases.theme)}`,
-    );
+  // Without it, the install doesn't match package.json: checkTailwind warns.
+  if (tailwindFile !== undefined) {
+    if (existsSync(join(themeDir, tailwindFile))) {
+      pass(`${pc.cyan(tailwindFile)} found in theme`);
+    } else {
+      warn(
+        `${pc.cyan(tailwindFile)} missing from ${pc.dim(config.aliases.theme)}`,
+      );
+    }
   }
 
   const hasThemeCss =
@@ -362,6 +372,7 @@ const checkThemeChannels = (
 const checkComponentColors = (
   cwd: string,
   config: DolanConfig,
+  tailwindFile: string | undefined,
   pass: (msg: string) => void,
   warn: (msg: string) => void,
 ) => {
@@ -412,10 +423,8 @@ const checkComponentColors = (
 
   // The Tailwind mapping names each color: themeColor('glass-tint') or
   // 'var(--glass-dim)' in the plugin, var(--glass-tint) in tailwind.css.
-  const tailwindFile = themeFilesFor(cwd)[2]!;
-  const tailwindPath = join(themeDir, tailwindFile);
-  if (existsSync(tailwindPath)) {
-    const source = readFileSync(tailwindPath, 'utf-8');
+  if (tailwindFile !== undefined && existsSync(join(themeDir, tailwindFile))) {
+    const source = readFileSync(join(themeDir, tailwindFile), 'utf-8');
     const unmapped = colors.filter(
       (color) => !new RegExp(`['"]${color}['"]|--${color}\\)`).test(source),
     );
@@ -449,10 +458,10 @@ const checkComponentColors = (
 const checkTailwind = (
   cwd: string,
   config: DolanConfig,
+  mismatch: string | undefined,
   pass: (msg: string) => void,
   warn: (msg: string) => void,
 ) => {
-  const mismatch = tailwindInstallMismatch(cwd);
   if (mismatch !== undefined) {
     warn(mismatch);
     return;

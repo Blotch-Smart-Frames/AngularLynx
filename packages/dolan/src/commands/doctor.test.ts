@@ -763,10 +763,10 @@ describe('doctorCommand Tailwind', () => {
       "package.json asks for tailwindcss ^4.3.3, but tailwindcss 3.4.19 is the one installed for it, so dolan can't tell which theme files the app takes. Run npm install, then run dolan again.",
     );
     expect(await logged('warn')).not.toContainEqual(
-      expect.stringMatching(/Tailwind config/),
+      expect.stringMatching(/Tailwind config|tailwind-plugin\.ts missing/),
     );
     expect(await logged('success')).not.toContainEqual(
-      expect.stringMatching(/set up for/),
+      expect.stringMatching(/set up for|found in theme/),
     );
   });
 
@@ -1110,6 +1110,27 @@ describe('doctorCommand theme colors components read', () => {
     await expect(doctorCommand()).rejects.toThrow('process.exit(0)');
     return import('@clack/prompts');
   };
+
+  it("doesn't check the mapping while the installed Tailwind isn't the major package.json asks for", async () => {
+    // Tailwind 4 installed reads as tailwind.css, which maps nothing here,
+    // but package.json asks for Tailwind 3, whose plugin would be the file.
+    await runDoctor(
+      { 'default.css': GLASS_CSS, 'tailwind.css': '' },
+      undefined,
+      {
+        'package.json': JSON.stringify({
+          dependencies: { ...FULL_ANGULAR_DEPS, tailwindcss: '^3.4.0' },
+        }),
+      },
+    );
+
+    expect(await logged('warn')).toContainEqual(
+      expect.stringContaining('asks for tailwindcss ^3.4.0'),
+    );
+    expect(await logged('warn')).not.toContainEqual(
+      expect.stringContaining("doesn't map theme colors"),
+    );
+  });
 
   it('passes when the theme has and maps every color the components read', async () => {
     const p = await runDoctor({

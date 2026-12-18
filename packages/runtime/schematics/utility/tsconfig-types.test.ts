@@ -16,13 +16,29 @@ describe('addTsconfigTypes', () => {
     (tree.readJson(file) as { compilerOptions?: { types?: string[] } })
       .compilerOptions?.types;
 
+  /**
+   * What the rule warned, one message a call.
+   */
+  let warnings: string[];
+
   const add = async (file: string) => {
-    // The rule doesn't use its context.
-    await addTsconfigTypes(file, ENTRY)(tree, {} as SchematicContext);
+    // The rule uses only its context's logger.
+    const context = {
+      logger: { warn: (message: string) => warnings.push(message) },
+    } as unknown as SchematicContext;
+    await addTsconfigTypes(file, ENTRY)(tree, context);
+  };
+
+  /**
+   * Adds a JSON file to the tree.
+   */
+  const json = (file: string, content: unknown) => {
+    tree.create(file, JSON.stringify(content));
   };
 
   beforeEach(() => {
     tree = new UnitTestTree(new HostTree());
+    warnings = [];
   });
 
   it('appends the entry to a local list, once', async () => {
@@ -130,15 +146,177 @@ describe('addTsconfigTypes', () => {
     ]);
   });
 
-  it("skips a base from a package, which isn't in the tree", async () => {
-    tree.create(
-      'tsconfig.spec.json',
-      JSON.stringify({ extends: '@tsconfig/strictest/tsconfig.json' }),
-    );
+  // TypeScript accepts either separator in `extends`.
+  it('follows a base written with backslashes', async () => {
+    json('tsconfig.json', { compilerOptions: { types: ['node'] } });
+    json('projects/app/tsconfig.base.json', { extends: '..\\..\\tsconfig' });
+    json('projects/app/tsconfig.spec.json', {
+      extends: '.\\tsconfig.base.json',
+    });
 
-    await add('tsconfig.spec.json');
+    await add('projects/app/tsconfig.spec.json');
 
-    expect(typesOf('tsconfig.spec.json')).toEqual([ENTRY]);
+    expect(typesOf('projects/app/tsconfig.spec.json')).toEqual(['node', ENTRY]);
+    expect(warnings).toEqual([]);
+  });
+
+  describe('a base from a package', () => {
+    it('keeps the list of the config its package.json names', async () => {
+      json('node_modules/@org/tsconfig/package.json', {
+        name: '@org/tsconfig',
+        tsconfig: 'base.json',
+      });
+      json('node_modules/@org/tsconfig/base.json', {
+        compilerOptions: { types: ['vitest/globals'] },
+      });
+      json('tsconfig.spec.json', { extends: '@org/tsconfig' });
+
+      await add('tsconfig.spec.json');
+
+      expect(typesOf('tsconfig.spec.json')).toEqual(['vitest/globals', ENTRY]);
+      expect(warnings).toEqual([]);
+    });
+
+    it("keeps the list of a package's tsconfig.json", async () => {
+      json('node_modules/@org/tsconfig/package.json', {
+        name: '@org/tsconfig',
+      });
+      json('node_modules/@org/tsconfig/tsconfig.json', {
+        compilerOptions: { types: ['vitest/globals'] },
+      });
+      json('tsconfig.spec.json', { extends: '@org/tsconfig' });
+
+      await add('tsconfig.spec.json');
+
+      expect(typesOf('tsconfig.spec.json')).toEqual(['vitest/globals', ENTRY]);
+    });
+
+    it.each([
+      '@tsconfig/strictest/tsconfig.json',
+      '@tsconfig/strictest/tsconfig',
+    ])('keeps the list of a file named by its path, %s', async (base) => {
+      json('node_modules/@tsconfig/strictest/package.json', {
+        name: '@tsconfig/strictest',
+      });
+      json('node_modules/@tsconfig/strictest/tsconfig.json', {
+        compilerOptions: { types: ['node'] },
+      });
+      json('tsconfig.spec.json', { extends: base });
+
+      await add('tsconfig.spec.json');
+
+      expect(typesOf('tsconfig.spec.json')).toEqual(['node', ENTRY]);
+    });
+
+    it('follows the subpath its exports map names', async () => {
+      json('node_modules/@org/tsconfig/package.json', {
+        name: '@org/tsconfig',
+        exports: { './strict': './configs/strict.json', './*': './*' },
+      });
+      json('node_modules/@org/tsconfig/configs/strict.json', {
+        compilerOptions: { types: ['strict'] },
+      });
+      json('node_modules/@org/tsconfig/loose.json', {
+        compilerOptions: { types: ['loose'] },
+      });
+      json('a.json', { extends: '@org/tsconfig/strict' });
+      json('b.json', { extends: '@org/tsconfig/loose.json' });
+
+      await add('a.json');
+      await add('b.json');
+
+      expect(typesOf('a.json')).toEqual(['strict', ENTRY]);
+      expect(typesOf('b.json')).toEqual(['loose', ENTRY]);
+    });
+
+    // TypeScript looks for the package in the node_modules nearest the config
+    // that extends it, not the one being changed.
+    it('is found from the config that extends it, nearest first', async () => {
+      json('node_modules/@org/tsconfig/tsconfig.json', {
+        compilerOptions: { types: ['root'] },
+      });
+      json('projects/node_modules/@org/tsconfig/tsconfig.json', {
+        compilerOptions: { types: ['projects'] },
+      });
+      json('projects/tsconfig.base.json', { extends: '@org/tsconfig' });
+      json('projects/app/tsconfig.spec.json', {
+        extends: '../tsconfig.base.json',
+      });
+      json('tsconfig.json', { extends: '@org/tsconfig' });
+      json('projects/app/tsconfig.other.json', {
+        extends: '../../tsconfig.json',
+      });
+
+      await add('projects/app/tsconfig.spec.json');
+      await add('projects/app/tsconfig.other.json');
+
+      expect(typesOf('projects/app/tsconfig.spec.json')).toEqual([
+        'projects',
+        ENTRY,
+      ]);
+      expect(typesOf('projects/app/tsconfig.other.json')).toEqual([
+        'root',
+        ENTRY,
+      ]);
+    });
+
+    it('follows a package config that extends a file of its own', async () => {
+      json('node_modules/@org/tsconfig/tsconfig.json', {
+        extends: './shared.json',
+      });
+      json('node_modules/@org/tsconfig/shared.json', {
+        compilerOptions: { types: ['shared'] },
+      });
+      json('tsconfig.spec.json', { extends: '@org/tsconfig' });
+
+      await add('tsconfig.spec.json');
+
+      expect(typesOf('tsconfig.spec.json')).toEqual(['shared', ENTRY]);
+    });
+
+    // A base the rule can't read may set a list the written one replaces, so
+    // the rule still adds the entry, as it did before it read any base, and
+    // says which base to check.
+    it("writes the entry and warns when it isn't installed", async () => {
+      json('tsconfig.spec.json', { extends: '@tsconfig/strictest' });
+
+      await add('tsconfig.spec.json');
+
+      expect(typesOf('tsconfig.spec.json')).toEqual([ENTRY]);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('tsconfig.spec.json');
+      expect(warnings[0]).toContain('@tsconfig/strictest');
+    });
+
+    it("warns about an exports map it can't follow", async () => {
+      json('node_modules/@org/tsconfig/package.json', {
+        exports: { '.': { require: './tsconfig.json' } },
+      });
+      json('node_modules/@org/tsconfig/tsconfig.json', {
+        compilerOptions: { types: ['vitest/globals'] },
+      });
+      json('tsconfig.spec.json', { extends: '@org/tsconfig' });
+
+      await add('tsconfig.spec.json');
+
+      expect(typesOf('tsconfig.spec.json')).toEqual([ENTRY]);
+      expect(warnings).toHaveLength(1);
+    });
+
+    // Only a base that outranks the list found can replace it.
+    it('warns only when the unread base outranks the list found', async () => {
+      json('a.json', { compilerOptions: { types: ['a'] } });
+      json('first.json', { extends: ['@org/missing', './a.json'] });
+      json('last.json', { extends: ['./a.json', '@org/missing'] });
+
+      await add('first.json');
+      expect(warnings).toEqual([]);
+      await add('last.json');
+
+      expect(typesOf('first.json')).toEqual(['a', ENTRY]);
+      expect(typesOf('last.json')).toEqual(['a', ENTRY]);
+      expect(warnings).toHaveLength(1);
+    });
   });
 
   it('skips a missing base and stops at a cycle', async () => {

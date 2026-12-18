@@ -170,31 +170,30 @@ export const readInternalPins = (pkg: PublishablePackage) =>
     .map(([name, version]) => ({ name, version }));
 
 /**
- * The peer ranges of one publishable package on another (such as
- * @blotch/angular-lynx-testing-library on @blotch/angular-lynx), and the
- * version each starts at: `floor` is the version of a `^x.y.z` range, or the
- * whole range when it isn't one, so a range of another shape never matches a
+ * The peer dependencies of one publishable package on another (such as
+ * @blotch/angular-lynx-build on @blotch/angular-lynx), each at an exact
+ * version, as every Angular package peers on `@angular/core` at its own
  * version.
  *
- * Each range starts at its own release's version. A package imports what its
- * own release of the other one exports, so a floor left on an older release
- * lets npm pair it with a version that lacks those exports, and the ES module
- * then fails to link. A release never moved the testing library's
- * `^22.3.0` floor, while it imported `ɵenableFetch` and others that 22.3.0 and
- * 22.3.1 don't export (#774). `set-version.ts` moves them with the version.
+ * A package imports what its own release of the other one exports (the
+ * rsbuild plugin writes imports of the runtime's exports into the app's
+ * bundle), so it works only with that release. An exact peer makes the
+ * package manager refuse an install that pairs it with another, while the
+ * app keeps the `^` ranges `ng add` saves. A `^` floor left on an older
+ * release let npm pair the testing library with a runtime that lacked
+ * `ɵenableFetch` and others it imported, and the ES module then failed to
+ * link (#774). A range here reads as its whole text, which never matches a
+ * version, so the `consistent-package-versions` lint rule reports it.
+ * `set-version.ts` moves them with the version.
  */
 export const readInternalPeers = (pkg: PublishablePackage) =>
   Object.entries(readPackageJson(pkg).peerDependencies ?? {})
     .filter(([name]) => PUBLISHABLE_NAMES.has(name))
-    .map(([name, range]) => ({
-      name,
-      range,
-      floor: /^\^(\d+\.\d+\.\d+(?:-[\w.-]+)?)$/.exec(range)?.[1] ?? range,
-    }));
+    .map(([name, version]) => ({ name, version }));
 
 /**
  * Each publishable package's version, from its source `package.json`, each
- * pin from one to another, and the floor of each peer range from one on
+ * pin from one to another, and each exact peer dependency from one on
  * another. The packages are released in lockstep, so these should all be
  * equal: the `consistent-package-versions` lint rule checks that on every
  * lint run, and `check-version.ts` checks them against the tag before a
@@ -209,7 +208,7 @@ export const readVersions = () =>
     })),
     ...readInternalPeers(pkg).map((peer) => ({
       name: `${pkg.name}'s peer ${peer.name}`,
-      version: peer.floor,
+      version: peer.version,
     })),
   ]);
 

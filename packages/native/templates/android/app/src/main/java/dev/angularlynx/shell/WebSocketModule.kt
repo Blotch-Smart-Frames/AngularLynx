@@ -261,10 +261,15 @@ class WebSocketModule : LynxContextModule {
     fun bufferedAmount(socketID: Double): Double =
         (sockets[socketID.toInt()]?.webSocket?.queueSize() ?: 0L).toDouble()
 
-    // The page went: its sockets go with it.
+    // The page went: its sockets go with it, an open one with a close of
+    // 1001 ("going away"). One that hasn't opened is canceled: OkHttp only
+    // queues a close until the socket opens, so against a server that never
+    // answers the upgrade, with its deadline gone too, it stayed connected.
     override fun destroy() {
         deadlines.removeCallbacksAndMessages(null)
-        sockets.values.forEach { it.webSocket.close(GOING_AWAY, null) }
+        sockets.values.forEach {
+            if (it.opened) it.webSocket.close(GOING_AWAY, null) else it.webSocket.cancel()
+        }
         sockets.clear()
         super.destroy()
     }

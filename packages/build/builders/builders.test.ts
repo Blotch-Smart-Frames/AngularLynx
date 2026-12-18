@@ -16,6 +16,7 @@ import { ANGULAR_BUILD_OPTIONS, ASSET_LOADERS } from './angular-build';
 import applicationSchema from './application/schema.json';
 import { runApplication } from './application/index';
 import { nativeCacheDir } from './application/native-cache';
+import { importNative } from './native';
 import type { pluginCheckPort } from './dev-server/check-port';
 import { type DevServerBuilderDeps, runDevServer } from './dev-server/index';
 import extractI18nSchema from './extract-i18n/schema.json';
@@ -512,6 +513,69 @@ describe('application builder', () => {
       await firstOutput(build({}, rspeedy));
       expect(passedConfig()['performance']).toEqual({ buildCache: expected });
     }
+  });
+
+  describe('nativePlugins without --platform', () => {
+    // The native builder's own check, which a device build runs: a web-only
+    // build (a repo's verify step) catches a broken entry too.
+    it('fails before bundling for an entry whose folder is missing', async () => {
+      const { rspeedy } = fakeRspeedy({});
+      const result = await firstOutput(
+        build(
+          { nativePlugins: [{ path: 'native/missing' }] },
+          rspeedy,
+          fakeContext().context,
+          importNative as never,
+        ),
+      );
+      expect(result).toEqual({
+        success: false,
+        error:
+          'nativePlugins entry "native/missing" is not a folder. path is the plugin\'s folder, relative to the project root, e.g. "native/greeter".',
+      });
+      expect(rspeedy.loadConfig).not.toHaveBeenCalled();
+    });
+
+    it('fails for a key an entry does not take', async () => {
+      mkdirSync(path.join(root, 'native/greeter'), { recursive: true });
+      const { rspeedy } = fakeRspeedy({});
+      const result = await firstOutput(
+        build(
+          { nativePlugins: [{ path: 'native/greeter', platforms: {} }] },
+          rspeedy,
+          fakeContext().context,
+          importNative as never,
+        ),
+      );
+      expect(result).toEqual({
+        success: false,
+        error:
+          'nativePlugins entry "native/greeter" has "platforms". An entry takes "path", "ios", "android".',
+      });
+    });
+
+    it('builds the bundle when every entry is a plugin folder', async () => {
+      mkdirSync(path.join(root, 'native/greeter'), { recursive: true });
+      const { rspeedy } = fakeRspeedy({});
+      const result = await firstOutput(
+        build(
+          { nativePlugins: [{ path: 'native/greeter' }] },
+          rspeedy,
+          fakeContext().context,
+          importNative as never,
+        ),
+      );
+      expect(result).toEqual({ success: true });
+    });
+
+    it("doesn't load the native builder for a build without entries", async () => {
+      const { rspeedy } = fakeRspeedy({});
+      const load = vi.fn();
+      await firstOutput(
+        build({ nativePlugins: [] }, rspeedy, fakeContext().context, load),
+      );
+      expect(load).not.toHaveBeenCalled();
+    });
   });
 
   describe('--watch', () => {

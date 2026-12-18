@@ -81,6 +81,23 @@ export const runApplication = async function* (
     return;
   }
 
+  // A device build checks nativePlugins as it generates the native project.
+  // Checked here too without --platform, the same way and with the same
+  // messages, a web-only build (a repo's verify step) catches an entry a
+  // device build would fail on: a folder that's gone, a key an entry doesn't
+  // take. It needs no native project, only a few stats, and a build without
+  // entries doesn't load the native builder at all.
+  const nativePlugins = platforms.length === 0 ? options.nativePlugins : [];
+  if (nativePlugins && nativePlugins.length > 0) {
+    try {
+      const native = await deps.importNative();
+      native.readNativePlugins(nativePlugins, projectRoot);
+    } catch (error) {
+      yield errorOutput(error);
+      return;
+    }
+  }
+
   let rspeedy: RspeedyInstance;
   let native: NativeModule | undefined;
   let workDir = '';

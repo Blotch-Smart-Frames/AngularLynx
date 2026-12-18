@@ -1105,6 +1105,8 @@ describe('LynxTabOutlet', () => {
       await settle();
       expect(frames()[1]).toBe(frame);
       expect(frame.textContent).toBe('error 1: checked');
+      // The error component fills the frame, as the tab did.
+      expect(frame.lastElementChild!.classList).toContain('angular-lynx-page');
       expect(flaky[0]!.destroyed).toBe(true);
       expect(tabs.isErrorComponentActive).toBe(true);
       expect(onError).toHaveBeenCalledWith(

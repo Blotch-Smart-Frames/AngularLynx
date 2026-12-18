@@ -1230,7 +1230,7 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
             environmentInjector: tab.environmentInjector,
             onError,
           });
-          this.#renderer.appendChild(tab.frame, ref.location.nativeElement);
+          putInFrame(this.#renderer, tab.frame, ref.location.nativeElement);
           tab.ref = ref;
           tab.failed = true;
           emptied = false;

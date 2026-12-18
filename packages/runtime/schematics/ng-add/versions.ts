@@ -41,6 +41,13 @@ export const VERSIONS = {
    * project has none; `ng new` already adds it.
    */
   jsdom: '^30.0.0',
+  /**
+   * @vitest/coverage-v8 — the coverage provider Vitest's runner asks for
+   * when coverage is on. Only added when a test target moved from Karma to
+   * Vitest has coverage on and the project has no provider. Vitest's own
+   * major, like `vitest` above.
+   */
+  vitestCoverageV8: '^5.0.0',
 } as const;
 
 /**

@@ -32,7 +32,7 @@ class LynxSystemInfo {}
 
 Reads Lynx's global `SystemInfo`. Lynx fills it in once when the page starts, so the values never change and aren't signals. `osVersion` is the exception, below.
 
-- **Creating it throws** outside Lynx, such as in unit tests.
+- **Creating it throws** outside Lynx, such as in a unit test without the [testing library](/api/testing-library/). The testing library reports an iPhone; [`setPlatform()`](/api/testing-library/fakes/device#setplatform) and `render()`'s `platform` change its platform.
 
 ### `LynxSystemInfo.platform`
 

@@ -13,6 +13,7 @@ first, and numbers the ids across all of them, so the other tables' columns
 come from KNOWN_COLUMNS, as single-table exports name them.
 """
 
+import datetime
 import subprocess
 import xml.etree.ElementTree as ET
 
@@ -58,6 +59,18 @@ def table_schemas(trace):
     """The schema of each table in run 1, in the TOC's order (table[n])."""
     toc = ET.fromstring(_run("--input", trace, "--toc"))
     return [table.get("schema") for table in toc.findall("run[@number='1']/data/table")]
+
+
+def start_date(trace):
+    """When run 1 started recording, as an aware datetime: the moment its
+    tables' times (ns) count from. The TOC's summary has it, in the time
+    zone of the Mac that recorded it."""
+    toc = ET.fromstring(_run("--input", trace, "--toc"))
+    text = toc.findtext("run[@number='1']/info/summary/start-date")
+    if not text:
+        raise ValueError(f"{trace}'s table of contents has no start date")
+    # Python before 3.11 doesn't read a "Z" offset.
+    return datetime.datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
 
 
 def tables(trace, *schemas):

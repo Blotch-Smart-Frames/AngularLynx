@@ -1,0 +1,21 @@
+timestamp,device,os_build,app,bundle_id,run,previous_app,first_frame_ms,fully_drawn_ms,mount_ms,memory_mb,peak_memory_mb,thermal_state,battery_percent,charging,host_load
+2026-12-18T12:36:23+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,1,angular-lynx,91.4,222.1,126.4,,,Nominal,98,true,6.5
+2026-12-18T12:36:27+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,2,angular-lynx,87.2,222.0,125.4,,,Nominal,98,true,6.3
+2026-12-18T12:36:30+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,3,angular-lynx,85.4,216.9,125.2,,,Nominal,98,true,5.8
+2026-12-18T12:36:34+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,4,angular-lynx,86.0,217.1,124.2,,,Nominal,98,true,6.3
+2026-12-18T12:36:38+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,5,angular-lynx,87.3,218.2,120.3,,,Nominal,98,true,6.3
+2026-12-18T12:57:18+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,1,ionic-angular,167.6,384.8,112.9,,,Fair,99,false,10.9
+2026-12-18T12:57:22+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,2,ionic-angular,160.7,384.5,115.3,,,Fair,99,false,10.5
+2026-12-18T12:57:25+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,3,ionic-angular,168.5,338.9,74.6,,,Fair,99,false,9.9
+2026-12-18T12:57:29+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,4,ionic-angular,167.8,336.6,70.8,,,Fair,99,false,9.4
+2026-12-18T12:57:33+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,5,ionic-angular,167.4,325.4,50.2,,,Fair,99,false,9.4
+2026-12-18T13:06:25+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,6,angular-lynx,89.7,221.9,125.3,,,Nominal,99,false,20.7
+2026-12-18T13:06:30+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,7,angular-lynx,86.7,217.1,122.1,,,Nominal,99,false,20.6
+2026-12-18T13:06:35+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,8,angular-lynx,86.8,215.5,122.1,,,Nominal,99,false,21.0
+2026-12-18T13:06:39+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,9,angular-lynx,88.4,218.6,125.3,,,Nominal,99,false,20.4
+2026-12-18T13:06:44+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,10,angular-lynx,88.6,212.5,119.0,,,Nominal,99,false,19.5
+2026-12-18T13:20:54+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,6,ionic-angular,168.4,340.8,56.8,,,Fair,99,false,20.2
+2026-12-18T13:20:57+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,7,ionic-angular,173.3,405.9,130.4,,,Fair,99,false,19.1
+2026-12-18T13:21:01+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,8,ionic-angular,161.4,372.3,109.7,,,Fair,99,false,18.7
+2026-12-18T13:21:05+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,9,ionic-angular,165.8,399.2,137.4,,,Fair,99,false,17.9
+2026-12-18T13:21:09+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,10,ionic-angular,162.8,339.6,77.8,,,Fair,99,false,17.9

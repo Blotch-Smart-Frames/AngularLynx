@@ -839,6 +839,7 @@ describe('LynxListElement', () => {
           bindAhead: () => false,
           enqueue: () => false,
           elementIds: () => [],
+          builtItems: () => [],
         };
         list.attachItemSource(anchor, source);
         return run;
@@ -1084,6 +1085,7 @@ describe('LynxListElement', () => {
         bindAhead: () => false,
         enqueue: vi.fn(() => false),
         elementIds: () => [],
+        builtItems: () => [],
       };
       const second = { ...first, id: 2, enqueue: vi.fn(() => true) };
       list.attachItemSource(anchor, first);
@@ -1112,6 +1114,7 @@ describe('LynxListElement', () => {
         bindAhead: () => false,
         enqueue: () => false,
         elementIds: () => [built.uniqueId],
+        builtItems: () => [built],
       };
       list.attachItemSource(anchor, source);
       list.markAppendedToNativeList(built.uniqueId);

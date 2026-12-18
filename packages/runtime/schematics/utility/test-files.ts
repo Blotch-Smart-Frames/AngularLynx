@@ -75,11 +75,17 @@ const projectFolder = (project: workspaces.ProjectDefinition) =>
   project.root ? `${project.root}/` : '';
 
 /**
- * A project's tsconfig.spec.json, which `ng new` writes and the unit-test
- * builder reads when its target names no `tsConfig`.
+ * The tsconfig a project's specs compile with: the test target's `tsConfig`,
+ * which carries over to the Lynx builder from any test builder (see
+ * `lynxTestTarget`), or else tsconfig.spec.json, which `ng new` writes and
+ * the unit-test builder reads when its target names none.
  */
-export const specTsconfigPath = (project: workspaces.ProjectDefinition) =>
-  `${projectFolder(project)}tsconfig.spec.json`;
+export const specTsconfigPath = (project: workspaces.ProjectDefinition) => {
+  const tsConfig = project.targets.get('test')?.options?.['tsConfig'];
+  return typeof tsConfig === 'string'
+    ? tsConfig
+    : `${projectFolder(project)}tsconfig.spec.json`;
+};
 
 /**
  * The glob for a project's test files with this suffix as the tsconfig at

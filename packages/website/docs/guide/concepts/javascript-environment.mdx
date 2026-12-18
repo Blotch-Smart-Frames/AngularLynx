@@ -211,6 +211,16 @@ A package's function your app never calls still warns on every build. Zod's `emo
 
 An entry is a file's path, or its end: a package's file from its name, or your own from `src/`. It's never a folder or a glob. The warning names the entry to add when one can accept the pattern. It accepts only patterns built inside a function, with flags the build can read, such as Zod's `'u'`. One the module builds as it loads is still reported, and so is a string it exports. So is one whose flags the build can't read, `function f(flags) { return new RegExp('\\p{L}', flags); }`: the entry may not have been written for it. An entry that accepts nothing in a build is a warning, so the list doesn't outlive what it was for. That includes an entry for a module whose only patterns are ones like `f`'s.
 
+To set an entry before the app bundles its module, such as in a template whose apps take on Zod later, write it as an object with `optional`:
+
+```json title="angular.json"
+"options": {
+  "scriptChecksAllow": [{ "module": "zod/v4/core/regexes.js", "optional": true }]
+}
+```
+
+An optional entry accepts what a path does, and warns that it accepted nothing only once its package is in the build: any of the package's files, not just the one it names. Once Zod is bundled, an optional entry with a wrong file, a folder or a glob in Zod warns as a plain one does, and so does one for a file Zod has moved its pattern out of. Until then it's quiet, and that's the trade: a mistyped path is quiet too while its package is absent, and one that misspells the package's own name stays quiet. For your own code, an entry counts as in the build when its file is, or a file in the folder it names. Write an entry for a module the app bundles as a plain path.
+
 The build can't see a string inside an object or array, or one passed to a function as an argument. It can't see a pattern built from data at run time either.
 
 :::warning A missing method can blank the whole screen

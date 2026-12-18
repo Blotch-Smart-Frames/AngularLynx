@@ -246,7 +246,7 @@ export const androidGenerator: PlatformGenerator = {
       );
     }
 
-    // The statements asset_statements points at. Written only with
+    // The statements asset_statements names. Written only with
     // webCredentialDomains, as the manifest refers to it only then.
     if (app.webCredentialDomains.length > 0) {
       writeFileSync(
@@ -1249,7 +1249,7 @@ const WEB_CREDENTIALS_STRINGS = 'app/src/main/res/values/web_credentials.xml';
  * link with its sites, whose saved sign-ins autofill services and
  * Credential Manager then offer in the app (and the app's on the sites).
  * The sites' half is each one's assetlinks.json granting
- * `get_login_creds` (see writeSiteFiles).
+ * `get_login_creds` back to the app (see writeSiteFiles).
  */
 export const webCredentialsEntries = (app: ResolvedApp): string =>
   app.webCredentialDomains.length === 0
@@ -1257,9 +1257,13 @@ export const webCredentialsEntries = (app: ResolvedApp): string =>
     : '<meta-data android:name="asset_statements" android:resource="@string/asset_statements" />';
 
 /**
- * res/values/web_credentials.xml: `asset_statements`, a Digital Asset Links
- * statement list that includes each site's assetlinks.json, so the site's
- * file is the one place that says which apps share its sign-ins. JSON in a
+ * res/values/web_credentials.xml: `asset_statements`, the app's Digital
+ * Asset Links statements, granting each site's sign-ins
+ * (`delegate_permission/common.get_login_creds` to its `web` target). The
+ * site's assetlinks.json makes the same grant back to the app. Written out
+ * rather than as an `include` of the site's file, which would import
+ * whatever that file says, so the site could change what the installed app
+ * asserts: here the app names exactly the hosts in angular.json. JSON in a
  * string resource, so its quotes are escaped.
  */
 export const webCredentialsStringsXml = (domains: readonly string[]): string =>
@@ -1270,7 +1274,8 @@ export const webCredentialsStringsXml = (domains: readonly string[]): string =>
     `    <string name="asset_statements" translatable="false">${stringResource(
       JSON.stringify(
         domains.map((domain) => ({
-          include: `https://${domain}/.well-known/assetlinks.json`,
+          relation: ['delegate_permission/common.get_login_creds'],
+          target: { namespace: 'web', site: `https://${domain}` },
         })),
       ),
     )}</string>`,

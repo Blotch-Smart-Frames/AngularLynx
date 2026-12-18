@@ -89,7 +89,7 @@ export const appleAppSiteAssociation = (
  * assetlinks.json: the app, by its applicationId and the SHA-256
  * fingerprints of the certificates that sign it, may handle all of the
  * domain's links, and get its saved sign-ins (`get_login_creds`, which the
- * app's `asset_statements` points back at).
+ * app's `asset_statements` grants back to the site).
  */
 export const assetLinks = (
   app: ResolvedApp,
@@ -247,7 +247,7 @@ export const writeSiteFiles = async ({
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, contents(grants));
     log(
-      `Wrote ${file}. Serve it at ${roots.map((root) => `https://${root}/${relative}`).join(' and ')}, as application/json with no redirect, so the phone ${purpose(grants)}.`,
+      `Wrote ${file}. Serve it at ${roots.map((root) => `https://${root}/${relative}`).join(' and ')}, as application/json with no redirect, so the phone ${purpose(grants)}. It names this app alone: if the site already serves that file, merge this app's entries into it rather than replacing it, so the site's other apps and rules stay.`,
     );
     return file;
   });

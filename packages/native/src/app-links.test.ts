@@ -233,7 +233,7 @@ describe('writeSiteFiles', () => {
     );
     expect(warnings).toEqual([]);
     expect(messages).toEqual([
-      `Wrote ${file}. Serve it at https://example.com/.well-known/apple-app-site-association and https://shop.example.org/.well-known/apple-app-site-association, as application/json with no redirect, so the phone opens the app for those links.`,
+      `Wrote ${file}. Serve it at https://example.com/.well-known/apple-app-site-association and https://shop.example.org/.well-known/apple-app-site-association, as application/json with no redirect, so the phone opens the app for those links. It names this app alone: if the site already serves that file, merge this app's entries into it rather than replacing it, so the site's other apps and rules stay.`,
     ]);
   });
 
@@ -290,7 +290,7 @@ describe('writeSiteFiles', () => {
       ),
     );
     expect(messages).toEqual([
-      `Wrote ${files[0]}. Serve it at https://example.com/.well-known/apple-app-site-association, as application/json with no redirect, so the phone opens the app for those links and shares saved sign-ins between the app and those sites.`,
+      `Wrote ${files[0]}. Serve it at https://example.com/.well-known/apple-app-site-association, as application/json with no redirect, so the phone opens the app for those links and shares saved sign-ins between the app and those sites. It names this app alone: if the site already serves that file, merge this app's entries into it rather than replacing it, so the site's other apps and rules stay.`,
     ]);
   });
 
@@ -306,7 +306,7 @@ describe('writeSiteFiles', () => {
       JSON.parse(assetLinks(app(), [FINGERPRINT], CREDENTIALS)),
     );
     expect(messages[0]).toBe(
-      `Wrote ${files[0]}. Serve it at https://example.com/.well-known/assetlinks.json, as application/json with no redirect, so the phone shares saved sign-ins between the app and those sites.`,
+      `Wrote ${files[0]}. Serve it at https://example.com/.well-known/assetlinks.json, as application/json with no redirect, so the phone shares saved sign-ins between the app and those sites. It names this app alone: if the site already serves that file, merge this app's entries into it rather than replacing it, so the site's other apps and rules stay.`,
     );
   });
 
@@ -340,9 +340,9 @@ describe('writeSiteFiles', () => {
     ]);
     expect(warnings).toEqual([]);
     expect(messages).toEqual([
-      `Wrote ${files[0]}. Serve it at https://example.com/.well-known/assetlinks.json, as application/json with no redirect, so the phone opens the app for those links and shares saved sign-ins between the app and those sites.`,
-      `Wrote ${files[1]}. Serve it at https://shop.example.org/.well-known/assetlinks.json, as application/json with no redirect, so the phone opens the app for those links.`,
-      `Wrote ${files[2]}. Serve it at https://accounts.example.net/.well-known/assetlinks.json, as application/json with no redirect, so the phone shares saved sign-ins between the app and those sites.`,
+      `Wrote ${files[0]}. Serve it at https://example.com/.well-known/assetlinks.json, as application/json with no redirect, so the phone opens the app for those links and shares saved sign-ins between the app and those sites. It names this app alone: if the site already serves that file, merge this app's entries into it rather than replacing it, so the site's other apps and rules stay.`,
+      `Wrote ${files[1]}. Serve it at https://shop.example.org/.well-known/assetlinks.json, as application/json with no redirect, so the phone opens the app for those links. It names this app alone: if the site already serves that file, merge this app's entries into it rather than replacing it, so the site's other apps and rules stay.`,
+      `Wrote ${files[2]}. Serve it at https://accounts.example.net/.well-known/assetlinks.json, as application/json with no redirect, so the phone shares saved sign-ins between the app and those sites. It names this app alone: if the site already serves that file, merge this app's entries into it rather than replacing it, so the site's other apps and rules stay.`,
       "For an app installed from Google Play, add its app signing key's SHA-256 fingerprint to .well-known/assetlinks.json too: Play Console → Test and release → App integrity → App signing.",
     ]);
   });

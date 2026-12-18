@@ -211,12 +211,12 @@ export type NativeAppOptions = {
   readonly appLinkDomains?: readonly string[];
   /**
    * The app's own websites whose saved sign-ins the app shares, e.g.
-   * `["example.com"]`: the password manager offers the site's saved password
-   * in the app's `autocomplete` fields, and one saved in the app on the site.
-   * On iOS a `webcredentials:` Associated Domain, which Apple also ties
-   * saving a sign-in and offering a strong password to; on Android the
-   * manifest's `asset_statements`, which includes each site's
-   * assetlinks.json. Each site has to serve the file that names the app,
+   * `["example.com"]`: the password manager can offer the site's saved
+   * passwords in the app, and one saved in the app on the site. On iOS a
+   * `webcredentials:` Associated Domain, which iOS also needs before it
+   * saves a sign-in made in the app; on Android the manifest's
+   * `asset_statements`, granting each site `get_login_creds`. Each site has
+   * to serve the file that names the app,
    * which the build writes beside the app (see `writeSiteFiles`). Host names
    * only, no `*.`: Android doesn't share a site's sign-ins with its
    * subdomains.

@@ -675,21 +675,28 @@ describe('webCredentialsEntries', () => {
 });
 
 describe('webCredentialsStringsXml', () => {
-  it("includes each site's assetlinks.json, quoted as a string resource", () => {
+  // The statements themselves, not an include of each site's file: an
+  // include would import whatever the site's file says, so the site could
+  // change what the installed app asserts. Written here, the app names
+  // exactly the hosts in angular.json.
+  it('grants each site the sign-ins, quoted as a string resource', () => {
     const xml = webCredentialsStringsXml([
       'example.com',
       'accounts.example.net',
     ]);
     expect(xml).toContain(
-      '<string name="asset_statements" translatable="false">[{\\"include\\":\\"https://example.com/.well-known/assetlinks.json\\"},{\\"include\\":\\"https://accounts.example.net/.well-known/assetlinks.json\\"}]</string>',
+      '<string name="asset_statements" translatable="false">[{\\"relation\\":[\\"delegate_permission/common.get_login_creds\\"],\\"target\\":{\\"namespace\\":\\"web\\",\\"site\\":\\"https://example.com\\"}},',
     );
+    expect(xml).not.toContain('include');
     // What Android reads once the resource compiler has taken the quoting
-    // off: a statement list of includes.
+    // off: a Digital Asset Links statement list.
     const value = /translatable="false">(.*)<\/string>/.exec(xml)![1]!;
-    expect(JSON.parse(value.replaceAll('\\"', '"'))).toEqual([
-      { include: 'https://example.com/.well-known/assetlinks.json' },
-      { include: 'https://accounts.example.net/.well-known/assetlinks.json' },
-    ]);
+    expect(JSON.parse(value.replaceAll('\\"', '"'))).toEqual(
+      ['https://example.com', 'https://accounts.example.net'].map((site) => ({
+        relation: ['delegate_permission/common.get_login_creds'],
+        target: { namespace: 'web', site },
+      })),
+    );
   });
 });
 

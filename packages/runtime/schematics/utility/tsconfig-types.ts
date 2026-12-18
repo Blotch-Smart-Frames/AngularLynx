@@ -11,7 +11,7 @@ import { posix } from 'node:path';
  * which a strict lint or dependency check flags.
  *
  * `ng new` writes `types` in each of its tsconfigs. One without a list of its
- * own gets the list it inherits through `extends` (see {@link inheritedTypes})
+ * own gets the list it inherits through `extends` (see {@link effectiveList})
  * and this entry, since a local list replaces an inherited one rather than
  * adding to it. One that inherits none gets this entry alone, as Angular's own
  * `ng add @angular/localize` does. A missing tsconfig, or one listing the
@@ -26,58 +26,91 @@ export const addTsconfigTypes =
   (tsconfigPath: string, entry: string): Rule =>
   (tree: Tree, context: SchematicContext) => {
     if (!tree.exists(tsconfigPath)) return;
-    const tsconfig = new JSONFile(tree, tsconfigPath);
-    const local = localTypes(tsconfig);
-    const inherited = local
-      ? { types: local, unread: [] }
-      : inheritedTypes(tree, tsconfig, tsconfigPath);
-    const list = inherited.types ?? [];
+    const types = effectiveList(tree, tsconfigPath, TYPES);
+    const list = types.found?.entries ?? [];
     if (list.includes(entry)) return;
-    tsconfig.modify(['compilerOptions', 'types'], [...list, entry]);
-    if (inherited.unread.length > 0) {
-      context.logger.warn(
-        `${tsconfigPath} extends ${inherited.unread.join(', ')}, which ` +
-          `couldn't be read, so its compilerOptions.types now lists ` +
-          `${list.length > 0 ? 'only what was found and ' : ''}"${entry}". ` +
-          'If one of those bases sets types, add its entries to that list.',
-      );
-    }
+    new JSONFile(tree, tsconfigPath).modify(TYPES, [...list, entry]);
+    warnUnreadBases(context, tsconfigPath, TYPES, types, entry);
   };
 
-/**
- * A tsconfig's own `compilerOptions.types`, if it sets one.
- */
-const localTypes = (tsconfig: JSONFile) => {
-  const types = tsconfig.get(['compilerOptions', 'types']);
-  return Array.isArray(types) ? (types as string[]) : undefined;
-};
+const TYPES = ['compilerOptions', 'types'];
 
 /**
- * The inherited list, if a base sets one, and the bases outranking it that
- * couldn't be read, any of which could set a list that replaces it.
+ * A list a tsconfig has at a key (`compilerOptions.types`, `include`,
+ * `exclude`) and the tree path of the config that sets it, if one does, and
+ * the bases outranking that config that couldn't be read, any of which could
+ * set a list that replaces it.
  */
-type Inherited = {
-  types: string[] | undefined;
+export type EffectiveList = {
+  found: { entries: string[]; from: string } | undefined;
   unread: string[];
 };
 
 /**
- * The `types` a tsconfig inherits through `extends`: the list of the nearest
- * config up the chain that sets one, trying the last of an `extends` array
- * first, as it wins in TypeScript's merge. The entries are copied as they
- * are, relative ones too: TypeScript resolves `types` from the directory of
- * the tsconfig being compiled, not of the one that lists them, so `./typings`
- * in a base already means the extending config's `./typings`.
+ * The list a tsconfig has at `key`: its own, else the one it inherits through
+ * `extends` (see {@link inheritedList}). The entries are as the config that
+ * sets them writes them, which for `include` and `exclude` are relative to
+ * that config's directory.
+ */
+export const effectiveList = (
+  tree: Tree,
+  tsconfigPath: string,
+  key: string[],
+): EffectiveList => {
+  const tsconfig = new JSONFile(tree, tsconfigPath);
+  const local = localList(tsconfig, key);
+  return local
+    ? { found: { entries: local, from: tsconfigPath }, unread: [] }
+    : inheritedList(tree, tsconfig, tsconfigPath, key);
+};
+
+/**
+ * Warns, after `entry` was written to a list at `key`, which bases couldn't be
+ * read: one of them may set a list that the written one now replaces.
+ */
+export const warnUnreadBases = (
+  context: SchematicContext,
+  tsconfigPath: string,
+  key: string[],
+  { found, unread }: EffectiveList,
+  entry: string,
+) => {
+  if (unread.length === 0) return;
+  context.logger.warn(
+    `${tsconfigPath} extends ${unread.join(', ')}, which ` +
+      `couldn't be read, so its ${key.join('.')} now lists ` +
+      `${found && found.entries.length > 0 ? 'only what was found and ' : ''}"${entry}". ` +
+      `If one of those bases sets ${key.at(-1)}, add its entries to that list.`,
+  );
+};
+
+/**
+ * A tsconfig's own list at `key`, if it sets one.
+ */
+const localList = (tsconfig: JSONFile, key: string[]) => {
+  const list = tsconfig.get(key);
+  return Array.isArray(list) ? (list as string[]) : undefined;
+};
+
+/**
+ * The list a tsconfig inherits at `key` through `extends`: the list of the
+ * nearest config up the chain that sets one, trying the last of an `extends`
+ * array first, as it wins in TypeScript's merge. `compilerOptions.types`
+ * entries, relative ones too, mean the same in the extending config:
+ * TypeScript resolves them from the directory of the tsconfig being compiled,
+ * so `./typings` in a base already means the extending config's `./typings`.
+ * `include` and `exclude` entries are resolved from the base's directory.
  *
  * A base is found as TypeScript finds it (see {@link resolveBase}), in the
  * schematic's tree, which holds the workspace and its `node_modules`.
  */
-const inheritedTypes = (
+const inheritedList = (
   tree: Tree,
   tsconfig: JSONFile,
   tsconfigPath: string,
+  key: string[],
   seen = new Set([tsconfigPath]),
-): Inherited => {
+): EffectiveList => {
   const extendsValue = tsconfig.get(['extends']);
   const bases = (
     Array.isArray(extendsValue) ? extendsValue : [extendsValue]
@@ -93,13 +126,13 @@ const inheritedTypes = (
     if (!resolved || seen.has(resolved)) continue;
     seen.add(resolved);
     const baseConfig = new JSONFile(tree, resolved);
-    const own = localTypes(baseConfig);
-    if (own) return { types: own, unread };
-    const fromBase = inheritedTypes(tree, baseConfig, resolved, seen);
+    const own = localList(baseConfig, key);
+    if (own) return { found: { entries: own, from: resolved }, unread };
+    const fromBase = inheritedList(tree, baseConfig, resolved, key, seen);
     unread.push(...fromBase.unread);
-    if (fromBase.types) return { types: fromBase.types, unread };
+    if (fromBase.found) return { found: fromBase.found, unread };
   }
-  return { types: undefined, unread };
+  return { found: undefined, unread };
 };
 
 /**

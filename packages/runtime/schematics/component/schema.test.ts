@@ -31,6 +31,8 @@ describe('the component schematic', () => {
         ([name, { default: _default, ...option }]) => [name, option],
       ),
     );
-    expect(schema.properties).toEqual(withoutDefaults);
+    // testFileSuffix is AngularLynx's own, kept from Angular's schematic.
+    const { testFileSuffix: _lynx, ...angular } = schema.properties;
+    expect(angular).toEqual(withoutDefaults);
   });
 });

@@ -71,7 +71,13 @@ final class InputUI: LynxUIInput {
   /// Lynx passes the value as it is (an `id`), and `NSNull` with
   /// `requestReset` when the attribute is removed.
   @objc func setAutocomplete(_ value: Any?, requestReset: Bool) {
-    view().textContentType = requestReset ? nil : Self.contentType(for: value as? String)
+    let contentType = requestReset ? nil : Self.contentType(for: value as? String)
+    let field = view()
+    guard field.textContentType != contentType else { return }
+    field.textContentType = contentType
+    // A keyboard reads the content type as it opens: one already up is told
+    // it changed, or it keeps the old field's suggestions until refocused.
+    if field.isFirstResponder { field.reloadInputViews() }
   }
 
   /// Applied in propsDidUpdate, once `type` has set the keyboard, whichever

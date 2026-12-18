@@ -135,6 +135,36 @@ describe('initCommand', () => {
     expect(p.note).toHaveBeenCalled();
   });
 
+  it("stops before writing anything when the installed Tailwind isn't the major package.json asks for", async () => {
+    fixture = createFixture({
+      themeFiles: {
+        'default.css': THEME_CSS,
+        'dark.css': THEME_CSS,
+        'tailwind.css': '@theme {}',
+        'tailwind-plugin.ts': TAILWIND_PLUGIN,
+      },
+    });
+    writeFileSync(
+      join(fixture.dir, 'package.json'),
+      JSON.stringify({ devDependencies: { tailwindcss: '^4.3.3' } }),
+    );
+    installPackage(fixture.dir, 'tailwindcss', '3.4.19');
+    vi.spyOn(process, 'cwd').mockReturnValue(fixture.dir);
+    await useDefaultAnswers();
+    const p = await import('@clack/prompts');
+
+    const { initCommand } = await import('./init');
+    await expect(initCommand()).rejects.toThrow('process.exit(1)');
+
+    expect(p.log.error).toHaveBeenCalledWith(
+      expect.stringContaining('tailwindcss ^4.3.3'),
+    );
+    expect(existsSync(join(fixture.dir, 'dolan.config.json'))).toBe(false);
+    expect(existsSync(join(fixture.dir, 'src'))).toBe(false);
+    expect(p.text).not.toHaveBeenCalled();
+    expect(installPackages).not.toHaveBeenCalled();
+  });
+
   // Without them, the first `update` after a release that changed the theme
   // called all three files a conflict, though nobody had touched them.
   it("records the theme files' hashes, so update can tell they're untouched", async () => {
@@ -716,5 +746,43 @@ describe('cssImportPath', () => {
     expect(cssImportPath('styles.css', 'theme/default.css')).toBe(
       './theme/default.css',
     );
+  });
+});
+
+describe('stylesheetImports', () => {
+  const importing = (content: string) => {
+    fixture = createFixture({});
+    mkdirSync(join(fixture.dir, 'src'));
+    writeFileSync(join(fixture.dir, 'src/styles.css'), content);
+    return fixture.dir;
+  };
+  const theme = (dir: string) => join(dir, 'src/styles/tailwind.css');
+
+  it('finds a relative import of the file, quoted or by url()', async () => {
+    const { stylesheetImports } = await import('./init');
+    for (const line of [
+      "@import './styles/tailwind.css';",
+      '@import "./styles/tailwind.css" layer(theme);',
+      "@import url('./styles/../styles/tailwind.css');",
+    ]) {
+      const dir = importing(`@import 'tailwindcss';\n${line}`);
+      expect(stylesheetImports(dir, 'src/styles.css', theme(dir)), line).toBe(
+        true,
+      );
+    }
+  });
+
+  it("ignores a package's file of the same name, and other files", async () => {
+    const { stylesheetImports } = await import('./init');
+    const dir = importing(
+      "@import '@blotch/angular-lynx/tailwind.css';\n@import './styles/default.css';",
+    );
+    expect(stylesheetImports(dir, 'src/styles.css', theme(dir))).toBe(false);
+  });
+
+  it('is false without the stylesheet', async () => {
+    const { stylesheetImports } = await import('./init');
+    const dir = importing('');
+    expect(stylesheetImports(dir, 'src/missing.css', theme(dir))).toBe(false);
   });
 });

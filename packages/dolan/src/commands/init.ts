@@ -10,7 +10,11 @@ import {
   writeLockfile,
 } from '../lockfile.js';
 import { getUiSourceDir } from '../utils/resolve-paths.js';
-import { themeFilesFor, usesTailwind4 } from '../utils/tailwind.js';
+import {
+  exitOnTailwindMismatch,
+  themeFilesFor,
+  usesTailwind4,
+} from '../utils/tailwind.js';
 import { formatContent } from '../utils/format.js';
 import { printBanner } from '../utils/banner.js';
 import { isInteractive } from '../utils/interactive.js';
@@ -49,6 +53,27 @@ export const globalStylesheet = (cwd: string): string => {
   } catch {
     return fallback;
   }
+};
+
+/**
+ * Whether the stylesheet at `stylesheet` (relative to the project root)
+ * imports the file at `path` by a relative path, as `dolan init` tells apps
+ * to import the theme. A package's file of the same name, such as
+ * `@blotch/angular-lynx/tailwind.css`, isn't the theme's.
+ */
+export const stylesheetImports = (
+  cwd: string,
+  stylesheet: string,
+  path: string,
+): boolean => {
+  const from = resolve(cwd, stylesheet);
+  if (!existsSync(from)) return false;
+  const content = readFileSync(from, 'utf-8');
+  return [...content.matchAll(/@import\s+(?:url\()?\s*['"]([^'"]+)['"]/g)].some(
+    ([, specifier]) =>
+      specifier!.startsWith('.') &&
+      resolve(dirname(from), specifier!) === resolve(path),
+  );
 };
 
 /**
@@ -92,6 +117,7 @@ export const initCommand = async (options: InitOptions = {}) => {
 
   printBanner();
   p.intro(pc.bold('dolan init'));
+  exitOnTailwindMismatch(cwd);
 
   if (configExists(cwd) && !options.force) {
     if (!interactive) {

@@ -1,6 +1,9 @@
-import { existsSync } from 'node:fs';
+import * as p from '@clack/prompts';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import pc from 'picocolors';
+import { detectPackageManager } from './packages.js';
 
 /** The config files Tailwind 3 reads. Tailwind 4 needs none. */
 export const TAILWIND_CONFIG_FILES = [
@@ -59,6 +62,66 @@ export const installedTailwindVersion = (cwd: string): string | undefined => {
 /** A version's major, `4` for `4.3.3`. */
 export const majorVersion = (version: string): number =>
   Number.parseInt(version, 10);
+
+/**
+ * The `tailwindcss` range the project's package.json lists, and the major it
+ * asks for. Undefined when it lists none, or a range that doesn't name one
+ * major (`*`, `latest`, `>=3 <5`, `workspace:*`), or no package.json it can
+ * read: there's nothing to hold the installed version to.
+ */
+export const declaredTailwind = (
+  cwd: string,
+): { range: string; major: number } | undefined => {
+  let manifest: Record<string, Record<string, string> | undefined>;
+  try {
+    manifest = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf-8'));
+  } catch {
+    // No package.json, or one that isn't JSON, which `doctor` reports.
+    return undefined;
+  }
+  const range =
+    manifest['dependencies']?.['tailwindcss'] ??
+    manifest['devDependencies']?.['tailwindcss'];
+  const major = range?.match(/^\s*[~^=]?\s*v?(\d+)(\.[\dxX*]+){0,2}\s*$/)?.[1];
+  return range === undefined || major === undefined
+    ? undefined
+    : { range, major: Number(major) };
+};
+
+/**
+ * Why the project's Tailwind can't be trusted to pick its theme files, or
+ * undefined when it can: package.json asks for one major and another
+ * resolves, or none does. That's an install that's stale or incomplete, as
+ * in a worktree that links only a workspace root's node_modules, whose
+ * hoisted Tailwind is another major than the app's own. Picking the theme
+ * files by it would swap a Tailwind 4 app's `tailwind.css` for the Tailwind 3
+ * plugin, or the other way round.
+ */
+export const tailwindInstallMismatch = (cwd: string): string | undefined => {
+  const declared = declaredTailwind(cwd);
+  if (declared === undefined) return undefined;
+  const version = installedTailwindVersion(cwd);
+  if (version !== undefined && majorVersion(version) === declared.major) {
+    return undefined;
+  }
+  const resolved =
+    version === undefined
+      ? `no ${pc.cyan('tailwindcss')} is installed`
+      : `${pc.cyan(`tailwindcss ${version}`)} is the one installed for it`;
+  return `${pc.cyan('package.json')} asks for ${pc.cyan(`tailwindcss ${declared.range}`)}, but ${resolved}, so dolan can't tell which theme files the app takes. Run ${pc.bold(`${detectPackageManager(cwd)} install`)}, then run dolan again.`;
+};
+
+/**
+ * Stops a command that picks theme files by the installed Tailwind (see
+ * themeFilesFor) before it changes anything, when that Tailwind isn't the
+ * one package.json asks for (see tailwindInstallMismatch).
+ */
+export const exitOnTailwindMismatch = (cwd: string): void => {
+  const mismatch = tailwindInstallMismatch(cwd);
+  if (mismatch === undefined) return;
+  p.log.error(mismatch);
+  process.exit(1);
+};
 
 /**
  * Whether the project is set up for Tailwind 4, where the stylesheet imports

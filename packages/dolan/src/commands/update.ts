@@ -8,7 +8,12 @@ import {
 } from 'node:fs';
 import { resolve, join } from 'node:path';
 import pc from 'picocolors';
-import { themeFilesFor, usesTailwind4 } from '../utils/tailwind.js';
+import {
+  exitOnTailwindMismatch,
+  themeFilesFor,
+  usesTailwind4,
+} from '../utils/tailwind.js';
+import { globalStylesheet, stylesheetImports } from './init.js';
 import { configExists, readConfig } from '../config.js';
 import { resolveDependencies } from '../registry.js';
 import { getUiSourceDir } from '../utils/resolve-paths.js';
@@ -346,6 +351,8 @@ export const updateCommand = async (options: {
     process.exit(1);
   }
 
+  exitOnTailwindMismatch(cwd);
+
   // Selective mode is nothing but questions, and `--force` wins over it.
   if (options.selective && !options.force && !interactive) {
     p.log.error(
@@ -378,6 +385,23 @@ export const updateCommand = async (options: {
     .filter((name) => !ejected.has(name))
     .sort();
   const tests = copiesTests(cwd);
+  const themeDir = resolve(cwd, config.aliases.theme);
+  const droppedTheme = droppedThemeFiles(cwd, themeDir, lockfile);
+
+  // Deleting a tailwind.css the stylesheet imports breaks the build, so stop
+  // before changing anything. dolan takes the app for Tailwind 3 while it
+  // has a Tailwind config, or has no Tailwind 4 to resolve, even when the
+  // stylesheet is still set up for Tailwind 4.
+  const stylesheet = globalStylesheet(cwd);
+  if (
+    droppedTheme.includes('tailwind.css') &&
+    stylesheetImports(cwd, stylesheet, join(themeDir, 'tailwind.css'))
+  ) {
+    p.log.error(
+      `${pc.dim(stylesheet)} imports the theme's ${pc.cyan('tailwind.css')}, which this update would delete: dolan sets the theme up for Tailwind 3 while the app has a ${pc.dim('tailwind.config.*')} or no Tailwind 4 installed. On Tailwind 4, install it and move the config's settings into your stylesheet; on Tailwind 3, remove the import. Then run ${pc.bold('dolan update')} again.`,
+    );
+    process.exit(1);
+  }
 
   // --- Analysis phase ---
   const s = p.spinner();
@@ -400,7 +424,6 @@ export const updateCommand = async (options: {
   const sharedAnalyses: FileAnalysis[] = [];
 
   // Theme files
-  const themeDir = resolve(cwd, config.aliases.theme);
   for (const file of themeFilesFor(cwd, { tests })) {
     const src = join(uiSrc, 'theme', file);
     if (!existsSync(src)) continue;
@@ -430,7 +453,7 @@ export const updateCommand = async (options: {
   // stopped shipping, taking upstream's version deletes them: quietly when
   // nobody edited them, after asking when someone did.
   const themeReason = `the app uses Tailwind ${usesTailwind4(cwd) ? 4 : 3}`;
-  for (const file of droppedThemeFiles(cwd, themeDir, lockfile)) {
+  for (const file of droppedTheme) {
     const destPath = join(themeDir, file);
     const currentContent = existsSync(destPath)
       ? readFileSync(destPath, 'utf-8')

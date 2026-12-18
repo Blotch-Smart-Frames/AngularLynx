@@ -135,6 +135,20 @@ npx @blotch/dolan update
 
 **A plugin from an older `init` counts as unchanged** while it's exactly as that release shipped it. That's an `init` from 22.2.3 or earlier. If you edited one of those, `update` can't tell it was dolan's and leaves it, and [`doctor`](/dolan/cli/#doctor) warns about it.
 
+### When Tailwind isn't installed as package.json says
+
+`update` stops, changing nothing, and exits 1, when `package.json` asks for one Tailwind major and another is installed for the app, or none is:
+
+```text
+■  package.json asks for tailwindcss ^4.3.3, but tailwindcss 3.4.19 is the one installed for it, so dolan can't tell which theme files the app takes. Run npm install, then run dolan again.
+```
+
+- **That's an install that's stale or incomplete**, such as a git worktree that links only a workspace root's `node_modules`. Taking it at its word would swap a Tailwind 4 app's `tailwind.css` for the Tailwind 3 plugin. Run your package manager's install, then `update` again.
+- **A range without one major** (`*`, `latest`), or no `tailwindcss` in `package.json`, isn't checked: dolan goes by what's installed.
+- **[`init`](/dolan/cli/#init) stops the same way**, and [`doctor`](/dolan/cli/#doctor) warns.
+
+**`update` never deletes a `tailwind.css` your global stylesheet imports.** dolan sets the theme up for Tailwind 3 while the app has a `tailwind.config.*` or no Tailwind 4 installed, and deleting it would break the build. `update` stops instead, and exits 1. On Tailwind 4, install it and move the config's settings into your stylesheet. On Tailwind 3, remove the import.
+
 ## Related
 
 - [CLI](/dolan/cli/): `init`, `theme`, `doctor`, and how dolan works without a terminal

@@ -660,8 +660,14 @@ describe('doctorCommand Tailwind', () => {
    * A project in `dir` with nothing wrong but its Tailwind, which the test
    * installs. Runs doctor.
    */
-  const runDoctor = async (dir: string, files: Record<string, string> = {}) => {
-    writePackageJson(dir, { dependencies: FULL_ANGULAR_DEPS });
+  const runDoctor = async (
+    dir: string,
+    files: Record<string, string> = {},
+    dependencies: Record<string, string> = {},
+  ) => {
+    writePackageJson(dir, {
+      dependencies: { ...FULL_ANGULAR_DEPS, ...dependencies },
+    });
     for (const [file, content] of Object.entries(files)) {
       writeFileSync(join(dir, file), content);
     }
@@ -744,6 +750,23 @@ describe('doctorCommand Tailwind', () => {
     // Tailwind 4 doesn't run the config, so its plugin isn't a pass.
     expect(await logged('success')).not.toContainEqual(
       expect.stringMatching(/set up for|blotchPlugin/),
+    );
+  });
+
+  it("warns, and checks no setup, when the installed Tailwind isn't the major package.json asks for", async () => {
+    fixture = createFixture({ config: DEFAULT_CONFIG });
+    installPackage(fixture.dir, 'tailwindcss', '3.4.19');
+
+    await runDoctor(fixture.dir, IMPORTED, { tailwindcss: '^4.3.3' });
+
+    expect(await logged('warn')).toContain(
+      "package.json asks for tailwindcss ^4.3.3, but tailwindcss 3.4.19 is the one installed for it, so dolan can't tell which theme files the app takes. Run npm install, then run dolan again.",
+    );
+    expect(await logged('warn')).not.toContainEqual(
+      expect.stringMatching(/Tailwind config/),
+    );
+    expect(await logged('success')).not.toContainEqual(
+      expect.stringMatching(/set up for/),
     );
   });
 

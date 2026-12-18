@@ -18,6 +18,7 @@ import { getComponentFiles, getUiSourceDir } from '../utils/resolve-paths.js';
 import {
   installedTailwindVersion,
   majorVersion,
+  tailwindInstallMismatch,
   tailwindConfigFile,
   themeFilesFor,
   usesTailwind4,
@@ -440,7 +441,10 @@ const checkComponentColors = (
  * Tailwind 4 with a config and Tailwind 3 without one. A matching setup gets
  * the checks of the theme files the other version leaves, and of what maps
  * the theme to classes: the stylesheet's `tailwind.css` import on Tailwind 4,
- * `blotchPlugin` in the config on Tailwind 3.
+ * `blotchPlugin` in the config on Tailwind 3. An install whose Tailwind isn't
+ * the major package.json asks for gets only that warning (see
+ * tailwindInstallMismatch): what's set up for which can't be told until
+ * it's installed again.
  */
 const checkTailwind = (
   cwd: string,
@@ -448,6 +452,11 @@ const checkTailwind = (
   pass: (msg: string) => void,
   warn: (msg: string) => void,
 ) => {
+  const mismatch = tailwindInstallMismatch(cwd);
+  if (mismatch !== undefined) {
+    warn(mismatch);
+    return;
+  }
   const version = installedTailwindVersion(cwd);
   if (version === undefined) {
     warn(

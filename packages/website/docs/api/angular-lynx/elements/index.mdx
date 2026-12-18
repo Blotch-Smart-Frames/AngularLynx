@@ -51,7 +51,7 @@ On the phone, these would be a blank space, or a binding that goes nowhere.
 
 ### Tags the runtime draws
 
-The runtime draws Lynx's elements, and the HTML tags it renders as one (`div` as a `<view>`, `p` as a `<text>`, `img` as an `<image>`). Any other tag without a hyphen becomes a plain `<view>`: an HTML element Lynx has none for, such as `<dialog>`, `<meter>` or `<table>`, the children of an `<svg>`, or a misspelled tag. On the phone, that's an empty box, or text that doesn't show.
+The runtime draws Lynx's elements, and the HTML tags it renders as one (`div` as a `<view>`, `p` as a `<text>`, `img` as an `<image>`). Any other tag without a hyphen becomes a plain `<view>`: an HTML element Lynx has none for, such as `<dialog>`, `<meter>` or `<table>`, the children of an `<svg>` (`<path>`, `<linearGradient>`), or a misspelled tag. On the phone, that's an empty box, or text that doesn't show. The runtime matches a tag as you write it, so `<DIV>` is a plain `<view>` too.
 
 The build reports each of these tags, with its file:
 
@@ -62,7 +62,7 @@ The build reports each of these tags, with its file:
 ```
 
 - **They're warnings,** and the build passes. The [`htmlElementChecks` build option](/api/build/#build-options) changes that: `"error"` fails the build, and `"off"` leaves them out.
-- **Not reported:** a tag with a hyphen (a component's host, `<router-outlet>`, a native element of your own), and the tag of a component your app defines, whose host is meant to be a view.
+- **Not reported:** a tag with a hyphen (a component's host, `<router-outlet>`, a native element of your own), and the tag of a component your app defines with that tag alone as its selector (`selector: 'card'`), whose host is meant to be a view. A selector that adds an attribute, a class or a `:not` (`table[appTable]`) leaves the tag reported: a `<table>` without the attribute is still a plain `<view>`.
 - **The build reads which tags the runtime draws from `@blotch/angular-lynx`,** the copy your app builds with. If it can't, it warns and reports none of them.
 
 `LYNX_DRAWN_TAGS` lists the tags the runtime draws, and `lynxElementOf(tag)` says which element it draws one as, or `undefined` for a tag it draws as a plain `<view>`:
@@ -76,6 +76,8 @@ lynxElementOf('dialog'); // undefined
 ```
 
 A tool that runs in Node, such as a lint rule, can't load `@blotch/angular-lynx`, so the package also has the list as `@blotch/angular-lynx/drawn-tags.json`, an object from each tag to its element.
+
+They're what the runtime draws a tag as when nothing in your app changes it. A component whose host [`registerHostElement()`](/api/angular-lynx/elements/host-and-native#registerhostelement) makes another element draws its tag as that element (a component with `selector: 'image'` and a `view` host makes `<image>` a `<view>`), and a tag [`registerNativeElement()`](/api/angular-lynx/elements/host-and-native#registernativeelement) registers is your own native element, while `lynxElementOf()` and the JSON still give the built-in answer.
 
 ### HTML tags and component hosts
 

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { drawnTagsJson } from '../../../scripts/drawn-tags';
+import { drawnTagsJson } from '../../../scripts/drawn-tags.mjs';
 import { LYNX_DRAWN_TAGS, lynxElementOf } from './drawn-tags';
 
 describe('lynxElementOf', () => {
@@ -20,6 +20,13 @@ describe('lynxElementOf', () => {
   it('is undefined for a tag the runtime draws as a plain <view> in its place', () => {
     for (const tag of ['dialog', 'meter', 'table', 'path', 'app-card']) {
       expect(lynxElementOf(tag)).toBeUndefined();
+    }
+  });
+
+  it('matches a tag by case, as createElement() does', () => {
+    // An SVG child keeps its camel-case name, and falls back as <path> does.
+    for (const tag of ['linearGradient', 'clipPath', 'foreignObject', 'DIV']) {
+      expect(lynxElementOf(tag), tag).toBeUndefined();
     }
   });
 });

@@ -46,7 +46,7 @@ if (import.meta.main) {
     },
   });
   const { LYNX_DRAWN_TAGS, lynxElementOf } =
-    await import('../src/lib/lynx-document/drawn-tags.ts');
+    await import('../src/lib/lynx-document/drawn-tags');
   writeFileSync(
     join(import.meta.dirname, '../drawn-tags.json'),
     drawnTagsJson(LYNX_DRAWN_TAGS, lynxElementOf),

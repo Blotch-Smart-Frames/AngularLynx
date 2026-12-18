@@ -129,9 +129,11 @@ const HTML_ELEMENT_SUGGESTIONS: ReadonlyMap<string, string | null> = new Map(
 const collectElementTags = (code: string): Set<string> => {
   const chainPattern =
     /ɵɵ(?:element|domElement)(?:Start)?\([^)]*\)(?:\([^)]*\))*/g;
-  const tagExtractor = /\(\d+,\s*["']([a-z][a-z0-9-]*)["']/g;
+  // Tags keep the case the template wrote them in: Angular passes an SVG
+  // child such as `linearGradient` or `clipPath` to the renderer as it is.
+  const tagExtractor = /\(\d+,\s*["']([a-zA-Z][a-zA-Z0-9-]*)["']/g;
   const repeaterPattern =
-    /ɵɵrepeaterCreate\(\d+,\s*\w+,\s*\d+,\s*\d+,\s*["']([a-z][a-z0-9-]*)["']/g;
+    /ɵɵrepeaterCreate\(\d+,\s*\w+,\s*\d+,\s*\d+,\s*["']([a-zA-Z][a-zA-Z0-9-]*)["']/g;
 
   const tags = new Set<string>();
   let match: RegExpExecArray | null;
@@ -173,20 +175,27 @@ export type LynxDiagnostic = {
 /**
  * A component's selectors, as the compiler writes them in its definition:
  * `ɵɵdefineComponent({ type: Card, selectors: [["card"], ["", "card", ""]]`.
- * The first string of each selector is its tag, empty for one without.
+ * Each is an array whose first string is its tag, empty for one without,
+ * followed by its attributes as name and value pairs, and by a number that
+ * starts its classes or a `:not` (`["table", "appTable", ""]`,
+ * `["card", 8, "wide"]`).
  */
 const COMPONENT_SELECTORS =
   /ɵɵdefineComponent\(\{\s*type:\s*[\w$]+,\s*selectors:\s*\[((?:\s*\[[^\]]*\]\s*,?)*)\]/g;
-const SELECTOR_TAG = /\[\s*["']([a-z][a-z0-9-]*)["']/g;
+/** A selector that is a tag alone, such as `["card"]` or `["appGrid"]`. */
+const BARE_TAG_SELECTOR = /\[\s*["']([a-zA-Z][a-zA-Z0-9-]*)["']\s*\]/g;
 
 /**
- * The tags the components the files define select.
+ * The tags the components the files define select bare, whose every
+ * element is the component's host. A tag a component selects only with an
+ * attribute, a class or a `:not` (`table[appTable]`) isn't one: a template's
+ * `<table>` without the attribute is a table, drawn as a plain view.
  */
 const componentTagsOf = (codes: readonly string[]): Set<string> =>
   new Set(
     codes.flatMap((code) =>
       [...code.matchAll(COMPONENT_SELECTORS)].flatMap(([, selectors]) =>
-        [...selectors!.matchAll(SELECTOR_TAG)].map(([, tag]) => tag!),
+        [...selectors!.matchAll(BARE_TAG_SELECTOR)].map(([, tag]) => tag!),
       ),
     ),
   );
@@ -198,16 +207,19 @@ const codeOf = (contents: string | Uint8Array): string =>
  * Scans Angular AOT-compiled output for the tags the runtime draws as a
  * plain `<view>` in their place: every tag without a hyphen that isn't one
  * it draws as a Lynx element (`drawnTags`), such as an HTML element Lynx has
- * none for (`<dialog>`, `<table>`), an SVG child (`<path>`) or a misspelled
- * tag. The runtime warns about each on the device, as it creates it.
+ * none for (`<dialog>`, `<table>`), an SVG child (`<path>`,
+ * `<linearGradient>`) or a misspelled tag. Tags are matched by case, as the
+ * runtime matches them. The runtime warns about each on the device, as it
+ * creates it.
  *
  * Angular's compiler emits ɵɵelementStart(idx, "tag") and ɵɵelement(idx, "tag")
  * for every template element, a `templateUrl`'s included, which this
  * regex-matches. Not reported: a tag with a hyphen (a component's host, a
  * custom element, a Lynx element such as `scroll-view`), and a component's
  * tag without one (`card`), whose host is meant to be a view, when the
- * compiled files define the component. `<ng-container>` and `<ng-template>`
- * are compiled to other instructions, and make no element.
+ * compiled files define a component that selects the tag alone (not
+ * `card[wide]`). `<ng-container>` and `<ng-template>` are compiled to other
+ * instructions, and make no element.
  *
  * @param fileCache - The compiled files.
  * @param drawnTags - The tags the runtime draws, from readLynxDrawnTags.
@@ -231,13 +243,18 @@ export const scanCompiledOutputForHtmlElements = (
       if (tag.includes('-') || drawnTags.has(tag) || componentTags.has(tag)) {
         continue;
       }
-      const replacement = HTML_ELEMENT_SUGGESTIONS.get(tag);
+      // HTML's tags ignore case, but the runtime looks a tag up as the
+      // template wrote it: a <DIV> is no <div>.
+      const lowercase = tag.toLowerCase();
+      const replacement = HTML_ELEMENT_SUGGESTIONS.get(lowercase);
       const message =
-        replacement === undefined
-          ? `${fileName}: <${tag}> is not a Lynx element: the runtime draws it as a plain <view>.`
-          : replacement === null
-            ? `${fileName}: <${tag}> has no Lynx equivalent and will not render correctly.`
-            : `${fileName}: <${tag}> is not a Lynx element. Use <${replacement}> instead.`;
+        lowercase !== tag && drawnTags.has(lowercase)
+          ? `${fileName}: <${tag}> is drawn as a plain <view>: the runtime matches tags by case, so write <${lowercase}>.`
+          : replacement === undefined
+            ? `${fileName}: <${tag}> is not a Lynx element: the runtime draws it as a plain <view>.`
+            : replacement === null
+              ? `${fileName}: <${tag}> has no Lynx equivalent and will not render correctly.`
+              : `${fileName}: <${tag}> is not a Lynx element. Use <${replacement}> instead.`;
 
       diagnostics.push({ file, message, category: 'html-element' });
     }

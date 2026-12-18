@@ -180,6 +180,51 @@ describe('scanCompiledOutputForHtmlElements', () => {
     ).toEqual([expect.stringContaining('<path> is not a Lynx element')]);
   });
 
+  it("reports an SVG element's camel-case children, whose names Angular keeps", () => {
+    // SVG names are case-sensitive, and the runtime looks a tag up as
+    // Angular passes it, so these fall back to plain views as <path> does.
+    const fileCache = new Map<string, string>([
+      [
+        '/src/app/app.ts',
+        `
+        i0.ɵɵnamespaceSVG();
+        i0.ɵɵelementStart(0, "svg");
+        i0.ɵɵelementStart(1, "linearGradient")(2, "clipPath");
+        i0.ɵɵelement(3, "foreignObject");
+        i0.ɵɵelementEnd()();
+        i0.ɵɵelementEnd();
+        `,
+      ],
+    ]);
+
+    expect(
+      scanCompiledOutputForHtmlElements(fileCache).map((d) => d.message),
+    ).toEqual([
+      expect.stringContaining('<linearGradient> is not a Lynx element'),
+      expect.stringContaining('<clipPath> is not a Lynx element'),
+      expect.stringContaining('<foreignObject> is not a Lynx element'),
+    ]);
+  });
+
+  it('reports an HTML tag written in capitals, which the runtime only draws lowercase', () => {
+    // Angular accepts <DIV> and passes it to the renderer as written, and
+    // the runtime matches tags by case.
+    const fileCache = new Map<string, string>([
+      ['/src/app/app.ts', 'i0.ɵɵelement(0, "DIV"); i0.ɵɵelement(1, "TABLE");'],
+    ]);
+
+    expect(
+      scanCompiledOutputForHtmlElements(fileCache).map((d) => d.message),
+    ).toEqual([
+      expect.stringContaining(
+        '<DIV> is drawn as a plain <view>: the runtime matches tags by case, so write <div>.',
+      ),
+      expect.stringContaining(
+        '<TABLE> is not a Lynx element. Use <view> instead.',
+      ),
+    ]);
+  });
+
   it("doesn't report a component's tag, whose host is meant to be a view", () => {
     // A component whose selector has no hyphen, in another file: Angular
     // writes its selectors into its definition.
@@ -202,6 +247,59 @@ describe('scanCompiledOutputForHtmlElements', () => {
     expect(
       scanCompiledOutputForHtmlElements(fileCache).map((d) => d.message),
     ).toEqual([expect.stringContaining('<dialog> is not a Lynx element')]);
+  });
+
+  /**
+   * A file defining a component with these compiled selectors.
+   */
+  const componentWith = (selectors: string): string =>
+    `static ɵcmp = /*@__PURE__*/ i0.ɵɵdefineComponent({ type: Cmp, selectors: ${selectors}, decls: 1, vars: 0, template: function Cmp_Template(rf, ctx) {} });`;
+
+  /**
+   * The tags reported for a template's tags, beside a component.
+   */
+  const reportedBeside = (
+    selectors: string,
+    tags: readonly string[],
+  ): string[] =>
+    scanCompiledOutputForHtmlElements(
+      new Map([
+        ['/src/app/cmp.ts', componentWith(selectors)],
+        [
+          '/src/app/app.ts',
+          tags.map((tag, i) => `i0.ɵɵelement(${i}, "${tag}");`).join(' '),
+        ],
+      ]),
+    ).map((d) => /<(\w+)>/.exec(d.message)![1]!);
+
+  it('reports a bare tag a component selects only with other constraints', () => {
+    // `table[appTable]` matches <table appTable>, not a bare <table>, which
+    // still falls back to a plain view. The scan doesn't know which <table>
+    // has the attribute, so it reports the tag.
+    expect(reportedBeside('[["table", "appTable", ""]]', ['table'])).toEqual([
+      'table',
+    ]);
+    // A class (`grid.wide`) and a :not (`grid:not([wide])`) constrain it too.
+    expect(reportedBeside('[["grid", 8, "wide"]]', ['grid'])).toEqual(['grid']);
+    expect(reportedBeside('[["grid", 3, "wide", ""]]', ['grid'])).toEqual([
+      'grid',
+    ]);
+  });
+
+  it("doesn't report a tag a component selects bare", () => {
+    expect(reportedBeside('[["card"]]', ['card'])).toEqual([]);
+    // Angular keeps a selector's case, as it does a template's tag.
+    expect(reportedBeside('[["appGrid"]]', ['appGrid'])).toEqual([]);
+  });
+
+  it("doesn't report a tag one of a component's selectors selects bare", () => {
+    // `table[appTable], grid`: only grid is a bare tag.
+    expect(
+      reportedBeside('[["table", "appTable", ""], ["grid"]]', [
+        'table',
+        'grid',
+      ]),
+    ).toEqual(['table']);
   });
 
   it('reports from the tags the runtime draws, not from the suggestions', () => {

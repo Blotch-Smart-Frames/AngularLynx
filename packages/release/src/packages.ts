@@ -140,7 +140,7 @@ export const PUBLISHABLE_PACKAGES: readonly PublishablePackage[] = [
     // dolan is a CLI first; its two `utils/*` exports are consumed by copied
     // component source, not by a type-checked import of the package root.
     hasTypes: false,
-    requiredFiles: ['dist/index.js'],
+    requiredFiles: ['bin/dolan.js', 'dist/index.js'],
   },
   {
     name: 'create-angular-lynx',

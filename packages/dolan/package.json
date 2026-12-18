@@ -13,9 +13,10 @@
     "directory": "packages/dolan"
   },
   "bin": {
-    "dolan": "./dist/index.js"
+    "dolan": "./bin/dolan.js"
   },
   "files": [
+    "bin",
     "dist",
     "!dist/**/*.test.js",
     "!dist/**/*.test.js.map",

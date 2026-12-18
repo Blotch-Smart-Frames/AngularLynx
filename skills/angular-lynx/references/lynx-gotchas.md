@@ -630,6 +630,10 @@ A key press (a hardware keyboard, a D-pad, the keyboard's Enter, a key sent with
 
 In Lynx Explorer 4.1 on iOS, `capture-bindtouchstart` and `capture-bindtap` on a view never ran, while a `bindtouchstart` on the same element did. Don't rely on the capture phase on iOS; a `global-bind` listener hears every touch first.
 
+### A view with only layout styles can't be measured
+
+Lynx gives no native view to a view whose styles only place it (position, size, flex, margins) and that has no attribute or event listener: it's layout-only. `boundingClientRect`, and any other UI method, then fails with `does not have a LynxUI`, on iOS and Android. A class doesn't count, as it's styles. Give a view you measure an attribute, such as `flatten="false"`, or a listener such as `(bindlayoutchange)`.
+
 ### `SelectorQuery` is async
 
 No synchronous `querySelector`. Must use `lynx.createSelectorQuery().select().exec(callback)`.

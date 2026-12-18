@@ -8504,3 +8504,17 @@ The window is the task, not the call, as measured with a count of the `runWorkle
 With the window ending on a timer, the three runs of each case (and of the two together with a focus request after the next render, as Flock's dialog did) ran without a crash, and the panel's live handler ran its listener. The same build without it crashed in all nine.
 
 - Native Lynx keeps raw pointers to an event's handlers while its listeners run: replacing or removing a handler from code an event runs, or from its microtasks, is a use-after-free. Change one in a later task.
+
+## A view with nothing but layout styles has no native view, and can't be measured
+
+### What you'd expect (web)
+
+Every element has a box, and `getBoundingClientRect()` measures it, whatever styles it has.
+
+### What Lynx does
+
+Native Lynx gives no native view to an element that is "layout-only": one whose styles all only place it (`position`, `top`, `left`, `width`, `height`, flex, margins, `overflow: visible` …), with no attribute and no event listener (`CanBeLayoutOnly()` and `has_layout_only_props_` in `core/renderer/dom/fiber/fiber_element.cc`: any attribute clears it, through `MarkHasLayoutOnlyPropsIfNecessary`, and so does an event handler). It still lays out, and its children are placed in its nearest real ancestor's view, but a UI method sent to it has nothing to run on. `boundingClientRect` then fails with code 6, `Worklet: node <id> does not have a LynxUI`, on iOS and Android alike. `position: fixed` doesn't change that.
+
+AngularLynx's popover panel measured the page's height with a marker of that kind (`position: fixed; top: 0; left: 0; bottom: env(safe-area-inset-bottom); width: 0;`). Its measurement failed on both platforms, so the panel was placed in an area of no height and opened with no height: on iOS 26 the anchor hid and nothing showed, and on Android the anchored action sheet's rows drew at the top of the screen with no surface (`examples/ui-action-sheet`, iPhone 17 Pro on iOS 27.0, and `system-images;android-37.0;google_apis;x86_64`, Lynx 4.1.0). The safe area's marker beside it measured fine, because its `(bindlayoutchange)` kept it a native view. `flatten="false"` on the page marker fixed it on both platforms.
+
+- An element measured with `boundingClientRect` (or sent any UI method) needs an attribute or an event listener of its own when its styles only place it. `flatten="false"` says what it's for.

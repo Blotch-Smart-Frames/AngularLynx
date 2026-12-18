@@ -1,9 +1,19 @@
 import type React from 'react';
 import {
+  chartOf,
+  type ComparisonRow,
+  compare,
+  dateRange,
+  isApart,
+  LEFT_OUT,
+  MOUNT_COUNT,
+  ratioOf,
+  SAME,
+} from '../../benchmarks/compare';
+import {
+  APP_ORDER,
   APPS,
   deviceName,
-  type Launch,
-  percentile,
   SESSIONS,
   SIZES,
 } from '../../benchmarks/data';
@@ -11,174 +21,259 @@ import styles from './index.module.scss';
 
 /**
  * The other ways to build the app that the home page sets AngularLynx
- * against. ReactLynx isn't here: it runs on the same engine, so it measures
- * our renderer rather than the choice a visitor is making, and the
- * Benchmarks page has it with everything else.
+ * against: React Native, the other ways to write it in Angular, and Flutter.
+ * ReactLynx isn't here: it runs on the same engine, so it measures our
+ * renderer rather than the choice a visitor is making. Nor is React Native
+ * 0.81, an older release of one already here. The Benchmarks page has them
+ * with everything else.
  */
-const RIVALS = ['react-native-0.88', 'react-native', 'angular-native'];
+const RIVALS = [
+  'react-native-0.88',
+  'angular-native',
+  'nativescript-angular',
+  'ionic-angular',
+  'flutter',
+];
 
-/**
- * The times to fully drawn of an app's launches right after its own
- * last one, the condition the Benchmarks page leads with. AngularLynx is ahead
- * of these three after the other app too.
- */
-const fullyDrawnTimes = (launches: readonly Launch[], app: string): number[] =>
-  launches.flatMap((launch) =>
-    launch.app === app &&
-    launch.condition === 'again' &&
-    launch.fullyDrawnMs !== undefined
-      ? [launch.fullyDrawnMs]
-      : [],
-  );
+type Bar = {
+  readonly app: string;
+  readonly value: number;
+};
 
-type Pair = {
-  readonly rival: string;
+type Chart = {
+  readonly id: string;
+  /** What's measured, in two or three words. */
+  readonly title: string;
+  /** How far ahead AngularLynx comes at most, said large. */
+  readonly headline?: string;
+  /** What the bars show, in a line. */
+  readonly desc: string;
+  readonly unit: 'ms' | 'MB';
+  /** AngularLynx's bar, first. */
   readonly ours: number;
-  readonly theirs: number;
-  /** How many launches each median is of, for the footnote. */
-  readonly runs: readonly number[];
-  readonly launches: readonly Launch[];
+  /** The other apps, the one furthest ahead of AngularLynx first. */
+  readonly bars: readonly Bar[];
+  /** The sessions' runs, for the footnote; none for the download sizes. */
+  readonly rows: readonly ComparisonRow[];
 };
 
 /**
- * One pair per rival, each from its own session: sessions drift by tens of
- * milliseconds, so AngularLynx's own number differs a little between pairs.
+ * "2×" or "3.4×": a whole multiple without its ".0".
  */
-const PAIRS: readonly Pair[] = RIVALS.flatMap((rival) => {
-  const session = SESSIONS.find((s) => s.rival === rival);
-  if (!session) return [];
-  const ours = fullyDrawnTimes(session.launches, 'angular-lynx');
-  const theirs = fullyDrawnTimes(session.launches, rival);
-  return ours.length === 0 || theirs.length === 0
-    ? []
-    : [
-        {
-          rival,
-          ours: percentile(ours, 0.5),
-          theirs: percentile(theirs, 0.5),
-          runs: [ours.length, theirs.length],
-          launches: session.launches,
-        },
-      ];
-});
+const times = (ratio: number) => `${Number(ratio.toFixed(1))}×`;
 
-/** Every bar on one scale, so the pairs compare with each other too. */
-const SCALE_MAX = Math.max(
-  ...PAIRS.flatMap((pair) => [pair.ours, pair.theirs]),
-);
+/**
+ * "Up to 3.4× faster" or "Up to 49% less memory", from the app AngularLynx is
+ * furthest ahead of, against AngularLynx from that app's own session. Under
+ * twice as fast it says a percentage of the other app's time, as "17%
+ * faster" always has here.
+ */
+const headlineOf = (
+  rows: readonly ComparisonRow[],
+  noun?: string,
+): string | undefined => {
+  const most = Math.max(...rows.map(ratioOf));
+  if (!(most > 1 + SAME)) return undefined;
+  const percent = `${Math.round((1 - 1 / most) * 100)}%`;
+  if (noun) return `Up to ${percent} less ${noun}`;
+  return most >= 2 ? `Up to ${times(most)} faster` : `Up to ${percent} faster`;
+};
+
+/**
+ * A measured chart: the home page's apps only, AngularLynx from the session
+ * that measured most of them, and only the apps whose bar compares with it
+ * as drawn. An app from a session whose AngularLynx took another time (React
+ * Native 0.88's launch, timed with Instruments, which slows every app) is
+ * left to the Benchmarks page, which can say why.
+ */
+const measured = (
+  measure: 'launch' | 'image' | 'memory',
+  title: string,
+  desc: string,
+): Chart | undefined => {
+  const all = compare(measure).rows.filter((row) => RIVALS.includes(row.rival));
+  const chart = chartOf(all);
+  if (!chart) return undefined;
+  const rows = chart.rows.filter((row) => !isApart(chart, row));
+  const memory = measure === 'memory';
+  return {
+    id: measure,
+    title,
+    headline: headlineOf(rows, memory ? 'memory' : undefined),
+    desc,
+    unit: memory ? 'MB' : 'ms',
+    ours: chart.ours,
+    bars: rows.map((row) => ({ app: row.rival, value: row.theirs })),
+    rows,
+  };
+};
+
+/**
+ * The download: one size per app, with no sessions to keep apart.
+ */
+const download = (): Chart | undefined => {
+  const size = (app: string) => SIZES.find((s) => s.app === app)?.downloadMb;
+  const ours = size('angular-lynx');
+  if (ours === undefined) return undefined;
+  const bars = RIVALS.flatMap((app) => {
+    const value = size(app);
+    return value === undefined ? [] : [{ app, value }];
+  }).sort((a, b) => a.value - b.value);
+  const largest = Math.max(...bars.map((bar) => bar.value));
+  return {
+    id: 'download',
+    title: 'Download size',
+    headline:
+      largest > ours * 1.05
+        ? `Up to ${Math.round((1 - ours / largest) * 100)}% smaller`
+        : undefined,
+    desc: 'The release build, zipped into an .ipa for download.',
+    unit: 'MB',
+    ours,
+    bars,
+    rows: [],
+  };
+};
+
+const CHARTS: readonly Chart[] = [
+  measured(
+    'launch',
+    'Starting up',
+    'From the tap to its first page of data on screen.',
+  ),
+  measured(
+    'image',
+    'Building a big screen',
+    `From launch to a screen of ${MOUNT_COUNT.toLocaleString('en-US')} images drawn.`,
+  ),
+  measured(
+    'memory',
+    'Memory',
+    'What the app takes once its first page is on screen.',
+  ),
+  download(),
+].filter((chart): chart is Chart => chart !== undefined);
 
 const label = (app: string) => APPS[app]?.label ?? app;
 
-/**
- * "17% faster", or "slower" if a new run ever turns a pair around.
- */
-const verdict = ({ ours, theirs }: Pair) => {
-  const change = Math.round((Math.abs(theirs - ours) / theirs) * 100);
-  return `${change}% ${ours <= theirs ? 'faster' : 'slower'}`;
-};
+const format = (value: number, unit: Chart['unit']) =>
+  unit === 'MB' ? `${value.toFixed(1)} MB` : `${Math.round(value)} ms`;
 
-const download = (app: string) =>
-  SIZES.find((size) => size.app === app)?.downloadMb;
-
-/**
- * The download line, said only while AngularLynx's is the smallest of them.
- */
-const DownloadNote = () => {
-  const ours = download('angular-lynx');
-  const theirs = RIVALS.flatMap((rival) => download(rival) ?? []);
-  if (ours === undefined || theirs.length === 0) return null;
-  if (theirs.some((size) => size <= ours)) return null;
-  return (
-    <p className={styles['note']}>
-      And a smaller download:{' '}
-      <strong className={styles['figure']}>{ours.toFixed(1)} MB</strong>,
-      against {Math.min(...theirs).toFixed(1)} to{' '}
-      {Math.max(...theirs).toFixed(1)} MB.
-    </p>
-  );
-};
-
-const Bar = ({ app, value }: { app: string; value: number }) => (
+const Row = ({
+  app,
+  value,
+  max,
+  unit,
+}: Bar & { readonly max: number; readonly unit: Chart['unit'] }) => (
   <div className={styles['row']}>
     <div className={styles['row-label']}>
       <span>{label(app)}</span>
-      <span className={styles['figure']}>{Math.round(value)} ms</span>
+      <span className={styles['figure']}>{format(value, unit)}</span>
     </div>
     <div className={styles['track']}>
       <div
         className={
           app === 'angular-lynx' ? styles['bar-ours'] : styles['bar-theirs']
         }
-        style={{ width: `${(value / SCALE_MAX) * 100}%` }}
+        style={{ width: `${(value / max) * 100}%` }}
       />
     </div>
   </div>
 );
 
 /**
- * Where, when and how often, in one line: a figure on the home page still
- * names its phone, OS, date and run count.
+ * One measure: its headline, then AngularLynx's bar and every other app's.
  */
-const Footnote = () => {
-  const launches = PAIRS.flatMap((pair) => pair.launches);
-  // "27.0.1 (24A446)" without the build: the Benchmarks page has it.
-  const builds = [
-    ...new Set(
-      launches.map((launch) => launch.osBuild.replace(/ \(.*\)$/, '')),
-    ),
-  ];
-  const days = [...new Set(launches.map((l) => l.timestamp.slice(0, 10)))]
-    .sort()
-    .map((day) =>
-      new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        timeZone: 'UTC',
-      }),
-    );
-  const runs = PAIRS.flatMap((pair) => pair.runs);
-  const [fewest, most] = [Math.min(...runs), Math.max(...runs)];
+const ChartFigure = ({ chart }: { readonly chart: Chart }) => {
+  const max = Math.max(chart.ours, ...chart.bars.map((bar) => bar.value));
   return (
-    <p className={styles['footnote']}>
-      Median of {fewest === most ? fewest : `${fewest} to ${most}`} launches per
-      app, release builds, iOS {builds.join(', ')},{' '}
-      {days.length > 1 ? `${days[0]} to ${days.at(-1)}` : days[0]}.
-    </p>
+    <figure className={styles['chart']} aria-labelledby={`perf-${chart.id}`}>
+      <figcaption id={`perf-${chart.id}`} className={styles['verdict']}>
+        <span className={styles['kicker']}>{chart.title}</span>
+        {chart.headline && <strong>{chart.headline}</strong>}
+        <span className={styles['chart-desc']}>{chart.desc}</span>
+      </figcaption>
+      <Row app="angular-lynx" value={chart.ours} max={max} unit={chart.unit} />
+      {chart.bars.map((bar) => (
+        <Row key={bar.app} {...bar} max={max} unit={chart.unit} />
+      ))}
+    </figure>
   );
 };
 
 /**
- * The home page's measured numbers, made to be read at a glance: how much
- * sooner the same app is on screen in AngularLynx than in the other ways to
- * build it. Every metric, every run and the method are on the Benchmarks page.
+ * Where, when and how often, in one line: a figure on the home page still
+ * names its phone, OS, date and run count.
+ */
+const Footnote = () => {
+  const rows = CHARTS.flatMap((chart) => chart.rows);
+  if (rows.length === 0) return null;
+  const states = rows.flatMap((row) => row.states);
+  // "27.2.1 (24B156)" without the build: the Benchmarks page has it.
+  const builds = [
+    ...new Set(states.map((state) => state.osBuild.replace(/ \(.*\)$/, ''))),
+  ];
+  const runs = rows.flatMap((row) => row.runs);
+  const [fewest, most] = [Math.min(...runs), Math.max(...runs)];
+  return (
+    <p className={styles['footnote']}>
+      Medians of {fewest === most ? fewest : `${fewest} to ${most}`} launches
+      per app, release builds, iOS {builds.join(', ')},{' '}
+      {dateRange(states.map((state) => state.timestamp))}.
+      {Object.entries(LEFT_OUT.memory ?? {}).flatMap(([app, why]) =>
+        RIVALS.includes(app)
+          ? [` ${label(app)}'s memory isn't charted: ${why}.`]
+          : [],
+      )}
+    </p>
+  );
+};
+
+/** "eight", for the link to every app's numbers. */
+const NUMBER_WORDS = [
+  'zero',
+  'one',
+  'two',
+  'three',
+  'four',
+  'five',
+  'six',
+  'seven',
+  'eight',
+  'nine',
+  'ten',
+];
+
+/**
+ * The home page's measured numbers, made to be read at a glance: the same
+ * app's launch, a big screen and its download, in AngularLynx and in the
+ * other ways to build it. Every metric, every run and the method are on the
+ * Benchmarks page.
  */
 export const Performance: React.FC = () => {
-  if (PAIRS.length === 0) return null;
-  const device = deviceName(SESSIONS[0].launches[0].device);
+  if (CHARTS.length === 0) return null;
+  // "iPhone 14 Pro" kept on one line.
+  const device = deviceName(SESSIONS[0].launches[0].device).replaceAll(
+    ' ',
+    '\u00a0',
+  );
+  const apps = APP_ORDER.length;
   return (
     <section className={styles['frame']} aria-labelledby="performance-title">
       <h2 id="performance-title" className={styles['title']}>
-        On screen sooner
+        Measured on a real iPhone
       </h2>
       <p className={styles['desc']}>
-        The same app in each framework, launched on an {device}: the time from
-        the tap to its first page of data on screen.
+        The same app in each framework, built for release and run on an {device}
+        .
       </p>
-      <div className={styles['pairs']}>
-        {PAIRS.map((pair) => (
-          <figure key={pair.rival} className={styles['pair']}>
-            <figcaption className={styles['verdict']}>
-              <strong>{verdict(pair)}</strong> than {label(pair.rival)}
-            </figcaption>
-            <Bar app="angular-lynx" value={pair.ours} />
-            <Bar app={pair.rival} value={pair.theirs} />
-          </figure>
+      <div className={styles['charts']}>
+        {CHARTS.map((chart) => (
+          <ChartFigure key={chart.id} chart={chart} />
         ))}
       </div>
-      <DownloadNote />
       <a href="/guide/benchmarks" className={styles['link']}>
-        All five apps, every metric, and how we measured{' '}
+        All {NUMBER_WORDS[apps] ?? apps} apps, every metric, and how we measured{' '}
         <i className="fa-light fa-arrow-right" aria-hidden="true" />
       </a>
       <Footnote />

@@ -12,6 +12,8 @@ import {
   type TapBench,
   type TapSession,
   TAP_SESSIONS,
+  runKey,
+  uniqueRuns,
 } from './data';
 import { countRuns } from './compare';
 import { launchPoints, type Metric, MetricChart } from './metric-chart';
@@ -34,6 +36,56 @@ const dateRange = (timestamps: readonly string[]): string => {
   return days.length > 1
     ? `${format(days[0])} to ${format(days.at(-1)!)}`
     : format(days[0]);
+};
+
+/**
+ * "ReactLynx", or "Angular Native, Ionic Angular and Flutter".
+ */
+const names = (apps: readonly string[]) => {
+  const labels = apps.map((app) => APPS[app]?.label ?? app);
+  return labels.length <= 1
+    ? labels.join('')
+    : `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`;
+};
+
+/**
+ * The sessions as panels: one per sitting of the harness. A session of every
+ * app (`harness/ios_session.py`) writes one CSV per other app, each with the
+ * same AngularLynx runs, so its CSVs make one panel with every app in it and
+ * AngularLynx's runs once, rather than a panel per app repeating them.
+ */
+const panelsOf = <Run extends Parameters<typeof runKey>[0]>(
+  sessions: readonly {
+    readonly id: string;
+    readonly rival: string;
+    readonly runs: readonly Run[];
+  }[],
+): { id: string; rivals: string[]; runs: Run[] }[] => {
+  const panels = new Map<
+    string,
+    { id: string; rivals: string[]; runs: Run[] }
+  >();
+  for (const session of sessions) {
+    const ours = session.runs
+      .filter((run) => run.app === 'angular-lynx')
+      .map(runKey)
+      .sort()
+      .join();
+    // A session without AngularLynx's runs is its own panel.
+    const key = ours || session.id;
+    const panel = panels.get(key);
+    if (panel) {
+      panel.rivals.push(session.rival);
+      panel.runs = uniqueRuns([...panel.runs, ...session.runs]);
+    } else {
+      panels.set(key, {
+        id: session.id,
+        rivals: [session.rival],
+        runs: [...session.runs],
+      });
+    }
+  }
+  return [...panels.values()];
 };
 
 /**
@@ -64,7 +116,7 @@ const Caption = () => {
 };
 
 /**
- * One panel per session, each the other app beside AngularLynx from the same
+ * One panel per session, its other apps beside AngularLynx from the same
  * session, all on one axis so the panels compare too.
  */
 const SessionCharts = ({
@@ -84,15 +136,15 @@ const SessionCharts = ({
   const xMax = Math.ceil(Math.max(...values, step) / step) * step;
   return (
     <div className={styles['sessions']}>
-      {SESSIONS.map((session) => (
-        <div key={session.id}>
-          <p className={styles['session']}>
-            With {APPS[session.rival]?.label ?? session.rival}
-          </p>
+      {panelsOf(
+        SESSIONS.map((session) => ({ ...session, runs: session.launches })),
+      ).map((panel) => (
+        <div key={panel.id}>
+          <p className={styles['session']}>With {names(panel.rivals)}</p>
           <MetricChart
-            {...launchPoints(session.launches, metric, [
+            {...launchPoints(panel.runs, metric, [
               'angular-lynx',
-              session.rival,
+              ...panel.rivals,
             ])}
             unit={unit}
             axisLabel={axisLabel}
@@ -251,7 +303,7 @@ export const MountTable = () => {
 type ScrollMetric = 'hitchRatio' | 'fps' | 'cpuMsPerSwipe' | 'memoryMb';
 
 /**
- * One panel per scroll session, the other app beside AngularLynx, a dot per
+ * One panel per scroll session, its other apps beside AngularLynx, a dot per
  * launch (its ten swipes added up), all panels on one axis.
  */
 const ScrollSessionCharts = ({
@@ -274,15 +326,13 @@ const ScrollSessionCharts = ({
   const xMax = Math.ceil(Math.max(...values, step) / step) * step;
   return (
     <div className={styles['sessions']}>
-      {SCROLL_SESSIONS.map((session) => {
-        const order = ['angular-lynx', session.rival];
+      {panelsOf(SCROLL_SESSIONS).map((panel) => {
+        const order = ['angular-lynx', ...panel.rivals];
         return (
-          <div key={session.id}>
-            <p className={styles['session']}>
-              With {APPS[session.rival]?.label ?? session.rival}
-            </p>
+          <div key={panel.id}>
+            <p className={styles['session']}>With {names(panel.rivals)}</p>
             <MetricChart
-              points={session.runs.flatMap((run) => {
+              points={panel.runs.flatMap((run) => {
                 const value = run[metric];
                 return value === undefined
                   ? []
@@ -291,7 +341,7 @@ const ScrollSessionCharts = ({
                         app: run.app,
                         label: APPS[run.app]?.label ?? run.app,
                         value,
-                        key: `${run.app}-${run.run}`,
+                        key: runKey(run),
                       },
                     ];
               })}

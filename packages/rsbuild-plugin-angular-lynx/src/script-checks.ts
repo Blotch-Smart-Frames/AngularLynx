@@ -234,8 +234,8 @@ export const allowCallTimePatterns = (
 };
 
 /**
- * An entry that accepted nothing in a build, and whether its module is in
- * that build.
+ * An entry that accepted nothing in a build, and whether what it's for is
+ * in that build: its package, or for the app's own paths its file or folder.
  */
 export type StaleAllowEntry = {
   readonly module: string;
@@ -243,12 +243,58 @@ export type StaleAllowEntry = {
 };
 
 /**
+ * The npm package an entry's path starts with (`zod`, `@scope/name`), read
+ * after its last `node_modules/` if it has one, or undefined for a path
+ * that can't name one (a scope alone, or an absolute path).
+ */
+const entryPackage = (name: string): string | undefined => {
+  const marker = 'node_modules/';
+  const at = name.lastIndexOf(marker);
+  const [first, second] = name
+    .slice(at === -1 ? 0 : at + marker.length)
+    .split('/');
+  if (!first) return undefined;
+  if (!first.startsWith('@')) return first;
+  return second ? `${first}/${second}` : undefined;
+};
+
+/**
+ * Whether the build holds what an entry is for, as {@link staleAllowEntries}
+ * decides it. A package's path counts once any of the package's files is
+ * bundled, so a folder, a glob, a misspelled file or one the package has
+ * moved warns once the package is there. The app's own paths, such as
+ * `src/app/slug.ts`, count when the file is bundled, or a file in the folder
+ * the entry names. A glob, which never names a file, always counts.
+ */
+const isInBuild = (
+  entry: string,
+  files: readonly string[],
+  sep: string,
+): boolean => {
+  const name = slashed(entry).replace(/^\.\//, '');
+  if (name.includes('*')) return true;
+  const folder = `${name.replace(/\/+$/, '')}/`;
+  const packageFolder = entryPackage(name);
+  return files.some((file) => {
+    const filePath = sep === '\\' ? slashed(file) : file;
+    return (
+      namesFile(entry, file, sep) ||
+      filePath.includes(`/${folder}`) ||
+      (folder.startsWith('/') && filePath.startsWith(folder)) ||
+      (packageFolder !== undefined &&
+        filePath.includes(`/node_modules/${packageFolder}/`))
+    );
+  });
+};
+
+/**
  * The entries that accepted nothing (AllowedProblems.unused) to warn about:
- * every one written as a path, and an optional one only when its module is
- * in the build, so a template can set an entry ahead of the package it's
- * for. An optional entry with a mistyped path names a module that's never
- * in the build, so it's never reported: the trade for being quiet until the
- * package arrives. A module listed both ways warns as a path does.
+ * every one written as a path, and an optional one only when what it's for
+ * is in the build (see {@link isInBuild}), so a template can set an entry
+ * ahead of the package it's for. While the package is absent an optional
+ * entry is quiet, a mistyped one too: the trade for being quiet until the
+ * package arrives. Once it's there, a wrong path warns as a plain one does.
+ * A module listed both ways warns as a path does.
  *
  * @param unused - The entries' modules that accepted nothing.
  * @param allow - The entries, to tell which are optional.
@@ -263,7 +309,7 @@ export const staleAllowEntries = (
   sep: string = path.sep,
 ): StaleAllowEntry[] =>
   unused.flatMap((module) => {
-    const inBuild = files.some((file) => namesFile(module, file, sep));
+    const inBuild = isInBuild(module, files, sep);
     const optional = allow
       .filter((entry) => entry.module === module)
       .every((entry) => entry.optional);

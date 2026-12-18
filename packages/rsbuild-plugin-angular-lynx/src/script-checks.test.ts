@@ -1214,6 +1214,121 @@ describe('staleAllowEntries', () => {
     ).toHaveLength(1);
   });
 
+  it('counts a package as in the build once any of its files is, so a wrong path in it warns', () => {
+    // A folder, a glob, a misspelled file, and a file the package has moved
+    // emoji() out of: each accepts nothing once Zod is bundled.
+    const wrong = [
+      'zod/v4/core',
+      'zod/**/regexes.js',
+      'zod/v4/core/regex.js',
+      'zod/v5/core/regexes.js',
+    ];
+    const stale = staleAllowEntries(
+      wrong,
+      entries(wrong.map((module) => ({ module, optional: true }))),
+      [zod],
+      '/',
+    );
+    expect(stale).toEqual(wrong.map((module) => ({ module, inBuild: true })));
+    // So the warning doesn't offer optional, which would quiet it.
+    expect(unusedAllowMessage(stale)).not.toContain('"optional": true');
+    // And a plain entry the same.
+    expect(staleAllowEntries(wrong, entries(wrong), [zod], '/')).toEqual(stale);
+  });
+
+  it('reads the package of a pnpm path, a scoped package, and an entry written from node_modules', () => {
+    const optional = (module: string) => entries([{ module, optional: true }]);
+    const pnpm =
+      '/repo/node_modules/.pnpm/zod@4.1.0/node_modules/zod/v4/core/regexes.js';
+    expect(
+      staleAllowEntries(
+        ['zod/v4/core/regex.js'],
+        optional('zod/v4/core/regex.js'),
+        [pnpm],
+        '/',
+      ),
+    ).toHaveLength(1);
+    const scoped = '/app/node_modules/@acme/words/dist/slug.js';
+    expect(
+      staleAllowEntries(
+        ['@acme/words/dist/slugs.js'],
+        optional('@acme/words/dist/slugs.js'),
+        [scoped],
+        '/',
+      ),
+    ).toEqual([{ module: '@acme/words/dist/slugs.js', inBuild: true }]);
+    // Another package of the same scope isn't this one.
+    expect(
+      staleAllowEntries(
+        ['@acme/other/slug.js'],
+        optional('@acme/other/slug.js'),
+        [scoped],
+        '/',
+      ),
+    ).toEqual([]);
+    // A scope alone is a folder a bundled file is in.
+    expect(
+      staleAllowEntries(['@acme'], optional('@acme'), [scoped], '/'),
+    ).toEqual([{ module: '@acme', inBuild: true }]);
+    expect(
+      staleAllowEntries(
+        ['node_modules/zod/v4/core/regex.js'],
+        optional('node_modules/zod/v4/core/regex.js'),
+        [zod],
+        '/',
+      ),
+    ).toHaveLength(1);
+    // A package whose name another's starts with isn't it.
+    expect(
+      staleAllowEntries(
+        ['zod/v4/core/regexes.js'],
+        optional('zod/v4/core/regexes.js'),
+        ['/app/node_modules/zod-extra/index.js'],
+        '/',
+      ),
+    ).toEqual([]);
+  });
+
+  it('reads the app’s own paths by the file, or a folder a bundled file is in', () => {
+    const optional = (module: string) => entries([{ module, optional: true }]);
+    const files = ['/app/src/app/app.ts', '/app/src/main.ts'];
+    // A file the app doesn't bundle (yet) stays quiet.
+    expect(
+      staleAllowEntries(
+        ['src/app/slug.ts'],
+        optional('src/app/slug.ts'),
+        files,
+        '/',
+      ),
+    ).toEqual([]);
+    // One it does, a folder a bundled file is in, and a glob, warn.
+    for (const module of [
+      'src/app/app.ts',
+      'src/app',
+      './src/app/',
+      '/app/src',
+      'src/**/*.ts',
+    ]) {
+      expect(staleAllowEntries([module], optional(module), files, '/')).toEqual(
+        [{ module, inBuild: true }],
+      );
+    }
+    // A folder is matched after a /, as a file is.
+    expect(staleAllowEntries(['app'], optional('app'), files, '/')).toEqual([
+      { module: 'app', inBuild: true },
+    ]);
+    expect(staleAllowEntries(['pp'], optional('pp'), files, '/')).toEqual([]);
+    // On Windows.
+    expect(
+      staleAllowEntries(
+        ['src/app'],
+        optional('src/app'),
+        [String.raw`C:\app\src\app\app.ts`],
+        '\\',
+      ),
+    ).toHaveLength(1);
+  });
+
   it('lets a plain listing of the same module win over an optional one', () => {
     expect(
       staleAllowEntries(
@@ -1351,7 +1466,15 @@ describe('unusedAllowMessage', () => {
     modules.map((module) => ({ module, inBuild: true }));
 
   it('names the entries, what one is, and what to do', () => {
-    const one = unusedAllowMessage(inBuild('zod/v4/core'));
+    // A folder of a package the build holds, as staleAllowEntries finds it.
+    const folder = staleAllowEntries(
+      ['zod/v4/core'],
+      resolveScriptChecksAllow(['zod/v4/core'], undefined),
+      ['/app/node_modules/zod/v4/core/regexes.js'],
+      '/',
+    );
+    expect(folder).toEqual(inBuild('zod/v4/core'));
+    const one = unusedAllowMessage(folder);
     expect(one).toContain(
       '"scriptChecksAllow" lists "zod/v4/core", which accepted no pattern in this build of the Lynx bundle.',
     );

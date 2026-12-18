@@ -76,8 +76,9 @@ export type PluginAngularLynxOptions = {
    * there; one the module builds as it loads, or a string it exports, is
    * still reported. An entry that accepts nothing in a build is a warning;
    * written `{ module: 'zod/v4/core/regexes.js', optional: true }`, only
-   * once its module is in the build, so it can be set ahead of a package
-   * the app will take on (and a mistyped path is never reported). The same
+   * once its package is in the build, so it can be set ahead of a package
+   * the app will take on (and a mistyped path is quiet while the package
+   * is absent). The same
    * as the `scriptChecksAllow` build option in angular.json, which this
    * replaces when set.
    */

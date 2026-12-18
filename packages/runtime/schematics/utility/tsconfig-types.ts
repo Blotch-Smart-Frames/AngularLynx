@@ -217,7 +217,8 @@ const EXTENDS_CONDITIONS = new Set(['require', 'types', 'node', 'default']);
 
 /**
  * The file an `exports` map gives a subpath, as TypeScript reads it for an
- * `extends`: the map as a target, an exact key, or a key with one `*`, each
+ * `extends`: the map as a target, an exact key, or the most specific key with
+ * one `*`, each
  * target a path, a conditions object (the first of its keys in
  * EXTENDS_CONDITIONS, in the map's order, that gives a path) or an array
  * (its first entry that gives one).
@@ -233,23 +234,27 @@ const exportsTarget = (exports: unknown, subpath: string) => {
   }
   const map = exports as Record<string, unknown>;
   if (key in map) return exportTarget(map[key]);
-  for (const [pattern, target] of Object.entries(map)) {
-    const [prefix, suffix, ...rest] = pattern.split('*');
-    if (
-      suffix === undefined ||
-      rest.length > 0 ||
-      !key.startsWith(prefix) ||
-      !key.endsWith(suffix) ||
-      key.length < prefix.length + suffix.length
-    ) {
-      continue;
-    }
-    return exportTarget(target)?.replaceAll(
-      '*',
-      key.slice(prefix.length, key.length - suffix.length),
-    );
-  }
-  return undefined;
+  // The patterns that match, most specific first, as Node and TypeScript
+  // order them: the longer part before the `*`, then the longer pattern.
+  // Only the first is tried, as there.
+  const [best] = Object.keys(map)
+    .filter((pattern) => {
+      const [prefix, suffix, ...rest] = pattern.split('*');
+      return (
+        suffix !== undefined &&
+        rest.length === 0 &&
+        key.startsWith(prefix!) &&
+        key.endsWith(suffix) &&
+        key.length >= prefix!.length + suffix.length
+      );
+    })
+    .sort((a, b) => b.indexOf('*') - a.indexOf('*') || b.length - a.length);
+  if (best === undefined) return undefined;
+  const [prefix, suffix] = best.split('*') as [string, string];
+  return exportTarget(map[best])?.replaceAll(
+    '*',
+    key.slice(prefix.length, key.length - suffix.length),
+  );
 };
 
 /**

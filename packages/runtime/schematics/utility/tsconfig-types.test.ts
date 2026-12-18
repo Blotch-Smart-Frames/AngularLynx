@@ -354,6 +354,25 @@ describe('addTsconfigTypes', () => {
       expect(typesOf('tsconfig.spec.json')).toEqual(['lib', ENTRY]);
     });
 
+    // As Node and TypeScript order patterns: the longest part before the
+    // `*` wins, whatever the map's order.
+    it('takes the most specific pattern that matches', async () => {
+      json('node_modules/@org/tsconfig/package.json', {
+        exports: { './*': './*.json', './configs/*': './real/*.json' },
+      });
+      json('node_modules/@org/tsconfig/configs/base.json', {
+        compilerOptions: { types: ['wrong'] },
+      });
+      json('node_modules/@org/tsconfig/real/base.json', {
+        compilerOptions: { types: ['right'] },
+      });
+      json('tsconfig.spec.json', { extends: '@org/tsconfig/configs/base' });
+
+      await add('tsconfig.spec.json');
+
+      expect(typesOf('tsconfig.spec.json')).toEqual(['right', ENTRY]);
+    });
+
     it('warns about an exports map that gives the config no path', async () => {
       json('node_modules/@org/tsconfig/package.json', {
         exports: { '.': { import: './tsconfig.json' }, './x': null },

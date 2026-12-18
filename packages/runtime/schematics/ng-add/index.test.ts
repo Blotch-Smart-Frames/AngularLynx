@@ -313,6 +313,78 @@ bootstrapApplication(App, appConfig).catch((err) => console.error(err));
     ]);
   });
 
+  describe('the test target', () => {
+    const angularJson = () =>
+      tree.readJson('angular.json') as {
+        projects: {
+          'my-app': { architect: Record<string, Record<string, unknown>> };
+        };
+      };
+
+    const setTestTarget = (test: Record<string, unknown>) => {
+      const json = angularJson();
+      json.projects['my-app'].architect['test'] = test;
+      tree.overwrite('angular.json', JSON.stringify(json));
+    };
+
+    it("keeps ng new's unit-test target's options on the Lynx builder", async () => {
+      await ngNew('npm@11.6.0');
+      const { builder, ...ngNewTarget } =
+        angularJson().projects['my-app'].architect['test']!;
+      expect(builder).toBe('@angular/build:unit-test');
+
+      await ngAdd();
+
+      expect(angularJson().projects['my-app'].architect['test']).toEqual({
+        builder: '@blotch/angular-lynx-build:unit-test',
+        ...ngNewTarget,
+      });
+    });
+
+    // An app from an older `ng new` tests with Karma, maybe with its own
+    // tsconfig: the specs keep compiling with it.
+    it('keeps the options a Karma target shares with the Lynx builder, and gives its tsconfig the client types', async () => {
+      await ngNew('npm@11.6.0');
+      tree.create(
+        'tsconfig.test.json',
+        JSON.stringify({ compilerOptions: { types: ['jasmine'] } }),
+      );
+      setTestTarget({
+        builder: '@angular-devkit/build-angular:karma',
+        options: {
+          polyfills: ['zone.js', 'zone.js/testing'],
+          tsConfig: 'tsconfig.test.json',
+          karmaConfig: 'karma.conf.js',
+        },
+        configurations: { ci: { watch: false, browsers: 'ChromeHeadless' } },
+      });
+      const warnings: string[] = [];
+      const logging = runner.logger.subscribe((entry) => {
+        if (entry.level === 'warn') {
+          warnings.push(entry.message);
+        }
+      });
+
+      await ngAdd();
+      logging.unsubscribe();
+
+      expect(angularJson().projects['my-app'].architect['test']).toEqual({
+        builder: '@blotch/angular-lynx-build:unit-test',
+        options: { tsConfig: 'tsconfig.test.json' },
+        configurations: { ci: { watch: false } },
+      });
+      expect(types('tsconfig.test.json')).toEqual([
+        'jasmine',
+        '@blotch/angular-lynx-build/client',
+      ]);
+      expect(warnings).toContainEqual(
+        expect.stringMatching(
+          /^The test target's polyfills, karmaConfig, browsers \(options of @angular-devkit\/build-angular:karma\) don't apply/,
+        ),
+      );
+    });
+  });
+
   it('writes no spec for an app made without tests', async () => {
     await ngNew('npm@11.6.0', { skipTests: true });
 

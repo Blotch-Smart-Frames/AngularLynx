@@ -5,7 +5,7 @@ import {
 import { HostTree } from '@angular-devkit/schematics';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const runner = new SchematicTestRunner(
   '@blotch/angular-lynx',
@@ -334,6 +334,184 @@ describe('the add-testing schematic with a test file suffix', () => {
         "files, so `ng test` won't run the tests `ng generate component` " +
         'now writes. Add "**/*.spec.ts" to it.',
     ]);
+  });
+
+  describe('an existing test target', () => {
+    const setTestTarget = (test: Record<string, unknown>) => {
+      const angularJson = tree.readJson('angular.json') as {
+        projects: { app: { architect: Record<string, unknown> } };
+      };
+      angularJson.projects.app.architect['test'] = test;
+      tree.overwrite('angular.json', JSON.stringify(angularJson));
+    };
+
+    const testTarget = () =>
+      (
+        tree.readJson('angular.json') as {
+          projects: { app: { architect: { test: Record<string, unknown> } } };
+        }
+      ).projects.app.architect.test;
+
+    const warnings: string[] = [];
+    let logging: { unsubscribe: () => void } | undefined;
+
+    beforeEach(() => {
+      warnings.length = 0;
+      app();
+      logging = runner.logger.subscribe((entry) => {
+        if (entry.level === 'warn') {
+          warnings.push(entry.message);
+        }
+      });
+    });
+
+    afterEach(() => logging?.unsubscribe());
+
+    // An app from an older `ng new` tests with Karma. What the Lynx builder
+    // takes under the same meaning carries over, its coverage under the
+    // names Angular's own Karma-to-Vitest migration gives it.
+    it("keeps a Karma target's options the Lynx builder takes, and names the rest", async () => {
+      tree.create('tsconfig.test.json', JSON.stringify({ include: [] }));
+      setTestTarget({
+        builder: '@angular/build:karma',
+        options: {
+          main: 'src/test.ts',
+          polyfills: ['zone.js', 'zone.js/testing'],
+          tsConfig: 'tsconfig.test.json',
+          karmaConfig: 'karma.conf.js',
+          inlineStyleLanguage: 'scss',
+          assets: ['src/favicon.ico'],
+          styles: ['src/styles.scss'],
+          scripts: [],
+          include: ['src/**/*.test.ts'],
+          exclude: ['src/legacy/**'],
+          codeCoverage: true,
+          codeCoverageExclude: ['src/generated/**'],
+        },
+        configurations: {
+          ci: {
+            watch: false,
+            progress: false,
+            browsers: 'ChromeHeadless',
+            reporters: ['progress', 'kjhtml'],
+          },
+          debug: { sourceMap: true },
+        },
+        defaultConfiguration: 'ci',
+      });
+
+      await addTesting();
+
+      expect(testTarget()).toEqual({
+        builder: '@blotch/angular-lynx-build:unit-test',
+        options: {
+          tsConfig: 'tsconfig.test.json',
+          include: ['src/**/*.test.ts'],
+          exclude: ['src/legacy/**'],
+          coverage: true,
+          coverageExclude: ['src/generated/**'],
+        },
+        configurations: {
+          ci: { watch: false, progress: false },
+          // Kept empty, so `ng test -c debug` still finds it.
+          debug: {},
+        },
+        defaultConfiguration: 'ci',
+      });
+      expect(warnings).toEqual([
+        "The test target's main, polyfills, karmaConfig, " +
+          'inlineStyleLanguage, assets, styles, scripts, browsers, ' +
+          'reporters, sourceMap (options of @angular/build:karma) ' +
+          "don't apply to the AngularLynx unit-test builder, so they were " +
+          "left out. The tests build with the build target's polyfills, " +
+          "styles and assets, and run in Node with Vitest. Set what's " +
+          "still needed with the builder's own options (`ng test --help`).",
+      ]);
+    });
+
+    // The specs compile with the target's tsconfig, so that's where the
+    // setup's types and the test files go.
+    it("lists the tests and the setup's types in the target's own tsconfig", async () => {
+      tree.create('tsconfig.test.json', JSON.stringify({ include: [] }));
+      setTestTarget({
+        builder: '@angular/build:karma',
+        options: { tsConfig: 'tsconfig.test.json' },
+      });
+
+      await addTesting();
+
+      expect(
+        tree.readJson('tsconfig.test.json') as {
+          include?: string[];
+          compilerOptions?: { types?: string[] };
+        },
+      ).toEqual({
+        include: ['src/**/*.test.ts'],
+        compilerOptions: {
+          types: ['@blotch/angular-lynx-testing-library/setup'],
+        },
+      });
+    });
+
+    // The Lynx builder is Angular's unit-test builder, so every option
+    // carries over, as `ng add` keeps them.
+    it("keeps an Angular unit-test target's options and configurations", async () => {
+      tree.create('tsconfig.test.json', JSON.stringify({ include: [] }));
+      const options = {
+        tsConfig: 'tsconfig.test.json',
+        runnerConfig: true,
+        providersFile: 'src/test-providers.ts',
+        coverage: true,
+        coverageReporters: ['lcov'],
+      };
+      const configurations = { ci: { watch: false, reporters: ['dots'] } };
+      setTestTarget({
+        builder: '@angular/build:unit-test',
+        options,
+        configurations,
+        defaultConfiguration: 'ci',
+      });
+
+      await addTesting();
+
+      expect(testTarget()).toEqual({
+        builder: '@blotch/angular-lynx-build:unit-test',
+        options,
+        configurations,
+        defaultConfiguration: 'ci',
+      });
+      expect(warnings).toEqual([]);
+    });
+
+    it('leaves a Lynx test target as it is', async () => {
+      const target = {
+        builder: '@blotch/angular-lynx-build:unit-test',
+        options: { tsConfig: 'tsconfig.spec.json', coverage: true },
+        configurations: { ci: { watch: false } },
+      };
+      setTestTarget(target);
+
+      await addTesting();
+
+      expect(testTarget()).toEqual(target);
+      expect(warnings).toEqual([]);
+    });
+
+    // The include carried over from Karma now decides which tests run.
+    it("names a carried-over include that leaves out the suffix's tests", async () => {
+      setTestTarget({
+        builder: '@angular/build:karma',
+        options: { include: ['src/**/*.spec.ts'] },
+      });
+
+      await addTesting();
+
+      expect(warnings).toEqual([
+        'The test target\'s include (src/**/*.spec.ts) names no "*.test.ts" ' +
+          "files, so `ng test` won't run the tests `ng generate component` " +
+          'now writes. Add "**/*.test.ts" to it.',
+      ]);
+    });
   });
 
   it('adds no glob a tsconfig already has', async () => {

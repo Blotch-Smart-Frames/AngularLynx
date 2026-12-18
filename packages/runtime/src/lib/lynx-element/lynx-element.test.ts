@@ -8,7 +8,7 @@ import {
   ENGLISH_ACCESSIBILITY_WORDS,
   setAccessibilityWords,
 } from './aria-words';
-import { LynxElement, ɵforgetElements } from './lynx-element';
+import { LynxElement, ɵforgetElements, ɵtextFieldNameOf } from './lynx-element';
 import { setSafeAreaInsets } from './safe-area-insets';
 
 /** What a generated app's shell sends on an iPhone with a Dynamic Island. */
@@ -1010,6 +1010,145 @@ describe('LynxElement', () => {
 
       element.setAttribute('aria-busy', 'false');
       expect(native()).not.toHaveProperty('accessibility-value');
+    });
+
+    it('says a refused field is invalid while it is, and only then', () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('aria-invalid', 'true');
+      expect(native()['accessibility-value']).toBe('Invalid');
+
+      element.setAttribute('aria-invalid', 'false');
+      expect(native()).not.toHaveProperty('accessibility-value');
+
+      element.setAttribute('aria-invalid', 'true');
+      element.removeAttribute('aria-invalid');
+      expect(native()).not.toHaveProperty('accessibility-value');
+    });
+
+    it("says an iOS field's states after its label, keeping its text as its value", () => {
+      element = new LynxElement(fakeRef);
+      element.tagName = 'input';
+      element.setAttribute('aria-label', 'Email');
+      element.setAttribute('aria-invalid', 'true');
+      expect(native()['accessibility-label']).toBe('Email, Invalid');
+      expect(native()).not.toHaveProperty('accessibility-value');
+
+      element.setAttribute('aria-invalid', 'false');
+      expect(native()['accessibility-label']).toBe('Email');
+    });
+
+    it("says an iOS field's states after its placeholder when it has no label, and still shows the placeholder", () => {
+      element = new LynxElement(fakeRef);
+      element.tagName = 'textarea';
+      element.setAttribute('placeholder', 'Message');
+      expect(native()).toEqual({ placeholder: 'Message' });
+
+      element.setAttribute('aria-invalid', 'true');
+      expect(native()).toMatchObject({
+        placeholder: 'Message',
+        'accessibility-label': 'Message, Invalid',
+      });
+
+      element.setAttribute('placeholder', 'Note');
+      expect(native()['accessibility-label']).toBe('Note, Invalid');
+
+      element.removeAttribute('aria-invalid');
+      expect(native()).toEqual({ placeholder: 'Note' });
+    });
+
+    it("says an iOS field's states after the app's own accessibility-label set first, and gives it back after", () => {
+      element = new LynxElement(fakeRef);
+      element.tagName = 'input';
+      element.setAttribute('accessibility-label', 'Email');
+      expect(native()['accessibility-label']).toBe('Email');
+
+      element.setAttribute('aria-invalid', 'true');
+      expect(native()['accessibility-label']).toBe('Email, Invalid');
+      expect(native()).not.toHaveProperty('accessibility-value');
+
+      element.setAttribute('aria-invalid', 'false');
+      expect(native()['accessibility-label']).toBe('Email');
+    });
+
+    it("says an iOS field's states after the app's own accessibility-label set later, and follows it as it changes", () => {
+      element = new LynxElement(fakeRef);
+      element.tagName = 'input';
+      element.setAttribute('aria-invalid', 'true');
+      expect(native()['accessibility-label']).toBe('Invalid');
+
+      element.setAttribute('accessibility-label', 'Email');
+      expect(native()['accessibility-label']).toBe('Email, Invalid');
+
+      element.setAttribute('accessibility-label', 'Email address');
+      expect(native()['accessibility-label']).toBe('Email address, Invalid');
+    });
+
+    it("says an iOS field's states alone once the app takes its own accessibility-label away", () => {
+      element = new LynxElement(fakeRef);
+      element.tagName = 'input';
+      element.setAttribute('accessibility-label', 'Email');
+      element.setAttribute('aria-invalid', 'true');
+
+      element.removeAttribute('accessibility-label');
+      expect(native()['accessibility-label']).toBe('Invalid');
+
+      element.removeAttribute('aria-invalid');
+      expect(native()).not.toHaveProperty('accessibility-label');
+    });
+
+    it("keeps the app's own accessibility-label of an Android field as it is", () => {
+      vi.stubGlobal('SystemInfo', { platform: 'Android' });
+      element = new LynxElement(fakeRef);
+      element.tagName = 'input';
+      element.setAttribute('accessibility-label', 'Email');
+      element.setAttribute('aria-invalid', 'true');
+      expect(native()).toMatchObject({
+        'accessibility-label': 'Email',
+        'accessibility-value': 'Invalid',
+      });
+    });
+
+    it("gives the testing library an iOS field's name without its states", () => {
+      // An element no wrapper stands for has no name to give.
+      ɵforgetElements();
+      expect(ɵtextFieldNameOf({})).toBeUndefined();
+
+      element = new LynxElement(fakeRef);
+      element.tagName = 'input';
+      expect(ɵtextFieldNameOf(fakeRef)).toBeUndefined();
+
+      element.setAttribute('aria-label', 'Email');
+      expect(ɵtextFieldNameOf(fakeRef)).toBeUndefined();
+
+      element.setAttribute('aria-invalid', 'true');
+      expect(ɵtextFieldNameOf(fakeRef)).toBe('Email');
+
+      element.setAttribute('aria-invalid', 'false');
+      expect(ɵtextFieldNameOf(fakeRef)).toBeUndefined();
+    });
+
+    it("keeps a view's placeholder attribute out of its label", () => {
+      element = new LynxElement(fakeRef);
+      element.tagName = 'view';
+      element.setAttribute('placeholder', 'Not a field');
+      element.setAttribute('aria-invalid', 'true');
+      expect(native()).toEqual({
+        placeholder: 'Not a field',
+        'aria-invalid': 'true',
+        'accessibility-value': 'Invalid',
+      });
+    });
+
+    it("says an Android field's states as its value, which TalkBack reads beside its text", () => {
+      vi.stubGlobal('SystemInfo', { platform: 'Android' });
+      element = new LynxElement(fakeRef);
+      element.tagName = 'input';
+      element.setAttribute('aria-label', 'Email');
+      element.setAttribute('aria-invalid', 'true');
+      expect(native()).toMatchObject({
+        'accessibility-label': 'Email',
+        'accessibility-value': 'Invalid',
+      });
     });
 
     it("keeps the app's own accessibility-value over a state's", () => {

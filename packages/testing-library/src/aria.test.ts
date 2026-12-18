@@ -185,3 +185,71 @@ describe('ARIA states', () => {
     expect(tab.getAttribute('accessibility-traits')).toBe('button');
   });
 });
+
+/** Whether FieldStatesTemplate's fields are refused or open. */
+const fields = { refused: signal(true), open: signal(false) };
+
+@Component({
+  selector: 'test-field-states',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <input aria-label="Email" [attr.aria-invalid]="refused() ? 'true' : null" />
+    <input
+      accessibility-label="Password"
+      [attr.aria-invalid]="refused() ? 'true' : null"
+    />
+    <input role="combobox" aria-label="Country" [aria-expanded]="open()" />
+    <input
+      placeholder="Search"
+      [attr.aria-invalid]="refused() ? 'true' : null"
+    />
+    <input id="unnamed" [attr.aria-invalid]="refused() ? 'true' : null" />
+  `,
+})
+class FieldStatesTemplate {
+  readonly refused = fields.refused;
+  readonly open = fields.open;
+}
+
+describe("a text field's states", () => {
+  beforeEach(() => {
+    fields.refused.set(true);
+    fields.open.set(false);
+  });
+
+  it('are said after its label, which VoiceOver reads before the text', async () => {
+    const { getByAccessibilityLabel } = await render(FieldStatesTemplate);
+
+    expect(getByAccessibilityLabel('Email, Invalid')).toBeTruthy();
+    expect(getByAccessibilityLabel('Password, Invalid')).toBeTruthy();
+    expect(getByAccessibilityLabel('Country, Collapsed')).toBeTruthy();
+  });
+
+  it('leave its name to role queries, as on the web', async () => {
+    const { getAllByRole, getByRole, queryByRole } =
+      await render(FieldStatesTemplate);
+
+    expect(
+      getByRole('textbox', { name: 'Email' }).getAttribute('aria-invalid'),
+    ).toBe('true');
+    expect(
+      getByRole('textbox', { name: 'Password' }).getAttribute('aria-invalid'),
+    ).toBe('true');
+    expect(getByRole('combobox', { name: 'Country' })).toBeTruthy();
+    expect(queryByRole('textbox', { name: 'Email, Invalid' })).toBeNull();
+    expect(getByRole('textbox', { name: 'Search' })).toBeTruthy();
+    // A field with neither a label nor a placeholder has only its states.
+    expect(
+      getAllByRole('textbox', { name: '' }).map((field) => field.id),
+    ).toContain('unnamed');
+
+    fields.refused.set(false);
+    fields.open.set(true);
+    await waitForUpdate();
+
+    expect(
+      getByRole('textbox', { name: 'Email' }).hasAttribute('aria-invalid'),
+    ).toBe(false);
+    expect(getByRole('combobox', { name: 'Country' })).toBeTruthy();
+  });
+});

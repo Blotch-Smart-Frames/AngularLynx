@@ -51,6 +51,16 @@ Then describe it in the build target's `nativePlugins`. Each entry names the plu
 - The builder's schema gives your editor completion and checks for it.
 - A build configuration (`ng build --configuration`) can override it, as it does any other option.
 
+### Checked by every build
+
+`ng build` checks the entries even without `--platform`: each `path` is a folder, and each entry has only keys it takes. A broken entry fails a web-only build with the message a device build gives:
+
+```text
+nativePlugins entry "native/missing" is not a folder. path is the plugin's folder, relative to the project root, e.g. "native/greeter".
+```
+
+So a CI step that runs `ng build` catches a deleted plugin or a mistyped path before the next device build. It costs a few file checks, and nothing for an app without plugins.
+
 ### The keys
 
 | Key            | What it is                                                                                        |

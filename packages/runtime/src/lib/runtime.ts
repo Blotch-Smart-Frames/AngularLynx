@@ -4,7 +4,6 @@ import {
   type Type,
   ɵinternalCreateApplication,
 } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
 import {
   markFirstRenderComplete,
   markRenderingPage,
@@ -128,8 +127,8 @@ const bootstrapOnMainThread = async (
   }
 
   // Wait for Lynx's renderPage callback. After the first boot, pageReady has
-  // already fired, and replays it.
-  await firstValueFrom(pageReady);
+  // already resolved.
+  await pageReady;
   // Inside renderPage() from here until markFirstRenderComplete() below (see
   // isRenderingPage).
   markRenderingPage();

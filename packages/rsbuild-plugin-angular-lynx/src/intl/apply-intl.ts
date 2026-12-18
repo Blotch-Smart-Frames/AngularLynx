@@ -14,7 +14,15 @@ import {
   UNICODE_PROPERTY_REGEX_SWC_OPTIONS,
 } from '../unicode-property-regex.js';
 import { collationData } from './collation-data.js';
-import { appLocales, findDataLocale } from './locales.js';
+import {
+  appLocales,
+  claimsSupport,
+  findDataLocale,
+  loadLocaleMatcher,
+  loadSupportedLocales,
+  usesData,
+} from './locales.js';
+import { type LocaleDataAliases, pickLocale } from './runtime.js';
 
 export type IntlModuleOptions = {
   /** The APIs the app asked for, in the `intl` option. */
@@ -41,6 +49,22 @@ export type IntlModule = {
   readonly dataFiles: ReadonlyMap<IntlApi, ReadonlyMap<string, string>>;
   /** The app's locales FormatJS has no data for, by API. */
   readonly missingLocales: ReadonlyMap<IntlApi, readonly string[]>;
+  /**
+   * For those of them that have data under a shorter form of their tag,
+   * which FormatJS doesn't use for them, that form: `en` for `en-XA`.
+   */
+  readonly unusedDataLocales: ReadonlyMap<string, string>;
+  /**
+   * The locale each API formats in when it has no data for the one asked
+   * for, nor for the phone's language, named by the app's locale whose data
+   * it is. For NumberFormat, DateTimeFormat and PluralRules, whose default
+   * the setup picks, the source locale's shortest form with data, as
+   * runtime.ts's `pickLocale` finds it; otherwise, and for the others, the
+   * first locale whose data loaded. That's the data loaded for none of the
+   * app's locales (`en` for an app whose only locale is `en-XA`) when it has
+   * no other. None when it has no data at all.
+   */
+  readonly fallbackLocales: ReadonlyMap<IntlApi, string>;
 };
 
 /**
@@ -121,7 +145,17 @@ export const renderIntlModule = ({
   ];
   const dataFiles = new Map<IntlApi, Map<string, string>>();
   const missingLocales = new Map<IntlApi, string[]>();
-  for (const { api, package: name, ownData } of packages) {
+  const unusedDataLocales = new Map<string, string>();
+  const localeDataAliases: Partial<Record<IntlApi, Record<string, string>>> =
+    {};
+  const fallbackLocales = new Map<IntlApi, string>();
+  for (const {
+    api,
+    package: name,
+    ownData,
+    perLanguage,
+    settableDefault,
+  } of packages) {
     const dir = dirs.get(name)!;
     imports.push(path.join(dir, 'polyfill.js'));
     // Its data is in the polyfill, every locale's: there's none to pick.
@@ -130,26 +164,99 @@ export const renderIntlModule = ({
     // The source locale's data loads first: FormatJS falls back to the
     // first locale it has data for.
     const loaded = new Set<string>();
+    const hasData = (candidate: string): boolean =>
+      fs.existsSync(path.join(dir, 'locale-data', `${candidate}.js`));
+    // Data the polyfill's own matcher won't use for a tag is as good as
+    // none: on a device, the tag resolves to the phone's language instead.
+    const match = loadLocaleMatcher(dir);
+    const supported = loadSupportedLocales(dir);
+    // The first data FormatJS doesn't use for the tag it was found for.
+    let firstUnused: string | undefined;
+    // Each locale FormatJS will have data under, in the order it registers
+    // them, with the app's locale whose data it is: a data file's own, its
+    // shorter forms unless they have data of their own (FormatJS registers
+    // `ar-EG`'s as `ar`'s too), and the tags the setup registers data under.
+    const registered = new Map<string, string>();
+    const register = (dataLocale: string, tag: string): void => {
+      registered.set(dataLocale, tag);
+      const parts = dataLocale.split('-');
+      for (let end = parts.length - 1; end > 0; end--) {
+        const shorter = parts.slice(0, end).join('-');
+        if (!registered.has(shorter)) registered.set(shorter, tag);
+      }
+    };
     for (const tag of tags) {
-      const dataLocale = findDataLocale(tag, (candidate) =>
-        fs.existsSync(path.join(dir, 'locale-data', `${candidate}.js`)),
+      let dataLocale = findDataLocale(
+        tag,
+        (candidate) => hasData(candidate) && usesData(match, tag, candidate),
       );
       if (dataLocale === undefined) {
-        missingLocales.set(api, [...(missingLocales.get(api) ?? []), tag]);
-        continue;
+        const unused = findDataLocale(tag, hasData);
+        // TEMPORARY, until formatjs/formatjs#8512 is fixed: FormatJS's
+        // matcher won't use a language's data for a tag in another script
+        // or a distant region, `zh`'s for `zh-TW`, though its
+        // supportedLocalesOf says it serves it. For data that goes by
+        // language alone, as plural rules do, that's wrong, so the setup
+        // registers it under the tag too (runtime.ts). Text in a language's
+        // other script, as DateTimeFormat's for `az-IR`, isn't the same, and
+        // a pseudo-locale has none, so those stay missing.
+        if (
+          perLanguage &&
+          unused !== undefined &&
+          claimsSupport(supported, tag, unused)
+        ) {
+          dataLocale = unused;
+          localeDataAliases[api] = {
+            ...localeDataAliases[api],
+            [tag]: unused,
+          };
+          registered.set(tag, tag);
+        } else {
+          missingLocales.set(api, [...(missingLocales.get(api) ?? []), tag]);
+          if (unused !== undefined) unusedDataLocales.set(tag, unused);
+          firstUnused ??= unused;
+          continue;
+        }
       }
       const file = path.join(dir, 'locale-data', `${dataLocale}.js`);
       files.set(tag, file);
       if (!loaded.has(file)) {
         loaded.add(file);
         imports.push(file);
+        register(dataLocale, tag);
       }
     }
     dataFiles.set(api, files);
+    // FormatJS falls back to the first data it loaded, and without any,
+    // every call throws ("Missing locale data"). So when none of the app's
+    // locales has data it uses, the data of the first one's language loads
+    // anyway, as the fallback: `en`'s for an app whose only locale is `en-XA`.
+    if (files.size === 0 && firstUnused !== undefined) {
+      imports.push(path.join(dir, 'locale-data', `${firstUnused}.js`));
+      register(firstUnused, firstUnused);
+    }
+    if (registered.size > 0) {
+      const [first] = registered.values();
+      fallbackLocales.set(
+        api,
+        settableDefault
+          ? registered.get(
+              pickLocale(
+                registered.keys(),
+                [tags[0]],
+                (tag) => Intl.getCanonicalLocales(tag)[0]!,
+              ),
+            )!
+          : first!,
+      );
+    }
   }
 
   const setup: Record<string, unknown> = { sourceLocale: tags[0] };
   if (apis.includes('Collator')) setup['collation'] = collationData(tags);
+  if (Object.keys(localeDataAliases).length > 0) {
+    setup['localeDataAliases'] = localeDataAliases satisfies LocaleDataAliases;
+  }
   const lines = [
     '// Generated by @blotch/rsbuild-plugin-angular-lynx for the `intl` build',
     "// option: FormatJS's polyfills and the app's locales' data, then the",
@@ -164,8 +271,54 @@ export const renderIntlModule = ({
     canonicalLocalesSource,
     dataFiles,
     missingLocales,
+    unusedDataLocales,
+    fallbackLocales,
   };
 };
+
+/**
+ * `a`, `a and b`, `a, b and c`.
+ */
+const listOf = (items: readonly string[]): string =>
+  items.length < 2
+    ? items.join('')
+    : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]!}`;
+
+/**
+ * A warning for each of the app's locales FormatJS has no data for, with the
+ * APIs that lack it. Such a locale doesn't fail: FormatJS formats it in its
+ * default locale, the phone's language when the app has data for that (see
+ * runtime.ts), so it formats differently on each phone, and otherwise in the
+ * API's fallback (see {@link IntlModule}'s `fallbackLocales`). APIs whose
+ * fallbacks differ get a warning each. An API with no data at all throws.
+ *
+ * @param tags - The app's locales, as {@link appLocales} gives them.
+ */
+export const missingLocaleWarnings = (
+  { missingLocales, unusedDataLocales, fallbackLocales }: IntlModule,
+  tags: readonly string[],
+): string[] =>
+  tags.flatMap((tag) => {
+    const byFallback = new Map<string | undefined, IntlApi[]>();
+    for (const [api, missing] of missingLocales) {
+      if (!missing.includes(tag)) continue;
+      const fallback = fallbackLocales.get(api);
+      byFallback.set(fallback, [...(byFallback.get(fallback) ?? []), api]);
+    }
+    const unused = unusedDataLocales.get(tag);
+    const fix =
+      tag === tags[0]
+        ? `Set angular.json's i18n.sourceLocale to one it has data for${unused === undefined ? '' : `, such as ${unused}`}.`
+        : `Leave ${tag} out of angular.json's i18n.locales${unused === undefined ? '' : `, or list ${unused} in its place`}.`;
+    return [...byFallback].map(([fallback, apis]) => {
+      const names = listOf(apis.map((api) => `Intl.${api}`));
+      const it = apis.length === 1 ? 'it' : 'they';
+      const missing = `FormatJS has no data for ${tag}${unused === undefined ? '' : ` (it doesn't use ${unused}'s for it)`}`;
+      return fallback === undefined
+        ? `${names}: ${missing}, nor for any of the app's locales, so ${it} can't format at all on the phone. ${fix}`
+        : `${names}: ${missing}, so ${it} ${apis.length === 1 ? 'formats' : 'format'} ${tag} in the phone's language, which differs from phone to phone, or in ${fallback} when the app has no data for that. ${fix}`;
+    });
+  });
 
 /**
  * The runtime half, which the plugin's own build emits next to its index
@@ -209,10 +362,9 @@ export const applyIntl = (
   const rootPath = api.context.rootPath;
   const runtimePath = options.runtimePath ?? RUNTIME_PATH;
   const module = renderIntlModule({ ...options, rootPath, runtimePath });
-  for (const [intlApi, tags] of module.missingLocales) {
-    api.logger.warn(
-      `Intl.${intlApi}: FormatJS has no data for ${tags.join(', ')}, so it formats ${tags.length === 1 ? 'it' : 'them'} in the source locale.`,
-    );
+  const tags = appLocales(options.sourceLocale, options.locales);
+  for (const warning of missingLocaleWarnings(module, tags)) {
+    api.logger.warn(warning);
   }
   const dir = path.join(
     rootPath,

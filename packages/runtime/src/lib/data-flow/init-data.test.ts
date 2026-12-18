@@ -42,7 +42,7 @@ describe('LynxInitData', () => {
     it('takes each update published by the engine callbacks', () => {
       const { service } = create();
 
-      initDataUpdates.next({ userId: 'xyz', role: 'admin' });
+      initDataUpdates.emit({ userId: 'xyz', role: 'admin' });
 
       expect(service.initData()).toEqual({ userId: 'xyz', role: 'admin' });
     });
@@ -52,7 +52,7 @@ describe('LynxInitData', () => {
       const { service, injector } = create();
 
       (injector as unknown as { destroy(): void }).destroy();
-      initDataUpdates.next({ userId: 'xyz' });
+      initDataUpdates.emit({ userId: 'xyz' });
 
       expect(service.initData()).toEqual({ userId: 'abc' });
     });

@@ -69,7 +69,16 @@ describe('renderIntlModule', () => {
     expect(module.source).toContain(
       'import { setUpIntl } from "/plugin/dist/intl-runtime.js";',
     );
-    expect(setupOf(module.source)).toEqual({ sourceLocale: 'fr' });
+    // FormatJS's matcher won't use zh's plural rules for zh-TW, though they
+    // are the only ones it has, so the setup registers them under zh-TW too
+    // (formatjs/formatjs#8512). NumberFormat and DateTimeFormat have zh-Hant.
+    expect(setupOf(module.source)).toEqual({
+      sourceLocale: 'fr',
+      localeDataAliases: { PluralRules: { 'zh-TW': 'zh' } },
+    });
+    expect(module.dataFiles.get('PluralRules')?.get('zh-TW')).toBe(
+      path.join(formatJs, 'intl-pluralrules/locale-data/zh.js'),
+    );
     // Intl.getCanonicalLocales from the index intl-locale imports, not
     // the polyfill's own bundle with a second copy of its data.
     expect(module.canonicalLocalesSource).toContain(
@@ -105,6 +114,8 @@ describe('renderIntlModule', () => {
       'intl-pluralrules/polyfill.js',
       'intl-pluralrules/locale-data/en.js',
     ]);
+    // FormatJS uses en's data for both, so there's nothing to register.
+    expect(setupOf(module.source)).toEqual({ sourceLocale: 'en-US' });
   });
 
   it('adds the collation tables for the Collator, which has no package', () => {
@@ -151,6 +162,132 @@ describe('renderIntlModule', () => {
       runtimePath: '/runtime.js',
     });
     expect(module.missingLocales.get('ListFormat')).toEqual(['tlh']);
+  });
+
+  it("counts as missing the data FormatJS's matcher won't use for a locale, as en's for the pseudo-locale en-XA", () => {
+    const module = renderIntlModule({
+      apis: ['NumberFormat'],
+      sourceLocale: 'en-US',
+      locales: ['en-GB', 'en-XA', 'az-IR'],
+      rootPath,
+      runtimePath: '/runtime.js',
+    });
+    // On a device, `new Intl.NumberFormat('en-XA')` resolves to the phone's
+    // language, not en: FormatJS's best-fit matcher, as ICU's, matches a
+    // pseudo-locale only to its own data, and az-IR (Arabic script) not to
+    // az's (Latin). Plural rules go by language alone, so az's serve az-IR,
+    // registered under its tag (formatjs/formatjs#8512); a pseudo-locale
+    // stays without, as FormatJS's supportedLocalesOf says too.
+    expect(module.missingLocales.get('PluralRules')).toEqual(['en-XA']);
+    expect(setupOf(module.source).localeDataAliases).toEqual({
+      PluralRules: { 'az-IR': 'az' },
+    });
+    expect(module.missingLocales.get('NumberFormat')).toEqual([
+      'en-XA',
+      'az-IR',
+    ]);
+    expect(module.unusedDataLocales).toEqual(
+      new Map([
+        ['en-XA', 'en'],
+        ['az-IR', 'az'],
+      ]),
+    );
+    expect(module.dataFiles.get('NumberFormat')?.has('en-XA')).toBe(false);
+    expect(module.dataFiles.get('NumberFormat')?.get('en-GB')).toBe(
+      path.join(formatJs, 'intl-numberformat/locale-data/en-GB.js'),
+    );
+    expect(imports(module.source)).not.toContain(
+      'intl-numberformat/locale-data/az.js',
+    );
+    expect(imports(module.source)).toContain(
+      'intl-pluralrules/locale-data/az.js',
+    );
+  });
+
+  it("loads the data a locale's language has when no locale has any the API uses, as FormatJS has no fallback without data", () => {
+    const module = renderIntlModule({
+      apis: ['NumberFormat'],
+      sourceLocale: 'en-XA',
+      locales: [],
+      rootPath,
+      runtimePath: '/runtime.js',
+    });
+    // Without any, every call throws "Missing locale data". With en's, en-XA
+    // formats in the phone's language, or in en.
+    expect(imports(module.source)).toEqual([
+      './canonical-locales.js',
+      'intl-locale/polyfill.js',
+      'intl-pluralrules/polyfill.js',
+      'intl-pluralrules/locale-data/en.js',
+      'intl-numberformat/polyfill.js',
+      'intl-numberformat/locale-data/en.js',
+    ]);
+    expect(module.missingLocales.get('NumberFormat')).toEqual(['en-XA']);
+    expect(module.fallbackLocales).toEqual(
+      new Map([
+        ['PluralRules', 'en'],
+        ['NumberFormat', 'en'],
+      ]),
+    );
+  });
+
+  it("falls back, for each API, to the first of the app's locales it has data for", () => {
+    const module = renderIntlModule({
+      apis: ['NumberFormat'],
+      sourceLocale: 'az-IR',
+      locales: ['zh-TW', 'en-XA'],
+      rootPath,
+      runtimePath: '/runtime.js',
+    });
+    // PluralRules uses az's rules for az-IR; NumberFormat has none for it.
+    expect(module.fallbackLocales).toEqual(
+      new Map([
+        ['PluralRules', 'az-IR'],
+        ['NumberFormat', 'zh-TW'],
+      ]),
+    );
+    // en's isn't loaded: the app's other locales give the fallback.
+    expect(imports(module.source)).not.toContain(
+      'intl-numberformat/locale-data/en.js',
+    );
+  });
+
+  it("falls back, for the APIs whose default the setup picks, to the source locale's language when the app has its data", () => {
+    const module = renderIntlModule({
+      apis: ['NumberFormat', 'ListFormat'],
+      sourceLocale: 'en-XA',
+      locales: ['fr', 'en'],
+      rootPath,
+      runtimePath: '/runtime.js',
+    });
+    // The setup makes NumberFormat's and PluralRules' default the phone's
+    // language or else the source locale's shortest form with data
+    // (runtime.ts's pickLocale): en. ListFormat keeps the first it loaded.
+    expect(module.fallbackLocales).toEqual(
+      new Map([
+        ['PluralRules', 'en'],
+        ['NumberFormat', 'en'],
+        ['ListFormat', 'fr'],
+      ]),
+    );
+  });
+
+  it('counts the shorter forms FormatJS registers data under, naming the locale whose data it is', () => {
+    const module = renderIntlModule({
+      apis: ['NumberFormat'],
+      sourceLocale: 'ar-XB',
+      locales: ['fr', 'ar-EG'],
+      rootPath,
+      runtimePath: '/runtime.js',
+    });
+    // ar-EG's NumberFormat data is registered as ar too, which ar-XB's
+    // shortest form finds; plural rules have ar's own.
+    expect(module.fallbackLocales).toEqual(
+      new Map([
+        ['PluralRules', 'ar-EG'],
+        ['NumberFormat', 'ar-EG'],
+      ]),
+    );
   });
 
   it('says which packages to install when they are missing', () => {
@@ -354,23 +491,84 @@ describe('applyIntl', () => {
     expect(api.modifyBundlerChain).not.toHaveBeenCalled();
   });
 
-  it('warns about locales without data', () => {
-    const warnings = (locales: string[]) => {
-      const { api } = createApi();
+  describe('warns about each locale FormatJS has no data for', () => {
+    const warnings = (
+      apis: Parameters<typeof applyIntl>[1]['apis'],
+      sourceLocale: string,
+      locales: string[],
+    ) => {
+      const { api, run, chain } = createApi();
       applyIntl(api as never, {
-        apis: ['ListFormat'],
-        sourceLocale: 'en',
+        apis,
+        sourceLocale,
         locales,
         polyfillsEntry: '/polyfills',
+        runtimePath: '/repo/intl-runtime.js',
       });
+      // The build's hooks, which run once per environment, add none.
+      run('lynx', ['/polyfills']);
+      run('web', ['/polyfills']);
+      chain('lynx');
       return api.logger.warn.mock.calls.map(([message]) => message);
     };
-    expect(warnings(['tlh'])).toEqual([
-      'Intl.ListFormat: FormatJS has no data for tlh, so it formats it in the source locale.',
-    ]);
-    expect(warnings(['tlh', 'ain'])).toEqual([
-      'Intl.ListFormat: FormatJS has no data for tlh, ain, so it formats them in the source locale.',
-    ]);
-    expect(warnings(['fr'])).toEqual([]);
+
+    it('once per locale, naming every API without its data, what it falls back to and the fix', () => {
+      expect(
+        warnings(['DateTimeFormat', 'RelativeTimeFormat'], 'en-US', [
+          'en-GB',
+          'en-XA',
+        ]),
+      ).toEqual([
+        "Intl.PluralRules, Intl.NumberFormat, Intl.DateTimeFormat and Intl.RelativeTimeFormat: FormatJS has no data for en-XA (it doesn't use en's for it), so they format en-XA in the phone's language, which differs from phone to phone, or in en-US when the app has no data for that. Leave en-XA out of angular.json's i18n.locales, or list en in its place.",
+      ]);
+    });
+
+    it('names one API alone, and a locale without a parent to list', () => {
+      expect(warnings(['ListFormat'], 'en', ['tlh', 'ain'])).toEqual([
+        "Intl.ListFormat: FormatJS has no data for tlh, so it formats tlh in the phone's language, which differs from phone to phone, or in en when the app has no data for that. Leave tlh out of angular.json's i18n.locales.",
+        "Intl.ListFormat: FormatJS has no data for ain, so it formats ain in the phone's language, which differs from phone to phone, or in en when the app has no data for that. Leave ain out of angular.json's i18n.locales.",
+      ]);
+    });
+
+    it('asks for another source locale when the source locale has none', () => {
+      expect(warnings(['ListFormat'], 'en-XA', ['fr'])).toEqual([
+        "Intl.ListFormat: FormatJS has no data for en-XA (it doesn't use en's for it), so it formats en-XA in the phone's language, which differs from phone to phone, or in fr when the app has no data for that. Set angular.json's i18n.sourceLocale to one it has data for, such as en.",
+      ]);
+    });
+
+    it("says an API can't format at all when it has no data for any locale", () => {
+      expect(warnings(['ListFormat'], 'tlh', [])).toEqual([
+        "Intl.ListFormat: FormatJS has no data for tlh, nor for any of the app's locales, so it can't format at all on the phone. Set angular.json's i18n.sourceLocale to one it has data for.",
+      ]);
+    });
+
+    it("names the fallback of an API without data for any locale's own tag: the data of its language", () => {
+      expect(warnings(['NumberFormat'], 'en-XA', [])).toEqual([
+        "Intl.PluralRules and Intl.NumberFormat: FormatJS has no data for en-XA (it doesn't use en's for it), so they format en-XA in the phone's language, which differs from phone to phone, or in en when the app has no data for that. Set angular.json's i18n.sourceLocale to one it has data for, such as en.",
+      ]);
+    });
+
+    it('names the source locale’s language as the fallback of the APIs whose default the setup picks', () => {
+      expect(
+        warnings(['NumberFormat', 'ListFormat'], 'en-XA', ['fr', 'en']),
+      ).toEqual([
+        "Intl.PluralRules and Intl.NumberFormat: FormatJS has no data for en-XA (it doesn't use en's for it), so they format en-XA in the phone's language, which differs from phone to phone, or in en when the app has no data for that. Set angular.json's i18n.sourceLocale to one it has data for, such as en.",
+        "Intl.ListFormat: FormatJS has no data for en-XA (it doesn't use en's for it), so it formats en-XA in the phone's language, which differs from phone to phone, or in fr when the app has no data for that. Set angular.json's i18n.sourceLocale to one it has data for, such as en.",
+      ]);
+    });
+
+    it('groups APIs only when they fall back to the same locale', () => {
+      expect(warnings(['NumberFormat'], 'az-IR', ['zh-TW', 'en-XA'])).toEqual([
+        "Intl.NumberFormat: FormatJS has no data for az-IR (it doesn't use az's for it), so it formats az-IR in the phone's language, which differs from phone to phone, or in zh-TW when the app has no data for that. Set angular.json's i18n.sourceLocale to one it has data for, such as az.",
+        "Intl.PluralRules: FormatJS has no data for en-XA (it doesn't use en's for it), so it formats en-XA in the phone's language, which differs from phone to phone, or in az-IR when the app has no data for that. Leave en-XA out of angular.json's i18n.locales, or list en in its place.",
+        "Intl.NumberFormat: FormatJS has no data for en-XA (it doesn't use en's for it), so it formats en-XA in the phone's language, which differs from phone to phone, or in zh-TW when the app has no data for that. Leave en-XA out of angular.json's i18n.locales, or list en in its place.",
+      ]);
+    });
+
+    it('not for locales with data, their own or a parent’s', () => {
+      expect(
+        warnings(['DateTimeFormat'], 'en-US', ['en-GB', 'fr', 'zh-TW']),
+      ).toEqual([]);
+    });
   });
 });

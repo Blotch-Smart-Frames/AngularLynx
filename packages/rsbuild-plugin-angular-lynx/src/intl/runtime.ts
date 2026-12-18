@@ -1,3 +1,4 @@
+import type { IntlApi } from './apis.js';
 import type { CollationData } from './collation-format.js';
 import { createCollator, createLocaleCompare } from './collator.js';
 
@@ -315,11 +316,55 @@ const useDeviceTimeZoneByDefault = (
   useDeviceZone();
 };
 
+/** Locale data to register under other tags: by API, tag to data locale. */
+export type LocaleDataAliases = Readonly<
+  Partial<Record<IntlApi, Readonly<Record<string, string>>>>
+>;
+
+/** A FormatJS constructor, with the locale data it has and takes. */
+type FormatJsDataConstructor = {
+  localeData?: Record<string, unknown>;
+  __addLocaleData?: (...data: { locale: string; data: unknown }[]) => void;
+};
+
+/**
+ * TEMPORARY, until formatjs/formatjs#8512 is fixed: registers data FormatJS
+ * already loaded under the tags the app lists, `zh`'s plural rules as
+ * `zh-TW`'s, through the `__addLocaleData` its data files call. FormatJS's
+ * best-fit matcher won't use a language's data for a tag in another script
+ * (`zh-TW` is Traditional Chinese, `zh` Simplified) even when it's the only
+ * data it has, so `new Intl.PluralRules('zh-TW')` resolves to the host's
+ * default; its `supportedLocalesOf`, and a browser, use `zh`'s. The build
+ * names only data that applies whatever the script (apply-intl.ts), and
+ * stops naming any once FormatJS's matcher uses it. Take this out when
+ * FormatJS ships the fix.
+ */
+const registerLocaleDataAliases = (
+  intl: Record<string, unknown>,
+  aliases: LocaleDataAliases,
+): void => {
+  for (const [api, tags] of Object.entries(aliases)) {
+    const constructor = intl[api] as FormatJsDataConstructor | undefined;
+    // An engine's own Intl, where the polyfills install nothing, resolves
+    // these tags itself.
+    if (typeof constructor?.__addLocaleData !== 'function') continue;
+    for (const [locale, dataLocale] of Object.entries(tags)) {
+      const data = constructor.localeData?.[dataLocale];
+      if (data !== undefined) constructor.__addLocaleData({ locale, data });
+    }
+  }
+};
+
 export type IntlSetupOptions = {
   /** angular.json's `i18n.sourceLocale`. */
   readonly sourceLocale: string;
   /** The collation tables, when the app asked for `Collator`. */
   readonly collation?: CollationData;
+  /**
+   * Data to register under the tags the app lists, which FormatJS won't use
+   * for them (see {@link registerLocaleDataAliases}). Temporary.
+   */
+  readonly localeDataAliases?: LocaleDataAliases;
 };
 
 /**
@@ -329,7 +374,7 @@ export type IntlSetupOptions = {
  *   `String.prototype`, unless a test passes its own.
  */
 export const setUpIntl = (
-  { sourceLocale, collation }: IntlSetupOptions,
+  { sourceLocale, collation, localeDataAliases }: IntlSetupOptions,
   {
     intl = (globalThis as unknown as { Intl: Record<string, unknown> }).Intl,
     strings = String.prototype,
@@ -339,6 +384,8 @@ export const setUpIntl = (
     locales: unknown,
   ) => string[];
   const canonicalize = (tag: string): string => getCanonicalLocales(tag)[0]!;
+  // First, so the default locale can be one of them.
+  if (localeDataAliases) registerLocaleDataAliases(intl, localeDataAliases);
   useAppLocaleByDefault(intl, sourceLocale, canonicalize);
   // Only FormatJS's: an engine with its own `Intl`, where the polyfills
   // install nothing, already does all this. iOS once ran the background

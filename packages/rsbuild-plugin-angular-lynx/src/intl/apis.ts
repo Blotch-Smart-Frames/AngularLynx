@@ -38,6 +38,13 @@ type ApiInfo = {
    * exceptions, about 140 kB minified in all.
    */
   readonly ownData?: boolean;
+  /**
+   * Whether FormatJS lets its default locale be set (`__defaultLocale`), as
+   * the setup does (runtime.ts), to the phone's language or else the source
+   * locale's shortest form with data. The others default to the first
+   * locale whose data loaded.
+   */
+  readonly settableDefault?: boolean;
 };
 
 const API_INFO: Readonly<Record<IntlApi, ApiInfo>> = {
@@ -45,17 +52,20 @@ const API_INFO: Readonly<Record<IntlApi, ApiInfo>> = {
   DateTimeFormat: {
     package: '@formatjs/intl-datetimeformat',
     needs: ['NumberFormat'],
+    settableDefault: true,
   },
   DisplayNames: { package: '@formatjs/intl-displaynames', needs: [] },
   ListFormat: { package: '@formatjs/intl-listformat', needs: [] },
   NumberFormat: {
     package: '@formatjs/intl-numberformat',
     needs: ['PluralRules'],
+    settableDefault: true,
   },
   PluralRules: {
     package: '@formatjs/intl-pluralrules',
     needs: [],
     perLanguage: true,
+    settableDefault: true,
   },
   RelativeTimeFormat: {
     package: '@formatjs/intl-relativetimeformat',
@@ -99,6 +109,8 @@ export type IntlApiPackage = {
   readonly perLanguage: boolean;
   /** Whether it has no `locale-data` folder (see ApiInfo's `ownData`). */
   readonly ownData: boolean;
+  /** Whether the setup picks its default (see ApiInfo's `settableDefault`). */
+  readonly settableDefault: boolean;
 };
 
 /**
@@ -150,6 +162,7 @@ export const intlApiPackages = (apis: readonly IntlApi[]): IntlApiPackage[] =>
             package: info.package,
             perLanguage: !!info.perLanguage,
             ownData: !!info.ownData,
+            settableDefault: !!info.settableDefault,
           },
         ]
       : [];

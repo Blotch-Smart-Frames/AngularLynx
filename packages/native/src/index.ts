@@ -53,6 +53,9 @@ export type {
   SplashOptions,
 } from './options.ts';
 export { NativeConfigError, resolveAppOptions } from './options.ts';
+// The builder checks nativePlugins with it on a build without --platform,
+// and a repo's own checks can call it with the project's root.
+export { type NativePlugin, readNativePlugins } from './plugins.ts';
 export { NativeBuildError } from './process.ts';
 export type { DevServerOptions, RunOptions } from './run.ts';
 

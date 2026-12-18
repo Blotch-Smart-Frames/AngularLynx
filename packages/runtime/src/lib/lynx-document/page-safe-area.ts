@@ -1,10 +1,10 @@
-import type { Subscription } from 'rxjs';
 import { globalDataUpdates } from '../data-flow/host-updates';
 import { LynxElement, scheduleSettleFlush } from '../lynx-element';
 import { setSafeAreaInsets } from '../lynx-element/safe-area-insets';
+import type { ListenerSubscription } from '../listeners';
 
 /** The current page's subscription, ended when another page takes over. */
-let following: Subscription | undefined;
+let following: ListenerSubscription | undefined;
 
 /**
  * Gives `env(safe-area-inset-*)` the insets from the global props, and again

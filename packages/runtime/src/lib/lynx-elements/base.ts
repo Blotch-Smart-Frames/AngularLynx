@@ -208,6 +208,7 @@ const OWN_TRANSFORMS: ReadonlyMap<string, OwnTransform> = new Map<
   ['muted', own(booleanInput, 'video')],
   ['visible', own(booleanInput, 'overlay')],
   ['ios-enable-swipe-back', own(booleanInput, 'overlay')],
+  ['events-pass-through', own(booleanInput, 'overlay')],
   ['text-selection', own(booleanInput, 'text')],
   ['custom-context-menu', own(booleanInput, 'text')],
   ['include-font-padding', own(booleanInput, 'text')],

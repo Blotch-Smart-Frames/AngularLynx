@@ -306,7 +306,7 @@ open class HostElementUI(context: LynxContext) : UIView(context) {
          * null in the LynxView's own window, where Lynx measures through views that share a root.
          *
          * Between windows, Lynx's `ViewHelper.convertPointFromViewToAnother` and
-         * `convertRectFromViewToAnother` (Lynx 4.1.0, and master) go from a view up to its window's
+         * `convertRectFromViewToAnother` (Lynx 4.1.0 to 4.3.0) go from a view up to its window's
          * root view, then take that place as one in the other window's root, without the windows'
          * places on the screen. That leaves the touch's `pageX` and `pageY` off by the frame
          * window's place in a `PopupWindow` or a dialog that doesn't fill the screen, while `x` and

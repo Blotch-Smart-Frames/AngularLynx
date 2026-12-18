@@ -53,7 +53,7 @@ const renderSheet = async () => {
     ...result,
     host: result.componentRef.instance as BottomSheetHost,
     overlay: container.querySelector('overlay')!,
-    backdrop: container.querySelector('overlay > view')!,
+    backdrop: container.querySelector('overlay > view > view')!,
     panel,
     grabber,
     // The strip around the grabber pill, which takes the drag.
@@ -667,7 +667,7 @@ const renderDetents = async (
   const host = result.componentRef.instance as DetentHost;
   setUp(host);
   await waitForUpdate();
-  const backdrop = result.container.querySelector('overlay > view')!;
+  const backdrop = result.container.querySelector('overlay > view > view')!;
   const panel = backdrop.children[1] as HTMLElement;
   // The grabber is the panel's one capsule: the glass is a rounded shape.
   const grabber = panel.querySelector('.rounded-full')!;
@@ -1320,6 +1320,9 @@ describe('UiBottomSheet detents and glass variant', () => {
         visible: sheet.overlay.getAttribute('visible'),
         passThrough: sheet.overlay.getAttribute('events-pass-through'),
         ignoreFocus: sheet.overlay.getAttribute('ignore-focus'),
+        // The runtime's view the backdrop is in: the screen's size, so the
+        // backdrop drawn is the screen's, as an opening's is.
+        screen: style(sheet.backdrop.parentElement!, 'height'),
         transform: style(sheet.panel, 'transform'),
         opacity: style(sheet.panel, 'opacity'),
         height: style(sheet.panel, 'height'),
@@ -1332,7 +1335,7 @@ describe('UiBottomSheet detents and glass variant', () => {
         content: style(sheet.handle.parentElement!, 'visibility'),
       });
 
-      it('draws itself where it opens, in a backdrop faded nearly out, taking no touches, then hides', async () => {
+      it('draws itself where it opens, in a backdrop the size of the screen faded nearly out, taking no focus, then hides', async () => {
         const sheet = await renderDetents(ANDROID);
         await layOut(sheet);
         await after(WARM_UP - 100);
@@ -1350,8 +1353,9 @@ describe('UiBottomSheet detents and glass variant', () => {
 
         expect(drawn).toContainEqual({
           visible: 'true',
-          passThrough: 'true',
+          passThrough: null,
           ignoreFocus: 'true',
+          screen: '100%',
           transform: 'translateY(0px)',
           opacity: '0.8',
           height: `${MEDIUM}px`,
@@ -1364,6 +1368,7 @@ describe('UiBottomSheet detents and glass variant', () => {
           visible: 'false',
           passThrough: null,
           ignoreFocus: null,
+          screen: '100%',
           transform: 'translateY(110%)',
           opacity: '0.8',
           height: '',
@@ -1776,7 +1781,7 @@ const renderSource = async (
     providers: [{ provide: LynxAccessibilitySettings, useValue: settings }],
   });
   const host = result.componentRef.instance as SourceHost;
-  const backdrop = result.container.querySelector('overlay > view')!;
+  const backdrop = result.container.querySelector('overlay > view > view')!;
   const panel = backdrop.children[1] as HTMLElement;
   fireEvent.layoutchange(backdrop, {
     detail: { height: SCREEN, width: WIDTH },

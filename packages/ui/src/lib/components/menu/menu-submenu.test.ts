@@ -263,7 +263,9 @@ describe('UiMenuSubmenu', () => {
     const rendered = await renderOpenMenu();
     await openSubmenu(rendered);
 
-    fireEvent.tap(rendered.submenuOverlay.firstElementChild!);
+    fireEvent.tap(
+      rendered.submenuOverlay.firstElementChild!.firstElementChild!,
+    );
     await after(CLOSED);
     expect(rendered.submenuOverlay.getAttribute('visible')).toBe('false');
     expect(rendered.host.open()).toBe(true);

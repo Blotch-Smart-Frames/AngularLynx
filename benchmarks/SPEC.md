@@ -159,6 +159,41 @@ a `main-thread:bindtap` whose `'main thread'` function sets the boxes' colors
 (`setStyleProperty`) and the texts (`setAttribute('text', …)` on each
 `<text>`'s `<raw-text>`) on the elements itself, which is what a ReactLynx app does when a tap has to answer at once.
 
+- **Rows** (`rows`, AngularLynx and Angular Native only): Angular Native's
+  own renderer benchmark, from its repository's canary app
+  (`examples/canary/src/bench` in
+  [ng-native/ng-native](https://github.com/ng-native/ng-native), MIT, at
+  `8f07bba`): 1,000 rows, each a view (padding 6×10, radius 8, one of three
+  dark tints) holding a 12px text "row {id} - {generation}", under an 11px
+  heading, on a black page. Then, every 400 ms from its constructor,
+  js-framework-benchmark's steps in its order: replace all 1,000 rows,
+  update every 10th row's label, select row 5 (its view turns `#0A84FF`),
+  change row 500's label, swap rows 1 and 998, remove row 5, append 1,000
+  rows, clear. Each step is timed in the app, from its start (the mount from
+  the screen's constructor) to the commit that hands native the step's
+  changes: React Native's `completeRoot` in Angular Native, where the
+  original's instrument, a Metro polyfill, wraps Fabric's methods
+  (`createNode`, the `clone*` methods, `appendChild`, `completeRoot`), and
+  Lynx's `__FlushElementTree()` in AngularLynx, whose instrument wraps the
+  main thread's element functions (every `__Create*`, `__AppendElement`,
+  `__SetAttribute`, `__AddInlineStyle`, the flush itself and the rest of the
+  `__*` functions) from the first module the app loads. Whatever each
+  commit does before it returns is in the step; what native does after it,
+  on other threads, such as drawing, is in neither app's. Each step's time is split into the time inside those native calls
+  (`native_ms`) and the rest (`renderer_ms`), with the native nodes created,
+  and in Angular Native, cloned, and Hermes' collections and allocation
+  during the step. The script (`rows.ts`), the screen and the instrument are
+  the original's, in the Angular Native app as they are in the canary; the
+  AngularLynx app ports them line for line, with Lynx's elements and the same
+  styles written as CSS. Both wrappers time each call, which the native side
+  of each step pays too. The screen marks `MountStart` and fully drawn after
+  its first commit, as the mount screens do, both outside the steps, and once
+  the last step is done hands its numbers to the probe, which writes them in
+  its report (below, "Timing"). A launch counts only if that report has every
+  step once, in this order: each instrument keeps one step open, so a step
+  whose commit hadn't come when the next started, or when the screen
+  reported, would be missing, and its time given to the next step.
+
 The **first tap** benchmark uses no screen of its own: it taps the Pokédex's
 first row's heart (accessibility label "Add to favorites" or "Remove from
 favorites") ten times from launch, as fast as XCTest can, about 0.6 s apart.
@@ -246,6 +281,10 @@ for a process's start, so each is a duration from the start:
 - **fully drawn** and **mount start**: the app's first fully drawn mark and
   its earliest `MountStart`, taken where the app makes them, as they're
   emitted (above, "Marks").
+- **the app's report**: what the rows screen measured itself, its steps'
+  times as JSON, which it hands the probe as a mark named `Report <json>`
+  (the Lynx shell's `markEvent`, or Angular Native's startup module's
+  `reportBench`).
 - **memory**: the physical footprint and its peak (`task_info`'s
   `phys_footprint`, Xcode's memory gauge), read `BENCH_MEMORY_AT` seconds
   after the start when that's set.

@@ -72,11 +72,26 @@ final class BlurView: LynxUIBlurView {
     effectView?.glassEffectId = requestReset ? nil : value as? String
   }
 
-  /// LynxUIBlurView sets a new effect here when `blur-effect` or a glass
-  /// attribute changed: in a container, the change animates.
+  /// The effect the view had when an update's attributes arrived, until the
+  /// update is applied; nil between updates. LynxUIBlurView sets a new effect
+  /// when `blur-effect` or a glass attribute changed: Lynx 4.1 did it in
+  /// `propsDidUpdate`, and Lynx 4.3 waits for the node to be ready, after
+  /// layout and the children are in (its fix for glass's first render).
+  /// `onNodeReady` comes after either, so that's where the change shows.
+  private var effectBeforeUpdate: UIVisualEffect??
+
   override func propsDidUpdate() {
-    let drawn = effectView?.lynxEffect
+    if effectBeforeUpdate == nil {
+      effectBeforeUpdate = .some(effectView?.lynxEffect)
+    }
     super.propsDidUpdate()
+  }
+
+  /// In a container, a change of effect animates.
+  override func onNodeReady() {
+    super.onNodeReady()
+    guard let drawn = effectBeforeUpdate else { return }
+    effectBeforeUpdate = nil
     if #available(iOS 26.0, *), let effectView, effectView.lynxEffect !== drawn {
       GlassTransitions.shared.effectChanged(effectView, from: drawn)
     }

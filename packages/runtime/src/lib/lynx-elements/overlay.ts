@@ -11,6 +11,7 @@ import { booleanInput, LynxElementBase } from './base';
     'level',
     'mode',
     { name: 'ios-enable-swipe-back', transform: booleanInput },
+    { name: 'events-pass-through', transform: booleanInput },
     'android-navigation-bar-style',
     'android-overlay-scope',
   ],
@@ -34,6 +35,13 @@ export class LynxOverlay extends LynxElementBase {
    * Whether the iOS swipe-back gesture dismisses the overlay.
    */
   declare 'ios-enable-swipe-back'?: boolean;
+  /**
+   * Whether a touch on the overlay's empty area goes to what's under it,
+   * rather than stopping at the overlay. While it's true the overlay's
+   * content isn't made full-screen, so only the content itself takes
+   * touches. @default false
+   */
+  declare 'events-pass-through'?: boolean;
   /**
    * Android navigation bar background/appearance while the overlay is shown.
    * `transparent` also requires `android-adapt-edge-to-edge`. (Lynx 4.1+) @default 'auto'

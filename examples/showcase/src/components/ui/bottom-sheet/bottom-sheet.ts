@@ -344,10 +344,15 @@ const layoutWidth = (event: unknown): number =>
     <!-- Android's back button closes the sheet: while an overlay shows, it
          takes the press and fires requestclose. -->
     <!-- While the sheet draws itself unseen (see #warmUp), its window
-         takes neither touches nor focus, which would hide the keyboard. -->
+         takes no focus, which would hide the keyboard. It doesn't set
+         events-pass-through then: that would leave the runtime's view
+         around the backdrop the size of its content (see <overlay>'s
+         docs), so the backdrop drawn would have no height. It let no
+         touches through anyway: with it, Android's overlay still takes
+         every touch inside one of its children, and the backdrop filled
+         the screen. -->
     <overlay
       [attr.visible]="overlayVisible()"
-      [attr.events-pass-through]="warming() || null"
       [attr.ignore-focus]="warming() || null"
       [style]="overlayStyle()"
       (bindrequestclose)="open.set(false)"
@@ -1559,7 +1564,7 @@ export class UiBottomSheet implements OnDestroy {
 
   /**
    * Shows the overlay with the panel at its first detent, in a backdrop
-   * faded nearly out (see WARM_UP_OPACITY) and taking no touches, until it's
+   * faded nearly out (see WARM_UP_OPACITY) and taking no focus, until it's
    * been drawn, then hides it.
    * An opening that comes meanwhile takes over (see #doOpen).
    */

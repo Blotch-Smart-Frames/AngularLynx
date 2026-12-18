@@ -66,7 +66,7 @@ const renderSheet = async () => {
     ...result,
     host: result.componentRef.instance as SheetHost,
     overlay: result.container.querySelector('overlay')!,
-    backdrop: result.container.querySelector('overlay > view')!,
+    backdrop: result.container.querySelector('overlay > view > view')!,
   };
 };
 
@@ -202,7 +202,7 @@ describe('UiSheet glass variant', () => {
     expect(getByText('Body').parentElement?.classList).toContain('flex-1');
 
     // Laid out as on a phone, which the medium and large detents need.
-    const backdrop = container.querySelector('overlay > view')!;
+    const backdrop = container.querySelector('overlay > view > view')!;
     fireEvent.layoutchange(backdrop, { detail: { height: 874 } });
     fireEvent.layoutchange(backdrop.firstElementChild!, {
       detail: { height: 812 },

@@ -170,15 +170,20 @@ The build includes `<list>`'s code only where a module names `'list'` in quotes,
 ### Overlay Modal
 
 ```html
-<overlay [visible]="showModal()" style="position: fixed; overflow: visible;">
-  <view class="modal-backdrop" (bindtap)="closeModal()">
-    <view class="modal-content" (catchtap)="$event">
-      <text class="modal-title">Title</text>
-      <text class="modal-body">Content here</text>
-    </view>
+<overlay [visible]="showModal()">
+  <view class="absolute inset-0 bg-black/40" (bindtap)="closeModal()" />
+  <view class="bg-card absolute bottom-0 w-full" (catchtap)="$event">
+    <text class="modal-title">Title</text>
+    <text class="modal-body">Content here</text>
   </view>
 </overlay>
 ```
+
+An overlay's content is full-screen by default. Lynx itself lays `<overlay>` out at 0×0 and sizes only its first child, at the window's size, ignoring the overlay's own `position`, `width` and `height`; a second child, or an absolutely positioned first one, was laid out against the 0×0 box. So the runtime puts every child of an `<overlay>` in a `<view>` of its own, `width: 100%; height: 100%`, which is the overlay's only child: siblings (a scrim, then a sheet) stack in it as in any `<view>`, an `@if` straight under `<overlay>` works, `absolute` children position against the screen, and `h-full` resolves to it. Don't style the overlay itself for size (`position: fixed`, `100vw`/`100vh`) or add a full-size first child by hand: neither is needed.
+
+That view is a real element. An `overlay > view` selector and the overlay's `firstElementChild` find it rather than your first child (select by a class on your own element, or go through it: `overlay > view > view`), and `parentNode` of an overlay's child is it, not the overlay. Specs that found a backdrop with `overlay > view` need the extra step. `LynxPortal`'s overlays get it too.
+
+While the overlay's `events-pass-through` is on (`[events-pass-through]="true"`, a bare `events-pass-through`, or `[attr.events-pass-through]="on || null"`), the view has no size of its own and is as big as its content, so touches on the empty area reach what's under the overlay; a full-screen view would take them all.
 
 In the apps `ng build --platform` makes, an overlay covers the whole screen, under the status bar and the home indicator or navigation bar: pad its content with `env(safe-area-inset-*)` (see the Safe Area section of [styling-and-css.md](styling-and-css.md)).
 

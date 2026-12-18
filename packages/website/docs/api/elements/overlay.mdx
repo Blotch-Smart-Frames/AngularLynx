@@ -14,10 +14,7 @@ import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
   selector: 'app-confirm',
   imports: [LYNX_ELEMENTS],
   template: `
-    <overlay
-      [visible]="open()"
-      style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;"
-    >
+    <overlay [visible]="open()">
       <view
         style="width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.4);"
         (bindtap)="open.set(false)"
@@ -58,6 +55,7 @@ Needs [XElement](/guide/glossary#xelement) in custom native apps (see [Embedding
 | `level`                        | `1 \| 2 \| 3 \| 4`                             | `1`        | iOS and Android. The layer the overlay sits in, when several are open: 1 is the top and 4 the lowest.                                                  |
 | `mode`                         | `'window' \| 'top' \| 'page'`                  | `'window'` | iOS only. What the overlay attaches to in the native app: the whole app window, the topmost screen, or the current navigation stack.                   |
 | `ios-enable-swipe-back`        | `boolean`                                      | `false`    | iOS only. Lets the swipe-back gesture leave the page while the overlay shows.                                                                          |
+| `events-pass-through`          | `boolean`                                      | `false`    | Touches on the overlay's empty area go to what's under it. While it's on, the overlay's content isn't full-screen (see [Children](#children)).         |
 | `android-navigation-bar-style` | `'auto' \| 'light' \| 'dark' \| 'transparent'` | `'auto'`   | Android only, Lynx 4.1 and later. Look of the system navigation bar while the overlay shows. `transparent` also needs `android-adapt-edge-to-edge`.    |
 | `android-overlay-scope`        | `'global' \| 'fragment'`                       | `'global'` | Android only, Lynx 4.3 and later. `'fragment'` ties the overlay to the part of the native screen that holds your Lynx view, so it hides along with it. |
 
@@ -79,9 +77,11 @@ Plus the [common events](/api/elements/view#events), such as `bindtap`.
 
 ## Children
 
-Give the overlay **one** child: a view that fills the screen (`width: 100%; height: 100%`), such as a dimmed backdrop. Put your content inside that view.
+An overlay's content fills the screen. Lynx lays the overlay itself out at no size and sizes only its first child, so AngularLynx puts every child of an `<overlay>` in a `<view>` of its own, the size of the screen. Your children stack in that view as in any `<view>`: a backdrop then a panel, an `@if`, a sheet docked with `position: absolute; bottom: 0`. A child with `width: 100%; height: 100%` (`h-full w-full`) fills the screen. Don't size the overlay itself: Lynx ignores its `position`, `width` and `height`.
 
-The overlay takes no space itself. It sizes only its first child, against the screen, so a bare `position: absolute` first child collapses to the top-left corner.
+That view is a real element. `overlay > view` and the overlay's `firstElementChild` find it, not your first child, and your children's `parentNode` is it. Select your own elements by a class of theirs instead, or through it: `overlay > view > view`.
+
+While `events-pass-through` is on, the view has no size of its own, and is as big as your content: a full-screen view would take every touch, which the attribute is there to let through.
 
 ## Related
 

@@ -57,6 +57,14 @@ the rest. The ones that matter:
 - **`TTID`**: emitted from the root component's first render + one frame, as the reference does
   from its root layout. The harness takes the first frame from Instruments' App Launch, not from
   this.
+- **Rows screen** (`src/app/pages/rows.ts`): Angular Native's own renderer benchmark, from its
+  canary app (`examples/canary/src/bench`, MIT): `src/app/bench/rows.ts` and
+  `src/app/bench/instrument.js` are the canary's, the instrument with a `phases()` added that
+  gives its numbers as data, and the screen is the canary's `AngularBench` as a route. In a build
+  with `EXPO_PUBLIC_BENCH_SCREEN=rows`, `metro.config.js` adds the instrument as a Metro polyfill
+  and `src/main.ts` mounts the app on the Fabric it wraps, as the canary's `src/main.ts` does. The
+  screen marks `MountStart` and, a frame after its first commit, `TTFD`, then hands the steps'
+  times to the startup module's `reportBench` once they're done (`../../SPEC.md`, "Rows").
 - **Mount screen** (`src/app/pages/mount.ts`): `MountStart` from its constructor, then
   `MountEnd` and `TTFD` after the commit that creates all `count` elements, plus a frame. On
   Android the mount marks are `LaunchPerf` log lines; TTFD is `reportFullyDrawn()`.
@@ -67,12 +75,12 @@ The benchmark's probe (`harness/probe/BenchProbe.m`) is compiled in through a li
 
 All at build time:
 
-| Variable                     | Default                               | What it sets                                                                                                                                          |
-| ---------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `EXPO_PUBLIC_FIXTURE_ORIGIN` | `http://localhost:8787`               | The fixture server; `API` is `{origin}/api/v2`, `SPRITES` `{origin}/sprites/pokemon`. Inlined into the JavaScript bundle by Metro.                    |
-| `EXPO_PUBLIC_BENCH_SCREEN`   | unset                                 | A screen under `bench/` to launch straight into, such as `mount?kind=view&count=1500`. The tabs, the list and its requests never exist in that build. |
-| `BUNDLE_ID`                  | `com.angularlynx.bench.angularnative` | iOS bundle ID and Android package (`app.config.js`). Read at prebuild.                                                                                |
-| `APPLE_TEAM_ID`              | `F64LTK85F6`                          | The iOS signing team. Read at prebuild.                                                                                                               |
+| Variable                     | Default                               | What it sets                                                                                                                                                    |
+| ---------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EXPO_PUBLIC_FIXTURE_ORIGIN` | `http://localhost:8787`               | The fixture server; `API` is `{origin}/api/v2`, `SPRITES` `{origin}/sprites/pokemon`. Inlined into the JavaScript bundle by Metro.                              |
+| `EXPO_PUBLIC_BENCH_SCREEN`   | unset                                 | A screen under `bench/` to launch straight into, such as `mount?kind=view&count=1500` or `rows`. The tabs, the list and its requests never exist in that build. |
+| `BUNDLE_ID`                  | `com.angularlynx.bench.angularnative` | iOS bundle ID and Android package (`app.config.js`). Read at prebuild.                                                                                          |
+| `APPLE_TEAM_ID`              | `F64LTK85F6`                          | The iOS signing team. Read at prebuild.                                                                                                                         |
 
 The URL scheme is `launchperfangularnative`, so the mount screen also opens by deep link:
 `launchperfangularnative://bench/mount?kind=view&count=1500` (`kind` is `view`, `text` or `image`).
@@ -193,6 +201,8 @@ reference (`expo-build-properties`, `plugins/withProfileable.js`).
   the system appearance.
 - **No `expo-dev-client`, no React Compiler, no web target**: the benchmark runs release builds
   only, and Angular Native has no web build here.
+- **The rows screen** is Angular Native's own benchmark rather than the reference's, added so
+  AngularLynx can be measured on a test Angular Native chose (SPEC.md, "Rows").
 - **Mount screen and `EXPO_PUBLIC_BENCH_SCREEN`** are the benchmark's own additions (SPEC.md);
   the reference has neither. The screen is a plain wrapping view from the top of the window
   (under the status bar), white, with `view` boxes in `#6390F0`, `text` at 12pt and `image`

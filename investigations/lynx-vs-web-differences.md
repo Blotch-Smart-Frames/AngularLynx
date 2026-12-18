@@ -1377,6 +1377,11 @@ On an Android 17 emulator with TalkBack on, reading `UiAutomation.getRootInActiv
 
 What does take a subtree out on Android is `visibility: hidden` on a `flatten="false"` `<view>`. On an Android 14 emulator with TalkBack on, reading every window with `UiAutomation.getWindows()`, the `<text>`s inside one were gone, and its layout stayed. Opacity doesn't take anything out: `ui-bottom-sheet`'s rows, drawn in an `<overlay>` whose backdrop was at `opacity: 0.01`, were all there, visible to the user and focusable (issue #1160). An `<overlay>` is a window of its own on Android, and TalkBack moves into it as into any other.
 
+`accessibility-exclusive-focus` (what `aria-modal="true"` maps to) keeps a screen reader in the modal differently on each platform, and neither covers every case ([lynx-family/lynx#11909](https://github.com/lynx-family/lynx/issues/11909)):
+
+- **Android doesn't keep TalkBack off native fields.** Lynx keeps TalkBack in the modal through the accessibility delegate its `<view>` and `<text>` install (`LynxAccessibilityHelper`). A native `<input>` or `<textarea>` (an `EditText`) has none, so TalkBack still reached the page's fields behind an open sheet, on a Pixel with Android 17. AngularLynx hides them itself: at the end of a cycle that opened or closed a modal, or put something in the page while one is open, it writes `accessibility-elements-hidden` to each `<input>` and `<textarea>` outside every open modal, a list's items and `*lynxListFor` rows included, and gives each its own value back when no modal covers it (`LynxElement`'s `#hideNativeFieldsBehindModals`). The app's own `aria-hidden` on the field is kept for then.
+- **iOS applies it only if VoiceOver is already running.** `LynxUI.m` sets the prop inside `if (UIAccessibilityIsVoiceOverRunning())`, and then hides every sibling of the modal and of each of its ancestors, native fields included. A modal opened while VoiceOver was off doesn't hide the page once VoiceOver is turned on, and an accessibility snapshot taken with VoiceOver off, such as an iOS UI test's, still shows the page behind the modal.
+
 ---
 
 ## `accessibility-traits` takes a comma list on iOS, and a single trait on Android

@@ -18,8 +18,10 @@ import { packageOf } from './script-checks.js';
 import {
   DROPPED_DECLARATION,
   type DroppedDeclarationMessage,
+  MISSING_COLOR_CHANNELS,
+  type MissingColorChannelsMessage,
 } from './tailwind-v4/index.js';
-import { canonicalColor } from './tailwind-v4/colors.js';
+import { canonicalColor, colorChannels } from './tailwind-v4/colors.js';
 import {
   LYNX_KEYWORDS,
   type UnsupportedInLynx,
@@ -109,14 +111,37 @@ const TAILWIND_DIRECTIVE = /^@tailwind\b/;
 /** A place in a file: its line and column, each from 1. */
 export type Position = { readonly line: number; readonly column: number };
 
-/** A declaration Lynx drops, and where it was written. */
+/**
+ * What a finding's CSS does nothing on the phone for: a property or keyword
+ * Lynx drops (see unsupportedInLynx()), or `'channels'`, a color whose
+ * opacity modifiers stay a `color-mix()`, which Lynx drops, because the
+ * stylesheet sets no `-rgb` channel variable for it (see
+ * tailwind-v4/colors.ts).
+ */
+export type CssFindingReason = UnsupportedInLynx | 'channels';
+
+/**
+ * A declaration Lynx drops, and where it was written; or, for `'channels'`,
+ * a color variable whose opacity modifiers Lynx drops, and where the
+ * stylesheet sets it.
+ */
 export type CssFinding = {
-  /** The property, in lower case. */
+  /** The property, in lower case, or for `'channels'` the color variable. */
   readonly property: string;
   /** What Lynx drops it for. */
-  readonly reason: UnsupportedInLynx;
+  readonly reason: CssFindingReason;
   /** For a `'keyword'`, the keyword, in lower case. */
   readonly value?: string;
+  /**
+   * For `'channels'`, the classes (or, naming none, the selectors) of the
+   * rules whose opacity modifier needs the channel variable.
+   */
+  readonly uses?: readonly string[];
+  /**
+   * For `'channels'`, the channel variable's value, when the stylesheet sets
+   * the color to one opaque color: `225, 29, 72` for `#e11d48`.
+   */
+  readonly channels?: string;
   /** The stylesheet it was written in. */
   readonly file: string;
   /**
@@ -755,6 +780,39 @@ const findingFor = (
 };
 
 /**
+ * The finding for a color variable whose opacity modifiers stay a
+ * `color-mix()` for want of its `-rgb` channel variable: where the
+ * stylesheet sets the color, which is where the channel variable goes, and
+ * the channels, when it sets it to one opaque color. A color it doesn't set,
+ * or sets only in Tailwind's own stylesheets, is the stylesheet's.
+ *
+ * @param root - The stylesheet, lowered.
+ * @param variable - The color variable.
+ * @param uses - The classes whose modifier needs it.
+ * @param context - The stylesheet's.
+ * @returns The finding.
+ */
+const channelsFinding = (
+  root: Root,
+  variable: string,
+  uses: readonly string[],
+  context: StylesheetContext,
+): CssFinding => {
+  const declarations: Declaration[] = [];
+  root.walkDecls(variable, (declaration) => {
+    declarations.push(declaration);
+  });
+  const values = new Set(declarations.map(({ value }) => colorChannels(value)));
+  const [channels] = values.size === 1 ? values : [];
+  const what = { property: variable, reason: 'channels' as const, uses };
+  const where = (declarations[0] &&
+    whereWritten(declarations[0], undefined, what, context)) ?? {
+    file: context.stylesheet,
+  };
+  return { ...what, ...(channels === undefined ? {} : { channels }), ...where };
+};
+
+/**
  * A PostCSS plugin, last in the `lynx` environment's, that records each
  * declaration Lynx would drop from a stylesheet: those left once the build's
  * own lowering has run, and those the Tailwind 4 lowering dropped (which it
@@ -807,11 +865,22 @@ export const cssChecksForLynx = (collector: CssFindingCollector): Plugin => ({
       if (finding) findings.push(finding);
     };
     root.walkDecls((declaration) => check(declaration));
+    // Each color whose channel variable is missing once, with every class
+    // whose modifier needs it.
+    const mixes = new Map<string, Set<string>>();
     for (const message of result.messages) {
       if (message.type === DROPPED_DECLARATION) {
         const { node, selector } = message as DroppedDeclarationMessage;
         check(node, selector);
+      } else if (message.type === MISSING_COLOR_CHANNELS) {
+        const { variable, selector } = message as MissingColorChannelsMessage;
+        const uses = mixes.get(variable) ?? new Set<string>();
+        uses.add(selectorNames(selector)?.[0] ?? selector);
+        mixes.set(variable, uses);
       }
+    }
+    for (const [variable, uses] of mixes) {
+      findings.push(channelsFinding(root, variable, [...uses], context));
     }
     collector.record(stylesheet, findings);
   },
@@ -1265,12 +1334,19 @@ export const locateFindings = (
   });
 };
 
-/** The findings of one property (and keyword) in one file. */
+/**
+ * The findings of one property (and keyword) in one file, or of one color
+ * variable without its channel variable, in any.
+ */
 export type CssProblem = {
   readonly file: string;
   readonly property: string;
-  readonly reason: UnsupportedInLynx;
+  readonly reason: CssFindingReason;
   readonly value?: string;
+  /** For `'channels'`, every finding's {@link CssFinding.uses}, once each. */
+  readonly uses?: readonly string[];
+  /** For `'channels'`, the first finding's {@link CssFinding.channels}. */
+  readonly channels?: string;
   /** How many times the file declares it. */
   readonly count: number;
   /** The lines it's declared on, where known, in order. */
@@ -1281,7 +1357,10 @@ export type CssProblem = {
 
 /**
  * Groups the findings into one problem per file and property, or file,
- * property and keyword, in the order each is first found.
+ * property and keyword, in the order each is first found. A color variable
+ * without its channel variable is one problem whichever stylesheets use it,
+ * at the first place that sets it, with no lines: they would be other
+ * files'.
  *
  * @param findings - The located findings.
  * @returns The problems.
@@ -1293,8 +1372,12 @@ export const groupFindings = (
     string,
     { problem: Omit<CssProblem, 'lines'>; lines: Set<number> }
   >();
-  for (const { file, property, reason, value, start } of findings) {
-    const key = JSON.stringify([file, property, value]);
+  for (const finding of findings) {
+    const { file, property, reason, value, start } = finding;
+    const channels = reason === 'channels';
+    const key = JSON.stringify(
+      channels ? [reason, property] : [file, property, value],
+    );
     const entry = problems.get(key) ?? {
       problem: {
         file,
@@ -1306,12 +1389,24 @@ export const groupFindings = (
       lines: new Set<number>(),
     };
     const first = entry.problem.start;
+    const placed =
+      start !== undefined &&
+      (channels ? !first : !first || start.line < first.line);
+    const color = entry.problem.channels ?? finding.channels;
     entry.problem = {
       ...entry.problem,
       count: entry.problem.count + 1,
-      ...(start && (!first || start.line < first.line) ? { start } : {}),
+      ...(placed ? { file, start } : {}),
+      ...(channels
+        ? {
+            uses: [
+              ...new Set([...(entry.problem.uses ?? []), ...finding.uses!]),
+            ],
+            ...(color === undefined ? {} : { channels: color }),
+          }
+        : {}),
     };
-    if (start) entry.lines.add(start.line);
+    if (start && !channels) entry.lines.add(start.line);
     problems.set(key, entry);
   }
   return [...problems.values()].map(({ problem, lines }) => ({
@@ -1363,7 +1458,8 @@ export type CssCheckMessage = {
 
 /**
  * The message for each problem: what Lynx does with it, how often the file
- * has it, and the fix. rspack prints the file and place above it.
+ * has it, and the fix; for a color without its channel variable, the
+ * classes and the line to add. rspack prints the file and place above it.
  *
  * @param problems - The bundle's ({@link groupFindings}).
  * @returns One message per problem, in `problems`' order.
@@ -1371,36 +1467,76 @@ export type CssCheckMessage = {
 export const cssCheckMessages = (
   problems: readonly CssProblem[],
 ): CssCheckMessage[] =>
-  problems.map(({ file, property, reason, value, count, lines, start }) => {
-    const what =
-      reason === 'property'
-        ? `${property} isn't a property Lynx has`
-        : `${property}: ${value} isn't a value Lynx's ${property} takes`;
-    const shown = lines.slice(0, MAX_LINES).map(String);
-    const more = lines.length - shown.length;
-    const times =
-      count > 1
-        ? ` The file sets it ${count} times${
-            lines.length > 1
-              ? `, on lines ${list(more > 0 ? [...shown, `${more} more`] : shown, 'and')}`
-              : ''
-          }.`
-        : '';
-    const advice =
-      reason === 'keyword'
-        ? `It takes ${list([...LYNX_KEYWORDS.get(property)!], 'or')}.`
-        : FIXES.get(property);
-    const fix = advice ? ` ${advice}` : '';
+  problems.map((problem) => {
+    const { file, start } = problem;
     const pkg = packageOf(file);
     const who = pkg
       ? ` The CSS is ${pkg}'s, so its authors can make that change.`
       : '';
     return {
-      message: `${what}, so the native bundle leaves it out and it does nothing on the phone.${times}${fix}${who}`,
+      message: `${problem.reason === 'channels' ? channelsMessage(problem) : propertyMessage(problem)}${who}`,
       file,
       ...(start ? { start } : {}),
     };
   });
+
+/**
+ * The message for a property or keyword Lynx drops: what Lynx does with
+ * it, how often the file has it, and the fix.
+ *
+ * @param problem - The problem.
+ * @returns The message.
+ */
+const propertyMessage = ({
+  property,
+  reason,
+  value,
+  count,
+  lines,
+}: CssProblem): string => {
+  const what =
+    reason === 'property'
+      ? `${property} isn't a property Lynx has`
+      : `${property}: ${value} isn't a value Lynx's ${property} takes`;
+  const shown = lines.slice(0, MAX_LINES).map(String);
+  const more = lines.length - shown.length;
+  const times =
+    count > 1
+      ? ` The file sets it ${count} times${
+          lines.length > 1
+            ? `, on lines ${list(more > 0 ? [...shown, `${more} more`] : shown, 'and')}`
+            : ''
+        }.`
+      : '';
+  const advice =
+    reason === 'keyword'
+      ? `It takes ${list([...LYNX_KEYWORDS.get(property)!], 'or')}.`
+      : FIXES.get(property);
+  const fix = advice ? ` ${advice}` : '';
+  return `${what}, so the native bundle leaves it out and it does nothing on the phone.${times}${fix}`;
+};
+
+/**
+ * The message for a color whose opacity modifiers need its channel
+ * variable: the classes, what Lynx does with them, and the line to add,
+ * with the channels when the stylesheet sets the color to one color.
+ *
+ * @param problem - The problem.
+ * @returns The message.
+ */
+const channelsMessage = ({ property, uses, channels }: CssProblem): string => {
+  const shown = uses!.slice(0, MAX_LINES);
+  const more = uses!.length - shown.length;
+  const names = more > 0 ? [...shown, `${more} more`] : shown;
+  const one = uses!.length === 1;
+  const twin = `${property}-rgb`;
+  const where = '(in a rule, not in @theme)';
+  const set =
+    channels === undefined
+      ? `Set ${twin} beside each ${property} ${where} to that color's red, green and blue with commas, such as \`${twin}: 24, 24, 27\``
+      : `Set \`${twin}: ${channels}\` beside ${property} ${where}`;
+  return `${one ? names[0] : list(names, 'and')} ${one ? 'makes' : 'make'} ${property} translucent with color-mix(), which Lynx can't read, so the phone draws ${one ? 'it without its' : 'them without their'} opacity. ${set}, and the build writes rgba(var(${twin}), …) instead, which Lynx reads.`;
+};
 
 /** A module of one of rspack's chunks. */
 type BundledModule = { nameForCondition(): string | null | undefined };

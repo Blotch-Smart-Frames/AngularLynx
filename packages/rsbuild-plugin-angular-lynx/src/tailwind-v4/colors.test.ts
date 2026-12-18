@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { lowerColors } from './colors';
+import { colorChannels, lowerColors } from './colors';
 
 describe('lowerColors', () => {
   it('leaves a value without a color function alone', () => {
@@ -298,5 +298,67 @@ describe('lowerColors', () => {
         expect(lowerColors(value, channels)).toBe(value);
       }
     });
+
+    it('reports each variable whose channel variable the mix lacks, once', () => {
+      const missing: string[] = [];
+      expect(
+        lowerColors(
+          'linear-gradient(color-mix(in oklab, var(--accent) 50%, transparent), color-mix(in oklab, var(--accent) 20%, transparent), color-mix(in oklab, var(--primary) 10%, transparent))',
+          channels,
+          (name) => missing.push(name),
+        ),
+      ).toBe(
+        'linear-gradient(color-mix(in oklab, var(--accent) 50%, transparent), color-mix(in oklab, var(--accent) 20%, transparent), rgba(var(--primary-rgb), 0.1))',
+      );
+      expect(missing).toEqual(['--accent']);
+    });
+
+    it('reports nothing it lowers, nor a mix a channel variable would leave', () => {
+      const missing: string[] = [];
+      const report = (name: string) => missing.push(name);
+      expect(
+        lowerColors(
+          'color-mix(in oklab, var(--primary) 50%, transparent)',
+          channels,
+          report,
+        ),
+      ).toBe('rgba(var(--primary-rgb), 0.5)');
+      expect(
+        lowerColors(
+          'color-mix(in oklab, #e11d48 50%, transparent)',
+          channels,
+          report,
+        ),
+      ).toBe('rgba(225, 29, 72, 0.5)');
+      for (const value of [
+        // A shadow color: its outer mix, with the alpha in a variable, stays.
+        'color-mix(in oklab, color-mix(in oklab, var(--accent) 20%, transparent) var(--tw-shadow-alpha), transparent)',
+        'color-mix(in oklab, var(--accent) 50%, white)',
+        'var(--accent)',
+      ]) {
+        expect(lowerColors(value, channels, report)).toBe(value);
+      }
+      expect(missing).toEqual([]);
+    });
+  });
+});
+
+describe('colorChannels', () => {
+  it("gives an opaque color's red, green and blue, with commas", () => {
+    expect(colorChannels('#e11d48')).toBe('225, 29, 72');
+    expect(colorChannels(' rgba(24, 24, 27, 1) ')).toBe('24, 24, 27');
+    expect(colorChannels('oklch(63.7% 0.237 25.331)')).toBe('251, 44, 54');
+  });
+
+  it("gives nothing for a translucent color, a variable, or what isn't one color", () => {
+    for (const value of [
+      'rgba(0, 0, 0, 0.5)',
+      'transparent',
+      'var(--primary)',
+      'red blue',
+      'auto',
+    ]) {
+      expect(colorChannels(value)).toBeUndefined();
+    }
   });
 });

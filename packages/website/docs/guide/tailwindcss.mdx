@@ -153,6 +153,36 @@ So the build rewrites the CSS Tailwind writes into CSS with the same meaning tha
 
 It also leaves out the properties and values Lynx doesn't have, such as `text-transform`, so the web preview doesn't show styles the device won't. There's nothing to configure: the build does this for every stylesheet Tailwind 4 compiles. It warns about the ones you wrote in that stylesheet, as it does for any other (see [`cssChecks`](/api/build#build-options)), but not about Tailwind's own utilities.
 
+### Opacity modifiers on a color that is a variable
+
+A modifier on a palette color, or on a theme color whose value is a color (`--color-ruby: #e11d48`), becomes `rgba()`. A modifier on a color that is a variable can't: with `--color-brand: var(--ds-color-brand)`, Tailwind writes `bg-brand/50` as `color-mix(in oklab, var(--ds-color-brand) 50%, transparent)`, and the build can't know the variable's value. Lynx drops the `color-mix()`, so the phone draws the color without its opacity, while the web preview shows it.
+
+Give the variable a twin ending in `-rgb` that holds the color's channels, and the build writes the modifier with it:
+
+```css title="src/styles.css"
+@theme inline {
+  --color-brand: var(--ds-color-brand);
+}
+
+page {
+  --ds-color-brand: #e11d48;
+  --ds-color-brand-rgb: 225, 29, 72;
+}
+```
+
+- `bg-brand/50` becomes `rgba(var(--ds-color-brand-rgb), 0.5)`, which Lynx reads. So do `text-brand/30`, `ring-brand/50` and `from-brand/50`.
+- **The twin is named for the variable inside the `color-mix()`:** `--ds-color-brand-rgb` with `@theme inline`, as above, and `--color-brand-rgb` with a plain `@theme`.
+- **Set it in a rule of the same stylesheet, not in `@theme`.** The build looks for it only in the stylesheet Tailwind compiled, and Tailwind leaves out a theme variable no utility reads. Where you set the color again, such as under `page.dark`, set the twin too.
+- **Without the twin, the build warns** (see [`cssChecks`](/api/build#build-options)), once for each variable, at the line that sets it, with the classes and the line to add. The channels are filled in when the stylesheet sets the variable to one color:
+
+```
+File: src/styles.css:6:3
+  ⚠ bg-brand/50 and ring-brand/50 make --ds-color-brand translucent with color-mix(), which Lynx can't read, so the phone draws them without their opacity. Set `--ds-color-brand-rgb: 225, 29, 72` beside --ds-color-brand (in a rule, not in @theme), and the build writes rgba(var(--ds-color-brand-rgb), …) instead, which Lynx reads.
+```
+
+- A shadow color's modifier (`shadow-brand/20`) stays without its opacity even with the twin, since Tailwind mixes it again with a variable, so the build doesn't ask for one.
+- A component stylesheet that `@reference`s your styles doesn't see the twin, so its `@apply bg-brand/50` keeps the `color-mix()`. Put the class in the template instead.
+
 ### Run the lowering yourself
 
 The build's PostCSS plugins are public, in `@blotch/rsbuild-plugin-angular-lynx/postcss`, for a test that checks what a stylesheet becomes on Lynx without building an app. The entry imports only PostCSS and its parsers, so the test needs `postcss` but not Angular's build or rspeedy:

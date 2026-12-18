@@ -679,6 +679,99 @@ describe('cssChecksForLynx', () => {
     ]);
   });
 
+  it('finds each color an opacity modifier needs a channel variable for, once a stylesheet, where the stylesheet sets it', async () => {
+    const css = [
+      ':root {',
+      '  --brand: #e11d48;',
+      '  --ok: red;',
+      '  --ok-rgb: 255, 0, 0;',
+      '}',
+      '.bg-brand\\/50 { background-color: color-mix(in oklab, var(--brand) 50%, transparent); }',
+      '.ring-brand\\/50 { --tw-ring-color: color-mix(in oklab, var(--brand) 50%, transparent); }',
+      '.bg-brand\\/50:active { color: color-mix(in oklab, var(--brand) 20%, transparent); }',
+      '.bg-ok\\/50 { background-color: color-mix(in oklab, var(--ok) 50%, transparent); }',
+      '.bg-black\\/50 { background-color: color-mix(in oklab, #000 50%, transparent); }',
+    ].join('\n');
+    const file = write('src/brand.css', css);
+    expect(
+      await check(css, file, [tailwindForLynx({ assumeTailwind: true })]),
+    ).toEqual([
+      {
+        property: '--brand',
+        reason: 'channels',
+        uses: ['bg-brand/50', 'ring-brand/50'],
+        channels: '225, 29, 72',
+        file,
+        start: { line: 2, column: 3 },
+      },
+    ]);
+  });
+
+  it('gives a color set to several colors no channels, and one the stylesheet doesn’t set no place', async () => {
+    const css = [
+      ':root {',
+      '  --a: #fff;',
+      '  --b: var(--c);',
+      '  --e: #fff;',
+      '}',
+      'page.dark {',
+      '  --a: #000;',
+      '  --e: white;',
+      '}',
+      '.x { color: color-mix(in oklab, var(--a) 50%, transparent); background-color: color-mix(in oklab, var(--b) 50%, transparent); border-color: color-mix(in oklab, var(--d) 50%, transparent); }',
+      '* { outline-color: color-mix(in oklab, var(--d) 50%, transparent); }',
+      '.y { color: color-mix(in oklab, var(--e) 50%, transparent); }',
+    ].join('\n');
+    const file = write('src/several.css', css);
+    expect(
+      await check(css, file, [tailwindForLynx({ assumeTailwind: true })]),
+    ).toEqual([
+      {
+        property: '--a',
+        reason: 'channels',
+        uses: ['x'],
+        file,
+        start: { line: 2, column: 3 },
+      },
+      {
+        property: '--b',
+        reason: 'channels',
+        uses: ['x'],
+        file,
+        start: { line: 3, column: 3 },
+      },
+      { property: '--d', reason: 'channels', uses: ['x', '*'], file },
+      {
+        property: '--e',
+        reason: 'channels',
+        uses: ['y'],
+        channels: '255, 255, 255',
+        file,
+        start: { line: 4, column: 3 },
+      },
+    ]);
+  });
+
+  it('leaves the place of a color it can’t find where the stylesheet was written to be looked for', async () => {
+    // A production build's minified text, which the file doesn't hold.
+    const file = write('src/minified.css', '.other { color: red }');
+    expect(
+      await check(
+        ':root{--g:#e11d48}.y{color:color-mix(in oklab,var(--g) 50%,transparent)}',
+        file,
+        [tailwindForLynx({ assumeTailwind: true })],
+      ),
+    ).toEqual([
+      {
+        property: '--g',
+        reason: 'channels',
+        uses: ['y'],
+        channels: '225, 29, 72',
+        file,
+      },
+    ]);
+  });
+
   it('looks for a declaration whose text the file doesn’t hold in the files the stylesheet was made from, each place once', async () => {
     // Tailwind 4's production build: minified, and parsed again with the
     // stylesheet's name, its utilities' declarations included.
@@ -1379,6 +1472,63 @@ describe('groupFindings', () => {
   });
 });
 
+describe('groupFindings of colors without channels', () => {
+  it('makes one problem per color, whichever stylesheets use it, at the first place that sets it', () => {
+    const start = { line: 4, column: 3 };
+    expect(
+      groupFindings([
+        {
+          property: '--brand',
+          reason: 'channels',
+          uses: ['bg-brand/50'],
+          file: '/app/src/a.css',
+        },
+        {
+          property: '--brand',
+          reason: 'channels',
+          uses: ['text-brand/30', 'bg-brand/50'],
+          channels: '225, 29, 72',
+          file: '/app/src/styles.css',
+          start,
+        },
+        {
+          property: '--brand',
+          reason: 'channels',
+          uses: ['ring-brand/50'],
+          channels: '0, 0, 0',
+          file: '/app/src/b.css',
+          start: { line: 1, column: 1 },
+        },
+        {
+          property: '--other',
+          reason: 'channels',
+          uses: ['bg-other/50'],
+          file: '/app/src/a.css',
+        },
+      ]),
+    ).toEqual([
+      {
+        file: '/app/src/styles.css',
+        property: '--brand',
+        reason: 'channels',
+        uses: ['bg-brand/50', 'text-brand/30', 'ring-brand/50'],
+        channels: '225, 29, 72',
+        count: 3,
+        lines: [],
+        start,
+      },
+      {
+        file: '/app/src/a.css',
+        property: '--other',
+        reason: 'channels',
+        uses: ['bg-other/50'],
+        count: 1,
+        lines: [],
+      },
+    ]);
+  });
+});
+
 describe('cssCheckMessages', () => {
   const start = { line: 4, column: 3 };
 
@@ -1472,6 +1622,56 @@ describe('cssCheckMessages', () => {
       ' The file sets it 2 times.',
       ' The file sets it 2 times, on lines 4 and 8.',
       ' The file sets it 7 times, on lines 1, 2, 3, 4, 5 and 2 more.',
+    ]);
+  });
+
+  it('says which classes need a color’s channel variable, and the line to add', () => {
+    expect(
+      cssCheckMessages([
+        {
+          file: '/app/src/styles.css',
+          property: '--ds-color-brand',
+          reason: 'channels',
+          uses: ['bg-brand/50'],
+          channels: '225, 29, 72',
+          count: 1,
+          lines: [],
+          start,
+        },
+        {
+          file: '/app/src/styles.css',
+          property: '--brand',
+          reason: 'channels',
+          uses: ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+          count: 2,
+          lines: [],
+        },
+        {
+          file: '/app/src/styles.css',
+          property: '--brand',
+          reason: 'channels',
+          uses: ['a', 'b'],
+          count: 1,
+          lines: [],
+        },
+      ]),
+    ).toEqual([
+      {
+        message:
+          "bg-brand/50 makes --ds-color-brand translucent with color-mix(), which Lynx can't read, so the phone draws it without its opacity. Set `--ds-color-brand-rgb: 225, 29, 72` beside --ds-color-brand (in a rule, not in @theme), and the build writes rgba(var(--ds-color-brand-rgb), …) instead, which Lynx reads.",
+        file: '/app/src/styles.css',
+        start,
+      },
+      {
+        message:
+          "a, b, c, d, e and 2 more make --brand translucent with color-mix(), which Lynx can't read, so the phone draws them without their opacity. Set --brand-rgb beside each --brand (in a rule, not in @theme) to that color's red, green and blue with commas, such as `--brand-rgb: 24, 24, 27`, and the build writes rgba(var(--brand-rgb), …) instead, which Lynx reads.",
+        file: '/app/src/styles.css',
+      },
+      {
+        message:
+          "a and b make --brand translucent with color-mix(), which Lynx can't read, so the phone draws them without their opacity. Set --brand-rgb beside each --brand (in a rule, not in @theme) to that color's red, green and blue with commas, such as `--brand-rgb: 24, 24, 27`, and the build writes rgba(var(--brand-rgb), …) instead, which Lynx reads.",
+        file: '/app/src/styles.css',
+      },
     ]);
   });
 

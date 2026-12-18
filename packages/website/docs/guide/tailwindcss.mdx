@@ -278,6 +278,16 @@ export class Badge {}
 
 The component's own rules are scoped to its template, as on the web. See [Component styles](/guide/styling/component-styles).
 
+To `@apply` your theme's classes in a component's stylesheet, `@reference` your global stylesheet, by its path from the component's stylesheet (or, for inline `styles`, from the component's file), as on the web:
+
+```css title="src/app/badge.css"
+@reference '../styles.css';
+
+.app-badge {
+  @apply rounded-full bg-slate-800 px-3 py-1;
+}
+```
+
 ## What doesn't work
 
 These are the gaps you'll notice first:

@@ -256,7 +256,9 @@ describe('listTestFiles', () => {
     it("keeps the tests in a spec tsconfig that extends the app's", async () => {
       tree.overwrite(
         'tsconfig.app.json',
-        JSON.stringify({ exclude: ['src/**/*.stories.ts', 'src/**/*.spec.ts'] }),
+        JSON.stringify({
+          exclude: ['src/**/*.stories.ts', 'src/**/*.spec.ts'],
+        }),
       );
       json('tsconfig.spec.json', {
         extends: './tsconfig.app.json',
